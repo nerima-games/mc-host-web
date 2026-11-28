@@ -1,4 +1,4 @@
-import { AngleRadians, AttackRangeDistance, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
   makeChunkStoreLightColor,
@@ -97,11 +97,6 @@ const inputSnapshot: InputSnapshot = {
 const isLegacyGameplayItemType = (
   item: ItemStack['item'],
 ): item is LegacyGameplayItemType => item !== 'arrow' && item !== 'bow'
-
-const isSwordItem = (
-  item: ItemStack['item'],
-): item is 'wooden_sword' | 'stone_sword' | 'iron_sword' | 'diamond_sword' =>
-  item === 'wooden_sword' || item === 'stone_sword' || item === 'iron_sword' || item === 'diamond_sword'
 
 const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
@@ -275,7 +270,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     sendEntityCommand: () => undefined,
     applyPortalTravels: () => Effect.void,
     applyPlayerDamage: () => undefined,
-    settleMeleeAttackResults: () => undefined,
     alignActiveDimension: () => true,
     resetSimState: () => {
       environmentalContactDamageState.state.set(environmentalContactDamageInitial)
@@ -315,8 +309,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     resolveTargetedPrimaryAttack: gameplay.resolveTargetedPrimaryAttack,
     advanceMiningProgress: gameplay.advanceMiningProgress,
     isLegacyGameplayItemType,
-    isSwordItem,
-    pendingMeleeAttacks: new Map(),
     projectEnchantedItem,
     miningLootContextForItem: gameplay.miningLootContextForItem,
     requestMeleeAttack: gameplay.requestMeleeAttack,
@@ -942,10 +934,14 @@ describe('tick post-frame processing', () => {
     expect(arrowCount).toBe(0)
   })
 
-  it('queues a fixed melee request and remembers the selected sword for settlement', async () => {
+  const queueMeleeRequest = async (
+    prepare: (world: H5bPostFrameContext['h5a']['world']) => void,
+    hotbarIndex = 0,
+  ) => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
-    Effect.runSync(world.inventory.add('wooden_sword', 1))
+    prepare(world)
+    harness.context.h5a.state.selectedHotbarIndex.set(hotbarIndex)
     const target = Effect.runSync(world.entities.spawn({
       kind: EntityKind('zombie'),
       feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(-2)),
@@ -973,11 +969,127 @@ describe('tick post-frame processing', () => {
       ticksTotal: 5,
     })
 
-    expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingMeleeAttacks))).toEqual([
-      { ...request, requestId: 'melee-attack-1' },
+    return { context, request, queued: Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingMeleeAttacks)) }
+  }
+
+  it('queues a fixed melee request that names the selected weapon slot for gameplay to wear', async () => {
+    const { context, request, queued } = await queueMeleeRequest((world) => {
+      Effect.runSync(world.inventory.add('wooden_sword', 1))
+    })
+
+    expect(queued).toEqual([
+      { ...request, requestId: 'melee-attack-1', toolLocation: { _tag: 'Inventory', slotIndex: 0 } },
     ])
-    expect(context.pendingMeleeAttacks.get('melee-attack-1')).toEqual({ slotIndex: 0, item: 'wooden_sword' })
     expect(context.state.primaryAttackGestureConsumed.get()).toBe(true)
+  })
+
+  it('names the selected hotbar slot, not the first one, in the melee request', async () => {
+    const { queued } = await queueMeleeRequest((world) => {
+      Effect.runSync(world.inventory.add('stone', 1))
+      Effect.runSync(world.inventory.add('iron_sword', 1))
+    }, 1)
+
+    expect(queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 1 } }])
+  })
+
+  it('names the slot for a bare hand and for a held item that is not a tool', async () => {
+    const bare = await queueMeleeRequest(() => undefined)
+    const block = await queueMeleeRequest((world) => {
+      Effect.runSync(world.inventory.add('stone', 1))
+    })
+
+    expect(bare.queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 0 } }])
+    expect(block.queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 0 } }])
+  })
+
+  it('drains finished melee results every tick so the result list does not grow', async () => {
+    const harness = await makeContext(cell(false))
+    const state = harness.context.h5a.gameplayState
+    const target = { id: EntityId('mx-gameplay:test-target'), distance: 2 }
+    Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
+      ...results,
+      { requestId: 'melee-attack-1', success: true as const, target },
+      { requestId: 'melee-attack-2', success: false as const, outcome: 'PlayerDead' as const },
+    ]))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(Effect.runSync(gameplay.drainMeleeAttackResults(state))).toEqual([])
+  })
+
+  describe('metadata of emptied inventory slots', () => {
+    const sharpSword: gameplay.EnchantedItem = {
+      item: 'wooden_sword',
+      durability: { current: 59, max: 59 },
+      enchantments: [{ id: 'sharpness', level: EnchantmentLevel(1) }],
+    }
+    const tick = (harness: Awaited<ReturnType<typeof makeContext>>) => runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+    const tagSlotZero = (harness: Awaited<ReturnType<typeof makeContext>>) => {
+      harness.enchantedItems.set('0', sharpSword)
+      harness.customNames.set('0', 'Old Faithful')
+    }
+
+    it('drops the metadata of a slot that gameplay emptied by breaking its tool', async () => {
+      const harness = await makeContext(cell(false))
+      const world = harness.context.h5a.world
+      Effect.runSync(world.inventory.add('wooden_sword', 1))
+      tagSlotZero(harness)
+      harness.customNames.set('equipment:head', 'Helm')
+      harness.customNames.set('container:chest-1:0', 'Chest item')
+      expect(Effect.runSync(world.inventory.damageAt({ _tag: 'Inventory', slotIndex: 0 }, 59))._tag).toBe('Broken')
+
+      tick(harness)
+
+      expect(harness.enchantedItems.has('0')).toBe(false)
+      expect(harness.customNames.has('0')).toBe(false)
+      expect([...harness.customNames.keys()].sort()).toEqual(['container:chest-1:0', 'equipment:head'])
+      expect(harness.sessionDirtyCount()).toBe(1)
+    })
+
+    it('keeps the metadata of a slot that still holds its item', async () => {
+      const harness = await makeContext(cell(false))
+      Effect.runSync(harness.context.h5a.world.inventory.add('wooden_sword', 1))
+      tagSlotZero(harness)
+
+      tick(harness)
+
+      expect(harness.enchantedItems.get('0')).toEqual(sharpSword)
+      expect(harness.customNames.get('0')).toBe('Old Faithful')
+      expect(harness.sessionDirtyCount()).toBe(0)
+    })
+
+    it('keeps the metadata through a pick-up and place across ticks', async () => {
+      const harness = await makeContext(cell(false))
+      const inventory = harness.context.h5a.world.inventory
+      Effect.runSync(inventory.add('wooden_sword', 1))
+      tagSlotZero(harness)
+
+      const pickedUp = Effect.runSync(inventory.click({ _tag: 'LeftClick', slotIndex: 0, carried: undefined }))
+      if (pickedUp._tag !== 'PickedUp') throw new Error(`expected PickedUp, got ${pickedUp._tag}`)
+      // The player UI moves a picked-up stack's metadata off the slot and onto the cursor.
+      harness.enchantedItems.delete('0')
+      harness.customNames.delete('0')
+      tick(harness)
+      expect(Effect.runSync(inventory.snapshot).slots[0]).toBeUndefined()
+
+      const placed = Effect.runSync(inventory.click({ _tag: 'LeftClick', slotIndex: 0, carried: pickedUp.carried }))
+      if (placed._tag !== 'Placed') throw new Error(`expected Placed, got ${placed._tag}`)
+      harness.enchantedItems.set('0', sharpSword)
+      harness.customNames.set('0', 'Old Faithful')
+      tick(harness)
+
+      expect(harness.enchantedItems.get('0')).toEqual(sharpSword)
+      expect(harness.customNames.get('0')).toBe('Old Faithful')
+      expect(harness.sessionDirtyCount()).toBe(0)
+    })
   })
 
   it('queues a crop harvest before changing its block', async () => {

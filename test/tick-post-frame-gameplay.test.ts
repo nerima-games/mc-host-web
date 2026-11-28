@@ -1,10 +1,10 @@
-import { AngleRadians, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityId, EntityIdSchema, EpochMillis, fixedClock, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
 import {
   type InputSnapshot,
   defaultBindings,
   INITIAL_INPUT_SEQUENCE,
 } from '@nerima-games/mc-render'
-import { CropSnapshotSchema, DomainEventBus, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, BIOMES, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
@@ -74,7 +74,11 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'blaze_powder' | 'potion_of_poison'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword'
+  /** Durability points already worn off the selected item before the frame. */
+  selectedItemWear?: number
+  /** A zombie one block and a half in front of the player, at full health. */
+  zombieAhead?: boolean
   brewingEventBusUnavailable?: boolean
   nearbyVillager?: PersistedVillager
   endFeatureResult?: boolean
@@ -103,6 +107,22 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   }
   if (options.selectedItem !== undefined) {
     Effect.runSync(world.inventory.add(options.selectedItem, 1))
+    if (options.selectedItemWear !== undefined) {
+      Effect.runSync(world.inventory.damageAt({ _tag: 'Inventory', slotIndex: 0 }, options.selectedItemWear))
+    }
+  }
+  if (options.zombieAhead === true) {
+    const pose = Effect.runSync(world.player.pose)
+    Effect.runSync(world.entities.spawn({
+      kind: EntityKind('zombie'),
+      feetPosition: position(
+        PositionAxis(pose.feetPosition.x),
+        PositionAxis(pose.feetPosition.y),
+        PositionAxis(pose.feetPosition.z - 1.5),
+      ),
+      healthPoints: EntityHealthPoints(20),
+      behaviour: gameplay.hostileMobSnapshot(undefined),
+    }))
   }
   if (options.hungry) Effect.runSync(world.vitals.restore({
     ...Effect.runSync(world.vitals.snapshot), hungerPoints: HungerPoints(10),
@@ -1356,6 +1376,81 @@ describe('tick post-frame gameplay processing', () => {
         block: Option.getOrThrow(blockIdOf('end_portal')),
       })
       expect(harness.endAudioCalls.map(({ cue }) => cue)).toEqual(['dragonHurt', 'dragonReward', 'exitPortal'])
+    })
+  })
+})
+
+describe('melee attack named by the selected slot', () => {
+  const ZOMBIE_HEALTH = 20
+
+  const attackSelectedSlot = (harness: Harness) => {
+    const state = harness.context.h5a.gameplayState
+    const pose = Effect.runSync(harness.world.player.pose)
+    Effect.runSync(gameplay.requestMeleeAttack(state, {
+      requestId: 'melee-attack-1',
+      origin: position(
+        PositionAxis(pose.feetPosition.x),
+        PositionAxis(pose.feetPosition.y + 1.62),
+        PositionAxis(pose.feetPosition.z),
+      ),
+      direction: position(PositionAxis(0), PositionAxis(0), PositionAxis(-1)),
+      reach: AttackRangeDistance(3),
+      damage: 1,
+      toolLocation: { _tag: 'Inventory', slotIndex: 0 },
+    }))
+    Effect.runSync(harness.runInteractions())
+    const results = Effect.runSync(gameplay.drainMeleeAttackResults(state))
+    const roster = Effect.runSync(harness.coordinator.snapshot(
+      gameplay.GAMEPLAY_ENTITIES_OWNER_ID,
+      gameplay.GameplayEntityRosterSchema,
+    )).state
+    const zombie = roster.entities.find((entity) => entity.kind === 'zombie')
+    const storage = Effect.runSync(harness.coordinator.snapshot(
+      gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+      PlayerStorageSnapshotSchema,
+    )).state
+    return { results, zombieHealth: Number(zombie?.healthPoints), storage }
+  }
+
+  it('hits for the held sword and wears it once', async () => {
+    await withHarness({ selectedItem: 'iron_sword', zombieAhead: true }, (harness) => {
+      const { results, zombieHealth, storage } = attackSelectedSlot(harness)
+
+      expect(results).toMatchObject([{ requestId: 'melee-attack-1', success: true }])
+      expect(zombieHealth).toBe(ZOMBIE_HEALTH - 6)
+      expect(storage.inventory.slots[0]).toMatchObject({ item: 'iron_sword', count: 1 })
+      expect(storage.inventoryDurability[0]).toEqual({ current: 249, max: 250 })
+    })
+  })
+
+  it('hits for bare hands when the slot is empty and wears nothing', async () => {
+    await withHarness({ zombieAhead: true }, (harness) => {
+      const { results, zombieHealth, storage } = attackSelectedSlot(harness)
+
+      expect(results).toMatchObject([{ requestId: 'melee-attack-1', success: true }])
+      expect(zombieHealth).toBe(ZOMBIE_HEALTH - 1)
+      expect(storage.inventory.slots[0]).toBeUndefined()
+    })
+  })
+
+  it('hits for bare hands with a held block and leaves the stack intact', async () => {
+    await withHarness({ selectedItem: 'stone', zombieAhead: true }, (harness) => {
+      const { results, zombieHealth, storage } = attackSelectedSlot(harness)
+
+      expect(results).toMatchObject([{ requestId: 'melee-attack-1', success: true }])
+      expect(zombieHealth).toBe(ZOMBIE_HEALTH - 1)
+      expect(storage.inventory.slots[0]).toMatchObject({ item: 'stone', count: 1 })
+    })
+  })
+
+  it('lands the hit and breaks a sword that has one durability point left', async () => {
+    await withHarness({ selectedItem: 'wooden_sword', selectedItemWear: 58, zombieAhead: true }, (harness) => {
+      const { results, zombieHealth, storage } = attackSelectedSlot(harness)
+
+      expect(results).toMatchObject([{ requestId: 'melee-attack-1', success: true }])
+      expect(zombieHealth).toBe(ZOMBIE_HEALTH - 4)
+      expect(storage.inventory.slots[0]).toBeUndefined()
+      expect(storage.inventoryDurability[0]).toBeNull()
     })
   })
 })

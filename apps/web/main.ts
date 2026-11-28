@@ -211,7 +211,6 @@ import {
   canFireBow,
   cancelFishing,
   durabilityWearWithEnchantments,
-  drainMeleeAttackResults,
   drainPortalTravels,
   drainPlayerDamages,
   drainPlayerHeals,
@@ -570,22 +569,6 @@ const EQUIPMENT_ONLY_ITEM_TYPES = [
 ] as const satisfies ReadonlyArray<ItemStack['item']>
 
 type EquipmentOnlyItemType = (typeof EQUIPMENT_ONLY_ITEM_TYPES)[number]
-
-type SwordItem =
-  | 'wooden_sword'
-  | 'stone_sword'
-  | 'iron_sword'
-  | 'diamond_sword'
-
-const SWORD_ITEM_NAMES: ReadonlySet<string> = new Set<SwordItem>([
-  'wooden_sword',
-  'stone_sword',
-  'iron_sword',
-  'diamond_sword',
-])
-
-const isSwordItem = (item: ItemStack['item']): item is SwordItem =>
-  SWORD_ITEM_NAMES.has(item)
 
 type GameplayUseItemType = Exclude<ItemStack['item'], EquipmentOnlyItemType>
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -2248,48 +2231,12 @@ const bootGame = async (
   let projectileRuntimeState = initialProjectileRuntimeState()
   let eyeOfEnderRuntimeState = initialEyeOfEnderRuntimeState()
   let nextEyeOfEnderBreaks: boolean | undefined
-  const pendingMeleeAttacks = new Map<
-    string,
-    { readonly slotIndex: number; readonly item: SwordItem }
-  >()
   const bowInteractionLocked = (): boolean =>
     bowUseState._tag === 'Drawing'
   const resetBowUse = (): void => {
     bowUseState = IDLE_BOW_USE
     Effect.runSync(Ref.set(gameplayState.pendingBowShots, []))
     Effect.runSync(Ref.set(gameplayState.bowShotResults, []))
-  }
-  const settleMeleeAttackResults = (): void => {
-    for (const result of Effect.runSync(drainMeleeAttackResults(gameplayState))) {
-      const pending = pendingMeleeAttacks.get(result.requestId)
-      if (pending === undefined) continue
-
-      pendingMeleeAttacks.delete(result.requestId)
-      if (!result.success) continue
-
-      const currentItem = Effect.runSync(world.inventory.snapshot)
-        .slots[pending.slotIndex]?.item ?? null
-      if (currentItem !== pending.item) continue
-
-      const enchantedItem = projectedInventoryEnchantedItem(pending.slotIndex)
-      const appliedWear = enchantedItem === null
-        ? 1
-        : durabilityWearWithEnchantments(1, enchantedItem, [Math.random()])
-      if (appliedWear === 0) continue
-      const damageResult = Effect.runSync(
-        world.inventory.damageAt(
-          { _tag: 'Inventory', slotIndex: pending.slotIndex },
-          appliedWear,
-        ),
-      )
-      if (damageResult._tag === 'Broken') {
-        enchantedItems.delete(String(pending.slotIndex))
-        customNames.delete(String(pending.slotIndex))
-      }
-      if (damageResult._tag === 'Damaged' || damageResult._tag === 'Broken') {
-        markSessionDirty()
-      }
-    }
   }
   const pendingBlockUses = new Map<
     string,
@@ -3792,7 +3739,6 @@ const bootGame = async (
       sendEntityCommand,
       applyPortalTravels,
       applyPlayerDamage,
-      settleMeleeAttackResults,
       alignActiveDimension,
       resetSimState,
       resolveFallDamage,
@@ -3829,8 +3775,6 @@ const bootGame = async (
       resolveTargetedPrimaryAttack,
       advanceMiningProgress,
       isLegacyGameplayItemType,
-      isSwordItem,
-      pendingMeleeAttacks,
       projectEnchantedItem,
       miningLootContextForItem,
       requestMeleeAttack,

@@ -3,7 +3,7 @@ import { Cause, Effect, Exit, Option, Ref, Result } from 'effect'
 import { AngleRadians, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, enchantmentLevel, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
+import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
@@ -16,6 +16,7 @@ export const runTickPostFrame = (
 ): Effect.Effect<H5bPostFrameResult, Effect.Error<
   | ReturnType<H5bPostFrameContext['resolveTargetedPrimaryAttack']>
   | ReturnType<H5bPostFrameContext['applyPortalTravels']>
+  | H5bPostFrameContext['h5a']['world']['inventory']['snapshot']
 > | Result.Result.Failure<
   | ReturnType<H5bPostFrameContext['applyWorldExplosion']>
   | ReturnType<H5bPostFrameContext['isGameplayBlockSolid']>
@@ -54,7 +55,6 @@ export const runTickPostFrame = (
     sendEntityCommand,
     applyPortalTravels,
     applyPlayerDamage,
-    settleMeleeAttackResults,
     alignActiveDimension,
     resetSimState: resetSimStateAction,
     resolveFallDamage,
@@ -93,8 +93,6 @@ export const runTickPostFrame = (
     requestMeleeAttack,
     requestBlockBreak,
     requestPotatoHarvest,
-    isSwordItem,
-    pendingMeleeAttacks,
     pendingItemUses,
     spawnDroppedItems,
   } = context
@@ -483,9 +481,24 @@ export const runTickPostFrame = (
     }
     deadAfterFrame = playerIsDead()
 
-    // A portal may change dimension in the same frame that gameplay confirms a
-    // attack. Settle confirmations before dimension reset clears the outboxes.
-    settleMeleeAttackResults()
+    // A portal may change dimension in the same frame that gameplay confirms an
+    // attack. Drain the results before dimension reset clears the outboxes. The host keeps
+    // no state per swing (gameplay wears the weapon), but the result list only shrinks when drained.
+    yield* drainMeleeAttackResults(gameplayState)
+
+    // mx-gameplay removes a broken tool from the inventory without reporting it, so metadata
+    // left on a now-empty inventory slot would pass to the next item stored there. Only
+    // slot keys (decimal indices) are pruned: equipment and container keys are cleared by
+    // their own paths, and multiplayer replaces both maps from server messages.
+    if (multiplayer === undefined) {
+      const { slots } = yield* world.inventory.snapshot
+      for (const key of new Set([...enchantedItems.keys(), ...customNames.keys()])) {
+        if (!/^\d+$/u.test(key) || slots[Number(key)] !== undefined) continue
+        enchantedItems.delete(key)
+        customNames.delete(key)
+        markSessionDirty()
+      }
+    }
 
     let postFramePose = Effect.runSync(playerApi.pose)
     let dimensionAfterFrame = Effect.runSync(playerApi.dimension)
@@ -1042,18 +1055,13 @@ export const runTickPostFrame = (
           if (attackTriggered) {
             nextMeleeAttackRequestId += 1
             const requestId = `melee-attack-${String(nextMeleeAttackRequestId)}`
-            Effect.runSync(
-              requestMeleeAttack(gameplayState, {
-                ...resolution.request,
-                requestId,
-              }),
-            )
-            if (selectedItem !== null && isSwordItem(selectedItem)) {
-              pendingMeleeAttacks.set(requestId, {
-                slotIndex: selectedSlotIndex,
-                item: selectedItem,
-              })
-            }
+            yield* requestMeleeAttack(gameplayState, {
+              ...resolution.request,
+              requestId,
+              // mx-gameplay derives damage and enchantments from this slot and wears the
+              // weapon in the same commit as the hit, so the host must not wear it again.
+              toolLocation: { _tag: 'Inventory', slotIndex: selectedSlotIndex },
+            })
             primaryAttackGestureConsumed = true
             markSessionDirty()
           }
