@@ -27,7 +27,6 @@ import {
   EntityHealthPoints,
   DimensionIdSchema,
   encodeBlockState,
-  ChunkAxis,
   type QaOperation,
   type QaNamespaceName,
   type QaOperationName,
@@ -51,7 +50,9 @@ import {
   nearestStrongholdSite,
   overworldToNether,
   surfaceHeightAt,
-  villageVillagerSpawnsForChunk,
+  VILLAGE_REGION_SIZE,
+  villageSiteForRegion,
+  villageVillagerSpawnsForSite,
   NoiseSeed,
   type ChunkStoreApi,
   type ChunkStoreError,
@@ -2119,58 +2120,32 @@ export const makeQaSurface = (
   }
 
   const seedVillageTradingEncounter = () => {
-    let villager: PersistedVillager | undefined
-    // mc-worldgen 0.2.0's village placement is sparser than the org's
-    // previous algorithm: for `WORLD_SEED`, the nearest village to the
-    // origin is at chunk (-204, -15) — Chebyshev radius 204, confirmed by an
-    // exhaustive scan out to radius 300 finding nothing closer. The old
-    // bound of 64 predates that placement change and no longer reaches any
-    // village at all for this seed. 256 keeps comfortable margin above the
-    // measured 204 without scanning an unbounded area.
-    for (let radius = 0; radius <= 256 && villager === undefined; radius += 1) {
-      for (let cx = -radius; cx <= radius && villager === undefined; cx += 1) {
-        for (const cz of new Set([-radius, radius])) {
-          // Loop coordinates are integer chunks and the active session seed is validated at startup.
-          const spawn = Result.getOrThrow(villageVillagerSpawnsForChunk(
-            NoiseSeed(getActiveSeed()),
-            ChunkAxis(cx),
-            ChunkAxis(cz),
-            (x, z) => {
-              const surfaceY = surfaceHeightAt(NoiseSeed(getActiveSeed()), x, z)
-              return {
-                biome: biomeFor(NoiseSeed(getActiveSeed()), x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
-                surfaceY,
-                seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
-              }
-            },
-          ))[0]
-          if (spawn !== undefined) {
-            Effect.runSync(streamAround(getCurrentChunkContext(), spawn.x, spawn.z))
-            villager = villagerResidents.get(spawn.id)
-            break
-          }
-        }
+    // Walk whole village siting regions, nearest ring first. A per-chunk probe re-runs the
+    // siting of every region the chunk overlaps, so scanning chunk by chunk out to the first
+    // village (about 930 blocks from the origin for `WORLD_SEED`) blocked the frame boundary
+    // for minutes. The search bound is the old 256 chunks, expressed in regions.
+    const seed = NoiseSeed(getActiveSeed())
+    const sampleTerrain = (x: BlockAxis, z: BlockAxis) => {
+      const surfaceY = surfaceHeightAt(seed, x, z)
+      return {
+        biome: biomeFor(seed, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
+        surfaceY,
+        seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
       }
-      for (let cz = -radius + 1; cz < radius && villager === undefined; cz += 1) {
-        for (const cx of new Set([-radius, radius])) {
-          const spawn = Result.getOrThrow(villageVillagerSpawnsForChunk(
-            NoiseSeed(getActiveSeed()),
-            ChunkAxis(cx),
-            ChunkAxis(cz),
-            (x, z) => {
-              const surfaceY = surfaceHeightAt(NoiseSeed(getActiveSeed()), x, z)
-              return {
-                biome: biomeFor(NoiseSeed(getActiveSeed()), x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
-                surfaceY,
-                seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
-              }
-            },
-          ))[0]
-          if (spawn !== undefined) {
-            Effect.runSync(streamAround(getCurrentChunkContext(), spawn.x, spawn.z))
-            villager = villagerResidents.get(spawn.id)
-            break
-          }
+    }
+    const searchRadiusRegions = Math.ceil((256 * 16) / VILLAGE_REGION_SIZE)
+    let villager: PersistedVillager | undefined
+    for (let radius = 0; radius <= searchRadiusRegions && villager === undefined; radius += 1) {
+      for (let regionX = -radius; regionX <= radius && villager === undefined; regionX += 1) {
+        for (let regionZ = -radius; regionZ <= radius && villager === undefined; regionZ += 1) {
+          if (Math.max(Math.abs(regionX), Math.abs(regionZ)) !== radius) continue
+          // Loop coordinates are integer regions and the active session seed is validated at startup.
+          const site = Result.getOrThrow(villageSiteForRegion(seed, regionX, regionZ, sampleTerrain))
+          if (Option.isNone(site)) continue
+          const spawn = villageVillagerSpawnsForSite(seed, site.value, sampleTerrain)[0]
+          if (spawn === undefined) continue
+          Effect.runSync(streamAround(getCurrentChunkContext(), spawn.x, spawn.z))
+          villager = villagerResidents.get(spawn.id)
         }
       }
     }
