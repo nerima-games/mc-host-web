@@ -98,7 +98,10 @@ test('equips armour and offhand, rejects invalid gear, persists, and applies arm
     { description: 'armored zombie contact damage' },
   )
   const armoredHit = await snapshot(page)
-  expect(armoredStart.vitals.healthPoints - armoredHit.vitals.healthPoints).toBeCloseTo(0.48, 5)
+  // One zombie contact is 3 damage on normal difficulty. Full iron armour is 15 armour points
+  // with no toughness, so the Java Edition formula gives
+  // 3 * (1 - min(20, max(15 / 5, 15 - 4 * 3 / (0 + 8))) / 25) = 3 * (1 - 13.5 / 25) = 1.38.
+  expect(armoredStart.vitals.healthPoints - armoredHit.vitals.healthPoints).toBeCloseTo(1.38, 5)
   for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
     expect(armoredHit.inventory.equipment[slot]!.durability!.current)
       .toBeLessThan(armoredStart.inventory.equipment[slot]!.durability!.current)
