@@ -96,8 +96,17 @@ jobs:
           retention-days: 7
 
   browser:
+    name: browser (${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      # Every shard must run to completion: a failing shard must not cancel the
+      # others, or its duration and pass/fail counts are lost.
+      fail-fast: false
+      matrix:
+        # shardTotal must equal the length of shardIndex.
+        shardIndex: [1, 2, 3, 4]
+        shardTotal: [4]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,4 +134,15 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run browser tests
-        run: pnpm e2e:browser
+        run: pnpm e2e:browser --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+
+      # playwright.config.ts writes test-results/e2e-browser.json (JSON reporter)
+      # next to the failure traces and screenshots; keep them per shard.
+      - name: Upload browser test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-browser-shard-${{ matrix.shardIndex }}-of-${{ matrix.shardTotal }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
