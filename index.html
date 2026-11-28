@@ -276,6 +276,15 @@
         display: none;
       }
 
+      /* mx-ui places a slot's tooltip absolutely just below the slot, so it covers
+         the slot beneath while the slot is focused or pressed and swallows clicks
+         and drags meant for it. mx-ui sets no pointer-events inline, so a plain
+         stylesheet rule wins. Unscoped because slots also render in the HUD hotbar
+         and the container panels. */
+      [data-mx-ui="slot-tooltip"] {
+        pointer-events: none;
+      }
+
       #trade-root {
         position: fixed;
         top: 50%;
