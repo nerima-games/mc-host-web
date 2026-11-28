@@ -9,6 +9,7 @@ import { waitForSimulationProgress } from './helpers/simulation-wait'
 const EYES_REQUIRED = 13
 
 type EntitySnapshot = {
+  readonly id: string
   readonly kind: string
   readonly healthPoints: number
   readonly item?: string
@@ -112,16 +113,33 @@ const collectMobDrop = async (
 
     const encounterSnapshot = await callQa<EndSnapshot>(page, command)
     const experienceBeforeKill = encounterSnapshot.vitals.totalExperience
+    // The command despawns every entity of this kind and then spawns one in the
+    // same frame operation, so the returned snapshot holds exactly the seeded
+    // mob. Naturally spawned mobs of the same kind appear later and are never
+    // the mob this encounter has to kill, so track the seeded id, not the kind.
+    const seededMobs = encounterSnapshot.entities.filter((entity) => entity.kind === mob)
+    const [seededMob] = seededMobs
+    if (seededMob === undefined || seededMobs.length !== 1) {
+      throw new Error(`${command} must leave exactly one ${mob}; found ${String(seededMobs.length)}`)
+    }
+    const seededMobId = seededMob.id
+    const seededMobPresent = async (): Promise<boolean> => (
+      (await snapshot(page)).entities.some((entity) => entity.id === seededMobId)
+    )
     await expect.poll(async () => (
-      (await snapshot(page)).entities.find((entity) => entity.kind === mob)?.healthPoints
+      (await snapshot(page)).entities.find((entity) => entity.id === seededMobId)?.healthPoints
     )).toBe(maximumHealth)
 
     for (let attack = 0; attack < maximumAttacks; attack += 1) {
-      // targetNearestHostile is the sole read of whether the mob is still
-      // present. A separate snapshot() taken first, in an earlier round trip,
-      // goes stale the instant the mob dies between that read and this one —
-      // the same shape as sampling a transient condition through two
-      // independently-latency-bound calls instead of one.
+      // Natural mobs of this kind keep `targetNearestHostile` from ever
+      // reporting "no hostile found", so the seeded mob's own presence ends the
+      // attack loop. It is still the nearest hostile (spawned 3 blocks away,
+      // natural spawns need 24+), so the command keeps aiming at it.
+      if (!(await seededMobPresent())) break
+      // The seeded mob can die between that read and this call. With no natural
+      // mob around the command then reports "no hostile found", which is the
+      // same outcome as the break above; with one around it retargets that mob
+      // for a swing, which the next presence check ends.
       try {
         await callQa(page, 'gameplay.targetNearestHostile')
       } catch (error) {
@@ -131,9 +149,7 @@ const collectMobDrop = async (
       await canvas.click({ delay: 50 })
       await page.waitForTimeout(300)
     }
-    await expect.poll(async () => (
-      (await snapshot(page)).entities.some((entity) => entity.kind === mob)
-    )).toBe(false)
+    await expect.poll(seededMobPresent).toBe(false)
     // Experience is drained after mob drops in the host frame, so this is the
     // settlement barrier before checking whether this encounter produced loot.
     await expect.poll(async () => (
