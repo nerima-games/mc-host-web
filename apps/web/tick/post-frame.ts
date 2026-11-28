@@ -93,8 +93,6 @@ export const runTickPostFrame = (
     requestMeleeAttack,
     requestBlockBreak,
     requestPotatoHarvest,
-    isSwordItem,
-    pendingMeleeAttacks,
     pendingItemUses,
     spawnDroppedItems,
   } = context
@@ -1046,14 +1044,11 @@ export const runTickPostFrame = (
               requestMeleeAttack(gameplayState, {
                 ...resolution.request,
                 requestId,
+                // mx-gameplay derives damage and enchantments from this slot and wears the
+                // weapon in the same commit as the hit, so the host must not wear it again.
+                toolLocation: { _tag: 'Inventory', slotIndex: selectedSlotIndex },
               }),
             )
-            if (selectedItem !== null && isSwordItem(selectedItem)) {
-              pendingMeleeAttacks.set(requestId, {
-                slotIndex: selectedSlotIndex,
-                item: selectedItem,
-              })
-            }
             primaryAttackGestureConsumed = true
             markSessionDirty()
           }

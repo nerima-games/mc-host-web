@@ -942,10 +942,14 @@ describe('tick post-frame processing', () => {
     expect(arrowCount).toBe(0)
   })
 
-  it('queues a fixed melee request and remembers the selected sword for settlement', async () => {
+  const queueMeleeRequest = async (
+    prepare: (world: H5bPostFrameContext['h5a']['world']) => void,
+    hotbarIndex = 0,
+  ) => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
-    Effect.runSync(world.inventory.add('wooden_sword', 1))
+    prepare(world)
+    harness.context.h5a.state.selectedHotbarIndex.set(hotbarIndex)
     const target = Effect.runSync(world.entities.spawn({
       kind: EntityKind('zombie'),
       feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(-2)),
@@ -973,11 +977,40 @@ describe('tick post-frame processing', () => {
       ticksTotal: 5,
     })
 
-    expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingMeleeAttacks))).toEqual([
-      { ...request, requestId: 'melee-attack-1' },
+    return { context, request, queued: Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingMeleeAttacks)) }
+  }
+
+  it('queues a fixed melee request that names the selected weapon slot for gameplay to wear', async () => {
+    const { context, request, queued } = await queueMeleeRequest((world) => {
+      Effect.runSync(world.inventory.add('wooden_sword', 1))
+    })
+
+    expect(queued).toEqual([
+      { ...request, requestId: 'melee-attack-1', toolLocation: { _tag: 'Inventory', slotIndex: 0 } },
     ])
-    expect(context.pendingMeleeAttacks.get('melee-attack-1')).toEqual({ slotIndex: 0, item: 'wooden_sword' })
+    // mx-gameplay wears the weapon in the hit's commit, so the host keeps no second wear record.
+    expect(context.pendingMeleeAttacks.size).toBe(0)
     expect(context.state.primaryAttackGestureConsumed.get()).toBe(true)
+  })
+
+  it('names the selected hotbar slot, not the first one, in the melee request', async () => {
+    const { queued } = await queueMeleeRequest((world) => {
+      Effect.runSync(world.inventory.add('stone', 1))
+      Effect.runSync(world.inventory.add('iron_sword', 1))
+    }, 1)
+
+    expect(queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 1 } }])
+  })
+
+  it('names the slot for a bare hand and for a held item that is not a tool', async () => {
+    const bare = await queueMeleeRequest(() => undefined)
+    const block = await queueMeleeRequest((world) => {
+      Effect.runSync(world.inventory.add('stone', 1))
+    })
+
+    expect(bare.queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 0 } }])
+    expect(block.queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 0 } }])
+    expect(bare.context.pendingMeleeAttacks.size + block.context.pendingMeleeAttacks.size).toBe(0)
   })
 
   it('queues a crop harvest before changing its block', async () => {
