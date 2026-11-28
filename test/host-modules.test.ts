@@ -89,6 +89,7 @@ const SMOKE_STAGE_ORDER = [
   'sim:physics',
   'gameplay:vehicles',
   'gameplay:interactions',
+  'gameplay:block-state-rules',
   'gameplay:fire',
   'gameplay:survival-hunger',
   'gameplay:entities',
@@ -103,9 +104,6 @@ const SMOKE_STAGE_ORDER = [
   'render:draw',
   'ui:hud-sync',
   'ui:overlay-sync',
-  // mx-gameplay 0.12.0 declares this stage only `after` interactions, so the
-  // planner places it last.
-  'gameplay:block-state-rules',
 ]
 
 // InputService and RedstoneWorldRuntime are built once into a Context, as
@@ -370,6 +368,7 @@ describe('host modules', () => {
         'sim:physics',
         'gameplay:vehicles',
         'gameplay:interactions',
+        'gameplay:block-state-rules',
         'gameplay:fire',
         'gameplay:survival-hunger',
         'gameplay:entities',
@@ -378,8 +377,6 @@ describe('host modules', () => {
         'redstone:power',
         'redstone:effects',
         'gameplay:time-weather',
-        // In no skeleton phase, so it runs per tick.
-        'gameplay:block-state-rules',
       ])
       expect(split.frameStages.map((stage) => stage.id)).toStrictEqual([
         'render:camera-mirror',

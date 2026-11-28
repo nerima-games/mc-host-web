@@ -171,9 +171,7 @@ overrides:
   '@nerima-games/mc-worldgen': 0.9.3
   '@nerima-games/mc-sim': 0.13.0
   '@nerima-games/mc-kernel': 0.19.0
-  '@nerima-games/mc-render': 0.15.1
   '@nerima-games/mc-meshing': 0.7.1
-  '@nerima-games/mx-ui': 0.11.1
   '@nerima-games/mx-gameplay': 0.14.0
 
 patchedDependencies:
@@ -187,8 +185,8 @@ importers:
         specifier: 0.7.0
         version: 0.7.0
       '@nerima-games/mc-compose':
-        specifier: 0.3.0
-        version: 0.3.0
+        specifier: 0.4.0
+        version: 0.4.0
       '@nerima-games/mc-kernel':
         specifier: 0.19.0
         version: 0.19.0
@@ -560,8 +558,8 @@ packages:
     resolution: {integrity: sha512-dUK1ULpoYAa1f/ykWwTZOM3BlCXXdiooHlXJocAi25h2oJ2VrGMH1+U0Ukf5VpF2uoq2N20ZqQ8+6uxdPESkOg==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-audio/0.7.0/8f633fa7e77497926fa3dbda1c9c21ac6e1d9c3e}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
-  '@nerima-games/mc-compose@0.3.0':
-    resolution: {integrity: sha512-us2ooovd3rf0gFx90/DPpBEKzGVK/paXrvjHevibsxGxnocyRj03GMz4Kw8jLgdCgI+6Lz25BYTg3TXq7RwYbQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-compose/0.3.0/ff21d22db90d15e68fe0345ea7d20f0119cd35cf}
+  '@nerima-games/mc-compose@0.4.0':
+    resolution: {integrity: sha512-BTlx01qShWSGbFB6FMEsHPYBacM3u8ERYd7VHZqSysx5XbdmzkMaqHfcZakrpV9KtlOjECglGsMh0HLkPfNqSQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-compose/0.4.0/b17571de97f9c6b26283f0a3f13cfaaa30faae72}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mc-kernel@0.19.0':
@@ -1525,7 +1523,7 @@ snapshots:
       '@nerima-games/mc-kernel': 0.19.0
       effect: 4.0.5
 
-  '@nerima-games/mc-compose@0.3.0':
+  '@nerima-games/mc-compose@0.4.0':
     dependencies:
       '@nerima-games/mc-kernel': 0.19.0
       '@nerima-games/mc-render': 0.15.1
