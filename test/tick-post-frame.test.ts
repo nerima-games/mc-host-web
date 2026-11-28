@@ -752,6 +752,49 @@ describe('tick post-frame processing', () => {
     expect(result?.deadAfterFrame).toBe(true)
   })
 
+  it('routes each queued player damage by what the gameplay stage already applied to it', async () => {
+    const harness = await makeContext(cell(false))
+    const at = position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5))
+    const source = EntityId('zombie-0')
+    const kind = EntityKind('zombie')
+    const events: ReadonlyArray<gameplay.PlayerDamageEvent> = [
+      { _tag: 'HostileContact', source, kind, at, damage: { amount: 1.38, cause: 'mob' } },
+      { _tag: 'Explosion', source, kind, at, explosion: { source: 'creeper', power: 3 }, damage: { amount: 2, cause: 'explosion' } },
+      { _tag: 'FireContact', at, damage: { amount: 1, cause: 'in_fire' } },
+      { _tag: 'StatusEffect', effect: 'poison', damage: { amount: 1, cause: 'poison' }, minimumHealthPoints: 1 },
+    ]
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.playerDamages, events))
+
+    const routed: Array<{ readonly cause: string; readonly mitigation: string | undefined }> = []
+    const base = inOverworld(harness.context)
+    const context: H5bPostFrameContext = {
+      ...base,
+      applyPlayerDamage: (damage, _minimumHealthPoints, mitigation) => {
+        routed.push({ cause: damage.cause, mitigation })
+      },
+    }
+
+    const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { pointerLockElement: null } })
+    try {
+      runTickPostFrame(context, {
+        frame: harness.input,
+        movement: inOverworldMovement(harness.movement),
+        ticksTotal: 5,
+      })
+    } finally {
+      if (priorDocument === undefined) Reflect.deleteProperty(globalThis, 'document')
+      else Object.defineProperty(globalThis, 'document', priorDocument)
+    }
+
+    expect(routed).toEqual([
+      { cause: 'mob', mitigation: 'applied' },
+      { cause: 'explosion', mitigation: 'applied' },
+      { cause: 'in_fire', mitigation: 'mitigated' },
+      { cause: 'poison', mitigation: undefined },
+    ])
+  })
+
   it('reports a wither explosion failure and stops later explosions', async () => {
     const harness = await makeContext(cell(false))
     const failure = { _tag: 'ExplosionValidationFailure', path: 'power', reason: 'fixture rejection' } as const

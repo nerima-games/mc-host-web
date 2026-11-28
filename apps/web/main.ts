@@ -2565,7 +2565,11 @@ const bootGame = async (
   // mx-ui exposes UiMount, but this host also owns specialized furnace, chest,
   // anvil, enchanting, and trade overlays, so it composes those screens here.
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full'
-  const hud = createHudView(document, hudParent, motion)
+  // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`. `respawnPlayer`
+  // is declared further down and only read when the button is clicked.
+  const hud = createHudView(document, hudParent, motion, {
+    onRespawn: () => deferToFrameBoundary(respawnPlayer),
+  })
   const inventoryView = createInventoryView(document, inventoryParent)
   const furnaceView = createFurnaceView(document, inventoryParent)
   const chestView = createChestStorageView(document, inventoryParent)
@@ -3235,7 +3239,6 @@ const bootGame = async (
     if (Result.isFailure(respawned)) console.error('[mc-compose] respawn failed', respawned.failure)
   }
 
-  inventoryRuntime.installRespawnListener(hudParent, respawnPlayer)
 
   renderPlayerUi()
   renderCrosshair()

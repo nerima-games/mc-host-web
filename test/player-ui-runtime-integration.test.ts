@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Option, Result, Schema } from 'effect'
-import { blockIdOf, PositionAxis, WorldWriteConflict } from '@nerima-games/mc-kernel'
+import { blockIdOf, EntityHealthPoints, PositionAxis, WorldWriteConflict } from '@nerima-games/mc-kernel'
 import { emptyFurnaceState, itemStack, type InventoryServiceApi } from '@nerima-games/mc-sim'
 import {
   createPlayerUiRuntimeHarness,
@@ -346,5 +346,74 @@ describe('player UI runtime world writes', () => {
     expect(Result.isFailure(result) ? result.failure : undefined).toBe(conflict)
     expect(harness.context.resolveExplosionEffects).not.toHaveBeenCalled()
     expect(harness.context.markSessionDirty).not.toHaveBeenCalled()
+  })
+})
+
+describe('player damage armour mitigation', () => {
+  // Iron armour is 15 armour points with no toughness: 3 damage becomes
+  // 3 * (1 - (15 - 4 * 3 / 8) / 25) = 1.38 under the vanilla 1.9+ formula.
+  const IRON_ARMOUR_HIT = { amount: 3, cause: 'mob' } as const
+  const ONE_HIT_AFTER_ARMOUR = 1.38
+
+  const makeDamageHarness = () => {
+    let healthPoints = 20
+    const equipment = {
+      slots: {
+        head: Result.getOrThrow(itemStack('iron_helmet', 1)),
+        chest: Result.getOrThrow(itemStack('iron_chestplate', 1)),
+        legs: Result.getOrThrow(itemStack('iron_leggings', 1)),
+        feet: Result.getOrThrow(itemStack('iron_boots', 1)),
+        offhand: null,
+      },
+    }
+    const damageAt = vi.fn(() => Effect.succeed({ _tag: 'Damaged' }))
+    const harness = createPlayerUiRuntimeHarness({
+      getMultiplayer: () => false,
+      getPlayerHealthPoints: () => healthPoints,
+      applyVitalsDamage: vi.fn((damage: { readonly amount: number }) => {
+        healthPoints -= damage.amount
+      }),
+      worldInventory: { equipmentSnapshot: Effect.succeed(equipment), damageAt } as unknown as InventoryServiceApi,
+    })
+    return { harness, damageAt, health: () => healthPoints }
+  }
+
+  it('reduces host-raised damage by armour once and wears the armour', () => {
+    const { harness, damageAt, health } = makeDamageHarness()
+
+    harness.runtime.applyPlayerDamage(IRON_ARMOUR_HIT)
+
+    expect(20 - health()).toBeCloseTo(ONE_HIT_AFTER_ARMOUR, 10)
+    expect(damageAt).toHaveBeenCalledTimes(4)
+    expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('subtracts damage the stage already armour-mitigated without reducing or wearing it again', () => {
+    const { harness, damageAt, health } = makeDamageHarness()
+
+    harness.runtime.applyPlayerDamage(
+      { amount: ONE_HIT_AFTER_ARMOUR, cause: 'in_fire' },
+      undefined,
+      'mitigated',
+    )
+
+    expect(20 - health()).toBeCloseTo(ONE_HIT_AFTER_ARMOUR, 10)
+    expect(damageAt).not.toHaveBeenCalled()
+    expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves damage the stage already subtracted from the vitals and only plays the hurt cue', () => {
+    const { harness, damageAt, health } = makeDamageHarness()
+
+    harness.runtime.applyPlayerDamage(
+      { amount: ONE_HIT_AFTER_ARMOUR, cause: 'mob' },
+      EntityHealthPoints(0),
+      'applied',
+    )
+
+    expect(health()).toBe(20)
+    expect(harness.context.applyVitalsDamage).not.toHaveBeenCalled()
+    expect(damageAt).not.toHaveBeenCalled()
+    expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
   })
 })
