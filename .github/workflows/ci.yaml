@@ -96,8 +96,8 @@ jobs:
           retention-days: 7
 
   browser:
-    name: browser (${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
-    runs-on: ubuntu-latest
+    name: ${{ matrix.profile && format('browser profile ({0})', matrix.runner) || format('browser ({0}/{1})', matrix.shardIndex, matrix.shardTotal) }}
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       # Every shard must run to completion: a failing shard must not cancel the
@@ -107,6 +107,12 @@ jobs:
         # shardTotal must equal the length of shardIndex.
         shardIndex: [1, 2, 3, 4]
         shardTotal: [4]
+        profile: [false]
+        include:
+          - profile: true
+            runner: ubuntu-24.04
+          - profile: true
+            runner: ubuntu-26.04
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,7 +140,14 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run browser tests
+        if: ${{ !matrix.profile }}
         run: pnpm e2e:browser --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+
+      - name: Profile browser frame stalls
+        if: matrix.profile
+        env:
+          HOST_E2E_FRAME_PROBE: '1'
+        run: pnpm e2e:browser e2e/smoke.e2e.ts --grep '#(4 the frame loop|12 a sustained session)'
 
       # playwright.config.ts writes test-results/e2e-browser.json (JSON reporter)
       # next to the failure traces and screenshots; keep them per shard.
@@ -142,7 +155,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: e2e-browser-shard-${{ matrix.shardIndex }}-of-${{ matrix.shardTotal }}
-          path: test-results/
+          name: ${{ matrix.profile && format('e2e-frame-profile-{0}', matrix.runner) || format('e2e-browser-shard-{0}-of-{1}', matrix.shardIndex, matrix.shardTotal) }}
+          path: |
+            test-results/
+            ${{ matrix.profile && 'dist/web/assets/*.js.map' || '' }}
           if-no-files-found: warn
           retention-days: 7

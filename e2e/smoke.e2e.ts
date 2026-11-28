@@ -21,11 +21,73 @@
  * #16 and #17 are OBSOLETE in the triage for exactly that reason, and nothing
  * here is allowed to reintroduce the shape.
  */
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { createWriteStream } from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+
+import { expect, test as base, type ConsoleMessage, type Page } from '@playwright/test'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const test = base.extend<{ chromiumFrameProfile: void }>({
+  chromiumFrameProfile: [async ({ browser }, use, testInfo) => {
+    if (process.env['HOST_E2E_FRAME_PROBE'] !== '1') {
+      await use()
+      return
+    }
+
+    const session = await browser.newBrowserCDPSession()
+    try {
+      await session.send('Tracing.start', {
+        transferMode: 'ReturnAsStream',
+        streamCompression: 'gzip',
+        streamFormat: 'json',
+        traceConfig: {
+          includedCategories: [
+            'toplevel',
+            'devtools.timeline',
+            'disabled-by-default-devtools.timeline',
+            'disabled-by-default-v8.cpu_profiler',
+            'gpu',
+            'cc',
+          ],
+        },
+      })
+      try {
+        await use()
+      } finally {
+        const complete = new Promise<{ stream?: string; dataLossOccurred: boolean }>((resolve) => {
+          session.once('Tracing.tracingComplete', resolve)
+        })
+        await session.send('Tracing.end')
+        const { stream, dataLossOccurred } = await complete
+        if (stream === undefined) throw new Error('Chromium tracing completed without a stream')
+
+        async function* chunks(handle: string): AsyncGenerator<Buffer> {
+          for (;;) {
+            const { data, base64Encoded, eof } = await session.send('IO.read', { handle, size: 256 * 1024 })
+            yield Buffer.from(data, base64Encoded ? 'base64' : 'utf8')
+            if (eof) return
+          }
+        }
+
+        try {
+          await pipeline(
+            Readable.from(chunks(stream)),
+            createWriteStream(testInfo.outputPath('chromium-frame-profile.json.gz')),
+          )
+        } finally {
+          await session.send('IO.close', { handle: stream })
+        }
+        if (dataLossOccurred) throw new Error('Chromium reported frame profile data loss')
+      }
+    } finally {
+      await session.detach()
+    }
+  }, { auto: true }],
+})
 
 /** docs/testing.md §3.3. Deliberately not the reference's `__TS_MINECRAFT_QA__`. */
 const QA_GLOBAL_KEY = '__NERIMA_GAMES_QA__'
