@@ -63,9 +63,9 @@
   "dependencies": {
     "@nerima-games/mc-audio": "0.7.0",
     "@nerima-games/mc-compose": "0.3.0",
-    "@nerima-games/mc-kernel": "0.18.0",
+    "@nerima-games/mc-kernel": "0.19.0",
     "@nerima-games/mc-physics": "0.6.0",
-    "@nerima-games/mc-render": "0.15.0",
+    "@nerima-games/mc-render": "0.15.1",
     "@nerima-games/mc-save": "0.8.0",
     "@nerima-games/mc-server": "0.2.0",
     "@nerima-games/mc-sim": "0.13.0",
