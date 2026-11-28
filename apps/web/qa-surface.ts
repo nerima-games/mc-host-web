@@ -88,6 +88,7 @@ import {
   advanceVillagerRestock,
   ENDERMAN_KIND,
   EYE_LEVEL_OFFSET,
+  MIN_SPAWN_DISTANCE_BLOCKS,
   PLAYER_HALF_WIDTH,
   ZOMBIE_KIND,
   emptyStatusEffectState,
@@ -947,7 +948,9 @@ export const makeQaSurface = (
               skyLight: SkyLightLevel(0),
               biome: 'plains',
               timeOfDay: 0,
-              distanceToPlayerBlocksXZ: 16,
+              // The mob stands next to the player on purpose; the spawn rule only
+              // sees this field, so report the nearest distance it accepts.
+              distanceToPlayerBlocksXZ: MIN_SPAWN_DISTANCE_BLOCKS,
             },
           }))
           markSessionDirty()
@@ -981,7 +984,8 @@ export const makeQaSurface = (
               skyLight: SkyLightLevel(0),
               biome: 'plains',
               timeOfDay: 0,
-              distanceToPlayerBlocksXZ: 16,
+              // See seedZombiePursuitEncounter: the mob is placed beside the player.
+              distanceToPlayerBlocksXZ: MIN_SPAWN_DISTANCE_BLOCKS,
             },
           }))
           applyPlayerDamage({ amount: 20, cause: 'mob' })
@@ -2580,8 +2584,12 @@ export const makeQaSurface = (
       swordSlot = Effect.runSync(world.inventory.snapshot).slots.findIndex((slot) => slot?.item === 'diamond_sword')
     }
     if (swordSlot >= 0 && swordSlot < 9) setSelectedHotbarIndex(swordSlot)
+    // Both fixture kinds go, not only `kind`: the first fixture mob would otherwise stay at
+    // this spawn point and `targetNearestHostile` would keep aiming at it.
     for (const entity of Effect.runSync(world.entities.snapshot).entities) {
-      if (entity.kind === kind) Effect.runSync(world.entities.despawn(entity.id))
+      if (entity.kind === ENDERMAN_KIND || entity.kind === BLAZE_KIND) {
+        Effect.runSync(world.entities.despawn(entity.id))
+      }
     }
     const pose = Effect.runSync(playerApi.pose)
     const target = {
