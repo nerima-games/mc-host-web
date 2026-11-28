@@ -1425,9 +1425,10 @@ export const createPlayerUiRuntime = (
       const block = yield* BlockId.result(reading.block)
       const type = yield* blockTypeOfId(block)
       if (type === 'air') return { resistance: 0, destructible: false }
-      const hardness = yield* propertyOfBlockId(block, 'hardness')
+      const blastResistance = yield* propertyOfBlockId(block, 'blastResistance')
+      // The planner requires a finite resistance; kernel uses Infinity for indestructible blocks.
       return {
-        resistance: destroysResistantBlocks ? 0 : hardness,
+        resistance: destroysResistantBlocks ? 0 : Math.min(blastResistance, Number.MAX_SAFE_INTEGER),
         destructible: type !== 'bedrock',
       }
     })

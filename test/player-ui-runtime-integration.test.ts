@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Option, Result, Schema } from 'effect'
-import { blockIdOf, EntityHealthPoints, PositionAxis, WorldWriteConflict } from '@nerima-games/mc-kernel'
+import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldWriteConflict } from '@nerima-games/mc-kernel'
 import { emptyFurnaceState, itemStack, type InventoryServiceApi } from '@nerima-games/mc-sim'
 import {
   createPlayerUiRuntimeHarness,
@@ -289,6 +289,7 @@ describe('H4b player UI runtime input paths', () => {
 // The kernel block registry always contains these vocabulary blocks.
 const AIR = Option.getOrThrow(blockIdOf('air'))
 const STONE = Option.getOrThrow(blockIdOf('stone'))
+const BEDROCK = Option.getOrThrow(blockIdOf('bedrock'))
 const EXPLOSION_CENTER = { x: 100.5, y: 64.5, z: 100.5 }
 const cellKey = (cell: { readonly x: number; readonly y: number; readonly z: number }): string =>
   `${String(cell.x)},${String(cell.y)},${String(cell.z)}`
@@ -317,6 +318,29 @@ describe('player UI runtime world writes', () => {
     expect(edits.every(({ position, block }) =>
       block === AIR && harness.state.blocks.get(cellKey(position)) === STONE)).toBe(true)
     expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+  })
+
+  it('keeps bedrock and the stone behind it intact during a normal explosion', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    fillStoneAroundExplosion(harness.state.blocks)
+    harness.state.blocks.set('100,64,100', BEDROCK)
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 3, 1, false)
+
+    expect(Result.isSuccess(result)).toBe(true)
+    expect(harness.calls.writeBlocks).not.toHaveBeenCalled()
+  })
+
+  it('uses the kernel stone blast resistance when planning a normal explosion', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    fillStoneAroundExplosion(harness.state.blocks)
+    expect(Result.getOrThrow(propertyOfBlockId(STONE, 'blastResistance'))).toBe(0)
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 3, 1, false)
+
+    expect(Result.isSuccess(result)).toBe(true)
+    const edits = harness.calls.writeBlocks.mock.calls.flatMap(([, batch]) => batch)
+    expect(edits.map(({ position }) => cellKey(position))).toContain('101,64,100')
   })
 
   it('submits no batch when an explosion destroys no block', () => {
