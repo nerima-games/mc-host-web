@@ -169,7 +169,9 @@ overrides:
   launch-editor: 2.14.2
   '@vitest/mocker': 5.0.5
   '@nerima-games/mc-worldgen': 0.9.3
-  '@nerima-games/mc-sim': 0.12.0
+  '@nerima-games/mc-sim': 0.13.0
+  '@nerima-games/mc-kernel': 0.18.0
+  '@nerima-games/mx-gameplay': 0.14.0
 
 patchedDependencies:
   '@types/three@0.186.0': f24dd792bcb58f32a179ae994bc14b1945dbbb990a5bf76a6ae1a0b4fcef9460
@@ -185,8 +187,8 @@ importers:
         specifier: 0.3.0
         version: 0.3.0
       '@nerima-games/mc-kernel':
-        specifier: 0.17.0
-        version: 0.17.0
+        specifier: 0.18.0
+        version: 0.18.0
       '@nerima-games/mc-physics':
         specifier: 0.6.0
         version: 0.6.0
@@ -200,14 +202,14 @@ importers:
         specifier: 0.2.0
         version: 0.2.0
       '@nerima-games/mc-sim':
-        specifier: 0.12.0
-        version: 0.12.0
+        specifier: 0.13.0
+        version: 0.13.0
       '@nerima-games/mc-worldgen':
         specifier: 0.9.3
         version: 0.9.3
       '@nerima-games/mx-gameplay':
-        specifier: 0.13.0
-        version: 0.13.0
+        specifier: 0.14.0
+        version: 0.14.0
       '@nerima-games/mx-multiplayer':
         specifier: 0.17.0
         version: 0.17.0
@@ -563,8 +565,8 @@ packages:
     resolution: {integrity: sha512-us2ooovd3rf0gFx90/DPpBEKzGVK/paXrvjHevibsxGxnocyRj03GMz4Kw8jLgdCgI+6Lz25BYTg3TXq7RwYbQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-compose/0.3.0/ff21d22db90d15e68fe0345ea7d20f0119cd35cf}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
-  '@nerima-games/mc-kernel@0.17.0':
-    resolution: {integrity: sha512-bESVzRxez+Z1bDdHxKQakLXjRS+lOriExskbVXJUvRz72GT6X+Pz69oo3RGgswX+I08nkFqI2tVqwB5Qvptx8g==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-kernel/0.17.0/65885798e5a5d4ca0cea4b53b09a702fa0e5eb19}
+  '@nerima-games/mc-kernel@0.18.0':
+    resolution: {integrity: sha512-KsYXphRGqSL/gcwkjpIz0mYj7qddC4H7W4SyywGBHdIrNAqg7RdR5gOsQrVtiVzLciFwZsrIjtHlnObcQqZ1+Q==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-kernel/0.18.0/811fae837c628646a32fa6eee695d369871c077f}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mc-meshing@0.7.0':
@@ -596,24 +598,16 @@ packages:
     engines: {node: '>=24.0.0', pnpm: '>=12.14.0'}
     hasBin: true
 
-  '@nerima-games/mc-sim@0.12.0':
-    resolution: {integrity: sha512-Kwj5E6Wbe662MbQWXGb22jzNWnN9DafLNGjdsUq+6rHTh1f6QqSdDy8ewAyK9U7w4YcvniZrdB0FCxvIaZLHog==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-sim/0.12.0/a7511b9d377bfc3f7723c029b1ac7b7d0cc2731a}
+  '@nerima-games/mc-sim@0.13.0':
+    resolution: {integrity: sha512-FEXBVWBX0LVNMgDYgkpGtqY5cWSM36eKJg1fnHwmhwSpaAQbJTklFX6QXNAjwzXFyck82BYoT9kUNF/q0KlItw==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-sim/0.13.0/692f419860b94a9629b75c479924d179c03cc59c}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mc-worldgen@0.9.3':
     resolution: {integrity: sha512-I0QzdoAuaqyiaHLZkUYRinsJh5ZqeqbGRiht9Ol4zVFDWrwyP6FmF5pt5/0YVEmuq494tBxiUmArN4LPVt32oQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-worldgen/0.9.3/1a62220ba472b4d6b024315748d002545109acb7}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
-  '@nerima-games/mx-gameplay@0.11.0':
-    resolution: {integrity: sha512-qpk/yzI83UJBnkzpQmzS34RsHnvDKOGu5v8IcHlfr3Ar3VFbiZZwCO9AJ8FOerC1Z7N3TfZFx65/R7huokYsKQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-gameplay/0.11.0/53cf7d1d37438ec679bff5c8a9daffbf9ba34f13}
-    engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
-
-  '@nerima-games/mx-gameplay@0.12.0':
-    resolution: {integrity: sha512-B0ZR0dnxdW6eo2oDRg3nV5KYslY3NcqG0g53C6CpPhX2JWiBT3dkqMDWaE8riDViBorvrBO5IO3OF6HK2gFrfA==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-gameplay/0.12.0/a29b5f9b5b946801f28e127e7671a30be47726c9}
-    engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
-
-  '@nerima-games/mx-gameplay@0.13.0':
-    resolution: {integrity: sha512-AKGZ6EeQGtCZS4hzbPGbYxqkhzb8pkI5PcUviWknkxHv1r8i4QkXxPgXnUG8iRycGL4P05XmflqJVM1iCAWorQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-gameplay/0.13.0/d7e7df0f10c2f0427ebbd2075b9c72659edb6571}
+  '@nerima-games/mx-gameplay@0.14.0':
+    resolution: {integrity: sha512-jWJ6sp2iy7tRfnCIGl1qj4kMyMDVmLRrfepj6Quf/5BACb+arL/jBfHy37wqWLFca/+F74+kkSGLKyt6tTNH3Q==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-gameplay/0.14.0/a23d81040a7b976f82a97dbd75716cc6487080e3}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mx-multiplayer@0.17.0':
@@ -1537,51 +1531,51 @@ snapshots:
 
   '@nerima-games/mc-audio@0.6.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       effect: 4.0.5
 
   '@nerima-games/mc-audio@0.7.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       effect: 4.0.5
 
   '@nerima-games/mc-compose@0.3.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-render': 0.11.0
       '@nerima-games/mc-save': 0.8.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-sim': 0.13.0
       '@nerima-games/mc-worldgen': 0.9.3
-      '@nerima-games/mx-gameplay': 0.11.0
+      '@nerima-games/mx-gameplay': 0.14.0
       '@nerima-games/mx-multiplayer': 0.17.0
       '@nerima-games/mx-redstone': 0.7.1
       '@nerima-games/mx-ui': 0.10.0
       effect: 4.0.5
 
-  '@nerima-games/mc-kernel@0.17.0':
+  '@nerima-games/mc-kernel@0.18.0':
     dependencies:
       effect: 4.0.5
 
   '@nerima-games/mc-meshing@0.7.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       effect: 4.0.5
 
   '@nerima-games/mc-noise@0.7.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       effect: 4.0.5
 
   '@nerima-games/mc-physics@0.6.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       effect: 4.0.5
 
   '@nerima-games/mc-render@0.11.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-meshing': 0.7.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-sim': 0.13.0
       '@nerima-games/mc-worldgen': 0.9.3
       '@types/three': 0.186.0(patch_hash=f24dd792bcb58f32a179ae994bc14b1945dbbb990a5bf76a6ae1a0b4fcef9460)
       effect: 4.0.5
@@ -1589,9 +1583,9 @@ snapshots:
 
   '@nerima-games/mc-render@0.15.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-meshing': 0.7.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-sim': 0.13.0
       '@nerima-games/mc-worldgen': 0.9.3
       '@types/three': 0.186.0(patch_hash=f24dd792bcb58f32a179ae994bc14b1945dbbb990a5bf76a6ae1a0b4fcef9460)
       effect: 4.0.5
@@ -1599,15 +1593,15 @@ snapshots:
 
   '@nerima-games/mc-save@0.8.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       effect: 4.0.5
 
   '@nerima-games/mc-server@0.2.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-kernel': 0.18.0
+      '@nerima-games/mc-sim': 0.13.0
       '@nerima-games/mc-worldgen': 0.9.3
-      '@nerima-games/mx-gameplay': 0.12.0
+      '@nerima-games/mx-gameplay': 0.14.0
       '@nerima-games/mx-multiplayer': 0.17.0
       '@nerima-games/mx-redstone': 0.7.1
       effect: 4.0.5
@@ -1616,9 +1610,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@nerima-games/mc-sim@0.12.0':
+  '@nerima-games/mc-sim@0.13.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-physics': 0.6.0
       '@nerima-games/mc-save': 0.8.0
       '@nerima-games/mc-worldgen': 0.9.3
@@ -1626,65 +1620,47 @@ snapshots:
 
   '@nerima-games/mc-worldgen@0.9.3':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-noise': 0.7.0
       '@nerima-games/mc-save': 0.8.0
       effect: 4.0.5
 
-  '@nerima-games/mx-gameplay@0.11.0':
+  '@nerima-games/mx-gameplay@0.14.0':
     dependencies:
-      '@nerima-games/mc-audio': 0.6.0
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-audio': 0.7.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-physics': 0.6.0
-      '@nerima-games/mc-sim': 0.12.0
-      '@nerima-games/mc-worldgen': 0.9.3
-      effect: 4.0.5
-
-  '@nerima-games/mx-gameplay@0.12.0':
-    dependencies:
-      '@nerima-games/mc-audio': 0.6.0
-      '@nerima-games/mc-kernel': 0.17.0
-      '@nerima-games/mc-physics': 0.6.0
-      '@nerima-games/mc-sim': 0.12.0
-      '@nerima-games/mc-worldgen': 0.9.3
-      effect: 4.0.5
-
-  '@nerima-games/mx-gameplay@0.13.0':
-    dependencies:
-      '@nerima-games/mc-audio': 0.6.0
-      '@nerima-games/mc-kernel': 0.17.0
-      '@nerima-games/mc-physics': 0.6.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-sim': 0.13.0
       '@nerima-games/mc-worldgen': 0.9.3
       effect: 4.0.5
 
   '@nerima-games/mx-multiplayer@0.17.0':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-kernel': 0.18.0
+      '@nerima-games/mc-sim': 0.13.0
       effect: 4.0.5
 
   '@nerima-games/mx-redstone@0.7.1':
     dependencies:
-      '@nerima-games/mc-kernel': 0.17.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-kernel': 0.18.0
+      '@nerima-games/mc-sim': 0.13.0
       '@nerima-games/mc-worldgen': 0.9.3
       effect: 4.0.5
 
   '@nerima-games/mx-ui@0.10.0':
     dependencies:
       '@nerima-games/mc-audio': 0.6.0
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-render': 0.11.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-sim': 0.13.0
       effect: 4.0.5
 
   '@nerima-games/mx-ui@0.11.0':
     dependencies:
       '@nerima-games/mc-audio': 0.6.0
-      '@nerima-games/mc-kernel': 0.17.0
+      '@nerima-games/mc-kernel': 0.18.0
       '@nerima-games/mc-render': 0.11.0
-      '@nerima-games/mc-sim': 0.12.0
+      '@nerima-games/mc-sim': 0.13.0
       effect: 4.0.5
 
   '@oxc-project/types@0.155.0': {}
