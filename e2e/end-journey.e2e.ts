@@ -133,19 +133,22 @@ const collectMobDrop = async (
     for (let attack = 0; attack < maximumAttacks; attack += 1) {
       // Natural mobs of this kind keep `targetNearestHostile` from ever
       // reporting "no hostile found", so the seeded mob's own presence ends the
-      // attack loop. It is still the nearest hostile (spawned 3 blocks away,
-      // natural spawns need 24+), so the command keeps aiming at it.
-      if (!(await seededMobPresent())) break
-      // The seeded mob can die between that read and this call. With no natural
-      // mob around the command then reports "no hostile found", which is the
-      // same outcome as the break above; with one around it retargets that mob
-      // for a swing, which the next presence check ends.
+      // attack loop. The command returns the gameplay snapshot of the frame it
+      // aimed in, so that snapshot is the only read of whether the seeded mob
+      // is still present: a separate snapshot() before it costs another frame
+      // boundary per swing and goes stale if the mob dies in between. The
+      // seeded mob is the nearest hostile (spawned 3 blocks away, natural
+      // spawns need 24+), so the command keeps aiming at it while it lives.
+      // When it already died, the command may aim at a natural mob once; the
+      // break below ends the loop before the swing.
+      let targeted: EndSnapshot
       try {
-        await callQa(page, 'gameplay.targetNearestHostile')
+        targeted = await callQa<EndSnapshot>(page, 'gameplay.targetNearestHostile')
       } catch (error) {
         if (error instanceof Error && error.message.includes('no hostile found')) break
         throw error
       }
+      if (!targeted.entities.some((entity) => entity.id === seededMobId)) break
       await canvas.click({ delay: 50 })
       await page.waitForTimeout(300)
     }
