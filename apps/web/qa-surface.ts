@@ -628,6 +628,14 @@ export const makeQaSurface = (
     input: Input,
     run: (input: Input['Type']) => unknown,
   ): QaOperation<Input, typeof Schema.Unknown, unknown> => makeQaOperation(name, input, (value) => lifecycle.atFrameBoundary(() => run(value)))
+  // An operation whose body is an Effect run to completion at the frame boundary. The body
+  // yields Effects (such as a spawn request) instead of running each with Effect.runSync.
+  const frameEffectOperation = (name: string, body: () => Effect.Effect<unknown, unknown>) => ({
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)(name),
+    input: Schema.Null,
+    output: Schema.Unknown,
+    run: () => lifecycle.atFrameBoundaryEffect(Effect.suspend(body)).pipe(Effect.map(jsonValue)),
+  })
   // Composition validates registrations without invoking handlers; acquire session state only on success.
   const moduleNamespaces = makeQaNamespaces([
     {
@@ -926,7 +934,7 @@ export const makeQaSurface = (
           }))
           return gameplaySnapshot()
         }),
-        seedZombiePursuitEncounter: frameOperation('seedZombiePursuitEncounter', Schema.Null, () => {
+        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', () => Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
           Effect.runSync(currentChunkStore.setBlock(blockPosition(8, 65, 10), blockIdOf('air')))
@@ -934,7 +942,15 @@ export const makeQaSurface = (
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
           resetSimState(true)
           const currentPose = Effect.runSync(playerApi.pose)
-          Effect.runSync(requestMobSpawn(gameplayState, {
+          // The QA spawn point is open ocean with one stone block under the player. Mob
+          // pathfinding finds no route from a cell without a floor, and a mob with no route
+          // neither walks nor falls, so give the zombie a floor and a walkable strip to the player.
+          for (let x = 8; x <= 13; x += 1) {
+            for (let z = 9; z <= 11; z += 1) {
+              yield* currentChunkStore.setBlock(blockPosition(x, 64, z), blockIdOf('stone'))
+            }
+          }
+          yield* requestMobSpawn(gameplayState, {
             kind: ZOMBIE_KIND,
             feetPosition: {
               x: PositionAxis(currentPose.feetPosition.x + 4),
@@ -953,11 +969,11 @@ export const makeQaSurface = (
               // sees this field, so report the nearest distance it accepts.
               distanceToPlayerBlocksXZ: MIN_SPAWN_DISTANCE_BLOCKS,
             },
-          }))
+          })
           markSessionDirty()
           return gameplaySnapshot()
-        }),
-        seedLethalZombieEncounter: frameOperation('seedLethalZombieEncounter', Schema.Null, () => {
+        })),
+        seedLethalZombieEncounter: frameEffectOperation('seedLethalZombieEncounter', () => Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(world.inventory.reset)
           Effect.runSync(world.inventory.add('stone_pickaxe', 1))
@@ -970,7 +986,7 @@ export const makeQaSurface = (
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
           resetSimState(true)
           const currentPose = Effect.runSync(playerApi.pose)
-          Effect.runSync(requestMobSpawn(gameplayState, {
+          yield* requestMobSpawn(gameplayState, {
             kind: ZOMBIE_KIND,
             feetPosition: {
               x: PositionAxis(currentPose.feetPosition.x + 0.5),
@@ -988,12 +1004,12 @@ export const makeQaSurface = (
               // See seedZombiePursuitEncounter: the mob is placed beside the player.
               distanceToPlayerBlocksXZ: MIN_SPAWN_DISTANCE_BLOCKS,
             },
-          }))
+          })
           applyPlayerDamage({ amount: 20, cause: 'mob' })
           markSessionDirty()
           renderPlayerUi()
           return gameplaySnapshot()
-        }),
+        })),
         seedFoodUseEncounter: frameOperation('seedFoodUseEncounter', Schema.Null, () => {
           respawnPlayer()
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
