@@ -1,9 +1,10 @@
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
-import { DROPPED_ITEM_PICKUP_RADIUS, isDroppedItemBehaviour, isHostileMobSnapshot } from '@nerima-games/mx-gameplay'
+import { DROPPED_ITEM_PICKUP_RADIUS, isDroppedItemBehaviour } from '@nerima-games/mx-gameplay'
 
 import type { SessionHead } from '../apps/web/session-persistence'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase } from './helpers/database'
+import { withoutNaturalMobs } from './helpers/entities'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
@@ -146,6 +147,12 @@ const seedGroundedMiningEncounter = async (page: Page): Promise<void> => {
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true')
 }
 
+// The roster this test made itself: natural spawns are excluded, everything
+// else (fixtures, drops) is kept so unexpected entries still fail the checks.
+const testMadeEntities = (
+  current: GameplaySnapshot,
+): ReadonlyArray<GameplaySnapshot['entities'][number]> => withoutNaturalMobs(current.entities)
+
 test('restores a dynamic entity with stable identity and state', async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
@@ -158,16 +165,15 @@ test('restores a dynamic entity with stable identity and state', async ({ page }
     'data-player-grounded',
     'true',
   )
-  const published = await snapshot(page)
-  expect(published.entities).toHaveLength(1)
+  const published = testMadeEntities(await snapshot(page))
+  expect(published).toHaveLength(1)
 
   await callQa(page, 'persistence.flush')
   await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
   await page.reload()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
-  const restored = await snapshot(page)
-  expect(restored.entities).toEqual(published.entities)
+  expect(testMadeEntities(await snapshot(page))).toEqual(published)
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])
 })
@@ -238,14 +244,6 @@ test('retains death-drop custom name and enchantments through reload and pickup'
   expect(faults.consoleErrors).toEqual([])
 })
 
-// Keep every non-ecosystem entity so unexpected entries still fail the roster checks.
-const nonEcosystemEntities = (
-  current: GameplaySnapshot,
-): ReadonlyArray<GameplaySnapshot['entities'][number]> =>
-  current.entities.filter(({ behaviour }) => !(
-    isHostileMobSnapshot(behaviour) && behaviour.behaviour?._tag === 'EcosystemMob'
-  ))
-
 test('isolates and restores entity rosters across dimensions and reload', async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
@@ -263,7 +261,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
   ): Promise<GameplaySnapshot> => {
     const maximumAttempts = 10
     const dropState = async () => {
-      const entities = nonEcosystemEntities(await snapshot(page))
+      const entities = testMadeEntities(await snapshot(page))
       const ids = new Set(entities.map(({ id }) => id))
       return {
         count: entities.length,
@@ -299,7 +297,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
       uniqueIds: true,
     })
     const current = await snapshot(page)
-    const newDrop = nonEcosystemEntities(current).find(({ id }) => !existingEntityIds.includes(id))
+    const newDrop = testMadeEntities(current).find(({ id }) => !existingEntityIds.includes(id))
     expect(newDrop?.kind).toBe('dropped_item')
     if (newDrop === undefined || !isDroppedItemBehaviour(newDrop.behaviour)) {
       throw new Error('new death drop has no dropped-item behaviour')
@@ -316,7 +314,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true')
   const priorOverworldSerial = Math.max(-1, ...(await snapshot(page)).entities.map(({ id }) => serial(id)))
   const overworld = await damageUntilNewDrop([])
-  const seededOverworld = nonEcosystemEntities(overworld)
+  const seededOverworld = testMadeEntities(overworld)
   const overworldDrop = seededOverworld[0]
   expect(overworld.dimension).toBe('overworld')
   expect(serial(overworldDrop?.id ?? '')).toBeGreaterThan(priorOverworldSerial)
@@ -325,9 +323,9 @@ test('isolates and restores entity rosters across dimensions and reload', async 
   await callQa(page, 'gameplay.enterNether')
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('nether')
   // Entering the nether must not carry the overworld's death drops with it.
-  expect(nonEcosystemEntities(await snapshot(page))).toEqual([])
+  expect(testMadeEntities(await snapshot(page))).toEqual([])
   const nether = await damageUntilNewDrop([])
-  const seededNether = nonEcosystemEntities(nether)
+  const seededNether = testMadeEntities(nether)
   expect(seededNether).toHaveLength(1)
   expect(seededNether[0]?.kind).toBe('dropped_item')
   // NOT an id-string comparison against `overworldDrop`: ids are minted
@@ -337,7 +335,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
   // and once natural spawns can consume serials ahead of a seeded entity,
   // that coincidence is no longer rare enough to treat as a leak signal.
   // The leak property — that the overworld's seeded entities did not carry
-  // into the nether roster — is what the empty-`nonEcosystemEntities` assertion
+  // into the nether roster — is what the empty-`testMadeEntities` assertion
   // just above already proved, by roster membership rather than by id.
 
   await callQa(page, 'persistence.flush')
@@ -346,7 +344,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('nether')
   const restoredNether = await snapshot(page)
-  const seededRestoredNether = nonEcosystemEntities(restoredNether)
+  const seededRestoredNether = testMadeEntities(restoredNether)
   // Compares the SEEDED subset only: the ecosystem's own population keeps
   // evolving in real time (including across a reload's round trip), so
   // asserting the full roster is byte-identical would just be asserting how
@@ -384,7 +382,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
     secondNether.pose.feetPosition.z - retainedNetherDrop.feetPosition.z,
   )).toBeGreaterThan(DROPPED_ITEM_PICKUP_RADIUS)
   const expandedNether = await damageUntilNewDrop(seededNether.map(({ id }) => id))
-  const seededExpandedNether = nonEcosystemEntities(expandedNether)
+  const seededExpandedNether = testMadeEntities(expandedNether)
   expect(seededExpandedNether).toHaveLength(2)
   const nextNether = seededExpandedNether.find(({ id }) => id !== seededNether[0]?.id)
   expect(serial(nextNether?.id ?? '')).toBeGreaterThan(serial(seededNether[0]?.id ?? ''))
@@ -392,7 +390,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
   await callQa(page, 'gameplay.enterOverworld')
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('overworld')
   const restoredOverworld = await snapshot(page)
-  const seededRestoredOverworld = nonEcosystemEntities(restoredOverworld)
+  const seededRestoredOverworld = testMadeEntities(restoredOverworld)
   expect(seededRestoredOverworld.map(({ id, kind }) => ({ id, kind }))).toEqual(
     seededOverworld.map(({ id, kind }) => ({ id, kind })),
   )
@@ -515,7 +513,7 @@ test('debounces dirty gameplay into a durable save without an explicit flush', a
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('pause-overlay')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
-  const published = await snapshot(page)
+  const frozen = await snapshot(page)
   // A live frame can spawn a mob after a save completes; wait for the frozen roster's own publication.
   await expect.poll(async () => {
     const head = await readPublishedHead()
@@ -524,8 +522,12 @@ test('debounces dirty gameplay into a durable save without an explicit flush', a
       pose: head?.pose,
       roster: head?.roster,
     }
-  }).toEqual({ newer: true, pose: published.pose, roster: durableEntityRoster(published) })
+  }).toEqual({ newer: true, pose: frozen.pose, roster: durableEntityRoster(frozen) })
   await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
+  // Taken only once the first save is published: `persistence.knownChunks`
+  // counts the chunks the save coordinator has published and is 0 for a new
+  // world until then, while a reload reports the saved set.
+  const published = await snapshot(page)
 
   await page.reload()
   await expect(page).toHaveURL(/\?session=e2e$/u)
