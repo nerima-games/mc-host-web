@@ -235,20 +235,14 @@ test.describe('smoke — the composed frame in a real browser', () => {
 
     const order = await page.locator('#stage-order').textContent()
 
-    // FOUR MODULES NOW, not three. `gameplayModule` joined when mx-gameplay
-    // shipped complete in-memory implementations of the four services it
-    // requires; its stages are placed HERE BY THE RESOLVER, from the `after`
-    // edges each one declares, not by the order this file registers them in.
-    //
-    // That is the property worth reading off this list: `gameplay:time-weather`
-    // lands after the redstone pair, and `gameplay:block-state-rules`, which
-    // declares only `after` interactions, lands last — neither placement is
-    // written anywhere in `apps/web/main.ts`. `render:input` is not registered:
-    // the host frame reads and ends the input itself.
+    // The skeleton places `gameplay:block-state-rules` after interactions,
+    // and `gameplay:time-weather` after the redstone pair. `render:input` is
+    // not registered: the host frame reads and ends the input itself.
     expect(order?.split(' ')).toEqual([
       'sim:physics',
       'gameplay:vehicles',
       'gameplay:interactions',
+      'gameplay:block-state-rules',
       'gameplay:fire',
       'gameplay:survival-hunger',
       'gameplay:entities',
@@ -263,7 +257,6 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'render:draw',
       'ui:hud-sync',
       'ui:overlay-sync',
-      'gameplay:block-state-rules',
     ])
   })
 
