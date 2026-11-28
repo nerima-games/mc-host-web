@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
-import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
@@ -19,7 +18,7 @@ type Equipment = {
 }
 
 type GameplaySnapshot = {
-  readonly vitals: NutritionSnapshot & { readonly healthPoints: number }
+  readonly vitals: { readonly healthPoints: number; readonly hungerPoints: number }
   readonly inventory: { readonly equipment: Equipment }
 }
 
@@ -89,12 +88,15 @@ test('equips armour and offhand, rejects invalid gear, persists, and applies arm
   expect(restoredEquipment).toEqual(savedEquipment)
 
   await callQa(page, 'gameplay.seedZombiePursuitEncounter')
-  const armoredStart = await snapshot(page)
-  // Zombie pursuit and contact damage need several simulated frames — see
-  // waitForSimulationProgress.
-  // The snapshot that first shows the hit is the one to measure: passive regeneration runs in
-  // real time and heals the player again before a later read, so add back the heals that the
-  // nutrition counters account for.
+  await callQa(page, 'gameplay.preparePotatoEating')
+  const armoredStart = await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.vitals.hungerPoints < 18,
+    { description: 'hunger below the regeneration threshold' },
+  )
+  expect(armoredStart.vitals.healthPoints).toBe(20)
+  // Measure the first snapshot showing contact damage while natural regeneration is disabled.
   const armoredHit = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
@@ -102,7 +104,6 @@ test('equips armour and offhand, rejects invalid gear, persists, and applies arm
     { description: 'armored zombie contact damage' },
   )
   const armoredDamage = armoredStart.vitals.healthPoints - armoredHit.vitals.healthPoints
-    + regenerationHeals(armoredStart.vitals, armoredHit.vitals)
   // One zombie contact is 3 damage on normal difficulty. Full iron armour is 15 armour points
   // with no toughness, so the Java Edition formula gives
   // 3 * (1 - min(20, max(15 / 5, 15 - 4 * 3 / (0 + 8))) / 25) = 3 * (1 - 13.5 / 25) = 1.38.
@@ -118,6 +119,7 @@ test('equips armour and offhand, rejects invalid gear, persists, and applies arm
   await expect.poll(async () => equipmentItems((await snapshot(page)).inventory.equipment))
     .toEqual({ ...expectedItems, head: null, chest: null, legs: null, feet: null })
   const unarmoredStart = await snapshot(page)
+  expect(unarmoredStart.vitals.hungerPoints).toBeLessThan(18)
   const unarmoredHit = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
@@ -125,6 +127,5 @@ test('equips armour and offhand, rejects invalid gear, persists, and applies arm
     { description: 'unarmored zombie contact damage' },
   )
   const unarmoredDamage = unarmoredStart.vitals.healthPoints - unarmoredHit.vitals.healthPoints
-    + regenerationHeals(unarmoredStart.vitals, unarmoredHit.vitals)
   expect(unarmoredDamage).toBeGreaterThan(armoredDamage)
 })
