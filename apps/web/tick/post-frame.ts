@@ -1040,15 +1040,13 @@ export const runTickPostFrame = (
           if (attackTriggered) {
             nextMeleeAttackRequestId += 1
             const requestId = `melee-attack-${String(nextMeleeAttackRequestId)}`
-            Effect.runSync(
-              requestMeleeAttack(gameplayState, {
-                ...resolution.request,
-                requestId,
-                // mx-gameplay derives damage and enchantments from this slot and wears the
-                // weapon in the same commit as the hit, so the host must not wear it again.
-                toolLocation: { _tag: 'Inventory', slotIndex: selectedSlotIndex },
-              }),
-            )
+            yield* requestMeleeAttack(gameplayState, {
+              ...resolution.request,
+              requestId,
+              // mx-gameplay derives damage and enchantments from this slot and wears the
+              // weapon in the same commit as the hit, so the host must not wear it again.
+              toolLocation: { _tag: 'Inventory', slotIndex: selectedSlotIndex },
+            })
             primaryAttackGestureConsumed = true
             markSessionDirty()
           }
