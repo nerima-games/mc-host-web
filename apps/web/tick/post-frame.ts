@@ -16,6 +16,7 @@ export const runTickPostFrame = (
 ): Effect.Effect<H5bPostFrameResult, Effect.Error<
   | ReturnType<H5bPostFrameContext['resolveTargetedPrimaryAttack']>
   | ReturnType<H5bPostFrameContext['applyPortalTravels']>
+  | H5bPostFrameContext['h5a']['world']['inventory']['snapshot']
 > | Result.Result.Failure<
   | ReturnType<H5bPostFrameContext['applyWorldExplosion']>
   | ReturnType<H5bPostFrameContext['isGameplayBlockSolid']>
@@ -484,6 +485,20 @@ export const runTickPostFrame = (
     // A portal may change dimension in the same frame that gameplay confirms a
     // attack. Settle confirmations before dimension reset clears the outboxes.
     settleMeleeAttackResults()
+
+    // mx-gameplay removes a broken tool from the inventory without reporting it, so metadata
+    // left on a now-empty inventory slot would pass to the next item stored there. Only
+    // slot keys (decimal indices) are pruned: equipment and container keys are cleared by
+    // their own paths, and multiplayer replaces both maps from server messages.
+    if (multiplayer === undefined) {
+      const { slots } = yield* world.inventory.snapshot
+      for (const key of new Set([...enchantedItems.keys(), ...customNames.keys()])) {
+        if (!/^\d+$/u.test(key) || slots[Number(key)] !== undefined) continue
+        enchantedItems.delete(key)
+        customNames.delete(key)
+        markSessionDirty()
+      }
+    }
 
     let postFramePose = Effect.runSync(playerApi.pose)
     let dimensionAfterFrame = Effect.runSync(playerApi.dimension)
