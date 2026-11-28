@@ -55,34 +55,31 @@ const test = base.extend<{ chromiumFrameProfile: void }>({
           ],
         },
       })
-      try {
-        await use()
-      } finally {
-        const complete = new Promise<{ stream?: string; dataLossOccurred: boolean }>((resolve) => {
-          session.once('Tracing.tracingComplete', resolve)
-        })
-        await session.send('Tracing.end')
-        const { stream, dataLossOccurred } = await complete
-        if (stream === undefined) throw new Error('Chromium tracing completed without a stream')
+      await use()
+      const complete = new Promise<{ stream?: string; dataLossOccurred: boolean }>((resolve) => {
+        session.once('Tracing.tracingComplete', resolve)
+      })
+      await session.send('Tracing.end')
+      const { stream, dataLossOccurred } = await complete
+      if (stream === undefined) throw new Error('Chromium tracing completed without a stream')
 
-        async function* chunks(handle: string): AsyncGenerator<Buffer> {
-          for (;;) {
-            const { data, base64Encoded, eof } = await session.send('IO.read', { handle, size: 256 * 1024 })
-            yield Buffer.from(data, base64Encoded ? 'base64' : 'utf8')
-            if (eof) return
-          }
+      async function* chunks(handle: string): AsyncGenerator<Buffer> {
+        for (;;) {
+          const { data, base64Encoded, eof } = await session.send('IO.read', { handle, size: 256 * 1024 })
+          yield Buffer.from(data, base64Encoded ? 'base64' : 'utf8')
+          if (eof) return
         }
-
-        try {
-          await pipeline(
-            Readable.from(chunks(stream)),
-            createWriteStream(testInfo.outputPath('chromium-frame-profile.json.gz')),
-          )
-        } finally {
-          await session.send('IO.close', { handle: stream })
-        }
-        if (dataLossOccurred) throw new Error('Chromium reported frame profile data loss')
       }
+
+      try {
+        await pipeline(
+          Readable.from(chunks(stream)),
+          createWriteStream(testInfo.outputPath('chromium-frame-profile.json.gz')),
+        )
+      } finally {
+        await session.send('IO.close', { handle: stream })
+      }
+      if (dataLossOccurred) throw new Error('Chromium reported frame profile data loss')
     } finally {
       await session.detach()
     }
