@@ -232,6 +232,13 @@ type QaSurfaceApi = {
   readonly install: () => void
 }
 
+/**
+ * How far east of the player the pursuit fixture places its zombie. The simulation runs in
+ * real time, so the zombie walks toward the player before the first snapshot reads it; the
+ * offset keeps it clearly apart from the player at that first read.
+ */
+const PURSUIT_SPAWN_OFFSET = 10
+
 /** Every failure `composeGame` reports while the host builds the QA bridge. */
 export type QaBridgeCompositionFailure =
   | DuplicateModuleContract
@@ -945,7 +952,7 @@ export const makeQaSurface = (
           // The QA spawn point is open ocean with one stone block under the player. Mob
           // pathfinding finds no route from a cell without a floor, and a mob with no route
           // neither walks nor falls, so give the zombie a floor and a walkable strip to the player.
-          for (let x = 8; x <= 13; x += 1) {
+          for (let x = 8; x <= Math.floor(currentPose.feetPosition.x + PURSUIT_SPAWN_OFFSET) + 1; x += 1) {
             for (let z = 9; z <= 11; z += 1) {
               yield* currentChunkStore.setBlock(blockPosition(x, 64, z), blockIdOf('stone'))
             }
@@ -953,7 +960,7 @@ export const makeQaSurface = (
           yield* requestMobSpawn(gameplayState, {
             kind: ZOMBIE_KIND,
             feetPosition: {
-              x: PositionAxis(currentPose.feetPosition.x + 4),
+              x: PositionAxis(currentPose.feetPosition.x + PURSUIT_SPAWN_OFFSET),
               y: PositionAxis(currentPose.feetPosition.y),
               z: currentPose.feetPosition.z,
             },
@@ -965,7 +972,7 @@ export const makeQaSurface = (
               skyLight: SkyLightLevel(0),
               biome: 'plains',
               timeOfDay: 0,
-              // The mob stands next to the player on purpose; the spawn rule only
+              // The mob stands near the player on purpose; the spawn rule only
               // sees this field, so report the nearest distance it accepts.
               distanceToPlayerBlocksXZ: MIN_SPAWN_DISTANCE_BLOCKS,
             },
