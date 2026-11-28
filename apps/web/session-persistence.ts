@@ -1716,6 +1716,10 @@ export type SaveSessionInput = {
  * previous healthy live revision to the session's checkpoint. A live head or
  * chunk written by an incompatible build fails the save before anything is
  * written. mc-save restores the previous live records when publishing fails.
+ *
+ * The fiber yields to the event loop between chunks, so `input.chunks` must be
+ * snapshots nothing mutates while the save runs; the save coordinator copies
+ * every chunk with `chunkSnapshotOf` before it publishes.
  */
 export const saveSession = (
   input: SaveSessionInput,
@@ -1789,8 +1793,14 @@ export const saveSession = (
       chunks: manifest,
     }
     const headEnvelope = yield* sealedRecord(SESSION_FORMAT, nextHead)
+    // Encoding a chunk is synchronous CPU work, so the fiber yields to a
+    // macrotask before each one and the frame loop can render in between.
+    // Effect's own yield every 2048 operations cannot split a single encode.
     const chunkEnvelopes = yield* Effect.forEach(entries, ({ entry, chunk }) =>
-      sealedRecord(CHUNK_FORMAT, chunk).pipe(Effect.map((value) => ({ key: SaveKey(entry.key), value }))))
+      Effect.yieldNow.pipe(
+        Effect.flatMap(() => sealedRecord(CHUNK_FORMAT, chunk)),
+        Effect.map((value) => ({ key: SaveKey(entry.key), value })),
+      ))
     const lookup = makeCheckpointKeyLookup()
 
     const live = {
@@ -1856,7 +1866,8 @@ export const saveSession = (
           decodedHead(previousHead).pipe(Effect.flatMap(Option.match({
             onNone: () => Effect.succeed(false),
             onSome: () =>
-              Effect.forEach(chunks, ({ value }) => chunkRecordIntact(value)).pipe(
+              Effect.forEach(chunks, ({ value }) =>
+                Effect.yieldNow.pipe(Effect.flatMap(() => chunkRecordIntact(value)))).pipe(
                 Effect.map((intact) => intact.every((chunkIntact) => chunkIntact)),
               ),
           }))),
