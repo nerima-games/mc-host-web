@@ -98,11 +98,6 @@ const isLegacyGameplayItemType = (
   item: ItemStack['item'],
 ): item is LegacyGameplayItemType => item !== 'arrow' && item !== 'bow'
 
-const isSwordItem = (
-  item: ItemStack['item'],
-): item is 'wooden_sword' | 'stone_sword' | 'iron_sword' | 'diamond_sword' =>
-  item === 'wooden_sword' || item === 'stone_sword' || item === 'iron_sword' || item === 'diamond_sword'
-
 const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
@@ -275,7 +270,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     sendEntityCommand: () => undefined,
     applyPortalTravels: () => Effect.void,
     applyPlayerDamage: () => undefined,
-    settleMeleeAttackResults: () => undefined,
     alignActiveDimension: () => true,
     resetSimState: () => {
       environmentalContactDamageState.state.set(environmentalContactDamageInitial)
@@ -315,8 +309,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     resolveTargetedPrimaryAttack: gameplay.resolveTargetedPrimaryAttack,
     advanceMiningProgress: gameplay.advanceMiningProgress,
     isLegacyGameplayItemType,
-    isSwordItem,
-    pendingMeleeAttacks: new Map(),
     projectEnchantedItem,
     miningLootContextForItem: gameplay.miningLootContextForItem,
     requestMeleeAttack: gameplay.requestMeleeAttack,
@@ -988,8 +980,6 @@ describe('tick post-frame processing', () => {
     expect(queued).toEqual([
       { ...request, requestId: 'melee-attack-1', toolLocation: { _tag: 'Inventory', slotIndex: 0 } },
     ])
-    // mx-gameplay wears the weapon in the hit's commit, so the host keeps no second wear record.
-    expect(context.pendingMeleeAttacks.size).toBe(0)
     expect(context.state.primaryAttackGestureConsumed.get()).toBe(true)
   })
 
@@ -1010,7 +1000,25 @@ describe('tick post-frame processing', () => {
 
     expect(bare.queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 0 } }])
     expect(block.queued).toMatchObject([{ toolLocation: { _tag: 'Inventory', slotIndex: 0 } }])
-    expect(bare.context.pendingMeleeAttacks.size + block.context.pendingMeleeAttacks.size).toBe(0)
+  })
+
+  it('drains finished melee results every tick so the result list does not grow', async () => {
+    const harness = await makeContext(cell(false))
+    const state = harness.context.h5a.gameplayState
+    const target = { id: EntityId('mx-gameplay:test-target'), distance: 2 }
+    Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
+      ...results,
+      { requestId: 'melee-attack-1', success: true as const, target },
+      { requestId: 'melee-attack-2', success: false as const, outcome: 'PlayerDead' as const },
+    ]))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(Effect.runSync(gameplay.drainMeleeAttackResults(state))).toEqual([])
   })
 
   describe('metadata of emptied inventory slots', () => {
