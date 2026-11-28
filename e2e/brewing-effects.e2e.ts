@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { withoutNaturalMobs } from './helpers/entities'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
@@ -12,7 +13,7 @@ type GameplaySnapshot = {
   readonly inventory: {
     readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null>
   }
-  readonly entities: ReadonlyArray<{ readonly kind: string }>
+  readonly entities: ReadonlyArray<{ readonly kind: string; readonly behaviour: unknown }>
   readonly brewing: {
     readonly fuelCharges: number
     readonly bottles: ReadonlyArray<{ readonly item: string; readonly count: number } | null>
@@ -170,7 +171,9 @@ test.describe('brewing, effects, and experience', () => {
     await page.mouse.down({ button: 'left' })
     await page.waitForTimeout(250)
     await page.mouse.up({ button: 'left' })
-    await expect.poll(async () => (await snapshot(page)).entities
+    // Naturally spawned mobs (dark cave cells near the fixture) join the roster
+    // while the test runs; the fixture's own creeper is the entity that must go.
+    await expect.poll(async () => withoutNaturalMobs((await snapshot(page)).entities)
       .filter(({ kind }) => kind !== 'dropped_item').length).toBe(0)
     await expect.poll(async () => (await snapshot(page)).vitals.totalExperience)
       .toBeGreaterThan(experienceBefore)

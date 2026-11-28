@@ -3,6 +3,7 @@ import { expect, test, type ConsoleMessage, type Locator, type Page } from '@pla
 import { Result } from 'effect'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
+import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
@@ -43,10 +44,9 @@ type GameplaySnapshot = {
   }
   readonly dimension: 'overworld' | 'nether' | 'end'
   readonly pose: Pose
-  readonly vitals: {
+  readonly vitals: NutritionSnapshot & {
     readonly healthPoints: number
     readonly maxHealthPoints: number
-    readonly hungerPoints: number
     readonly maxHungerPoints: number
     readonly lastDamageCause?: string
   }
@@ -177,8 +177,9 @@ test('reduces player damage with equipped iron armor', async ({ page }) => {
     const firstContactDeadlineSecs = equipped.environmentalContact.simulationElapsedSecs + 1
     let damaged = equipped
     while (damaged.environmentalContact.simulationElapsedSecs < firstContactDeadlineSecs) {
-      // Each dispatch reads the next frame boundary, before another tick can
-      // hide the first hit behind passive regeneration or a second contact.
+      // Each dispatch reads the next frame boundary. A frame can run up to 10
+      // ticks, so passive regeneration may already have healed part of the
+      // first hit; the assertions below account for it from the nutrition delta.
       damaged = await dispatch('snapshot')
       if (damaged.environmentalContact.lastDamageElapsedSecs !== null) {
         return { equipped, damaged }
@@ -191,9 +192,19 @@ test('reduces player damage with equipped iron armor', async ({ page }) => {
     })}`)
   }, armored)
 
+  // Regeneration cannot heal before the hit (health starts full) and the
+  // player is stationary, so the nutrition delta gives the exact heal count.
+  const healsBetween = (equipped: GameplaySnapshot, damaged: GameplaySnapshot): number => {
+    const heals = regenerationHeals(equipped.vitals, damaged.vitals)
+    expect(heals).toBeGreaterThanOrEqual(0)
+    expect(heals).toBeCloseTo(Math.round(heals), 5)
+    return heals
+  }
+
   const control = await firstLavaContact(false)
   expect(control.equipped.vitals.healthPoints).toBe(20)
-  expect(control.damaged.vitals.healthPoints).toBe(16)
+  const controlHeals = healsBetween(control.equipped, control.damaged)
+  expect(control.damaged.vitals.healthPoints - controlHeals).toBe(16)
   expect(control.damaged.vitals.lastDamageCause).toBeUndefined()
 
   const { equipped, damaged } = await firstLavaContact(true)
@@ -228,8 +239,10 @@ test('reduces player damage with equipped iron armor', async ({ page }) => {
 
   // Java armor/toughness: iron's 15 points and zero toughness leave 13
   // effective points against a 4-point hit: 4 * (1 - 13 / 25) = 1.92.
-  expect(damaged.vitals.healthPoints).toBeCloseTo(18.08, 5)
-  expect(damaged.vitals.healthPoints).toBeGreaterThan(control.damaged.vitals.healthPoints)
+  const armoredHeals = healsBetween(equipped, damaged)
+  expect(damaged.vitals.healthPoints - armoredHeals).toBeCloseTo(18.08, 5)
+  expect(damaged.vitals.healthPoints - armoredHeals)
+    .toBeGreaterThan(control.damaged.vitals.healthPoints - controlHeals)
   expect(damaged.vitals.lastDamageCause).toBeUndefined()
   expect(damaged.inventory.equipment).toMatchObject({
     head: { durability: { current: 164, max: 165 } },

@@ -80,7 +80,14 @@ test('Escape keeps the death screen active without opening pause', async ({ page
   await startGameSession(page, 'pause-death-priority')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
-  for (let hit = 0; hit < 5; hit += 1) await callQa(page, 'gameplay.damage')
+  // Passive regeneration runs in real simulation time between the frame-boundary
+  // hits, so a fixed number of 4-point hits is not lethal. Hit until the
+  // snapshot reports death; 20 hits is far above what 20 HP plus regeneration allows.
+  let hit = await callQa<{ readonly dead: boolean }>(page, 'gameplay.damage')
+  for (let hits = 1; hits < 20 && !hit.dead; hits += 1) {
+    hit = await callQa<{ readonly dead: boolean }>(page, 'gameplay.damage')
+  }
+  expect(hit.dead).toBe(true)
   const death = page.locator('#hud-root [data-mx-ui="death"]')
   const pause = page.getByTestId('pause-overlay')
 
