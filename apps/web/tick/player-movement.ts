@@ -252,8 +252,8 @@ export const runTickPlayerMovement = (
   // render:chunk-sync cannot fail the frame, so mc-render queues meshing
   // faults on the attachment; they leave the tick here as a typed failure.
   yield* context.drainChunkRenderFaults()
-  // Inside `runFrame` only stages change the vitals owner; today that is the
-  // survival-hunger stage alone (I4). A death there has no other handler.
+  // Inside `runFrame` only stages change the vitals owner: the survival-hunger stage and the
+  // entities stage (hostile contact, explosions). A death there has no other handler.
   if (multiplayer === undefined) {
     if (vitalsBeforeFrame.healthPoints > 0 && vitalsAfterFrame.healthPoints <= 0) context.handleLocalPlayerDeath()
     if (vitalsChangedByHunger(vitalsBeforeFrame, vitalsAfterFrame)) context.markSessionDirty()

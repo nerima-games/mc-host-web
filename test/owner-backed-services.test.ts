@@ -447,7 +447,8 @@ describe('owner-backed stage player', () => {
     // One commit per tick; yaw 0 walks towards -z and the body falls through air.
     expect(Effect.runSync(coordinator.revision)).toBe(revision + 1)
     const moved = ownerState(coordinator).pose.feetPosition
-    expect(moved.z).toBeCloseTo(-0.1)
+    // Air acceleration is 8 blocks/s² for one 50 ms tick, matching vanilla getFlyingSpeed (0.02).
+    expect(moved.z).toBeCloseTo(-0.02)
     expect(moved.y).toBeLessThan(0)
     expect(Effect.runSync(view.player.pose).feetPosition).toEqual({ x: moved.x, y: moved.y, z: moved.z })
   })

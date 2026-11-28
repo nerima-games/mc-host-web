@@ -1323,18 +1323,6 @@
     "count": 1,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(requestMobSpawn(gameplayState, { kind: ZOMBIE_KIND, feetPosition: { x: PositionAxis(currentPose.feetPosition.x + 0.5), y: PositionAxis(currentPose.feetPosition.y), z: currentPose.feetPosition.z, }, candidate: { groundBlock: blockIdOf('stone'), footBlock: blockIdOf('air'), headBlock: blockIdOf('air'), blockLight: 0, skyLight: SkyLightLevel(0), biome: 'plains', timeOfDay: 0, distanceToPlayerBlocksXZ: 16, }, }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(requestMobSpawn(gameplayState, { kind: ZOMBIE_KIND, feetPosition: { x: PositionAxis(currentPose.feetPosition.x + 4), y: PositionAxis(currentPose.feetPosition.y), z: currentPose.feetPosition.z, }, candidate: { groundBlock: blockIdOf('stone'), footBlock: blockIdOf('air'), headBlock: blockIdOf('air'), blockLight: 0, skyLight: SkyLightLevel(0), biome: 'plains', timeOfDay: 0, distanceToPlayerBlocksXZ: 16, }, }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(brewingService.reset.pipe(Effect.provideService(WorldCommitCoordinator, commit.coordinator)))"
   },
   {
@@ -1398,7 +1386,7 @@
     "text": "Effect.runSync(streamAround(getCurrentChunkContext(), pool.x, pool.z))"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(streamAround(getCurrentChunkContext(), spawn.x, spawn.z))"
@@ -2296,12 +2284,6 @@
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync( requestBlockBreak( gameplayState, target.position, { ...miningLootContextForItem(miningItem), fortuneLevel: enchantedMiningItem === null ? EnchantmentLevel(0) : enchantmentLevel(enchantedMiningItem, 'fortune'), }, ), )"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync( requestMeleeAttack(gameplayState, { ...resolution.request, requestId, }), )"
   },
   {
     "count": 1,

@@ -4,6 +4,7 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { FIXED_TICK_SECS, HOST_MAX_CATCH_UP_TICKS, ticksBetween } from './helpers/ticks'
 
 const PLAYER_HALF_WIDTH = 0.3
 const PLAYER_HEIGHT = 1.8
@@ -196,10 +197,18 @@ test('resets lava cadence and preserves its half-second repeat interval', async 
       const value = current.value
       expect(value.pose.feetPosition.x).toBe(initial.pose.feetPosition.x)
       expect(value.pose.feetPosition.z).toBe(initial.pose.feetPosition.z)
-      expect(value.environmentalContact.simulationElapsedSecs
-        - previous.environmentalContact.simulationElapsedSecs).toBeLessThan(0.5)
-      expect(value.environmentalContact.simulationElapsedSecs)
-        .toBeGreaterThanOrEqual(previous.environmentalContact.simulationElapsedSecs)
+      // The cadence fires at >= 10 ticks (0.5 s) after the previous hit, so a
+      // read that spans at most one frame's catch-up bound holds at most one
+      // hit, which is what the `hits` accounting below relies on.
+      const elapsedSecs = value.environmentalContact.simulationElapsedSecs
+        - previous.environmentalContact.simulationElapsedSecs
+      const elapsedTicks = ticksBetween(
+        previous.environmentalContact.simulationElapsedSecs,
+        value.environmentalContact.simulationElapsedSecs,
+      )
+      expect(elapsedSecs).toBeCloseTo(elapsedTicks * FIXED_TICK_SECS, 9)
+      expect(elapsedTicks).toBeGreaterThanOrEqual(0)
+      expect(elapsedTicks).toBeLessThanOrEqual(HOST_MAX_CATCH_UP_TICKS)
       if (previousFrames !== undefined) expect(current.frames).toBeGreaterThan(previousFrames)
       if (value.environmentalContact.lastDamageElapsedSecs !== previous.environmentalContact.lastDamageElapsedSecs) {
         expect(value.environmentalContact.lastDamageElapsedSecs).not.toBeNull()
@@ -209,7 +218,12 @@ test('resets lava cadence and preserves its half-second repeat interval', async 
       const previousHeals = regenerationHeals(initial.vitals, previous.vitals)
       expect(heals).toBeGreaterThanOrEqual(previousHeals)
       expect(heals).toBeCloseTo(Math.round(heals), 5)
-      if (heals > previousHeals) expect(value.vitals.foodTimerSecs).toBeLessThan(previous.vitals.foodTimerSecs)
+      // A heal consumes one regeneration interval from the food timer. A frame
+      // can run 10 ticks, exactly one fast-regen interval (0.5 s), so the timer
+      // may return to its previous value: it grew by less than the elapsed time.
+      if (heals > previousHeals) {
+        expect(value.vitals.foodTimerSecs).toBeLessThan(previous.vitals.foodTimerSecs + elapsedSecs)
+      }
       expect(value.vitals.healthPoints - heals).toBe(20 - 4 * hits)
       previous = value
       previousFrames = current.frames

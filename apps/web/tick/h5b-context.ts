@@ -142,8 +142,8 @@ export type H5bPostFrameContext = {
   readonly applyPlayerDamage: (
     damage: Parameters<H5aTickContext['world']['vitals']['damage']>[0],
     minimumHealthPoints?: import('@nerima-games/mc-kernel').EntityHealthPoints,
+    mitigation?: import('../player-ui-runtime').PlayerDamageMitigation,
   ) => void
-  readonly settleMeleeAttackResults: () => void
   readonly alignActiveDimension: (dimension: import('../session-persistence').SessionState['dimension']) => boolean
   readonly resetSimState: (physicsEnabled: boolean) => void
   readonly resolveFallDamage: typeof import('@nerima-games/mx-gameplay').resolveFallDamage
@@ -196,8 +196,6 @@ export type H5bPostFrameContext = {
   readonly resolveTargetedPrimaryAttack: typeof import('@nerima-games/mx-gameplay').resolveTargetedPrimaryAttack
   readonly advanceMiningProgress: typeof import('@nerima-games/mx-gameplay').advanceMiningProgress
   readonly isLegacyGameplayItemType: (item: ItemStack['item']) => item is LegacyGameplayItemType
-  readonly isSwordItem: (item: import('@nerima-games/mc-sim').ItemStack['item']) => item is 'wooden_sword' | 'stone_sword' | 'iron_sword' | 'diamond_sword'
-  readonly pendingMeleeAttacks: Map<string, { readonly slotIndex: number; readonly item: 'wooden_sword' | 'stone_sword' | 'iron_sword' | 'diamond_sword' }>
   readonly projectEnchantedItem: typeof import('../enchanted-item-state').projectEnchantedItem
   readonly miningLootContextForItem: typeof import('@nerima-games/mx-gameplay').miningLootContextForItem
   readonly requestMeleeAttack: typeof import('@nerima-games/mx-gameplay').requestMeleeAttack

@@ -241,7 +241,7 @@ test('settings write failures block navigation until a later save succeeds', asy
     'Could not finish saving settings. Please try again.',
   )
 
-  await page.locator('[data-menu-action="back"]').click()
+  await page.locator('[data-menu-panel="load-world"] [data-menu-action="back"]').click()
   await page.locator('[data-menu-entry="settings"]').click()
   await expect(page.locator('[data-audio-enabled]')).toBeChecked()
   await page.locator('[data-audio-enabled]').uncheck()

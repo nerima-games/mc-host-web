@@ -425,10 +425,13 @@ export type PlayerUiRuntime = {
   readonly activateInventoryTarget: (target: InventoryInteractionTarget, button?: 'left' | 'right') => void
   readonly dispatchInventoryAction: (action: InventoryAction) => void
   readonly installInventoryListeners: () => void
-  readonly installRespawnListener: (hudParent: HTMLElement, respawn: () => void) => void
   readonly materializeEndArrival: () => Effect.Effect<void, EndArrivalFailure>
   readonly useEndFeature: () => Effect.Effect<boolean, EndFeatureFailure>
-  readonly applyPlayerDamage: (damage: PlayerDamage, minimumHealthPoints?: EntityHealthPoints) => void
+  readonly applyPlayerDamage: (
+    damage: PlayerDamage,
+    minimumHealthPoints?: EntityHealthPoints,
+    mitigation?: PlayerDamageMitigation,
+  ) => void
   readonly applyWorldExplosion: (
     center: Readonly<{ x: number; y: number; z: number }>,
     radius: number,
@@ -440,6 +443,18 @@ export type PlayerUiRuntime = {
   readonly flushDirty: () => void
   readonly markSessionDirty: () => void
 }
+
+/**
+ * How much of the armour work a damage has had when it reaches `applyPlayerDamage`.
+ *
+ * - `unmitigated`: damage the host itself raises (falls, lava and cactus, drowning, wither
+ *   melee, QA fixtures). The host reduces it by armour, wears the armour and subtracts it.
+ * - `mitigated`: the gameplay stage already reduced it by armour and wore the armour but left
+ *   the vitals alone (fire contact). Only the subtraction is left.
+ * - `applied`: the entities stage also subtracted it from the vitals owner (hostile contact,
+ *   explosion). Only the feedback is left.
+ */
+export type PlayerDamageMitigation = 'unmitigated' | 'mitigated' | 'applied'
 
 export const createPlayerUiRuntime = (
   context: PlayerUiRuntimeContext,
@@ -1308,11 +1323,37 @@ export const createPlayerUiRuntime = (
       `[data-mx-ui="${activeScreen}"] [role="button"][tabindex="0"]`,
     )?.focus()
   }
+  const settleAfterPlayerDamage = (): void => {
+    if (playerIsDead()) {
+      context.setSwimmingState(initialPlayerSwimmingRuntimeState())
+      presentSwimmingState()
+      context.resetPrimaryAttackGesture()
+      context.resetSimState(false)
+    }
+    syncTouchControls()
+  }
+  const presentStageAppliedPlayerDamage = (
+    damage: PlayerDamage,
+    minimumHealthPoints: EntityHealthPoints,
+  ): void => {
+    if (context.getMultiplayer()) {
+      if (damage.amount > 0) context.queuePlayerDamage(damage.amount, minimumHealthPoints)
+      return
+    }
+    // A death is handled by the frame-level health check around the stage run.
+    if (damage.amount > 0) context.audio.play(PLAYER_HURT_CUE)
+    settleAfterPlayerDamage()
+  }
   const applyPlayerDamage = (
     damage: PlayerDamage,
     minimumHealthPoints: EntityHealthPoints = NO_MINIMUM_HEALTH,
+    mitigation: PlayerDamageMitigation = 'unmitigated',
   ): void => {
     if (context.isCreativeMode) return
+    if (mitigation === 'applied') {
+      presentStageAppliedPlayerDamage(damage, minimumHealthPoints)
+      return
+    }
     const equipment = Effect.runSync(context.worldInventory.equipmentSnapshot)
     const enchantedArmor = (['head', 'chest', 'legs', 'feet'] as const).flatMap((slot) => {
       const equippedItem = equipment.slots[slot]
@@ -1324,11 +1365,13 @@ export const createPlayerUiRuntime = (
       )
       return projected === null ? [] : [projected]
     })
-    const reducedDamage = armorDamageWithEnchantments(
-      damage,
-      armorPointsForEquipment(equipment),
-      enchantedArmor,
-    )
+    const reducedDamage = mitigation === 'mitigated'
+      ? damage
+      : armorDamageWithEnchantments(
+          damage,
+          armorPointsForEquipment(equipment),
+          enchantedArmor,
+        )
     if (context.getMultiplayer()) {
       if (reducedDamage.amount > 0) {
         context.queuePlayerDamage(reducedDamage.amount, minimumHealthPoints)
@@ -1343,7 +1386,7 @@ export const createPlayerUiRuntime = (
     }
     const healthAfter = context.getPlayerHealthPoints()
     if (healthAfter < healthBefore) {
-      const wear = armorDurabilityWearFromPreMitigationDamage(damage)
+      const wear = mitigation === 'mitigated' ? 0 : armorDurabilityWearFromPreMitigationDamage(damage)
       if (wear > 0) {
         for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
           if (equipment.slots[slot] !== null) {
@@ -1373,13 +1416,7 @@ export const createPlayerUiRuntime = (
     if (healthBefore > 0 && playerIsDead() && !context.getMultiplayer()) {
       context.handleLocalPlayerDeath()
     }
-    if (playerIsDead()) {
-      context.setSwimmingState(initialPlayerSwimmingRuntimeState())
-      presentSwimmingState()
-      context.resetPrimaryAttackGesture()
-      context.resetSimState(false)
-    }
-    syncTouchControls()
+    settleAfterPlayerDamage()
   }
   const explosionBlockAt = (cell: ExplosionBlockPosition, destroysResistantBlocks: boolean) =>
     Result.gen(function* () {
@@ -1388,9 +1425,10 @@ export const createPlayerUiRuntime = (
       const block = yield* BlockId.result(reading.block)
       const type = yield* blockTypeOfId(block)
       if (type === 'air') return { resistance: 0, destructible: false }
-      const hardness = yield* propertyOfBlockId(block, 'hardness')
+      const blastResistance = yield* propertyOfBlockId(block, 'blastResistance')
+      // The planner requires a finite resistance; kernel uses Infinity for indestructible blocks.
       return {
-        resistance: destroysResistantBlocks ? 0 : hardness,
+        resistance: destroysResistantBlocks ? 0 : Math.min(blastResistance, Number.MAX_SAFE_INTEGER),
         destructible: type !== 'bedrock',
       }
     })
@@ -2092,15 +2130,6 @@ export const createPlayerUiRuntime = (
       })
     })
   }
-  const installRespawnListener = (hudParent: HTMLElement, respawn: () => void): void => {
-    hudParent.addEventListener('click', (event) => {
-      if (!(event.target instanceof Element)) return
-      const control = event.target.closest('[data-mx-ui="respawn"]')
-      if (control === null || !hudParent.contains(control)) return
-      context.deferToFrameBoundary(respawn)
-    })
-  }
-
   const setInventoryOpen = (open: boolean, mode: InventoryMode = 'player'): void => {
     if (open && playerIsDead()) return
     if (open && context.getBowInteractionLocked()) return
@@ -2233,7 +2262,6 @@ export const createPlayerUiRuntime = (
     activateInventoryTarget,
     dispatchInventoryAction,
     installInventoryListeners,
-    installRespawnListener,
     materializeEndArrival,
     useEndFeature,
     applyPlayerDamage,

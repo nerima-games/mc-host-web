@@ -14,7 +14,8 @@
  * `bootGame`-local — the constructed services, the local helper closures, and
  * the live-state accessors — crosses the dep boundary.
  */
-import { Effect, Option, Ref, Result, Schema } from 'effect'
+import { Data, Effect, Option, Ref, Result, Schema } from 'effect'
+import type { YieldableError } from 'effect/Cause'
 import {
   BlockId,
   blockIdOf as lookupBlockId,
@@ -26,7 +27,6 @@ import {
   EntityHealthPoints,
   DimensionIdSchema,
   encodeBlockState,
-  ChunkAxis,
   type QaOperation,
   type QaNamespaceName,
   type QaOperationName,
@@ -50,7 +50,9 @@ import {
   nearestStrongholdSite,
   overworldToNether,
   surfaceHeightAt,
-  villageVillagerSpawnsForChunk,
+  VILLAGE_REGION_SIZE,
+  villageSiteForRegion,
+  villageVillagerSpawnsForSite,
   NoiseSeed,
   type ChunkStoreApi,
   type ChunkStoreError,
@@ -79,12 +81,15 @@ import {
   WorldCommitCoordinator,
   type BrewingServiceApi,
   type WorldCommitCoordinatorApi,
+  type WorldCommitCoordinatorError,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
   CREEPER_KIND,
+  advanceVillagerRestock,
   ENDERMAN_KIND,
   EYE_LEVEL_OFFSET,
+  MIN_SPAWN_DISTANCE_BLOCKS,
   PLAYER_HALF_WIDTH,
   ZOMBIE_KIND,
   emptyStatusEffectState,
@@ -190,6 +195,7 @@ import {
   QA_REDSTONE_PLATE_WIRE,
   QA_REDSTONE_RAIL,
   QA_REDSTONE_REPEATER,
+  QA_VILLAGER_RESTOCK_ELAPSED_SECS,
   QA_WATER_CELLS,
   QA_WATER_ORIGIN,
   QA_WATER_PLACEMENT_POSE,
@@ -226,6 +232,13 @@ type QaSurfaceApi = {
   readonly install: () => void
 }
 
+/**
+ * How far east of the player the pursuit fixture places its zombie. The simulation runs in
+ * real time, so the zombie walks toward the player before the first snapshot reads it; the
+ * offset keeps it clearly apart from the player at that first read.
+ */
+const PURSUIT_SPAWN_OFFSET = 10
+
 /** Every failure `composeGame` reports while the host builds the QA bridge. */
 export type QaBridgeCompositionFailure =
   | DuplicateModuleContract
@@ -233,6 +246,12 @@ export type QaBridgeCompositionFailure =
   | ComposeOptionsError
   | Schema.SchemaError
   | StageOrderError
+
+/** The composed QA dispatcher and the namespace table it was built from. */
+export type QaComposition = {
+  readonly qaBridge: QaBridgeApi<unknown>
+  readonly qaNamespaces: ReadonlyArray<ModuleQaNamespace>
+}
 
 /** The chunk context QA helpers stream around. Structurally identical to the
  * `DimensionChunkContext` `bootGame` builds, so the `streamAround` and
@@ -301,7 +320,7 @@ type QaSurfaceDeps = {
     readonly weather: WeatherServiceApi
     readonly getLightingSnapshot: () => RenderLightingSnapshot
   }
-  readonly makeQaBridge: (namespaces: ReadonlyArray<ModuleQaNamespace>) => Result.Result<QaBridgeApi<unknown>, QaBridgeCompositionFailure>
+  readonly makeQaBridge: (namespaces: ReadonlyArray<ModuleQaNamespace>) => Result.Result<QaComposition, QaBridgeCompositionFailure>
   readonly gameplay: {
     readonly commit: NonNullable<Parameters<typeof gameplayStages>[8]>
     readonly targetingEntitiesOwnerId: NonNullable<Parameters<typeof requestTargetedBlockBreak>[2]['entitiesOwnerId']>
@@ -430,6 +449,8 @@ type QaSurfaceDeps = {
     readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
     /** Runs `run` at the next frame boundary and settles with its result or what it threw. */
     readonly atFrameBoundary: <A>(run: () => A) => Promise<A>
+    /** Runs `work` at the next frame boundary, keeping its typed failure. */
+    readonly atFrameBoundaryEffect: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E>
   }
 }
 
@@ -537,6 +558,70 @@ export const observeQaBrewing = (
 ): Effect.Effect<Effect.Success<BrewingServiceApi['snapshot']>, Effect.Error<BrewingServiceApi['snapshot']>> =>
   service.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, coordinator))
 
+/** Every fully qualified operation name in a composed namespace table. */
+export const qaCatalogOf = (namespaces: ReadonlyArray<ModuleQaNamespace>): ReadonlyArray<string> =>
+  namespaces.flatMap(({ name, observe, command }) =>
+    [...Object.keys(observe), ...Object.keys(command)].map((operation) => `${name}.${operation}`))
+
+/**
+ * Composes `namespaces` plus the `runtime` namespace, whose `qaCatalog` lists
+ * the composed table. The table includes every module registration that
+ * `makeQaBridge` adds, so the catalog cannot drift from what dispatch serves.
+ */
+export const composeQaBridge = (
+  makeQaBridge: QaSurfaceDeps['makeQaBridge'],
+  namespaces: ReadonlyArray<ModuleQaNamespace>,
+): Result.Result<QaBridgeApi<unknown>, QaBridgeCompositionFailure> => {
+  const runtime = makeQaNamespaces([{
+    namespace: 'runtime',
+    observe: { qaCatalog: makeQaOperation('qaCatalog', Schema.Null, () => catalog) },
+    command: {},
+  }])
+  const composition = makeQaBridge([...namespaces, ...runtime])
+  if (Result.isFailure(composition)) return Result.fail(composition.failure)
+  const catalog = qaCatalogOf(composition.success.qaNamespaces)
+  return Result.succeed(composition.success.qaBridge)
+}
+
+type QaVillagerRestockNotFreshFields = {
+  readonly restockElapsedSecs: number
+}
+
+/** The villager-trades owner's restock clock had already advanced before the fixture ran. */
+export type QaVillagerRestockNotFresh = YieldableError &
+  QaVillagerRestockNotFreshFields & { readonly _tag: 'QaVillagerRestockNotFresh' }
+
+export const QaVillagerRestockNotFresh: new (fields: QaVillagerRestockNotFreshFields) => QaVillagerRestockNotFresh =
+  Data.TaggedError('QaVillagerRestockNotFresh')
+
+/**
+ * Advances the production villager-trades owner from a zero restock clock by
+ * QA_VILLAGER_RESTOCK_ELAPSED_SECS in one coordinator commit, so every other
+ * owner and every villager offer keeps its state.
+ */
+export const seedQaVillagerRestock = <Snapshot>(context: {
+  readonly coordinator: WorldCommitCoordinatorApi
+  readonly markSessionDirty: () => void
+  readonly snapshot: () => Snapshot
+}): Effect.Effect<Snapshot, QaVillagerRestockNotFresh | WorldCommitCoordinatorError> =>
+  context.coordinator.commitFromSnapshot(
+    GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+    GameplayVillagerTradeSnapshotSchema,
+    (current) => current.state.restockElapsedSecs === 0
+      ? Effect.succeed({
+          expectedRevision: current.revision,
+          expectedDimensions: [],
+          changes: [{
+            ownerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+            state: advanceVillagerRestock(current.state, QA_VILLAGER_RESTOCK_ELAPSED_SECS),
+          }],
+        })
+      : Effect.fail(new QaVillagerRestockNotFresh({ restockElapsedSecs: current.state.restockElapsedSecs })),
+  ).pipe(Effect.andThen(Effect.sync(() => {
+    context.markSessionDirty()
+    return context.snapshot()
+  })))
+
 export const makeQaSurface = (
   deps: QaSurfaceDeps,
 ):
@@ -550,6 +635,14 @@ export const makeQaSurface = (
     input: Input,
     run: (input: Input['Type']) => unknown,
   ): QaOperation<Input, typeof Schema.Unknown, unknown> => makeQaOperation(name, input, (value) => lifecycle.atFrameBoundary(() => run(value)))
+  // An operation whose body is an Effect run to completion at the frame boundary. The body
+  // yields Effects (such as a spawn request) instead of running each with Effect.runSync.
+  const frameEffectOperation = (name: string, body: () => Effect.Effect<unknown, unknown>) => ({
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)(name),
+    input: Schema.Null,
+    output: Schema.Unknown,
+    run: () => lifecycle.atFrameBoundaryEffect(Effect.suspend(body)).pipe(Effect.map(jsonValue)),
+  })
   // Composition validates registrations without invoking handlers; acquire session state only on success.
   const moduleNamespaces = makeQaNamespaces([
     {
@@ -748,6 +841,17 @@ export const makeQaSurface = (
         leaveSubmergedSwimmingEncounter: frameOperation('leaveSubmergedSwimmingEncounter', Schema.Null, () => leaveSubmergedSwimmingEncounter()),
         seedVillageTradingEncounter: frameOperation('seedVillageTradingEncounter', Schema.Null, () => seedVillageTradingEncounter()),
         grantNearestVillagerTradeInput: frameOperation('grantNearestVillagerTradeInput', Schema.Null, () => grantNearestVillagerTradeInput()),
+        // An Effect end to end, so the owner commit runs inside the frame boundary without a nested run.
+        seedVillagerRestockPersistence: {
+          name: Schema.decodeUnknownSync(QaOperationNameSchema)('seedVillagerRestockPersistence'),
+          input: Schema.Null,
+          output: Schema.Unknown,
+          run: () => lifecycle.atFrameBoundaryEffect(seedQaVillagerRestock({
+            coordinator: commit.coordinator,
+            markSessionDirty,
+            snapshot: gameplaySnapshot,
+          })).pipe(Effect.map(jsonValue)),
+        },
         harvestFarmingCrop: frameOperation('harvestFarmingCrop', Schema.Null, () => harvestFarmingCrop()),
         seedCactusApproach: frameOperation('seedCactusApproach', Schema.Null, () => seedEnvironmentalContactEncounter('cactus')),
         seedDuplicateLavaContact: frameOperation('seedDuplicateLavaContact', Schema.Null, () => seedEnvironmentalContactEncounter('duplicateLava')),
@@ -837,7 +941,7 @@ export const makeQaSurface = (
           }))
           return gameplaySnapshot()
         }),
-        seedZombiePursuitEncounter: frameOperation('seedZombiePursuitEncounter', Schema.Null, () => {
+        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', () => Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
           Effect.runSync(currentChunkStore.setBlock(blockPosition(8, 65, 10), blockIdOf('air')))
@@ -845,10 +949,18 @@ export const makeQaSurface = (
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
           resetSimState(true)
           const currentPose = Effect.runSync(playerApi.pose)
-          Effect.runSync(requestMobSpawn(gameplayState, {
+          // The QA spawn point is open ocean with one stone block under the player. Mob
+          // pathfinding finds no route from a cell without a floor, and a mob with no route
+          // neither walks nor falls, so give the zombie a floor and a walkable strip to the player.
+          for (let x = 8; x <= Math.floor(currentPose.feetPosition.x + PURSUIT_SPAWN_OFFSET) + 1; x += 1) {
+            for (let z = 9; z <= 11; z += 1) {
+              yield* currentChunkStore.setBlock(blockPosition(x, 64, z), blockIdOf('stone'))
+            }
+          }
+          yield* requestMobSpawn(gameplayState, {
             kind: ZOMBIE_KIND,
             feetPosition: {
-              x: PositionAxis(currentPose.feetPosition.x + 4),
+              x: PositionAxis(currentPose.feetPosition.x + PURSUIT_SPAWN_OFFSET),
               y: PositionAxis(currentPose.feetPosition.y),
               z: currentPose.feetPosition.z,
             },
@@ -860,13 +972,15 @@ export const makeQaSurface = (
               skyLight: SkyLightLevel(0),
               biome: 'plains',
               timeOfDay: 0,
-              distanceToPlayerBlocksXZ: 16,
+              // The mob stands near the player on purpose; the spawn rule only
+              // sees this field, so report the nearest distance it accepts.
+              distanceToPlayerBlocksXZ: MIN_SPAWN_DISTANCE_BLOCKS,
             },
-          }))
+          })
           markSessionDirty()
           return gameplaySnapshot()
-        }),
-        seedLethalZombieEncounter: frameOperation('seedLethalZombieEncounter', Schema.Null, () => {
+        })),
+        seedLethalZombieEncounter: frameEffectOperation('seedLethalZombieEncounter', () => Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(world.inventory.reset)
           Effect.runSync(world.inventory.add('stone_pickaxe', 1))
@@ -879,7 +993,7 @@ export const makeQaSurface = (
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
           resetSimState(true)
           const currentPose = Effect.runSync(playerApi.pose)
-          Effect.runSync(requestMobSpawn(gameplayState, {
+          yield* requestMobSpawn(gameplayState, {
             kind: ZOMBIE_KIND,
             feetPosition: {
               x: PositionAxis(currentPose.feetPosition.x + 0.5),
@@ -894,14 +1008,15 @@ export const makeQaSurface = (
               skyLight: SkyLightLevel(0),
               biome: 'plains',
               timeOfDay: 0,
-              distanceToPlayerBlocksXZ: 16,
+              // See seedZombiePursuitEncounter: the mob is placed beside the player.
+              distanceToPlayerBlocksXZ: MIN_SPAWN_DISTANCE_BLOCKS,
             },
-          }))
+          })
           applyPlayerDamage({ amount: 20, cause: 'mob' })
           markSessionDirty()
           renderPlayerUi()
           return gameplaySnapshot()
-        }),
+        })),
         seedFoodUseEncounter: frameOperation('seedFoodUseEncounter', Schema.Null, () => {
           respawnPlayer()
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
@@ -1031,7 +1146,7 @@ export const makeQaSurface = (
       command: { stop: makeQaOperation('stop', Schema.Null, () => getStopBrowserPreview()?.()) },
     },
   ])
-  const bridge = deps.makeQaBridge(moduleNamespaces)
+  const bridge = composeQaBridge(deps.makeQaBridge, moduleNamespaces)
   if (Result.isFailure(bridge)) return Result.fail(bridge.failure)
 
   const { render, gameplay, persistence, audio, lifecycle } = deps
@@ -2028,58 +2143,32 @@ export const makeQaSurface = (
   }
 
   const seedVillageTradingEncounter = () => {
-    let villager: PersistedVillager | undefined
-    // mc-worldgen 0.2.0's village placement is sparser than the org's
-    // previous algorithm: for `WORLD_SEED`, the nearest village to the
-    // origin is at chunk (-204, -15) — Chebyshev radius 204, confirmed by an
-    // exhaustive scan out to radius 300 finding nothing closer. The old
-    // bound of 64 predates that placement change and no longer reaches any
-    // village at all for this seed. 256 keeps comfortable margin above the
-    // measured 204 without scanning an unbounded area.
-    for (let radius = 0; radius <= 256 && villager === undefined; radius += 1) {
-      for (let cx = -radius; cx <= radius && villager === undefined; cx += 1) {
-        for (const cz of new Set([-radius, radius])) {
-          // Loop coordinates are integer chunks and the active session seed is validated at startup.
-          const spawn = Result.getOrThrow(villageVillagerSpawnsForChunk(
-            NoiseSeed(getActiveSeed()),
-            ChunkAxis(cx),
-            ChunkAxis(cz),
-            (x, z) => {
-              const surfaceY = surfaceHeightAt(NoiseSeed(getActiveSeed()), x, z)
-              return {
-                biome: biomeFor(NoiseSeed(getActiveSeed()), x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
-                surfaceY,
-                seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
-              }
-            },
-          ))[0]
-          if (spawn !== undefined) {
-            Effect.runSync(streamAround(getCurrentChunkContext(), spawn.x, spawn.z))
-            villager = villagerResidents.get(spawn.id)
-            break
-          }
-        }
+    // Walk whole village siting regions, nearest ring first. A per-chunk probe re-runs the
+    // siting of every region the chunk overlaps, so scanning chunk by chunk out to the first
+    // village (about 930 blocks from the origin for `WORLD_SEED`) blocked the frame boundary
+    // for minutes. The search bound is the old 256 chunks, expressed in regions.
+    const seed = NoiseSeed(getActiveSeed())
+    const sampleTerrain = (x: BlockAxis, z: BlockAxis) => {
+      const surfaceY = surfaceHeightAt(seed, x, z)
+      return {
+        biome: biomeFor(seed, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
+        surfaceY,
+        seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
       }
-      for (let cz = -radius + 1; cz < radius && villager === undefined; cz += 1) {
-        for (const cx of new Set([-radius, radius])) {
-          const spawn = Result.getOrThrow(villageVillagerSpawnsForChunk(
-            NoiseSeed(getActiveSeed()),
-            ChunkAxis(cx),
-            ChunkAxis(cz),
-            (x, z) => {
-              const surfaceY = surfaceHeightAt(NoiseSeed(getActiveSeed()), x, z)
-              return {
-                biome: biomeFor(NoiseSeed(getActiveSeed()), x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
-                surfaceY,
-                seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
-              }
-            },
-          ))[0]
-          if (spawn !== undefined) {
-            Effect.runSync(streamAround(getCurrentChunkContext(), spawn.x, spawn.z))
-            villager = villagerResidents.get(spawn.id)
-            break
-          }
+    }
+    const searchRadiusRegions = Math.ceil((256 * 16) / VILLAGE_REGION_SIZE)
+    let villager: PersistedVillager | undefined
+    for (let radius = 0; radius <= searchRadiusRegions && villager === undefined; radius += 1) {
+      for (let regionX = -radius; regionX <= radius && villager === undefined; regionX += 1) {
+        for (let regionZ = -radius; regionZ <= radius && villager === undefined; regionZ += 1) {
+          if (Math.max(Math.abs(regionX), Math.abs(regionZ)) !== radius) continue
+          // Loop coordinates are integer regions and the active session seed is validated at startup.
+          const site = Result.getOrThrow(villageSiteForRegion(seed, regionX, regionZ, sampleTerrain))
+          if (Option.isNone(site)) continue
+          const spawn = villageVillagerSpawnsForSite(seed, site.value, sampleTerrain)[0]
+          if (spawn === undefined) continue
+          Effect.runSync(streamAround(getCurrentChunkContext(), spawn.x, spawn.z))
+          villager = villagerResidents.get(spawn.id)
         }
       }
     }
@@ -2493,8 +2582,12 @@ export const makeQaSurface = (
       swordSlot = Effect.runSync(world.inventory.snapshot).slots.findIndex((slot) => slot?.item === 'diamond_sword')
     }
     if (swordSlot >= 0 && swordSlot < 9) setSelectedHotbarIndex(swordSlot)
+    // Both fixture kinds go, not only `kind`: the first fixture mob would otherwise stay at
+    // this spawn point and `targetNearestHostile` would keep aiming at it.
     for (const entity of Effect.runSync(world.entities.snapshot).entities) {
-      if (entity.kind === kind) Effect.runSync(world.entities.despawn(entity.id))
+      if (entity.kind === ENDERMAN_KIND || entity.kind === BLAZE_KIND) {
+        Effect.runSync(world.entities.despawn(entity.id))
+      }
     }
     const pose = Effect.runSync(playerApi.pose)
     const target = {

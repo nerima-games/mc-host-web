@@ -61,6 +61,8 @@ import {
   SESSION_FORMAT_NAME,
   SESSION_FORMAT_VERSION,
   SessionIncompatibleError,
+  loadSession,
+  makeSessionChunkSource,
   saveSession,
   toStoredSessionState,
   type DimensionChunk,
@@ -619,30 +621,30 @@ describe('owner-backed save state', () => {
   })
 })
 
-describe('session save failure messages', () => {
-  const generatedSessionState = async (): Promise<SessionState> => {
-    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
-    return {
-      seed: 1,
-      dimension: 'overworld',
-      player: await Effect.runPromise(generated.player.pose),
-      storage: await Effect.runPromise(generated.inventory.storageSnapshot),
-      containerStorage: await Effect.runPromise(generated.inventory.containerStorageSnapshot),
-      vitals: await Effect.runPromise(generated.vitals.snapshot),
-      time: { ticks: 0, dayLengthTicks: 24_000 },
-      weather: { weather: 'clear', remainingSecs: 120 },
-      redstone: { levers: [] },
-      furnaces: [],
-      portals: [],
-      crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
-      entities: EMPTY_ENTITY_ROSTERS,
-      villagers: EMPTY_VILLAGER_STATE,
-      brewing: Result.getOrThrow(emptyBrewingState()),
-      statusEffects: emptyStatusEffectState(),
-      end: EMPTY_END_STATE,
-    }
+const generatedSessionState = async (): Promise<SessionState> => {
+  const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+  return {
+    seed: 1,
+    dimension: 'overworld',
+    player: await Effect.runPromise(generated.player.pose),
+    storage: await Effect.runPromise(generated.inventory.storageSnapshot),
+    containerStorage: await Effect.runPromise(generated.inventory.containerStorageSnapshot),
+    vitals: await Effect.runPromise(generated.vitals.snapshot),
+    time: { ticks: 0, dayLengthTicks: 24_000 },
+    weather: { weather: 'clear', remainingSecs: 120 },
+    redstone: { levers: [] },
+    furnaces: [],
+    portals: [],
+    crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
+    entities: EMPTY_ENTITY_ROSTERS,
+    villagers: EMPTY_VILLAGER_STATE,
+    brewing: Result.getOrThrow(emptyBrewingState()),
+    statusEffects: emptyStatusEffectState(),
+    end: EMPTY_END_STATE,
   }
+}
 
+describe('session save failure messages', () => {
   // The host's publish: Effect.runPromise over saveSession, so a coordinator
   // rejection is whatever that promise rejects with.
   const rejectionOfHostSave = async (layer: Layer.Layer<StoragePort>): Promise<unknown> => {
@@ -736,5 +738,204 @@ describe('session save failure messages', () => {
     )
     expect(sessionSaveFailureMessage(new Error('publish aborted'))).toBe('The world could not be saved.')
     expect(sessionSaveFailureMessage('publish aborted')).toBe('The world could not be saved.')
+  })
+})
+
+describe('session save yielding between chunks', () => {
+  const sessionId = 'yield-world'
+  const metadata = { name: 'Yield World', mode: 'survival' } as const
+  // Effect's scheduler resumes a yielded fiber from setImmediate (Node) or setTimeout (browsers).
+  const FAKED_TIMERS = ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate'] as const
+  type InMemoryStorage = Effect.Success<typeof makeInMemoryStorage>
+
+  const hostSave = (
+    storage: InMemoryStorage,
+    state: SessionState,
+    revision: string,
+    chunks: ReadonlyArray<DimensionChunk>,
+  ): Promise<void> =>
+    Effect.runPromise(Effect.provide(
+      saveSession({ sessionId, revision, metadata, state, chunks }),
+      Layer.succeed(StoragePort, storage),
+    )).then(() => undefined)
+
+  // Waits, in promise turns, until the save has reached its first yield.
+  const timersPending = async (): Promise<void> => {
+    for (let turn = 0; turn < 50 && vi.getTimerCount() === 0; turn += 1) await Promise.resolve()
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+  }
+
+  // The bound turns a save that never finishes into a failed assertion instead of a hung test.
+  const runTimersUntil = async (settled: () => boolean): Promise<void> => {
+    for (let ticks = 0; ticks < 500 && !settled(); ticks += 1) await vi.advanceTimersToNextTimerAsync()
+    expect(settled()).toBe(true)
+  }
+
+  const storedChunkMarkers = async (
+    storage: InMemoryStorage,
+  ): Promise<Record<string, number>> => {
+    const head = Option.getOrThrow(await Effect.runPromise(
+      Effect.provide(loadSession(sessionId), Layer.succeed(StoragePort, storage)),
+    ))
+    const loaded = await Effect.runPromise(Effect.provide(
+      makeSessionChunkSource(head, 'overworld', generatedChunkSource(NoiseSeed(1))),
+      Layer.succeed(StoragePort, storage),
+    ))
+    return Object.fromEntries(
+      loaded.chunks.map(({ chunk }) => [`${String(chunk.coord.cx)},${String(chunk.coord.cz)}`, chunk.blocks[0]!]),
+    )
+  }
+
+  it('starts encoding each chunk in its own timer task', async () => {
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const state = await generatedSessionState()
+    vi.useFakeTimers({ toFake: [...FAKED_TIMERS] })
+    try {
+      let tick = 0
+      const startedAtTick: number[] = []
+      // The chunk's blocks are first read when its encode starts.
+      const watched = (cx: number): DimensionChunk => {
+        const watchedChunk = chunk(cx, 0, cx + 1)
+        const blocks = watchedChunk.blocks
+        let started = false
+        Object.defineProperty(watchedChunk, 'blocks', {
+          get: () => {
+            if (!started) {
+              started = true
+              startedAtTick.push(tick)
+            }
+            return blocks
+          },
+        })
+        return { dimension: 'overworld', chunk: watchedChunk }
+      }
+      let settled = false
+      const saved = hostSave(storage, state, 'r1', [watched(0), watched(1)])
+        .then(() => { settled = true })
+      for (let attempt = 0; attempt < 500 && !settled; attempt += 1) {
+        await vi.advanceTimersToNextTimerAsync()
+        tick += 1
+      }
+      await saved
+
+      expect(startedAtTick).toHaveLength(2)
+      expect(new Set(startedAtTick).size).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stores the chunks as captured when the save began, and requestSave waits for the last write', async () => {
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const state = await generatedSessionState()
+    vi.useFakeTimers({ toFake: [...FAKED_TIMERS] })
+    try {
+      const live = [dimensionChunk('overworld', 0, 0, 3), dimensionChunk('overworld', 1, 0, 4)]
+      const coordinator = createSessionSaveCoordinator<SessionState>({
+        initialKnownChunks: [],
+        snapshotResidents: async () => live,
+        currentGeneration: () => 0,
+        snapshotState: async () => state,
+        publish: ({ state: published, chunks }) => hostSave(storage, published, 'r1', chunks),
+      })
+      let settled = false
+      const requested = coordinator.requestSave().then(() => { settled = true })
+
+      await timersPending()
+      // The fiber is parked at a yield: the first chunk is not yet encoded or the second is waiting.
+      for (const { chunk: liveChunk } of live) liveChunk.blocks.fill(9)
+      await vi.advanceTimersToNextTimerAsync()
+      expect(settled).toBe(false)
+      await runTimersUntil(() => settled)
+      await requested
+      // Reading the result back runs Effects that would wait on the faked timers.
+      vi.useRealTimers()
+
+      expect(await storedChunkMarkers(storage)).toEqual({ '0,0': 3, '1,0': 4 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('runs one save at a time and publishes the later request from a fresh capture', async () => {
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const state = await generatedSessionState()
+    vi.useFakeTimers({ toFake: [...FAKED_TIMERS] })
+    try {
+      const live = [dimensionChunk('overworld', 0, 0, 3), dimensionChunk('overworld', 1, 0, 4)]
+      let running = 0
+      let overlapped = false
+      let publications = 0
+      const order: string[] = []
+      const coordinator = createSessionSaveCoordinator<SessionState>({
+        initialKnownChunks: [],
+        snapshotResidents: async () => live,
+        currentGeneration: () => 0,
+        snapshotState: async () => state,
+        publish: async ({ state: published, chunks }) => {
+          publications += 1
+          running += 1
+          overlapped ||= running > 1
+          try {
+            await hostSave(storage, published, `r${String(publications)}`, chunks)
+          } finally {
+            running -= 1
+          }
+        },
+      })
+      let secondSettled = false
+      const first = coordinator.requestSave().then(() => { order.push('first') })
+      await timersPending()
+      const second = coordinator.requestSave().then(() => { secondSettled = true; order.push('second') })
+      // The edit lands while the first save yields, so only the second capture can hold it.
+      live[1]!.chunk.blocks.fill(9)
+      await runTimersUntil(() => secondSettled)
+      await Promise.all([first, second])
+      vi.useRealTimers()
+
+      expect(overlapped).toBe(false)
+      expect(publications).toBe(2)
+      expect(order).toEqual(['first', 'second'])
+      expect(await storedChunkMarkers(storage)).toEqual({ '0,0': 3, '1,0': 9 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rejects and keeps the previous revision when a later chunk fails to encode', async () => {
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const state = await generatedSessionState()
+    await hostSave(storage, state, 'r1', [dimensionChunk('overworld', 0, 0, 3)])
+    vi.useFakeTimers({ toFake: [...FAKED_TIMERS] })
+    try {
+      const malformed: DimensionChunk = {
+        dimension: 'overworld',
+        chunk: { ...chunk(1, 0, 4), blocks: new Uint16Array(3) },
+      }
+      const failures: unknown[] = []
+      const coordinator = createSessionSaveCoordinator<SessionState>({
+        initialKnownChunks: [],
+        snapshotResidents: async () => [dimensionChunk('overworld', 0, 0, 5), malformed],
+        currentGeneration: () => 0,
+        snapshotState: async () => state,
+        publish: ({ state: published, chunks }) => hostSave(storage, published, 'r2', chunks),
+        onFailure: (error) => { failures.push(error) },
+      })
+      let outcome: unknown = 'pending'
+      const requested = coordinator.requestSave().then(
+        () => { outcome = 'saved' },
+        (error: unknown) => { outcome = error },
+      )
+      await runTimersUntil(() => outcome !== 'pending')
+      await requested
+      // Reading the result back runs Effects that would wait on the faked timers.
+      vi.useRealTimers()
+
+      expect(outcome).not.toBe('saved')
+      expect(failures).toEqual([outcome])
+      expect(await storedChunkMarkers(storage)).toEqual({ '0,0': 3 })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
