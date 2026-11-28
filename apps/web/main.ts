@@ -3445,7 +3445,7 @@ const bootGame = async (
           qa,
         })),
       ]),
-      (composed) => composed.qaBridge,
+      ({ qaBridge, qaNamespaces }) => ({ qaBridge, qaNamespaces }),
     ))),
     gameplay: {
       commit: gameplayCommit,
@@ -3562,6 +3562,7 @@ const bootGame = async (
       atFrameBoundary: (run) => Effect.runPromise(
         frameBoundary.atFrameBoundary(Effect.try({ try: run, catch: (error) => error })),
       ),
+      atFrameBoundaryEffect: (work) => frameBoundary.atFrameBoundary(work),
     },
   }, failBoot)
   if (!qaInstalled) return
