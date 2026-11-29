@@ -93,6 +93,16 @@ type TradeOffer = {
   readonly output: { readonly item: string; readonly count: number }
 }
 
+export const setHostTradeDialogAttributes = (parent: HTMLElement, open: boolean): void => {
+  parent.setAttribute('aria-hidden', String(!open))
+  document.body.setAttribute('data-trade-open', String(open))
+}
+
+export const setHostBrewingDialogAttributes = (parent: HTMLElement, open: boolean): void => {
+  parent.setAttribute('aria-hidden', String(!open))
+  document.body.setAttribute('data-brewing-open', String(open))
+}
+
 export type HostVillagerTrades = {
   readonly villagers: ReadonlyArray<{
     readonly id: string
@@ -213,8 +223,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     state.activeVillagerId = open ? villagerId : undefined
     state.tradeStatus = ''
     tradeParent.hidden = !open
-    tradeParent.setAttribute('aria-hidden', String(!open))
-    document.body.setAttribute('data-trade-open', String(open))
+    setHostTradeDialogAttributes(tradeParent, open)
     renderTradeUi()
     context.renderCrosshair()
     context.syncTouchControls()
@@ -322,8 +331,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     }
     state.brewingStatus = ''
     brewingParent.hidden = !open
-    brewingParent.setAttribute('aria-hidden', String(!open))
-    document.body.setAttribute('data-brewing-open', String(open))
+    setHostBrewingDialogAttributes(brewingParent, open)
     if (open && context.isMultiplayer()) context.requestBrewing()
     renderBrewingUi()
     context.renderCrosshair()

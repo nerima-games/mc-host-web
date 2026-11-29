@@ -4,6 +4,7 @@ import { Effect, Result } from 'effect'
 import type { OwnerBackedVitals } from '../owner-backed-services'
 import { renderPlayerHud, type H4aHudContext } from '../player-ui-h4a'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
+import { setHostBrewingDialogAttributes, setHostTradeDialogAttributes } from './host-workstations'
 
 type HostHudContext = {
   readonly render: H4aHudContext['render']
@@ -64,8 +65,7 @@ export const createHostScreenViews = (context: {
 } => {
   const { hudParent, inventoryParent, tradeParent, brewingParent, onRespawn } = context
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full'
-  // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`. `respawnPlayer`
-  // is declared further down and only read when the button is clicked.
+  // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
   })
@@ -100,12 +100,10 @@ export const createHostScreenViews = (context: {
   document.body.setAttribute('data-inventory-open', 'false')
   tradeParent.setAttribute('role', 'dialog')
   tradeParent.setAttribute('aria-label', 'Villager trading')
-  tradeParent.setAttribute('aria-hidden', 'true')
-  document.body.setAttribute('data-trade-open', 'false')
+  setHostTradeDialogAttributes(tradeParent, false)
   brewingParent.setAttribute('role', 'dialog')
   brewingParent.setAttribute('aria-label', 'Brewing stand')
-  brewingParent.setAttribute('aria-hidden', 'true')
-  document.body.setAttribute('data-brewing-open', 'false')
+  setHostBrewingDialogAttributes(brewingParent, false)
 
   return { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, statusEffectsHud, swimmingHud, projectileHud, sleepHud }
 }

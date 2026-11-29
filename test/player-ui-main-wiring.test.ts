@@ -100,7 +100,8 @@ describe('H4b main.ts wiring', () => {
   it('runs the frame presentation once, right after the gameplay step, in place of the overlay call', () => {
     const tickStart = positionOf(mainSource, 'const tick = (() => {')
     const frameCall = positionOf(mainSource, 'return runHostSessionFrame({', tickStart)
-    expect(positionOf(mainSource, 'h5c: h5cTickContext,', frameCall)).toBeGreaterThan(frameCall)
+    const frameCallEnd = positionOf(mainSource, '\n    })', frameCall)
+    expect(mainSource.slice(frameCall, frameCallEnd)).toContain('h5c: h5cTickContext,')
     const gameplay = positionOf(hostFrameSource, 'yield* runTickPostFrameGameplay(context.h5c,')
     const presentation = positionOf(hostFrameSource, 'yield* runFramePresentation(')
     const music = positionOf(hostFrameSource, 'yield* updateHostMusic(context.music,')

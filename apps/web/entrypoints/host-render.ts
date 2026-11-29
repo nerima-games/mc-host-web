@@ -59,7 +59,7 @@ export const makeDimensionChunkContext = (
 
 export type HostScreenshots = {
   readonly runtime: ScreenshotRuntime
-  readonly removeKeyListener: () => void
+  readonly dispose: () => void
 }
 
 export const installHostScreenshots = (canvas: HTMLCanvasElement): HostScreenshots => {
@@ -93,7 +93,7 @@ export const installHostScreenshots = (canvas: HTMLCanvasElement): HostScreensho
   canvas.addEventListener('keydown', handleScreenshotKey)
   return {
     runtime: screenshots,
-    removeKeyListener: () => canvas.removeEventListener('keydown', handleScreenshotKey),
+    dispose: () => canvas.removeEventListener('keydown', handleScreenshotKey),
   }
 }
 
@@ -213,9 +213,8 @@ export const createHostDebugOverlay = (context: {
   readonly worldRenderer: Parameters<typeof makeDimensionChunkContext>[0]
   readonly bindToggle: PlatformAdapters['bindDebugOverlayToggle']
 }): {
-  readonly debugMount: HTMLElement
   readonly debugOverlay: DebugOverlayRuntime<unknown, never>
-  readonly unbindDebugOverlayKey: () => void
+  readonly dispose: () => void
 } => {
   const debugMount = document.createElement('div')
   context.gameShell.appendChild(debugMount)
@@ -233,7 +232,14 @@ export const createHostDebugOverlay = (context: {
     }
   }))
   const unbindDebugOverlayKey = context.bindToggle(() => { debugOverlay.toggle() })
-  return { debugMount, debugOverlay, unbindDebugOverlayKey }
+  return {
+    debugOverlay,
+    dispose: () => {
+      unbindDebugOverlayKey()
+      debugOverlay.dispose()
+      debugMount.remove()
+    },
+  }
 }
 
 export const configureHostWorldCanvas = (

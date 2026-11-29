@@ -49,11 +49,11 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     wither: context.wither(),
     fishing: context.fishing(),
     // An unoccupied vehicle's `occupant` is `undefined` (see
-    // vehicleById/boardVehicle call sites in this file), not an absent
+    // vehicleById/boardVehicle call sites), not an absent
     // key — object literals in this codebase set it explicitly rather
     // than omitting it. session-persistence.ts's PersistedVehiclesSchema
     // validates this array as Schema.Unknown, so nothing schema-side ever
-    // strips that key the way this file's own exact:true optional fields
+    // strips that key the way SessionStateSchema's exact:true optional fields
     // do; an explicit `undefined` reaching mc-save's integrity
     // canonicalizer is a hard encode failure there (see that file's
     // comment on PersistedVehiclesSchema for the same failure mode on a

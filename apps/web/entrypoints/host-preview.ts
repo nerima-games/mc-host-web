@@ -26,10 +26,8 @@ type HostPreviewContext = {
   readonly stopPreview: () => void
   readonly bootOwnsGameplayScope: MutableState<boolean>
   readonly gameplayScope: Effect.Success<ReturnType<typeof Scope.make>>
-  readonly screenshots: { readonly removeKeyListener: () => void }
-  readonly unbindDebugOverlayKey: () => void
-  readonly debugOverlay: { readonly dispose: () => void }
-  readonly debugMount: HTMLElement
+  readonly disposeScreenshots: () => void
+  readonly disposeDebugOverlay: () => void
   readonly disposeQaSurface: () => void
   readonly tick: Effect.Effect<void, unknown>
   readonly requestBackgroundFlush: () => void
@@ -75,10 +73,8 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
         context.bootOwnsGameplayScope.set(false)
         Effect.runSync(Scope.close(context.gameplayScope, Exit.void))
         window.clearInterval(hiddenNetworkPump)
-        context.screenshots.removeKeyListener()
-        context.unbindDebugOverlayKey()
-        context.debugOverlay.dispose()
-        context.debugMount.remove()
+        context.disposeScreenshots()
+        context.disposeDebugOverlay()
         context.disposeQaSurface()
         document.body.setAttribute('data-mc-compose-boot', 'stopped')
       })

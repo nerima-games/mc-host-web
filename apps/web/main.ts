@@ -604,7 +604,7 @@ const bootGame = async (
     worldgenChunkStore: generatedWorld.worldgenChunkStore,
     ...ownerBacked.views,
   }
-  const { debugMount, debugOverlay, unbindDebugOverlayKey } = createHostDebugOverlay({
+  const { debugOverlay, dispose: disposeDebugOverlay } = createHostDebugOverlay({
     gameShell,
     player: world.player,
     time,
@@ -2238,10 +2238,8 @@ const bootGame = async (
     stopPreview: () => { void stopBrowserPreview?.() },
     bootOwnsGameplayScope: mutableState(() => bootOwnsGameplayScope, (value) => { bootOwnsGameplayScope = value }),
     gameplayScope,
-    screenshots,
-    unbindDebugOverlayKey,
-    debugOverlay,
-    debugMount,
+    disposeScreenshots: screenshots.dispose,
+    disposeDebugOverlay,
     disposeQaSurface: qaTeardown.dispose,
     tick,
     requestBackgroundFlush,

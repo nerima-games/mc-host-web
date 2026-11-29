@@ -68,13 +68,13 @@ export const JUMP_SPEED_M_PER_S = 5.0
  *
  * `@nerima-games/mc-physics` already prices sprint in its own
  * `MovementConfig`/`applyMovementInput` (`sprintMultiplier`, gated on
- * `forward > 0`, the same gate this file applies below) — but
+ * `forward > 0`, the same gate the host applies) — but
  * `@nerima-games/mc-sim`'s stage never calls that function; its stage
  * hand-rolls movement straight off `SimPhysicsConfig.walkSpeed`
  * (`mc-sim/dist/stages/registration.js`: `vx = ... * config.walkSpeed`), and
- * that config has no sprint field at all. So sprint has to be applied here,
+ * that config has no sprint field at all. So sprint has to be applied
  * at the host, the same way an active Speed status effect already is (see
- * `getPlayerMovementSpeedMultiplier` below): by substituting the effective
+ * `getPlayerMovementSpeedMultiplier`): by substituting the effective
  * walkSpeed sent into `SimPhysicsConfig` for the frame.
  *
  * The value is not invented. `@nerima-games/mc-physics`'s own
