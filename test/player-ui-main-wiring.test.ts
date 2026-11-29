@@ -52,7 +52,6 @@ describe('H4b main.ts wiring', () => {
 
     const multiplayerClientContext = mainSource.slice(clientContextStart, clientCreation)
     for (const [field, variable] of [
-      ['inventoryOpen', 'inventoryOpen'],
       ['inventoryMode', 'inventoryMode'],
       ['activeFurnaceKey', 'activeFurnaceKey'],
       ['activeChestId', 'activeChestId'],
@@ -62,6 +61,9 @@ describe('H4b main.ts wiring', () => {
       expect(multiplayerClientContext).toContain(`get ${field}() { return ${variable} }`)
       expect(multiplayerClientContext).toContain(`set ${field}(value) { ${variable} = value }`)
     }
+    expect(mainSource).toContain('const dialogs = createHostDialogState()')
+    expect(multiplayerClientContext).toContain('get inventoryOpen() { return dialogs.inventoryOpen.get() }')
+    expect(multiplayerClientContext).toContain('set inventoryOpen(value) { dialogs.inventoryOpen.set(value) }')
     expect(multiplayerClientContext).toContain('multiplayerChat,')
     expect(multiplayerClientContext).toContain('multiplayerChatForm,')
     expect(multiplayerClientContext).toContain('multiplayerChatInput,')
@@ -69,8 +71,8 @@ describe('H4b main.ts wiring', () => {
 
     const runtimeSetup = mainSource.slice(runtimeCreation, runtimeDestructure)
     for (const callback of [
-      'getInventoryOpen: () => inventoryOpen,',
-      'setInventoryOpenState: (open) => { inventoryOpen = open },',
+      'getInventoryOpen: dialogs.inventoryOpen.get,',
+      'setInventoryOpenState: dialogs.inventoryOpen.set,',
       'getInventoryMode: () => inventoryMode,',
       'setInventoryMode: (mode) => { inventoryMode = mode },',
       'getSelectedHotbarIndex: () => selectedHotbarIndex,',
