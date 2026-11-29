@@ -18,13 +18,13 @@ import { BLOCK } from '@nerima-games/mc-worldgen'
 import { drainPortalTravels, setPortalCandidates, type GameplayFrameState } from '@nerima-games/mx-gameplay'
 import { Effect, Option } from 'effect'
 
-import type { DimensionChunkContext } from './chunk-streaming'
-import type { OwnerBackedPlayer } from './owner-backed-services'
-import type { PlatformAdapters } from './platform-adapters'
-import type { PlayerUiRuntimeContext } from './player-ui-runtime'
-import { NETHER_PORTAL_BLOCK_ID, OBSIDIAN_BLOCK_ID } from './qa-fixtures'
-import type { PersistedPortalState, SessionState } from './session-persistence'
-import type { H5bPostFrameContext } from './tick/h5b-context'
+import type { DimensionChunkContext } from '../chunk-streaming'
+import type { OwnerBackedPlayer } from '../owner-backed-services'
+import type { PlatformAdapters } from '../platform-adapters'
+import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
+import { NETHER_PORTAL_BLOCK_ID, OBSIDIAN_BLOCK_ID } from '../qa-fixtures'
+import type { PersistedPortalState, SessionState } from '../session-persistence'
+import type { H5bPostFrameContext } from '../tick/h5b-context'
 
 type Dimension = SessionState['dimension']
 

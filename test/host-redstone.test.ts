@@ -1,6 +1,6 @@
 import { Option } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { asBlockPosition, createHostRedstoneState, leverKeyOf } from '../apps/web/host-redstone'
+import { asBlockPosition, createHostRedstoneState, leverKeyOf } from '../apps/web/entrypoints/host-redstone'
 
 describe('host redstone state', () => {
   it('starts with no bookkeeping when no session is loaded', () => {

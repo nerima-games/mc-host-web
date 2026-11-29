@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const mainSource = readFileSync(new URL('../apps/web/main.ts', import.meta.url), 'utf8')
-const gameEventsSource = readFileSync(new URL('../apps/web/host-game-events.ts', import.meta.url), 'utf8')
+const gameEventsSource = readFileSync(new URL('../apps/web/entrypoints/host-game-events.ts', import.meta.url), 'utf8')
 const frameInputSource = readFileSync(new URL('../apps/web/tick/frame-input.ts', import.meta.url), 'utf8')
 const postFrameGameplayPath = new URL('../apps/web/tick/post-frame-gameplay.ts', import.meta.url)
 const postFrameGameplaySource = existsSync(postFrameGameplayPath)

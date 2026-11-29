@@ -9,10 +9,10 @@ import {
 } from '@nerima-games/mc-audio'
 import { Effect, Result } from 'effect'
 
-import { horizontalListenerForward } from './audio-runtime'
-import { makeMusicRuntime, type MusicFrameResult, type MusicRuntime } from './music-runtime'
-import type { OwnerBackedPlayer } from './owner-backed-services'
-import type { PlatformAdapters } from './platform-adapters'
+import { horizontalListenerForward } from '../audio-runtime'
+import { makeMusicRuntime, type MusicFrameResult, type MusicRuntime } from '../music-runtime'
+import type { OwnerBackedPlayer } from '../owner-backed-services'
+import type { PlatformAdapters } from '../platform-adapters'
 
 type TimeService = Effect.Success<ReturnType<typeof makeTimeService>>
 

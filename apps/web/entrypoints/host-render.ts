@@ -11,11 +11,11 @@ import type { Dimension } from '@nerima-games/mc-worldgen'
 import { EYE_LEVEL_OFFSET, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Result } from 'effect'
 
-import { budgetedRendererStore, type DimensionChunkContext } from './chunk-streaming'
-import type { PlatformAdapters } from './platform-adapters'
-import { trackChunkLightColor } from './render-lighting'
-import { makeScreenshotRuntime, type ScreenshotRuntime } from './screenshot'
-import type { H5cTickContext } from './tick/h5c-context'
+import { budgetedRendererStore, type DimensionChunkContext } from '../chunk-streaming'
+import type { PlatformAdapters } from '../platform-adapters'
+import { trackChunkLightColor } from '../render-lighting'
+import { makeScreenshotRuntime, type ScreenshotRuntime } from '../screenshot'
+import type { H5cTickContext } from '../tick/h5c-context'
 
 type TimeService = Effect.Success<ReturnType<typeof makeTimeService>>
 

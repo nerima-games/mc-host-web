@@ -1,8 +1,8 @@
 import { BlockAxis, blockPosition, type BlockId, type BlockPosition } from '@nerima-games/mc-kernel'
 import { Option } from 'effect'
 
-import type { PlatformAdapters } from './platform-adapters'
-import type { PersistedLeverState, SessionState } from './session-persistence'
+import type { PlatformAdapters } from '../platform-adapters'
+import type { PersistedLeverState, SessionState } from '../session-persistence'
 
 type Dimension = SessionState['dimension']
 

@@ -1,6 +1,6 @@
 import { Option } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { createPortalStates, portalKeyOf } from '../apps/web/host-game-events'
+import { createPortalStates, portalKeyOf } from '../apps/web/entrypoints/host-game-events'
 
 describe('portal ledger', () => {
   it('keys a portal by dimension and position', () => {

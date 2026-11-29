@@ -86,7 +86,6 @@ import { type Brand, Cause, Context, Effect, Exit, Layer, Option, Ref, Result, S
 import {
   BLOCK_PROPERTY_DEFAULTS,
   BlockAxis,
-  BlockId,
   blockPosition,
   blockTypeOfId,
   DeltaTimeSecs,
@@ -243,20 +242,20 @@ import {
   WorldId,
   type AuthoritativeEntityState,
 } from '@nerima-games/mx-multiplayer'
-import { installHostAudioListener, setUpHostMusic, updateHostMusic } from './host-audio'
+import { installHostAudioListener, setUpHostMusic, updateHostMusic } from './entrypoints/host-audio'
 import {
   createHostWeatherPresentation,
   installHostScreenshots,
   makeDimensionChunkContext,
   makeScreenshotDrawPort,
-} from './host-render'
+} from './entrypoints/host-render'
 import {
   createHostWorkstations,
   restoreWorkstationMetadata,
   villagerTradeStatus,
-} from './host-workstations'
-import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './host-redstone'
-import { createHostGameEvents, createPortalStates, portalKeyOf } from './host-game-events'
+} from './entrypoints/host-workstations'
+import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
+import { createHostGameEvents, createPortalStates, portalKeyOf } from './entrypoints/host-game-events'
 import { makeBrowserPreview } from './browser-preview.js'
 import {
   advanceBowUse,
@@ -336,7 +335,7 @@ import {
   enqueueSettingsWrite,
   installHostSettings,
   reportPlayerSettingsLoadFailure,
-} from './host-settings'
+} from './entrypoints/host-settings'
 import { browserGamepadSource, makeHostGamepadInput } from './gamepad-input'
 import {
   advanceTouchLook,

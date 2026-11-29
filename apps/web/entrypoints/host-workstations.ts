@@ -20,12 +20,12 @@ import {
 import type { EquipmentSlotId } from '@nerima-games/mx-ui'
 import { Effect, Option, Ref, Schema } from 'effect'
 
-import { decodeProjectedEnchantedItem } from './enchanted-item-state'
-import type { ItemMetadataStore } from './item-metadata-store'
-import { MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE, type MultiplayerClientApi } from './multiplayer-client'
-import type { OwnerBackedInventory, OwnerBackedPlayer } from './owner-backed-services'
-import type { PlatformAdapters } from './platform-adapters'
-import type { SessionState } from './session-persistence'
+import { decodeProjectedEnchantedItem } from '../enchanted-item-state'
+import type { ItemMetadataStore } from '../item-metadata-store'
+import { MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE, type MultiplayerClientApi } from '../multiplayer-client'
+import type { OwnerBackedInventory, OwnerBackedPlayer } from '../owner-backed-services'
+import type { PlatformAdapters } from '../platform-adapters'
+import type { SessionState } from '../session-persistence'
 
 // ---------------------------------------------------------------------------
 // Workstation metadata restored from a loaded session

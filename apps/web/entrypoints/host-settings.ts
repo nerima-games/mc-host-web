@@ -1,7 +1,7 @@
 import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Effect } from 'effect'
 
-import type { PlatformAdapters, SettingsWriteQueue } from './platform-adapters'
+import type { PlatformAdapters, SettingsWriteQueue } from '../platform-adapters'
 import {
   DEFAULT_PLAYER_SETTINGS,
   PLAYER_BINDING_ACTIONS,
@@ -11,8 +11,8 @@ import {
   savePlayerSettings,
   type PlayerSettingsV1,
   type PlayerSettingsWrites,
-} from './settings'
-import { createSettingsView, PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE, type SettingsView } from './settings-view'
+} from '../settings'
+import { createSettingsView, PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE, type SettingsView } from '../settings-view'
 
 export const enqueueSettingsWrite = (
   queue: SettingsWriteQueue,

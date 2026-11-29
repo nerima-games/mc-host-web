@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drainSettingsWrites, enqueueSettingsWrite } from '../apps/web/host-settings'
+import { drainSettingsWrites, enqueueSettingsWrite } from '../apps/web/entrypoints/host-settings'
 import type { SettingsWriteQueue } from '../apps/web/platform-adapters'
 
 const emptyQueue = (): SettingsWriteQueue => ({ tail: Promise.resolve(), failure: undefined })
