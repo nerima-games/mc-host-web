@@ -1,3 +1,4 @@
+import { type MutableState } from './mutable-state'
 import { Data, Effect, Option, Queue, Result, type Brand } from 'effect'
 import type { YieldableError } from 'effect/Cause'
 import {
@@ -259,11 +260,11 @@ export type MultiplayerClientContext = {
     readonly multiplayerChatInput: Pick<HTMLInputElement, 'value' | 'addEventListener'>
   }
   readonly state: {
-    inventoryOpen: boolean
+    readonly inventoryOpen: MutableState<boolean>
     inventoryMode: 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
-    tradeOpen: boolean
+    readonly tradeOpen: MutableState<boolean>
     activeVillagerId: string | undefined
-    brewingOpen: boolean
+    readonly brewingOpen: MutableState<boolean>
     brewingStatus: string
     tradeStatus: string
     enchantmentSeed: number
@@ -1627,7 +1628,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       clientContext.state.furnaceStates.clear()
       for (const { furnaceId, furnace } of decoded.furnaces) clientContext.state.furnaceStates.set(furnaceId, furnace)
       if (
-        clientContext.state.inventoryOpen
+        clientContext.state.inventoryOpen.get()
         && clientContext.state.inventoryMode === 'chest'
         && clientContext.state.activeChestId !== undefined
         && !message.containers.some(({ containerId }) => containerId === clientContext.state.activeChestId)
@@ -1636,7 +1637,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         clientContext.callbacks.setInventoryOpen(false)
       }
       if (
-        clientContext.state.inventoryOpen
+        clientContext.state.inventoryOpen.get()
         && clientContext.state.inventoryMode === 'furnace'
         && clientContext.state.activeFurnaceKey !== undefined
         && !clientContext.state.furnaceStates.has(clientContext.state.activeFurnaceKey)
@@ -1828,7 +1829,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             pendingFacilityCommand?.facility === 'container'
             && pendingFacilityCommand.facilityId === message.state.containerId
           ) pendingFacilityCommand.facilityDeltaRevision = message.revision
-          if (clientContext.state.inventoryOpen && clientContext.state.inventoryMode === 'chest' && clientContext.state.activeChestId === message.state.containerId) clientContext.callbacks.renderPlayerUi()
+          if (clientContext.state.inventoryOpen.get() && clientContext.state.inventoryMode === 'chest' && clientContext.state.activeChestId === message.state.containerId) clientContext.callbacks.renderPlayerUi()
           return
         }
         case 'FurnaceDelta': {
@@ -1842,7 +1843,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             pendingFacilityCommand?.facility === 'furnace'
             && pendingFacilityCommand.facilityId === message.state.furnaceId
           ) pendingFacilityCommand.facilityDeltaRevision = message.revision
-          if (clientContext.state.inventoryOpen && clientContext.state.inventoryMode === 'furnace' && clientContext.state.activeFurnaceKey === message.state.furnaceId) clientContext.callbacks.renderPlayerUi()
+          if (clientContext.state.inventoryOpen.get() && clientContext.state.inventoryMode === 'furnace' && clientContext.state.activeFurnaceKey === message.state.furnaceId) clientContext.callbacks.renderPlayerUi()
           return
         }
         case 'VillagerTradeDelta': {
@@ -1880,7 +1881,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.commandId === pendingVillagerTradeCommand) {
             pendingVillagerTradeCommand = null
             clientContext.state.tradeStatus = 'Trade complete'
-            if (clientContext.state.tradeOpen) clientContext.callbacks.renderTradeUi()
+            if (clientContext.state.tradeOpen.get()) clientContext.callbacks.renderTradeUi()
           }
           return
         case 'AuthoritativeCommandRejected':
@@ -1906,7 +1907,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             clearPendingFacilityCommand()
             clientContext.state.chestStatus = message.reason
             clientContext.state.furnaceStatus = message.reason
-            if (clientContext.state.inventoryOpen) clientContext.callbacks.renderPlayerUi()
+            if (clientContext.state.inventoryOpen.get()) clientContext.callbacks.renderPlayerUi()
           }
           if (message.resyncRequired) yield* multiplayer.host.enqueueOutbound({ _tag: 'AuthoritativeResyncRequest', world: message.world, lastKnownRevision: multiplayerRevision })
           return

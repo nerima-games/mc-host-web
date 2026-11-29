@@ -27,7 +27,7 @@ describe('multiplayer client', () => {
     const sendBrewing = vi.spyOn(multiplayer.transport, 'sendBrewing')
     const enqueueOutbound = vi.spyOn(multiplayer.host, 'enqueueOutbound')
     const renderBrewingUi = vi.spyOn(harness.context.callbacks, 'renderBrewingUi')
-    harness.context.state.brewingOpen = true
+    harness.context.state.brewingOpen.set(true)
     harness.context.state.activeBrewingStandAt = { x: 0, y: 64, z: 0 }
     harness.context.state.multiplayerRejection = 'inventory command rejected'
     harness.context.ui.multiplayerStatus.textContent = 'The inventory command was rejected.'
@@ -299,7 +299,7 @@ describe('multiplayer client server-state rejection', () => {
     const furnaceKey = JSON.stringify(['overworld', 1, 64, 2])
     const existing: PersistedFurnaceState = { dimension: 'overworld', position: { x: 1, y: 64, z: 2 }, state: furnace.success }
     harness.context.state.furnaceStates.set(furnaceKey, existing)
-    harness.context.state.inventoryOpen = true
+    harness.context.state.inventoryOpen.set(true)
     harness.context.state.inventoryMode = 'furnace'
     harness.context.state.activeFurnaceKey = furnaceKey
     const poseBefore = Effect.runSync(harness.world.player.pose)

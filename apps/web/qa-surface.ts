@@ -1,3 +1,4 @@
+import { type MutableState } from './mutable-state'
 /**
  * The QA surface, extracted out of `bootGame` so `main.ts` shrinks toward pure
  * assembly (the same job `host-modules.ts` already does for registration).
@@ -425,9 +426,9 @@ type QaSurfaceDeps = {
     readonly getWitherRuntimeState: () => WitherRuntimeState
     readonly getEnvironmentalContactDamageState: () => EnvironmentalContactDamageState
     readonly getSimulationElapsedSecs: () => number
-    readonly getInventoryOpen: () => boolean
+    readonly inventoryOpen: MutableState<boolean>
     readonly getInventoryMode: () => InventoryMode
-    readonly getTradeOpen: () => boolean
+    readonly tradeOpen: MutableState<boolean>
     readonly getActiveVillagerId: () => string | undefined
     readonly getTradeStatus: () => string
     readonly getChestStatus: () => string
@@ -1238,9 +1239,9 @@ export const makeQaSurface = (
     getWitherRuntimeState,
     getEnvironmentalContactDamageState,
     getSimulationElapsedSecs,
-    getInventoryOpen,
+    inventoryOpen,
     getInventoryMode,
-    getTradeOpen,
+    tradeOpen,
     getActiveVillagerId,
     getTradeStatus,
     getChestStatus,
@@ -1336,14 +1337,14 @@ export const makeQaSurface = (
         enchantedItems: Object.fromEntries(enchantedItems),
       },
       chestUi: {
-        open: getInventoryOpen() && getInventoryMode() === 'chest',
+        open: inventoryOpen.get() && getInventoryMode() === 'chest',
         activeChestId: getActiveChestId() ?? null,
         selectedSlot: getChestSelected() ?? null,
         focusedSlot: getChestFocus(),
         status: getChestStatus(),
       },
       villagerUi: {
-        open: getTradeOpen(),
+        open: tradeOpen.get(),
         activeVillagerId: getActiveVillagerId() ?? null,
         status: getTradeStatus(),
       },

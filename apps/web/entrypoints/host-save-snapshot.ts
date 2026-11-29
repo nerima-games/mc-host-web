@@ -2,9 +2,12 @@ import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import type { MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
-import { snapshotResidentChunks, type DimensionChunk, type SessionPosition, type SessionState } from '../session-persistence'
+import { saveSession, snapshotResidentChunks, type DimensionChunk, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { DimensionChunkContext } from '../chunk-streaming'
-import type { snapshotOwnedSessionState } from '../session-save-coordinator'
+import { createSessionSaveCoordinator, type SessionSaveCoordinator, type snapshotOwnedSessionState } from '../session-save-coordinator'
+import type { FrameBoundary } from '../frame-boundary-queue'
+import type { PlatformAdapters } from '../platform-adapters'
+import { reportHostPersistenceFailure } from './host-save-indicator'
 
 type Workstations = NonNullable<SessionState['workstations']>
 type SnapshotContext = {
@@ -31,6 +34,33 @@ type SnapshotContext = {
   readonly deathDropDimension: () => Workstations['deathDropDimension']
   readonly respawn: () => Workstations['respawn']
 }
+
+export const createHostSessionSave = (context: {
+  readonly initialKnownChunks: Iterable<DimensionChunk>
+  readonly dimensionContexts: () => ReadonlyArray<DimensionChunkContext>
+  readonly currentGeneration: () => number
+  readonly savedGeneration: MutableState<number>
+  readonly frameBoundary: FrameBoundary<never>
+  readonly snapshot: () => SnapshotContext
+  readonly sessionId: string
+  readonly sessionMetadata: SessionMetadata
+  readonly storageContext: PlatformAdapters['storageContext']
+  readonly runStorage: PlatformAdapters['runStorage']
+}): SessionSaveCoordinator => createSessionSaveCoordinator<SessionState>({
+  initialKnownChunks: context.initialKnownChunks,
+  snapshotResidents: () => snapshotHostResidents(context.dimensionContexts()),
+  currentGeneration: context.currentGeneration,
+  snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
+  publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
+    sessionId: context.sessionId,
+    revision: crypto.randomUUID(),
+    metadata: context.sessionMetadata,
+    state,
+    chunks,
+  }), context.storageContext)).then(() => undefined),
+  onPublished: (generation) => advanceHostSavedGeneration(context.savedGeneration, generation),
+  onFailure: reportHostPersistenceFailure,
+})
 
 export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<SessionState & { readonly fishing: ReturnType<SnapshotContext['fishing']> }, unknown> => Effect.gen(function* () {
   const deathDropDimension = context.deathDropDimension

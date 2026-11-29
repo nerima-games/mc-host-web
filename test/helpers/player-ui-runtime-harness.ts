@@ -1,3 +1,4 @@
+import { createMutableState, mutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi, type Mock } from 'vitest'
 import { position, PositionAxis } from '@nerima-games/mc-kernel'
@@ -331,14 +332,12 @@ export const createPlayerUiRuntimeHarness = (
     resetSimState: vi.fn(),
     getBowInteractionLocked: () => false,
     getPaused: () => false,
-    getTouchLookState: () => TOUCH_LOOK_CONTROLLER_IDLE,
-    setTouchLookState: vi.fn(),
+    touchLookState: createMutableState(TOUCH_LOOK_CONTROLLER_IDLE),
     clearHeldInput: vi.fn(),
     getSwimmingState: initialPlayerSwimmingRuntimeState,
     getFishingSession: () => undefined,
     setFishingResultState: vi.fn(),
-    getInventoryOpen: () => state.inventoryOpen,
-    setInventoryOpenState: (open) => { state.inventoryOpen = open },
+    inventoryOpen: mutableState(() => state.inventoryOpen, (open) => { state.inventoryOpen = open }),
     getInventoryMode: () => state.inventoryMode,
     setInventoryMode: (mode) => { state.inventoryMode = mode },
     getActiveChestId: () => state.activeChestId,
@@ -401,9 +400,9 @@ export const createPlayerUiRuntimeHarness = (
     },
     sendFacilityCommand,
     closeTrade: vi.fn(),
-    isTradeOpen: () => false,
+    tradeOpen: createMutableState(false),
     closeBrewing: vi.fn(),
-    isBrewingOpen: () => false,
+    brewingOpen: createMutableState(false),
     resetPrimaryAttackGesture: vi.fn(),
     clearMultiplayerInventorySelection: () => { state.multiplayerInventorySelection = null },
     markSessionDirty: vi.fn(),

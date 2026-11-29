@@ -1,3 +1,4 @@
+import { createMutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi } from 'vitest'
 import {
@@ -189,11 +190,11 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       multiplayerChatInput: { value: '', addEventListener: () => undefined },
     },
     state: {
-      inventoryOpen: false,
+      inventoryOpen: createMutableState(false),
       inventoryMode: 'player',
-      tradeOpen: false,
+      tradeOpen: createMutableState(false),
       activeVillagerId: undefined,
-      brewingOpen: false,
+      brewingOpen: createMutableState(false),
       brewingStatus: '',
       tradeStatus: '',
       enchantmentSeed: 0,

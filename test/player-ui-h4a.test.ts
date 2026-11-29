@@ -1,3 +1,4 @@
+import { mutableState } from '../apps/web/mutable-state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hudViewModel, type DomNode } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
@@ -163,11 +164,11 @@ const makePauseMenu = (locked = true) => {
     clearGameplayInput,
     settingsView: { isOpen: () => settingsVisible, open: onOpenSettings, close: closeSettings },
     getPlayerSettings: () => DEFAULT_PLAYER_SETTINGS,
-    isBrewingOpen: () => brewingOpen,
+    brewingOpen: mutableState(() => brewingOpen, (value) => { brewingOpen = value }),
     closeBrewing: () => { brewingOpen = false; order.push('close:brewing') },
-    isTradeOpen: () => tradeOpen,
+    tradeOpen: mutableState(() => tradeOpen, (value) => { tradeOpen = value }),
     closeTrade: () => { tradeOpen = false; order.push('close:trade') },
-    isInventoryOpen: () => inventoryOpen,
+    inventoryOpen: mutableState(() => inventoryOpen, (value) => { inventoryOpen = value }),
     closeInventory: () => { inventoryOpen = false; order.push('close:inventory') },
     resetPrimaryAttackGesture: () => order.push('reset-attack'),
     resetBowUse: () => order.push('reset-bow'),
@@ -484,9 +485,9 @@ describe('H4a player UI', () => {
     renderCrosshair({
       crosshair: { render: (viewModel) => rendered.push(viewModel) },
       getPaused: () => { getterOrder.push('paused'); return false },
-      isInventoryOpen: () => { getterOrder.push('inventory'); return false },
-      isTradeOpen: () => { getterOrder.push('trade'); return false },
-      isBrewingOpen: () => { getterOrder.push('brewing'); return false },
+      inventoryOpen: mutableState(() => { getterOrder.push('inventory'); return false }, () => undefined),
+      tradeOpen: mutableState(() => { getterOrder.push('trade'); return false }, () => undefined),
+      brewingOpen: mutableState(() => { getterOrder.push('brewing'); return false }, () => undefined),
       getMiningProgress: () => { getterOrder.push('mining'); return null },
     }, MonotonicTimeSecs(0))
 

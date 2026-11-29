@@ -1,3 +1,4 @@
+import { type MutableState } from './mutable-state'
 import { Result } from 'effect'
 import { type BlockRegistryResolutionFailure, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { addExperience as addVitalsExperience, EQUIPMENT_SLOTS, ExperienceDelta } from '@nerima-games/mc-sim'
@@ -29,9 +30,9 @@ type CrosshairView = {
 export type H4aCrosshairContext = {
   readonly crosshair: CrosshairView
   readonly getPaused: () => boolean
-  readonly isInventoryOpen: () => boolean
-  readonly isTradeOpen: () => boolean
-  readonly isBrewingOpen: () => boolean
+  readonly inventoryOpen: MutableState<boolean>
+  readonly tradeOpen: MutableState<boolean>
+  readonly brewingOpen: MutableState<boolean>
   readonly getMiningProgress: () => MiningProgressState | null
 }
 
@@ -40,7 +41,7 @@ export const renderCrosshair = (
   nowSecs: MonotonicTimeSecs,
 ): void => {
   const modals: Parameters<typeof crosshairViewModel>[0]['modals'] =
-    context.getPaused() ? ['pause'] : context.isInventoryOpen() || context.isTradeOpen() || context.isBrewingOpen() ? ['inventory'] : []
+    context.getPaused() ? ['pause'] : context.inventoryOpen.get() || context.tradeOpen.get() || context.brewingOpen.get() ? ['inventory'] : []
   const miningProgress = context.getMiningProgress()
   // Every input crosshairViewModel can reject is constant or already validated: modals
   // are ScreenId literals, lastHitAtSecs is undefined, pulseSecs is the library default,
@@ -212,11 +213,11 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly getPlayerSettings: () => PlayerSettingsV1
   readonly getPaused: () => boolean
   readonly setPaused: (paused: boolean) => void
-  readonly isBrewingOpen: () => boolean
+  readonly brewingOpen: MutableState<boolean>
   readonly closeBrewing: () => void
-  readonly isTradeOpen: () => boolean
+  readonly tradeOpen: MutableState<boolean>
   readonly closeTrade: () => void
-  readonly isInventoryOpen: () => boolean
+  readonly inventoryOpen: MutableState<boolean>
   readonly closeInventory: () => void
   readonly resetPrimaryAttackGesture: () => void
   readonly resetBowUse: () => void
@@ -276,11 +277,11 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     context.parent.hidden = !context.getPaused()
     view.render(pauseMenuViewModel(context.getPaused() ? settingsOpen ? ['pause', 'settings'] : ['pause'] : []))
   }
-  const hasGameplayModal = (): boolean => context.isBrewingOpen() || context.isTradeOpen() || context.isInventoryOpen()
+  const hasGameplayModal = (): boolean => context.brewingOpen.get() || context.tradeOpen.get() || context.inventoryOpen.get()
   const closeGameplayModal = (): void => {
-    if (context.isBrewingOpen()) context.closeBrewing()
-    else if (context.isTradeOpen()) context.closeTrade()
-    else if (context.isInventoryOpen()) context.closeInventory()
+    if (context.brewingOpen.get()) context.closeBrewing()
+    else if (context.tradeOpen.get()) context.closeTrade()
+    else if (context.inventoryOpen.get()) context.closeInventory()
   }
   const applyPaused = (next: boolean): void => {
     context.clearGameplayInput()

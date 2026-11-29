@@ -1,13 +1,56 @@
 import type { MutableState } from '../mutable-state'
-import { blockPositionOfPosition, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
+import { blockPositionOfPosition, chunkCoordOfBlock, DimensionIdSchema } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import type { PlayerSessionRuntimeContext } from '../player-session-runtime'
 import type { ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { Effect, Result } from 'effect'
+import { Cause, Effect, Exit, Result, Schema } from 'effect'
 import { showDimensionChunks, type DimensionChunkContext } from '../chunk-streaming'
 import { makeDimensionChunkContext } from './host-render'
 import type { SessionState } from '../session-persistence'
+
+export const createInitialHostDimension = (
+  worldRenderer: Parameters<typeof makeDimensionChunkContext>[0],
+  dimension: Parameters<typeof makeDimensionChunkContext>[1],
+  world: Parameters<typeof makeDimensionChunkContext>[2],
+  failBoot: (reason: string, detail?: unknown) => void,
+): { readonly dimensionContexts: Map<SessionState['dimension'], DimensionChunkContext>; readonly initialChunkContext: DimensionChunkContext } | undefined => {
+  const result = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, dimension, world))
+  if (Exit.isFailure(result)) {
+    failBoot('chunk renderer attachment failed', Cause.squash(result.cause))
+    return undefined
+  }
+  const dimensionContexts = new Map<SessionState['dimension'], DimensionChunkContext>()
+  dimensionContexts.set(dimension, result.value)
+  return { dimensionContexts, initialChunkContext: result.value }
+}
+
+export const decodeHostDimensionIds = async (
+  failBoot: (reason: string, detail?: unknown) => void,
+): Promise<Record<SessionState['dimension'], typeof DimensionIdSchema.Type> | undefined> => {
+  const result = await Effect.runPromiseExit(Effect.all({
+    overworld: Schema.decodeEffect(DimensionIdSchema)('overworld'),
+    nether: Schema.decodeEffect(DimensionIdSchema)('nether'),
+    end: Schema.decodeEffect(DimensionIdSchema)('end'),
+  }))
+  if (Exit.isFailure(result)) {
+    failBoot('dimension id decoding failed', Cause.squash(result.cause))
+    return undefined
+  }
+  return result.value
+}
+
+export const streamInitialHostChunks = async (
+  stream: Effect.Effect<void, unknown>,
+  failBoot: (reason: string, detail?: unknown) => void,
+): Promise<boolean> => {
+  const result = await Effect.runPromiseExit(stream)
+  if (Exit.isFailure(result)) {
+    failBoot('initial chunk streaming failed', Cause.squash(result.cause))
+    return false
+  }
+  return true
+}
 
 type Dimension = SessionState['dimension']
 type HostDimensionContext = {
