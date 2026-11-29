@@ -1,6 +1,6 @@
 import { EMPTY_NATIVE_INPUT_QUEUE, type NativeInputQueueState } from '../native-input-queue'
 import { TOUCH_LOOK_CONTROLLER_IDLE, type TouchLookControllerState } from '../touch-input'
-import type { MutableState } from '../tick/h5a-context'
+import type { MutableState } from '../mutable-state'
 import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Effect } from 'effect'
 import type { makeHostGamepadInput } from '../gamepad-input'

@@ -1,3 +1,4 @@
+import { mutableState } from '../apps/web/mutable-state'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 
@@ -17,7 +18,6 @@ import {
   vitalsChangedByHunger,
 } from '../apps/web/tick/player-movement'
 import {
-  mutableState,
   type H5aFishingWater,
   type H5aLastPlayerMove,
   type H5aMovementContext,

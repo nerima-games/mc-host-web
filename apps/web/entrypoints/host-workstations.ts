@@ -1,4 +1,5 @@
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
+import { createMutableState, type MutableState } from '../mutable-state'
 import {
   BlockAddressSchema,
   BREWING_TIME_SECS,
@@ -27,6 +28,16 @@ import { MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE, type MultiplayerClientApi } fr
 import type { OwnerBackedInventory, OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PersistedFurnaceState, PersistedVillager, SessionState } from '../session-persistence'
+
+export const createHostDialogState = (): {
+  readonly inventoryOpen: MutableState<boolean>
+  readonly tradeOpen: MutableState<boolean>
+  readonly brewingOpen: MutableState<boolean>
+} => ({
+  inventoryOpen: createMutableState(false),
+  tradeOpen: createMutableState(false),
+  brewingOpen: createMutableState(false),
+})
 
 // ---------------------------------------------------------------------------
 // Workstation metadata restored from a loaded session

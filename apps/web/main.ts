@@ -180,7 +180,6 @@ import {
   type ItemUseResult,
   type MobBehaviour,
   type MobDropEvent,
-  type MiningProgressState,
   type FishingSession,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -197,7 +196,7 @@ import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostRespawn } from './entrypoints/host-respawn'
-import { clearHostHeldInput, createHostMouseDown, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
+import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
 import { alignHostDimension, createDimensionChunkContextResolver, incrementHostChunkCount, isHostChunkLoaded } from './entrypoints/host-dimension'
 import { advanceHostSavedGeneration, snapshotHostFishing, snapshotHostResidents, snapshotHostSession } from './entrypoints/host-save-snapshot'
 import { addHostCreativeStartingItems, createActiveChunkStore, createHostBlockWriter, readHostBlockAt, restoreHostRespawnLocation } from './entrypoints/host-world'
@@ -219,6 +218,7 @@ import {
   createFurnaceStates,
   createHostVillagerResidents,
   createHostWorkstations,
+  createHostDialogState,
   furnaceKeyOf,
   hostActiveFurnaceState,
   removeHostInventoryAt,
@@ -279,8 +279,6 @@ import {
 } from './mining-completion'
 import {
   consumeNativeInput,
-  EMPTY_NATIVE_INPUT_QUEUE,
-  type NativeInputQueueState,
 } from './native-input-queue'
 import { selectedHotbarAfterInput } from './player-experience'
 import { createDroppedItemLifetimeTracker } from './dropped-item-lifetime'
@@ -302,7 +300,6 @@ import {
 import { browserGamepadSource, makeHostGamepadInput } from './gamepad-input'
 import {
   consumeTouchLook,
-  TOUCH_LOOK_CONTROLLER_IDLE,
 } from './touch-input'
 import {
   makeSessionChunkSource,
@@ -347,7 +344,8 @@ import {
   installPlayerQaSurface,
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
-import { mutableState, type H5aTickContext } from './tick/h5a-context'
+import { mutableState } from './mutable-state'
+import type { H5aTickContext } from './tick/h5a-context'
 import type { H5bPostFrameContext } from './tick/h5b-context'
 import type { H5cTickContext } from './tick/h5c-context'
 
@@ -397,9 +395,8 @@ const bootGame = async (
   const fpsValue = requireElement('fps-value')
   const { multiplayerStatus, multiplayerChat, multiplayerChatLog, multiplayerChatForm, multiplayerChatInput } = initializeHostSessionControls(fpsValue)
   const stageList = requireElement('stage-order')
-  let inventoryOpen = false
-  let tradeOpen = false
-  let brewingOpen = false
+  const dialogs = createHostDialogState()
+  const inputState = createHostInputState()
   let brewingStatus = ''
   let activeVillagerId: string | undefined
   let tradeStatus = ''
@@ -428,9 +425,7 @@ const bootGame = async (
   let paused = false
 
   const { touchControls, touchAvailable } = createHostTouchControls(gameShell)
-  let touchLookState = TOUCH_LOOK_CONTROLLER_IDLE
-
-  installHostTouchLook(touchLookSurface, () => touchLookState, (state) => { touchLookState = state })
+  installHostTouchLook(touchLookSurface, inputState.touchLook.get, inputState.touchLook.set)
 
   // -------------------------------------------------------------------------
   // 1. Platform adapters
@@ -444,8 +439,8 @@ const bootGame = async (
     route,
     canvas,
     touchControls,
-    allowsPointerLock: () => !inventoryOpen && !tradeOpen && !brewingOpen && !paused,
-    uiModalOpen: () => inventoryOpen || tradeOpen || brewingOpen,
+    allowsPointerLock: () => !dialogs.inventoryOpen.get() && !dialogs.tradeOpen.get() && !dialogs.brewingOpen.get() && !paused,
+    uiModalOpen: () => dialogs.inventoryOpen.get() || dialogs.tradeOpen.get() || dialogs.brewingOpen.get(),
   })
   const {
     storageContext,
@@ -944,8 +939,7 @@ const bootGame = async (
   }, dimension)
   let blockBreakCounters: BlockBreakCounters = EMPTY_BLOCK_BREAK_COUNTERS
   let placementsRequested = 0
-  let nativeInputQueue: NativeInputQueueState = EMPTY_NATIVE_INPUT_QUEUE
-  const handleNativeMouseDown = createHostMouseDown(canvas, () => nativeInputQueue, (state) => { nativeInputQueue = state })
+  const handleNativeMouseDown = createHostMouseDown(canvas, inputState.nativeInputQueue.get, inputState.nativeInputQueue.set)
   window.addEventListener('mousedown', handleNativeMouseDown, true)
   let nextItemUseRequestId = 0
   const pendingFurnaceAdvances = new Map<string, string>()
@@ -1094,16 +1088,16 @@ const bootGame = async (
       multiplayerChatInput,
     },
     state: {
-      get inventoryOpen() { return inventoryOpen },
-      set inventoryOpen(value) { inventoryOpen = value },
+      get inventoryOpen() { return dialogs.inventoryOpen.get() },
+      set inventoryOpen(value) { dialogs.inventoryOpen.set(value) },
       get inventoryMode() { return inventoryMode },
       set inventoryMode(value) { inventoryMode = value },
-      get tradeOpen() { return tradeOpen },
-      set tradeOpen(value) { tradeOpen = value },
+      get tradeOpen() { return dialogs.tradeOpen.get() },
+      set tradeOpen(value) { dialogs.tradeOpen.set(value) },
       get activeVillagerId() { return activeVillagerId },
       set activeVillagerId(value) { activeVillagerId = value },
-      get brewingOpen() { return brewingOpen },
-      set brewingOpen(value) { brewingOpen = value },
+      get brewingOpen() { return dialogs.brewingOpen.get() },
+      set brewingOpen(value) { dialogs.brewingOpen.set(value) },
       get brewingStatus() { return brewingStatus },
       set brewingStatus(value) { brewingStatus = value },
       get tradeStatus() { return tradeStatus },
@@ -1316,21 +1310,21 @@ const bootGame = async (
     brewingParent,
     canvas,
     state: {
-      get tradeOpen() { return tradeOpen },
-      set tradeOpen(value) { tradeOpen = value },
+      get tradeOpen() { return dialogs.tradeOpen.get() },
+      set tradeOpen(value) { dialogs.tradeOpen.set(value) },
       get activeVillagerId() { return activeVillagerId },
       set activeVillagerId(value) { activeVillagerId = value },
       get tradeStatus() { return tradeStatus },
       set tradeStatus(value) { tradeStatus = value },
-      get brewingOpen() { return brewingOpen },
-      set brewingOpen(value) { brewingOpen = value },
+      get brewingOpen() { return dialogs.brewingOpen.get() },
+      set brewingOpen(value) { dialogs.brewingOpen.set(value) },
       get brewingStatus() { return brewingStatus },
       set brewingStatus(value) { brewingStatus = value },
       get activeBrewingStandAt() { return activeBrewingStandAt },
       set activeBrewingStandAt(value) { activeBrewingStandAt = value },
       get nextItemUseRequestId() { return nextItemUseRequestId },
       set nextItemUseRequestId(value) { nextItemUseRequestId = value },
-      get inventoryOpen() { return inventoryOpen },
+      get inventoryOpen() { return dialogs.inventoryOpen.get() },
       get selectedHotbarIndex() { return selectedHotbarIndex },
       get multiplayerHandshakeComplete() { return multiplayerHandshakeComplete },
     },
@@ -1353,19 +1347,18 @@ const bootGame = async (
   })
 
   let selectedHotbarIndex = 0
-  let miningProgress: MiningProgressState | null = null
   let primaryAttackGestureConsumed = false
   const resetPrimaryAttackGesture = (): void => resetHostPrimaryAttack(
-    mutableState(() => miningProgress, (value) => { miningProgress = value }),
+    inputState.miningProgress,
     mutableState(() => primaryAttackGestureConsumed, (value) => { primaryAttackGestureConsumed = value }),
   )
   const crosshairContext = {
     crosshair,
     getPaused: () => paused,
-    isInventoryOpen: () => inventoryOpen,
-    isTradeOpen: () => tradeOpen,
-    isBrewingOpen: () => brewingOpen,
-    getMiningProgress: () => miningProgress,
+    isInventoryOpen: dialogs.inventoryOpen.get,
+    isTradeOpen: dialogs.tradeOpen.get,
+    isBrewingOpen: dialogs.brewingOpen.get,
+    getMiningProgress: inputState.miningProgress.get,
   }
   const renderCrosshair = (
     nowSecs = Effect.runSync(browserClock.monotonicSecs),
@@ -1445,14 +1438,14 @@ const bootGame = async (
     queueEndAudio,
     getBowInteractionLocked: () => bowInteractionLocked(),
     getPaused: () => paused,
-    getTouchLookState: () => touchLookState,
-    setTouchLookState: (state) => { touchLookState = state },
+    getTouchLookState: inputState.touchLook.get,
+    setTouchLookState: inputState.touchLook.set,
     clearHeldInput: () => clearHostHeldInput(hostGamepad, inputApi),
     getSwimmingState: () => swimmingState,
     getFishingSession: () => fishingSession,
     setFishingResultState: (result) => { fishingResult = result },
-    getInventoryOpen: () => inventoryOpen,
-    setInventoryOpenState: (open) => { inventoryOpen = open },
+    getInventoryOpen: dialogs.inventoryOpen.get,
+    setInventoryOpenState: dialogs.inventoryOpen.set,
     getInventoryMode: () => inventoryMode,
     setInventoryMode: (mode) => { inventoryMode = mode },
     getActiveChestId: () => activeChestId,
@@ -1518,9 +1511,9 @@ const bootGame = async (
     updateActiveFurnaceState: (state) => updateHostFurnaceState(furnaceStates, activeFurnaceKey, state),
     sendFacilityCommand,
     closeTrade: () => setTradeOpen(false),
-    isTradeOpen: () => tradeOpen,
+    isTradeOpen: dialogs.tradeOpen.get,
     closeBrewing: () => setBrewingOpen(false),
-    isBrewingOpen: () => brewingOpen,
+    isBrewingOpen: dialogs.brewingOpen.get,
     resetPrimaryAttackGesture,
     clearMultiplayerInventorySelection: () => { multiplayerInventorySelection = null },
     markSessionDirty: () => markSessionDirty(),
@@ -1653,11 +1646,11 @@ const bootGame = async (
     getPlayerSettings: () => playerSettingsWrites.applied,
     getPaused: () => paused,
     setPaused: (next) => setHostPaused(next, (value) => { paused = value }, music),
-    isBrewingOpen: () => brewingOpen,
+    isBrewingOpen: dialogs.brewingOpen.get,
     closeBrewing: () => setBrewingOpen(false),
-    isTradeOpen: () => tradeOpen,
+    isTradeOpen: dialogs.tradeOpen.get,
     closeTrade: () => setTradeOpen(false),
-    isInventoryOpen: () => inventoryOpen,
+    isInventoryOpen: dialogs.inventoryOpen.get,
     closeInventory: () => setInventoryOpen(false),
     resetPrimaryAttackGesture,
     resetBowUse,
@@ -1669,8 +1662,8 @@ const bootGame = async (
     clearGameplayInput: () => clearHostPauseInput(
       inputApi,
       hostGamepad,
-      mutableState(() => nativeInputQueue, (value) => { nativeInputQueue = value }),
-      mutableState(() => touchLookState, (value) => { touchLookState = value }),
+      inputState.nativeInputQueue,
+      inputState.touchLook,
     ),
     onFailure: (failure) => console.error('[mc-compose] pause menu failed', failure),
   })
@@ -1795,9 +1788,9 @@ const bootGame = async (
       getWitherRuntimeState: () => witherRuntimeState,
       getEnvironmentalContactDamageState: () => environmentalContactDamageState,
       getSimulationElapsedSecs: () => simulationElapsedSecs,
-      getInventoryOpen: () => inventoryOpen,
+      getInventoryOpen: dialogs.inventoryOpen.get,
       getInventoryMode: () => inventoryMode,
-      getTradeOpen: () => tradeOpen,
+      getTradeOpen: dialogs.tradeOpen.get,
       getActiveVillagerId: () => activeVillagerId,
       getTradeStatus: () => tradeStatus,
       getChestStatus: () => chestStatus,
@@ -1882,16 +1875,16 @@ const bootGame = async (
       clampDelta: () => FIXED_TICK_SECS,
       inputApi,
       state: {
-        touchLookState: mutableState(() => touchLookState, (value) => { touchLookState = value }),
+        touchLookState: inputState.touchLook,
         previousSecs: mutableState(() => previousSecs, (value) => { previousSecs = value }),
         simulationElapsedSecs: mutableState(() => simulationElapsedSecs, (value) => { simulationElapsedSecs = value }),
         redstoneDirty: mutableState(() => redstoneDirty, (value) => { redstoneDirty = value }),
-        inventoryOpen: mutableState(() => inventoryOpen, (value) => { inventoryOpen = value }),
-        tradeOpen: mutableState(() => tradeOpen, (value) => { tradeOpen = value }),
-        brewingOpen: mutableState(() => brewingOpen, (value) => { brewingOpen = value }),
+        inventoryOpen: dialogs.inventoryOpen,
+        tradeOpen: dialogs.tradeOpen,
+        brewingOpen: dialogs.brewingOpen,
         selectedHotbarIndex: mutableState(() => selectedHotbarIndex, (value) => { selectedHotbarIndex = value }),
         vehicleControls: mutableState(() => vehicleControls, (value) => { vehicleControls = value }),
-        nativeInputQueue: mutableState(() => nativeInputQueue, (value) => { nativeInputQueue = value }),
+        nativeInputQueue: inputState.nativeInputQueue,
         swimmingState: mutableState(() => swimmingState, (value) => { swimmingState = value }),
         fishingSession: mutableState(() => fishingSession, (value) => { fishingSession = value }),
         fishingWater: mutableState(() => fishingWater, (value) => { fishingWater = value }),
@@ -1996,7 +1989,7 @@ const bootGame = async (
         nextWitherCommand: mutableState(() => nextWitherCommand, (value) => { nextWitherCommand = value }),
         nextEnderDragonCommand: mutableState(() => nextEnderDragonCommand, (value) => { nextEnderDragonCommand = value }),
         nextMeleeAttackRequestId: mutableState(() => nextMeleeAttackRequestId, (value) => { nextMeleeAttackRequestId = value }),
-        miningProgress: mutableState(() => miningProgress, (value) => { miningProgress = value }),
+        miningProgress: inputState.miningProgress,
         primaryAttackGestureConsumed: mutableState(
           () => primaryAttackGestureConsumed,
           (value) => { primaryAttackGestureConsumed = value },

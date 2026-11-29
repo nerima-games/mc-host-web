@@ -24,17 +24,11 @@ import type { NativeInputQueueState } from '../native-input-queue'
 import type { PlayerSwimmingRuntimeState } from '../player-swimming-runtime'
 import type { TouchLookControllerState, ConsumedTouchLook } from '../touch-input'
 import type { SessionState } from '../session-persistence'
+import type { MutableState } from '../mutable-state'
 
 type Dimension = SessionState['dimension']
 type WorldId = ReturnType<typeof import('@nerima-games/mx-multiplayer').WorldId.make>
 type EffectValue<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never
-
-export type MutableState<T> = {
-  readonly get: () => T
-  readonly set: (value: T) => void
-}
-
-export const mutableState = <T>(get: () => T, set: (value: T) => void): MutableState<T> => ({ get, set })
 
 export type H5aFrameInputResult = {
   readonly nowSecs: MonotonicTimeSecs
