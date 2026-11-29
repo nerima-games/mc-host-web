@@ -142,3 +142,11 @@ export const reportPlayerSettingsLoadFailure = (
   document.body.setAttribute('data-player-settings-persistence', 'error')
   console.error('[mc-compose] player settings could not be read', failure)
 }
+
+export const reportHostSettingsLoadFailure = (
+  settingsView: Pick<SettingsView, 'reportLoadFailure'>,
+  pauseMenu: Pick<SettingsPauseMenu, 'reportError'>,
+  failure: unknown | undefined,
+): void => {
+  if (failure !== undefined) reportPlayerSettingsLoadFailure(settingsView, pauseMenu, failure)
+}

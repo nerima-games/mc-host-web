@@ -112,7 +112,7 @@ export type HostSleepState = {
   readonly sleepRuntimeState: MutableState<SleepRuntimeState>
 }
 
-export const createHostSleepState = (): HostSleepState => ({
-  respawnLocation: createMutableState<BedRespawnLocation | null>(null),
+export const createHostSleepState = (respawnLocation: BedRespawnLocation | null = null): HostSleepState => ({
+  respawnLocation: createMutableState<BedRespawnLocation | null>(respawnLocation),
   sleepRuntimeState: createMutableState(initialSleepRuntimeState()),
 })

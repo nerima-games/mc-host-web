@@ -55,12 +55,14 @@ describe('H4b main.ts wiring', () => {
       ['inventoryMode', 'inventoryMode'],
       ['activeFurnaceKey', 'activeFurnaceKey'],
       ['activeChestId', 'activeChestId'],
-      ['selectedHotbarIndex', 'selectedHotbarIndex'],
       ['multiplayerInventorySelection', 'multiplayerInventorySelection'],
     ] as const) {
       expect(multiplayerClientContext).toContain(`get ${field}() { return ${variable} }`)
       expect(multiplayerClientContext).toContain(`set ${field}(value) { ${variable} = value }`)
     }
+    expect(mainSource).toContain('const inventoryInteractionState = createHostInventoryInteractionState()')
+    expect(multiplayerClientContext).toContain('get selectedHotbarIndex() { return inventoryInteractionState.selectedHotbarIndex.get() }')
+    expect(multiplayerClientContext).toContain('set selectedHotbarIndex(value) { inventoryInteractionState.selectedHotbarIndex.set(value) }')
     expect(mainSource).toContain('const dialogs = createHostDialogState()')
     expect(multiplayerClientContext).toContain('inventoryOpen: dialogs.inventoryOpen,')
     expect(multiplayerClientContext).toContain('multiplayerChat,')
@@ -73,7 +75,7 @@ describe('H4b main.ts wiring', () => {
       'inventoryOpen: dialogs.inventoryOpen,',
       'getInventoryMode: () => inventoryMode,',
       'setInventoryMode: (mode) => { inventoryMode = mode },',
-      'getSelectedHotbarIndex: () => selectedHotbarIndex,',
+      'getSelectedHotbarIndex: inventoryInteractionState.selectedHotbarIndex.get,',
       'getActiveChestId: () => activeChestId,',
       'setActiveChestId: (id) => { activeChestId = id },',
       'getActiveFurnaceKey: () => activeFurnaceKey,',

@@ -1,3 +1,4 @@
+import type { HostFishingState } from './host-fishing'
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
@@ -154,3 +155,26 @@ export const createHostSaveState = (): HostSaveState => ({
   savedGeneration: createMutableState(0),
   debounceTimer: createMutableState<number | undefined>(undefined),
 })
+
+export const createHostFishingSnapshot = (
+  fishing: HostFishingState,
+  isMultiplayer: () => boolean,
+  networkPhase: () => string,
+): (() => ReturnType<typeof snapshotHostFishing>) => () => snapshotHostFishing({
+  result: fishing.fishingResult.get(),
+  session: fishing.fishingSession.get(),
+  water: fishing.fishingWater.get(),
+  isMultiplayer: isMultiplayer(),
+  networkPhase: networkPhase(),
+})
+
+export const createHostDirtyMarker = (): {
+  readonly mark: () => void
+  readonly install: (next: () => void) => void
+} => {
+  let current = (): void => {}
+  return {
+    mark: () => { current() },
+    install: (next) => { current = next },
+  }
+}

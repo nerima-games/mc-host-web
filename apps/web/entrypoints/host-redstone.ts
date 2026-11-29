@@ -17,6 +17,7 @@ export const leverKeyOf = (lever: Pick<PersistedLeverState, 'dimension' | 'posit
   JSON.stringify([lever.dimension, lever.position.x, lever.position.y, lever.position.z])
 
 export type HostRedstoneState = {
+  readonly redstoneDirty: MutableState<boolean>
   readonly leverStates: Map<string, PersistedLeverState>
   readonly comparatorModes: Map<string, 'compare' | 'subtract'>
   readonly observerInputs: Map<string, number>
@@ -60,6 +61,7 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
   // so "the event fired" and "the write landed" stay two distinguishable claims.
   const redstoneLampTransitionLog = new Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>()
   return {
+    redstoneDirty: createMutableState(true),
     leverStates,
     comparatorModes,
     observerInputs,
@@ -69,7 +71,3 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
     redstoneLampTransitionLog,
   }
 }
-
-export type HostRedstoneDirtyState = { readonly redstoneDirty: MutableState<boolean> }
-
-export const createHostRedstoneDirtyState = (): HostRedstoneDirtyState => ({ redstoneDirty: createMutableState(true) })

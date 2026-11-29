@@ -1,5 +1,6 @@
 import type { BowUseState } from '../bow-use'
-import type { MutableState } from '../mutable-state'
+import { createMutableState, type MutableState } from '../mutable-state'
+import { restoreWitherRuntime } from '@nerima-games/mc-server/shared'
 import {
   BlockAxis,
   blockPosition,
@@ -370,3 +371,61 @@ export const createHostEndPortalFrames = (
 ): Map<string, PersistedEndPortalFrameState> => new Map(
   (loadedEndState?.frames ?? []).map((frame) => [endPortalFrameKey(frame.position), frame]),
 )
+
+export const createHostEndPortalState = (loadedSession: PlatformAdapters['loadedSession']): {
+  readonly frames: Map<string, PersistedEndPortalFrameState>
+  readonly complete: MutableState<boolean>
+  readonly exitPortalMaterialized: MutableState<boolean>
+  readonly dragonEggRewarded: MutableState<boolean>
+} => {
+  const saved = Option.isSome(loadedSession) ? loadedSession.value.state.end : undefined
+  return {
+    frames: createHostEndPortalFrames(saved),
+    complete: createMutableState(saved?.portalComplete ?? false),
+    exitPortalMaterialized: createMutableState(saved?.exitPortalMaterialized ?? false),
+    dragonEggRewarded: createMutableState(saved?.dragonEggRewarded ?? false),
+  }
+}
+
+export const createHostWitherState = (loadedSession: PlatformAdapters['loadedSession']): {
+  readonly runtime: MutableState<ReturnType<typeof restoreWitherRuntime>>
+  readonly revision: MutableState<number>
+  readonly nextCommand: MutableState<number>
+} => ({
+  runtime: createMutableState(restoreWitherRuntime(Option.isSome(loadedSession) ? loadedSession.value.state.wither : undefined)),
+  revision: createMutableState(0),
+  nextCommand: createMutableState(0),
+})
+
+export const createHostDragonState = (
+  snapshot: GameplayFrameState['enderDragonEncounter']['snapshot'],
+  isMultiplayer: () => boolean,
+): {
+  readonly authoritative: MutableState<Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>>
+  readonly revision: MutableState<number>
+  readonly nextCommand: MutableState<number>
+  readonly snapshot: () => Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>
+  readonly position: () => SessionPosition
+} => {
+  const authoritative = createMutableState(Effect.runSync(snapshot))
+  const readSnapshot = (): Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']> =>
+    selectHostDragonSnapshot(isMultiplayer(), snapshot, authoritative.get())
+  return {
+    authoritative,
+    revision: createMutableState(0),
+    nextCommand: createMutableState(0),
+    snapshot: readSnapshot,
+    position: () => endDragonPositionOf(readSnapshot()),
+  }
+}
+
+export const snapshotHostEndState = (
+  state: ReturnType<typeof createHostEndPortalState>,
+  dragon: Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>,
+): SessionState['end'] => ({
+  frames: [...state.frames.values()],
+  portalComplete: state.complete.get(),
+  dragon,
+  exitPortalMaterialized: state.exitPortalMaterialized.get(),
+  dragonEggRewarded: state.dragonEggRewarded.get(),
+})

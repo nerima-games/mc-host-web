@@ -1,3 +1,7 @@
+import type { GameplayCommitServices } from '../host-modules'
+import type { HostBootFailure } from './host-boot'
+import { restoreHostRespawnLocation } from './host-respawn'
+import type { BedRespawnLocation } from '../sleep-runtime'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { createMutableState, type MutableState } from '../mutable-state'
 import {
@@ -6,8 +10,10 @@ import {
   EntityIdSchema,
   SimulationTickSchema,
 } from '@nerima-games/mc-kernel'
-import type { BrewingState } from '@nerima-games/mc-sim'
+import { WorldCommitCoordinator, type BrewingState, type makeBrewingService } from '@nerima-games/mc-sim'
 import {
+  GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+  GameplayVillagerTradeSnapshotSchema,
   collectBrewingPotion,
   insertBrewingBottle,
   insertBrewingFuel,
@@ -19,8 +25,8 @@ import {
   type GameplayFrameState,
   type VillagerTradeResult,
 } from '@nerima-games/mx-gameplay'
-import type { EquipmentSlotId } from '@nerima-games/mx-ui'
-import { Effect, Option, Ref, Schema } from 'effect'
+import type { ChestStorageSlotTarget, EquipmentSlotId, FurnaceSlotId, InventoryDragTarget, InventoryInteractionTarget } from '@nerima-games/mx-ui'
+import { Effect, Option, Ref, Result, Schema } from 'effect'
 
 import { decodeProjectedEnchantedItem } from '../enchanted-item-state'
 import type { ItemMetadataStore } from '../item-metadata-store'
@@ -510,3 +516,64 @@ export const createHostVillagerResidents = (
   (Option.isSome(loadedSession) ? loadedSession.value.state.villagers.residents : [])
     .map((villager) => [villager.id, villager]),
 )
+
+export const restoreHostWorkstations = (
+  loadedSession: PlatformAdapters['loadedSession'],
+  metadataStore: WorkstationMetadataRestore['metadataStore'],
+  failBoot: HostBootFailure,
+): { readonly restoredWorkstations: SessionState['workstations']; readonly respawnLocation: BedRespawnLocation | null; readonly enchantmentSeed: (activeSeed: number) => number } | undefined => {
+  const restoredWorkstations = Option.isSome(loadedSession) ? loadedSession.value.state.workstations : undefined
+  restoreWorkstationMetadata({ loadedSession, restoredWorkstations, metadataStore })
+  const restoredRespawnLocation = restoreHostRespawnLocation(restoredWorkstations?.respawn)
+  if (Result.isFailure(restoredRespawnLocation)) {
+    failBoot('respawn location decoding failed', restoredRespawnLocation.failure)
+    return undefined
+  }
+  return { restoredWorkstations, respawnLocation: restoredRespawnLocation.success, enchantmentSeed: (activeSeed) => restoredWorkstations?.enchantmentSeed ?? activeSeed }
+}
+
+export const createHostInventoryInteractionState = (): {
+  readonly selectedHotbarIndex: MutableState<number>
+  readonly inventoryFocus: MutableState<InventoryInteractionTarget>
+  readonly equipmentActionStatus: MutableState<string>
+  readonly inventoryDragSource: MutableState<InventoryDragTarget | undefined>
+} => ({
+  selectedHotbarIndex: createMutableState(0),
+  inventoryFocus: createMutableState<InventoryInteractionTarget>({ kind: 'slot', region: 'hotbar', index: 0 }),
+  equipmentActionStatus: createMutableState(''),
+  inventoryDragSource: createMutableState<InventoryDragTarget | undefined>(undefined),
+})
+
+export const createHostStorageFocusState = (): {
+  readonly furnaceFocus: MutableState<FurnaceSlotId>
+  readonly furnaceStatus: MutableState<string>
+  readonly chestFocus: MutableState<ChestStorageSlotTarget>
+  readonly chestSelected: MutableState<ChestStorageSlotTarget | undefined>
+  readonly chestStatus: MutableState<string>
+} => ({
+  furnaceFocus: createMutableState<FurnaceSlotId>('input'),
+  furnaceStatus: createMutableState(''),
+  chestFocus: createMutableState<ChestStorageSlotTarget>({ region: 'chest', slot: 0 }),
+  chestSelected: createMutableState<ChestStorageSlotTarget | undefined>(undefined),
+  chestStatus: createMutableState(''),
+})
+
+export const createHostDialogPredicates = (
+  dialogs: ReturnType<typeof createHostDialogState>,
+  isPaused: () => boolean,
+): { readonly allowsPointerLock: () => boolean; readonly uiModalOpen: () => boolean } => {
+  const uiModalOpen = (): boolean => dialogs.inventoryOpen.get() || dialogs.tradeOpen.get() || dialogs.brewingOpen.get()
+  return { allowsPointerLock: () => !uiModalOpen() && !isPaused(), uiModalOpen }
+}
+
+export const createHostWorkstationSnapshots = (
+  coordinator: GameplayCommitServices['coordinator'],
+  brewing: Effect.Success<ReturnType<typeof makeBrewingService>>,
+): {
+  readonly trades: Effect.Effect<typeof GameplayVillagerTradeSnapshotSchema.Type, unknown>
+  readonly brewing: Effect.Effect<Effect.Success<typeof brewing.snapshot>, Effect.Error<typeof brewing.snapshot>>
+} => ({
+  trades: coordinator.snapshot(GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GameplayVillagerTradeSnapshotSchema)
+    .pipe(Effect.map(({ state }) => state)),
+  brewing: brewing.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, coordinator)),
+})

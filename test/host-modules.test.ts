@@ -3,6 +3,8 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { Context, Effect, Layer, Option, Ref, Result, Schema } from 'effect'
 import {
   BlockAxis,
+  itemStack,
+  StackCount,
   blockIdOf,
   blockPosition,
   ChunkAxis,
@@ -32,6 +34,7 @@ import {
   PlayerServiceSnapshotSchema,
   TimeService,
   VehicleService,
+  WorldCommitCoordinator,
   type SimFrameState,
 } from '@nerima-games/mc-sim'
 import { EMPTY_SYNC_REPORT, InputService, InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET, type ChunkSyncPort } from '@nerima-games/mc-render'
@@ -48,6 +51,7 @@ import {
   GAMEPLAY_STAGE_IDS,
   GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+  GameplayVillagerTradeSnapshotSchema,
   GAMEPLAY_VITALS_OWNER_ID,
   gameplayOwnerRegistrations,
   drainBlockStateRuleResults,
@@ -81,6 +85,7 @@ import {
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { makeHostWorldWrite } from '../apps/web/world-write-port'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
+import { createHostWorkstationSnapshots } from '../apps/web/entrypoints/host-workstations'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from '../apps/web/tick/fixed-step-frame'
 import { runHostFrame } from '../apps/web/tick/host-frame'
 
@@ -247,6 +252,38 @@ const runRegisteredHungerStage = (mode: 'single-player survival' | 'creative' | 
   })
 
 describe('host modules', () => {
+  it.effect('reads live villager and brewing snapshots after owner updates', () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost
+      const { coordinator, brewingService } = host.gameplayCommit
+      if (brewingService === undefined) throw new Error('host brewing service is missing')
+      const snapshots = createHostWorkstationSnapshots(coordinator, brewingService)
+      const beforeTrades = yield* snapshots.trades
+      const beforeBrewing = yield* snapshots.brewing
+      expect(beforeBrewing.bottles[0]).toBeUndefined()
+
+      const bottle = yield* Effect.fromResult(itemStack('water_bottle', StackCount(1)))
+      yield* brewingService.setBottle(0, bottle).pipe(Effect.provideService(WorldCommitCoordinator, coordinator))
+      yield* coordinator.commitFromSnapshot(
+        GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+        GameplayVillagerTradeSnapshotSchema,
+        (current) => Effect.succeed({
+          expectedRevision: current.revision,
+          expectedDimensions: [],
+          changes: [{
+            ownerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+            state: { ...current.state, restockElapsedSecs: current.state.restockElapsedSecs + 1 },
+          }],
+        }),
+      )
+
+      const afterTrades = yield* snapshots.trades
+      const afterBrewing = yield* snapshots.brewing
+      expect(afterTrades.restockElapsedSecs).toBe(beforeTrades.restockElapsedSecs + 1)
+      expect(afterBrewing.bottles[0]?.item).toBe('water_bottle')
+    }))
+
+
   it.effect('keeps crop state out of the Context and advances its owner once per frame', () =>
     Effect.gen(function* () {
       const crops = yield* Schema.decodeUnknownEffect(CropSnapshotSchema)({

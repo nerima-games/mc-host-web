@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { VehicleSchema } from '@nerima-games/mc-sim'
+import { createHostHotDispose } from '../apps/web/entrypoints/host-boot'
 import { LivingEntityState, PlayerName, WorldId } from '@nerima-games/mx-multiplayer'
 import {
   createPlayerSessionRuntime,
@@ -70,7 +71,7 @@ const lifecycleContext = () => {
     disposeWorldRenderer: vi.fn(() => disposalOrder.push('renderer')),
     disposeAtlasTexture: vi.fn(),
     closeAudio: vi.fn(),
-    registerHotDispose: (callback) => hotDisposeCallbacks.push(callback),
+    registerHotDispose: createHostHotDispose({ dispose: (callback) => { hotDisposeCallbacks.push(callback) } }),
   }
   return {
     context,

@@ -5,10 +5,9 @@ import { Effect, Option } from 'effect'
 import type { DecodedVehicle } from '../multiplayer-client'
 import type { PlatformAdapters } from '../platform-adapters'
 
-export const createHostVehicles = ({ loadedSession, getMountedVehicleId, setMountedVehicleId, getMultiplayerPlayer }: {
+export const createHostVehicles = ({ loadedSession, state, getMultiplayerPlayer }: {
   readonly loadedSession: PlatformAdapters['loadedSession']
-  readonly getMountedVehicleId: () => string | undefined
-  readonly setMountedVehicleId: (value: string | undefined) => void
+  readonly state: HostVehicleState
   readonly getMultiplayerPlayer: () => string | undefined
 }): {
   readonly vehicleService: Effect.Success<ReturnType<typeof makeVehicleService>>
@@ -48,10 +47,10 @@ export const createHostVehicles = ({ loadedSession, getMountedVehicleId, setMoun
       yawRadians: current.yawRadians,
       occupant,
     }))
-    if (entity.occupant === null && getMountedVehicleId() === String(current.id)) {
-      setMountedVehicleId(undefined)
+    if (entity.occupant === null && state.mountedVehicleId.get() === String(current.id)) {
+      state.mountedVehicleId.set(undefined)
     }
-    if (entity.occupant === getMultiplayerPlayer()) setMountedVehicleId(String(current.id))
+    if (entity.occupant === getMultiplayerPlayer()) state.mountedVehicleId.set(String(current.id))
   }
   const localVehicleOccupant = OccupantId('local-player')
   return { vehicleService, vehicleList, vehicleById, replaceVehicle, applyAuthoritativeVehicle, localVehicleOccupant }

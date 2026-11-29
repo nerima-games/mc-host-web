@@ -54,6 +54,13 @@ export const renderCrosshair = (
   }, nowSecs)))
 }
 
+
+export const createCrosshairRenderer = (
+  context: H4aCrosshairContext,
+  readNowSecs: () => MonotonicTimeSecs,
+): ((nowSecs?: MonotonicTimeSecs) => void) => (nowSecs = readNowSecs()) => {
+  renderCrosshair(context, nowSecs)
+}
 type StatusEffectView = {
   readonly type: string
   readonly remainingSecs: number

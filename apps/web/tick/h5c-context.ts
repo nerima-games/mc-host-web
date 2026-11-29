@@ -178,3 +178,23 @@ export type H5cFramePresentationInput = Readonly<{
 export type H5cFramePresentationContext<DebugOverlayFailure> = H5cTickContext & {
   readonly updateDebugOverlay: (rawDeltaSecs: number | undefined) => Effect.Effect<void, DebugOverlayFailure>
 }
+
+export const createH5cOwnedState = (owners: {
+  readonly frame: import('../entrypoints/host-frame').HostFrameState
+  readonly fishing: import('../entrypoints/host-fishing').HostFishingState
+  readonly vehicle: import('../entrypoints/host-vehicles').HostVehicleState
+  readonly sleep: import('../sleep-runtime').HostSleepState
+  readonly end: ReturnType<typeof import('../entrypoints/host-game-events').createHostEndPortalState>
+}): Pick<H5cTickContext['state'],
+  'framesTotal' | 'renderedCaptionSignature' | 'nextFishingRoll' | 'mountedVehicleId' |
+  'sleepRuntimeState' | 'respawnLocation' | 'dragonEggRewarded' | 'exitPortalMaterialized'
+> => ({
+  framesTotal: owners.frame.framesTotal,
+  renderedCaptionSignature: owners.frame.renderedCaptionSignature,
+  nextFishingRoll: owners.fishing.nextFishingRoll,
+  mountedVehicleId: owners.vehicle.mountedVehicleId,
+  sleepRuntimeState: owners.sleep.sleepRuntimeState,
+  respawnLocation: owners.sleep.respawnLocation,
+  dragonEggRewarded: owners.end.dragonEggRewarded,
+  exitPortalMaterialized: owners.end.exitPortalMaterialized,
+})
