@@ -18,9 +18,13 @@ class ElementStub {
   listeners = new Map<string, (event: TouchEvent) => void>()
 
   addEventListener(type: string, listener: (event: TouchEvent) => void): void { this.listeners.set(type, listener) }
-  setAttribute(): void {}
-  replaceChildren(): void {}
-  querySelector(): null { return null }
+  readonly attributes = new Map<string, string>()
+  children: ElementStub[] = []
+  setAttribute(name: string, value: string): void { this.attributes.set(name, value) }
+  replaceChildren(...children: ElementStub[]): void { this.children = children }
+  querySelector(selector: string): ElementStub | null {
+    return this.children.find((child) => selector === `.${child.className}`) ?? null
+  }
 }
 
 afterEach(() => vi.unstubAllGlobals())
