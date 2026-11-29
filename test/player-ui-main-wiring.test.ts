@@ -99,7 +99,7 @@ describe('H4b main.ts wiring', () => {
     const tickStart = positionOf(mainSource, 'const tick = (() => {')
     const gameplay = positionOf(mainSource, 'yield* runTickPostFrameGameplay(h5cTickContext,', tickStart)
     const presentation = positionOf(mainSource, 'yield* runFramePresentation(', tickStart)
-    const music = positionOf(mainSource, 'yield* music.update({', tickStart)
+    const music = positionOf(mainSource, 'yield* updateHostMusic({', tickStart)
     expect(gameplay).toBeLessThan(presentation)
     expect(presentation).toBeLessThan(music)
     expect(mainSource.indexOf('yield* runFramePresentation(', presentation + 1)).toBe(-1)

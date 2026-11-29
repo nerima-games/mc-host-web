@@ -84,7 +84,6 @@
  */
 import { type Brand, Cause, Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import {
-  AngleRadians,
   BLOCK_PROPERTY_DEFAULTS,
   BREWING_TIME_SECS,
   BlockAxis,
@@ -155,7 +154,6 @@ import {
 import { BLOCK, type ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
 import { makeRedstoneContainerRuntime } from './redstone-container-runtime'
 import { makeScreenshotRuntime } from './screenshot'
-import { makeMusicRuntime } from './music-runtime'
 import {
   activeDimensionChunkSync,
   budgetedRendererStore,
@@ -277,14 +275,8 @@ import {
   WorldId,
   type AuthoritativeEntityState,
 } from '@nerima-games/mx-multiplayer'
-import {
-  AudioBackendPort,
-  AudioEventId,
-  AudioVolume,
-  decodeMusicScenePlaylistManifest,
-  MinecraftSoundNamespace,
-  parseMinecraftSoundsJson,
-} from '@nerima-games/mc-audio'
+import { AudioEventId, AudioVolume } from '@nerima-games/mc-audio'
+import { installHostAudioListener, setUpHostMusic, updateHostMusic } from './host-audio'
 import { makeBrowserPreview } from './browser-preview.js'
 import {
   advanceBowUse,
@@ -335,9 +327,6 @@ import {
   type DecodedVehicle,
   type MultiplayerClientContext,
 } from './multiplayer-client'
-import {
-  horizontalListenerForward,
-} from './audio-runtime'
 import {
   EMPTY_BLOCK_BREAK_COUNTERS,
   observeBlockBreakCompletion,
@@ -913,27 +902,12 @@ const bootGame = async (
     controlsButton.addEventListener('click', () => onboarding.success.showControls())
     sessionOnboarding.appendChild(controlsButton)
   }
-  // mc-audio ships no production music playlist or ambient sound definition.
-  // Until the host has those assets, the empty manifest and registry keep
-  // music and ambient silent: mc-audio plays nothing for a scene without a
-  // playlist and substitutes no default track.
-  const musicAssets = Result.all({
-    scenePlaylists: decodeMusicScenePlaylistManifest({}),
-    ambientRegistry: parseMinecraftSoundsJson({}, { namespace: MinecraftSoundNamespace('minecraft') }),
-  })
-  if (Result.isFailure(musicAssets)) {
-    failBoot('music asset decoding failed', musicAssets.failure)
+  const hostMusic = setUpHostMusic(adapters.audioBackend)
+  if (hostMusic._tag === 'failed') {
+    failBoot('music asset decoding failed', hostMusic.failure)
     return
   }
-  // Built on the same backend instance as `audio`, whose master gain already
-  // applies masterVolume. MUSIC_VOLUME is the music-only level, which no
-  // setting controls yet; passing masterVolume there would apply it twice.
-  const music = Effect.runSync(Effect.provideService(
-    makeMusicRuntime({ ...musicAssets.success, randomSource: Math.random }),
-    AudioBackendPort,
-    adapters.audioBackend,
-  ))
-  const MUSIC_VOLUME = AudioVolume(1)
+  const { music } = hostMusic
 
   type Dimension = SessionState['dimension']
 
@@ -1715,14 +1689,7 @@ const bootGame = async (
   // mc-compose is allowed to import mx-gameplay. Nothing here reaches past it.
   //
   const playerApi = world.player
-  adapters.setReadAudioListener(() => Effect.runSync(playerApi.pose).feetPosition)
-  // The player's yaw is always finite: makeGeneratedWorld rejects a non-finite
-  // spawn yaw, and mx-gameplay's player rejects one in `look` and `restore`
-  // (saved poses), while `moveTo`, `setDimension` and `reset` keep or zero it.
-  // A failure here is a broken invariant, not a recoverable input.
-  adapters.setReadAudioListenerForward(() => horizontalListenerForward(
-    Result.getOrThrow(AngleRadians.result(Effect.runSync(playerApi.pose).yawRadians)),
-  ))
+  installHostAudioListener(adapters, playerApi)
   const inputApi = Context.get(inputContext, InputService)
   const hostGamepad = makeHostGamepadInput(inputApi, browserGamepadSource(navigator))
   const applyBindings = (bindings: PlayerSettingsV1['bindings']): void => {
@@ -3950,22 +3917,14 @@ const bootGame = async (
               nowSecs,
             },
           )
-          yield* music.update({
-            nowSecs,
-            scene: {
-              title: false,
-              dimension: yield* playerApi.dimension,
-              time: yield* time.snapshot,
-              playerPosition: (yield* playerApi.pose).feetPosition,
-              underwater: swimmingState.fullySubmerged,
-              // The host has no combat signal yet, so combat music never starts.
-              combat: false,
-              creative: isCreativeMode,
-            },
-            musicEnabled: playerSettingsWrites.applied.audioEnabled,
-            musicVolume: MUSIC_VOLUME,
-            ambient: null,
-          })
+          yield* updateHostMusic({
+            music,
+            playerApi,
+            time,
+            isUnderwater: () => swimmingState.fullySubmerged,
+            isCreativeMode,
+            isMusicEnabled: () => playerSettingsWrites.applied.audioEnabled,
+          }, nowSecs)
         }),
       }, nowSecs)
     }))
