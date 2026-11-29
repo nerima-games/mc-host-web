@@ -1,3 +1,4 @@
+import { type MutableState } from './mutable-state'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
@@ -300,14 +301,12 @@ export type PlayerUiRuntimeContext = {
   readonly resetSimState: (physicsEnabled: boolean) => void
   readonly getBowInteractionLocked: () => boolean
   readonly getPaused: () => boolean
-  readonly getTouchLookState: () => TouchLookControllerState
-  readonly setTouchLookState: (state: TouchLookControllerState) => void
+  readonly touchLookState: MutableState<TouchLookControllerState>
   readonly clearHeldInput: () => void
   readonly getSwimmingState: () => PlayerSwimmingRuntimeState
   readonly getFishingSession: () => FishingSession | undefined
   readonly setFishingResultState: (result: string) => void
-  readonly getInventoryOpen: () => boolean
-  readonly setInventoryOpenState: (open: boolean) => void
+  readonly inventoryOpen: MutableState<boolean>
   readonly getInventoryMode: () => InventoryMode
   readonly setInventoryMode: (mode: InventoryMode) => void
   readonly getActiveChestId: () => string | undefined
@@ -379,9 +378,9 @@ export type PlayerUiRuntimeContext = {
     command: WithoutAuthority<Extract<NetworkMessage, { readonly _tag: 'ContainerCommand' | 'FurnaceCommand' }>>,
   ) => boolean
   readonly closeTrade: () => void
-  readonly isTradeOpen: () => boolean
+  readonly tradeOpen: MutableState<boolean>
   readonly closeBrewing: () => void
-  readonly isBrewingOpen: () => boolean
+  readonly brewingOpen: MutableState<boolean>
   readonly resetPrimaryAttackGesture: () => void
   readonly clearMultiplayerInventorySelection: () => void
   readonly markSessionDirty: () => void
@@ -557,7 +556,7 @@ export const createPlayerUiRuntime = (
   let touchControlsVisible = false
   const resetTouchInput = (reason: TouchLookResetReason): void => {
     context.resetPrimaryAttackGesture()
-    context.setTouchLookState(resetTouchLook(context.getTouchLookState(), reason))
+    context.touchLookState.set(resetTouchLook(context.touchLookState.get(), reason))
     context.clearHeldInput()
   }
   const syncTouchControls = (): void => {
@@ -565,7 +564,7 @@ export const createPlayerUiRuntime = (
       touchAvailable: context.touchAvailable,
       playing: true,
       dead: playerIsDead(),
-      inventoryOpen: context.getInventoryOpen() || context.isTradeOpen() || context.isBrewingOpen(),
+      inventoryOpen: context.inventoryOpen.get() || context.tradeOpen.get() || context.brewingOpen.get(),
       paused: context.getPaused(),
     })
     const wasVisible = touchControlsVisible
@@ -1980,7 +1979,7 @@ export const createPlayerUiRuntime = (
   // shown is dropped.
   const deferForScreen = (mode: InventoryMode, work: () => void): void => {
     context.deferToFrameBoundary(() => {
-      if (!context.getInventoryOpen() || context.getInventoryMode() !== mode) return
+      if (!context.inventoryOpen.get() || context.getInventoryMode() !== mode) return
       work()
     })
   }
@@ -2133,7 +2132,7 @@ export const createPlayerUiRuntime = (
   const setInventoryOpen = (open: boolean, mode: InventoryMode = 'player'): void => {
     if (open && playerIsDead()) return
     if (open && context.getBowInteractionLocked()) return
-    if (!open && context.getMultiplayer() && context.getInventoryOpen()
+    if (!open && context.getMultiplayer() && context.inventoryOpen.get()
       && context.getInventoryMode() === 'chest' && context.getActiveChestId() !== undefined) {
       const activeChestId = context.getActiveChestId()
       if (activeChestId === undefined) return
@@ -2148,9 +2147,9 @@ export const createPlayerUiRuntime = (
         return
       }
     }
-    if (open && context.isTradeOpen()) context.closeTrade()
-    if (open && context.isBrewingOpen()) context.closeBrewing()
-    const previousOpen = context.getInventoryOpen()
+    if (open && context.tradeOpen.get()) context.closeTrade()
+    if (open && context.brewingOpen.get()) context.closeBrewing()
+    const previousOpen = context.inventoryOpen.get()
     const switchingMode = open && previousOpen && context.getInventoryMode() !== mode
     if (previousOpen === open && !switchingMode) return
     context.resetPrimaryAttackGesture()
@@ -2169,7 +2168,7 @@ export const createPlayerUiRuntime = (
       }
     }
 
-    context.setInventoryOpenState(open)
+    context.inventoryOpen.set(open)
     if (previousOpen !== open) announceInventoryTransition(context.audio, previousOpen, open)
     context.inventoryParent.hidden = !open
     context.inventoryParent.setAttribute('aria-hidden', String(!open))

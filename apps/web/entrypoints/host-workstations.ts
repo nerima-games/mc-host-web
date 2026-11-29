@@ -128,14 +128,14 @@ export type PendingBrewingUse =
 
 /** The host-owned state the two screens read and write; each field is a live binding of `bootGame`. */
 export type WorkstationUiState = {
-  tradeOpen: boolean
+  readonly tradeOpen: MutableState<boolean>
   activeVillagerId: string | undefined
   tradeStatus: string
-  brewingOpen: boolean
+  readonly brewingOpen: MutableState<boolean>
   brewingStatus: string
   activeBrewingStandAt: { readonly x: number; readonly y: number; readonly z: number } | undefined
   nextItemUseRequestId: number
-  readonly inventoryOpen: boolean
+  readonly inventoryOpen: MutableState<boolean>
   readonly selectedHotbarIndex: number
   readonly multiplayerHandshakeComplete: boolean
 }
@@ -200,7 +200,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
   const renderTradeUi = (): void => {
     const trades = context.readVillagerTrades()
     const villager = trades.villagers.find((candidate) => candidate.id === state.activeVillagerId)
-    if (!state.tradeOpen || villager === undefined) {
+    if (!state.tradeOpen.get() || villager === undefined) {
       tradeParent.replaceChildren()
       return
     }
@@ -229,8 +229,8 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
 
   const setTradeOpen = (open: boolean, villagerId?: string): void => {
     if (open && (context.playerIsDead() || villagerId === undefined)) return
-    if (open && state.brewingOpen) setBrewingOpen(false)
-    state.tradeOpen = open
+    if (open && state.brewingOpen.get()) setBrewingOpen(false)
+    state.tradeOpen.set(open)
     state.activeVillagerId = open ? villagerId : undefined
     state.tradeStatus = ''
     tradeParent.hidden = !open
@@ -274,7 +274,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
   })
 
   const renderBrewingUi = (): void => {
-    if (!state.brewingOpen) {
+    if (!state.brewingOpen.get()) {
       brewingParent.replaceChildren()
       return
     }
@@ -334,9 +334,9 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
 
   const setBrewingOpen = (open: boolean): void => {
     if (open && context.playerIsDead()) return
-    if (open && state.tradeOpen) setTradeOpen(false)
-    if (open && state.inventoryOpen) context.setInventoryOpen(false)
-    state.brewingOpen = open
+    if (open && state.tradeOpen.get()) setTradeOpen(false)
+    if (open && state.inventoryOpen.get()) context.setInventoryOpen(false)
+    state.brewingOpen.set(open)
     if (!open) {
       state.activeBrewingStandAt = undefined
     }
@@ -359,7 +359,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     if (action === undefined) return
     deferToFrameBoundary(() => {
       // The frame can close the stand before this runs.
-      if (!state.brewingOpen) return
+      if (!state.brewingOpen.get()) return
       if (action === 'close') {
         setBrewingOpen(false)
         return

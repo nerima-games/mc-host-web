@@ -1,8 +1,23 @@
 import { encodeFrame } from '@nerima-games/mx-multiplayer'
 import { Effect, Result } from 'effect'
-import type { MultiplayerConnectionResult } from '../multiplayer-client'
+import { connectMultiplayer, type MultiplayerConnectionResult } from '../multiplayer-client'
 
 type Multiplayer = Extract<MultiplayerConnectionResult, { readonly status: 'started' }>['multiplayer']
+
+export const connectHostMultiplayer = async (
+  sessionId: string,
+  failBoot: (reason: string, detail?: unknown) => void,
+): Promise<Extract<MultiplayerConnectionResult, { readonly status: 'started' }> | undefined> => {
+  const connection = await connectMultiplayer({
+    sessionId,
+    search: window.location.search,
+    href: window.location.href,
+    getSessionStorage: () => window.sessionStorage,
+    getLocalStorage: () => window.localStorage,
+    failBoot,
+  })
+  return connection.status === 'failed' ? undefined : connection
+}
 
 export const leaveHostMultiplayer = (multiplayer: Multiplayer): void => {
   if (multiplayer === undefined) return

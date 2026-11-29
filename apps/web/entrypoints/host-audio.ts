@@ -42,6 +42,18 @@ export const setUpHostMusic = (audioBackend: PlatformAdapters['audioBackend']): 
   return { _tag: 'ready', music }
 }
 
+export const initializeHostMusic = (
+  audioBackend: PlatformAdapters['audioBackend'],
+  failBoot: (reason: string, detail?: unknown) => void,
+): MusicRuntime | undefined => {
+  const setup = setUpHostMusic(audioBackend)
+  if (setup._tag === 'failed') {
+    failBoot('music asset decoding failed', setup.failure)
+    return undefined
+  }
+  return setup.music
+}
+
 const MUSIC_VOLUME = AudioVolume(1)
 
 /**

@@ -5,6 +5,8 @@ import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
 import { multiplayerRegistrationTokenKey } from '../multiplayer-client'
 import { bootTitleMenu } from '../title-menu'
+import { readSessionRoute, type SessionRoute } from '../session-navigation'
+import { RequestedSessionNotFoundError } from '../platform-adapters'
 
 export const requireElement = (id: string): HTMLElement => {
   const element = document.getElementById(id)
@@ -131,4 +133,20 @@ export const startHostSessionDisplay = (
   loading.startLoading()
   loading.reportLoading({ kind: 'preparing', stage: 'reading', progress: 0 })
   document.body.setAttribute('data-session-id', sessionId)
+}
+
+export const startHost = (
+  bootGame: (route: SessionRoute) => Promise<void>,
+  failBoot: (reason: string, detail?: unknown) => void,
+  hot: { readonly dispose: (handler: () => void) => void } | undefined,
+): void => {
+  const route = readSessionRoute(window.location.search)
+  const boot = route === undefined ? bootTitle(hot) : bootGame(route)
+  void boot.catch((error: unknown) => {
+    if (error instanceof RequestedSessionNotFoundError) {
+      window.location.replace('/?loadError=missing-session')
+      return
+    }
+    failBoot('boot threw', error)
+  })
 }

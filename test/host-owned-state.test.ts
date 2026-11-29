@@ -68,11 +68,9 @@ describe('host-owned state', () => {
     const canvas = {} as HTMLCanvasElement
     vi.stubGlobal('document', { pointerLockElement: null, body: new ElementStub(), createElement: () => new ElementStub() })
     const state = {
-      get inventoryOpen() { return dialogs.inventoryOpen.get() },
-      get tradeOpen() { return dialogs.tradeOpen.get() },
-      set tradeOpen(value: boolean) { dialogs.tradeOpen.set(value) },
-      get brewingOpen() { return dialogs.brewingOpen.get() },
-      set brewingOpen(value: boolean) { dialogs.brewingOpen.set(value) },
+      inventoryOpen: dialogs.inventoryOpen,
+      tradeOpen: dialogs.tradeOpen,
+      brewingOpen: dialogs.brewingOpen,
       activeVillagerId: undefined as string | undefined,
       tradeStatus: '',
       brewingStatus: '',

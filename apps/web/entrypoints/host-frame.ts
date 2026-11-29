@@ -1,10 +1,11 @@
 import { DeltaTimeSecs, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { InputServiceApi } from '@nerima-games/mc-render'
-import { Effect, Exit, Result } from 'effect'
+import { Cause, Effect, Exit, Result } from 'effect'
+import { collectStages, composeGame, STANDARD_STAGE_SKELETON } from '@nerima-games/mc-compose'
 
 import { BrowserClockLayer } from '../clock'
-import type { splitStages } from '../host-modules'
-import type { FrameBoundary } from '../frame-boundary-queue'
+import { registerHostModules, splitStages, type HostGameModule, type HostModulesDeps } from '../host-modules'
+import { makeFrameBoundary, type FrameBoundary } from '../frame-boundary-queue'
 import { applyFrameLook, runTickFrameInput } from '../tick/frame-input'
 import type { FixedStepFrameLoop } from '../tick/fixed-step-frame'
 import type { H5aTickContext } from '../tick/h5a-context'
@@ -16,6 +17,35 @@ import { runTickPlayerMovement } from '../tick/player-movement'
 import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
+
+export const createHostFrameBoundary = (): {
+  readonly frameBoundary: FrameBoundary<never>
+  readonly deferToFrameBoundary: (work: () => void) => void
+} => {
+  const frameBoundary = Effect.runSync(makeFrameBoundary<never>())
+  return { frameBoundary, deferToFrameBoundary: (work) => { frameBoundary.enqueue(Effect.sync(work)) } }
+}
+
+export const composeHostStages = async (
+  deps: HostModulesDeps,
+  failBoot: (reason: string, detail?: unknown) => void,
+): Promise<{
+  readonly game: Effect.Success<ReturnType<typeof composeGame<ReadonlyArray<HostGameModule>>>>
+  readonly stages: Result.Result.Success<ReturnType<typeof splitStages>>
+} | undefined> => {
+  const composed = await Effect.runPromiseExit(Effect.flatMap(registerHostModules(deps), composeGame))
+  if (Exit.isFailure(composed)) {
+    failBoot('module registration or composeGame failed', Cause.squash(composed.cause))
+    return undefined
+  }
+  const game = composed.value
+  const stages = splitStages(collectStages(game.modules), game.plan.order, STANDARD_STAGE_SKELETON)
+  if (Result.isFailure(stages)) {
+    failBoot('the composed stages could not be split into tick and frame stages', stages.failure)
+    return undefined
+  }
+  return { game, stages: stages.success }
+}
 
 type HostFrameContext = {
   readonly frameBoundary: FrameBoundary<never>

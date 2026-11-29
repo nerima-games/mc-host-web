@@ -82,13 +82,11 @@
  * block edits and mc-render meshing all observe the same mc-worldgen store;
  * dirty chunk notifications are the only render synchronization path.
  */
-import { Cause, Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
+import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
 import {
   BlockAxis,
   blockPosition,
   blockTypeOfId,
-  DimensionIdSchema,
-  WorldIdSchema,
   type MonotonicTimeSecs,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
@@ -103,8 +101,6 @@ import {
   DomainEventBusLayer,
   EventSubscriberCapacitySchema,
   makeSimFrameState,
-  makeTimeService,
-  makeWeatherService,
   maxStackCountForItem,
   WorldCommitCoordinator,
 } from '@nerima-games/mc-sim'
@@ -112,13 +108,11 @@ import {
   InputService,
   wrapHotbarSelection,
 } from '@nerima-games/mc-render'
-import type { ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
 import { makeHostRedstoneContainerRuntime } from './redstone-container-runtime'
 import {
   activeDimensionChunkSync,
   drainChunkRenderFaults,
   makeChunkStreaming,
-  type DimensionChunkContext,
 } from './chunk-streaming'
 import {
   advancePlayerSwimmingRuntime,
@@ -157,12 +151,10 @@ import {
   GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
-  gameplayOwnerRegistrations,
   GameplayVillagerTradeSnapshotSchema,
   getPlayerMovementSpeedMultiplier,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
   makeGameplayFrameStateForOwner,
-  makeGeneratedWorld,
   isDroppedItemBehaviour,
   requestBlockBreak,
   requestFurnaceAdvance,
@@ -171,14 +163,12 @@ import {
   resolveBowHits,
   resolveFallDamage,
   resolveTargetedPrimaryAttack,
-  restoreStatusEffects,
   spawnDroppedItems,
   snapshotStatusEffects,
   miningLootContextForItem,
   type IgnitionItemType,
   type HoeItemType,
   type ItemUseResult,
-  type MobBehaviour,
   type MobDropEvent,
   type FishingSession,
 } from '@nerima-games/mx-gameplay'
@@ -186,32 +176,31 @@ import {
   WorldId,
   type AuthoritativeEntityState,
 } from '@nerima-games/mx-multiplayer'
-import { bootTitle, createHostLoading, requireCanvas, requireElement, initializeHostSessionControls, startHostSessionDisplay } from './entrypoints/host-boot'
+import { createHostLoading, requireCanvas, requireElement, initializeHostSessionControls, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isLegacyGameplayItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
-import { leaveHostMultiplayer } from './entrypoints/host-multiplayer'
+import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostQaBridge, createHostQaTeardown } from './entrypoints/host-qa'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
-import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
+import { createHostSaveIndicator, requestHostSave } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostRespawn } from './entrypoints/host-respawn'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
-import { alignHostDimension, createDimensionChunkContextResolver, incrementHostChunkCount, isHostChunkLoaded } from './entrypoints/host-dimension'
-import { advanceHostSavedGeneration, snapshotHostFishing, snapshotHostResidents, snapshotHostSession } from './entrypoints/host-save-snapshot'
-import { addHostCreativeStartingItems, createActiveChunkStore, createHostBlockWriter, readHostBlockAt, restoreHostRespawnLocation } from './entrypoints/host-world'
+import { alignHostDimension, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, streamInitialHostChunks } from './entrypoints/host-dimension'
+import { createHostSessionSave, snapshotHostFishing } from './entrypoints/host-save-snapshot'
+import { createActiveChunkStore, createHostBlockWriter, initializeHostOwners, initializeHostWorld, readHostBlockAt, restoreHostInitialWorld, restoreHostRespawnLocation, restoreHostWorldServices } from './entrypoints/host-world'
 import { startHostPreview } from './entrypoints/host-preview'
-import { reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
+import { composeHostStages, createHostFrameBoundary, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostVehicles } from './entrypoints/host-vehicles'
 import { createHostPhysics, resetHostSimState } from './entrypoints/host-physics'
 import { createHostEnvironmentalContacts } from './entrypoints/host-environmental-contacts'
-import { closeHostAudio, installHostAudioListener, setUpHostMusic } from './entrypoints/host-audio'
+import { closeHostAudio, initializeHostMusic, installHostAudioListener } from './entrypoints/host-audio'
 import {
   configureHostWorldCanvas,
   createHostDebugOverlay,
   createHostWeatherPresentation,
   installHostScreenshots,
-  makeDimensionChunkContext,
   makeScreenshotDrawPort,
 } from './entrypoints/host-render'
 import {
@@ -260,14 +249,8 @@ import {
   snapshotWitherRuntime,
   witherRenderDescriptors,
 } from '@nerima-games/mc-server/shared'
-import {
-  collectStages,
-  composeGame,
-  STANDARD_STAGE_SKELETON,
-} from '@nerima-games/mc-compose'
 import { browserClock } from './clock'
 import {
-  connectMultiplayer,
   createMultiplayerClient,
   type MultiplayerClientContext,
 } from './multiplayer-client'
@@ -282,7 +265,7 @@ import {
 } from './native-input-queue'
 import { selectedHotbarAfterInput } from './player-experience'
 import { createDroppedItemLifetimeTracker } from './dropped-item-lifetime'
-import { createSessionSaveCoordinator, snapshotOwnedSessionState } from './session-save-coordinator'
+import { snapshotOwnedSessionState } from './session-save-coordinator'
 import {
   advanceFootstepRuntime,
   initialFootstepRuntimeState,
@@ -302,34 +285,19 @@ import {
   consumeTouchLook,
 } from './touch-input'
 import {
-  makeSessionChunkSource,
-  saveSession,
   type SessionPosition,
   type SessionState,
 } from './session-persistence'
 import {
-  gameplayOwnerInitialState,
-  restoreInitialWorld,
-  restoreLoadedSessionServices,
-} from './session-restoration'
-import { initializeSessionWorld } from './session-world'
-import { makeOwnerBackedHost, type OwnerBackedOwnerIds } from './owner-backed-services'
-import { makeFrameBoundary } from './frame-boundary-queue'
-import {
-  readSessionRoute,
   type SessionRoute,
 } from './session-navigation'
 import {
-  RequestedSessionNotFoundError,
   makePlatformAdapters,
 } from './platform-adapters'
 import {
   makeHostServiceContext,
-  registerHostModules,
-  splitStages,
   type GameplayCommitServices,
 } from './host-modules'
-import { makeHostWorldWrite } from './world-write-port'
 import { makeHostGameplayBlockStateWorld } from './gameplay-block-state-world'
 import {
   handleLocalPlayerDeath as handleLocalPlayerDeathUi,
@@ -464,12 +432,8 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.25 })
   let playerSettingsWrites = initialPlayerSettingsWrites(adapters.playerSettings)
   const onboarding = installHostOnboarding(sessionOnboarding, () => playerSettingsWrites.applied.bindings)
-  const hostMusic = setUpHostMusic(adapters.audioBackend)
-  if (hostMusic._tag === 'failed') {
-    failBoot('music asset decoding failed', hostMusic.failure)
-    return
-  }
-  const { music } = hostMusic
+  const music = initializeHostMusic(adapters.audioBackend, failBoot)
+  if (music === undefined) return
 
   type Dimension = SessionState['dimension']
 
@@ -494,29 +458,18 @@ const bootGame = async (
     return
   }
   respawnLocation = restoredRespawnLocation.success
-  const sessionWorldResult = await initializeSessionWorld({
+  const sessionWorld = await initializeHostWorld({
     loadedSession,
     initialDimension,
     worldSeed: WORLD_SEED,
-    loadSavedChunks: (session, dimension, fallback) => runStorage(
-      Effect.provide(makeSessionChunkSource(session, dimension, fallback), storageContext),
-    ),
-    makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
-      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension }),
-    ),
-    restoreEntities: (targetWorld, roster) => Effect.runSync(
-      targetWorld.entities.restore(roster as Parameters<typeof targetWorld.entities.restore>[0]),
-    ),
-    snapshotEntities: (targetWorld) => Effect.runSync(targetWorld.entities.snapshot),
+    storageContext,
+    runStorage,
     droppedItemLifetime,
     droppedItemMetadata,
     droppedItemMetadataKey,
     droppedItemMetadataFromBehaviour,
-  })
-  if (Result.isFailure(sessionWorldResult)) {
-    failBoot('saved entity rosters could not be merged', sessionWorldResult.failure)
-    return
-  }
+  }, failBoot)
+  if (sessionWorld === undefined) return
   const {
     activeSeed,
     initialKnownChunks,
@@ -525,80 +478,15 @@ const bootGame = async (
     chunkSourceFor,
     entities: initialEntities,
     snapshotEntityRosters,
-  } = sessionWorldResult.success
+  } = sessionWorld
   enchantmentSeed = restoredWorkstations?.enchantmentSeed ?? activeSeed
-  // Read before the owners exist: the generated spawn seeds a new session's
-  // player owner and stays the respawn fallback.
-  const initialSpawnPose = await Effect.runPromise(generatedWorld.player.pose)
-  const initialSpawnDimension = await Effect.runPromise(generatedWorld.player.dimension)
   const loadedSessionState = Option.isSome(loadedSession) ? loadedSession.value.state : undefined
-  const time = await Effect.runPromise(makeTimeService())
-  const weather = await Effect.runPromise(makeWeatherService())
-  // The owners are the only store of the player, its storage, vitals,
-  // entities, villager trades and the brewing stand, so the loaded session (or
-  // the generated world) seeds them here and nothing restores them later.
-  const ownerInitialState = gameplayOwnerInitialState(
-    loadedSessionState,
-    {
-      pose: initialSpawnPose,
-      dimension: initialSpawnDimension,
-      storage: await Effect.runPromise(generatedWorld.inventory.storageSnapshot),
-      vitals: await Effect.runPromise(generatedWorld.vitals.snapshot),
-    },
-    initialEntities,
-  )
-  if (Result.isFailure(ownerInitialState)) {
-    failBoot('saved player pose decoding failed', ownerInitialState.failure)
-    return
-  }
-  const gameplayOwners = gameplayOwnerRegistrations(ownerInitialState.success)
-  if (Result.isFailure(gameplayOwners)) {
-    failBoot('gameplay owner registration failed', gameplayOwners.failure)
-    return
-  }
-  // The one registry behind the coordinator's commits and gameplay's
-  // block-state reads, so a state rule reads what its commit is checked against.
-  const hostChunkStores: ChunkStoreRegistryApi = {
-    // `getOrCreateDimensionChunkContext` is declared further down. This is
-    // safe because mc-sim calls `forDimension` only on observe and commit, and
-    // the gameplay block-state port only inside a frame stage, never while
-    // either is being built.
-    forDimension: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
-  }
-  const hostWorldWriteExit = await Effect.runPromiseExit(
-    Effect.flatMap(
-      Schema.decodeEffect(WorldIdSchema)(sessionId),
-      (worldId) => makeHostWorldWrite({
-        world: worldId,
-        owners: gameplayOwners.success,
-        chunkStores: hostChunkStores,
-      }),
-    ),
-  )
-  if (Exit.isFailure(hostWorldWriteExit)) {
-    failBoot('world commit coordinator creation failed', Cause.squash(hostWorldWriteExit.cause))
-    return
-  }
-  const hostWorldWrite = hostWorldWriteExit.value
-  const ownerIds: OwnerBackedOwnerIds = {
-    player: GAMEPLAY_PLAYER_OWNER_ID,
-    playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
-    vitals: GAMEPLAY_VITALS_OWNER_ID,
-    entities: GAMEPLAY_ENTITIES_OWNER_ID,
-  }
-  // From here on the generated world's player, inventory, vitals and entities
-  // are reached only through these (I1): the views for host code, the stage
-  // adapters for the registration Context.
-  const ownerBacked = await Effect.runPromise(makeOwnerBackedHost({
-    coordinator: hostWorldWrite.coordinator,
-    world: generatedWorld,
-    ownerIds,
-  }))
-  const world = {
-    chunkStore: generatedWorld.chunkStore,
-    worldgenChunkStore: generatedWorld.worldgenChunkStore,
-    ...ownerBacked.views,
-  }
+  const hostOwners = await initializeHostOwners({
+    generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot,
+    getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
+  })
+  if (hostOwners === undefined) return
+  const { initialSpawnPose, initialSpawnDimension, time, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
   const { debugOverlay, dispose: disposeDebugOverlay } = createHostDebugOverlay({
     gameShell,
     player: world.player,
@@ -607,24 +495,12 @@ const bootGame = async (
     bindToggle: adapters.bindDebugOverlayToggle,
   })
   // Containers are not owner state, so they are still restored locally.
-  await restoreInitialWorld(loadedSessionState, isCreativeMode, {
-    restoreContainerStorage: (state) =>
-      Effect.runPromise(world.inventory.restoreContainerStorage(state.containerStorage)),
-    addCreativeStartingItems: () => addHostCreativeStartingItems(world.inventory),
-  })
+  await restoreHostInitialWorld(loadedSessionState, isCreativeMode, world.inventory)
   // A WorldWriteBatch names its dimension by the branded DimensionId. Every
   // host Dimension is a DimensionIdSchema input, so the three ids are decoded
   // once here and a decode failure stops the boot like any other.
-  const dimensionIdsExit = await Effect.runPromiseExit(Effect.all({
-    overworld: Schema.decodeEffect(DimensionIdSchema)('overworld'),
-    nether: Schema.decodeEffect(DimensionIdSchema)('nether'),
-    end: Schema.decodeEffect(DimensionIdSchema)('end'),
-  }))
-  if (Exit.isFailure(dimensionIdsExit)) {
-    failBoot('dimension id decoding failed', Cause.squash(dimensionIdsExit.cause))
-    return
-  }
-  const dimensionIds = dimensionIdsExit.value
+  const dimensionIds = await decodeHostDimensionIds(failBoot)
+  if (dimensionIds === undefined) return
   const writeBlocksThroughPort = createHostBlockWriter(hostWorldWrite, dimensionIds)
   const gameplayBrewingService = await Effect.runPromise(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
   const gameplayEventContext = await Effect.runPromise(Layer.buildWithScope(
@@ -665,16 +541,7 @@ const bootGame = async (
     vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID,
   }))
   const villagerResidents = createHostVillagerResidents(loadedSession)
-  await restoreLoadedSessionServices(loadedSessionState, {
-    restoreTime: (state) => Effect.runPromise(time.restore(state.time)),
-    restoreWeather: (state) => Effect.runPromise(weather.restore(state.weather)),
-    // Also sets the frame state's movement and modifier caches, which seeding
-    // the status-effects owner alone would leave at their defaults.
-    restoreStatusEffects: (state) =>
-      Effect.runPromise(restoreStatusEffects(gameplayState, state.statusEffects, gameplayCommit)),
-    restoreEnderDragon: (state) =>
-      Effect.runPromise(gameplayState.enderDragonEncounter.restore(state.end.dragon)),
-  })
+  await restoreHostWorldServices({ state: loadedSessionState, time, weather, gameplayState, gameplayCommit })
   const loadedEndState = Option.isSome(loadedSession) ? loadedSession.value.state.end : undefined
   const endPortalFrames = createHostEndPortalFrames(loadedEndState)
   let endPortalComplete = loadedEndState?.portalComplete ?? false
@@ -707,14 +574,9 @@ const bootGame = async (
   })
   presentWeather(Effect.runSync(weather.snapshot))
 
-  const dimensionContexts = new Map<Dimension, DimensionChunkContext>()
-  const initialChunkContextExit = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, initialDimension, world))
-  if (Exit.isFailure(initialChunkContextExit)) {
-    failBoot('chunk renderer attachment failed', Cause.squash(initialChunkContextExit.cause))
-    return
-  }
-  const initialChunkContext = initialChunkContextExit.value
-  dimensionContexts.set(initialDimension, initialChunkContext)
+  const initialDimensionState = createInitialHostDimension(worldRenderer, initialDimension, world, failBoot)
+  if (initialDimensionState === undefined) return
+  const { dimensionContexts, initialChunkContext } = initialDimensionState
   let currentChunkContext = initialChunkContext
   const {
     leverStates,
@@ -763,16 +625,14 @@ const bootGame = async (
   // work that cannot wait for a frame (saves, the hidden-tab pump) runs under
   // the frame lock. Queued writes have no typed failure; a throw in one is a
   // defect that stops the loop like any other frame defect.
-  const frameBoundary = Effect.runSync(makeFrameBoundary<never>())
-  const deferToFrameBoundary = (work: () => void): void => {
-    frameBoundary.enqueue(Effect.sync(work))
-  }
-  const saveCoordinator = createSessionSaveCoordinator<SessionState>({
+  const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
+  const saveCoordinator = createHostSessionSave({
     initialKnownChunks,
-    snapshotResidents: () => snapshotHostResidents([...dimensionContexts.values()]),
+    dimensionContexts: () => [...dimensionContexts.values()],
     currentGeneration: () => dirtyGeneration,
-    // Taken under the frame lock, so it never reads the owners mid-frame.
-    snapshotState: () => Effect.runPromise(frameBoundary.outsideFrame(snapshotHostSession({
+    savedGeneration: mutableState(() => savedGeneration, (value) => { savedGeneration = value }),
+    frameBoundary,
+    snapshot: () => ({
       seed: activeSeed,
       owned: () => snapshotOwnedSessionState(hostWorldWrite.coordinator, ownerIds, snapshotEntityRosters),
       containerStorage: world.inventory.containerStorageSnapshot,
@@ -807,24 +667,11 @@ const bootGame = async (
       enchantedItems,
       deathDropDimension: () => deathDropDimension,
       respawn: () => respawnLocation,
-    }))),
-    publish: ({ state, chunks }) =>
-      runStorage(
-        Effect.provide(
-          saveSession({
-            sessionId,
-            revision: crypto.randomUUID(),
-            metadata: sessionMetadata,
-            state,
-            chunks,
-          }),
-          storageContext,
-        ),
-      ).then(() => undefined),
-    onPublished: (publishedGeneration) => advanceHostSavedGeneration(
-      mutableState(() => savedGeneration, (value) => { savedGeneration = value }), publishedGeneration,
-    ),
-    onFailure: reportHostPersistenceFailure,
+    }),
+    sessionId,
+    sessionMetadata,
+    runStorage,
+    storageContext,
   })
   let markSessionDirty = (): void => {}
   const spawnPose = await Effect.runPromise(world.player.pose)
@@ -881,13 +728,9 @@ const bootGame = async (
   } = redstoneContainerRuntime
 
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
-  const initialStreamExit = await Effect.runPromiseExit(
-    streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z),
-  )
-  if (Exit.isFailure(initialStreamExit)) {
-    failBoot('initial chunk streaming failed', Cause.squash(initialStreamExit.cause))
-    return
-  }
+  if (!await streamInitialHostChunks(
+    streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z), failBoot,
+  )) return
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
 
   const uiFrameState = Effect.runSync(makeUiFrameState)
@@ -1034,15 +877,8 @@ const bootGame = async (
     readonly blockId: number
   }> = []
 
-  const multiplayerConnection = await connectMultiplayer({
-    sessionId,
-    search: window.location.search,
-    href: window.location.href,
-    getSessionStorage: () => window.sessionStorage,
-    getLocalStorage: () => window.localStorage,
-    failBoot,
-  })
-  if (multiplayerConnection.status === 'failed') return
+  const multiplayerConnection = await connectHostMultiplayer(sessionId, failBoot)
+  if (multiplayerConnection === undefined) return
   const {
     multiplayer,
     multiplayerInboundStage,
@@ -1088,16 +924,13 @@ const bootGame = async (
       multiplayerChatInput,
     },
     state: {
-      get inventoryOpen() { return dialogs.inventoryOpen.get() },
-      set inventoryOpen(value) { dialogs.inventoryOpen.set(value) },
+      inventoryOpen: dialogs.inventoryOpen,
       get inventoryMode() { return inventoryMode },
       set inventoryMode(value) { inventoryMode = value },
-      get tradeOpen() { return dialogs.tradeOpen.get() },
-      set tradeOpen(value) { dialogs.tradeOpen.set(value) },
+      tradeOpen: dialogs.tradeOpen,
       get activeVillagerId() { return activeVillagerId },
       set activeVillagerId(value) { activeVillagerId = value },
-      get brewingOpen() { return dialogs.brewingOpen.get() },
-      set brewingOpen(value) { dialogs.brewingOpen.set(value) },
+      brewingOpen: dialogs.brewingOpen,
       get brewingStatus() { return brewingStatus },
       set brewingStatus(value) { brewingStatus = value },
       get tradeStatus() { return tradeStatus },
@@ -1244,9 +1077,7 @@ const bootGame = async (
 
   const screenshotDrawPort = makeScreenshotDrawPort(adapters.worldRenderer, screenshots.runtime)
 
-  const composedExit = await Effect.runPromiseExit(
-    Effect.flatMap(
-      registerHostModules({
+  const composed = await composeHostStages({
         services,
         renderQuality: adapters.renderQuality,
         draw: screenshotDrawPort,
@@ -1266,26 +1097,9 @@ const bootGame = async (
         getVehicleControls: () => vehicleControls,
         multiplayer,
         isCreativeMode,
-      }),
-      (modules) => composeGame(modules),
-    ),
-  )
-
-  if (Exit.isFailure(composedExit)) {
-    failBoot('module registration or composeGame failed', Cause.squash(composedExit.cause))
-    return
-  }
-
-  const game = composedExit.value
-
-  // One composed order, run as two groups: the simulation stages once per
-  // fixed 20 Hz tick and the presentation stages once per render frame.
-  const stageSplit = splitStages(collectStages(game.modules), game.plan.order, STANDARD_STAGE_SKELETON)
-  if (Result.isFailure(stageSplit)) {
-    failBoot('the composed stages could not be split into tick and frame stages', stageSplit.failure)
-    return
-  }
-  const { tickStages, frameStages } = stageSplit.success
+  }, failBoot)
+  if (composed === undefined) return
+  const { game, stages: { tickStages, frameStages } } = composed
 
   reportHostComposition(game, stageList)
 
@@ -1310,21 +1124,19 @@ const bootGame = async (
     brewingParent,
     canvas,
     state: {
-      get tradeOpen() { return dialogs.tradeOpen.get() },
-      set tradeOpen(value) { dialogs.tradeOpen.set(value) },
+      tradeOpen: dialogs.tradeOpen,
       get activeVillagerId() { return activeVillagerId },
       set activeVillagerId(value) { activeVillagerId = value },
       get tradeStatus() { return tradeStatus },
       set tradeStatus(value) { tradeStatus = value },
-      get brewingOpen() { return dialogs.brewingOpen.get() },
-      set brewingOpen(value) { dialogs.brewingOpen.set(value) },
+      brewingOpen: dialogs.brewingOpen,
       get brewingStatus() { return brewingStatus },
       set brewingStatus(value) { brewingStatus = value },
       get activeBrewingStandAt() { return activeBrewingStandAt },
       set activeBrewingStandAt(value) { activeBrewingStandAt = value },
       get nextItemUseRequestId() { return nextItemUseRequestId },
       set nextItemUseRequestId(value) { nextItemUseRequestId = value },
-      get inventoryOpen() { return dialogs.inventoryOpen.get() },
+      inventoryOpen: dialogs.inventoryOpen,
       get selectedHotbarIndex() { return selectedHotbarIndex },
       get multiplayerHandshakeComplete() { return multiplayerHandshakeComplete },
     },
@@ -1355,9 +1167,9 @@ const bootGame = async (
   const crosshairContext = {
     crosshair,
     getPaused: () => paused,
-    isInventoryOpen: dialogs.inventoryOpen.get,
-    isTradeOpen: dialogs.tradeOpen.get,
-    isBrewingOpen: dialogs.brewingOpen.get,
+    inventoryOpen: dialogs.inventoryOpen,
+    tradeOpen: dialogs.tradeOpen,
+    brewingOpen: dialogs.brewingOpen,
     getMiningProgress: inputState.miningProgress.get,
   }
   const renderCrosshair = (
@@ -1438,14 +1250,12 @@ const bootGame = async (
     queueEndAudio,
     getBowInteractionLocked: () => bowInteractionLocked(),
     getPaused: () => paused,
-    getTouchLookState: inputState.touchLook.get,
-    setTouchLookState: inputState.touchLook.set,
+    touchLookState: inputState.touchLook,
     clearHeldInput: () => clearHostHeldInput(hostGamepad, inputApi),
     getSwimmingState: () => swimmingState,
     getFishingSession: () => fishingSession,
     setFishingResultState: (result) => { fishingResult = result },
-    getInventoryOpen: dialogs.inventoryOpen.get,
-    setInventoryOpenState: dialogs.inventoryOpen.set,
+    inventoryOpen: dialogs.inventoryOpen,
     getInventoryMode: () => inventoryMode,
     setInventoryMode: (mode) => { inventoryMode = mode },
     getActiveChestId: () => activeChestId,
@@ -1511,9 +1321,9 @@ const bootGame = async (
     updateActiveFurnaceState: (state) => updateHostFurnaceState(furnaceStates, activeFurnaceKey, state),
     sendFacilityCommand,
     closeTrade: () => setTradeOpen(false),
-    isTradeOpen: dialogs.tradeOpen.get,
+    tradeOpen: dialogs.tradeOpen,
     closeBrewing: () => setBrewingOpen(false),
-    isBrewingOpen: dialogs.brewingOpen.get,
+    brewingOpen: dialogs.brewingOpen,
     resetPrimaryAttackGesture,
     clearMultiplayerInventorySelection: () => { multiplayerInventorySelection = null },
     markSessionDirty: () => markSessionDirty(),
@@ -1646,11 +1456,11 @@ const bootGame = async (
     getPlayerSettings: () => playerSettingsWrites.applied,
     getPaused: () => paused,
     setPaused: (next) => setHostPaused(next, (value) => { paused = value }, music),
-    isBrewingOpen: dialogs.brewingOpen.get,
+    brewingOpen: dialogs.brewingOpen,
     closeBrewing: () => setBrewingOpen(false),
-    isTradeOpen: dialogs.tradeOpen.get,
+    tradeOpen: dialogs.tradeOpen,
     closeTrade: () => setTradeOpen(false),
-    isInventoryOpen: dialogs.inventoryOpen.get,
+    inventoryOpen: dialogs.inventoryOpen,
     closeInventory: () => setInventoryOpen(false),
     resetPrimaryAttackGesture,
     resetBowUse,
@@ -1788,9 +1598,9 @@ const bootGame = async (
       getWitherRuntimeState: () => witherRuntimeState,
       getEnvironmentalContactDamageState: () => environmentalContactDamageState,
       getSimulationElapsedSecs: () => simulationElapsedSecs,
-      getInventoryOpen: dialogs.inventoryOpen.get,
+      inventoryOpen: dialogs.inventoryOpen,
       getInventoryMode: () => inventoryMode,
-      getTradeOpen: dialogs.tradeOpen.get,
+      tradeOpen: dialogs.tradeOpen,
       getActiveVillagerId: () => activeVillagerId,
       getTradeStatus: () => tradeStatus,
       getChestStatus: () => chestStatus,
@@ -2244,18 +2054,6 @@ const bootGame = async (
   }
 }
 
-const boot = (): Promise<void> => {
-  const route = readSessionRoute(window.location.search)
-  if (route === undefined) return bootTitle((import.meta as ImportMeta & {
-    readonly hot?: { readonly dispose: (handler: () => void) => void }
-  }).hot)
-  return bootGame(route)
-}
-
-boot().catch((error: unknown) => {
-  if (error instanceof RequestedSessionNotFoundError) {
-    window.location.replace('/?loadError=missing-session')
-    return
-  }
-  failBoot('boot threw', error)
-})
+startHost(bootGame, failBoot, (import.meta as ImportMeta & {
+  readonly hot?: { readonly dispose: (handler: () => void) => void }
+}).hot)

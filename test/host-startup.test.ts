@@ -1,0 +1,127 @@
+import { Context, Deferred, Effect, Option, Result, Schema } from 'effect'
+import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
+import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
+import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
+import { createMutableState } from '../apps/web/mutable-state'
+import { createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
+import { describe, expect, it, vi } from 'vitest'
+import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
+import { decodeHostDimensionIds, streamInitialHostChunks } from '../apps/web/entrypoints/host-dimension'
+
+describe('host startup', () => {
+  it('runs deferred input at the next frame boundary', async () => {
+    const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
+    const events: Array<string> = []
+    deferToFrameBoundary(() => { events.push('input') })
+    expect(events).toEqual([])
+    await Effect.runPromise(frameBoundary.frame(Effect.sync(() => { events.push('frame') })))
+    expect(events).toEqual(['input', 'frame'])
+  })
+
+  it('stops startup and reports an initial streaming failure', async () => {
+    const failure = new Error('initial stream failed')
+    const failBoot = vi.fn()
+    expect(await streamInitialHostChunks(Effect.fail(failure), failBoot)).toBe(false)
+    expect(failBoot).toHaveBeenCalledExactlyOnceWith('initial chunk streaming failed', failure)
+  })
+
+  it('decodes each host dimension before world writes', async () => {
+    const failBoot = vi.fn()
+    expect(await decodeHostDimensionIds(failBoot)).toEqual({ overworld: 'overworld', nether: 'nether', end: 'end' })
+    expect(failBoot).not.toHaveBeenCalled()
+  })
+})
+
+describe('host save startup wiring', () => {
+  it('waits for the frame lock and publishes the latest state', async () => {
+    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const state: SessionState = {
+      seed: 1,
+      dimension: 'overworld',
+      player: await Effect.runPromise(generated.player.pose),
+      storage: await Effect.runPromise(generated.inventory.storageSnapshot),
+      containerStorage: await Effect.runPromise(generated.inventory.containerStorageSnapshot),
+      vitals: await Effect.runPromise(generated.vitals.snapshot),
+      time: { ticks: 0, dayLengthTicks: 24_000 },
+      weather: { weather: 'clear', remainingSecs: 120 },
+      redstone: { levers: [] },
+      furnaces: [],
+      portals: [],
+      crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
+      entities: EMPTY_ENTITY_ROSTERS,
+      villagers: EMPTY_VILLAGER_STATE,
+      brewing: Result.getOrThrow(emptyBrewingState()),
+      statusEffects: emptyStatusEffectState(),
+      end: EMPTY_END_STATE,
+    }
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const storageContext = Context.make(StoragePort, storage)
+    const { frameBoundary } = createHostFrameBoundary()
+    const frameStarted = Effect.runSync(Deferred.make<void>())
+    const resumeFrame = Effect.runSync(Deferred.make<void>())
+    const savedGeneration = createMutableState(0)
+    let generation = 1
+    let enchantmentSeed = 3
+    const readOwned = vi.fn(() => Effect.succeed({
+      dimension: state.dimension, player: state.player, storage: state.storage,
+      vitals: state.vitals, entities: state.entities, crops: state.crops,
+    }))
+    const snapshot = vi.fn(() => ({
+      seed: state.seed,
+      owned: readOwned,
+      containerStorage: Effect.succeed(state.containerStorage),
+      time: Effect.succeed(state.time),
+      weather: Effect.succeed(state.weather),
+      levers: () => state.redstone.levers,
+      furnaces: () => state.furnaces,
+      portals: () => state.portals,
+      villagers: () => state.villagers.residents,
+      trades: Effect.succeed(state.villagers.trades),
+      brewing: Effect.succeed(state.brewing),
+      statusEffects: () => Effect.succeed(state.statusEffects),
+      wither: () => snapshotWitherRuntime(restoreWitherRuntime(undefined)),
+      fishing: () => ({ result: 'idle', phase: 'idle', water: null }),
+      vehicles: () => [],
+      mountedVehicleId: () => undefined,
+      end: () => state.end,
+      enchantmentSeed: () => enchantmentSeed,
+      customNames: new Map<string, string>(),
+      enchantedItems: new Map<string, unknown>(),
+      deathDropDimension: () => undefined,
+      respawn: () => null,
+    }))
+    const save = createHostSessionSave({
+      initialKnownChunks: [],
+      dimensionContexts: () => [],
+      currentGeneration: () => generation,
+      savedGeneration,
+      frameBoundary,
+      snapshot,
+      sessionId: 'startup-save',
+      sessionMetadata: { name: 'Startup Save', mode: 'survival' },
+      storageContext,
+      runStorage: (effect) => Effect.runPromise(effect),
+    })
+    const frame = Effect.runPromise(frameBoundary.frame(Effect.gen(function* () {
+      yield* Deferred.succeed(frameStarted, undefined)
+      yield* Deferred.await(resumeFrame)
+      enchantmentSeed = 7
+      generation = 2
+    })))
+    await Effect.runPromise(Deferred.await(frameStarted))
+    const saveResult = save.requestSave()
+    try {
+      await vi.waitFor(() => { expect(snapshot).toHaveBeenCalled() })
+      expect(readOwned).not.toHaveBeenCalled()
+    } finally {
+      Effect.runSync(Deferred.succeed(resumeFrame, undefined))
+    }
+    await frame
+    await saveResult
+    const loaded = Option.getOrThrow(await Effect.runPromise(Effect.provide(loadSession('startup-save'), storageContext)))
+    expect(loaded.state.workstations?.enchantmentSeed).toBe(7)
+    expect(savedGeneration.get()).toBe(2)
+  })
+})

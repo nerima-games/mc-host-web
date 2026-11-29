@@ -62,8 +62,7 @@ describe('H4b main.ts wiring', () => {
       expect(multiplayerClientContext).toContain(`set ${field}(value) { ${variable} = value }`)
     }
     expect(mainSource).toContain('const dialogs = createHostDialogState()')
-    expect(multiplayerClientContext).toContain('get inventoryOpen() { return dialogs.inventoryOpen.get() }')
-    expect(multiplayerClientContext).toContain('set inventoryOpen(value) { dialogs.inventoryOpen.set(value) }')
+    expect(multiplayerClientContext).toContain('inventoryOpen: dialogs.inventoryOpen,')
     expect(multiplayerClientContext).toContain('multiplayerChat,')
     expect(multiplayerClientContext).toContain('multiplayerChatForm,')
     expect(multiplayerClientContext).toContain('multiplayerChatInput,')
@@ -71,8 +70,7 @@ describe('H4b main.ts wiring', () => {
 
     const runtimeSetup = mainSource.slice(runtimeCreation, runtimeDestructure)
     for (const callback of [
-      'getInventoryOpen: dialogs.inventoryOpen.get,',
-      'setInventoryOpenState: dialogs.inventoryOpen.set,',
+      'inventoryOpen: dialogs.inventoryOpen,',
       'getInventoryMode: () => inventoryMode,',
       'setInventoryMode: (mode) => { inventoryMode = mode },',
       'getSelectedHotbarIndex: () => selectedHotbarIndex,',
