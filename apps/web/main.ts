@@ -350,17 +350,13 @@ import {
   validRespawnLocation,
   type BedRespawnLocation,
 } from './sleep-runtime'
+import { initialPlayerSettingsWrites } from './settings'
 import {
-  DEFAULT_PLAYER_SETTINGS,
-  PLAYER_BINDING_ACTIONS,
-  initialPlayerSettingsWrites,
-  playerSettingsWriteFailed,
-  playerSettingsWriteSucceeded,
-  queuePlayerSettingsWrite,
-  savePlayerSettings,
-  type PlayerSettingsV1,
-} from './settings'
-import { createSettingsView, PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE } from './settings-view'
+  drainSettingsWrites,
+  enqueueSettingsWrite,
+  installHostSettings,
+  reportPlayerSettingsLoadFailure,
+} from './host-settings'
 import { browserGamepadSource, makeHostGamepadInput } from './gamepad-input'
 import {
   advanceTouchLook,
@@ -398,7 +394,6 @@ import {
 import {
   RequestedSessionNotFoundError,
   makePlatformAdapters,
-  type SettingsWriteQueue,
 } from './platform-adapters'
 import {
   makeHostServiceContext,
@@ -593,29 +588,6 @@ const INVENTORY_PRESENTATIONS = {
   anvil: { label: 'Anvil', width: 0, height: 0 },
   enchanting: { label: 'Enchanting Table', width: 0, height: 0 },
 } as const
-
-const enqueueSettingsWrite = (
-  queue: SettingsWriteQueue,
-  write: () => Promise<void>,
-  onSuccess: () => void,
-  onFailure: (error: unknown) => void,
-): void => {
-  queue.tail = queue.tail
-    .then(write)
-    .then(() => {
-      queue.failure = undefined
-      onSuccess()
-    })
-    .catch((error: unknown) => {
-      queue.failure = { error }
-      onFailure(error)
-    })
-}
-
-const drainSettingsWrites = async (queue: SettingsWriteQueue): Promise<void> => {
-  await queue.tail
-  if (queue.failure !== undefined) throw queue.failure.error
-}
 
 const requireElement = (id: string): HTMLElement => {
   const element = document.getElementById(id)
@@ -1578,16 +1550,6 @@ const bootGame = async (
   installHostAudioListener(adapters, playerApi)
   const inputApi = Context.get(inputContext, InputService)
   const hostGamepad = makeHostGamepadInput(inputApi, browserGamepadSource(navigator))
-  const applyBindings = (bindings: PlayerSettingsV1['bindings']): void => {
-    for (const action of PLAYER_BINDING_ACTIONS) {
-      Effect.runSync(inputApi.rebind(action, `PlayerSettingsTemporary:${action}`))
-    }
-    for (const action of PLAYER_BINDING_ACTIONS) {
-      const code = bindings[action] ?? DEFAULT_PLAYER_SETTINGS.bindings[action]
-      if (code === undefined) throw new Error(`Missing default binding for ${action}`)
-      Effect.runSync(inputApi.rebind(action, code))
-    }
-  }
   const simState = await Effect.runPromise(makeSimFrameState)
   let environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
   let simulationElapsedSecs = 0
@@ -3091,51 +3053,20 @@ const bootGame = async (
   const { requestFlush, requestBackgroundFlush, markSessionDirty: runtimeMarkSessionDirty } = inventoryRuntime
   markSessionDirty = runtimeMarkSessionDirty
 
-  const applyPlayerSettings = (settings: PlayerSettingsV1): void => {
-    applyBindings(settings.bindings)
-    if (Result.isSuccess(onboarding)) onboarding.success.render()
-    audio.configure(settings)
-  }
-  let settingsView: ReturnType<typeof createSettingsView>
-  settingsView = createSettingsView(document, settingsRoot, {
-    onChange: (next) => {
-      playerSettingsWrites = queuePlayerSettingsWrite(playerSettingsWrites, next)
-      applyPlayerSettings(next)
-      document.body.setAttribute('data-player-settings-persistence', 'dirty')
-      pauseMenu.clearError()
-      settingsView.clearPersistenceError()
-      settingsView.reportPersistenceSaving()
-      enqueueSettingsWrite(
-        settingsWrites,
-        () => runStorage(Effect.provide(savePlayerSettings(next), storageContext)),
-        () => {
-          const settled = playerSettingsWriteSucceeded(playerSettingsWrites, next)
-          playerSettingsWrites = settled.writes
-          settingsView.reportStoredRecordReplaced()
-          if (settled.latest) {
-            document.body.setAttribute('data-player-settings-persistence', 'saved')
-            pauseMenu.clearError()
-            settingsView.reportPersistenceSaved()
-          }
-        },
-        (error) => {
-          const settled = playerSettingsWriteFailed(playerSettingsWrites, next)
-          playerSettingsWrites = settled.writes
-          if (settled.latest) {
-            applyPlayerSettings(settled.writes.applied)
-            settingsView.replaceSettings(settled.writes.applied)
-          }
-          document.body.setAttribute('data-player-settings-persistence', 'error')
-          const message = 'Settings could not be saved.'
-          pauseMenu.reportError(message)
-          settingsView.reportPersistenceError(message)
-          console.error('[mc-compose] player settings persistence failed', error)
-        },
-      )
+  const settingsView = installHostSettings({
+    document,
+    settingsRoot,
+    settingsWrites,
+    runStorage,
+    storageContext,
+    audio,
+    inputApi,
+    getPlayerSettingsWrites: () => playerSettingsWrites,
+    setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
+    renderOnboarding: () => {
+      if (Result.isSuccess(onboarding)) onboarding.success.render()
     },
-    onClose: () => {
-      pauseMenu.closeSettings()
-    },
+    getPauseMenu: () => pauseMenu,
   })
 
   const pauseMenu = installPlayerPauseMenu({
@@ -3176,14 +3107,8 @@ const bootGame = async (
     },
     onFailure: (failure) => console.error('[mc-compose] pause menu failed', failure),
   })
-  // The session runs with the defaults, and the next change replaces the
-  // unreadable record. The settings dialog repeats the warning on every open
-  // until that replacement is saved.
   if (adapters.playerSettingsLoadFailure !== undefined) {
-    settingsView.reportLoadFailure()
-    pauseMenu.reportError(PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE)
-    document.body.setAttribute('data-player-settings-persistence', 'error')
-    console.error('[mc-compose] player settings could not be read', adapters.playerSettingsLoadFailure)
+    reportPlayerSettingsLoadFailure(settingsView, pauseMenu, adapters.playerSettingsLoadFailure)
   }
 
   // -------------------------------------------------------------------------
