@@ -140,23 +140,17 @@ import {
   type BrewingState,
   type ItemStack,
   type SimPhysicsConfig,
-  type WeatherState,
   type Vehicle,
 } from '@nerima-games/mc-sim'
 import {
   InputService,
-  attachChunkStoreRenderer,
   chunkKeyOf,
-  makeChunkStoreLightColor,
   wrapHotbarSelection,
-  type DrawPort,
 } from '@nerima-games/mc-render'
 import { BLOCK, type ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
 import { makeRedstoneContainerRuntime } from './redstone-container-runtime'
-import { makeScreenshotRuntime } from './screenshot'
 import {
   activeDimensionChunkSync,
-  budgetedRendererStore,
   drainChunkRenderFaults,
   makeChunkStreaming,
   showDimensionChunks,
@@ -166,7 +160,6 @@ import {
   NETHER_PORTAL_BLOCK_ID,
   OBSIDIAN_BLOCK_ID,
 } from './qa-fixtures'
-import { trackChunkLightColor } from './render-lighting'
 import {
   advancePlayerSwimmingRuntime,
   initialPlayerSwimmingRuntimeState,
@@ -275,8 +268,13 @@ import {
   WorldId,
   type AuthoritativeEntityState,
 } from '@nerima-games/mx-multiplayer'
-import { AudioEventId, AudioVolume } from '@nerima-games/mc-audio'
 import { installHostAudioListener, setUpHostMusic, updateHostMusic } from './host-audio'
+import {
+  createHostWeatherPresentation,
+  installHostScreenshots,
+  makeDimensionChunkContext,
+  makeScreenshotDrawPort,
+} from './host-render'
 import { makeBrowserPreview } from './browser-preview.js'
 import {
   advanceBowUse,
@@ -709,34 +707,7 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'reading', progress: 0 })
   document.body.setAttribute('data-session-id', sessionId)
   const canvas = requireCanvas('game-canvas')
-  // Starting the download is all the browser lets the page observe; it cannot
-  // confirm the file reached the disk. A throw here becomes the capture's
-  // ScreenshotSaveFailure.
-  const screenshots = makeScreenshotRuntime({
-    canvas,
-    save: (blob, filename) => {
-      const objectUrl = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = objectUrl
-      link.download = filename
-      link.hidden = true
-      document.body.append(link)
-      try {
-        link.click()
-      } finally {
-        link.remove()
-        // Revoking in the click's own task can cancel the download it started.
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
-      }
-    },
-  })
-  const handleScreenshotKey = (event: KeyboardEvent): void => {
-    if (event.code !== 'F2' || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    event.preventDefault()
-    const requested = screenshots.request(new Date())
-    if (Result.isFailure(requested)) console.error('Screenshot request rejected', requested.failure)
-  }
-  canvas.addEventListener('keydown', handleScreenshotKey)
+  const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
   const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'))
   let saveIndicatorStatus: SaveStatus = IDLE_SAVE_STATUS
@@ -1223,105 +1194,20 @@ const bootGame = async (
     }
   }
 
-  const presentWeather = (state: WeatherState): void => {
-    canvas.setAttribute('data-weather', state.weather)
-    canvas.setAttribute('data-weather-remaining-secs', String(state.remainingSecs))
-  }
+  const { presentWeather, presentWeatherRuntime } = createHostWeatherPresentation({
+    canvas,
+    time,
+    worldRenderer,
+    weatherAudio,
+    adapters,
+    activeSeed,
+    getAuthoritativeLightning: () => authoritativeLightning,
+    getDimension: () => currentChunkContext.dimension,
+  })
   presentWeather(Effect.runSync(weather.snapshot))
 
-  const weatherDaylight = (timeOfDay: number): number =>
-    Math.max(0.08, Math.sin(Math.PI * 2 * (timeOfDay - 0.25)))
-
-  // The eye-level and thunder-fallback offsets are arithmetic on PositionAxis
-  // values; the brand check rejects a non-finite sum, and that failure reaches
-  // the frame-failure path through runTickPostFrameGameplay.
-  const presentWeatherRuntime = (
-    state: WeatherState,
-    pose: { readonly feetPosition: Vec3 },
-    nowSecs: MonotonicTimeSecs,
-  ) => Effect.gen(function* () {
-    const timeState = yield* time.snapshot
-    const receivedLightning = authoritativeLightning !== undefined && authoritativeLightning.expiresAtSecs >= nowSecs
-      ? authoritativeLightning
-      : undefined
-    const lightningSequence = receivedLightning?.sequence ?? (state.weather === 'thunder'
-      ? Math.floor(timeState.ticks / (60 * 8))
-      : undefined)
-    const intensity = state.weather === 'clear' ? AudioVolume(0) : AudioVolume(1)
-    const camera = worldPosition(
-      pose.feetPosition.x,
-      yield* Effect.fromResult(PositionAxis.result(pose.feetPosition.y + EYE_LEVEL_OFFSET)),
-      pose.feetPosition.z,
-    )
-    const renderPlan = yield* worldRenderer.weather.frame({
-      mode: state.weather,
-      intensity,
-      daylight: weatherDaylight(yield* time.timeOfDay),
-      temperature: 1,
-      seed: activeSeed,
-      // The renderer plans sky, sun and fog from this every frame — see
-      // application/world-renderer.ts's setEnvironment. currentChunkContext
-      // is the same per-frame source alignActiveDimension keeps current for
-      // chunk streaming and entity rosters; this is that value read for
-      // render, not a second notion of where the player is.
-      dimension: currentChunkContext.dimension,
-      ...(lightningSequence === undefined ? {} : { lightningSequence }),
-    }, camera)
-    const thunder = lightningSequence === undefined
-      ? undefined
-      : {
-          id: yield* Effect.fromResult(AudioEventId.result(`weather-thunder-${String(lightningSequence)}`)),
-          occurredAtSecs: nowSecs,
-          position: receivedLightning?.at ?? worldPosition(
-            yield* Effect.fromResult(PositionAxis.result(camera.x + 24)),
-            yield* Effect.fromResult(PositionAxis.result(camera.y + 12)),
-            yield* Effect.fromResult(PositionAxis.result(camera.z + 12)),
-          ),
-        }
-    weatherAudio.update({
-      mode: state.weather,
-      intensity,
-      listener: camera,
-      listenerForward: adapters.getReadAudioListenerForward(),
-      occlusion: AudioVolume(0),
-      ...(thunder === undefined ? {} : { thunder }),
-    })
-    canvas.setAttribute('data-weather-particles', String(renderPlan.particles.length))
-    canvas.setAttribute('data-weather-lightning', String(renderPlan.lightningFlash > 0))
-    canvas.setAttribute('data-weather-audio-mode', weatherAudio.state().mode)
-  })
-
-  const MAX_CHUNK_UPDATES_PER_FRAME = 4
-  // One mc-render attachment per dimension ChunkStore; `dimensionContexts`
-  // holds each context once, so no store is attached twice.
-  const makeDimensionChunkContext = (
-    dimension: Dimension,
-    dimensionWorld: Pick<typeof generatedWorld, 'chunkStore' | 'worldgenChunkStore'>,
-  ) => {
-    const lighting = trackChunkLightColor((chunk, quads) =>
-      makeChunkStoreLightColor(dimensionWorld.worldgenChunkStore, chunk, quads),
-    )
-    return Effect.gen(function* () {
-      const budgeted = yield* budgetedRendererStore(dimensionWorld.worldgenChunkStore, MAX_CHUNK_UPDATES_PER_FRAME)
-      const renderAttachment = yield* attachChunkStoreRenderer(
-        worldRenderer,
-        budgeted.store,
-        { colorForChunk: lighting.colorForChunk },
-      )
-      const context: DimensionChunkContext = {
-        dimension,
-        chunkStore: dimensionWorld.chunkStore,
-        worldgenChunkStore: dimensionWorld.worldgenChunkStore,
-        renderAttachment,
-        enqueueRenderUpdate: budgeted.enqueue,
-        lightingSnapshot: lighting.snapshot,
-        streamLoaded: new Set<string>(),
-      }
-      return context
-    })
-  }
   const dimensionContexts = new Map<Dimension, DimensionChunkContext>()
-  const initialChunkContextExit = Effect.runSyncExit(makeDimensionChunkContext(initialDimension, world))
+  const initialChunkContextExit = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, initialDimension, world))
   if (Exit.isFailure(initialChunkContextExit)) {
     failBoot('chunk renderer attachment failed', Cause.squash(initialChunkContextExit.cause))
     return
@@ -1450,7 +1336,7 @@ const bootGame = async (
         dimension,
       }),
     )
-    const created = Effect.runSync(makeDimensionChunkContext(dimension, dimensionWorld))
+    const created = Effect.runSync(makeDimensionChunkContext(worldRenderer, dimension, dimensionWorld))
     dimensionContexts.set(dimension, created)
     return created
   }
@@ -2447,20 +2333,7 @@ const bootGame = async (
   // 3. Composition
   // -------------------------------------------------------------------------
 
-  // toBlob must start in the draw's own continuation, before the browser may
-  // discard the WebGL drawing buffer. The save promise settles outside the
-  // frame, so the draw never waits for it.
-  const screenshotDrawPort: DrawPort = {
-    draw: (camera) => adapters.worldRenderer.draw(camera).pipe(
-      Effect.andThen(Effect.sync(() => {
-        void screenshots.captureAfterRender().then((captured) => {
-          if (Result.isFailure(captured)) console.error('Screenshot capture failed', captured.failure)
-        })
-      })),
-    ),
-    resize: (width, height) => adapters.worldRenderer.resize(width, height),
-    setPostProcessingChain: (chain) => adapters.worldRenderer.setPostProcessingChain(chain),
-  }
+  const screenshotDrawPort = makeScreenshotDrawPort(adapters.worldRenderer, screenshots.runtime)
 
   const composedExit = await Effect.runPromiseExit(
     Effect.flatMap(
@@ -3966,7 +3839,7 @@ const bootGame = async (
         bootOwnsGameplayScope = false
         Effect.runSync(Scope.close(gameplayScope, Exit.void))
         window.clearInterval(hiddenNetworkPump)
-        canvas.removeEventListener('keydown', handleScreenshotKey)
+        screenshots.removeKeyListener()
         unbindDebugOverlayKey()
         debugOverlay.dispose()
         debugMount.remove()
