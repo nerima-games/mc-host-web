@@ -1,3 +1,6 @@
+import { BrowserClockLayer } from '../clock'
+import { createDebugOverlayRuntime, type DebugOverlayRuntime } from '../debug-overlay-runtime'
+import type { OwnerBackedPlayer } from '../owner-backed-services'
 import { type MonotonicTimeSecs, type Position as Vec3, position as worldPosition, PositionAxis } from '@nerima-games/mc-kernel'
 import { makeTimeService, type WeatherState } from '@nerima-games/mc-sim'
 import {
@@ -56,7 +59,7 @@ export const makeDimensionChunkContext = (
 
 export type HostScreenshots = {
   readonly runtime: ScreenshotRuntime
-  readonly removeKeyListener: () => void
+  readonly dispose: () => void
 }
 
 export const installHostScreenshots = (canvas: HTMLCanvasElement): HostScreenshots => {
@@ -90,7 +93,7 @@ export const installHostScreenshots = (canvas: HTMLCanvasElement): HostScreensho
   canvas.addEventListener('keydown', handleScreenshotKey)
   return {
     runtime: screenshots,
-    removeKeyListener: () => canvas.removeEventListener('keydown', handleScreenshotKey),
+    dispose: () => canvas.removeEventListener('keydown', handleScreenshotKey),
   }
 }
 
@@ -201,4 +204,81 @@ export const createHostWeatherPresentation = (
   })
 
   return { presentWeather, presentWeatherRuntime }
+}
+
+export const createHostDebugOverlay = (context: {
+  readonly gameShell: HTMLElement
+  readonly player: OwnerBackedPlayer
+  readonly time: Effect.Success<ReturnType<typeof makeTimeService>>
+  readonly worldRenderer: Parameters<typeof makeDimensionChunkContext>[0]
+  readonly bindToggle: PlatformAdapters['bindDebugOverlayToggle']
+}): {
+  readonly debugOverlay: DebugOverlayRuntime<unknown, never>
+  readonly dispose: () => void
+} => {
+  const debugMount = document.createElement('div')
+  context.gameShell.appendChild(debugMount)
+  const debugOverlay = createDebugOverlayRuntime(document, debugMount, Effect.gen(function* () {
+    return {
+      cameraPose: yield* context.player.cameraPose.pipe(Effect.provide(BrowserClockLayer)),
+      dimension: (yield* context.player.snapshot).state.pose.feetPosition.dimension,
+      worldTime: yield* context.time.snapshot,
+      loadedChunkCount: (yield* context.worldRenderer.chunkKeys).length,
+      gpuTimingSupported: undefined,
+      latestGpuTimeMs: undefined,
+      qualityPreset: undefined,
+      biome: undefined,
+      faultCount: undefined,
+    }
+  }))
+  const unbindDebugOverlayKey = context.bindToggle(() => { debugOverlay.toggle() })
+  return {
+    debugOverlay,
+    dispose: () => {
+      unbindDebugOverlayKey()
+      debugOverlay.dispose()
+      debugMount.remove()
+    },
+  }
+}
+
+export const configureHostWorldCanvas = (
+  canvas: HTMLCanvasElement,
+  activeSeed: number,
+  restored: boolean,
+  softwareRenderer: boolean,
+): number => {
+  canvas.setAttribute('data-world-source', !restored ? 'generated' : 'persisted')
+  canvas.setAttribute('data-world-seed', String(activeSeed))
+
+  // STREAMING, keyed to where the player is — not a one-shot load at boot.
+  //
+  // A fixed radius bounds memory while still exercising both add and removal.
+  //
+  // Software-rasterizer-conditional, using the same `softwareRenderer` signal
+  // as the render-quality fallback above.
+  //
+  // mc-worldgen 0.2.0 added a deepslate layer at depth, absent from the
+  // pre-0.2.0 terrain this budget was originally calibrated against. Verified
+  // by isolating mc-worldgen alone (pnpm-workspace.yaml override, everything
+  // else held at the current pins): the same 25-chunk sample has nearly
+  // identical exposed-face and air-pocket counts either version, but 0.2.0
+  // splits the underground surface across two solid block ids (stone +
+  // deepslate) plus more ore variety — 20 distinct block ids in the sample
+  // versus 11 pre-0.2.0 — instead of one. Greedy meshing only merges runs of
+  // the SAME block id, so the same exposed surface now meshes into roughly
+  // 4x the indices at an unchanged face count — this is a merge-key
+  // diversity problem, not a "SwiftShader draws more chunks" problem.
+  //
+  // Measured (real SwiftShader, unthrottled, this 25-chunk scene):
+  //   radius 2: 153,426 indices/frame (25 chunks)
+  //   radius 1:  70,842 indices/frame (9 chunks) — a 2.17x cut, not a full
+  //     return to the pre-0.2.0 terrain's ~38,826 at radius 2; a residual
+  //     gap remains and is not explained by this fix.
+  // The software-rasterizer perf floor is 8 FPS
+  // (e2e/performance-budget.e2e.ts's MINIMUM_AVERAGE_FPS). Real
+  // hardware-accelerated players keep radius 2.
+  const radius = softwareRenderer ? 1 : 2
+  canvas.setAttribute('data-stream-radius', String(radius))
+  return radius
 }

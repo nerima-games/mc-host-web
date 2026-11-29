@@ -1,6 +1,9 @@
-import { Option } from 'effect'
+import { Effect, Option, Result, Schema } from 'effect'
+import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from '../apps/web/entrypoints/host-redstone'
+import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, type SessionHead } from '../apps/web/session-persistence'
 
 describe('host redstone state', () => {
   it('starts with no bookkeeping when no session is loaded', () => {
@@ -13,6 +16,33 @@ describe('host redstone state', () => {
     expect(state.poweredRails.size).toBe(0)
     expect(state.pressurePlateOccupancy.size).toBe(0)
     expect(state.redstoneLampTransitionLog.size).toBe(0)
+  })
+
+  it('restores saved levers by dimension and position with their active state', async () => {
+    const levers = [
+      { dimension: 'overworld', position: { x: 1, y: 64, z: -2 }, active: true },
+      { dimension: 'nether', position: { x: 1, y: 64, z: -2 }, active: false },
+    ] as const
+    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld' }))
+    const head: SessionHead = {
+      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival' }, chunks: [],
+      state: {
+        seed: 1, dimension: 'overworld', player: await Effect.runPromise(generated.player.pose),
+        storage: await Effect.runPromise(generated.inventory.storageSnapshot),
+        containerStorage: await Effect.runPromise(generated.inventory.containerStorageSnapshot),
+        vitals: await Effect.runPromise(generated.vitals.snapshot),
+        time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
+        redstone: { levers }, furnaces: [], portals: [],
+        crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
+        entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE,
+        brewing: Result.getOrThrow(emptyBrewingState()), statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
+      },
+    }
+
+    expect([...createHostRedstoneState(Option.some(head)).leverStates]).toEqual([
+      ['["overworld",1,64,-2]', levers[0]],
+      ['["nether",1,64,-2]', levers[1]],
+    ])
   })
 
   it('keys a lever by dimension and position', () => {
