@@ -1,6 +1,9 @@
-import { Option } from 'effect'
+import { Effect, Option, Result, Schema } from 'effect'
+import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
 import { createPortalStates, portalKeyOf } from '../apps/web/entrypoints/host-game-events'
+import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, type SessionHead } from '../apps/web/session-persistence'
 
 describe('portal ledger', () => {
   it('keys a portal by dimension and position', () => {
@@ -9,5 +12,32 @@ describe('portal ledger', () => {
 
   it('starts empty when no session is loaded', () => {
     expect(createPortalStates(Option.none()).size).toBe(0)
+  })
+
+  it('restores saved portals by dimension and position', async () => {
+    const portals = [
+      { dimension: 'overworld', position: { x: 10, y: 64, z: -7 } },
+      { dimension: 'nether', position: { x: 10, y: 64, z: -7 } },
+    ] as const
+    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld' }))
+    const head: SessionHead = {
+      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival' }, chunks: [],
+      state: {
+        seed: 1, dimension: 'overworld', player: await Effect.runPromise(generated.player.pose),
+        storage: await Effect.runPromise(generated.inventory.storageSnapshot),
+        containerStorage: await Effect.runPromise(generated.inventory.containerStorageSnapshot),
+        vitals: await Effect.runPromise(generated.vitals.snapshot),
+        time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
+        redstone: { levers: [] }, furnaces: [], portals,
+        crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
+        entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE,
+        brewing: Result.getOrThrow(emptyBrewingState()), statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
+      },
+    }
+
+    expect([...createPortalStates(Option.some(head))]).toEqual([
+      ['["overworld",10,64,-7]', portals[0]],
+      ['["nether",10,64,-7]', portals[1]],
+    ])
   })
 })
