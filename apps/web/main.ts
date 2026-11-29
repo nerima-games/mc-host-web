@@ -85,17 +85,13 @@
 import { type Brand, Cause, Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import {
   BLOCK_PROPERTY_DEFAULTS,
-  BREWING_TIME_SECS,
   BlockAxis,
-  BlockAddressSchema,
   BlockId,
   blockPosition,
   blockPositionKeyOf,
   blockTypeOfId,
   DeltaTimeSecs,
   DimensionIdSchema,
-  EntityIdSchema,
-  SimulationTickSchema,
   blockPositionOfPosition,
   chunkCoordOfBlock,
   isEmpty,
@@ -137,7 +133,6 @@ import {
   OccupantId,
   WorldCommitCoordinator,
   EntityId as SimEntityId,
-  type BrewingState,
   type ItemStack,
   type SimPhysicsConfig,
   type Vehicle,
@@ -191,7 +186,6 @@ import {
   type FurnaceSlotId,
   type InventoryInteractionTarget,
   type InventoryDragTarget,
-  type EquipmentSlotId,
 } from '@nerima-games/mx-ui'
 import {
   advanceFishing,
@@ -220,9 +214,6 @@ import {
   gameplayOwnerRegistrations,
   GameplayVillagerTradeSnapshotSchema,
   getPlayerMovementSpeedMultiplier,
-  insertBrewingBottle,
-  insertBrewingFuel,
-  insertBrewingIngredient,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
   makeGameplayFrameStateForOwner,
   makeGeneratedWorld,
@@ -238,7 +229,6 @@ import {
   requestPotatoHarvest,
   requestTargetedSoilTill,
   requestTargetedItemUse,
-  requestVillagerTrade,
   resolveBowHits,
   resolveFallDamage,
   resolveTargetedPrimaryAttack,
@@ -247,8 +237,6 @@ import {
   solidityFromStore,
   spawnDroppedItems,
   snapshotStatusEffects,
-  collectBrewingPotion,
-  useBrewingPotion,
   miningLootContextForItem,
   type IgnitionItemType,
   type EnvironmentalContact,
@@ -258,9 +246,6 @@ import {
   type MobDropEvent,
   type MiningProgressState,
   type PlaceableItemType,
-  type VillagerTradeResult,
-  type BrewingBottle,
-  type BrewingIngredient,
   type FishingSession,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -275,6 +260,11 @@ import {
   makeDimensionChunkContext,
   makeScreenshotDrawPort,
 } from './host-render'
+import {
+  createHostWorkstations,
+  restoreWorkstationMetadata,
+  villagerTradeStatus,
+} from './host-workstations'
 import { makeBrowserPreview } from './browser-preview.js'
 import {
   advanceBowUse,
@@ -285,7 +275,6 @@ import { isDroppedItemPickupEligible } from './dropped-item-pickup'
 import { droppedItemMetadataFromBehaviour } from './dropped-item-metadata'
 import { createItemMetadataStore } from './item-metadata-store'
 import {
-  decodeProjectedEnchantedItem,
   projectEnchantedItem,
 } from './enchanted-item-state'
 import {
@@ -320,7 +309,6 @@ import { createDebugOverlayRuntime } from './debug-overlay-runtime'
 import {
   connectMultiplayer,
   createMultiplayerClient,
-  MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE,
   multiplayerRegistrationTokenKey,
   type DecodedVehicle,
   type MultiplayerClientContext,
@@ -714,7 +702,6 @@ const bootGame = async (
   let brewingStatus = ''
   let activeVillagerId: string | undefined
   let tradeStatus = ''
-  let nextVillagerTradeRequestId = 0
   let inventoryMode: InventoryMode = 'player'
   let enchantmentSeed = WORLD_SEED
   const {
@@ -864,41 +851,11 @@ const bootGame = async (
   const restoredWorkstations = Option.isSome(loadedSession)
     ? loadedSession.value.state.workstations
     : undefined
-  const resolveMetadataStack = (key: string) => {
-    if (!Option.isSome(loadedSession)) return undefined
-    const storage = loadedSession.value.state.storage
-    if (/^\d+$/.test(key)) {
-      const slot = Number(key)
-      const stack = storage.inventory.slots[slot]
-      if (stack === undefined) return undefined
-      return { stack, durability: storage.inventoryDurability[slot] ?? undefined }
-    }
-    if (key.startsWith('equipment:')) {
-      const slot = key.slice('equipment:'.length)
-      if (!(slot in storage.equipment.slots)) return undefined
-      const item = storage.equipment.slots[slot as EquipmentSlotId]
-      if (item === null || item === undefined) return undefined
-      return { stack: item, durability: item.durability }
-    }
-    const location = containerMetadataLocation(key)
-    if (location === undefined) return undefined
-    const stack = loadedSession.value.state.containerStorage.containers
-      .find((container) => container.id === location.containerId)
-      ?.slots[location.slot]
-    return stack === null || stack === undefined
-      ? undefined
-      : { stack, durability: stack.durability ?? undefined }
-  }
-  for (const [slot, name] of Object.entries(restoredWorkstations?.customNames ?? {})) {
-    if (resolveMetadataStack(slot) === undefined) continue
-    customNames.set(slot, name)
-  }
-  for (const [slot, encoded] of Object.entries(restoredWorkstations?.enchantedItems ?? {})) {
-    const resolved = resolveMetadataStack(slot)
-    if (resolved === undefined) continue
-    const restored = decodeProjectedEnchantedItem(encoded, resolved.stack, resolved.durability)
-    if (restored !== null) enchantedItems.set(slot, restored)
-  }
+  restoreWorkstationMetadata({
+    loadedSession,
+    restoredWorkstations,
+    metadataStore: { customNames, enchantedItems, containerMetadataLocation },
+  })
   const restoredRespawn = restoredWorkstations?.respawn
   // The session stores plain coordinates; a respawn point needs finite
   // position axes and an integral bed cell, and a failed check fails the boot.
@@ -2410,290 +2367,45 @@ const bootGame = async (
   brewingParent.setAttribute('aria-hidden', 'true')
   document.body.setAttribute('data-brewing-open', 'false')
 
-  const renderTradeUi = (): void => {
-    const trades = Effect.runSync(snapshotGameplayVillagerTrades)
-    const villager = trades.villagers.find((candidate) => candidate.id === activeVillagerId)
-    if (!tradeOpen || villager === undefined) {
-      tradeParent.replaceChildren()
-      return
-    }
-    const title = document.createElement('h2')
-    title.textContent = villager.profession === 'farmer' ? 'Farmer' : 'Toolsmith'
-    const offers = document.createElement('div')
-    offers.className = 'trade-offers'
-    for (const offer of villager.offers) {
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.dataset['tradeOfferId'] = offer.id
-      button.disabled = offer.uses >= offer.maxUses
-      button.textContent = `${String(offer.input.count)} ${offer.input.item} -> ${String(offer.output.count)} ${offer.output.item} (${String(offer.uses)}/${String(offer.maxUses)})`
-      offers.append(button)
-    }
-    const status = document.createElement('p')
-    status.className = 'trade-status'
-    status.setAttribute('role', 'status')
-    status.textContent = tradeStatus
-    const close = document.createElement('button')
-    close.type = 'button'
-    close.dataset['tradeClose'] = 'true'
-    close.textContent = 'Close'
-    tradeParent.replaceChildren(title, offers, status, close)
-  }
-
-  const villagerTradeStatus = (result: VillagerTradeResult): string => {
-    if (result._tag === 'Traded') return 'Trade complete'
-    switch (result.reason) {
-      case 'UnknownOffer': return 'That offer is no longer available'
-      case 'OutOfStock': return 'This offer is out of stock'
-      case 'InsufficientItems': return 'You do not have the required items'
-      case 'InventoryFull': return 'Your inventory is full'
-      default: return 'Trade rejected'
-    }
-  }
-
-  const setTradeOpen = (open: boolean, villagerId?: string): void => {
-    if (open && (playerIsDead() || villagerId === undefined)) return
-    if (open && brewingOpen) setBrewingOpen(false)
-    tradeOpen = open
-    activeVillagerId = open ? villagerId : undefined
-    tradeStatus = ''
-    tradeParent.hidden = !open
-    tradeParent.setAttribute('aria-hidden', String(!open))
-    document.body.setAttribute('data-trade-open', String(open))
-    renderTradeUi()
-    renderCrosshair()
-    syncTouchControls()
-    if (open && document.pointerLockElement === canvas) document.exitPointerLock()
-  }
-
-  // The trade screen renders from the trades owner, so the click is handled at
-  // the frame boundary.
-  tradeParent.addEventListener('click', (event) => {
-    if (!(event.target instanceof Element)) return
-    if (event.target.closest('[data-trade-close]') !== null) {
-      deferToFrameBoundary(() => setTradeOpen(false))
-      return
-    }
-    const button = event.target.closest<HTMLElement>('[data-trade-offer-id]')
-    const offerId = button?.dataset['tradeOfferId']
-    if (offerId === undefined) return
-    deferToFrameBoundary(() => {
-      if (activeVillagerId === undefined) return
-      if (multiplayer !== undefined && multiplayerHandshakeComplete) {
-        if (sendVillagerTradeCommand(activeVillagerId, offerId)) {
-          tradeStatus = 'Trading...'
-          renderTradeUi()
-        }
-        return
-      }
-      nextVillagerTradeRequestId += 1
-      Effect.runSync(requestVillagerTrade(gameplayState, {
-        requestId: `villager-trade-${String(nextVillagerTradeRequestId)}`,
-        villagerId: activeVillagerId,
-        offerId,
-      }))
-      tradeStatus = 'Trading...'
-      renderTradeUi()
-    })
-  })
-
-  const brewingBottleFromItem = (item: string): BrewingBottle | undefined => {
-    if (item === 'water_bottle') return item
-    if (item === 'awkward_potion') return { potion: 'awkward' }
-    if (item === 'potion_of_swiftness') return { potion: 'speed' }
-    if (item === 'potion_of_poison') return { potion: 'poison' }
-    if (item === 'potion_of_regeneration') return { potion: 'regeneration' }
-    return undefined
-  }
-
-  const brewingSlotLabel = (slot: BrewingState['fuel']): string =>
-    slot === undefined ? 'Empty' : `${String(slot.count)} ${slot.item}`
-
-  const renderBrewingUi = (): void => {
-    if (!brewingOpen) {
-      brewingParent.replaceChildren()
-      return
-    }
-    let summary = brewingParent.querySelector<HTMLElement>('[data-testid="brewing-state"]')
-    let progress = brewingParent.querySelector<HTMLElement>('[data-testid="brewing-progress"]')
-    let status = brewingParent.querySelector<HTMLElement>('.brewing-status')
-    let collect = brewingParent.querySelector<HTMLButtonElement>('[data-brewing-action="collect"]')
-    const protocolFailure = multiplayerClientApi.brewingProtocolFailure
-    if (summary === null || progress === null || status === null || collect === null) {
-      const title = document.createElement('h2')
-      title.textContent = 'Brewing Stand'
-      summary = document.createElement('p')
-      summary.dataset['testid'] = 'brewing-state'
-      progress = document.createElement('p')
-      progress.dataset['testid'] = 'brewing-progress'
-      const insert = document.createElement('button')
-      insert.type = 'button'
-      insert.dataset['brewingAction'] = 'insert'
-      insert.textContent = 'Insert selected item'
-      insert.disabled = protocolFailure !== undefined
-      collect = document.createElement('button')
-      collect.type = 'button'
-      collect.dataset['brewingAction'] = 'collect'
-      collect.textContent = 'Collect bottle'
-      collect.disabled = protocolFailure !== undefined
-      const drink = document.createElement('button')
-      drink.type = 'button'
-      drink.dataset['brewingAction'] = 'drink'
-      drink.textContent = 'Drink potion'
-      drink.disabled = protocolFailure !== undefined
-      const close = document.createElement('button')
-      close.type = 'button'
-      close.dataset['brewingAction'] = 'close'
-      close.textContent = 'Close'
-      status = document.createElement('p')
-      status.className = 'brewing-status'
-      status.setAttribute('role', 'status')
-      brewingParent.replaceChildren(title, summary, progress, insert, collect, drink, close, status)
-    }
-    if (protocolFailure !== undefined) {
-      switch (protocolFailure.reason) {
-        case 'LegacySingleBottleState':
-          summary.textContent = MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE
-          progress.textContent = ''
-          status.textContent = brewingStatus
-      }
-      return
-    }
-    const state = Effect.runSync(snapshotGameplayBrewing)
-    collect.disabled = state.brewProgressSecs > 0
-    summary.textContent = `Fuel: ${brewingSlotLabel(state.fuel)} (${String(state.fuelCharges)} charges) | Bottles: ${state.bottles.map(brewingSlotLabel).join(', ')} | Ingredient: ${brewingSlotLabel(state.ingredient)}`
-    progress.textContent = state.brewProgressSecs === 0
-      ? 'Idle'
-      : `Brewing: ${state.brewProgressSecs.toFixed(1)}s / ${BREWING_TIME_SECS.toFixed(1)}s`
-    status.textContent = brewingStatus
-  }
-
-  const setBrewingOpen = (open: boolean): void => {
-    if (open && playerIsDead()) return
-    if (open && tradeOpen) setTradeOpen(false)
-    if (open && inventoryOpen) setInventoryOpen(false)
-    brewingOpen = open
-    if (!open) {
-      activeBrewingStandAt = undefined
-    }
-    brewingStatus = ''
-    brewingParent.hidden = !open
-    brewingParent.setAttribute('aria-hidden', String(!open))
-    document.body.setAttribute('data-brewing-open', String(open))
-    if (open && multiplayer !== undefined) requestBrewing()
-    renderBrewingUi()
-    renderCrosshair()
-    syncTouchControls()
-    if (open && document.pointerLockElement === canvas) document.exitPointerLock()
-  }
-
-  // Queue against the owners at the frame boundary; the stage alone consumes
-  // storage, and the result drain presents the correlated outcome.
-  brewingParent.addEventListener('click', (event) => {
-    if (!(event.target instanceof Element)) return
-    const action = event.target.closest<HTMLElement>('[data-brewing-action]')
-      ?.dataset['brewingAction']
-    if (action === undefined) return
-    deferToFrameBoundary(() => {
-      // The frame can close the stand before this runs.
-      if (!brewingOpen) return
-      if (action === 'close') {
-        setBrewingOpen(false)
-        return
-      }
-      if (multiplayer !== undefined) {
-        requestBrewing()
-        renderBrewingUi()
-        return
-      }
-      if (action === 'insert') {
-        const selected = Effect.runSync(world.inventory.snapshot).slots[selectedHotbarIndex]
-        if (selected === undefined) {
-          brewingStatus = 'Select brewing fuel, a bottle, or an ingredient'
-          renderBrewingUi()
-          return
-        }
-        const bottle = brewingBottleFromItem(selected.item)
-        const ingredient: BrewingIngredient | undefined = selected.item === 'nether_wart'
-          || selected.item === 'sugar' || selected.item === 'spider_eye' || selected.item === 'ghast_tear'
-          ? selected.item : undefined
-        if (selected.item !== 'blaze_powder' && bottle === undefined && ingredient === undefined) {
-          brewingStatus = 'That item cannot be used for brewing'
-          renderBrewingUi()
-          return
-        }
-        const bottleIndex = bottle === undefined ? undefined
-          : Effect.runSync(snapshotGameplayBrewing).bottles.findIndex((slot) => slot === undefined)
-        if (bottleIndex === -1) {
-          brewingStatus = 'Cannot insert item: Occupied'
-          renderBrewingUi()
-          return
-        }
-        nextItemUseRequestId += 1
-        const requestId = `brewing-${String(nextItemUseRequestId)}`
-        if (selected.item === 'blaze_powder') {
-          Effect.runSync(insertBrewingFuel(gameplayState, requestId))
-        } else if (bottle !== undefined && bottleIndex !== undefined) {
-          Effect.runSync(insertBrewingBottle(gameplayState, requestId, bottleIndex, bottle))
-        } else if (ingredient !== undefined) {
-          Effect.runSync(insertBrewingIngredient(gameplayState, requestId, ingredient))
-        }
-        pendingItemUses.set(requestId, { kind: 'brewing', action: 'insert', item: selected.item })
-        brewingStatus = `Submitting ${selected.item}...`
-        renderBrewingUi()
-        renderPlayerUi()
-        return
-      }
-      if (action === 'collect') {
-        const state = Effect.runSync(snapshotGameplayBrewing)
-        if (state.brewProgressSecs > 0) {
-          brewingStatus = 'Cannot collect bottle: Brewing'
-          renderBrewingUi()
-          return
-        }
-        const bottleIndex = state.bottles.findIndex((slot) => slot !== undefined)
-        if (bottleIndex === -1) {
-          brewingStatus = 'Cannot collect bottle: Empty'
-          renderBrewingUi()
-          return
-        }
-        if (activeBrewingStandAt === undefined) {
-          brewingStatus = 'Brewing stand is unavailable'
-          renderBrewingUi()
-          return
-        }
-        nextItemUseRequestId += 1
-        const requestId = `brewing-${String(nextItemUseRequestId)}`
-        Effect.runSync(collectBrewingPotion(gameplayState, {
-          requestId,
-          actor: Schema.decodeUnknownSync(EntityIdSchema)('mx-gameplay:player-avatar'),
-          tick: Schema.decodeUnknownSync(SimulationTickSchema)(Effect.runSync(Ref.get(gameplayState.tickCount))),
-          address: Schema.decodeUnknownSync(BlockAddressSchema)({
-            dimension: Effect.runSync(playerApi.dimension), position: activeBrewingStandAt,
-          }),
-          bottleIndex,
-        }))
-        pendingItemUses.set(requestId, { kind: 'brewing', action: 'collect' })
-        brewingStatus = 'Collecting bottle...'
-        renderBrewingUi()
-        renderPlayerUi()
-        return
-      }
-      if (action === 'drink') {
-        nextItemUseRequestId += 1
-        const requestId = `brewing-${String(nextItemUseRequestId)}`
-        Effect.runSync(useBrewingPotion(gameplayState, {
-          requestId,
-          actor: Schema.decodeUnknownSync(EntityIdSchema)('mx-gameplay:player-avatar'),
-          tick: Schema.decodeUnknownSync(SimulationTickSchema)(Effect.runSync(Ref.get(gameplayState.tickCount))),
-          slotIndex: selectedHotbarIndex,
-        }))
-        pendingItemUses.set(requestId, { kind: 'brewing', action: 'drink' })
-        brewingStatus = 'Drinking potion...'
-        renderBrewingUi()
-        renderPlayerUi()
-      }
-    })
+  const { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen } = createHostWorkstations({
+    tradeParent,
+    brewingParent,
+    canvas,
+    state: {
+      get tradeOpen() { return tradeOpen },
+      set tradeOpen(value) { tradeOpen = value },
+      get activeVillagerId() { return activeVillagerId },
+      set activeVillagerId(value) { activeVillagerId = value },
+      get tradeStatus() { return tradeStatus },
+      set tradeStatus(value) { tradeStatus = value },
+      get brewingOpen() { return brewingOpen },
+      set brewingOpen(value) { brewingOpen = value },
+      get brewingStatus() { return brewingStatus },
+      set brewingStatus(value) { brewingStatus = value },
+      get activeBrewingStandAt() { return activeBrewingStandAt },
+      set activeBrewingStandAt(value) { activeBrewingStandAt = value },
+      get nextItemUseRequestId() { return nextItemUseRequestId },
+      set nextItemUseRequestId(value) { nextItemUseRequestId = value },
+      get inventoryOpen() { return inventoryOpen },
+      get selectedHotbarIndex() { return selectedHotbarIndex },
+      get multiplayerHandshakeComplete() { return multiplayerHandshakeComplete },
+    },
+    isMultiplayer: () => multiplayer !== undefined,
+    getBrewingProtocolFailure: () => multiplayerClientApi.brewingProtocolFailure,
+    readVillagerTrades: () => Effect.runSync(snapshotGameplayVillagerTrades),
+    readBrewing: () => Effect.runSync(snapshotGameplayBrewing),
+    gameplayState,
+    inventory: world.inventory,
+    playerApi,
+    deferToFrameBoundary,
+    sendVillagerTradeCommand,
+    requestBrewing,
+    setPendingBrewingUse: (requestId, pending) => { pendingItemUses.set(requestId, pending) },
+    playerIsDead: () => playerIsDead(),
+    setInventoryOpen: (open) => setInventoryOpen(open),
+    renderCrosshair: () => renderCrosshair(),
+    syncTouchControls: () => syncTouchControls(),
+    renderPlayerUi: () => renderPlayerUi(),
   })
 
   let selectedHotbarIndex = 0
