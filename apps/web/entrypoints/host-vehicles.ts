@@ -1,3 +1,4 @@
+import { createMutableState, type MutableState } from '../mutable-state'
 import { PositionAxis } from '@nerima-games/mc-kernel'
 import { makeVehicleService, OccupantId, type Vehicle } from '@nerima-games/mc-sim'
 import { Effect, Option } from 'effect'
@@ -55,3 +56,13 @@ export const createHostVehicles = ({ loadedSession, getMountedVehicleId, setMoun
   const localVehicleOccupant = OccupantId('local-player')
   return { vehicleService, vehicleList, vehicleById, replaceVehicle, applyAuthoritativeVehicle, localVehicleOccupant }
 }
+
+export type HostVehicleState = {
+  readonly mountedVehicleId: MutableState<string | undefined>
+  readonly vehicleControls: MutableState<{ throttle: number; steering: number }>
+}
+
+export const createHostVehicleState = (loadedSession: PlatformAdapters['loadedSession']): HostVehicleState => ({
+  mountedVehicleId: createMutableState(Option.isSome(loadedSession) ? loadedSession.value.state.mountedVehicleId ?? undefined : undefined),
+  vehicleControls: createMutableState({ throttle: 0, steering: 0 }),
+})

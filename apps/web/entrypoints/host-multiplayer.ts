@@ -1,3 +1,4 @@
+import type { HostBootFailure } from './host-boot'
 import { encodeFrame } from '@nerima-games/mx-multiplayer'
 import { Effect, Result } from 'effect'
 import { connectMultiplayer, type MultiplayerConnectionResult } from '../multiplayer-client'
@@ -6,7 +7,7 @@ type Multiplayer = Extract<MultiplayerConnectionResult, { readonly status: 'star
 
 export const connectHostMultiplayer = async (
   sessionId: string,
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
 ): Promise<Extract<MultiplayerConnectionResult, { readonly status: 'started' }> | undefined> => {
   const connection = await connectMultiplayer({
     sessionId,

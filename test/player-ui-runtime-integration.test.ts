@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Option, Result, Schema } from 'effect'
 import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldWriteConflict } from '@nerima-games/mc-kernel'
 import { emptyFurnaceState, itemStack, type InventoryServiceApi } from '@nerima-games/mc-sim'
+import { advanceTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import {
   createPlayerUiRuntimeHarness,
   FakeElement,
@@ -10,6 +11,20 @@ import {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('H4b player UI runtime input paths', () => {
+  it('clears active touch look and held input when the window loses focus', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    const started = advanceTouchLook(TOUCH_LOOK_CONTROLLER_IDLE, 'start', { identifier: 7, clientX: 100, clientY: 80 })
+    const moved = advanceTouchLook(started, 'move', { identifier: 7, clientX: 112, clientY: 75 })
+    harness.context.touchLookState.set(moved)
+    expect(harness.context.touchLookState.get().pending).toStrictEqual({ positionX: 12, positionY: -5 })
+
+    harness.runtime.resetTouchInput('blur')
+
+    expect(harness.context.touchLookState.get()).toEqual(TOUCH_LOOK_CONTROLLER_IDLE)
+    expect(harness.context.resetPrimaryAttackGesture).toHaveBeenCalledOnce()
+    expect(harness.context.clearHeldInput).toHaveBeenCalledOnce()
+  })
+
   it('opens and closes the player inventory through the main-owned state callbacks', () => {
     const harness = createPlayerUiRuntimeHarness()
 

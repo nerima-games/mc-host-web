@@ -1,9 +1,8 @@
+import type { HostBootFailure } from './host-boot'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
-import { BlockAxis, blockPosition, PositionAxis, WorldIdSchema, position as worldPosition, type WorldWriteBatch } from '@nerima-games/mc-kernel'
-import { Cause, Effect, Exit, Result, Schema, type Brand } from 'effect'
-import type { DimensionChunkContext } from '../chunk-streaming'
+import { WorldIdSchema, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { Cause, Effect, Exit, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
-import type { BedRespawnLocation } from '../sleep-runtime'
 import { makeSessionChunkSource, type SessionState } from '../session-persistence'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, restoreStatusEffects, type GameplayFrameState, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { makeTimeService, makeWeatherService } from '@nerima-games/mc-sim'
@@ -20,7 +19,7 @@ type HostWorldInitialization = Parameters<typeof initializeSessionWorld<HostWorl
 export const initializeHostWorld = async (
   context: Omit<HostWorldInitialization, 'loadSavedChunks' | 'makeWorld' | 'restoreEntities' | 'snapshotEntities'> &
     Pick<PlatformAdapters, 'runStorage' | 'storageContext'>,
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
 ): Promise<Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>> | undefined> => {
   const result = await initializeSessionWorld<HostWorld>({
     ...context,
@@ -48,7 +47,7 @@ export const initializeHostOwners = async (context: {
   readonly initialEntities: Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>>['entities']
   readonly sessionId: string
   readonly getChunkStore: ChunkStoreRegistryApi['forDimension']
-  readonly failBoot: (reason: string, detail?: unknown) => void
+  readonly failBoot: HostBootFailure
 }): Promise<{
   readonly initialSpawnPose: Effect.Success<HostWorld['player']['pose']>
   readonly initialSpawnDimension: Effect.Success<HostWorld['player']['dimension']>
@@ -154,37 +153,6 @@ export const createHostBlockWriter = (
     })
 }
 
-export const restoreHostRespawnLocation = (
-  restoredRespawn: NonNullable<SessionState['workstations']>['respawn'] | undefined,
-): Result.Result<BedRespawnLocation | null, Brand.BrandError> => {
-  // The session stores plain coordinates; a respawn point needs finite
-  // position axes and an integral bed cell, and a failed check fails the boot.
-  return restoredRespawn == null
-    ? Result.succeed(null)
-    : Result.gen(function* () {
-        const position = worldPosition(
-          yield* PositionAxis.result(restoredRespawn.position.x),
-          yield* PositionAxis.result(restoredRespawn.position.y),
-          yield* PositionAxis.result(restoredRespawn.position.z),
-        )
-        const bedPosition = blockPosition(
-          yield* BlockAxis.result(Math.floor(position.x)),
-          yield* BlockAxis.result(Math.floor(position.y) - 1),
-          yield* BlockAxis.result(Math.floor(position.z)),
-        )
-        return { dimension: 'overworld', position, bedPosition }
-      })
-}
-
-// Gameplay stages keep one stable service reference while every operation is
-// dispatched to the currently active dimension's backing store.
-export const createActiveChunkStore = <T extends DimensionChunkContext['chunkStore']>(
-  initial: T,
-  getCurrent: () => DimensionChunkContext,
-): T => new Proxy(initial, {
-  get: (_target, property) => Reflect.get(getCurrent().chunkStore, property),
-})
-
 export const addHostCreativeStartingItems = async (inventory: Pick<OwnerBackedInventory, 'add'>): Promise<void> => {
   await Effect.runPromise(inventory.add('redstone_dust', 16))
   await Effect.runPromise(inventory.add('lever', 4))
@@ -192,10 +160,3 @@ export const addHostCreativeStartingItems = async (inventory: Pick<OwnerBackedIn
   await Effect.runPromise(inventory.add('piston', 4))
 }
 
-export const readHostBlockAt = (
-  store: DimensionChunkContext['chunkStore'],
-  position: Parameters<PlayerUiRuntimeContext['readBlockAt']>[0],
-): ReturnType<PlayerUiRuntimeContext['readBlockAt']> => Effect.map(store.getBlock(position), (reading) =>
-  reading._tag === 'Block'
-    ? { _tag: 'Block', block: reading.block }
-    : { _tag: 'Unavailable' })

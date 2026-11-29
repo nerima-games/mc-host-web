@@ -1,3 +1,4 @@
+import { createMutableState, type MutableState } from '../mutable-state'
 import { BlockAxis, blockPosition, type BlockId, type BlockPosition } from '@nerima-games/mc-kernel'
 import { Option } from 'effect'
 
@@ -68,3 +69,7 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
     redstoneLampTransitionLog,
   }
 }
+
+export type HostRedstoneDirtyState = { readonly redstoneDirty: MutableState<boolean> }
+
+export const createHostRedstoneDirtyState = (): HostRedstoneDirtyState => ({ redstoneDirty: createMutableState(true) })

@@ -1,5 +1,5 @@
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
-import type { MutableState } from '../mutable-state'
+import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
 import { saveSession, snapshotResidentChunks, type DimensionChunk, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
@@ -7,7 +7,6 @@ import type { DimensionChunkContext } from '../chunk-streaming'
 import { createSessionSaveCoordinator, type SessionSaveCoordinator, type snapshotOwnedSessionState } from '../session-save-coordinator'
 import type { FrameBoundary } from '../frame-boundary-queue'
 import type { PlatformAdapters } from '../platform-adapters'
-import { reportHostPersistenceFailure } from './host-save-indicator'
 
 type Workstations = NonNullable<SessionState['workstations']>
 type SnapshotContext = {
@@ -36,6 +35,7 @@ type SnapshotContext = {
 }
 
 export const createHostSessionSave = (context: {
+  readonly onFailure: (error: unknown) => void
   readonly initialKnownChunks: Iterable<DimensionChunk>
   readonly dimensionContexts: () => ReadonlyArray<DimensionChunkContext>
   readonly currentGeneration: () => number
@@ -59,7 +59,7 @@ export const createHostSessionSave = (context: {
     chunks,
   }), context.storageContext)).then(() => undefined),
   onPublished: (generation) => advanceHostSavedGeneration(context.savedGeneration, generation),
-  onFailure: reportHostPersistenceFailure,
+  onFailure: context.onFailure,
 })
 
 export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<SessionState & { readonly fishing: ReturnType<SnapshotContext['fishing']> }, unknown> => Effect.gen(function* () {
@@ -141,4 +141,16 @@ export const snapshotHostFishing = (context: {
   result: context.result,
   phase: context.isMultiplayer ? context.networkPhase : context.session === undefined ? 'idle' : fishingPhase(context.session),
   water: context.water ?? null,
+})
+
+export type HostSaveState = {
+  readonly dirtyGeneration: MutableState<number>
+  readonly savedGeneration: MutableState<number>
+  readonly debounceTimer: MutableState<number | undefined>
+}
+
+export const createHostSaveState = (): HostSaveState => ({
+  dirtyGeneration: createMutableState(0),
+  savedGeneration: createMutableState(0),
+  debounceTimer: createMutableState<number | undefined>(undefined),
 })

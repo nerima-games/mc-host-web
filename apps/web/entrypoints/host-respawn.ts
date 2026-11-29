@@ -1,7 +1,7 @@
-import { blockTypeOfId } from '@nerima-games/mc-kernel'
+import { BlockAxis, blockPosition, PositionAxis, position as worldPosition, blockTypeOfId } from '@nerima-games/mc-kernel'
 import { makeVehicleService, OccupantId, type Vehicle } from '@nerima-games/mc-sim'
 import { cancelFishing, type FishingSession, type GameplayFrameState } from '@nerima-games/mx-gameplay'
-import { Effect, Ref, Result } from 'effect'
+import { Effect, Ref, Result, type Brand } from 'effect'
 import type { DimensionChunkContext } from '../chunk-streaming'
 import { initialEyeOfEnderRuntimeState } from '../eye-of-ender-runtime'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
@@ -113,3 +113,26 @@ export const createHostRespawn = (context: HostRespawnContext): (() => void) => 
   })
   if (Result.isFailure(respawned)) console.error('[mc-compose] respawn failed', respawned.failure)
 }
+
+export const restoreHostRespawnLocation = (
+  restoredRespawn: NonNullable<SessionState['workstations']>['respawn'] | undefined,
+): Result.Result<BedRespawnLocation | null, Brand.BrandError> => {
+  // The session stores plain coordinates; a respawn point needs finite
+  // position axes and an integral bed cell, and a failed check fails the boot.
+  return restoredRespawn == null
+    ? Result.succeed(null)
+    : Result.gen(function* () {
+        const position = worldPosition(
+          yield* PositionAxis.result(restoredRespawn.position.x),
+          yield* PositionAxis.result(restoredRespawn.position.y),
+          yield* PositionAxis.result(restoredRespawn.position.z),
+        )
+        const bedPosition = blockPosition(
+          yield* BlockAxis.result(Math.floor(position.x)),
+          yield* BlockAxis.result(Math.floor(position.y) - 1),
+          yield* BlockAxis.result(Math.floor(position.z)),
+        )
+        return { dimension: 'overworld', position, bedPosition }
+      })
+}
+

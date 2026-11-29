@@ -116,7 +116,7 @@ import {
 } from './chunk-streaming'
 import {
   advancePlayerSwimmingRuntime,
-  initialPlayerSwimmingRuntimeState,
+  createHostSwimmingState,
 } from './player-swimming-runtime'
 import {
   createSaveIndicator,
@@ -170,7 +170,6 @@ import {
   type HoeItemType,
   type ItemUseResult,
   type MobDropEvent,
-  type FishingSession,
 } from '@nerima-games/mx-gameplay'
 import {
   WorldId,
@@ -183,16 +182,17 @@ import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } f
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostQaBridge, createHostQaTeardown } from './entrypoints/host-qa'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
-import { createHostSaveIndicator, requestHostSave } from './entrypoints/host-save-indicator'
+import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
-import { createHostRespawn } from './entrypoints/host-respawn'
+import { createHostRespawn, restoreHostRespawnLocation } from './entrypoints/host-respawn'
+import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
-import { alignHostDimension, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, streamInitialHostChunks } from './entrypoints/host-dimension'
-import { createHostSessionSave, snapshotHostFishing } from './entrypoints/host-save-snapshot'
-import { createActiveChunkStore, createHostBlockWriter, initializeHostOwners, initializeHostWorld, readHostBlockAt, restoreHostInitialWorld, restoreHostRespawnLocation, restoreHostWorldServices } from './entrypoints/host-world'
+import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
+import { createHostSaveState, createHostSessionSave, snapshotHostFishing } from './entrypoints/host-save-snapshot'
+import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { startHostPreview } from './entrypoints/host-preview'
 import { composeHostStages, createHostFrameBoundary, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
-import { createHostVehicles } from './entrypoints/host-vehicles'
+import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
 import { createHostPhysics, resetHostSimState } from './entrypoints/host-physics'
 import { createHostEnvironmentalContacts } from './entrypoints/host-environmental-contacts'
 import { closeHostAudio, initializeHostMusic, installHostAudioListener } from './entrypoints/host-audio'
@@ -215,7 +215,7 @@ import {
   villagerTradeStatus,
   updateHostFurnaceState,
 } from './entrypoints/host-workstations'
-import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
+import { asBlockPosition, createHostRedstoneDirtyState, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
 import { createHostEndPortalFrames, createHostGameEvents, createPortalStates, endDragonPositionOf, endPortalFrameKey, isHostBowInteractionLocked, portalKeyOf, queueHostPlayerDamage, resetHostBowUse, resolveHostExplosionEffects, selectHostDragonSnapshot, type QueuedPlayerDamage } from './entrypoints/host-game-events'
 import {
   advanceBowUse,
@@ -230,6 +230,7 @@ import {
 } from './enchanted-item-state'
 import {
   advanceProjectileRuntime,
+  createHostProjectileState,
   initialProjectileRuntimeState,
   launchRuntimeProjectile,
   projectileRenderDescriptors,
@@ -238,6 +239,7 @@ import {
 import {
   advanceEyeOfEnderRuntime,
   eyeOfEnderRenderDescriptors,
+  createHostEyeOfEnderState,
   initialEyeOfEnderRuntimeState,
 } from './eye-of-ender-runtime'
 import {
@@ -271,8 +273,7 @@ import {
   initialFootstepRuntimeState,
 } from './footstep-runtime'
 import {
-  initialSleepRuntimeState,
-  type BedRespawnLocation,
+  createHostSleepState,
 } from './sleep-runtime'
 import { initialPlayerSettingsWrites } from './settings'
 import {
@@ -385,8 +386,7 @@ const bootGame = async (
     moveItemMetadata,
   } = createItemMetadataStore()
   const droppedItemLifetime = createDroppedItemLifetimeTracker()
-  let respawnLocation: BedRespawnLocation | null = null
-  let sleepRuntimeState = initialSleepRuntimeState()
+  const hostSleep = createHostSleepState()
   let anvilName = ''
   let anvilStatus = ''
   let enchantingStatus = ''
@@ -457,7 +457,7 @@ const bootGame = async (
     failBoot('respawn location decoding failed', restoredRespawnLocation.failure)
     return
   }
-  respawnLocation = restoredRespawnLocation.success
+  hostSleep.respawnLocation.set(restoredRespawnLocation.success)
   const sessionWorld = await initializeHostWorld({
     loadedSession,
     initialDimension,
@@ -589,26 +589,20 @@ const bootGame = async (
   } = createHostRedstoneState(loadedSession)
   const { vehicleService, vehicleList, vehicleById, replaceVehicle, applyAuthoritativeVehicle, localVehicleOccupant } = createHostVehicles({
     loadedSession,
-    getMountedVehicleId: () => mountedVehicleId,
-    setMountedVehicleId: (value) => { mountedVehicleId = value },
+    getMountedVehicleId: () => hostVehicle.mountedVehicleId.get(),
+    setMountedVehicleId: (value) => { hostVehicle.mountedVehicleId.set(value) },
     getMultiplayerPlayer: () => multiplayer?.query.player,
   })
-  let mountedVehicleId: string | undefined = Option.isSome(loadedSession)
-    ? loadedSession.value.state.mountedVehicleId ?? undefined
-    : undefined
-  let vehicleControls = { throttle: 0, steering: 0 }
-  let fishingSession: FishingSession | undefined
-  let fishingWater: { readonly dimension: Dimension; readonly position: SessionPosition } | undefined
-  let fishingResult = 'idle'
+  const hostVehicle = createHostVehicleState(loadedSession)
+  const hostFishing = createHostFishingState()
   let networkFishingState: { readonly phase: 'idle' | 'waiting' | 'bite' | 'escaped'; readonly result: string } = { phase: 'idle', result: 'idle' }
-  let nextFishingRoll = 1
-  let swimmingState = initialPlayerSwimmingRuntimeState()
+  const hostSwimming = createHostSwimmingState()
   let footstepRuntimeState = initialFootstepRuntimeState()
   const furnaceStates = createFurnaceStates(loadedSession)
   const portalStates = createPortalStates(loadedSession)
   let activeFurnaceKey: string | undefined
   let activeChestId: string | undefined
-  let redstoneDirty = true
+  const hostRedstone = createHostRedstoneDirtyState()
 
   const getOrCreateDimensionChunkContext = createDimensionChunkContextResolver(
     dimensionContexts, worldRenderer, activeSeed, chunkSourceFor,
@@ -616,9 +610,7 @@ const bootGame = async (
 
   const currentChunkStore = createActiveChunkStore(world.chunkStore, () => currentChunkContext)
 
-  let dirtyGeneration = 0
-  let savedGeneration = 0
-  let debounceTimer: number | undefined
+  const hostSave = createHostSaveState()
 
   // Every world read or write from outside the frame fiber goes through this:
   // DOM handlers and QA operations are queued for the next frame boundary, and
@@ -628,9 +620,10 @@ const bootGame = async (
   const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
   const saveCoordinator = createHostSessionSave({
     initialKnownChunks,
+    onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
-    currentGeneration: () => dirtyGeneration,
-    savedGeneration: mutableState(() => savedGeneration, (value) => { savedGeneration = value }),
+    currentGeneration: () => hostSave.dirtyGeneration.get(),
+    savedGeneration: hostSave.savedGeneration,
     frameBoundary,
     snapshot: () => ({
       seed: activeSeed,
@@ -647,14 +640,14 @@ const bootGame = async (
       statusEffects: () => snapshotStatusEffects(gameplayState, gameplayCommit),
       wither: () => snapshotWitherRuntime(witherRuntimeState),
       fishing: () => snapshotHostFishing({
-        result: fishingResult,
-        session: fishingSession,
-        water: fishingWater,
+        result: hostFishing.fishingResult.get(),
+        session: hostFishing.fishingSession.get(),
+        water: hostFishing.fishingWater.get(),
         isMultiplayer: multiplayer !== undefined,
         networkPhase: networkFishingState.phase,
       }),
       vehicles: vehicleList,
-      mountedVehicleId: () => mountedVehicleId,
+      mountedVehicleId: () => hostVehicle.mountedVehicleId.get(),
       end: () => ({
         frames: [...endPortalFrames.values()],
         portalComplete: endPortalComplete,
@@ -666,7 +659,7 @@ const bootGame = async (
       customNames,
       enchantedItems,
       deathDropDimension: () => deathDropDimension,
-      respawn: () => respawnLocation,
+      respawn: () => hostSleep.respawnLocation.get(),
     }),
     sessionId,
     sessionMetadata,
@@ -686,7 +679,7 @@ const bootGame = async (
     villagerResidents,
     saveCoordinator,
     getMarkSessionDirty: () => markSessionDirty,
-    markRedstoneDirty: () => { redstoneDirty = true },
+    markRedstoneDirty: () => { hostRedstone.redstoneDirty.set(true) },
     getChunksStreamedIn: () => chunksStreamedIn,
     setChunksStreamedIn: (count) => { chunksStreamedIn = count },
     getChunksDropped: () => chunksDropped,
@@ -705,7 +698,7 @@ const bootGame = async (
     poweredRails,
     getSimulationElapsedSecs: () => simulationElapsedSecs,
     isMultiplayer: () => multiplayer !== undefined,
-    setRedstoneDirty: (dirty) => { redstoneDirty = dirty },
+    setRedstoneDirty: hostRedstone.redstoneDirty.set,
     redstoneRuntime,
     customNames,
     enchantedItems,
@@ -778,7 +771,7 @@ const bootGame = async (
     getOrCreate: getOrCreateDimensionChunkContext,
     retainResidents: retainDimensionResidents,
     worldRenderer,
-    markRedstoneDirty: () => { redstoneDirty = true },
+    markRedstoneDirty: () => { hostRedstone.redstoneDirty.set(true) },
   }, dimension)
   let blockBreakCounters: BlockBreakCounters = EMPTY_BLOCK_BREAK_COUNTERS
   let placementsRequested = 0
@@ -842,8 +835,8 @@ const bootGame = async (
     | { readonly kind: 'brewing'; readonly action: 'collect' | 'drink' }
   const pendingItemUses = new Map<string, PendingItemUse>()
   let bowUseState: BowUseState = IDLE_BOW_USE
-  let projectileRuntimeState = initialProjectileRuntimeState()
-  let eyeOfEnderRuntimeState = initialEyeOfEnderRuntimeState()
+  const hostProjectile = createHostProjectileState()
+  const hostEye = createHostEyeOfEnderState()
   let nextEyeOfEnderBreaks: boolean | undefined
   const bowInteractionLocked = (): boolean => isHostBowInteractionLocked(bowUseState)
   const resetBowUse = (): void => resetHostBowUse(gameplayState, () => { bowUseState = IDLE_BOW_USE })
@@ -945,10 +938,10 @@ const bootGame = async (
       set enchantingStatus(value) { enchantingStatus = value },
       get customNames() { return customNames },
       get enchantedItems() { return enchantedItems },
-      get eyeOfEnderRuntimeState() { return eyeOfEnderRuntimeState },
-      set eyeOfEnderRuntimeState(value) { eyeOfEnderRuntimeState = value },
-      get sleepRuntimeState() { return sleepRuntimeState },
-      set sleepRuntimeState(value) { sleepRuntimeState = value },
+      get eyeOfEnderRuntimeState() { return hostEye.eyeOfEnderRuntimeState.get() },
+      set eyeOfEnderRuntimeState(value) { hostEye.eyeOfEnderRuntimeState.set(value) },
+      get sleepRuntimeState() { return hostSleep.sleepRuntimeState.get() },
+      set sleepRuntimeState(value) { hostSleep.sleepRuntimeState.set(value) },
       get witherRevision() { return witherRevision },
       set witherRevision(value) { witherRevision = value },
       get witherRuntimeState() { return witherRuntimeState },
@@ -957,12 +950,12 @@ const bootGame = async (
       set authoritativeEnderDragonSnapshot(value) { authoritativeEnderDragonSnapshot = value },
       get enderDragonRevision() { return enderDragonRevision },
       set enderDragonRevision(value) { enderDragonRevision = value },
-      get redstoneDirty() { return redstoneDirty },
-      set redstoneDirty(value) { redstoneDirty = value },
+      get redstoneDirty() { return hostRedstone.redstoneDirty.get() },
+      set redstoneDirty(value) { hostRedstone.redstoneDirty.set(value) },
       get leverStates() { return leverStates },
       get poweredRails() { return poweredRails },
-      get fishingResult() { return fishingResult },
-      set fishingResult(value) { fishingResult = value },
+      get fishingResult() { return hostFishing.fishingResult.get() },
+      set fishingResult(value) { hostFishing.fishingResult.set(value) },
       get networkFishingState() { return networkFishingState },
       set networkFishingState(value) { networkFishingState = value },
       get furnaceStates() { return furnaceStates },
@@ -1090,11 +1083,11 @@ const bootGame = async (
         isActiveDimension: (dimension) => dimension === currentChunkContext.dimension,
         poweredRails,
         leverKeyOf,
-        getMountedVehicleId: () => mountedVehicleId,
+        getMountedVehicleId: () => hostVehicle.mountedVehicleId.get(),
         setMountedVehicleId: (id) => {
-          mountedVehicleId = id
+          hostVehicle.mountedVehicleId.set(id)
         },
-        getVehicleControls: () => vehicleControls,
+        getVehicleControls: () => hostVehicle.vehicleControls.get(),
         multiplayer,
         isCreativeMode,
   }, failBoot)
@@ -1228,7 +1221,7 @@ const bootGame = async (
       pumpPlayerDamage,
     ),
     handleLocalPlayerDeath: () => handleLocalPlayerDeath(),
-    setSwimmingState: (state) => { swimmingState = state },
+    setSwimmingState: hostSwimming.swimmingState.set,
     resetSimState,
     getEntitiesForExplosion: () => Effect.runSync(world.entities.entities),
     setBlockEffect: (position, block) =>
@@ -1241,8 +1234,8 @@ const bootGame = async (
     getEndPortalComplete: () => endPortalComplete,
     setEndPortalComplete: (complete) => { endPortalComplete = complete },
     getExitPortalMaterialized: () => exitPortalMaterialized,
-    getEyeOfEnderRuntimeState: () => eyeOfEnderRuntimeState,
-    setEyeOfEnderRuntimeState: (state) => { eyeOfEnderRuntimeState = state },
+    getEyeOfEnderRuntimeState: () => hostEye.eyeOfEnderRuntimeState.get(),
+    setEyeOfEnderRuntimeState: (state) => { hostEye.eyeOfEnderRuntimeState.set(state) },
     getNextEyeOfEnderBreaks: () => nextEyeOfEnderBreaks,
     setNextEyeOfEnderBreaks: (breaks) => { nextEyeOfEnderBreaks = breaks },
     sendEndProgressCommand,
@@ -1252,9 +1245,9 @@ const bootGame = async (
     getPaused: () => paused,
     touchLookState: inputState.touchLook,
     clearHeldInput: () => clearHostHeldInput(hostGamepad, inputApi),
-    getSwimmingState: () => swimmingState,
-    getFishingSession: () => fishingSession,
-    setFishingResultState: (result) => { fishingResult = result },
+    getSwimmingState: hostSwimming.swimmingState.get,
+    getFishingSession: () => hostFishing.fishingSession.get(),
+    setFishingResultState: (result) => { hostFishing.fishingResult.set(result) },
     inventoryOpen: dialogs.inventoryOpen,
     getInventoryMode: () => inventoryMode,
     setInventoryMode: (mode) => { inventoryMode = mode },
@@ -1327,16 +1320,16 @@ const bootGame = async (
     resetPrimaryAttackGesture,
     clearMultiplayerInventorySelection: () => { multiplayerInventorySelection = null },
     markSessionDirty: () => markSessionDirty(),
-    getDirtyGeneration: () => dirtyGeneration,
-    setDirtyGeneration: (generation) => { dirtyGeneration = generation },
-    getSavedGeneration: () => savedGeneration,
-    getDebounceTimer: () => debounceTimer,
-    setDebounceTimer: (timer) => { debounceTimer = timer },
+    getDirtyGeneration: () => hostSave.dirtyGeneration.get(),
+    setDirtyGeneration: (generation) => { hostSave.dirtyGeneration.set(generation) },
+    getSavedGeneration: () => hostSave.savedGeneration.get(),
+    getDebounceTimer: () => hostSave.debounceTimer.get(),
+    setDebounceTimer: (timer) => { hostSave.debounceTimer.set(timer) },
     scheduleDebounce: (callback, delayMs) => window.setTimeout(callback, delayMs),
     clearDebounce: (timer) => window.clearTimeout(timer),
     saveSession: () => requestHostSave({
-      dirtyGeneration: () => dirtyGeneration,
-      savedGeneration: () => savedGeneration,
+      dirtyGeneration: () => hostSave.dirtyGeneration.get(),
+      savedGeneration: () => hostSave.savedGeneration.get(),
       saveStatus: () => saveIndicatorStatus,
       enterSaveState,
       requestSave: () => saveCoordinator.requestSave(),
@@ -1389,24 +1382,24 @@ const bootGame = async (
   const respawnPlayer = createHostRespawn({
     resetPrimaryAttackGesture,
     resetBowUse,
-    projectile: mutableState(() => projectileRuntimeState, (value) => { projectileRuntimeState = value }),
-    eyeOfEnder: mutableState(() => eyeOfEnderRuntimeState, (value) => { eyeOfEnderRuntimeState = value }),
-    mountedVehicleId: mutableState(() => mountedVehicleId, (value) => { mountedVehicleId = value }),
+    projectile: hostProjectile.projectileRuntimeState,
+    eyeOfEnder: hostEye.eyeOfEnderRuntimeState,
+    mountedVehicleId: hostVehicle.mountedVehicleId,
     vehicleById,
     vehicleService,
     localVehicleOccupant,
-    fishingSession: mutableState(() => fishingSession, (value) => { fishingSession = value }),
-    fishingWater: mutableState(() => fishingWater, (value) => { fishingWater = value }),
+    fishingSession: hostFishing.fishingSession,
+    fishingWater: hostFishing.fishingWater,
     setFishingResult,
-    swimmingState: mutableState(() => swimmingState, (value) => { swimmingState = value }),
+    swimmingState: hostSwimming.swimmingState,
     presentSwimmingState,
     isMultiplayer: () => multiplayer !== undefined,
     sendRespawn: () => { sendVitalsCommand('respawn') },
     gameplayState,
     observedMobDrops,
-    respawnLocation: mutableState(() => respawnLocation, (value) => { respawnLocation = value }),
+    respawnLocation: hostSleep.respawnLocation,
     getDimension: getOrCreateDimensionChunkContext,
-    sleepState: mutableState(() => sleepRuntimeState, (value) => { sleepRuntimeState = value }),
+    sleepState: hostSleep.sleepRuntimeState,
     playerId: () => multiplayer?.query.player ?? 'local',
     player: world.player,
     initialSpawnPose,
@@ -1489,8 +1482,8 @@ const bootGame = async (
     getCurrentDimension: () => currentChunkContext.dimension,
     getLocalEntities: () => Effect.runSync(world.entities.snapshot).entities,
     getAuthoritativeEntities: () => [...multiplayerEntities.entries()],
-    getProjectileEntities: () => projectileRenderDescriptors(projectileRuntimeState, currentChunkContext.dimension),
-    getEyeOfEnderEntities: () => eyeOfEnderRenderDescriptors(eyeOfEnderRuntimeState, currentChunkContext.dimension),
+    getProjectileEntities: () => projectileRenderDescriptors(hostProjectile.projectileRuntimeState.get(), currentChunkContext.dimension),
+    getEyeOfEnderEntities: () => eyeOfEnderRenderDescriptors(hostEye.eyeOfEnderRuntimeState.get(), currentChunkContext.dimension),
     getWitherEntities: () => witherRenderDescriptors(witherRuntimeState, currentChunkContext.dimension),
     getRemotePlayers: () => [...(multiplayer?.players.entries() ?? [])],
     getVillagerResidents: () => [...villagerResidents.values()],
@@ -1545,7 +1538,7 @@ const bootGame = async (
       respawnPlayer,
       resetSimState,
       alignActiveDimension,
-      markSessionDirty,
+      markSessionDirty: () => markSessionDirty(),
       renderPlayerUi,
       applyPlayerDamage,
       streamAround,
@@ -1582,19 +1575,19 @@ const bootGame = async (
       setNextItemUseRequestId: (id) => { nextItemUseRequestId = id },
       getLastObservedItemUse: () => lastObservedItemUse,
       setLastObservedItemUse: (result) => { lastObservedItemUse = result },
-      setRedstoneDirty: (dirty) => { redstoneDirty = dirty },
-      setFishingSession: (session) => { fishingSession = session },
-      setFishingWater: (water) => { fishingWater = water },
-      getSwimmingState: () => swimmingState,
-      setSwimmingState: (state) => { swimmingState = state },
+      setRedstoneDirty: hostRedstone.redstoneDirty.set,
+      setFishingSession: hostFishing.fishingSession.set,
+      setFishingWater: hostFishing.fishingWater.set,
+      getSwimmingState: hostSwimming.swimmingState.get,
+      setSwimmingState: hostSwimming.swimmingState.set,
       setNextEyeOfEnderBreaks: (breaks) => { nextEyeOfEnderBreaks = breaks },
       setEnchantmentSeed: (seed) => { enchantmentSeed = seed },
       getEndPortalComplete: () => endPortalComplete,
       setEndPortalComplete: (complete) => { endPortalComplete = complete },
       getExitPortalMaterialized: () => exitPortalMaterialized,
       getDragonEggRewarded: () => dragonEggRewarded,
-      getProjectileRuntimeState: () => projectileRuntimeState,
-      getEyeOfEnderRuntimeState: () => eyeOfEnderRuntimeState,
+      getProjectileRuntimeState: () => hostProjectile.projectileRuntimeState.get(),
+      getEyeOfEnderRuntimeState: () => hostEye.eyeOfEnderRuntimeState.get(),
       getWitherRuntimeState: () => witherRuntimeState,
       getEnvironmentalContactDamageState: () => environmentalContactDamageState,
       getSimulationElapsedSecs: () => simulationElapsedSecs,
@@ -1688,16 +1681,16 @@ const bootGame = async (
         touchLookState: inputState.touchLook,
         previousSecs: mutableState(() => previousSecs, (value) => { previousSecs = value }),
         simulationElapsedSecs: mutableState(() => simulationElapsedSecs, (value) => { simulationElapsedSecs = value }),
-        redstoneDirty: mutableState(() => redstoneDirty, (value) => { redstoneDirty = value }),
+        redstoneDirty: hostRedstone.redstoneDirty,
         inventoryOpen: dialogs.inventoryOpen,
         tradeOpen: dialogs.tradeOpen,
         brewingOpen: dialogs.brewingOpen,
         selectedHotbarIndex: mutableState(() => selectedHotbarIndex, (value) => { selectedHotbarIndex = value }),
-        vehicleControls: mutableState(() => vehicleControls, (value) => { vehicleControls = value }),
+        vehicleControls: hostVehicle.vehicleControls,
         nativeInputQueue: inputState.nativeInputQueue,
-        swimmingState: mutableState(() => swimmingState, (value) => { swimmingState = value }),
-        fishingSession: mutableState(() => fishingSession, (value) => { fishingSession = value }),
-        fishingWater: mutableState(() => fishingWater, (value) => { fishingWater = value }),
+        swimmingState: hostSwimming.swimmingState,
+        fishingSession: hostFishing.fishingSession,
+        fishingWater: hostFishing.fishingWater,
         multiplayerHandshakeComplete: mutableState(() => multiplayerHandshakeComplete, (value) => { multiplayerHandshakeComplete = value }),
         multiplayerClosed: mutableState(() => multiplayerClosed, (value) => { multiplayerClosed = value }),
         lastPlayerMoveSent: mutableState(() => lastPlayerMoveSent, (value) => { lastPlayerMoveSent = value }),
@@ -1722,7 +1715,7 @@ const bootGame = async (
       survivalHunger: gameplayState.survivalHunger,
       playerIsDead,
       handleLocalPlayerDeath,
-      markSessionDirty,
+      markSessionDirty: () => markSessionDirty(),
       syncTouchControls,
       setInventoryOpen,
       setBrewingOpen,
@@ -1742,7 +1735,7 @@ const bootGame = async (
       blockPosition: (x, y, z) => blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)),
       eyeLevelOffset: EYE_LEVEL_OFFSET,
       blockTypeOfId,
-      mountedVehicleId: () => mountedVehicleId,
+      mountedVehicleId: () => hostVehicle.mountedVehicleId.get(),
       vehicleById,
       advanceSwimming: advancePlayerSwimmingRuntime,
       presentSwimmingState,
@@ -1792,8 +1785,8 @@ const bootGame = async (
           (value) => { environmentalContactDamageState = value },
         ),
         witherRuntimeState: mutableState(() => witherRuntimeState, (value) => { witherRuntimeState = value }),
-        projectileRuntimeState: mutableState(() => projectileRuntimeState, (value) => { projectileRuntimeState = value }),
-        eyeOfEnderRuntimeState: mutableState(() => eyeOfEnderRuntimeState, (value) => { eyeOfEnderRuntimeState = value }),
+        projectileRuntimeState: hostProjectile.projectileRuntimeState,
+        eyeOfEnderRuntimeState: hostEye.eyeOfEnderRuntimeState,
         bowUseState: mutableState(() => bowUseState, (value) => { bowUseState = value }),
         footstepRuntimeState: mutableState(() => footstepRuntimeState, (value) => { footstepRuntimeState = value }),
         nextWitherCommand: mutableState(() => nextWitherCommand, (value) => { nextWitherCommand = value }),
@@ -1892,12 +1885,12 @@ const bootGame = async (
           () => renderedCaptionSignature,
           (value) => { renderedCaptionSignature = value },
         ),
-        nextFishingRoll: mutableState(() => nextFishingRoll, (value) => { nextFishingRoll = value }),
-        mountedVehicleId: mutableState(() => mountedVehicleId, (value) => { mountedVehicleId = value }),
+        nextFishingRoll: hostFishing.nextFishingRoll,
+        mountedVehicleId: hostVehicle.mountedVehicleId,
         activeBrewingStandAt: mutableState(() => activeBrewingStandAt, (value) => { activeBrewingStandAt = value }),
         brewingStatus: mutableState(() => brewingStatus, (value) => { brewingStatus = value }),
-        sleepRuntimeState: mutableState(() => sleepRuntimeState, (value) => { sleepRuntimeState = value }),
-        respawnLocation: mutableState(() => respawnLocation, (value) => { respawnLocation = value }),
+        sleepRuntimeState: hostSleep.sleepRuntimeState,
+        respawnLocation: hostSleep.respawnLocation,
         networkSleepState: mutableState(() => networkSleepState, (value) => { networkSleepState = value }),
         nextSleepRequest: mutableState(() => nextSleepRequest, (value) => { nextSleepRequest = value }),
         appliedNightSkipRevision: mutableState(
@@ -2002,7 +1995,7 @@ const bootGame = async (
       ticksTotal: mutableState(() => ticksTotal, (value) => { ticksTotal = value }),
       firstFrameSecs: FIRST_FRAME_SECS,
       clampDelta,
-      markSessionDirty,
+      markSessionDirty: () => markSessionDirty(),
       paused: () => paused,
       h5a: h5aTickContext,
       h5b: h5bTickContext,
@@ -2015,7 +2008,7 @@ const bootGame = async (
         music,
         playerApi,
         time,
-        isUnderwater: () => swimmingState.fullySubmerged,
+        isUnderwater: () => hostSwimming.swimmingState.get().fullySubmerged,
         isCreativeMode,
         isMusicEnabled: () => playerSettingsWrites.applied.audioEnabled,
       },

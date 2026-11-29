@@ -1,3 +1,4 @@
+import { createMutableState, type MutableState } from './mutable-state'
 import type { AngleRadians, EntityId } from '@nerima-games/mc-kernel'
 import type { BlocksPerSecond, DeltaTimeSecs, Position } from '@nerima-games/mc-physics'
 import {
@@ -173,3 +174,7 @@ export const projectileRuntimeSnapshot = (
   velocity: projectile.arrow.velocity,
   ageSeconds: projectile.arrow.ageSeconds,
 }))
+
+export type HostProjectileState = { readonly projectileRuntimeState: MutableState<ProjectileRuntimeState> }
+
+export const createHostProjectileState = (): HostProjectileState => ({ projectileRuntimeState: createMutableState(initialProjectileRuntimeState()) })

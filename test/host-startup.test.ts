@@ -4,8 +4,7 @@ import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
-import { createMutableState } from '../apps/web/mutable-state'
-import { createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
+import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
 import { describe, expect, it, vi } from 'vitest'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { decodeHostDimensionIds, streamInitialHostChunks } from '../apps/web/entrypoints/host-dimension'
@@ -61,9 +60,12 @@ describe('host save startup wiring', () => {
     const { frameBoundary } = createHostFrameBoundary()
     const frameStarted = Effect.runSync(Deferred.make<void>())
     const resumeFrame = Effect.runSync(Deferred.make<void>())
-    const savedGeneration = createMutableState(0)
-    let generation = 1
+    const saveState = createHostSaveState()
+    saveState.dirtyGeneration.set(1)
     let enchantmentSeed = 3
+    let storageFails = false
+    const storageFailure = new Error('storage failed')
+    const onFailure = vi.fn()
     const readOwned = vi.fn(() => Effect.succeed({
       dimension: state.dimension, player: state.player, storage: state.storage,
       vitals: state.vitals, entities: state.entities, crops: state.crops,
@@ -93,22 +95,23 @@ describe('host save startup wiring', () => {
       respawn: () => null,
     }))
     const save = createHostSessionSave({
+      onFailure,
       initialKnownChunks: [],
       dimensionContexts: () => [],
-      currentGeneration: () => generation,
-      savedGeneration,
+      currentGeneration: saveState.dirtyGeneration.get,
+      savedGeneration: saveState.savedGeneration,
       frameBoundary,
       snapshot,
       sessionId: 'startup-save',
       sessionMetadata: { name: 'Startup Save', mode: 'survival' },
       storageContext,
-      runStorage: (effect) => Effect.runPromise(effect),
+      runStorage: (effect) => storageFails ? Promise.reject(storageFailure) : Effect.runPromise(effect),
     })
     const frame = Effect.runPromise(frameBoundary.frame(Effect.gen(function* () {
       yield* Deferred.succeed(frameStarted, undefined)
       yield* Deferred.await(resumeFrame)
       enchantmentSeed = 7
-      generation = 2
+      saveState.dirtyGeneration.set(2)
     })))
     await Effect.runPromise(Deferred.await(frameStarted))
     const saveResult = save.requestSave()
@@ -122,6 +125,11 @@ describe('host save startup wiring', () => {
     await saveResult
     const loaded = Option.getOrThrow(await Effect.runPromise(Effect.provide(loadSession('startup-save'), storageContext)))
     expect(loaded.state.workstations?.enchantmentSeed).toBe(7)
-    expect(savedGeneration.get()).toBe(2)
+    expect(saveState.savedGeneration.get()).toBe(2)
+    storageFails = true
+    saveState.dirtyGeneration.set(3)
+    await expect(save.requestSave()).rejects.toBe(storageFailure)
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(storageFailure)
+    expect(saveState.savedGeneration.get()).toBe(2)
   })
 })

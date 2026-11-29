@@ -1,3 +1,4 @@
+import { createMutableState, type MutableState } from './mutable-state'
 import { applyPlayerSwimming, type SwimmingVelocity } from '@nerima-games/mx-gameplay'
 
 export const MAX_SWIMMING_OXYGEN_SECS = 15
@@ -76,3 +77,7 @@ export const advancePlayerSwimmingRuntime = (
     drowningDamagePoints: damageTicks * DROWNING_DAMAGE_POINTS,
   }
 }
+
+export type HostSwimmingState = { readonly swimmingState: MutableState<PlayerSwimmingRuntimeState> }
+
+export const createHostSwimmingState = (): HostSwimmingState => ({ swimmingState: createMutableState(initialPlayerSwimmingRuntimeState()) })

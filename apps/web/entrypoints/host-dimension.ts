@@ -1,7 +1,9 @@
+import type { HostBootFailure } from './host-boot'
 import type { MutableState } from '../mutable-state'
 import { blockPositionOfPosition, chunkCoordOfBlock, DimensionIdSchema } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import type { PlayerSessionRuntimeContext } from '../player-session-runtime'
+import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import type { ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Cause, Effect, Exit, Result, Schema } from 'effect'
@@ -13,7 +15,7 @@ export const createInitialHostDimension = (
   worldRenderer: Parameters<typeof makeDimensionChunkContext>[0],
   dimension: Parameters<typeof makeDimensionChunkContext>[1],
   world: Parameters<typeof makeDimensionChunkContext>[2],
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
 ): { readonly dimensionContexts: Map<SessionState['dimension'], DimensionChunkContext>; readonly initialChunkContext: DimensionChunkContext } | undefined => {
   const result = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, dimension, world))
   if (Exit.isFailure(result)) {
@@ -26,7 +28,7 @@ export const createInitialHostDimension = (
 }
 
 export const decodeHostDimensionIds = async (
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
 ): Promise<Record<SessionState['dimension'], typeof DimensionIdSchema.Type> | undefined> => {
   const result = await Effect.runPromiseExit(Effect.all({
     overworld: Schema.decodeEffect(DimensionIdSchema)('overworld'),
@@ -42,7 +44,7 @@ export const decodeHostDimensionIds = async (
 
 export const streamInitialHostChunks = async (
   stream: Effect.Effect<void, unknown>,
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
 ): Promise<boolean> => {
   const result = await Effect.runPromiseExit(stream)
   if (Exit.isFailure(result)) {
@@ -107,3 +109,21 @@ export const isHostChunkLoaded = (
 export const incrementHostChunkCount = (state: MutableState<number>): void => {
   state.set(state.get() + 1)
 }
+
+// Gameplay stages keep one stable service reference while every operation is
+// dispatched to the currently active dimension's backing store.
+export const createActiveChunkStore = <T extends DimensionChunkContext['chunkStore']>(
+  initial: T,
+  getCurrent: () => DimensionChunkContext,
+): T => new Proxy(initial, {
+  get: (_target, property) => Reflect.get(getCurrent().chunkStore, property),
+})
+
+
+export const readHostBlockAt = (
+  store: DimensionChunkContext['chunkStore'],
+  position: Parameters<PlayerUiRuntimeContext['readBlockAt']>[0],
+): ReturnType<PlayerUiRuntimeContext['readBlockAt']> => Effect.map(store.getBlock(position), (reading) =>
+  reading._tag === 'Block'
+    ? { _tag: 'Block', block: reading.block }
+    : { _tag: 'Unavailable' })
