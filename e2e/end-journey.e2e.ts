@@ -1,12 +1,15 @@
+import { getDisplayName } from '@nerima-games/mc-kernel'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { Result } from 'effect'
 
+import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
-const QA_GLOBAL_KEY = '__NERIMA_GAMES_QA__'
 const EYES_REQUIRED = 13
 
 type EntitySnapshot = {
+  readonly id: string
   readonly kind: string
   readonly healthPoints: number
   readonly item?: string
@@ -44,35 +47,11 @@ type EndSnapshot = {
   }
 }
 
-const callQa = <A>(page: Page, command: string): Promise<A> =>
-  page.evaluate(
-    async ({ key, commandName }) => {
-      const surface = (globalThis as unknown as Record<string, unknown>)[key] as
-        | Record<string, () => unknown>
-        | undefined
-      const operation = surface?.[commandName]
-      if (operation === undefined) throw new Error(`missing QA command: ${commandName}`)
-      return await operation()
-    },
-    { key: QA_GLOBAL_KEY, commandName: command },
-  ) as Promise<A>
-
 const snapshot = (page: Page): Promise<EndSnapshot> =>
   callQa(page, 'gameplay.snapshot')
 
 const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: EndSnapshot }> =>
-  page.evaluate(
-    async ({ key, commandName }) => {
-      const surface = (globalThis as unknown as Record<string, unknown>)[key] as
-        | Record<string, () => unknown>
-        | undefined
-      const operation = surface?.[commandName]
-      if (operation === undefined) throw new Error(`missing QA command: ${commandName}`)
-      const value = await operation()
-      return { frames: Number(document.body.getAttribute('data-frames')), value }
-    },
-    { key: QA_GLOBAL_KEY, commandName: 'gameplay.snapshot' },
-  ) as Promise<{ frames: number; value: EndSnapshot }>
+  callQaWithFrames(page, 'gameplay.snapshot')
 
 const grantPointerLock = async (page: Page): Promise<void> => {
   await page.evaluate(() => {
@@ -92,11 +71,13 @@ const itemCount = (current: EndSnapshot, item: string): number =>
     0,
   )
 
-const inventoryItemSlot = (inventory: Locator, item: string): Locator =>
-  inventory.locator(
-    `[data-region="hotbar"] [data-mx-ui="slot"][aria-label*="${item}"], `
-    + `[data-region="main"] [data-mx-ui="slot"][aria-label*="${item}"]`,
+const inventoryItemSlot = (inventory: Locator, item: string): Locator => {
+  const displayName = Result.getOrThrow(getDisplayName({ kind: 'item', id: item, language: 'en' }))
+  return inventory.locator(
+    `[data-region="hotbar"] [data-mx-ui="slot"][aria-label*=", ${displayName}, "], `
+    + `[data-region="main"] [data-mx-ui="slot"][aria-label*=", ${displayName}, "]`,
   ).first()
+}
 
 const selectedSlotIndex = async (hotbar: Locator): Promise<number> =>
   hotbar.locator('[data-mx-ui="slot"]').evaluateAll((slots) =>
@@ -132,28 +113,46 @@ const collectMobDrop = async (
 
     const encounterSnapshot = await callQa<EndSnapshot>(page, command)
     const experienceBeforeKill = encounterSnapshot.vitals.totalExperience
+    // The command despawns every entity of this kind and then spawns one in the
+    // same frame operation, so the returned snapshot holds exactly the seeded
+    // mob. Naturally spawned mobs of the same kind appear later and are never
+    // the mob this encounter has to kill, so track the seeded id, not the kind.
+    const seededMobs = encounterSnapshot.entities.filter((entity) => entity.kind === mob)
+    const [seededMob] = seededMobs
+    if (seededMob === undefined || seededMobs.length !== 1) {
+      throw new Error(`${command} must leave exactly one ${mob}; found ${String(seededMobs.length)}`)
+    }
+    const seededMobId = seededMob.id
+    const seededMobPresent = async (): Promise<boolean> => (
+      (await snapshot(page)).entities.some((entity) => entity.id === seededMobId)
+    )
     await expect.poll(async () => (
-      (await snapshot(page)).entities.find((entity) => entity.kind === mob)?.healthPoints
+      (await snapshot(page)).entities.find((entity) => entity.id === seededMobId)?.healthPoints
     )).toBe(maximumHealth)
 
     for (let attack = 0; attack < maximumAttacks; attack += 1) {
-      // targetNearestHostile is the sole read of whether the mob is still
-      // present. A separate snapshot() taken first, in an earlier round trip,
-      // goes stale the instant the mob dies between that read and this one —
-      // the same shape as sampling a transient condition through two
-      // independently-latency-bound calls instead of one.
+      // Natural mobs of this kind keep `targetNearestHostile` from ever
+      // reporting "no hostile found", so the seeded mob's own presence ends the
+      // attack loop. The command returns the gameplay snapshot of the frame it
+      // aimed in, so that snapshot is the only read of whether the seeded mob
+      // is still present: a separate snapshot() before it costs another frame
+      // boundary per swing and goes stale if the mob dies in between. The
+      // seeded mob is the nearest hostile (spawned 3 blocks away, natural
+      // spawns need 24+), so the command keeps aiming at it while it lives.
+      // When it already died, the command may aim at a natural mob once; the
+      // break below ends the loop before the swing.
+      let targeted: EndSnapshot
       try {
-        await callQa(page, 'gameplay.targetNearestHostile')
+        targeted = await callQa<EndSnapshot>(page, 'gameplay.targetNearestHostile')
       } catch (error) {
         if (error instanceof Error && error.message.includes('no hostile found')) break
         throw error
       }
+      if (!targeted.entities.some((entity) => entity.id === seededMobId)) break
       await canvas.click({ delay: 50 })
       await page.waitForTimeout(300)
     }
-    await expect.poll(async () => (
-      (await snapshot(page)).entities.some((entity) => entity.kind === mob)
-    )).toBe(false)
+    await expect.poll(seededMobPresent).toBe(false)
     // Experience is drained after mob drops in the host frame, so this is the
     // settlement barrier before checking whether this encounter produced loot.
     await expect.poll(async () => (
@@ -193,7 +192,7 @@ test('completes and persists a survival End journey without progression-state se
     await craftingCells.nth(0).click()
     await inventoryItemSlot(inventory, 'blaze_powder').click()
     await craftingCells.nth(1).click()
-    await expect(output).toHaveAttribute('aria-label', /eye_of_ender, 1/)
+    await expect(output).toHaveAttribute('aria-label', 'Crafting output, Eye Of Ender, 1')
     await output.click()
   }
   await expect.poll(async () => itemCount(await snapshot(page), 'eye_of_ender')).toBe(EYES_REQUIRED)

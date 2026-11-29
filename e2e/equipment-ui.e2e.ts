@@ -1,9 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-
-const QA_GLOBAL_KEY = '__NERIMA_GAMES_QA__'
 
 type EquipmentEntry = {
   readonly item: string
@@ -19,39 +18,15 @@ type Equipment = {
 }
 
 type GameplaySnapshot = {
-  readonly vitals: { readonly healthPoints: number }
+  readonly vitals: { readonly healthPoints: number; readonly hungerPoints: number }
   readonly inventory: { readonly equipment: Equipment }
 }
-
-const callQa = <A>(page: Page, command: string): Promise<A> =>
-  page.evaluate(
-    async ({ key, commandName }) => {
-      const surface = (globalThis as unknown as Record<string, unknown>)[key] as
-        | Record<string, () => unknown>
-        | undefined
-      const operation = surface?.[commandName]
-      if (operation === undefined) throw new Error(`missing QA command: ${commandName}`)
-      return await operation()
-    },
-    { key: QA_GLOBAL_KEY, commandName: command },
-  ) as Promise<A>
 
 const snapshot = (page: Page): Promise<GameplaySnapshot> =>
   callQa(page, 'gameplay.snapshot')
 
 const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
-  page.evaluate(
-    async ({ key, commandName }) => {
-      const surface = (globalThis as unknown as Record<string, unknown>)[key] as
-        | Record<string, () => unknown>
-        | undefined
-      const operation = surface?.[commandName]
-      if (operation === undefined) throw new Error(`missing QA command: ${commandName}`)
-      const value = await operation()
-      return { frames: Number(document.body.getAttribute('data-frames')), value }
-    },
-    { key: QA_GLOBAL_KEY, commandName: 'gameplay.snapshot' },
-  ) as Promise<{ frames: number; value: GameplaySnapshot }>
+  callQaWithFrames(page, 'gameplay.snapshot')
 
 const equipmentItems = (equipment: Equipment): Record<keyof Equipment, string | null> => ({
   head: equipment.head?.item ?? null,
@@ -113,17 +88,26 @@ test('equips armour and offhand, rejects invalid gear, persists, and applies arm
   expect(restoredEquipment).toEqual(savedEquipment)
 
   await callQa(page, 'gameplay.seedZombiePursuitEncounter')
-  const armoredStart = await snapshot(page)
-  // Zombie pursuit and contact damage need several simulated frames — see
-  // waitForSimulationProgress.
-  await waitForSimulationProgress(
+  await callQa(page, 'gameplay.preparePotatoEating')
+  const armoredStart = await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.vitals.hungerPoints < 18,
+    { description: 'hunger below the regeneration threshold' },
+  )
+  expect(armoredStart.vitals.healthPoints).toBe(20)
+  // Measure the first snapshot showing contact damage while natural regeneration is disabled.
+  const armoredHit = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
     (current) => current.vitals.healthPoints < armoredStart.vitals.healthPoints,
     { description: 'armored zombie contact damage' },
   )
-  const armoredHit = await snapshot(page)
-  expect(armoredStart.vitals.healthPoints - armoredHit.vitals.healthPoints).toBeCloseTo(0.48, 5)
+  const armoredDamage = armoredStart.vitals.healthPoints - armoredHit.vitals.healthPoints
+  // One zombie contact is 3 damage on normal difficulty. Full iron armour is 15 armour points
+  // with no toughness, so the Java Edition formula gives
+  // 3 * (1 - min(20, max(15 / 5, 15 - 4 * 3 / (0 + 8))) / 25) = 3 * (1 - 13.5 / 25) = 1.38.
+  expect(armoredDamage).toBeCloseTo(1.38, 5)
   for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
     expect(armoredHit.inventory.equipment[slot]!.durability!.current)
       .toBeLessThan(armoredStart.inventory.equipment[slot]!.durability!.current)
@@ -135,13 +119,13 @@ test('equips armour and offhand, rejects invalid gear, persists, and applies arm
   await expect.poll(async () => equipmentItems((await snapshot(page)).inventory.equipment))
     .toEqual({ ...expectedItems, head: null, chest: null, legs: null, feet: null })
   const unarmoredStart = await snapshot(page)
-  await waitForSimulationProgress(
+  expect(unarmoredStart.vitals.hungerPoints).toBeLessThan(18)
+  const unarmoredHit = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
     (current) => current.vitals.healthPoints < unarmoredStart.vitals.healthPoints,
     { description: 'unarmored zombie contact damage' },
   )
-  const unarmoredHit = await snapshot(page)
-  expect(unarmoredStart.vitals.healthPoints - unarmoredHit.vitals.healthPoints)
-    .toBeGreaterThan(armoredStart.vitals.healthPoints - armoredHit.vitals.healthPoints)
+  const unarmoredDamage = unarmoredStart.vitals.healthPoints - unarmoredHit.vitals.healthPoints
+  expect(unarmoredDamage).toBeGreaterThan(armoredDamage)
 })
