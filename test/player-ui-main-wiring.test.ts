@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const mainSource = readFileSync(new URL('../apps/web/main.ts', import.meta.url), 'utf8')
+const gameEventsSource = readFileSync(new URL('../apps/web/entrypoints/host-game-events.ts', import.meta.url), 'utf8')
 const frameInputSource = readFileSync(new URL('../apps/web/tick/frame-input.ts', import.meta.url), 'utf8')
 const postFrameGameplayPath = new URL('../apps/web/tick/post-frame-gameplay.ts', import.meta.url)
 const postFrameGameplaySource = existsSync(postFrameGameplayPath)
@@ -16,9 +17,9 @@ const positionOf = (source: string, marker: string, fromIndex = 0): number => {
 
 describe('H4b main.ts wiring', () => {
   it('finalizes the portal destination through the player view after its world batch', () => {
-    const start = positionOf(mainSource, 'const applyPortalTravels = () =>')
-    const end = positionOf(mainSource, 'Effect.runSync(syncPortalCandidateSnapshots())', start)
-    const portalSource = mainSource.slice(start, end)
+    const start = positionOf(gameEventsSource, 'const applyPortalTravels = () =>')
+    const end = positionOf(gameEventsSource, '  return {\n    syncPortalCandidatesFor,', start)
+    const portalSource = gameEventsSource.slice(start, end)
     expect(portalSource).toContain('drainPortalTravels(gameplayState)')
     expect(portalSource).toContain('for (const travel of travels)')
     expect(positionOf(portalSource, 'yield* commitPlannedEdits(toDimension, edits)'))
@@ -99,7 +100,7 @@ describe('H4b main.ts wiring', () => {
     const tickStart = positionOf(mainSource, 'const tick = (() => {')
     const gameplay = positionOf(mainSource, 'yield* runTickPostFrameGameplay(h5cTickContext,', tickStart)
     const presentation = positionOf(mainSource, 'yield* runFramePresentation(', tickStart)
-    const music = positionOf(mainSource, 'yield* music.update({', tickStart)
+    const music = positionOf(mainSource, 'yield* updateHostMusic({', tickStart)
     expect(gameplay).toBeLessThan(presentation)
     expect(presentation).toBeLessThan(music)
     expect(mainSource.indexOf('yield* runFramePresentation(', presentation + 1)).toBe(-1)
