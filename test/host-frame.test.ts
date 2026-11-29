@@ -1,3 +1,4 @@
+import { mutableState } from '../apps/web/mutable-state'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
 
@@ -5,7 +6,6 @@ import { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { makeInputService, type InputServiceApi, type InputSnapshot } from '@nerima-games/mc-render'
 
 import { HOST_MAX_CATCH_UP_TICKS, makeFixedStepFrameLoop } from '../apps/web/tick/fixed-step-frame'
-import { mutableState } from '../apps/web/tick/h5a-context'
 import {
   runHostFrame,
   type HostFrameContext,

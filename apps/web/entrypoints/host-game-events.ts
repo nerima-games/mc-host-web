@@ -1,5 +1,5 @@
 import type { BowUseState } from '../bow-use'
-import type { MutableState } from '../tick/h5a-context'
+import type { MutableState } from '../mutable-state'
 import {
   BlockAxis,
   blockPosition,

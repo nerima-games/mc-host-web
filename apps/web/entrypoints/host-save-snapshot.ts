@@ -1,5 +1,5 @@
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
-import type { MutableState } from '../tick/h5a-context'
+import type { MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
 import { snapshotResidentChunks, type DimensionChunk, type SessionPosition, type SessionState } from '../session-persistence'

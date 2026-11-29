@@ -1,10 +1,20 @@
 import type { MiningProgressState } from '@nerima-games/mx-gameplay'
-import type { MutableState } from '../tick/h5a-context'
+import { createMutableState, type MutableState } from '../mutable-state'
 import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Effect } from 'effect'
 import type { makeHostGamepadInput } from '../gamepad-input'
-import { enqueueNativeMouseButton, type NativeInputQueueState } from '../native-input-queue'
-import { advanceTouchLook, createTouchControlRoster, TOUCH_CONTROL_ACTIONS, type TouchControlAction, type TouchLookControllerState } from '../touch-input'
+import { EMPTY_NATIVE_INPUT_QUEUE, enqueueNativeMouseButton, type NativeInputQueueState } from '../native-input-queue'
+import { advanceTouchLook, createTouchControlRoster, TOUCH_CONTROL_ACTIONS, TOUCH_LOOK_CONTROLLER_IDLE, type TouchControlAction, type TouchLookControllerState } from '../touch-input'
+
+export const createHostInputState = (): {
+  readonly touchLook: MutableState<TouchLookControllerState>
+  readonly nativeInputQueue: MutableState<NativeInputQueueState>
+  readonly miningProgress: MutableState<MiningProgressState | null>
+} => ({
+  touchLook: createMutableState<TouchLookControllerState>(TOUCH_LOOK_CONTROLLER_IDLE),
+  nativeInputQueue: createMutableState<NativeInputQueueState>(EMPTY_NATIVE_INPUT_QUEUE),
+  miningProgress: createMutableState<MiningProgressState | null>(null),
+})
 
 export const installHostTouchLook = (
   touchLookSurface: HTMLElement,

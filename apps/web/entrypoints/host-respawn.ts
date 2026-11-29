@@ -10,7 +10,7 @@ import { initialPlayerSwimmingRuntimeState } from '../player-swimming-runtime'
 import { initialProjectileRuntimeState } from '../projectile-runtime'
 import type { SessionPosition, SessionState } from '../session-persistence'
 import { leaveSleep, validRespawnLocation, type BedRespawnLocation, type SleepRuntimeState } from '../sleep-runtime'
-import type { MutableState } from '../tick/h5a-context'
+import type { MutableState } from '../mutable-state'
 
 type Dimension = SessionState['dimension']
 type HostRespawnContext = {

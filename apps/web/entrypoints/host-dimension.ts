@@ -1,4 +1,4 @@
-import type { MutableState } from '../tick/h5a-context'
+import type { MutableState } from '../mutable-state'
 import { blockPositionOfPosition, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import type { PlayerSessionRuntimeContext } from '../player-session-runtime'

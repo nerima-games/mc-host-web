@@ -7,8 +7,8 @@ import type {
   H5aFrameInputResult,
   H5aMovementResult,
   H5aTickContext,
-  MutableState,
 } from './h5a-context'
+import type { MutableState } from '../mutable-state'
 import type { H5bPostFrameContext, H5bPostFrameResult } from './h5b-context'
 import type { MultiplayerClientApi } from '../multiplayer-client'
 import type { PersistedLeverState, PersistedPortalState, PersistedVillager, SessionPosition, SessionState } from '../session-persistence'

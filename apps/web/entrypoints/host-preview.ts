@@ -2,7 +2,7 @@ import { DeltaTimeSecs } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Result, Scope } from 'effect'
 import { makeBrowserPreview } from '../browser-preview.js'
 import { BrowserClockLayer } from '../clock'
-import type { MutableState } from '../tick/h5a-context'
+import type { MutableState } from '../mutable-state'
 import type { FrameBoundary } from '../frame-boundary-queue'
 import type { MultiplayerConnectionResult } from '../multiplayer-client'
 

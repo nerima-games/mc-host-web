@@ -1,3 +1,4 @@
+import { mutableState } from '../apps/web/mutable-state'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Result } from 'effect'
 
@@ -15,7 +16,7 @@ import { makeWorldCommitCoordinator, PlayerServiceSnapshotSchema } from '@nerima
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 
 import { applyFrameLook, runTickFrameInput, readFrameTiming } from '../apps/web/tick/frame-input'
-import { mutableState, type H5aFrameInputContext } from '../apps/web/tick/h5a-context'
+import { type H5aFrameInputContext } from '../apps/web/tick/h5a-context'
 import { consumeNativeInput, EMPTY_NATIVE_INPUT_QUEUE, type NativeInputQueueState } from '../apps/web/native-input-queue'
 import { selectedHotbarAfterInput } from '../apps/web/player-experience'
 import { advanceTouchLook, consumeTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'

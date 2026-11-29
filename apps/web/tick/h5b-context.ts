@@ -3,7 +3,8 @@ import type { ItemStack } from '@nerima-games/mc-sim'
 import type { GameplayFrameState } from '@nerima-games/mx-gameplay'
 import type { Effect, Result } from 'effect'
 
-import type { H5aFrameInputResult, H5aMovementResult, H5aTickContext, MutableState } from './h5a-context'
+import type { H5aFrameInputResult, H5aMovementResult, H5aTickContext } from './h5a-context'
+import type { MutableState } from '../mutable-state'
 
 type EffectValue<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>

@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Effect } from 'effect'
+
+import { createHostInputState, createHostMouseDown, installHostTouchLook } from '../apps/web/entrypoints/host-input'
+import { clearHostPauseInput } from '../apps/web/entrypoints/host-pause'
+import { createHostDialogState, createHostWorkstations, type HostWorkstationsContext } from '../apps/web/entrypoints/host-workstations'
+import { EMPTY_NATIVE_INPUT_QUEUE } from '../apps/web/native-input-queue'
+import { TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
+
+class ElementStub {
+  hidden = false
+  inert = false
+  textContent = ''
+  className = ''
+  type = ''
+  disabled = false
+  dataset: Record<string, string> = {}
+  listeners = new Map<string, (event: TouchEvent) => void>()
+
+  addEventListener(type: string, listener: (event: TouchEvent) => void): void { this.listeners.set(type, listener) }
+  readonly attributes = new Map<string, string>()
+  children: ElementStub[] = []
+  setAttribute(name: string, value: string): void { this.attributes.set(name, value) }
+  replaceChildren(...children: ElementStub[]): void { this.children = children }
+  querySelector(selector: string): ElementStub | null {
+    return this.children.find((child) => selector === `.${child.className}`) ?? null
+  }
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('host-owned state', () => {
+  it('shares touch and mouse input with the pause reset', () => {
+    const input = createHostInputState()
+    const surface = new ElementStub()
+    const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
+    vi.stubGlobal('document', { pointerLockElement: null })
+    installHostTouchLook(surface as unknown as HTMLElement, input.touchLook.get, input.touchLook.set)
+    const touch = { identifier: 7, clientX: 10, clientY: 20 }
+    surface.listeners.get('touchstart')?.({
+      changedTouches: { item: () => touch },
+      preventDefault: () => {},
+    } as unknown as TouchEvent)
+    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set)
+    mouseDown({ clientX: 20, clientY: 20, button: 0 } as MouseEvent)
+
+    expect(input.touchLook.get().activeIdentifier).toBe(7)
+    expect(input.nativeInputQueue.get().attack).toBe(1)
+
+    const clearHeld = vi.fn()
+    const inputCleared = vi.fn()
+    clearHostPauseInput(
+      { clearHeld: Effect.sync(clearHeld) },
+      { inputCleared: Effect.sync(inputCleared) },
+      input.nativeInputQueue,
+      input.touchLook,
+    )
+    expect(clearHeld).toHaveBeenCalledOnce()
+    expect(inputCleared).toHaveBeenCalledOnce()
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    expect(input.touchLook.get()).toEqual(TOUCH_LOOK_CONTROLLER_IDLE)
+  })
+
+  it('shares dialog state when the workstation switches from trade to brewing', () => {
+    const dialogs = createHostDialogState()
+    const trade = new ElementStub()
+    const brewing = new ElementStub()
+    const canvas = {} as HTMLCanvasElement
+    vi.stubGlobal('document', { pointerLockElement: null, body: new ElementStub(), createElement: () => new ElementStub() })
+    const state = {
+      get inventoryOpen() { return dialogs.inventoryOpen.get() },
+      get tradeOpen() { return dialogs.tradeOpen.get() },
+      set tradeOpen(value: boolean) { dialogs.tradeOpen.set(value) },
+      get brewingOpen() { return dialogs.brewingOpen.get() },
+      set brewingOpen(value: boolean) { dialogs.brewingOpen.set(value) },
+      activeVillagerId: undefined as string | undefined,
+      tradeStatus: '',
+      brewingStatus: '',
+      activeBrewingStandAt: undefined,
+      nextItemUseRequestId: 0,
+      selectedHotbarIndex: 0,
+      multiplayerHandshakeComplete: false,
+    }
+    const context = {
+      tradeParent: trade,
+      brewingParent: brewing,
+      canvas,
+      state,
+      playerIsDead: () => false,
+      readVillagerTrades: () => ({ villagers: [] }),
+      getBrewingProtocolFailure: () => undefined,
+      readBrewing: () => ({ fuel: undefined, fuelCharges: 0, bottles: [], ingredient: undefined, brewProgressSecs: 0 }),
+      isMultiplayer: () => false,
+      setInventoryOpen: (open: boolean) => dialogs.inventoryOpen.set(open),
+      renderCrosshair: () => {},
+      syncTouchControls: () => {},
+    } as unknown as HostWorkstationsContext
+    const workstation = createHostWorkstations(context)
+    dialogs.inventoryOpen.set(true)
+    workstation.setTradeOpen(true, 'villager')
+    expect(dialogs.tradeOpen.get()).toBe(true)
+
+    workstation.setBrewingOpen(true)
+    expect(dialogs.inventoryOpen.get()).toBe(false)
+    expect(dialogs.tradeOpen.get()).toBe(false)
+    expect(dialogs.brewingOpen.get()).toBe(true)
+    expect(trade.hidden).toBe(true)
+    expect(brewing.hidden).toBe(false)
+  })
+})

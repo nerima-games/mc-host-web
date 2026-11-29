@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 
 import type { FixedStepFrame, FixedStepFrameLoop, FixedStepTick } from './fixed-step-frame'
 import { readFrameTiming, type FrameTiming } from './frame-input'
-import type { MutableState } from './h5a-context'
+import type { MutableState } from '../mutable-state'
 
 /** `halt` ends the frame's ticks and skips its presentation. */
 export type HostFrameTickOutcome = 'continue' | 'halt'

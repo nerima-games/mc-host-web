@@ -1,3 +1,4 @@
+import { mutableState } from '../apps/web/mutable-state'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Context, Effect, Layer, Option, Ref, Result, Schema } from 'effect'
 import {
@@ -82,7 +83,6 @@ import { makeHostWorldWrite } from '../apps/web/world-write-port'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from '../apps/web/tick/fixed-step-frame'
 import { runHostFrame } from '../apps/web/tick/host-frame'
-import { mutableState } from '../apps/web/tick/h5a-context'
 
 // The browser twin of this list is e2e/smoke.e2e.ts #3b; both must change together.
 const SMOKE_STAGE_ORDER = [
