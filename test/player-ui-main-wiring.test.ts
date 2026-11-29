@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 const mainSource = readFileSync(new URL('../apps/web/main.ts', import.meta.url), 'utf8')
 const gameEventsSource = readFileSync(new URL('../apps/web/entrypoints/host-game-events.ts', import.meta.url), 'utf8')
 const frameInputSource = readFileSync(new URL('../apps/web/tick/frame-input.ts', import.meta.url), 'utf8')
+const hostFrameSource = readFileSync(new URL('../apps/web/entrypoints/host-frame.ts', import.meta.url), 'utf8')
 const postFrameGameplayPath = new URL('../apps/web/tick/post-frame-gameplay.ts', import.meta.url)
 const postFrameGameplaySource = existsSync(postFrameGameplayPath)
   ? readFileSync(postFrameGameplayPath, 'utf8')
@@ -98,15 +99,21 @@ describe('H4b main.ts wiring', () => {
 
   it('runs the frame presentation once, right after the gameplay step, in place of the overlay call', () => {
     const tickStart = positionOf(mainSource, 'const tick = (() => {')
-    const gameplay = positionOf(mainSource, 'yield* runTickPostFrameGameplay(h5cTickContext,', tickStart)
-    const presentation = positionOf(mainSource, 'yield* runFramePresentation(', tickStart)
-    const music = positionOf(mainSource, 'yield* updateHostMusic({', tickStart)
+    const frameCall = positionOf(mainSource, 'return runHostSessionFrame({', tickStart)
+    expect(positionOf(mainSource, 'h5c: h5cTickContext,', frameCall)).toBeGreaterThan(frameCall)
+    const gameplay = positionOf(hostFrameSource, 'yield* runTickPostFrameGameplay(context.h5c,')
+    const presentation = positionOf(hostFrameSource, 'yield* runFramePresentation(')
+    const music = positionOf(hostFrameSource, 'yield* updateHostMusic(context.music,')
     expect(gameplay).toBeLessThan(presentation)
     expect(presentation).toBeLessThan(music)
-    expect(mainSource.indexOf('yield* runFramePresentation(', presentation + 1)).toBe(-1)
+    expect(hostFrameSource.indexOf('yield* runFramePresentation(', presentation + 1)).toBe(-1)
+    expect(mainSource).not.toContain('yield* runFramePresentation(')
+    expect(mainSource).toContain('updateDebugOverlay: debugOverlay.update,')
+    expect(hostFrameSource).toContain('{ ...context.h5c, updateDebugOverlay: context.updateDebugOverlay }')
     // The presentation step updates the debug overlay; a second direct call
     // would update it twice per frame.
     expect(mainSource).not.toContain('runTickDebugOverlayFrame')
+    expect(hostFrameSource).not.toContain('runTickDebugOverlayFrame')
   })
 
   it('keeps inventory input gated before calling the extracted runtime', () => {

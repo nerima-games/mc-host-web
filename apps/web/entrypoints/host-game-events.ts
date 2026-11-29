@@ -1,3 +1,5 @@
+import type { BowUseState } from '../bow-use'
+import type { MutableState } from '../tick/h5a-context'
 import {
   BlockAxis,
   blockPosition,
@@ -12,18 +14,19 @@ import {
   type BlockPositionKey,
   type ChunkCoord,
 } from '@nerima-games/mc-kernel'
+import { EntityId as SimEntityId } from '@nerima-games/mc-sim'
 import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import { BLOCK } from '@nerima-games/mc-worldgen'
-import { drainPortalTravels, setPortalCandidates, type GameplayFrameState } from '@nerima-games/mx-gameplay'
-import { Effect, Option } from 'effect'
+import { drainPortalTravels, resolveBowHits, setPortalCandidates, type GameplayFrameState } from '@nerima-games/mx-gameplay'
+import { Effect, Option, Ref } from 'effect'
 
 import type { DimensionChunkContext } from '../chunk-streaming'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { NETHER_PORTAL_BLOCK_ID, OBSIDIAN_BLOCK_ID } from '../qa-fixtures'
-import type { PersistedPortalState, SessionState } from '../session-persistence'
+import type { PersistedEndPortalFrameState, PersistedPortalState, SessionPosition, SessionState } from '../session-persistence'
 import type { H5bPostFrameContext } from '../tick/h5b-context'
 
 type Dimension = SessionState['dimension']
@@ -307,3 +310,63 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
     portalLandingSearchBlocks: PORTAL_LANDING_SEARCH_BLOCKS,
   }
 }
+
+export const endPortalFrameKey = (position: SessionPosition): string =>
+  `${String(position.x)},${String(position.y)},${String(position.z)}`
+
+export const endDragonPositionOf = (dragon: Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>): SessionPosition => {
+  const angle = dragon.phaseTimerSecs * (dragon.phase === 'charging' ? 1.4 : 0.35)
+  const radius = dragon.phase === 'perching' ? 4 : dragon.phase === 'charging' ? 8 : 20
+  return {
+    x: Math.cos(angle) * radius,
+    y: dragon.phase === 'perching' ? 68 : 76,
+    z: Math.sin(angle) * radius,
+  }
+}
+
+export const resolveHostExplosionEffects = (
+  entityManager: Parameters<typeof resolveBowHits>[0],
+  effects: Parameters<PlayerUiRuntimeContext['resolveExplosionEffects']>[0],
+): void => {
+  for (const effect of effects) {
+    Effect.runSync(resolveBowHits(entityManager, [{
+      id: SimEntityId(effect.id),
+      damage: effect.damage,
+    }]))
+  }
+}
+
+export const resetHostBowUse = (gameplayState: GameplayFrameState, setIdle: () => void): void => {
+  setIdle()
+  Effect.runSync(Ref.set(gameplayState.pendingBowShots, []))
+  Effect.runSync(Ref.set(gameplayState.bowShotResults, []))
+}
+
+export type QueuedPlayerDamage = Readonly<{
+  readonly amount: number
+  readonly minimumHealthPoints: number
+}>
+
+export const queueHostPlayerDamage = (
+  state: MutableState<QueuedPlayerDamage[]>,
+  damage: QueuedPlayerDamage,
+  pump: () => void,
+): void => {
+  state.set([...state.get(), damage])
+  pump()
+}
+
+export const isHostBowInteractionLocked = (state: BowUseState): boolean => state._tag === 'Drawing'
+
+export const selectHostDragonSnapshot = (
+  isMultiplayer: boolean,
+  snapshot: GameplayFrameState['enderDragonEncounter']['snapshot'],
+  authoritative: Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>,
+): Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']> =>
+  isMultiplayer ? authoritative : Effect.runSync(snapshot)
+
+export const createHostEndPortalFrames = (
+  loadedEndState: SessionState['end'] | undefined,
+): Map<string, PersistedEndPortalFrameState> => new Map(
+  (loadedEndState?.frames ?? []).map((frame) => [endPortalFrameKey(frame.position), frame]),
+)

@@ -1,0 +1,37 @@
+import { composeGame, EMPTY_MODULE_LAYER } from '@nerima-games/mc-compose'
+import { Effect } from 'effect'
+import type { installPlayerQaSurface } from '../player-session-runtime'
+
+type MakeQaBridge = Parameters<typeof installPlayerQaSurface>[0]['makeQaBridge']
+
+// QA-only host namespaces join the composed modules with no layers and no
+// stages, so composeGame checks them against the module namespaces without
+// registering or running anything again.
+export const createHostQaBridge = (
+  modules: Parameters<typeof composeGame>[0],
+  namespaces: Parameters<MakeQaBridge>[0],
+): ReturnType<MakeQaBridge> => Effect.runSync(Effect.result(Effect.map(
+  composeGame([
+    ...modules,
+    ...namespaces.map((qa) => ({
+      name: `@nerima-games/mc-host-web/qa:${qa.name}`,
+      layers: EMPTY_MODULE_LAYER,
+      frameStages: [],
+      qa,
+    })),
+  ]),
+  ({ qaBridge, qaNamespaces }) => ({ qaBridge, qaNamespaces }),
+)))
+
+export const createHostQaTeardown = (): {
+  readonly register: (dispose: () => void) => void
+  readonly dispose: () => void
+} => {
+  // `installPlayerQaSurface` registers the dispatch teardown synchronously.
+  // Draining the list makes every later call a no-op.
+  const teardowns: Array<() => void> = []
+  return {
+    register: (dispose) => { teardowns.push(dispose) },
+    dispose: () => { for (const dispose of teardowns.splice(0)) dispose() },
+  }
+}

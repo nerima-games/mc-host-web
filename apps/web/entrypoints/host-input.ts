@@ -1,0 +1,94 @@
+import type { MiningProgressState } from '@nerima-games/mx-gameplay'
+import type { MutableState } from '../tick/h5a-context'
+import type { InputServiceApi } from '@nerima-games/mc-render'
+import { Effect } from 'effect'
+import type { makeHostGamepadInput } from '../gamepad-input'
+import { enqueueNativeMouseButton, type NativeInputQueueState } from '../native-input-queue'
+import { advanceTouchLook, createTouchControlRoster, TOUCH_CONTROL_ACTIONS, type TouchControlAction, type TouchLookControllerState } from '../touch-input'
+
+export const installHostTouchLook = (
+  touchLookSurface: HTMLElement,
+  getState: () => TouchLookControllerState,
+  setState: (state: TouchLookControllerState) => void,
+): void => {
+  const contactFrom = (touch: Touch) => ({
+    identifier: touch.identifier,
+    clientX: touch.clientX,
+    clientY: touch.clientY,
+  })
+  const matchingLookContact = (event: TouchEvent): Touch | undefined =>
+    Array.from(event.changedTouches).find(
+      (touch) => touch.identifier === getState().activeIdentifier,
+    )
+
+  touchLookSurface.addEventListener('touchstart', (event) => {
+    const touch = event.changedTouches.item(0)
+    if (touch === null) return
+    event.preventDefault()
+    setState(advanceTouchLook(getState(), 'start', contactFrom(touch)))
+  }, { passive: false })
+  touchLookSurface.addEventListener('touchmove', (event) => {
+    const touch = matchingLookContact(event)
+    if (touch === undefined) return
+    event.preventDefault()
+    setState(advanceTouchLook(getState(), 'move', contactFrom(touch)))
+  }, { passive: false })
+  touchLookSurface.addEventListener('touchend', (event) => {
+    const touch = matchingLookContact(event)
+    if (touch === undefined) return
+    event.preventDefault()
+    setState(advanceTouchLook(getState(), 'end', contactFrom(touch)))
+  }, { passive: false })
+  touchLookSurface.addEventListener('touchcancel', (event) => {
+    const touch = matchingLookContact(event)
+    if (touch === undefined) return
+    event.preventDefault()
+    setState(advanceTouchLook(getState(), 'cancel', contactFrom(touch)))
+  }, { passive: false })
+}
+
+export const createHostMouseDown = (
+  canvas: HTMLCanvasElement,
+  getState: () => NativeInputQueueState,
+  setState: (state: NativeInputQueueState) => void,
+): ((event: MouseEvent) => void) => {
+  return (event) => {
+    const bounds = canvas.getBoundingClientRect()
+    const isOverCanvas = event.clientX >= bounds.left
+      && event.clientX <= bounds.right
+      && event.clientY >= bounds.top
+      && event.clientY <= bounds.bottom
+    if (!isOverCanvas && document.pointerLockElement !== canvas) return
+    setState(enqueueNativeMouseButton(getState(), event.button))
+  }
+}
+
+export const createHostTouchControls = (gameShell: HTMLElement): {
+  readonly touchControls: ReturnType<typeof createTouchControlRoster>
+  readonly touchAvailable: boolean
+} => {
+  const touchControlTargets = Object.fromEntries(TOUCH_CONTROL_ACTIONS.map((action) => {
+    const target = gameShell.querySelector<HTMLElement>(`[data-touch-action="${action}"]`)
+    if (target === null) throw new Error(`Missing touch control: ${action}`)
+    return [action, target]
+  })) as Record<TouchControlAction, HTMLElement>
+  const touchControls = createTouchControlRoster(touchControlTargets)
+  const touchAvailable = 'ontouchstart' in window || navigator.maxTouchPoints > 0
+  return { touchControls, touchAvailable }
+}
+
+export const clearHostHeldInput = (
+  gamepad: Pick<ReturnType<typeof makeHostGamepadInput>, 'reset'>,
+  input: Pick<InputServiceApi, 'clearHeld'>,
+): void => {
+  Effect.runSync(gamepad.reset)
+  Effect.runSync(input.clearHeld)
+}
+
+export const resetHostPrimaryAttack = (
+  miningProgress: MutableState<MiningProgressState | null>,
+  gestureConsumed: MutableState<boolean>,
+): void => {
+  miningProgress.set(null)
+  gestureConsumed.set(false)
+}

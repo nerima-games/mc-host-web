@@ -1,3 +1,4 @@
+import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import {
   BlockAddressSchema,
   BREWING_TIME_SECS,
@@ -25,7 +26,7 @@ import type { ItemMetadataStore } from '../item-metadata-store'
 import { MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE, type MultiplayerClientApi } from '../multiplayer-client'
 import type { OwnerBackedInventory, OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
-import type { SessionState } from '../session-persistence'
+import type { PersistedFurnaceState, PersistedVillager, SessionState } from '../session-persistence'
 
 // ---------------------------------------------------------------------------
 // Workstation metadata restored from a loaded session
@@ -442,3 +443,51 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
 
   return { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen }
 }
+
+export const updateHostFurnaceState = (
+  furnaceStates: Map<string, PersistedFurnaceState>,
+  activeFurnaceKey: string | undefined,
+  state: PersistedFurnaceState['state'],
+): boolean => {
+  if (activeFurnaceKey === undefined) return false
+  const current = furnaceStates.get(activeFurnaceKey)
+  if (current === undefined) return false
+  furnaceStates.set(activeFurnaceKey, { ...current, state })
+  return true
+}
+
+export const furnaceKeyOf = (
+  furnace: Pick<PersistedFurnaceState, 'dimension' | 'position'>,
+): string => JSON.stringify([
+  furnace.dimension,
+  furnace.position.x,
+  furnace.position.y,
+  furnace.position.z,
+])
+export const createFurnaceStates = (loadedSession: PlatformAdapters['loadedSession']): Map<string, PersistedFurnaceState> =>
+  new Map<string, PersistedFurnaceState>(
+    (Option.isSome(loadedSession) ? loadedSession.value.state.furnaces : [])
+      .map((furnace) => [furnaceKeyOf(furnace), furnace]),
+  )
+
+export const hostActiveFurnaceState = (
+  furnaceStates: ReadonlyMap<string, PersistedFurnaceState>,
+  key: string | undefined,
+): PersistedFurnaceState['state'] | undefined => key === undefined ? undefined : furnaceStates.get(key)?.state
+
+export const removeHostInventoryAt = (
+  inventory: OwnerBackedInventory,
+  ...args: Parameters<PlayerUiRuntimeContext['removeInventoryAt']>
+): ReturnType<PlayerUiRuntimeContext['removeInventoryAt']> => Effect.map(
+  inventory.removeAt(...args),
+  (result) => result._tag === 'Removed'
+    ? { _tag: 'Removed', removed: result.removed }
+    : { _tag: 'Unavailable' },
+)
+
+export const createHostVillagerResidents = (
+  loadedSession: PlatformAdapters['loadedSession'],
+): Map<string, PersistedVillager> => new Map(
+  (Option.isSome(loadedSession) ? loadedSession.value.state.villagers.residents : [])
+    .map((villager) => [villager.id, villager]),
+)
