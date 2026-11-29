@@ -1,3 +1,4 @@
+import type { HostBootFailure } from './host-boot'
 import { AngleRadians, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { makeTimeService } from '@nerima-games/mc-sim'
 import {
@@ -44,7 +45,7 @@ export const setUpHostMusic = (audioBackend: PlatformAdapters['audioBackend']): 
 
 export const initializeHostMusic = (
   audioBackend: PlatformAdapters['audioBackend'],
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
 ): MusicRuntime | undefined => {
   const setup = setUpHostMusic(audioBackend)
   if (setup._tag === 'failed') {

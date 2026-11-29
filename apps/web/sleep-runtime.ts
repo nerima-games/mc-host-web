@@ -1,3 +1,4 @@
+import { createMutableState, type MutableState } from './mutable-state'
 import type { BlockPosition, Position } from '@nerima-games/mc-kernel'
 import { Result } from 'effect'
 
@@ -105,3 +106,13 @@ export const isDangerNearby = (
   Math.abs(hostile.y - bedPosition.y) <= verticalRadius
   && Math.hypot(hostile.x - bedPosition.x, hostile.z - bedPosition.z) <= horizontalRadius,
 )
+
+export type HostSleepState = {
+  readonly respawnLocation: MutableState<BedRespawnLocation | null>
+  readonly sleepRuntimeState: MutableState<SleepRuntimeState>
+}
+
+export const createHostSleepState = (): HostSleepState => ({
+  respawnLocation: createMutableState<BedRespawnLocation | null>(null),
+  sleepRuntimeState: createMutableState(initialSleepRuntimeState()),
+})

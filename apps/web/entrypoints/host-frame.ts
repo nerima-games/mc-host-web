@@ -1,3 +1,4 @@
+import type { HostBootFailure } from './host-boot'
 import { DeltaTimeSecs, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Cause, Effect, Exit, Result } from 'effect'
@@ -28,7 +29,7 @@ export const createHostFrameBoundary = (): {
 
 export const composeHostStages = async (
   deps: HostModulesDeps,
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
 ): Promise<{
   readonly game: Effect.Success<ReturnType<typeof composeGame<ReadonlyArray<HostGameModule>>>>
   readonly stages: Result.Result.Success<ReturnType<typeof splitStages>>
@@ -67,7 +68,7 @@ type HostFrameContext = {
   readonly runFrameStages: (delta: DeltaTimeSecs) => Effect.Effect<unknown, unknown>
   readonly drainChunkRenderFaults: () => Effect.Effect<void, unknown>
   readonly updateDebugOverlay: Parameters<typeof runFramePresentation>[0]['updateDebugOverlay']
-  readonly failBoot: (reason: string, detail?: unknown) => void
+  readonly failBoot: HostBootFailure
   readonly music: HostMusicFrameContext
 }
 

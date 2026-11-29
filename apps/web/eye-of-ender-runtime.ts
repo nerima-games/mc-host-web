@@ -1,3 +1,4 @@
+import { createMutableState, type MutableState } from './mutable-state'
 type Position = Readonly<{ x: number; y: number; z: number }>
 
 export type RuntimeEyeOfEnder = Readonly<{
@@ -117,3 +118,7 @@ export const eyeOfEnderRenderDescriptors = (
 
 export const eyeOfEnderRuntimeSnapshot = (state: EyeOfEnderRuntimeState): ReadonlyArray<RuntimeEyeOfEnder> =>
   state.eyes
+
+export type HostEyeOfEnderState = { readonly eyeOfEnderRuntimeState: MutableState<EyeOfEnderRuntimeState> }
+
+export const createHostEyeOfEnderState = (): HostEyeOfEnderState => ({ eyeOfEnderRuntimeState: createMutableState(initialEyeOfEnderRuntimeState()) })

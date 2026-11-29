@@ -1,3 +1,4 @@
+import type { HostBootFailure } from './host-boot'
 import { DeltaTimeSecs } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Result, Scope } from 'effect'
 import { makeBrowserPreview } from '../browser-preview.js'
@@ -22,7 +23,7 @@ type HostPreviewContext = {
   readonly drainPlayerDamageInbound: () => void
   readonly syncRenderedEntities: () => Effect.Effect<void, unknown>
   readonly enqueueMultiplayerPlayerMove: (now: number) => void
-  readonly failBoot: (reason: string, detail?: unknown) => void
+  readonly failBoot: HostBootFailure
   readonly stopPreview: () => void
   readonly bootOwnsGameplayScope: MutableState<boolean>
   readonly gameplayScope: Effect.Success<ReturnType<typeof Scope.make>>

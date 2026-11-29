@@ -8,6 +8,8 @@ import { bootTitleMenu } from '../title-menu'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
 import { RequestedSessionNotFoundError } from '../platform-adapters'
 
+export type HostBootFailure = (reason: string, detail?: unknown) => void
+
 export const requireElement = (id: string): HTMLElement => {
   const element = document.getElementById(id)
   if (element === null) {
@@ -47,7 +49,7 @@ export const bootTitle = async (hot: { readonly dispose: (handler: () => void) =
 
 export const createHostLoading = (): {
   readonly reportLoading: (progress: LoadingStageProgress) => void
-  readonly failBoot: (reason: string, detail?: unknown) => void
+  readonly failBoot: HostBootFailure
   readonly startLoading: () => void
   readonly renderLoading: (nowSecs: MonotonicTimeSecs) => void
 } => {
@@ -137,7 +139,7 @@ export const startHostSessionDisplay = (
 
 export const startHost = (
   bootGame: (route: SessionRoute) => Promise<void>,
-  failBoot: (reason: string, detail?: unknown) => void,
+  failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
 ): void => {
   const route = readSessionRoute(window.location.search)
