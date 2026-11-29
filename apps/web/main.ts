@@ -113,7 +113,7 @@ import {
   wrapHotbarSelection,
 } from '@nerima-games/mc-render'
 import type { ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
-import { makeRedstoneContainerRuntime } from './redstone-container-runtime'
+import { makeHostRedstoneContainerRuntime } from './redstone-container-runtime'
 import {
   activeDimensionChunkSync,
   drainChunkRenderFaults,
@@ -851,7 +851,7 @@ const bootGame = async (
     setChunksDropped: (count) => { chunksDropped = count },
   })
 
-  const redstoneContainerRuntime = makeRedstoneContainerRuntime({
+  const redstoneContainerRuntime = makeHostRedstoneContainerRuntime({
     dimensionContexts,
     world: { inventory: world.inventory, entities: ownerBacked.entityManager },
     writeBlocks: writeBlocksThroughPort,
@@ -864,7 +864,6 @@ const bootGame = async (
     getSimulationElapsedSecs: () => simulationElapsedSecs,
     isMultiplayer: () => multiplayer !== undefined,
     setRedstoneDirty: (dirty) => { redstoneDirty = dirty },
-    markSessionDirty,
     redstoneRuntime,
     customNames,
     enchantedItems,
@@ -876,7 +875,7 @@ const bootGame = async (
     getFramesTotal: () => ticksTotal,
     asBlockPosition,
     leverKeyOf,
-  })
+  }, () => markSessionDirty)
   const {
     syncRedstoneSnapshot,
     containerIdForStorageBlock,
@@ -1579,7 +1578,7 @@ const bootGame = async (
     setDeathDropDimension: (dimension) => {
       deathDropDimension = dimension
     },
-    markSessionDirty,
+    markSessionDirty: () => markSessionDirty(),
   })
 
   installInventoryListeners()

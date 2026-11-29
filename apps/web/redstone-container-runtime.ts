@@ -595,3 +595,11 @@ export const makeRedstoneContainerRuntime = (
     applyPoweredPistonTransition,
   }
 }
+
+export const makeHostRedstoneContainerRuntime = (
+  deps: Omit<RedstoneContainerRuntimeContext, 'markSessionDirty'>,
+  getMarkSessionDirty: () => () => void,
+): RedstoneContainerRuntime => makeRedstoneContainerRuntime({
+  ...deps,
+  markSessionDirty: () => getMarkSessionDirty()(),
+})

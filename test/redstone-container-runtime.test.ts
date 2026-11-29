@@ -39,6 +39,7 @@ import {
   chestStorageSlotCount,
   containerKindForStorageBlock,
   makeRedstoneContainerRuntime,
+  makeHostRedstoneContainerRuntime,
   type PressurePlateOccupancy,
   transferHopperItem,
   transferOneContainerItem,
@@ -635,12 +636,13 @@ describe('redstone container runtime', () => {
         ],
       }))
       const events: Array<string> = []
-      const runtime = makeRedstoneContainerRuntime({
+      let markSessionDirty = (): void => {}
+      const runtime = makeHostRedstoneContainerRuntime({
         ...harness.runtimeContext,
         copyItemMetadata: () => events.push('copy'),
         deleteItemMetadata: () => events.push('delete'),
-        markSessionDirty: () => events.push('dirty'),
-      })
+      }, () => markSessionDirty)
+      markSessionDirty = () => { events.push('dirty') }
       runtime.applyHopperTransfer(harness.dimension, { x: 8, y: 64, z: 8 })
       const sourceSnapshot = await Effect.runPromise(harness.world.inventory.containerSnapshot(sourceId))
       const destinationSnapshot = await Effect.runPromise(harness.world.inventory.containerSnapshot(destinationId))
