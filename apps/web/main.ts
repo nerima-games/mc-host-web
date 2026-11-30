@@ -272,9 +272,10 @@ import {
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
 import { mutableState } from './mutable-state'
-import { createH5aOwnedState, type H5aTickContext } from './tick/h5a-context'
-import { createH5bOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations, type H5bPostFrameContext } from './tick/h5b-context'
-import { createH5cOwnedState, type H5cTickContext } from './tick/h5c-context'
+import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations } from './entrypoints/host-tick-wiring'
+import type { H5aTickContext } from './tick/h5a-context'
+import type { H5bPostFrameContext } from './tick/h5b-context'
+import type { H5cTickContext } from './tick/h5c-context'
 
 const LOOK_SENSITIVITY = 0.0022
 const WORLD_SEED = 20260728

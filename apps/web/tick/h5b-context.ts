@@ -1,16 +1,5 @@
-import { itemStack, maxStackCountForItem, type ItemStack } from '@nerima-games/mc-sim'
-import { advanceWitherRuntime, damageRuntimeWither } from '@nerima-games/mc-server/shared'
-import { advanceMiningProgress, bowCharge, bowDamage, bowDamageWithEnchantments, canFireBow, drainPlayerDamages, drainPlayerHeals, drainVillagerTradeResults, durabilityWearWithEnchantments, miningLootContextForItem, requestBlockBreak, requestMeleeAttack, requestPotatoHarvest, resolveBowHits, resolveFallDamage, resolveTargetedPrimaryAttack, type GameplayFrameState } from '@nerima-games/mx-gameplay'
-import { advanceBowUse } from '../bow-use'
-import { isDroppedItemPickupEligible } from '../dropped-item-pickup'
-import { droppedItemMetadataFromBehaviour } from '../dropped-item-metadata'
-import { projectEnchantedItem } from '../enchanted-item-state'
-import { advanceEyeOfEnderRuntime, initialEyeOfEnderRuntimeState } from '../eye-of-ender-runtime'
-import { advanceFootstepRuntime } from '../footstep-runtime'
-import { observeBlockBreakCompletion, recordBlockBreakRequest } from '../mining-completion'
-import { advanceProjectileRuntime, initialProjectileRuntimeState, launchRuntimeProjectile, recoverProjectile } from '../projectile-runtime'
-import { isLegacyGameplayItemType } from '../entrypoints/host-items'
-import { villagerTradeStatus } from '../entrypoints/host-workstations'
+import type { ItemStack } from '@nerima-games/mc-sim'
+import type { GameplayFrameState } from '@nerima-games/mx-gameplay'
 import type { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { Effect, Result } from 'effect'
 
@@ -226,65 +215,3 @@ export type H5bPostFrameContext = {
   readonly spawnDroppedItems: typeof import('@nerima-games/mx-gameplay').spawnDroppedItems
 }
 
-export const createH5bOwnedState = (owners: {
-  readonly input: ReturnType<typeof import('../entrypoints/host-input').createHostInputState>
-  readonly wither: ReturnType<typeof import('../entrypoints/host-game-events').createHostWitherState>
-  readonly dragon: ReturnType<typeof import('../entrypoints/host-game-events').createHostDragonState>
-  readonly projectile: import('../projectile-runtime').HostProjectileState
-  readonly eye: import('../eye-of-ender-runtime').HostEyeOfEnderState
-}): Pick<H5bPostFrameContext['state'],
-  'witherRuntimeState' | 'projectileRuntimeState' | 'eyeOfEnderRuntimeState' |
-  'nextWitherCommand' | 'nextEnderDragonCommand' | 'miningProgress'
-> => ({
-  witherRuntimeState: owners.wither.runtime,
-  projectileRuntimeState: owners.projectile.projectileRuntimeState,
-  eyeOfEnderRuntimeState: owners.eye.eyeOfEnderRuntimeState,
-  nextWitherCommand: owners.wither.nextCommand,
-  nextEnderDragonCommand: owners.dragon.nextCommand,
-  miningProgress: owners.input.miningProgress,
-})
-
-export const h5bCombatOperations: Pick<H5bPostFrameContext,
-  'canFireBow' | 'bowCharge' | 'bowDamage' | 'bowDamageWithEnchantments' | 'advanceFootstepRuntime' | 'advanceWitherRuntime' | 'damageRuntimeWither' | 'advanceProjectileRuntime' | 'initialProjectileRuntimeState' | 'launchRuntimeProjectile' | 'recoverProjectile' | 'advanceEyeOfEnderRuntime' | 'initialEyeOfEnderRuntimeState' | 'advanceBowUse' | 'resolveBowHits' | 'resolveTargetedPrimaryAttack' | 'requestMeleeAttack' | 'resolveFallDamage'
-> = {
-  canFireBow,
-  bowCharge,
-  bowDamage,
-  bowDamageWithEnchantments,
-  advanceFootstepRuntime,
-  advanceWitherRuntime,
-  damageRuntimeWither,
-  advanceProjectileRuntime,
-  initialProjectileRuntimeState,
-  launchRuntimeProjectile,
-  recoverProjectile,
-  advanceEyeOfEnderRuntime,
-  initialEyeOfEnderRuntimeState,
-  advanceBowUse,
-  resolveBowHits,
-  resolveTargetedPrimaryAttack,
-  requestMeleeAttack,
-  resolveFallDamage,
-}
-
-export const h5bMiningAndInventoryOperations: Pick<H5bPostFrameContext,
-  'isDroppedItemPickupEligible' | 'droppedItemMetadataFromBehaviour' | 'maxStackCountForItem' | 'itemStack' | 'observeBlockBreakCompletion' | 'recordBlockBreakRequest' | 'drainVillagerTradeResults' | 'drainPlayerDamages' | 'drainPlayerHeals' | 'villagerTradeStatus' | 'durabilityWearWithEnchantments' | 'advanceMiningProgress' | 'isLegacyGameplayItemType' | 'projectEnchantedItem' | 'miningLootContextForItem' | 'requestBlockBreak' | 'requestPotatoHarvest'
-> = {
-  isDroppedItemPickupEligible,
-  droppedItemMetadataFromBehaviour,
-  maxStackCountForItem,
-  itemStack,
-  observeBlockBreakCompletion,
-  recordBlockBreakRequest,
-  drainVillagerTradeResults,
-  drainPlayerDamages,
-  drainPlayerHeals,
-  villagerTradeStatus,
-  durabilityWearWithEnchantments,
-  advanceMiningProgress,
-  isLegacyGameplayItemType,
-  projectEnchantedItem,
-  miningLootContextForItem,
-  requestBlockBreak,
-  requestPotatoHarvest,
-}

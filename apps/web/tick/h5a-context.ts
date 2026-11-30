@@ -315,29 +315,3 @@ export type H5aMovementContext = {
 
 export type H5aMovementFrameInput = Pick<H5aFrameInputResult, 'nowSecs' | 'deltaSecs' | 'dead' | 'held'>
 
-export const createH5aOwnedState = (owners: {
-  readonly input: ReturnType<typeof import('../entrypoints/host-input').createHostInputState>
-  readonly dialogs: ReturnType<typeof import('../entrypoints/host-workstations').createHostDialogState>
-  readonly frame: import('../entrypoints/host-frame').HostFrameState
-  readonly redstone: import('../entrypoints/host-redstone').HostRedstoneState
-  readonly inventory: ReturnType<typeof import('../entrypoints/host-workstations').createHostInventoryInteractionState>
-  readonly vehicle: import('../entrypoints/host-vehicles').HostVehicleState
-  readonly swimming: import('../player-swimming-runtime').HostSwimmingState
-  readonly fishing: import('../entrypoints/host-fishing').HostFishingState
-}): Pick<H5aTickContext['state'],
-  'touchLookState' | 'previousSecs' | 'redstoneDirty' | 'inventoryOpen' | 'tradeOpen' | 'brewingOpen' |
-  'selectedHotbarIndex' | 'vehicleControls' | 'nativeInputQueue' | 'swimmingState' | 'fishingSession' | 'fishingWater'
-> => ({
-  touchLookState: owners.input.touchLook,
-  previousSecs: owners.frame.previousSecs,
-  redstoneDirty: owners.redstone.redstoneDirty,
-  inventoryOpen: owners.dialogs.inventoryOpen,
-  tradeOpen: owners.dialogs.tradeOpen,
-  brewingOpen: owners.dialogs.brewingOpen,
-  selectedHotbarIndex: owners.inventory.selectedHotbarIndex,
-  vehicleControls: owners.vehicle.vehicleControls,
-  nativeInputQueue: owners.input.nativeInputQueue,
-  swimmingState: owners.swimming.swimmingState,
-  fishingSession: owners.fishing.fishingSession,
-  fishingWater: owners.fishing.fishingWater,
-})
