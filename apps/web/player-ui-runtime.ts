@@ -1,3 +1,4 @@
+import type { BlockReading } from './block-reading'
 import { type MutableState } from './mutable-state'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
@@ -206,7 +207,6 @@ type ContainerSnapshot = {
   }) | null>
 }
 
-type BlockReading = { readonly _tag: 'Block'; readonly block: number } | { readonly _tag: 'Unavailable' }
 
 type TargetedBlock = {
   readonly position: Position

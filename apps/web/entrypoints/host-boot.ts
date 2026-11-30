@@ -152,3 +152,11 @@ export const startHost = (
     failBoot('boot threw', error)
   })
 }
+
+export const createHostHotDispose = (
+  hot: { readonly dispose: (handler: () => void) => void } | undefined,
+): ((callback: () => void) => void) => (callback) => { hot?.dispose(callback) }
+
+export const markHostRunning = (body: Pick<HTMLElement, 'setAttribute'>): void => {
+  body.setAttribute('data-mc-compose-boot', 'running')
+}

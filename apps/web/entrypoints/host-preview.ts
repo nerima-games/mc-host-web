@@ -3,7 +3,7 @@ import { DeltaTimeSecs } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Result, Scope } from 'effect'
 import { makeBrowserPreview } from '../browser-preview.js'
 import { BrowserClockLayer } from '../clock'
-import type { MutableState } from '../mutable-state'
+import { createMutableState, type MutableState } from '../mutable-state'
 import type { FrameBoundary } from '../frame-boundary-queue'
 import type { MultiplayerConnectionResult } from '../multiplayer-client'
 
@@ -91,4 +91,23 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
   }))
   const previewHandle = await Effect.runPromise(preview.start)
   return () => Effect.runPromise(previewHandle.stop)
+}
+
+export const closeHostGameplayScope = (
+  scope: Effect.Success<ReturnType<typeof Scope.make>>,
+): Promise<void> => Effect.runPromise(Scope.close(scope, Exit.void))
+
+export const createHostScopeOwner = (
+  scope: Effect.Success<ReturnType<typeof Scope.make>>,
+): {
+  readonly owned: MutableState<boolean>
+  readonly relinquish: () => void
+  readonly closeIfOwned: () => Promise<void> | undefined
+} => {
+  const owned = createMutableState(true)
+  return {
+    owned,
+    relinquish: () => { owned.set(false) },
+    closeIfOwned: () => owned.get() ? closeHostGameplayScope(scope) : undefined,
+  }
 }

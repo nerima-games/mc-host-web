@@ -178,3 +178,4 @@ export type H5cFramePresentationInput = Readonly<{
 export type H5cFramePresentationContext<DebugOverlayFailure> = H5cTickContext & {
   readonly updateDebugOverlay: (rawDeltaSecs: number | undefined) => Effect.Effect<void, DebugOverlayFailure>
 }
+

@@ -1,4 +1,4 @@
-import { mutableState } from '../apps/web/mutable-state'
+import { createHostFrameState } from '../apps/web/entrypoints/host-frame'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
 
@@ -26,9 +26,8 @@ type FrameLog = {
 const clampDelta = (raw: number): DeltaTimeSecs => DeltaTimeSecs(Math.min(Math.max(0.001, raw), 0.05))
 
 const frameTiming = () => {
-  let previous: MonotonicTimeSecs | undefined
   return {
-    previousFrameSecs: mutableState(() => previous, (value) => { previous = value }),
+    previousFrameSecs: createHostFrameState().previousFrameSecs,
     firstFrameSecs: 0.016,
     clampDelta,
   }

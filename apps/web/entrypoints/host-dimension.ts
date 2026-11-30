@@ -1,9 +1,8 @@
+import type { BlockReading } from '../block-reading'
 import type { HostBootFailure } from './host-boot'
 import type { MutableState } from '../mutable-state'
-import { blockPositionOfPosition, chunkCoordOfBlock, DimensionIdSchema } from '@nerima-games/mc-kernel'
+import { blockPositionOfPosition, chunkCoordOfBlock, DimensionIdSchema, type BlockPosition, type CoordinateConversionFailure, type Position } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
-import type { PlayerSessionRuntimeContext } from '../player-session-runtime'
-import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import type { ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Cause, Effect, Exit, Result, Schema } from 'effect'
@@ -100,8 +99,8 @@ export const createDimensionChunkContextResolver = (
 
 export const isHostChunkLoaded = (
   context: DimensionChunkContext,
-  position: Parameters<PlayerSessionRuntimeContext['isCurrentChunkLoaded']>[0],
-): ReturnType<PlayerSessionRuntimeContext['isCurrentChunkLoaded']> => Result.map(
+  position: Position,
+): Result.Result<boolean, CoordinateConversionFailure> => Result.map(
   blockPositionOfPosition(position),
   (cell) => context.streamLoaded.has(chunkKeyOf(chunkCoordOfBlock(cell))),
 )
@@ -122,8 +121,8 @@ export const createActiveChunkStore = <T extends DimensionChunkContext['chunkSto
 
 export const readHostBlockAt = (
   store: DimensionChunkContext['chunkStore'],
-  position: Parameters<PlayerUiRuntimeContext['readBlockAt']>[0],
-): ReturnType<PlayerUiRuntimeContext['readBlockAt']> => Effect.map(store.getBlock(position), (reading) =>
+  position: BlockPosition,
+): Effect.Effect<BlockReading> => Effect.map(store.getBlock(position), (reading) =>
   reading._tag === 'Block'
     ? { _tag: 'Block', block: reading.block }
     : { _tag: 'Unavailable' })

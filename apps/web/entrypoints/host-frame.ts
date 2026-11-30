@@ -10,7 +10,7 @@ import { makeFrameBoundary, type FrameBoundary } from '../frame-boundary-queue'
 import { applyFrameLook, runTickFrameInput } from '../tick/frame-input'
 import type { FixedStepFrameLoop } from '../tick/fixed-step-frame'
 import type { H5aTickContext } from '../tick/h5a-context'
-import type { MutableState } from '../mutable-state'
+import { createMutableState, type MutableState } from '../mutable-state'
 import type { H5bPostFrameContext } from '../tick/h5b-context'
 import type { H5cTickContext } from '../tick/h5c-context'
 import { runHostFrame } from '../tick/host-frame'
@@ -146,3 +146,19 @@ export const reportHostComposition = (
   stageList.textContent = game.plan.order.join(' ')
   stageList.setAttribute('data-stage-count', String(game.plan.order.length))
 }
+
+export type HostFrameState = {
+  readonly previousSecs: MutableState<MonotonicTimeSecs | undefined>
+  readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
+  readonly framesTotal: MutableState<number>
+  readonly ticksTotal: MutableState<number>
+  readonly renderedCaptionSignature: MutableState<string | undefined>
+}
+
+export const createHostFrameState = (): HostFrameState => ({
+  previousSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
+  previousFrameSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
+  framesTotal: createMutableState(0),
+  ticksTotal: createMutableState(0),
+  renderedCaptionSignature: createMutableState<string | undefined>(undefined),
+})

@@ -1,7 +1,7 @@
 import type { HostBootFailure } from './host-boot'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
 import { WorldIdSchema, type WorldWriteBatch } from '@nerima-games/mc-kernel'
-import { Cause, Effect, Exit, Result, Schema } from 'effect'
+import { Cause, Effect, Exit, Option, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { makeSessionChunkSource, type SessionState } from '../session-persistence'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, restoreStatusEffects, type GameplayFrameState, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
@@ -20,7 +20,7 @@ export const initializeHostWorld = async (
   context: Omit<HostWorldInitialization, 'loadSavedChunks' | 'makeWorld' | 'restoreEntities' | 'snapshotEntities'> &
     Pick<PlatformAdapters, 'runStorage' | 'storageContext'>,
   failBoot: HostBootFailure,
-): Promise<Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>> | undefined> => {
+): Promise<(Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>> & { readonly loadedSessionState: SessionState | undefined }) | undefined> => {
   const result = await initializeSessionWorld<HostWorld>({
     ...context,
     loadSavedChunks: (session, dimension, fallback) => context.runStorage(
@@ -38,7 +38,7 @@ export const initializeHostWorld = async (
     failBoot('saved entity rosters could not be merged', result.failure)
     return undefined
   }
-  return result.success
+  return { ...result.success, loadedSessionState: Option.isSome(context.loadedSession) ? context.loadedSession.value.state : undefined }
 }
 
 export const initializeHostOwners = async (context: {

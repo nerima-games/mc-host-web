@@ -1,3 +1,4 @@
+import type { FrameBoundary } from '../frame-boundary-queue'
 import { composeGame, EMPTY_MODULE_LAYER } from '@nerima-games/mc-compose'
 import { Effect } from 'effect'
 import type { installPlayerQaSurface } from '../player-session-runtime'
@@ -35,3 +36,11 @@ export const createHostQaTeardown = (): {
     dispose: () => { for (const dispose of teardowns.splice(0)) dispose() },
   }
 }
+
+export const createHostQaFrameBoundary = (frameBoundary: FrameBoundary<never>): {
+  readonly atFrameBoundary: <A>(run: () => A) => Promise<A>
+  readonly atFrameBoundaryEffect: FrameBoundary<never>['atFrameBoundary']
+} => ({
+  atFrameBoundary: (run) => Effect.runPromise(frameBoundary.atFrameBoundary(Effect.try({ try: run, catch: (error) => error }))),
+  atFrameBoundaryEffect: (work) => frameBoundary.atFrameBoundary(work),
+})
