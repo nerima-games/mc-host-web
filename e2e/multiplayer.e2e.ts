@@ -600,7 +600,12 @@ test('synchronizes two Creative browser sessions through the authoritative serve
     seed: 0,
     state: {
       revision: 0,
-      blocks: [],
+      // The QA placement encounter clears its target cell in the client's local
+      // chunk store only. The server reads unedited cells from seed-0 generated
+      // terrain, which is solid stone at (8,66,9) since mc-worldgen 0.9.x, so
+      // the placement is rejected as occupied. A broken cell persists as a
+      // null override, so the same value clears the cell on the server.
+      blocks: [{ at: { x: 8, y: 66, z: 9 }, block: null }],
       // mc-sim 0.2.1's `restoreStorage` rejects any `slots` array whose length is
       // not exactly 36 (`PlayerStorageValidationError: expected exactly 36
       // slots` — see `player-storage.js`'s `hasExactKeys`/length check). The

@@ -63,7 +63,7 @@ const emptySlots = (): ReadonlyArray<null> => Array.from({ length: 36 }, () => n
 
 const initialState = {
   revision: 4,
-  blocks: [],
+  blocks: [{ at: { x: 8, y: 65, z: 11 }, block: null }, { at: { x: 8, y: 65, z: 12 }, block: null }], // seed-0 terrain is stone here since mc-worldgen 0.9.x; a broken cell persists as null
   inventories: [
     {
       player: 'survival-alice',
