@@ -151,7 +151,8 @@ export const createPlayerSessionRuntime = (
             id: renderEntityId(String(vehicle.id)),
             kind: vehicle.type,
             feetPosition: vehicle.position,
-            facingRadians: vehicle.yawRadians,
+            // The renderer's RenderEntity contract is the inclusive [-π, π]; the vehicle domain does not wrap yaw.
+            facingRadians: Math.atan2(Math.sin(vehicle.yawRadians), Math.cos(vehicle.yawRadians)),
           } satisfies RenderEntity)),
       ]
     })

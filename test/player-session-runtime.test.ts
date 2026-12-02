@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
+import { decodeRenderEntities, resolveEntityModel } from '@nerima-games/mc-render'
 import { VehicleSchema } from '@nerima-games/mc-sim'
 import { createHostHotDispose } from '../apps/web/entrypoints/host-boot'
 import { LivingEntityState, PlayerName, PrimedTntEntityState, WorldId } from '@nerima-games/mx-multiplayer'
-import { resolveEntityModel } from '@nerima-games/mc-render'
 import {
   createPlayerSessionRuntime,
   installPlayerLifecycle,
@@ -149,6 +149,43 @@ describe('player session runtime', () => {
     for (const kind of kinds) {
       expect(Result.isSuccess(resolveEntityModel(kind)), `unresolved kind: ${kind}`).toBe(true)
     }
+  })
+
+  it('normalizes vehicle yaw into the renderer angle range when projecting entities', () => {
+    const yaws: ReadonlyArray<readonly [number, number]> = [
+      [Math.PI, Math.PI],
+      [-Math.PI, -Math.PI],
+      [Math.PI + 0.1, -Math.PI + 0.1],
+      [-Math.PI - 0.1, Math.PI - 0.1],
+      [Math.PI * 2, 0],
+      [-Math.PI * 2, 0],
+      [-3.2, Math.PI * 2 - 3.2],
+      [7.5, 7.5 - Math.PI * 2],
+      [1e6, -0.357564167085735],
+      [3.6, -2.6831853071795866],
+    ]
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getVehicles: () => yaws.map(([yawRadians], index) => Schema.decodeUnknownSync(VehicleSchema)({
+        id: `boat:yaw-${String(index)}`, type: 'boat', dimension: 'overworld',
+        position: { x: 9, y: 65, z: 10 }, velocity: { x: 0, y: 0, z: 0 }, yawRadians,
+      })),
+    }))
+    const projection = runtime.entityRenderProjection()
+    if (Result.isFailure(projection)) throw new Error('entity projection failed')
+    const projected = projection.success
+    expect(projected).toHaveLength(yaws.length)
+    projected.forEach((entity, index) => {
+      const facing = entity.facingRadians
+      if (facing === undefined) throw new Error(`vehicle ${String(index)} lost its facing`)
+      expect(facing).toBeGreaterThanOrEqual(-Math.PI)
+      expect(facing).toBeLessThanOrEqual(Math.PI)
+      expect(facing).toBeCloseTo(yaws[index]![1], 12)
+    })
+    const decoded = decodeRenderEntities(projected)
+    if (Result.isFailure(decoded)) {
+      throw new Error(`decodeRenderEntities rejected the projection: ${decoded.failure.message}`)
+    }
+    expect(decoded.success).toHaveLength(yaws.length)
   })
 
   it('decodes runtime projectile descriptor ids into render identifiers', () => {
