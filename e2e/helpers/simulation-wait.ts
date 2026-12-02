@@ -1,9 +1,15 @@
 import { test, type Page } from '@playwright/test'
 
 /**
- * `apps/web/main.ts` clamps every frame's simulated delta to `MAX_FRAME_SECS`
- * unconditionally, so N real frames can advance the simulation by at most
- * N * MAX_FRAME_SECS regardless of how long they took in wall-clock time.
+ * The simulation clock advances one fixed `FIXED_TICK_SECS` (0.05 s) per
+ * simulation tick, and one render frame runs at most
+ * `HOST_MAX_CATCH_UP_TICKS` (10) ticks, so a single frame can advance
+ * simulated time by up to 0.5 s. `apps/web/tick/fixed-step-frame.ts` and
+ * mc-sim's accumulator discard the wall-clock excess after a stall;
+ * `MAX_FRAME_SECS` (`apps/web/entrypoints/host-tuning.ts:15`) clamps look and
+ * presentation frame timing, not the simulation clock. Comparisons between
+ * readings taken one frame apart must therefore allow a 0.5 s advance, and a
+ * poll that spans several frames can advance by more.
  * Under host contention the frame rate collapses and simulated time falls
  * behind real time — measured stretching a ~215ms redstone pulse to
  * 770-900ms under load average 72-87 on a 16-core machine. A wall-clock
