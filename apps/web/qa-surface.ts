@@ -15,7 +15,7 @@ import { type MutableState } from './mutable-state'
  * `bootGame`-local — the constructed services, the local helper closures, and
  * the live-state accessors — crosses the dep boundary.
  */
-import { Data, Effect, Option, Ref, Result, Schema } from 'effect'
+import { Data, Effect, MutableRef, Option, Ref, Result, Schema } from 'effect'
 import type { YieldableError } from 'effect/Cause'
 import {
   BlockId,
@@ -1069,7 +1069,8 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedMeleeDropEncounter: frameOperation('seedMeleeDropEncounter', Schema.Null, () => {
-          Effect.runSync(Ref.set(gameplayState.rollSeed, MELEE_DROP_ROLL_SEED))
+          // Ref.set is a plain MutableRef write; doing it directly avoids another Effect.runSync call site.
+          MutableRef.set(gameplayState.rollSeed.ref, MELEE_DROP_ROLL_SEED)
           respawnPlayer()
           Effect.runSync(world.inventory.reset)
           Effect.runSync(world.inventory.add('wooden_sword', 1))
