@@ -241,6 +241,17 @@ type QaSurfaceApi = {
  */
 const PURSUIT_SPAWN_OFFSET = 10
 
+/**
+ * The creeper's gunpowder is a 0..2 count roll and a count of 0 spawns no
+ * drop, so pin the frame seed to one whose killing blow rolls 1. Each hostile
+ * spawn search between the fixture and the killing blow draws
+ * `SPAWN_SEARCH_ROLLS` (65) rolls; this seed keeps the count at 1 through 16
+ * consecutive searches, and the CI frame budget fits at most about two
+ * searches in that window. Re-derive it if the loot roll order or
+ * `SPAWN_SEARCH_ROLLS` changes.
+ */
+const MELEE_DROP_ROLL_SEED = 27_905_233
+
 /** Every failure `composeGame` reports while the host builds the QA bridge. */
 export type QaBridgeCompositionFailure =
   | DuplicateModuleContract
@@ -1058,6 +1069,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedMeleeDropEncounter: frameOperation('seedMeleeDropEncounter', Schema.Null, () => {
+          Effect.runSync(Ref.set(gameplayState.rollSeed, MELEE_DROP_ROLL_SEED))
           respawnPlayer()
           Effect.runSync(world.inventory.reset)
           Effect.runSync(world.inventory.add('wooden_sword', 1))
