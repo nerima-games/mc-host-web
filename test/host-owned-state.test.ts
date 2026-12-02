@@ -42,7 +42,7 @@ describe('host-owned state', () => {
       preventDefault: () => {},
     } as unknown as TouchEvent)
     const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set)
-    mouseDown({ clientX: 20, clientY: 20, button: 0 } as MouseEvent)
+    mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
 
     expect(input.touchLook.get().activeIdentifier).toBe(7)
     expect(input.nativeInputQueue.get().attack).toBe(1)
@@ -59,6 +59,23 @@ describe('host-owned state', () => {
     expect(inputCleared).toHaveBeenCalledOnce()
     expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
     expect(input.touchLook.get()).toEqual(TOUCH_LOOK_CONTROLLER_IDLE)
+  })
+
+  it('only queues mouse presses targeting the game canvas, including while pointer locked', () => {
+    const input = createHostInputState()
+    const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
+    const overlay = {} as HTMLElement
+    const documentStub = { pointerLockElement: null as HTMLCanvasElement | null }
+    vi.stubGlobal('document', documentStub)
+    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set)
+
+    mouseDown({ target: overlay, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    documentStub.pointerLockElement = canvas
+    mouseDown({ target: overlay, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+    expect(input.nativeInputQueue.get().attack).toBe(1)
   })
 
   it('shares dialog state when the workstation switches from trade to brewing', () => {

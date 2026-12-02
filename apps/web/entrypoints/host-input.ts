@@ -63,6 +63,7 @@ export const createHostMouseDown = (
   setState: (state: NativeInputQueueState) => void,
 ): ((event: MouseEvent) => void) => {
   return (event) => {
+    if (event.target !== canvas) return
     const bounds = canvas.getBoundingClientRect()
     const isOverCanvas = event.clientX >= bounds.left
       && event.clientX <= bounds.right
