@@ -585,6 +585,49 @@ describe('redstone container runtime', () => {
     }
   })
 
+  it('publishes the watched block for observers on every sync', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const observer = { x: 8, y: 64, z: 8 }
+      const watched = { x: 8, y: 64, z: 9 }
+      const blocks = [
+        [observer, blockIdOf('observer')],
+        [watched, blockIdOf('stone')],
+      ] as const
+      for (const [position, block] of blocks) {
+        const blockPos = blockPosition(position.x, position.y, position.z)
+        await Effect.runPromise(harness.world.worldgenChunkStore.setBlock(blockPos, block))
+        await Effect.runPromise(harness.world.chunkStore.setBlock(blockPos, block))
+      }
+
+      const realRuntime = harness.runtimeContext.redstoneRuntime
+      const installedSnapshots: Array<RedstoneWorldSnapshot> = []
+      const runtime = makeRedstoneContainerRuntime({
+        ...harness.runtimeContext,
+        redstoneRuntime: {
+          ...realRuntime,
+          syncSnapshot: (snapshot) => {
+            installedSnapshots.push(snapshot)
+            return realRuntime.syncSnapshot(snapshot)
+          },
+        },
+      })
+
+      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      expect(installedSnapshots[0]?.components.find((entry) => entry.kind === 'observer')?.observedBlock)
+        .toBe(String(blockIdOf('stone')))
+
+      const watchedPos = blockPosition(watched.x, watched.y, watched.z)
+      await Effect.runPromise(harness.world.worldgenChunkStore.setBlock(watchedPos, blockIdOf('dirt')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(watchedPos, blockIdOf('dirt')))
+      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      expect(installedSnapshots[1]?.components.find((entry) => entry.kind === 'observer')?.observedBlock)
+        .toBe(String(blockIdOf('dirt')))
+    } finally {
+      await harness.close()
+    }
+  })
+
   it.each((['compare', 'subtract'] as const).flatMap((mode) =>
     (['missing', 'empty', 'occupied'] as const).map((state) => ({ mode, state })),
   ))('comparator $mode reads $state storage without changing inventory', async ({ mode, state }) => {
