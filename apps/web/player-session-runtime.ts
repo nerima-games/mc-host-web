@@ -18,6 +18,11 @@ import type { TouchLookResetReason } from './touch-input'
 // Projected entities originate from the session's registered entities and require stable, non-empty IDs.
 const renderEntityId = Schema.decodeUnknownSync(EntityRenderIdentifierSchema)
 
+// mc-render resolves kinds against its entity model catalog and drops unknown
+// kinds, but the simulation spells the primed TNT entity `primed_tnt` while
+// the catalog calls its model `tnt`.
+const catalogRenderKind = (kind: string): string => (kind === 'primed_tnt' ? 'tnt' : kind)
+
 type LocalEntityProjection = Readonly<{
   id: string
   kind: string
@@ -98,7 +103,7 @@ export const createPlayerSessionRuntime = (
       return [
         ...context.getLocalEntities().map((entity) => ({
           id: renderEntityId(entity.id),
-          kind: entity.kind,
+          kind: catalogRenderKind(entity.kind),
           feetPosition: entity.feetPosition,
           category: entity.kind === 'dropped_item' ? 'item' : 'hostile',
         } satisfies RenderEntity)),
@@ -111,7 +116,7 @@ export const createPlayerSessionRuntime = (
               : entity._tag === 'arrow'
                 ? 'arrow'
                 : entity._tag === 'primed-tnt'
-                  ? 'primed_tnt'
+                  ? 'tnt'
                   : 'dropped_item',
           feetPosition: entity.at,
           category: entity._tag === 'item-drop' || entity._tag === 'arrow' ? 'item' as const : 'hostile' as const,
@@ -123,7 +128,8 @@ export const createPlayerSessionRuntime = (
           .filter(([, player]) => player.world === context.getCurrentDimension())
           .map(([playerId, player]) => ({
             id: renderEntityId(`multiplayer:${String(playerId)}`),
-            kind: 'remote_player',
+            // Peers are the catalog's player model, not a host-only kind.
+            kind: 'player',
             feetPosition: player.at,
           } satisfies RenderEntity)),
         ...loadedVillagers.map((villager) => ({
