@@ -105,10 +105,10 @@ test('creates, plays, saves, and resumes a Creative world', async ({ page }) => 
 
   const breakSeed = await callQa<GameplaySnapshot>(page, 'gameplay.seedCreativeBreakEncounter')
   expect(breakSeed.target.block).not.toBeNull()
-  await grantPointerLock(page)
   const canvas = page.locator('#game-canvas')
-  const breaksBefore = Number(await canvas.getAttribute('data-breaks-requested'))
   await canvas.hover()
+  await grantPointerLock(page)
+  const breaksBefore = Number(await canvas.getAttribute('data-breaks-requested'))
   await page.mouse.down({ button: 'left' })
   try {
     // Breaking accumulates mining progress over simulated frames, which fall

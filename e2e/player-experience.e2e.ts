@@ -242,6 +242,7 @@ test.describe('player inventory experience', () => {
     )
     await expect(heldTableSlot).toContainText('Crafting Table')
 
+    await canvas.hover()
     await grantPointerLock(page)
     await canvas.click({ button: 'right' })
     await expect(heldTableSlot).toHaveAttribute('data-empty', '')
@@ -426,6 +427,7 @@ test.describe('player inventory experience', () => {
     await page.keyboard.press('KeyE')
     await expect(inventory).toBeHidden()
     await selectHotbarItem('coal')
+    await canvas.hover()
     await grantPointerLock(page)
     await canvas.click({ button: 'right' })
     await expect(inventory).toBeVisible()

@@ -200,6 +200,7 @@ test('completes and persists a survival End journey without progression-state se
   await page.keyboard.press('KeyE')
   await expect(inventory).toBeHidden()
   await selectHotbarItem(page, 'eye_of_ender')
+  await canvas.hover()
   await grantPointerLock(page)
   await callQa(page, 'gameplay.forceNextEyeOfEnderDrop')
   await canvas.click({ button: 'right' })
