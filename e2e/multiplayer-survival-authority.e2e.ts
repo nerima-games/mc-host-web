@@ -63,7 +63,7 @@ const emptySlots = (): ReadonlyArray<null> => Array.from({ length: 36 }, () => n
 
 const initialState = {
   revision: 4,
-  blocks: [],
+  blocks: [{ at: { x: 8, y: 65, z: 11 }, block: null }, { at: { x: 8, y: 65, z: 12 }, block: null }], // seed-0 terrain is stone here since mc-worldgen 0.9.x; a broken cell persists as null
   inventories: [
     {
       player: 'survival-alice',
@@ -245,7 +245,7 @@ const stopServer = (child: ChildProcess): Promise<void> => {
   })
 }
 
-test.beforeAll(async () => {
+test.beforeEach(async () => {
   stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-survival-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
   const claimsFile = join(stateDirectory, 'claims.json')
@@ -261,7 +261,7 @@ test.beforeAll(async () => {
   serverUrl = started.url
 })
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   if (serverProcess !== undefined) await stopServer(serverProcess)
   if (stateDirectory !== undefined) {
     await rm(stateDirectory, { recursive: true, force: true })
@@ -327,7 +327,7 @@ test('automatically picks up nearby item drops through the authoritative multipl
   }
 })
 
-test('keeps Survival inventory, vitals, entities, vehicles, and reconnect state authoritative', async ({ browser }) => {
+test('keeps Survival inventory, vitals, and entities authoritative', async ({ browser }) => {
   const alice = await connectPlayer(browser, serverUrl, 'survival-alice', 'Alice', LEGACY_SECRETS['survival-alice'])
   const bob = await connectPlayer(browser, serverUrl, 'survival-bob', 'Bob', LEGACY_SECRETS['survival-bob'])
 
@@ -383,6 +383,22 @@ test('keeps Survival inventory, vitals, entities, vehicles, and reconnect state 
     await expect.poll(async () => (await snapshot(bob.page)).renderedEntities.some(
       (entity) => entity.kind === 'dropped_item',
     )).toBe(false)
+  } finally {
+    await Promise.all([alice.context.close(), bob.context.close()])
+  }
+})
+
+test('keeps vehicle movement authoritative across reconnect', async ({ browser }) => {
+  const alice = await connectPlayer(browser, serverUrl, 'survival-alice', 'Alice', LEGACY_SECRETS['survival-alice'])
+  const bob = await connectPlayer(browser, serverUrl, 'survival-bob', 'Bob', LEGACY_SECRETS['survival-bob'])
+
+  try {
+    await expect.poll(() => authoritativeEntity(alice.page, 'survival-target')).toMatchObject({ kind: 'villager' })
+    const revisionBeforeAttack = await revision(alice.page)
+    await entityCommand(alice.page, { entityId: 'survival-target', action: 'attack' })
+    await expect.poll(() => revision(alice.page)).toBeGreaterThan(revisionBeforeAttack)
+    await entityCommand(alice.page, { entityId: 'survival-target', action: 'attack' })
+    await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toBeUndefined()
 
     await Promise.all([alice.page, bob.page].map((page) => page.evaluate(() => {
       const canvas = document.querySelector('#game-canvas')
@@ -393,6 +409,7 @@ test('keeps Survival inventory, vitals, entities, vehicles, and reconnect state 
         if (rejection !== '') rejections.push(rejection)
       }).observe(canvas ?? document.body, { attributes: true, attributeFilter: ['data-multiplayer-rejection'] })
     })))
+    const revisionBeforeMount = await revision(alice.page)
     await Promise.all([
       entityCommand(alice.page, { entityId: 'survival-boat', action: 'mount' }),
       entityCommand(bob.page, { entityId: 'survival-boat', action: 'mount' }),
@@ -407,7 +424,7 @@ test('keeps Survival inventory, vitals, entities, vehicles, and reconnect state 
     }).toBe(1)
     const aliceRejected = await mountRejection(alice.page)
     const rider = aliceRejected ? bob.page : alice.page
-    await expect.poll(() => revision(rider)).toBeGreaterThanOrEqual(9)
+    await expect.poll(() => revision(rider)).toBeGreaterThan(revisionBeforeMount)
     const revisionBeforeMove = await revision(rider)
     const movedTo = { x: PLAYER_AT.x, y: PLAYER_AT.y, z: PLAYER_AT.z + 2 }
     await entityCommand(rider, { entityId: 'survival-boat', action: 'move', direction: 'backward' })
@@ -419,7 +436,7 @@ test('keeps Survival inventory, vitals, entities, vehicles, and reconnect state 
     await expect.poll(() => revision(rider)).toBeGreaterThan(revisionBeforeDismount)
 
     await bob.page.close()
-    await expect(alice.page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-player-count', '1')
+    await expect(alice.page.locator('#game-canvas'), 'Alice sees Bob disconnect').toHaveAttribute('data-multiplayer-player-count', '1')
     const reconnectedBob = await bob.context.newPage()
     const bobUrl = new URL(bob.url)
     const bobRegistrationTokenKey = `mc-compose:multiplayer-registration:${JSON.stringify([serverUrl, bob.sessionId, 'survival-bob'])}`
@@ -428,22 +445,23 @@ test('keeps Survival inventory, vitals, entities, vehicles, and reconnect state 
       window.sessionStorage.setItem(key, token)
     }, { key: bobRegistrationTokenKey, token: LEGACY_SECRETS['survival-bob'] })
     await reconnectedBob.goto(bobUrl.href)
-    await expect(reconnectedBob.locator('body')).toHaveAttribute(
+    await expect(reconnectedBob.locator('body'), 'Bob boots after reconnect').toHaveAttribute(
       'data-mc-compose-boot',
       'running',
       { timeout: BOOT_TIMEOUT_MS },
     )
-    await expect(reconnectedBob.locator('#game-canvas')).toHaveAttribute(
+    await expect(reconnectedBob.locator('#game-canvas'), 'Bob connects after reconnect').toHaveAttribute(
       'data-multiplayer-connection',
       'connected',
       { timeout: BOOT_TIMEOUT_MS },
     )
-    await expect.poll(() => authoritativeEntity(reconnectedBob, 'survival-boat')).toMatchObject({ feetPosition: movedTo })
-    await expect.poll(async () => (await snapshot(reconnectedBob)).renderedEntities.some(
-      (entity) => entity.id === 'authoritative:survival-target' || entity.kind === 'dropped_item',
-    )).toBe(false)
-    await expect.poll(async () => (await snapshot(reconnectedBob)).vitals.healthPoints).toBe(18)
-    await expect.poll(async () => (await snapshot(reconnectedBob)).inventory.slots[0]).toBeNull()
+    await expect.poll(() => authoritativeEntity(reconnectedBob, 'survival-boat'), { message: 'Bob sees the moved boat after reconnect' }).toMatchObject({ feetPosition: movedTo })
+    await expect.poll(() => authoritativeEntity(reconnectedBob, 'survival-target'), { message: 'Bob sees the defeated target absent after reconnect' }).toBeUndefined()
+    await expect.poll(async () => (await snapshot(reconnectedBob)).renderedEntities.filter(
+      (entity) => entity.kind === 'dropped_item',
+    ), { message: 'Bob sees no picked-up drops after reconnect' }).toEqual([])
+    await expect.poll(async () => (await snapshot(reconnectedBob)).vitals.healthPoints, { message: 'Bob retains health after reconnect' }).toBe(18)
+    await expect.poll(async () => (await snapshot(reconnectedBob)).inventory.slots[0], { message: 'Bob retains an empty first inventory slot after reconnect' }).toBeNull()
   } finally {
     await Promise.all([alice.context.close(), bob.context.close()])
   }
