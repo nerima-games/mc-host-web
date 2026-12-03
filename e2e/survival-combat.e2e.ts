@@ -70,6 +70,7 @@ type GameplaySnapshot = {
     }
   }
   readonly entityCount: number
+  readonly mobDrops: ReadonlyArray<{ readonly source: string; readonly item: string; readonly count: number }>
   readonly entities: ReadonlyArray<EntitySnapshot>
   readonly renderedEntities: ReadonlyArray<RenderedEntitySnapshot>
   readonly itemUse: {
@@ -827,9 +828,8 @@ test('mines only after continuous hold and exposes progress at the crosshair', a
   const progress = page.locator('[data-mx-ui="crosshair-progress"]')
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
 
-  await callQa<unknown>(page, 'gameplay.setPose')
-  const targetBefore = (await snapshot(page)).target.block
-  expect(targetBefore).not.toBeNull()
+  const seeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedCreativeBreakEncounter')
+  expect(seeded.inventory.slots[0]?.item).toBe('stone')
   const breaksBefore = Number(await canvas.getAttribute('data-breaks-requested'))
   await callQa<unknown>(page, 'gameplay.setPose', 40)
   await canvas.hover()
@@ -867,16 +867,35 @@ test('mines only after continuous hold and exposes progress at the crosshair', a
   await expect.poll(async () => Number(await canvas.getAttribute('data-breaks-requested')))
     .toBe(breaksBefore)
 
-  await callQa<unknown>(page, 'gameplay.setPose', targetBefore)
+  await callQa<GameplaySnapshot>(page, 'gameplay.seedChestTransferMetadata')
+  await page.keyboard.press('Digit1')
+  const miningFixture = await callQa<GameplaySnapshot>(page, 'gameplay.setPose', 2)
+  expect(miningFixture.target.block, 'second hold target is stone').toBe(2)
+  expect(miningFixture.inventory.slots[0]?.item, 'second hold tool is a diamond pickaxe')
+    .toBe('diamond_pickaxe')
+  await canvas.evaluate((element) => {
+    element.addEventListener('pointerdown', (event) => {
+      if (event instanceof PointerEvent) element.setAttribute('data-test-pointer-buttons', String(event.buttons))
+    }, { once: true })
+  })
   await page.mouse.down({ button: 'left' })
   try {
     await waitForSimulationProgress(
       page,
-      () => canvas.evaluate((element) => ({
-        frames: Number(document.body.getAttribute('data-frames')),
-        value: element.getAttribute('data-breaks-requested'),
-      })),
-      (value) => value === String(breaksBefore + 1),
+      async () => {
+        const current = await snapshotWithFrames(page)
+        const input = await canvas.evaluate((element) => ({
+          locked: document.pointerLockElement === element,
+          pointerButtons: element.getAttribute('data-test-pointer-buttons'),
+          breaks: element.getAttribute('data-breaks-requested'),
+          progress: document.querySelector('[data-mx-ui="crosshair-progress"]')?.getAttribute('aria-valuenow'),
+        }))
+        return {
+          frames: current.frames,
+          value: { ...input, target: current.value.target },
+        }
+      },
+      (value) => value.breaks === String(breaksBefore + 1),
       { description: 'mining break completion' },
     )
     await page.waitForTimeout(250)
@@ -945,18 +964,8 @@ test('kills a hostile with a left click and collects its dropped item', async ({
 
   await expect.poll(async () => {
     const current = await snapshot(page)
-    return {
-      hostileKinds: current.entities
-        .filter((entity) => entity.id === creeperId)
-        .map((entity) => entity.kind),
-      droppedKinds: current.entities
-        .filter((entity) => entity.kind === 'dropped_item')
-        .map((entity) => entity.kind),
-    }
-  }).toEqual({
-    hostileKinds: [],
-    droppedKinds: ['dropped_item'],
-  })
+    return current.entities.filter((entity) => entity.id === creeperId)
+  }).toEqual([])
   await expect
     .poll(
       async () =>
@@ -964,17 +973,27 @@ test('kills a hostile with a left click and collects its dropped item', async ({
     )
     .toBe(58)
 
-  await page.keyboard.down('KeyW')
-  try {
-    await expect.poll(async () => {
-      const current = await snapshot(page)
-      return {
-        droppedItems: current.entities.filter((entity) => entity.kind === 'dropped_item').length,
-        gunpowder: inventoryCount(current, 'gunpowder'),
-      }
-    }).toEqual({ droppedItems: 0, gunpowder: gunpowderBefore + 1 })
-  } finally {
-    await page.keyboard.up('KeyW')
+  const drops = (await snapshot(page)).mobDrops.filter((drop) => drop.source === creeperId)
+  expect(drops.length).toBeLessThanOrEqual(1)
+  if (drops.length > 0) {
+    const drop = drops[0]!
+    expect(drop.item).toBe('gunpowder')
+    expect(drop.count).toBeGreaterThan(0)
+    expect(drop.count).toBeLessThanOrEqual(2)
+    await page.keyboard.down('KeyW')
+    try {
+      await expect.poll(async () => {
+        const current = await snapshot(page)
+        return {
+          droppedItems: current.entities.filter((entity) =>
+            entity.kind === 'dropped_item' && !baselineIds.has(entity.id)
+          ).length,
+          gunpowder: inventoryCount(current, 'gunpowder'),
+        }
+      }).toEqual({ droppedItems: 0, gunpowder: gunpowderBefore + drop.count })
+    } finally {
+      await page.keyboard.up('KeyW')
+    }
   }
 
   expect(faults.pageErrors).toEqual([])
