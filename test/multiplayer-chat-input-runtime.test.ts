@@ -88,6 +88,27 @@ describe('H4b multiplayer chat input path', () => {
     expect(chat.hidden).toBe(false)
   })
 
+  it('stops mouse input from the chat send button before it reaches window', () => {
+    const form = new FakeElement()
+    const button = new FakeElement()
+    form.append(button)
+    const context: MultiplayerChatInputContext = {
+      multiplayer: undefined,
+      ui: {
+        multiplayerChat: new FakeElement() as unknown as HTMLElement,
+        multiplayerChatForm: form as unknown as HTMLFormElement,
+        multiplayerChatInput: new FakeElement() as unknown as HTMLInputElement,
+      },
+      state: { multiplayerHandshakeComplete: false },
+    }
+    installMultiplayerChatInputListeners(context)
+
+    const stopPropagation = vi.fn()
+    form.dispatch('mousedown', button, { stopPropagation })
+
+    expect(stopPropagation).toHaveBeenCalledOnce()
+  })
+
   it('registers the tested chat visibility and input helpers in multiplayer client startup order', () => {
     const clientFactory = multiplayerClientSource.indexOf('export const createMultiplayerClient =')
     const setVisibility = multiplayerClientSource.indexOf(

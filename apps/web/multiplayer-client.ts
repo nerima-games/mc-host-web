@@ -212,6 +212,7 @@ export const installMultiplayerChatInputListeners = (clientContext: MultiplayerC
     Effect.runSync(currentMultiplayer.host.enqueueOutbound(command))
     clientContext.ui.multiplayerChatInput.value = ''
   })
+  clientContext.ui.multiplayerChatForm.addEventListener('mousedown', (event) => event.stopPropagation())
   for (const eventName of ['keydown', 'keyup'] as const) {
     clientContext.ui.multiplayerChatInput.addEventListener(eventName, (event) => event.stopPropagation())
   }
