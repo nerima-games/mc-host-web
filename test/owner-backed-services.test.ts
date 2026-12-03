@@ -7,11 +7,14 @@ import {
   MonotonicTimeSecs,
   position,
   PositionAxis,
+  RecipeGridDimension,
+  RecipeStationTag,
   WorldId,
 } from '@nerima-games/mc-kernel'
 import {
   EntityHealthPoints,
   EntityKind,
+  itemStack,
   makeCropService,
   makeSimFrameState,
   makeTimeService,
@@ -21,6 +24,7 @@ import {
   simStages,
   WorldCommitCoordinator,
   WorldRevisionConflict,
+  type CraftGrid,
   type EntityManagerApi,
   type InventoryServiceApi,
   type PlayerServiceApi,
@@ -139,6 +143,43 @@ describe('owner-backed views', () => {
       expect(Effect.runSync(view.inventory.add('stone', 5))).toBe(0)
       const owner = snapshotOf(coordinator.snapshot(GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema))
       expect(totalOf(owner.state.inventory.slots, 'stone')).toBe(5)
+    })
+
+    it('crafting forwards the station context to the owner', async () => {
+      const { coordinator, view } = await makeHarness()
+      Effect.runSync(view.inventory.add('oak_planks', 3))
+      Effect.runSync(view.inventory.add('stick', 2))
+      const planks = Result.getOrThrow(itemStack('oak_planks', 1))
+      const sticks = Result.getOrThrow(itemStack('stick', 1))
+      const grid: CraftGrid = {
+        width: RecipeGridDimension(3),
+        height: RecipeGridDimension(3),
+        cells: [
+          planks,
+          planks,
+          planks,
+          undefined,
+          sticks,
+          undefined,
+          undefined,
+          sticks,
+          undefined,
+        ],
+      }
+      const context = { station: RecipeStationTag('crafting_table') }
+
+      expect(Effect.runSync(view.inventory.previewCraft(grid))).toEqual({ _tag: 'NoMatch' })
+      expect(Effect.runSync(view.inventory.previewCraft(grid, context))).toMatchObject({
+        _tag: 'Match',
+        output: { item: 'wooden_pickaxe', count: 1 },
+      })
+      expect(Effect.runSync(view.inventory.craft(grid, context))).toMatchObject({
+        _tag: 'Crafted',
+        output: { item: 'wooden_pickaxe', count: 1 },
+      })
+
+      const owner = snapshotOf(coordinator.snapshot(GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema))
+      expect(totalOf(owner.state.inventory.slots, 'wooden_pickaxe')).toBe(1)
     })
 
     it('vitals', async () => {

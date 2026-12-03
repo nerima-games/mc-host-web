@@ -1,5 +1,11 @@
 import { Effect, Result } from 'effect'
-import { RecipeGridDimension, splitItemStack, TransferQuantity } from '@nerima-games/mc-kernel'
+import {
+  RecipeGridDimension,
+  RecipeStationTag,
+  splitItemStack,
+  TransferQuantity,
+  type RecipeMatchContext,
+} from '@nerima-games/mc-kernel'
 import {
   itemStack,
   type CraftGrid,
@@ -88,6 +94,12 @@ export type InventoryInteractionOptions = {
 }
 
 const PLAYER_GRID_SIDE = RecipeGridDimension(2)
+const CRAFTING_TABLE_GRID_SIDE = RecipeGridDimension(3)
+const CRAFTING_TABLE_CONTEXT: RecipeMatchContext = { station: RecipeStationTag('crafting_table') }
+const matchContextFor = (grid: CraftGrid): RecipeMatchContext | undefined =>
+  grid.width === CRAFTING_TABLE_GRID_SIDE && grid.height === CRAFTING_TABLE_GRID_SIDE
+    ? CRAFTING_TABLE_CONTEXT
+    : undefined
 const ONE_ITEM = TransferQuantity(1)
 
 const emptyGrid = (
@@ -336,7 +348,7 @@ export const createInventoryInteraction = (
   const preview = (): Effect.Effect<InventoryInteractionState> => Effect.suspend(() => {
     if (crafting) return Effect.succeed(state())
     const grid = current.grid
-    return Effect.map(service.previewCraft(grid), (match) => {
+    return Effect.map(service.previewCraft(grid, matchContextFor(grid)), (match) => {
       if (crafting) return state()
       current = { ...current, preview: match, status: undefined }
       return state()
@@ -350,7 +362,7 @@ export const createInventoryInteraction = (
       crafting = true
       const grid = current.grid
       return Effect.ensuring(
-        Effect.flatMap(service.craft(grid), (result) => {
+        Effect.flatMap(service.craft(grid, matchContextFor(grid)), (result) => {
           if (result._tag !== 'Crafted') {
             current = { ...current, preview: undefined, status: result }
             return Effect.succeed(state())
@@ -366,7 +378,7 @@ export const createInventoryInteraction = (
             }
             options.onCrafted?.()
 
-            return Effect.matchCauseEffect(service.previewCraft(current.grid), {
+            return Effect.matchCauseEffect(service.previewCraft(current.grid, matchContextFor(current.grid)), {
               onFailure: () => Effect.succeed(state()),
               onSuccess: (match) => {
                 current = { ...current, preview: match }
@@ -396,7 +408,7 @@ export const createInventoryInteraction = (
       }
       options.onCrafted?.()
       return Effect.ensuring(
-        Effect.matchCauseEffect(service.previewCraft(current.grid), {
+        Effect.matchCauseEffect(service.previewCraft(current.grid, matchContextFor(current.grid)), {
           onFailure: () => Effect.succeed(state()),
           onSuccess: (match) => Effect.sync(() => {
             current = { ...current, preview: match }

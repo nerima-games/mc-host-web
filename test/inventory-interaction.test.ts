@@ -10,11 +10,13 @@ import {
   type InventoryClick,
   type InventoryClickResult,
   type RecipeMatch,
+  type RecipeMatchContext,
 } from '@nerima-games/mc-sim'
 import {
   itemComponentPatch,
   RecipeGridDimension,
   RecipeId,
+  RecipeStationTag,
   shapelessRecipe,
   type ItemType,
 } from '@nerima-games/mc-kernel'
@@ -60,6 +62,8 @@ const makeService = (options: {
   const addCalls: Array<{ readonly item: ItemType; readonly count: number }> = []
   const previewCalls: Array<CraftGrid> = []
   const craftCalls: Array<CraftGrid> = []
+  const previewContexts: Array<RecipeMatchContext | undefined> = []
+  const craftContexts: Array<RecipeMatchContext | undefined> = []
   let previewIndex = 0
   let craftIndex = 0
   return {
@@ -67,6 +71,8 @@ const makeService = (options: {
     addCalls,
     previewCalls,
     craftCalls,
+    previewContexts,
+    craftContexts,
     service: {
       add: (item: ItemType, count: number) => Effect.sync(() => {
         addCalls.push({ item, count })
@@ -77,14 +83,16 @@ const makeService = (options: {
           options.clickResult ?? { _tag: 'NoChange', carried: click.carried },
         ),
       snapshot: Effect.succeed(inventory),
-      previewCraft: (grid: CraftGrid) =>
+      previewCraft: (grid: CraftGrid, context?: RecipeMatchContext) =>
         Effect.sync((): RecipeMatch => {
           previewCalls.push(grid)
+          previewContexts.push(context)
           return options.previews?.[previewIndex++] ?? options.preview ?? noMatch
         }),
-      craft: (grid: CraftGrid) =>
+      craft: (grid: CraftGrid, context?: RecipeMatchContext) =>
         Effect.sync((): CraftResult => {
           craftCalls.push(grid)
+          craftContexts.push(context)
           return options.crafts?.[craftIndex++] ?? options.craft ?? { _tag: 'NoMatch' }
         }),
     },
@@ -377,6 +385,70 @@ describe('inventory interaction', () => {
     expect(fixture.craftCalls[0]).toMatchObject({ width: 3, height: 3 })
     expect(fixture.previewCalls[0]).toMatchObject({ width: 3, height: 3 })
     expect(fixture.previewCalls[0]?.cells).toHaveLength(9)
+  })
+
+  it('sends the crafting table station for a 3x3 grid and no station for the 2x2 grid', () => {
+    const crafted: CraftResult = {
+      _tag: 'Crafted',
+      recipeId: planksRecipe.id,
+      output: stackOf('oak_planks', 4),
+    }
+    const craftingTable = { station: RecipeStationTag('crafting_table') }
+
+    const tableFixture = makeService({ craft: crafted, preview: noMatch })
+    const tableInteraction = createInventoryInteraction(tableFixture.service)
+    tableInteraction.configureGrid(RecipeGridDimension(3), RecipeGridDimension(3))
+    placeLog(tableInteraction, 0)
+    Effect.runSync(tableInteraction.preview())
+    Effect.runSync(tableInteraction.craftOnce())
+    Effect.runSync(tableInteraction.confirmCraftOnce())
+
+    expect(tableFixture.previewContexts).toEqual([craftingTable, craftingTable, craftingTable])
+    expect(tableFixture.craftContexts).toEqual([craftingTable])
+
+    const fixture = makeService({ craft: crafted, preview: noMatch })
+    const interaction = createInventoryInteraction(fixture.service)
+    placeLog(interaction, 0)
+    Effect.runSync(interaction.preview())
+    Effect.runSync(interaction.craftOnce())
+    Effect.runSync(interaction.confirmCraftOnce())
+
+    expect(fixture.previewContexts).toEqual([undefined, undefined, undefined])
+    expect(fixture.craftContexts).toEqual([undefined])
+  })
+
+  it('crafts a wooden pickaxe from a 3x3 grid through the station context', () => {
+    const initial: Inventory = {
+      slots: [stackOf('oak_planks', 3), stackOf('stick', 2), ...emptyInventory().slots.slice(2)],
+    }
+    const service = Effect.runSync(makeInventoryService(initial))
+    const interaction = createInventoryInteraction(service, { consumeCraftingGrid: true })
+    interaction.configureGrid(RecipeGridDimension(3), RecipeGridDimension(3))
+    for (const cell of [0, 1, 2]) {
+      Effect.runSync(interaction.pickupInventoryItem(0))
+      interaction.interactCraftingCell(cell)
+    }
+    for (const cell of [4, 7]) {
+      Effect.runSync(interaction.pickupInventoryItem(1))
+      interaction.interactCraftingCell(cell)
+    }
+
+    const previewed = Effect.runSync(interaction.preview())
+    expect(previewed.preview).toMatchObject({
+      _tag: 'Match',
+      recipe: { id: 'minecraft:wooden-pickaxe' },
+      output: { item: 'wooden_pickaxe', count: 1 },
+    })
+
+    const result = Effect.runSync(interaction.craftOnce())
+
+    expect(result.status).toMatchObject({
+      _tag: 'Crafted',
+      output: { item: 'wooden_pickaxe', count: 1 },
+    })
+    const craftedSlot = Effect.runSync(service.snapshot).slots
+      .find((slot) => slot?.item === 'wooden_pickaxe')
+    expect(craftedSlot).toMatchObject({ item: 'wooden_pickaxe', count: 1 })
   })
 
   it.each<CraftResult>([
