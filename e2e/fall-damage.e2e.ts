@@ -4,6 +4,7 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { FIXED_TICK_SECS, HOST_MAX_CATCH_UP_TICKS, ticksBetween } from './helpers/ticks'
 
 type GameplaySnapshot = {
   readonly pose: {
@@ -47,23 +48,43 @@ const damageBudgetHealth = (initial: GameplaySnapshot, current: GameplaySnapshot
   return current.vitals.healthPoints - heals
 }
 
-const waitForLanding = async (page: Page, initial: GameplaySnapshot, healthPoints: number) => {
+const waitForLanding = async (
+  page: Page,
+  initial: GameplaySnapshot,
+  healthPoints: number,
+  initialFrames: number,
+) => {
   let previous = initial
   let previousFrames: number | undefined
   const read = async () => {
     const current = await snapshotWithFrames(page)
     const value = current.value
+    const framesElapsed = current.frames - (previousFrames ?? initialFrames)
     expect(value.pose.feetPosition.x).toBe(initial.pose.feetPosition.x)
     expect(value.pose.feetPosition.z).toBe(initial.pose.feetPosition.z)
-    expect(value.environmentalContact.simulationElapsedSecs
-      - previous.environmentalContact.simulationElapsedSecs).toBeLessThan(0.5)
+    const elapsedSecs = value.environmentalContact.simulationElapsedSecs
+      - previous.environmentalContact.simulationElapsedSecs
+    const elapsedTicks = ticksBetween(
+      previous.environmentalContact.simulationElapsedSecs,
+      value.environmentalContact.simulationElapsedSecs,
+    )
+    expect(elapsedSecs).toBeCloseTo(elapsedTicks * FIXED_TICK_SECS, 9)
+    expect(elapsedTicks).toBeGreaterThanOrEqual(0)
+    // The host caps one render frame at HOST_MAX_CATCH_UP_TICKS ticks, and a
+    // poll can span more than one frame, so the bound scales with the frames it covers.
+    expect(elapsedTicks).toBeLessThanOrEqual(HOST_MAX_CATCH_UP_TICKS * framesElapsed)
     expect(value.environmentalContact.simulationElapsedSecs)
       .toBeGreaterThanOrEqual(previous.environmentalContact.simulationElapsedSecs)
     if (previousFrames !== undefined) expect(current.frames).toBeGreaterThan(previousFrames)
     const heals = regenerationHeals(initial.vitals, value.vitals)
     const previousHeals = regenerationHeals(initial.vitals, previous.vitals)
     expect(heals).toBeGreaterThanOrEqual(previousHeals)
-    if (heals > previousHeals) expect(value.vitals.foodTimerSecs).toBeLessThan(previous.vitals.foodTimerSecs)
+    // A heal consumes one regeneration interval from the food timer. A frame
+    // can run 10 ticks, exactly one fast-regen interval (0.5 s), so the timer
+    // may return to its previous value: it grew by less than the elapsed time.
+    if (heals > previousHeals) {
+      expect(value.vitals.foodTimerSecs).toBeLessThan(previous.vitals.foodTimerSecs + elapsedSecs)
+    }
     previous = value
     previousFrames = current.frames
     return { frames: current.frames, value: { snapshot: value, adjustedHealth: damageBudgetHealth(initial, value) } }
@@ -85,10 +106,10 @@ const waitForLanding = async (page: Page, initial: GameplaySnapshot, healthPoint
 
 test('keeps a normal-physics fall within the safe distance harmless', async ({ page }) => {
   const faults = await startRunningGame(page)
-  const seeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedSafeFall')
+  const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedSafeFall')
   expect(seeded.pose.feetPosition.y - 65).toBeLessThanOrEqual(3)
 
-  const read = await waitForLanding(page, seeded, 20)
+  const read = await waitForLanding(page, seeded, 20, frames)
   await page.waitForTimeout(150)
   expect((await read()).value.adjustedHealth).toBe(20)
   expect(faults.pageErrors).toEqual([])
@@ -97,10 +118,10 @@ test('keeps a normal-physics fall within the safe distance harmless', async ({ p
 
 test('applies ceil(distance - 3) once for a damaging landing', async ({ page }) => {
   const faults = await startRunningGame(page)
-  const seeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
+  const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
   expect(seeded.pose.feetPosition.y - 65).toBe(7)
 
-  const read = await waitForLanding(page, seeded, 16)
+  const read = await waitForLanding(page, seeded, 16, frames)
   await page.waitForTimeout(150)
   expect((await read()).value.adjustedHealth).toBe(16)
   expect(faults.pageErrors).toEqual([])
@@ -132,8 +153,8 @@ test('uses the existing death and respawn flow for a lethal landing', async ({ p
 
 test('does not replay a consumed landing after a dimension change', async ({ page }) => {
   const faults = await startRunningGame(page)
-  const seeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
-  await waitForLanding(page, seeded, 16)
+  const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
+  await waitForLanding(page, seeded, 16, frames)
 
   const changed = await callQa<GameplaySnapshot>(page, 'gameplay.enterNether')
   expect(changed.dimension).toBe('nether')
