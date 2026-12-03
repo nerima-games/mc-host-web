@@ -401,7 +401,7 @@ const makeInventoryView = (
     reset: write(inventory.reset, toCommit),
     recipes: inventory.recipes,
     previewCraft: inventory.previewCraft,
-    craft: (grid) => write(inventory.craft(grid), toCommit),
+    craft: (grid, context) => write(inventory.craft(grid, context), toCommit),
   }))
 }
 
