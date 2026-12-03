@@ -182,13 +182,25 @@ test.describe('player inventory experience', () => {
     })
 
     test('progresses from wood through diamond and mines obsidian', async ({ page }) => {
-    // Wood/crafting/mining plus a 3-ingot smelt, end to end. The furnace
-    // fuel and smelt waits below are simulation-gated (see
-    // waitForSimulationProgress) rather than wall-clock-bound, so this outer
-    // budget only needs to be a coarse backstop against a genuine hang — it
-    // does not need to track a per-ingot pace estimate the way the removed
-    // wall-clock waits did.
-    test.setTimeout(300_000)
+    // Wood/crafting/mining plus a 3-ingot smelt, end to end. The smelt waits
+    // below are simulation-gated (see waitForSimulationProgress) rather than
+    // wall-clock-bound, so this outer budget only needs to be a coarse
+    // backstop against a genuine hang.
+    const TEST_TIMEOUT_MS = 300_000
+    test.setTimeout(TEST_TIMEOUT_MS)
+    const testStartedAt = Date.now()
+    // waitForSimulationProgress derives its default backstop from this test's
+    // TOTAL timeout rather than the time left, so a wait that starts late in
+    // the test can only fail after Playwright's outer timeout has fired.
+    // Bounding the furnace waits by the remaining budget keeps their own
+    // diagnostics ahead of the outer timeout.
+    const TEST_TIMEOUT_MARGIN_MS = 15_000
+    const MIN_WAIT_BACKSTOP_MS = 5_000
+    const remainingFurnaceWaitMs = (): number =>
+      Math.max(
+        MIN_WAIT_BACKSTOP_MS,
+        TEST_TIMEOUT_MS - (Date.now() - testStartedAt) - TEST_TIMEOUT_MARGIN_MS,
+      )
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedWoodenPickaxeProgression')
@@ -439,38 +451,33 @@ test.describe('player inventory experience', () => {
         value: element.getAttribute('aria-label'),
       }))
 
-    // Fuel consumption and smelt progress are both simulation-gated — the
-    // transfer and the cook time only advance once the simulation ticks far
-    // enough — see waitForSimulationProgress. The smelt output specifically
-    // has been observed taking upwards of a minute under CI contention for
-    // 3 ingots, so its backstop is set well above the helper's default.
+    // Coal ignites and is consumed in the same frame as the click, so the
+    // fuel slot never paints `Coal, 1`. Cook progress is the first stable
+    // observable that the fuel was accepted.
     await furnaceFuel.click()
-    await waitForSimulationProgress(
-      page,
-      () => readFurnaceSlot(furnaceFuel),
-      (label) => label !== null && /, Coal, 1$/.test(label),
-      { description: 'furnace fuel insertion' },
-    )
     // Cook progress only leaves 0 once the simulation has ticked the
-    // furnace forward at least once — the same gating as the fuel and
-    // output waits above, just missed when those were routed. A bare
-    // `expect(...).not.toHaveAttribute` here falls back to Playwright's
-    // default 5s real-time budget, which is exactly the wall-clock
-    // assumption waitForSimulationProgress exists to avoid.
+    // furnace forward at least once. A bare `expect(...).not.toHaveAttribute`
+    // here falls back to Playwright's default 5s real-time budget, which is
+    // exactly the wall-clock assumption waitForSimulationProgress exists to
+    // avoid. Each wait below is bounded by the remaining test budget so it
+    // reports its own error before the 300s test timeout.
     await waitForSimulationProgress(
       page,
       () => cookProgress.evaluate((element) => ({
         frames: Number(document.body.getAttribute('data-frames')),
         value: element.getAttribute('aria-valuenow'),
       })),
-      (value) => value !== '0',
-      { description: 'furnace cook progress leaves zero' },
+      (value) => value !== null && value !== '0',
+      { description: 'furnace cook progress leaves zero', backstopMs: remainingFurnaceWaitMs() },
     )
     await waitForSimulationProgress(
       page,
       () => readFurnaceSlot(furnaceOutput),
       (label) => label !== null && /, Iron Ingot, 3$/.test(label),
-      { description: 'furnace smelting progress (3 iron ingots)', backstopMs: 150_000 },
+      {
+        description: 'furnace smelting progress (3 iron ingots)',
+        backstopMs: remainingFurnaceWaitMs(),
+      },
     )
 
     await furnaceOutput.click()
