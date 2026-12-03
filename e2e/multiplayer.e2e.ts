@@ -242,7 +242,7 @@ const receiveMessageWithTag = async (reader: WireMessageReader, tag: string): Pr
 }
 
 const expectOutOfBoundsPlacementRejection = async (
-  revision: number,
+  minimumRevision: number,
   serverUrl = E2E_MULTIPLAYER_URL,
 ): Promise<void> => {
   const socket = new WebSocket(serverUrl)
@@ -265,17 +265,22 @@ const expectOutOfBoundsPlacementRejection = async (
       name: 'Invalid Mutation Probe',
       at: { x: 0, y: 64, z: 0 },
     } as NetworkMessage))
-    expect(await reader.next()).toMatchObject({ _tag: 'WorldSnapshot', revision })
+    const worldSnapshot: WireMessage = await reader.next()
+    expect(worldSnapshot).toMatchObject({ _tag: 'WorldSnapshot' })
+    const revision = worldSnapshot['revision']
+    if (typeof revision !== 'number') throw new Error('world snapshot lacks a numeric revision')
+    expect(revision).toBeGreaterThanOrEqual(minimumRevision)
 
     const stone = Option.getOrThrow(blockIdOf('stone'))
     const state = Result.getOrThrow(Result.flatMap(
       defaultBlockState(stone),
       (values) => encodeBlockState(stone, values),
     ))
+    const at = { x: 30_000_001, y: 64, z: 0 }
     socket.send(encode({
       _tag: 'BlockPlace',
       player: 'invalid-mutation-e2e',
-      at: { x: 30_000_001, y: 64, z: 0 },
+      at,
       block: 'stone',
       state,
     } as NetworkMessage))
@@ -283,6 +288,7 @@ const expectOutOfBoundsPlacementRejection = async (
       _tag: 'BlockMutationRejected',
       operation: 'place',
       reason: 'out-of-bounds',
+      at,
       revision,
     })
   } finally {
@@ -737,9 +743,12 @@ test('synchronizes two Creative browser sessions through the authoritative serve
       (await snapshot(alice.page)).pose.feetPosition.x - authoritativeX,
     )).toBeLessThan(2)
 
+    // Revisions can advance from unrelated updates, so the probe uses its join snapshot and the clients only need agreement, floored at revisionAfterBreak.
     await expectOutOfBoundsPlacementRejection(revisionAfterBreak, server.url)
     await expect(aliceCanvas).toHaveAttribute('data-multiplayer-player-count', '2')
-    expect(await canvasRevision(alice.page)).toBe(revisionAfterBreak)
+    await expect.poll(async () => (await canvasRevision(alice.page)) - (await canvasRevision(bob.page)))
+      .toBe(0)
+    expect(await canvasRevision(alice.page)).toBeGreaterThanOrEqual(revisionAfterBreak)
 
     await bob.page.close()
     await expect(aliceCanvas).toHaveAttribute('data-multiplayer-player-count', '1')
@@ -754,7 +763,9 @@ test('synchronizes two Creative browser sessions through the authoritative serve
       'data-multiplayer-player-count',
       '2',
     )
-    await expect.poll(() => canvasRevision(reconnectedBob)).toBe(revisionAfterBreak)
+    await expect.poll(async () => (await canvasRevision(reconnectedBob)) - (await canvasRevision(alice.page)))
+      .toBe(0)
+    expect(await canvasRevision(reconnectedBob)).toBeGreaterThanOrEqual(revisionAfterBreak)
     await expect.poll(async () => (await snapshot(reconnectedBob)).ignitionTarget.block).toBe(0)
   } finally {
     await playerContext.close()
