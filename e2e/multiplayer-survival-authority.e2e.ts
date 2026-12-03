@@ -90,7 +90,7 @@ const initialState = {
     {
       _tag: 'living',
       entityId: 'survival-target',
-      entityType: 'test-target',
+      entityType: 'villager',
       at: { x: PLAYER_AT.x + 1, y: PLAYER_AT.y, z: PLAYER_AT.z },
       health: 8,
       maxHealth: 20,
@@ -365,12 +365,12 @@ test('keeps Survival inventory, vitals, entities, vehicles, and reconnect state 
     await expect(aliceInventory).toBeHidden()
     await expect.poll(async () => (await snapshot(bob.page)).vitals.healthPoints).toBe(18)
     await expect.poll(async () => (await snapshot(bob.page)).inventory.slots[0]).toBeNull()
-    await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toMatchObject({ kind: 'test-target' })
+    await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toMatchObject({ kind: 'villager' })
 
     const revisionBeforeAttack = await revision(alice.page)
     await entityCommand(alice.page, { entityId: 'survival-target', action: 'attack' })
-    await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toMatchObject({ kind: 'test-target' })
-    await expect.poll(() => authoritativeEntity(alice.page, 'survival-target')).toMatchObject({ kind: 'test-target' })
+    await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toMatchObject({ kind: 'villager' })
+    await expect.poll(() => authoritativeEntity(alice.page, 'survival-target')).toMatchObject({ kind: 'villager' })
     await expect.poll(() => revision(alice.page)).toBeGreaterThan(revisionBeforeAttack)
     await entityCommand(alice.page, { entityId: 'survival-target', action: 'attack' })
     await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toBeUndefined()

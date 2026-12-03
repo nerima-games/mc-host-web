@@ -671,12 +671,12 @@ test('synchronizes two Creative browser sessions through the authoritative serve
 
     await expect.poll(async () => (await snapshot(alice.page)).renderedEntities).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'multiplayer:bob-e2e', kind: 'remote_player' }),
+        expect.objectContaining({ id: 'multiplayer:bob-e2e', kind: 'player' }),
       ]),
     )
     await expect.poll(async () => (await snapshot(bob.page)).renderedEntities).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'multiplayer:alice-e2e', kind: 'remote_player' }),
+        expect.objectContaining({ id: 'multiplayer:alice-e2e', kind: 'player' }),
       ]),
     )
 

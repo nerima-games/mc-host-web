@@ -3,7 +3,8 @@ import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { VehicleSchema } from '@nerima-games/mc-sim'
 import { createHostHotDispose } from '../apps/web/entrypoints/host-boot'
-import { LivingEntityState, PlayerName, WorldId } from '@nerima-games/mx-multiplayer'
+import { LivingEntityState, PlayerName, PrimedTntEntityState, WorldId } from '@nerima-games/mx-multiplayer'
+import { resolveEntityModel } from '@nerima-games/mc-render'
 import {
   createPlayerSessionRuntime,
   installPlayerLifecycle,
@@ -119,13 +120,35 @@ describe('player session runtime', () => {
     expect(projected).toEqual([
       { id: 'item:1', kind: 'dropped_item', feetPosition: localPosition, category: 'item' },
       { id: 'authoritative:mob:1', kind: 'zombie', feetPosition: { x: 3, y: 65, z: 4 }, category: 'hostile' },
-      { id: 'multiplayer:overworld', kind: 'remote_player', feetPosition: { x: 5, y: 65, z: 6 } },
+      { id: 'multiplayer:overworld', kind: 'player', feetPosition: { x: 5, y: 65, z: 6 } },
       { id: 'villager:loaded', kind: 'villager', feetPosition: { x: 7, y: 65, z: 8 } },
       { id: 'boat:overworld', kind: 'boat', feetPosition: { x: 9, y: 65, z: 10 }, facingRadians: 0.5 },
     ])
     expect(loadedPositions).toEqual([{ x: 7, y: 65, z: 8 }, { x: 70, y: 65, z: 8 }])
     Effect.runSync(runtime.syncRenderedEntities())
     expect(synced).toEqual([projected])
+  })
+
+  it('resolves host-assigned peer and primed TNT kinds against the render catalog', () => {
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getLocalEntities: () => [{ id: 'tnt:local', kind: 'primed_tnt', feetPosition: point(1, 65, 2) }],
+      getAuthoritativeEntities: () => [['tnt:authoritative', Schema.decodeUnknownSync(PrimedTntEntityState)({
+        _tag: 'primed-tnt', entityId: 'tnt:authoritative', at: { x: 3, y: 65, z: 4 }, burnedSecs: 0, owner: null,
+      })]],
+      getRemotePlayers: () => [['overworld', {
+        name: Schema.decodeUnknownSync(PlayerName)('overworld'),
+        world: Schema.decodeUnknownSync(WorldId)('overworld'),
+        at: { x: 5, y: 65, z: 6 },
+        facing: { yawRadians: 0, pitchRadians: 0 },
+      }]],
+    }))
+    const projection = runtime.entityRenderProjection()
+    if (Result.isFailure(projection)) throw new Error('entity projection failed')
+    const kinds = projection.success.map((entity) => entity.kind)
+    expect(kinds).toEqual(['tnt', 'tnt', 'player'])
+    for (const kind of kinds) {
+      expect(Result.isSuccess(resolveEntityModel(kind)), `unresolved kind: ${kind}`).toBe(true)
+    }
   })
 
   it('decodes runtime projectile descriptor ids into render identifiers', () => {
