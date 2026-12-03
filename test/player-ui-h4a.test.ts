@@ -214,6 +214,26 @@ describe('pointer lock pause menu', () => {
     expect(state.onFailure).not.toHaveBeenCalled()
   })
 
+  it('commits the pause before the overlay is visible so Save and Quit right after Escape is handled', async () => {
+    const state = makePauseMenu()
+    state.menu.handleEscape()
+    expect(state.getPaused()).toBe(true)
+    expect(state.parent.hidden).toBe(false)
+    expect(state.setPaused).toHaveBeenCalledExactlyOnceWith(true)
+    state.click('save-and-quit')
+    expect(state.requestFlush).toHaveBeenCalledOnce()
+    expect(state.drainSettingsWrites).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('/'))
+  })
+
+  it('opens the host settings dialog from Options without waiting for a frame', () => {
+    const state = makePauseMenu()
+    state.menu.handleEscape()
+    state.click('settings')
+    expect(state.onOpenSettings).toHaveBeenCalledExactlyOnceWith(DEFAULT_PLAYER_SETTINGS, state.parent.findAction('settings'))
+    expect(state.parent.inert).toBe(true)
+  })
+
   it('focuses Resume through the published view when pointer lock is lost', () => {
     const state = makePauseMenu()
     state.document.pointerLockElement = null
@@ -222,13 +242,14 @@ describe('pointer lock pause menu', () => {
     expect(state.getFocused()).toBe(state.parent.findAction('resume'))
   })
 
-  it('hides the optimistic pause view if pause is no longer allowed at the frame boundary', () => {
+  it('keeps the pause view hidden when pause is not allowed', () => {
     const state = makePauseMenu(false)
-    state.menu.handleEscape()
     state.setCanPause(false)
-    state.frame()
+    state.menu.handleEscape()
     expect(state.getPaused()).toBe(false)
+    expect(state.parent.hidden).toBe(true)
     expect(state.parent.children[0]?.children[0]?.attributes.has('hidden')).toBe(true)
+    expect(state.clearGameplayInput).not.toHaveBeenCalled()
   })
   it('pauses once on lock loss and clears gameplay input at the frame boundary', () => {
     const state = makePauseMenu()
@@ -361,14 +382,11 @@ describe('pointer lock pause menu', () => {
     expect(state.getFocused()).toBe(state.parent.findAction('resume'))
   })
 
-  it('defers host settings opening, restores Options focus on close, and leaves its Escape to settings', () => {
+  it('opens host settings synchronously, restores Options focus on close, and leaves its Escape to settings', () => {
     const state = makePauseMenu(false)
     state.menu.handleEscape()
-    state.frame()
     state.click('settings')
     expect(state.parent.inert).toBe(true)
-    expect(state.onOpenSettings).not.toHaveBeenCalled()
-    state.frame()
     expect(state.onOpenSettings).toHaveBeenCalledExactlyOnceWith(DEFAULT_PLAYER_SETTINGS, state.parent.findAction('settings'))
     state.closeSettings()
     state.frame()
@@ -686,8 +704,6 @@ describe('H4a player UI', () => {
     state.frame()
     expect(state.order).toEqual(['close:brewing', 'close:trade', 'close:inventory'])
     state.menu.handleEscape()
-    expect(state.getPaused()).toBe(false)
-    state.frame()
     expect(state.getPaused()).toBe(true)
     expect(state.gameShell.inert).toBe(true)
     expect(state.parent.hidden).toBe(false)
