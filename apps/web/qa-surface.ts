@@ -202,6 +202,7 @@ import {
   QA_WATER_PLACEMENT_POSE,
   QA_WATER_SIZE,
 } from './qa-fixtures'
+import { qaHostileEncounterDespawnIds, qaNaturalHostileDespawnIds } from './qa-hostile-encounter'
 import { type ChunkStreamingFailure } from './chunk-streaming'
 import { type RenderLightingSnapshot } from './render-lighting'
 import {
@@ -2583,14 +2584,15 @@ export const makeQaSurface = (
       swordSlot = Effect.runSync(world.inventory.snapshot).slots.findIndex((slot) => slot?.item === 'diamond_sword')
     }
     if (swordSlot >= 0 && swordSlot < 9) setSelectedHotbarIndex(swordSlot)
-    // Both fixture kinds go, not only `kind`: the first fixture mob would otherwise stay at
-    // this spawn point and `targetNearestHostile` would keep aiming at it.
-    for (const entity of Effect.runSync(world.entities.snapshot).entities) {
-      if (entity.kind === ENDERMAN_KIND || entity.kind === BLAZE_KIND) {
-        Effect.runSync(world.entities.despawn(entity.id))
-      }
-    }
     const pose = Effect.runSync(playerApi.pose)
+    // Both fixture kinds go everywhere, plus every natural hostile inside the
+    // spawn band: a leftover fixture mob would keep `targetNearestHostile`
+    // aiming at it instead of the seeded one, and a natural creeper that
+    // reaches the player would clear the drops this encounter produced. Natural
+    // mobs still spawn afterwards, so later encounters face them again.
+    for (const entityId of qaHostileEncounterDespawnIds(Effect.runSync(world.entities.snapshot).entities, pose.feetPosition)) {
+      Effect.runSync(world.entities.despawn(entityId))
+    }
     const target = {
       x: pose.feetPosition.x,
       y: pose.feetPosition.y,
@@ -2610,7 +2612,8 @@ export const makeQaSurface = (
 
   const targetNearestHostile = () => {
     const pose = Effect.runSync(playerApi.pose)
-    const hostile = Effect.runSync(world.entities.snapshot).entities
+    const entities = Effect.runSync(world.entities.snapshot).entities
+    const hostile = entities
       .filter((entity) => entity.kind === ENDERMAN_KIND || entity.kind === BLAZE_KIND)
       .sort((left, right) => {
         const distance = (position: typeof left.feetPosition) => Math.hypot(
@@ -2621,6 +2624,13 @@ export const makeQaSurface = (
         return distance(left.feetPosition) - distance(right.feetPosition)
       })[0]
     if (hostile === undefined) throw new Error('no hostile found')
+    // This command teleports the player to the selected mob, so a natural
+    // hostile already standing there would attack or explode during the settle
+    // that follows. Clear the destination band; natural mobs still spawn
+    // afterwards, so later calls still have a natural target.
+    for (const entityId of qaNaturalHostileDespawnIds(entities, hostile.feetPosition)) {
+      Effect.runSync(world.entities.despawn(entityId))
+    }
     restoreLookingAt(hostile.feetPosition, 2, Effect.runSync(playerApi.dimension))
     resetSimState(true)
     return gameplaySnapshot()
