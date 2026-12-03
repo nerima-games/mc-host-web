@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from '@effect/vitest'
 import { vi } from 'vitest'
+import * as worldgen from '@nerima-games/mc-worldgen'
 import { Deferred, Effect, Fiber, Option, Result } from 'effect'
 
 import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, CHUNK_SIZE_XZ, WorldId } from '@nerima-games/mc-kernel'
@@ -43,6 +44,7 @@ import {
   type ChunkStreamingContext,
 } from '../apps/web/chunk-streaming'
 import type { PersistedVillager } from '../apps/web/session-persistence'
+vi.mock('@nerima-games/mc-worldgen', { spy: true })
 
 const chunk = (cx: number, cz: number): ChunkWithBlockStates => ({
   coord: chunkCoord(ChunkAxis(cx), ChunkAxis(cz)),
@@ -74,6 +76,110 @@ const chunkContext = (events: Array<string>): ChunkStreamingContext => ({
 })
 
 describe('chunk streaming', () => {
+  it('reuses terrain samples across nearby chunks without sharing them across sessions', async () => {
+    const height = vi.spyOn(worldgen, 'surfaceHeightAt')
+    try {
+      const owner = await Effect.runPromise(makeWorldCommitCoordinator({
+        world: WorldId('chunk-streaming-terrain-cache'),
+        owners: gameplayOwnerRegistrations(),
+      }))
+      const makeStreaming = (activeSeed: number, residents = new Map<string, PersistedVillager>()) => makeChunkStreaming({
+        streamRadiusChunks: 0,
+        activeSeed,
+        coordinator: owner,
+        canvas: { setAttribute: () => {} },
+        villagerResidents: residents,
+        saveCoordinator: { retainChunk: () => {} },
+        getMarkSessionDirty: () => () => {},
+        markRedstoneDirty: () => {},
+        getChunksStreamedIn: () => 0,
+        setChunksStreamedIn: () => {},
+        getChunksDropped: () => 0,
+        setChunksDropped: () => {},
+      })
+      const context = (): ChunkStreamingContext => ({ ...chunkContext([]), dimension: 'overworld' })
+      const residents = new Map<string, PersistedVillager>()
+      const stream = makeStreaming(71, residents)
+      const first = context()
+      await Effect.runPromise(stream.streamAround(first, -288, 704))
+      const initialCalls = height.mock.calls.length
+      expect(initialCalls).toBeGreaterThan(0)
+      await Effect.runPromise(stream.streamAround(first, -288, 720))
+      expect(height.mock.calls.length).toBe(initialCalls)
+      await Effect.runPromise(makeStreaming(71).streamAround(context(), -288, 704))
+      expect(height.mock.calls.length).toBeGreaterThan(initialCalls)
+      const afterSameSeed = height.mock.calls.length
+      await Effect.runPromise(makeStreaming(72).streamAround(context(), -288, 704))
+      expect(height.mock.calls.length).toBeGreaterThan(afterSameSeed)
+
+      await Effect.runPromise(stream.streamAround(first, -272, 720))
+      const seed = Result.getOrThrow(NoiseSeed.result(71))
+      const expected = Result.getOrThrow(worldgen.villageVillagerSpawnsForChunk(
+        seed, ChunkAxis(-17), ChunkAxis(45), (x, z) => {
+          const surfaceY = worldgen.surfaceHeightAt(seed, x, z)
+          return {
+            surfaceY,
+            biome: worldgen.biomeFor(seed, x, z, surfaceY, worldgen.DEFAULT_TERRAIN_LEVELS),
+            seaLevel: BlockAxis(worldgen.DEFAULT_TERRAIN_LEVELS.seaLevel),
+          }
+        },
+      ))
+      expect(expected).toHaveLength(1)
+      expect([...residents.values()]).toEqual(expected.map((spawn) => ({
+        id: spawn.id,
+        profession: spawn.profession,
+        dimension: 'overworld',
+        feetPosition: { x: spawn.x + 0.5, y: spawn.y, z: spawn.z + 0.5 },
+      })))
+
+      const alternative: worldgen.OverworldTerrainSampler = (x, z) => ({
+        surfaceY: BlockAxis(70),
+        biome: x >= -320 && x < -160 && z >= 640 && z < 800 ? 'PLAINS' : 'OCEAN',
+        seaLevel: BlockAxis(worldgen.DEFAULT_TERRAIN_LEVELS.seaLevel),
+      })
+      const biome = vi.spyOn(worldgen, 'biomeFor').mockImplementation((_seed, x, z) => alternative(x, z).biome)
+      height.mockImplementation(() => BlockAxis(70))
+      try {
+        const site = Option.getOrThrow(Result.getOrThrow(worldgen.villageSiteForRegion(seed, -2, 4, alternative)))
+        const spawn = worldgen.villageVillagerSpawnsForSite(seed, site, alternative)[0]
+        assert.isDefined(spawn)
+        const cx = Math.floor(spawn.x / CHUNK_SIZE_XZ)
+        const cz = Math.floor(spawn.z / CHUNK_SIZE_XZ)
+        const uncached = Result.getOrThrow(worldgen.villageVillagerSpawnsForChunk(
+          seed, ChunkAxis(cx), ChunkAxis(cz), alternative,
+        ))
+        expect(uncached.length).toBeGreaterThan(0)
+        const expectedResidents = uncached.map((villager) => ({
+          id: villager.id,
+          profession: villager.profession,
+          dimension: 'overworld',
+          feetPosition: { x: villager.x + 0.5, y: villager.y, z: villager.z + 0.5 },
+        }))
+        const evictedResidents = new Map<string, PersistedVillager>()
+        const evicting = makeStreaming(71, evictedResidents)
+        const moving = context()
+        height.mockClear()
+        await Effect.runPromise(evicting.streamAround(moving, cx * 16, cz * 16))
+        expect(height.mock.calls.length).toBeGreaterThan(0)
+        expect([...evictedResidents.values()]).toEqual(expectedResidents)
+        for (let i = 0; i < 50; i += 1) {
+          await Effect.runPromise(evicting.streamAround(moving, 1600 + i * 160, 80))
+        }
+        expect(height.mock.calls.length).toBeGreaterThan(4096)
+        const beforeReturn = height.mock.calls.length
+        evictedResidents.clear()
+        await Effect.runPromise(evicting.streamAround(moving, cx * 16, cz * 16))
+        expect(height.mock.calls.length).toBeGreaterThan(beforeReturn)
+        expect(moving.streamLoaded).toEqual(new Set([`${String(cx)},${String(cz)}`]))
+        expect([...evictedResidents.values()]).toEqual(expectedResidents)
+      } finally {
+        biome.mockRestore()
+      }
+    } finally {
+      height.mockRestore()
+    }
+  })
+
   it('counts and notifies partial publication once when a later chunk fails and is retried', async () => {
     const owner = await Effect.runPromise(makeWorldCommitCoordinator({
       world: WorldId('chunk-streaming-partial-retry'),
