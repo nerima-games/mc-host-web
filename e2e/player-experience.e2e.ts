@@ -219,6 +219,31 @@ test.describe('player inventory experience', () => {
       ).first()
     }
 
+    const hotbar = page.locator('#hud-root [data-mx-ui="hotbar"]')
+    let expectedSlotIndex = -1
+    const prepareWorldInput = async (): Promise<void> => {
+      if (await inventory.isVisible()) await page.keyboard.press('KeyE')
+      await expect(inventory).toBeHidden()
+      await expect(page.locator('body')).not.toHaveAttribute('data-inventory-open', 'true')
+    }
+    const clickWorld = async (): Promise<void> => {
+      await prepareWorldInput()
+      await expect.poll(() => selectedSlotIndex(hotbar)).toBe(expectedSlotIndex)
+      await grantPointerLock(page)
+      await canvas.click({ button: 'right' })
+    }
+    const placeBlock = async (): Promise<void> => {
+      const before = Number(await canvas.getAttribute('data-placements-requested') ?? '0')
+      await clickWorld()
+      const uiAfterClick = { visible: await inventory.isVisible(), label: await inventory.getAttribute('aria-label') }
+      await expect.poll(async () => ({
+        placements: Number(await canvas.getAttribute('data-placements-requested') ?? '0'),
+        uiVisible: await inventory.isVisible(),
+        uiLabel: await inventory.getAttribute('aria-label'),
+      }), { message: `Placement click UI immediately after click: ${JSON.stringify(uiAfterClick)}` })
+        .toMatchObject({ placements: before + 1 })
+    }
+
     await page.keyboard.press('KeyE')
     await expect(inventory).toBeVisible()
     await expect(inventoryItemSlot('oak_log')).toHaveAttribute('aria-label', /, Oak Log, 3$/)
@@ -248,18 +273,20 @@ test.describe('player inventory experience', () => {
 
     await page.keyboard.press('KeyE')
     await expect(inventory).toBeHidden()
+    await prepareWorldInput()
     await page.keyboard.press(`Digit${craftingTableSlotIndex + 1}`)
+    await expect.poll(() => selectedSlotIndex(hotbar)).toBe(craftingTableSlotIndex)
+    expectedSlotIndex = craftingTableSlotIndex
     const heldTableSlot = page.locator(
       `#hud-root [data-mx-ui="hotbar"] [data-slot-index="${craftingTableSlotIndex}"]`,
     )
     await expect(heldTableSlot).toContainText('Crafting Table')
 
     await canvas.hover()
-    await grantPointerLock(page)
-    await canvas.click({ button: 'right' })
+    await placeBlock()
     await expect(heldTableSlot).toHaveAttribute('data-empty', '')
 
-    await canvas.click({ button: 'right' })
+    await clickWorld()
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
     await expect(craftingCells).toHaveCount(9)
@@ -293,9 +320,10 @@ test.describe('player inventory experience', () => {
       )
       await expect(slot).toHaveCount(1)
       const slotIndex = Number(await slot.getAttribute('data-slot-index'))
+      await prepareWorldInput()
       await page.keyboard.press(`Digit${slotIndex + 1}`)
-      await expect.poll(() => selectedSlotIndex(page.locator('#hud-root [data-mx-ui="hotbar"]')))
-        .toBe(slotIndex)
+      await expect.poll(() => selectedSlotIndex(hotbar)).toBe(slotIndex)
+      expectedSlotIndex = slotIndex
       return slotIndex
     }
     const itemCount = async (item: string): Promise<number> => {
@@ -306,6 +334,8 @@ test.describe('player inventory experience', () => {
       )
     }
     const mineCurrentTarget = async (): Promise<void> => {
+      await prepareWorldInput()
+      await expect.poll(() => selectedSlotIndex(hotbar)).toBe(expectedSlotIndex)
       const before = Number(await canvas.getAttribute('data-breaks-requested') ?? '0')
       await canvas.hover()
       await grantPointerLock(page)
@@ -340,7 +370,7 @@ test.describe('player inventory experience', () => {
     expect(afterStone.inventory.durability[woodenPickaxeSlotIndex]?.current).toBe(56)
 
     await callQa<unknown>(page, 'gameplay.returnToCraftingTable')
-    await canvas.click({ button: 'right' })
+    await clickWorld()
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
@@ -384,7 +414,7 @@ test.describe('player inventory experience', () => {
     expect(afterFurnaceStone.inventory.durability[stonePickaxeSlotIndex]?.current).toBe(119)
 
     await callQa<unknown>(page, 'gameplay.returnToCraftingTable')
-    await canvas.click({ button: 'right' })
+    await clickWorld()
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
@@ -407,19 +437,10 @@ test.describe('player inventory experience', () => {
     }).toBe(0)
     await callQa<unknown>(page, 'gameplay.returnToCraftingTable')
     await selectHotbarItem('furnace')
-    await grantPointerLock(page)
-    const placementsBefore = Number(
-      await canvas.getAttribute('data-placements-requested') ?? '0',
-    )
-    await canvas.click({ button: 'right' })
-    await expect(canvas).toHaveAttribute(
-      'data-placements-requested',
-      String(placementsBefore + 1),
-    )
+    await placeBlock()
     await expect.poll(() => itemCount('furnace')).toBe(0)
     await selectHotbarItem('raw_iron')
-    await grantPointerLock(page)
-    await canvas.click({ button: 'right' })
+    await clickWorld()
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Furnace')
 
@@ -440,8 +461,7 @@ test.describe('player inventory experience', () => {
     await expect(inventory).toBeHidden()
     await selectHotbarItem('coal')
     await canvas.hover()
-    await grantPointerLock(page)
-    await canvas.click({ button: 'right' })
+    await clickWorld()
     await expect(inventory).toBeVisible()
     const readFurnaceSlot = (
       slot: Locator,
@@ -491,10 +511,9 @@ test.describe('player inventory experience', () => {
 
     await callQa<unknown>(page, 'gameplay.returnToCraftingTable')
     await selectHotbarItem('crafting_table')
-    await grantPointerLock(page)
-    await canvas.click({ button: 'right' })
+    await placeBlock()
     await expect.poll(() => itemCount('crafting_table')).toBe(0)
-    await canvas.click({ button: 'right' })
+    await clickWorld()
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
@@ -541,7 +560,7 @@ test.describe('player inventory experience', () => {
     expect(afterDiamond.inventory.durability[ironPickaxeSlotIndex]?.current).toBe(246)
 
     await callQa<unknown>(page, 'gameplay.returnToCraftingTable')
-    await canvas.click({ button: 'right' })
+    await clickWorld()
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
