@@ -21,6 +21,8 @@
  * #16 and #17 are OBSOLETE in the triage for exactly that reason, and nothing
  * here is allowed to reintroduce the shape.
  */
+import { writeFile } from 'node:fs/promises'
+
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 
 import { callQa } from './helpers/qa'
@@ -664,8 +666,9 @@ test.describe('sustained play', () => {
   })
 
   test('#12 a sustained session stays healthy: frames advance, no defects, still standing', async ({
+    context,
     page,
-  }) => {
+  }, testInfo) => {
     // Not "does it boot" but "does it keep going". A frame loop that throws on
     // frame 200, a resolver that drifts the player into the floor, or a stream
     // that leaks until it stalls all pass a first-frame assertion.
@@ -677,25 +680,93 @@ test.describe('sustained play', () => {
     })
     page.on('pageerror', (error) => fatal.push(String(error)))
 
+    await page.addInitScript(() => {
+      const entries: Array<{ startTime: number; duration: number }> = []
+      const observer = new PerformanceObserver((list) => {
+        entries.push(...list.getEntries().map(({ startTime, duration }) => ({ startTime, duration })))
+      })
+      observer.observe({ type: 'longtask', buffered: true })
+      ;(window as unknown as Record<string, unknown>).__smokeLongTasks = { entries, observer }
+    })
+
     await startGameSession(page)
     await settleOnSmokeTerrain(page)
 
     const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))
 
+    let profiler: Awaited<ReturnType<typeof context.newCDPSession>> | undefined
+    try {
+      profiler = await context.newCDPSession(page)
+      await profiler.send('Profiler.enable')
+      await profiler.send('Profiler.start')
+    } catch (error) {
+      console.log(`CPU profile start failed: ${String(error)}`)
+    }
+    let walkStart: number | undefined
+    try {
+      walkStart = await page.evaluate(() => performance.now())
+    } catch (error) {
+      console.log(`Walk start timestamp failed: ${String(error)}`)
+    }
+
     // Walk, turn, walk back. Enough frames that a per-frame leak or a drift
     // would show.
-    await page.locator('#game-canvas').click()
-    await page.keyboard.down('KeyW')
-    await page.waitForTimeout(2_000)
-    await page.keyboard.up('KeyW')
-    await page.keyboard.down('KeyD')
-    await page.waitForTimeout(1_500)
-    await page.keyboard.up('KeyD')
-    await page.keyboard.down('KeyS')
-    await page.waitForTimeout(2_000)
-    await page.keyboard.up('KeyS')
-
-    const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))
+    let framesAtEnd: number
+    try {
+      await page.locator('#game-canvas').click()
+      await page.keyboard.down('KeyW')
+      await page.waitForTimeout(2_000)
+      await page.keyboard.up('KeyW')
+      await page.keyboard.down('KeyD')
+      await page.waitForTimeout(1_500)
+      await page.keyboard.up('KeyD')
+      await page.keyboard.down('KeyS')
+      await page.waitForTimeout(2_000)
+      await page.keyboard.up('KeyS')
+      framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))
+    } finally {
+      let walkEnd: number | undefined
+      try {
+        walkEnd = await page.evaluate(() => performance.now())
+      } catch (error) {
+        console.log(`Walk end timestamp failed: ${String(error)}`)
+      }
+      if (profiler !== undefined) {
+        try {
+          const { profile } = await profiler.send('Profiler.stop')
+          const path = testInfo.outputPath('sustained-play.cpuprofile')
+          await writeFile(path, JSON.stringify(profile))
+          await testInfo.attach('sustained-play.cpuprofile', {
+            path,
+            contentType: 'application/json',
+          })
+        } catch (error) {
+          console.log(`CPU profile collection failed: ${String(error)}`)
+        }
+        await profiler.detach().catch((error: unknown) => console.log(`Profiler detach failed: ${String(error)}`))
+      }
+      try {
+        const longTasks = await page.evaluate(() => {
+          const { entries, observer } = (window as unknown as Record<string, unknown>).__smokeLongTasks as {
+            entries: Array<{ startTime: number; duration: number }>
+            observer: PerformanceObserver
+          }
+          entries.push(...observer.takeRecords().map(({ startTime, duration }) => ({ startTime, duration })))
+          observer.disconnect()
+          return { timeOrigin: performance.timeOrigin, entries }
+        })
+        const diagnostic = { ...longTasks, walkStart, walkEnd }
+        console.log(`Sustained play long tasks: ${JSON.stringify(diagnostic)}`)
+        const path = testInfo.outputPath('sustained-play-longtasks.json')
+        await writeFile(path, JSON.stringify(diagnostic))
+        await testInfo.attach('sustained-play-longtasks.json', {
+          path,
+          contentType: 'application/json',
+        })
+      } catch (error) {
+        console.log(`Long task collection failed: ${String(error)}`)
+      }
+    }
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,
     // so a stalled loop shows here as a count that stopped rising.
