@@ -1434,10 +1434,10 @@
     "text": "Effect.runSync(weather.snapshot)"
   },
   {
-    "count": 1,
+    "count": 2,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.entities.despawn(entity.id))"
+    "text": "Effect.runSync(world.entities.despawn(entityId))"
   },
   {
     "count": 4,
