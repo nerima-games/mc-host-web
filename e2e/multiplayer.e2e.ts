@@ -83,7 +83,7 @@ const useTargetedBlock = async (page: Page): Promise<void> => {
   await canvas.click({ button: 'right' })
 }
 
-const createCreativeWorld = async (page: Page, name: string): Promise<string> => {
+const createCreativeWorld = async (page: Page, name: string, bootTimeout?: number): Promise<string> => {
   await page.goto('/')
   await page.locator('[data-menu-entry="single-player"]').click()
   await page.locator('[data-menu-action="new-world"]').click()
@@ -94,12 +94,16 @@ const createCreativeWorld = async (page: Page, name: string): Promise<string> =>
     'Game mode: Creative',
   )
   await page.locator('[data-menu-action="confirm"]').click()
-  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-mc-compose-boot',
+    'running',
+    bootTimeout === undefined ? undefined : { timeout: bootTimeout },
+  )
   expect((await snapshot(page)).mode).toBe('creative')
   return page.url()
 }
 
-const createSurvivalWorld = async (page: Page, name: string): Promise<string> => {
+const createSurvivalWorld = async (page: Page, name: string, bootTimeout?: number): Promise<string> => {
   await page.goto('/')
   await page.locator('[data-menu-entry="single-player"]').click()
   await page.locator('[data-menu-action="new-world"]').click()
@@ -109,7 +113,11 @@ const createSurvivalWorld = async (page: Page, name: string): Promise<string> =>
     'Game mode: Survival',
   )
   await page.locator('[data-menu-action="confirm"]').click()
-  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-mc-compose-boot',
+    'running',
+    bootTimeout === undefined ? undefined : { timeout: bootTimeout },
+  )
   await callQa(page, 'gameplay.seedCreativePlacementEncounter')
   await page.keyboard.press('Escape')
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
@@ -385,13 +393,13 @@ const openPlayer = async (
   name: string,
   serverUrl = E2E_MULTIPLAYER_URL,
   registrationToken?: string,
-  createWorld: (page: Page, name: string) => Promise<string> = createCreativeWorld,
+  createWorld: (page: Page, name: string, bootTimeout?: number) => Promise<string> = createCreativeWorld,
   existingContext?: BrowserContext,
   bootTimeout?: number,
 ): Promise<{ readonly context: BrowserContext; readonly page: Page; readonly url: string }> => {
   const context = existingContext ?? await browser.newContext()
   const page = await context.newPage()
-  const sessionUrl = await createWorld(page, worldName)
+  const sessionUrl = await createWorld(page, worldName, bootTimeout)
   if (createWorld !== createSurvivalWorld) {
     await callQa<GameplaySnapshot>(page, 'gameplay.seedCreativePlacementEncounter')
     await page.keyboard.press('Escape')
