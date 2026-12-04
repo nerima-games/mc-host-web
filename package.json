@@ -71,7 +71,7 @@
     "@nerima-games/mc-sim": "0.15.0",
     "@nerima-games/mc-worldgen": "0.9.3",
     "@nerima-games/mx-gameplay": "0.14.0",
-    "@nerima-games/mx-multiplayer": "0.17.0",
+    "@nerima-games/mx-multiplayer": "0.18.0",
     "@nerima-games/mx-redstone": "0.7.1",
     "@nerima-games/mx-ui": "0.11.1",
     "effect": "4.0.5"
