@@ -367,6 +367,8 @@ export const makeRedstoneContainerRuntime = (
               components.push({
                 position,
                 kind,
+                // mx-redstone >= 0.7 samples the watched block itself and replaces the host-supplied `active`, so it needs the observed identity to fire.
+                observedBlock: String(watchedBlock),
                 active: (observerPulses.get(key) ?? 0) > getSimulationElapsedSecs(),
                 outputTo: asBlockPosition({ x: position.x, y, z: position.z - 1 }),
                 pulseTicks: NonNegativeTickCount(2),
