@@ -19,6 +19,8 @@ import {
   type ChunkStoreApi,
   type ChunkStoreError,
   type Dimension,
+  type OverworldTerrainSample,
+  type OverworldTerrainSampler,
   villageVillagerSpawnsForChunk,
 } from '@nerima-games/mc-worldgen'
 import {
@@ -105,11 +107,33 @@ export const desiredChunksAround = (
   return wanted
 }
 
+const MAX_TERRAIN_SAMPLES = 4096
+
 export const makeChunkStreaming = (
   dependencies: ChunkStreamingDependencies,
 ): ChunkStreamingRuntime => {
   // initializeSessionWorld has already validated the seed returned to the host.
   const seed = Result.getOrThrow(NoiseSeed.result(dependencies.activeSeed))
+  const terrainSamples = new Map<string, OverworldTerrainSample>()
+  const sampleTerrain: OverworldTerrainSampler = (x, z) => {
+    const key = `${String(x)},${String(z)}`
+    const cached = terrainSamples.get(key)
+    if (cached !== undefined) return cached
+    const surfaceY = surfaceHeightAt(seed, x, z)
+    const sample = {
+      biome: biomeFor(seed, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
+      surfaceY,
+      seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
+    }
+    if (terrainSamples.size >= MAX_TERRAIN_SAMPLES) {
+      for (const oldest of terrainSamples.keys()) {
+        terrainSamples.delete(oldest)
+        break
+      }
+    }
+    terrainSamples.set(key, sample)
+    return sample
+  }
   const streamAround = (
     context: ChunkStreamingContext,
     x: number,
@@ -141,14 +165,7 @@ export const makeChunkStreaming = (
               seed,
               chunk.cx,
               chunk.cz,
-              (x, z) => {
-                const surfaceY = surfaceHeightAt(seed, x, z)
-                return {
-                  biome: biomeFor(seed, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
-                  surfaceY,
-                  seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
-                }
-              },
+              sampleTerrain,
             ))
             for (const spawn of spawns) {
               if (!dependencies.villagerResidents.has(spawn.id)) {
