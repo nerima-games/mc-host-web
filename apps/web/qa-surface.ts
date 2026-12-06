@@ -835,10 +835,11 @@ export const makeQaSurface = (
         seedCraftingTableEncounter: frameOperation('seedCraftingTableEncounter', Schema.Null, () => seedCraftingTableEncounter()),
         seedStickyPistonEncounter: frameOperation('seedStickyPistonEncounter', Schema.Null, () => seedStickyPistonEncounter()),
         seedRedstoneFixtures: frameOperation('seedRedstoneFixtures', Schema.Null, () => seedRedstoneFixtures()),
-        beginPressurePlateObservation: frameOperation('beginPressurePlateObservation', Schema.Null, () => {
-          beginPressurePlateObservation(pressurePlateObservation, Effect.runSync(playerApi.dimension))
-          return null
-        }),
+        beginPressurePlateObservation: frameEffectOperation('beginPressurePlateObservation', () =>
+          Effect.map(playerApi.dimension, (dimension) => {
+            beginPressurePlateObservation(pressurePlateObservation, dimension)
+            return null
+          })),
         finishPressurePlateObservation: frameOperation('finishPressurePlateObservation', Schema.Null, () => {
           pressurePlateObservation.active = false
           return { ...pressurePlateObservation, samples: [...pressurePlateObservation.samples] }
