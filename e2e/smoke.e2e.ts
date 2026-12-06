@@ -26,6 +26,11 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { finishGcTrace, startGcTrace, traceStarted } from './helpers/gc-trace'
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (traceStarted()) await finishGcTrace(page, testInfo, `smoke-${testInfo.repeatEachIndex + 1}`)
+})
 
 /** docs/testing.md §3.3. Deliberately not the reference's `__TS_MINECRAFT_QA__`. */
 const QA_GLOBAL_KEY = '__NERIMA_GAMES_QA__'
@@ -667,7 +672,7 @@ test.describe('sustained play', () => {
 
   test('#12 a sustained session stays healthy: frames advance, no defects, still standing', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Not "does it boot" but "does it keep going". A frame loop that throws on
     // frame 200, a resolver that drifts the player into the floor, or a stream
     // that leaks until it stalls all pass a first-frame assertion.
@@ -683,6 +688,7 @@ test.describe('sustained play', () => {
     await settleOnSmokeTerrain(page)
 
     const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))
+    await startGcTrace(page)
 
     // Walk, turn, walk back. Enough frames that a per-frame leak or a drift
     // would show.
@@ -698,6 +704,7 @@ test.describe('sustained play', () => {
     await page.keyboard.up('KeyS')
 
     const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))
+    await finishGcTrace(page, testInfo, `smoke-${testInfo.repeatEachIndex + 1}`)
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,
     // so a stalled loop shows here as a count that stopped rising.

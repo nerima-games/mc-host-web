@@ -19,6 +19,7 @@ import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
 import { recordPressurePlateSample } from '../pressure-plate-observation'
+import { markDiagnosticFrame } from '../diag/gc-frame-mark'
 
 export const createHostFrameBoundary = (): {
   readonly frameBoundary: FrameBoundary<never>
@@ -75,6 +76,7 @@ type HostFrameContext = {
 
 export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<void, unknown> =>
   context.frameBoundary.frame(Effect.gen(function* () {
+    markDiagnosticFrame()
     const nowSecs = context.readNow()
     context.renderLoading(nowSecs)
     context.renderSaveIndicator(nowSecs)
