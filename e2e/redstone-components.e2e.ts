@@ -143,7 +143,6 @@ test('redstone components place, activate, tick, and emit host transitions', asy
     )
   } finally {
     await page.keyboard.up('KeyD')
-    await page.evaluate(() => { window.__mcPlateProfile = false })
   }
 
   await page.keyboard.down('KeyA')
@@ -156,6 +155,7 @@ test('redstone components place, activate, tick, and emit host transitions', asy
     )
   } finally {
     await page.keyboard.up('KeyA')
+    await page.evaluate(() => { window.__mcPlateProfile = false })
   }
 })
 

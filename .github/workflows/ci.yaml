@@ -1,7 +1,7 @@
 name: Frame diagnostic
 on:
   push:
-    branches: [takeokunn-frame-profile-main, takeokunn-frame-profile-74]
+    branches: [takeokunn-tick-cpu-gc]
 permissions:
   contents: read
   packages: read
@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: smoke12, args: 'e2e/smoke.e2e.ts -g "#12" --repeat-each=5 --retries=0' }
-          - { name: plate, args: 'e2e/redstone-components.e2e.ts -g "redstone components place" --repeat-each=5 --retries=0' }
+          - { name: smoke12, args: 'e2e/smoke.e2e.ts -g "#12" --repeat-each=5 --retries=0 --workers=1' }
+          - { name: plate, args: 'e2e/redstone-components.e2e.ts -g "redstone components place" --repeat-each=5 --retries=0 --workers=1' }
     env:
       VITE_FRAME_PROFILE: '1'
     steps:
@@ -33,11 +33,13 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm e2e:browser ${{ matrix.args }}
+      - run: python3 e2e/helpers/proc-sampler.py pnpm e2e:browser ${{ matrix.args }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
           name: diagnostic-${{ matrix.name }}
-          path: test-results/
+          path: |
+            test-results/
+            proc-samples.json
           if-no-files-found: warn
           retention-days: 7
