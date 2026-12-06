@@ -26,13 +26,13 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { startCpuWindow, frameAt, finishCpuWindow, saveCpuTrial } from './helpers/cpu-frame-window.mjs'
+import { installWebGlCounter, frameAt, saveGlTrial } from './helpers/webgl-frame-window.mjs'
 
 let schedTrial: Record<string, unknown> | undefined
-test.afterEach(async ({}, testInfo) => {
+test.afterEach(async ({ page }, testInfo) => {
   if (schedTrial === undefined) return
   schedTrial['elapsedMs'] = Date.now() - Number(schedTrial['startTime'])
-  await saveCpuTrial(testInfo, schedTrial)
+  await saveGlTrial(testInfo, schedTrial, page)
   schedTrial = undefined
 })
 
@@ -680,6 +680,7 @@ test.describe('sustained play', () => {
     const schedMode = process.env['S04_MODE']
     if (schedMode === 'N') {
       schedTrial = { mode: schedMode, startTime: Date.now() }
+      await installWebGlCounter(page)
     }
     // Not "does it boot" but "does it keep going". A frame loop that throws on
     // frame 200, a resolver that drifts the player into the floor, or a stream
@@ -695,7 +696,6 @@ test.describe('sustained play', () => {
     await startGameSession(page)
     await settleOnSmokeTerrain(page)
 
-    if (schedTrial !== undefined) await startCpuWindow(page)
     const framesAtStart = schedTrial === undefined ? Number(await page.locator('body').getAttribute('data-frames')) : await frameAt(page, 'start')
     if (schedTrial !== undefined) schedTrial['frameStart'] = framesAtStart
 
@@ -716,7 +716,6 @@ test.describe('sustained play', () => {
     if (schedTrial !== undefined) {
       schedTrial['frameEnd'] = framesAtEnd
       schedTrial['frameDelta'] = framesAtEnd - framesAtStart
-      await finishCpuWindow()
     }
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,

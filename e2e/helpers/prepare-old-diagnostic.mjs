@@ -5,17 +5,18 @@ const replaceOnce = (source, search, replacement) => {
   return source.replace(search, replacement)
 }
 
-await copyFile('e2e/helpers/cpu-frame-window.mjs', 'old/e2e/helpers/cpu-frame-window.mjs')
+await copyFile('e2e/helpers/webgl-counter.js', 'old/e2e/helpers/webgl-counter.js')
+await copyFile('e2e/helpers/webgl-frame-window.mjs', 'old/e2e/helpers/webgl-frame-window.mjs')
 const testPath = 'old/e2e/smoke.e2e.ts'
 let test = await readFile(testPath, 'utf8')
 test = replaceOnce(test, "import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'", `import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
-import { startCpuWindow, frameAt, finishCpuWindow, saveCpuTrial } from './helpers/cpu-frame-window.mjs'
+import { installWebGlCounter, frameAt, saveGlTrial } from './helpers/webgl-frame-window.mjs'
 
 let schedTrial: Record<string, unknown> | undefined
-test.afterEach(async ({}, testInfo) => {
+test.afterEach(async ({ page }, testInfo) => {
   if (schedTrial === undefined) return
   schedTrial['elapsedMs'] = Date.now() - Number(schedTrial['startTime'])
-  await saveCpuTrial(testInfo, schedTrial)
+  await saveGlTrial(testInfo, schedTrial, page)
   schedTrial = undefined
 })`)
 test = replaceOnce(test, `  test('#12 a sustained session stays healthy: frames advance, no defects, still standing', async ({
@@ -23,15 +24,14 @@ test = replaceOnce(test, `  test('#12 a sustained session stays healthy: frames 
   }) => {`, `  test('#12 a sustained session stays healthy: frames advance, no defects, still standing', async ({
     page,
   }) => {
-    schedTrial = { mode: 'O', startTime: Date.now() }`)
-test = replaceOnce(test, "    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))", `    if (schedTrial !== undefined) await startCpuWindow(page)
-    const framesAtStart = schedTrial === undefined ? Number(await page.locator('body').getAttribute('data-frames')) : await frameAt(page, 'start')
+    schedTrial = { mode: 'O', startTime: Date.now() }
+    await installWebGlCounter(page)`)
+test = replaceOnce(test, "    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))", `    const framesAtStart = schedTrial === undefined ? Number(await page.locator('body').getAttribute('data-frames')) : await frameAt(page, 'start')
     if (schedTrial !== undefined) schedTrial['frameStart'] = framesAtStart`)
 test = replaceOnce(test, "    const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))", `    const framesAtEnd = schedTrial === undefined ? Number(await page.locator('body').getAttribute('data-frames')) : await frameAt(page, 'end')
     if (schedTrial !== undefined) {
       schedTrial['frameEnd'] = framesAtEnd
       schedTrial['frameDelta'] = framesAtEnd - framesAtStart
-      await finishCpuWindow()
     }`)
 await writeFile(testPath, test)
 
