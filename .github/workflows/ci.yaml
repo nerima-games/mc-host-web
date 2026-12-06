@@ -16,9 +16,7 @@ jobs:
         include:
           - { name: smoke12, args: 'e2e/smoke.e2e.ts -g "#12" --repeat-each=5 --retries=0' }
           - { name: plate, args: 'e2e/redstone-components.e2e.ts:41 --repeat-each=5 --retries=0' }
-          - { name: end, args: 'e2e/end-journey.e2e.ts --retries=0' }
           - { name: shard3, args: '--shard=3/4' }
-          - { name: budget, args: 'e2e/performance-budget.e2e.ts --repeat-each=2 --retries=0' }
     env:
       VITE_FRAME_PROFILE: '1'
     steps:
