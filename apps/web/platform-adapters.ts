@@ -53,6 +53,7 @@ import {
 } from './settings'
 import { loadSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import type { SessionRoute } from './session-navigation'
+import { createGameWebGlContext } from './webgl-context'
 
 /**
  * The boot-level constants the browser host and the platform-adapters factory
@@ -385,7 +386,7 @@ export const makePlatformAdapters = async (deps: {
   atlasTexture.minFilter = THREE.NearestFilter
   atlasTexture.needsUpdate = true
   canvas.setAttribute('data-atlas-size', `${String(terrainAtlas.width)}x${String(terrainAtlas.height)}`)
-  const glContext = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+  const { context: glContext, softwareRenderer } = createGameWebGlContext(canvas)
   const webGlAvailable = glContext !== null
   // mc-render 0.3.0's post-processing chain (GTAO/SSAO, bloom via the
   // composite pass, SMAA) is newly wired into `makeProductionWorldRenderer`,
@@ -399,16 +400,8 @@ export const makePlatformAdapters = async (deps: {
   // a software rasterizer from a real GPU; fall back to `QUALITY_PRESETS.low`
   // there, and leave real hardware-accelerated players on the default `high`
   // preset untouched.
-  const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRenderingContext | null): boolean => {
-    if (context === null) return false
-    const info = context.getExtension('WEBGL_debug_renderer_info')
-    if (info === null) return false
-    const renderer = String(context.getParameter(info.UNMASKED_RENDERER_WEBGL))
-    return /swiftshader|software|llvmpipe|softpipe/iu.test(renderer)
-  }
   // Read once and reused below for the streamed chunk radius: both fall back
   // together on the same software-rasterizer signal.
-  const softwareRenderer = isSoftwareRenderer(glContext)
   const renderQuality = softwareRenderer ? QUALITY_PRESETS.low : undefined
   canvas.setAttribute('data-render-quality', renderQuality === undefined ? 'high' : 'low')
   const worldRenderer = webGlAvailable
