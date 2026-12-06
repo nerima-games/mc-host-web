@@ -1,12 +1,49 @@
-name: S04 old and current diagnostic
+name: S04 frame scheduler diagnostic
 on:
   push:
-    branches: [takeokunn-green-diag-8]
+    branches: [takeokunn-green-diag-9]
 permissions:
   contents: read
   packages: read
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      S04_SCHED_DIAG: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: mkdir -p diagnostic-results
+      - run: pnpm exec vite build --config e2e/scheduler-diag-vite.config.ts
+      - name: Verify scheduler dispatch and lifecycle
+        run: |
+          for mode in A B; do
+            S04_MODE="$mode" pnpm e2e:browser e2e/scheduler-preflight.e2e.ts --project=chromium-webgl --retries=0 --workers=1
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: scheduler-preflight
+          path: |
+            diagnostic-results/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 7
   diagnostic:
+    needs: preflight
     name: runner ${{ matrix.runner }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -20,19 +57,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 4429ffd59c7306c7964aec8ae68159b8af31102a
-          path: old
-          persist-credentials: false
       - name: Capture initial runner state
         run: |
           mkdir -p diagnostic-results
           bash e2e/helpers/runner-snapshot.sh diagnostic-results/runner-start.txt
           git rev-parse HEAD > diagnostic-results/revision.txt
           sha256sum pnpm-lock.yaml > diagnostic-results/lock-sha256.txt
-          git -C old rev-parse HEAD > diagnostic-results/old-revision.txt
-          sha256sum old/pnpm-lock.yaml > diagnostic-results/old-lock-sha256.txt
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -44,34 +74,40 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - name: Build both versions and verify selection
+      - name: Build normal and diagnostic bundles
         run: |
+          mkdir -p diagnostic-builds
           pnpm build:web
           sha256sum dist/web/index.html dist/web/assets/* > diagnostic-results/build-N-sha256.txt
-          node e2e/helpers/prepare-old-diagnostic.mjs
-          (cd old && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium && pnpm build:web)
-          (cd old && sha256sum dist/web/index.html dist/web/assets/*) > diagnostic-results/build-O-sha256.txt
-          pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list | tee diagnostic-results/selection-N.txt
-          (cd old && pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list) | tee diagnostic-results/selection-O.txt
-          grep -F 'Total: 1 test in 1 file' diagnostic-results/selection-N.txt
-          grep -F 'Total: 1 test in 1 file' diagnostic-results/selection-O.txt
-      - name: Measure alternating old and current builds
+          if grep -l '__s04SchedulerProbe' dist/web/assets/*.js; then exit 1; fi
+          mv dist/web diagnostic-builds/N
+          pnpm exec vite build --config e2e/scheduler-diag-vite.config.ts
+          sha256sum dist/web/index.html dist/web/assets/* > diagnostic-results/build-AB-sha256.txt
+          grep -l '__s04SchedulerProbe' dist/web/assets/*.js > diagnostic-results/build-AB-marker.txt
+          mv dist/web diagnostic-builds/AB
+          pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list | tee diagnostic-results/selection.txt
+          grep -F 'Total: 1 test in 1 file' diagnostic-results/selection.txt
+      - name: Verify scheduler dispatch and lifecycle in delivered bundle
+        run: |
+          cp -a diagnostic-builds/AB dist/web
+          for mode in A B; do
+            S04_MODE="$mode" pnpm e2e:browser e2e/scheduler-preflight.e2e.ts --project=chromium-webgl --retries=0 --workers=1
+          done
+      - name: Measure alternating normal and scheduler variants
         run: |
           set +e
           failures=0
-          for trial in 1 2 3 4 5 6; do
-            if [ "$((trial % 2))" -eq 0 ]; then mode=N; else mode=O; fi
-            if [ "$mode" = O ]; then
-              (cd old && sha256sum dist/web/index.html dist/web/assets/*) > "diagnostic-results/trial-$trial-build-sha256.txt"
-            else
-              sha256sum dist/web/index.html dist/web/assets/* > "diagnostic-results/trial-$trial-build-sha256.txt"
-            fi
+          if [ '${{ matrix.runner }}' -le 3 ]; then sequence='N A B B A N N A B'; else sequence='B A N N A B B A N'; fi
+          printf '%s\n' "$sequence" > diagnostic-results/sequence.txt
+          trial=0
+          for mode in $sequence; do
+            trial=$((trial + 1))
+            if [ "$mode" = N ]; then build=N; else build=AB; fi
+            rm -rf dist/web
+            cp -a "diagnostic-builds/$build" dist/web
+            sha256sum dist/web/index.html dist/web/assets/* > "diagnostic-results/trial-$trial-build-sha256.txt"
             bash e2e/helpers/runner-snapshot.sh "diagnostic-results/trial-$trial-before.txt"
-            if [ "$mode" = O ]; then
-              (cd old && S04_RESULT_PATH="$GITHUB_WORKSPACE/diagnostic-results/trial-$trial.json" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1)
-            else
-              S04_TRIAL="$trial" S04_MODE="$mode" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1
-            fi
+            S04_TRIAL="$trial" S04_MODE="$mode" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1
             status=$?
             printf '%s\n' "$status" > "diagnostic-results/trial-$trial-exit.txt"
             bash e2e/helpers/runner-snapshot.sh "diagnostic-results/trial-$trial-after.txt"
@@ -81,7 +117,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: runner-old-current-${{ matrix.runner }}
+          name: runner-scheduler-${{ matrix.runner }}
           path: |
             diagnostic-results/
             test-results/

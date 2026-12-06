@@ -26,13 +26,11 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { beginWindow, endWindow, finishIfRunning, writeTrial } from './helpers/sched-diagnostic'
-import { installTimerDiagnostic } from './helpers/timer-diagnostic'
+import { writeTrial } from './helpers/sched-diagnostic'
 
 let schedTrial: Record<string, unknown> | undefined
-test.afterEach(async ({ page }, testInfo) => {
+test.afterEach(async ({}, testInfo) => {
   if (schedTrial === undefined) return
-  try { schedTrial['unfinishedWindow'] = await finishIfRunning(page) } catch (error) { schedTrial['cleanupError'] = String(error) }
   schedTrial['elapsedMs'] = Date.now() - Number(schedTrial['startTime'])
   await writeTrial(testInfo, schedTrial)
   schedTrial = undefined
@@ -680,9 +678,11 @@ test.describe('sustained play', () => {
     page,
   }) => {
     const schedMode = process.env['S04_MODE']
+    if (schedMode === 'A' || schedMode === 'B') {
+      await page.addInitScript((mode) => sessionStorage.setItem('s04-scheduler-mode', mode), schedMode)
+    }
     if (schedMode === 'A' || schedMode === 'B' || schedMode === 'N') {
       schedTrial = { mode: schedMode, startTime: Date.now() }
-      if (schedMode === 'B') await installTimerDiagnostic(page)
     }
     // Not "does it boot" but "does it keep going". A frame loop that throws on
     // frame 200, a resolver that drifts the player into the floor, or a stream
@@ -698,11 +698,13 @@ test.describe('sustained play', () => {
     await startGameSession(page)
     await settleOnSmokeTerrain(page)
 
-    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))
-    if (schedTrial !== undefined) schedTrial['frameStart'] = framesAtStart
-    if (schedMode === 'B') {
-      try { await beginWindow(page) } catch (error) { if (schedTrial !== undefined) schedTrial['setupError'] = String(error) }
+    if (schedMode === 'A' || schedMode === 'B') {
+      const selection = await page.evaluate(() => Reflect.get(globalThis, '__s04SchedulerSelection'))
+      if (schedTrial !== undefined) schedTrial['selected'] = selection
+      if (selection !== schedMode) throw new Error(`scheduler selection mismatch: ${String(selection)}`)
     }
+    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))
+    if (schedTrial !== undefined) { schedTrial['frameStart'] = framesAtStart; schedTrial['windowStart'] = Date.now() }
 
     // Walk, turn, walk back. Enough frames that a per-frame leak or a drift
     // would show.
@@ -721,9 +723,7 @@ test.describe('sustained play', () => {
     if (schedTrial !== undefined) {
       schedTrial['frameEnd'] = framesAtEnd
       schedTrial['frameDelta'] = framesAtEnd - framesAtStart
-      if (schedMode === 'B') {
-        try { schedTrial['window'] = await endWindow(page) } catch (error) { schedTrial['windowError'] = String(error) }
-      }
+      schedTrial['windowMs'] = Date.now() - Number(schedTrial['windowStart'])
     }
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,
