@@ -1,7 +1,7 @@
-name: S04 old and current diagnostic
+name: S04 old and current CPU diagnostic
 on:
   push:
-    branches: [takeokunn-green-diag-8]
+    branches: [takeokunn-green-diag-10]
 permissions:
   contents: read
   packages: read
@@ -33,6 +33,7 @@ jobs:
           sha256sum pnpm-lock.yaml > diagnostic-results/lock-sha256.txt
           git -C old rev-parse HEAD > diagnostic-results/old-revision.txt
           sha256sum old/pnpm-lock.yaml > diagnostic-results/old-lock-sha256.txt
+          getconf CLK_TCK > diagnostic-results/clock-ticks.txt
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -49,6 +50,8 @@ jobs:
           pnpm build:web
           sha256sum dist/web/index.html dist/web/assets/* > diagnostic-results/build-N-sha256.txt
           node e2e/helpers/prepare-old-diagnostic.mjs
+          sha256sum e2e/helpers/cpu-frame-window.mjs old/e2e/helpers/cpu-frame-window.mjs > diagnostic-results/sampler-sha256.txt
+          cmp e2e/helpers/cpu-frame-window.mjs old/e2e/helpers/cpu-frame-window.mjs
           (cd old && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium && pnpm build:web)
           (cd old && sha256sum dist/web/index.html dist/web/assets/*) > diagnostic-results/build-O-sha256.txt
           pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list | tee diagnostic-results/selection-N.txt

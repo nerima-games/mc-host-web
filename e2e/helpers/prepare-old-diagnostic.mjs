@@ -1,30 +1,38 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 
 const replaceOnce = (source, search, replacement) => {
   if (source.split(search).length !== 2) throw new Error(`Expected exactly one occurrence: ${search}`)
   return source.replace(search, replacement)
 }
 
+await copyFile('e2e/helpers/cpu-frame-window.mjs', 'old/e2e/helpers/cpu-frame-window.mjs')
 const testPath = 'old/e2e/smoke.e2e.ts'
 let test = await readFile(testPath, 'utf8')
-test = replaceOnce(test, "import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'", `import { writeFile } from 'node:fs/promises'
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+test = replaceOnce(test, "import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'", `import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { startCpuWindow, frameAt, finishCpuWindow, saveCpuTrial } from './helpers/cpu-frame-window.mjs'
 
-let oldTrial: Record<string, unknown> | undefined
+let schedTrial: Record<string, unknown> | undefined
 test.afterEach(async ({}, testInfo) => {
-  if (oldTrial === undefined) return
-  oldTrial['elapsedMs'] = Date.now() - Number(oldTrial['startTime'])
-  await writeFile(process.env['S04_RESULT_PATH']!, JSON.stringify({ status: testInfo.status, result: oldTrial }))
-  oldTrial = undefined
+  if (schedTrial === undefined) return
+  schedTrial['elapsedMs'] = Date.now() - Number(schedTrial['startTime'])
+  await saveCpuTrial(testInfo, schedTrial)
+  schedTrial = undefined
 })`)
 test = replaceOnce(test, `  test('#12 a sustained session stays healthy: frames advance, no defects, still standing', async ({
     page,
   }) => {`, `  test('#12 a sustained session stays healthy: frames advance, no defects, still standing', async ({
     page,
   }) => {
-    oldTrial = { mode: 'O', startTime: Date.now() }`)
-test = replaceOnce(test, "    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))", "    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))\n    oldTrial['frameStart'] = framesAtStart")
-test = replaceOnce(test, "    const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))", "    const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))\n    oldTrial['frameEnd'] = framesAtEnd\n    oldTrial['frameDelta'] = framesAtEnd - framesAtStart")
+    schedTrial = { mode: 'O', startTime: Date.now() }`)
+test = replaceOnce(test, "    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))", `    if (schedTrial !== undefined) await startCpuWindow(page)
+    const framesAtStart = schedTrial === undefined ? Number(await page.locator('body').getAttribute('data-frames')) : await frameAt(page, 'start')
+    if (schedTrial !== undefined) schedTrial['frameStart'] = framesAtStart`)
+test = replaceOnce(test, "    const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))", `    const framesAtEnd = schedTrial === undefined ? Number(await page.locator('body').getAttribute('data-frames')) : await frameAt(page, 'end')
+    if (schedTrial !== undefined) {
+      schedTrial['frameEnd'] = framesAtEnd
+      schedTrial['frameDelta'] = framesAtEnd - framesAtStart
+      await finishCpuWindow()
+    }`)
 await writeFile(testPath, test)
 
 const configPath = 'old/playwright.config.ts'
