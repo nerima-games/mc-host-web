@@ -36,27 +36,37 @@ jobs:
           sha256sum dist/web/index.html dist/web/assets/* > diagnostic-results/build-sha256.txt
           pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list | tee /tmp/s04-selection.txt
           grep -F 'Total: 1 test in 1 file' /tmp/s04-selection.txt
-      - name: Verify renderer and counters
+      - name: Record control process and thread samples
         run: pnpm e2e:browser e2e/sched-preflight.e2e.ts --project=chromium-webgl --retries=0 --workers=1
       - name: Compare A-B-A-B-A
         if: github.event_name == 'push'
         run: |
           set +e
+          failures=0
           for trial in 1 2 3 4 5; do
             if [ "$trial" = 2 ] || [ "$trial" = 4 ]; then mode=B; else mode=A; fi
             S04_TRIAL="$trial" S04_MODE="$mode" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1
-            printf '%s\n' "$?" > "diagnostic-results/trial-$trial-exit.txt"
+            status=$?
+            printf '%s\n' "$status" > "diagnostic-results/trial-$trial-exit.txt"
+            if [ "$status" -ne 0 ]; then failures=1; fi
           done
-          python3 e2e/helpers/sched-analysis.py compare
+          test -f diagnostic-results/trial-1.json && test -f diagnostic-results/trial-2.json && test -f diagnostic-results/trial-3.json && test -f diagnostic-results/trial-4.json && test -f diagnostic-results/trial-5.json
+          if [ "$?" -ne 0 ]; then failures=1; fi
+          exit "$failures"
       - name: Measure sampled trials
         if: github.event_name == 'workflow_dispatch'
         run: |
           set +e
+          failures=0
           for trial in 1 2 3 4 5; do
             S04_TRIAL="$trial" S04_MODE=B pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1
-            printf '%s\n' "$?" > "diagnostic-results/trial-$trial-exit.txt"
+            status=$?
+            printf '%s\n' "$status" > "diagnostic-results/trial-$trial-exit.txt"
+            if [ "$status" -ne 0 ]; then failures=1; fi
           done
-          python3 e2e/helpers/sched-analysis.py measure
+          test -f diagnostic-results/trial-1.json && test -f diagnostic-results/trial-2.json && test -f diagnostic-results/trial-3.json && test -f diagnostic-results/trial-4.json && test -f diagnostic-results/trial-5.json
+          if [ "$?" -ne 0 ]; then failures=1; fi
+          exit "$failures"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:

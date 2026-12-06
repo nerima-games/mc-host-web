@@ -26,7 +26,7 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { beginWindow, candidates, endWindow, finishIfRunning, installFrameMarks, writeTrial } from './helpers/sched-diagnostic'
+import { beginWindow, endWindow, finishIfRunning, installFrameMarks, writeTrial } from './helpers/sched-diagnostic'
 
 let schedTrial: Record<string, unknown> | undefined
 test.afterEach(async ({ page }, testInfo) => {
@@ -696,9 +696,6 @@ test.describe('sustained play', () => {
 
     await startGameSession(page)
     await settleOnSmokeTerrain(page)
-    if (schedTrial !== undefined) {
-      try { schedTrial['navigationCandidates'] = await candidates() } catch (error) { schedTrial['identityError'] = String(error) }
-    }
 
     const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))
     if (schedTrial !== undefined) schedTrial['frameStart'] = framesAtStart
@@ -726,7 +723,6 @@ test.describe('sustained play', () => {
       if (schedMode === 'B') {
         try { schedTrial['window'] = await endWindow(page) } catch (error) { schedTrial['windowError'] = String(error) }
       }
-      try { schedTrial['endCandidates'] = await candidates() } catch (error) { schedTrial['identityError'] = String(error) }
     }
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,
