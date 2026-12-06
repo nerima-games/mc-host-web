@@ -1,4 +1,5 @@
 import { type MutableState } from './mutable-state'
+import { beginPressurePlateObservation } from './pressure-plate-observation'
 /**
  * The QA surface, extracted out of `bootGame` so `main.ts` shrinks toward pure
  * assembly (the same job `host-modules.ts` already does for registration).
@@ -345,6 +346,7 @@ type QaSurfaceDeps = {
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
     readonly redstoneLampTransitionLog: Map<string, ReadonlyArray<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+    readonly pressurePlateObservation: import('./pressure-plate-observation').PressurePlateObservation
     readonly pressurePlateOccupancy: Map<string, { readonly dimension: Dimension; readonly position: SessionPosition; readonly occupied: boolean }>
     readonly pendingItemUses: Map<string, PendingItemUse>
     readonly pendingBlockUses: Map<string, PendingBlockUse>
@@ -833,6 +835,15 @@ export const makeQaSurface = (
         seedCraftingTableEncounter: frameOperation('seedCraftingTableEncounter', Schema.Null, () => seedCraftingTableEncounter()),
         seedStickyPistonEncounter: frameOperation('seedStickyPistonEncounter', Schema.Null, () => seedStickyPistonEncounter()),
         seedRedstoneFixtures: frameOperation('seedRedstoneFixtures', Schema.Null, () => seedRedstoneFixtures()),
+        beginPressurePlateObservation: frameEffectOperation('beginPressurePlateObservation', () =>
+          Effect.map(playerApi.dimension, (dimension) => {
+            beginPressurePlateObservation(pressurePlateObservation, dimension)
+            return null
+          })),
+        finishPressurePlateObservation: frameOperation('finishPressurePlateObservation', Schema.Null, () => {
+          pressurePlateObservation.active = false
+          return { ...pressurePlateObservation, samples: [...pressurePlateObservation.samples] }
+        }),
         pressRedstoneBranchButton: frameOperation('pressRedstoneBranchButton', Schema.Null, () => pressRedstoneBranchButton()),
         mutateObserverInput: frameOperation('mutateObserverInput', Schema.Null, () => mutateObserverInput()),
         seedRailTrackEncounter: frameOperation('seedRailTrackEncounter', Schema.Null, () => seedRailTrackEncounter()),
@@ -1174,6 +1185,7 @@ export const makeQaSurface = (
     leverStates,
     poweredRails,
     redstoneLampTransitionLog,
+    pressurePlateObservation,
     pressurePlateOccupancy,
     pendingItemUses,
     pendingBlockUses,
@@ -1516,6 +1528,7 @@ export const makeQaSurface = (
         leverKeyOf({ dimension, position: QA_REDSTONE_PLATE }),
       )?.occupied ?? false,
       pressurePlateLamp: readBlock(QA_REDSTONE_PLATE_LAMP),
+      pressurePlateObservation: { ...pressurePlateObservation, samples: [...pressurePlateObservation.samples] },
     }
   }
 
@@ -1573,6 +1586,11 @@ export const makeQaSurface = (
     }
     poweredRails.delete(leverKeyOf({ dimension, position: QA_REDSTONE_RAIL }))
     redstoneLampTransitionLog.clear()
+    pressurePlateObservation.active = false
+    pressurePlateObservation.dimension = null
+    pressurePlateObservation.samples = []
+    pressurePlateObservation.overflow = false
+    pressurePlateObservation.readFailure = false
     pressurePlateOccupancy.clear()
     canvas.removeAttribute('data-redstone-trigger')
     setRedstoneDirty(true)
