@@ -726,7 +726,7 @@ test('synchronizes two Creative browser sessions through the authoritative serve
 
     for (let index = 0; index < 51; index += 1) {
       await alice.page.locator('#multiplayer-chat-input').fill(`bounded message ${index}`)
-      await alice.page.locator('#multiplayer-chat-form button').click()
+      await alice.page.locator('#multiplayer-chat-input').press('Enter')
     }
     await expect(bob.page.locator('#multiplayer-chat-log li')).toHaveCount(50)
     await expect(bob.page.locator('#multiplayer-chat-log li').first()).toHaveText(
