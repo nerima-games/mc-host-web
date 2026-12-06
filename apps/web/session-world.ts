@@ -1,4 +1,5 @@
-import { Array as Arr, Option, Result } from 'effect'
+import { Array as Arr, Effect, Option, Result } from 'effect'
+import { profileChunkGenerated } from './diag/frame-profile'
 import {
   chunkSnapshotOf,
   generatedChunkSource,
@@ -110,7 +111,11 @@ export const initializeSessionWorld = async <
   const activeSeed = Option.isSome(context.loadedSession)
     ? context.loadedSession.value.state.seed
     : context.worldSeed
-  const generatedSource = generatedChunkSource(NoiseSeed(activeSeed))
+  const source = generatedChunkSource(NoiseSeed(activeSeed))
+  const generatedSource: ChunkSource = (coord) => Effect.suspend(() => {
+    profileChunkGenerated()
+    return source(coord)
+  })
   const restored = Option.isSome(context.loadedSession)
     ? await context.loadSavedChunks(context.loadedSession.value, context.initialDimension, generatedSource)
     : undefined

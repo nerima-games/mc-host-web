@@ -27,6 +27,7 @@ type RedstoneSnapshot = {
   trigger: string | null
   pressurePlate: boolean
   pressurePlateLamp: number | null
+  platePoll?: { time: number; x: number; resident: boolean }
 }
 
 const useTargetedBlock = async (page: Page): Promise<void> => {
@@ -131,7 +132,12 @@ test('redstone components place, activate, tick, and emit host transitions', asy
   try {
     await waitForSimulationProgress(
       page,
-      () => readRedstoneSnapshot(page),
+      async () => {
+        const sample = await readRedstoneSnapshot(page)
+        console.log(`PLATE_POLL ${JSON.stringify({ frames: sample.frames, ...sample.value.platePoll,
+          occupied: sample.value.pressurePlate, lamp: sample.value.pressurePlateLamp })}`)
+        return sample
+      },
       (snapshot) => snapshot.pressurePlate && snapshot.pressurePlateLamp === 80,
       { description: 'pressure plate powers on real player contact' },
     )
