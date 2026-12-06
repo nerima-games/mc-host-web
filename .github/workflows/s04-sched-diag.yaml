@@ -1,0 +1,69 @@
+name: S04 software antialias comparison
+on:
+  push:
+    branches: [takeokunn-green-software-aa-val]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  diagnostic:
+    name: runner ${{ matrix.runner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6b45022071263a276c5c4429838e053c23876960
+          path: baseline
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Build both versions and verify selection
+        run: |
+          mkdir -p diagnostic-results
+          git rev-parse HEAD > diagnostic-results/f-revision.txt
+          git -C baseline rev-parse HEAD > diagnostic-results/n-revision.txt
+          pnpm build:web
+          sha256sum dist/web/index.html dist/web/assets/* > diagnostic-results/f-build.txt
+          (cd baseline && pnpm install --frozen-lockfile && pnpm build:web)
+          (cd baseline && sha256sum dist/web/index.html dist/web/assets/*) > diagnostic-results/n-build.txt
+          node e2e/helpers/prepare-software-aa-comparison.mjs
+          pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list | tee diagnostic-results/f-selection.txt
+          (cd baseline && pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list) | tee diagnostic-results/n-selection.txt
+          grep -F 'Total: 1 test in 1 file' diagnostic-results/f-selection.txt
+          grep -F 'Total: 1 test in 1 file' diagnostic-results/n-selection.txt
+      - name: Measure alternating baseline and fix
+        run: |
+          set +e
+          failures=0
+          for trial in 1 2 3 4 5 6; do
+            if [ "$((trial % 2))" -eq 1 ]; then mode=N; dir=baseline; else mode=F; dir=.; fi
+            (cd "$dir" && S04_MODE="$mode" S04_RESULT_PATH="$GITHUB_WORKSPACE/diagnostic-results/trial-$trial.json" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1)
+            status=$?
+            printf '%s\n' "$status" > "diagnostic-results/trial-$trial-exit.txt"
+            if [ "$status" -ne 0 ] || [ ! -f "diagnostic-results/trial-$trial.json" ]; then failures=1; fi
+          done
+          exit "$failures"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: software-aa-runner-${{ matrix.runner }}
+          path: diagnostic-results/
+          if-no-files-found: warn
+          retention-days: 7
