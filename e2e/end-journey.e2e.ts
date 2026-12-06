@@ -99,7 +99,7 @@ const collectMobDrop = async (
   page: Page,
   canvas: Locator,
   mob: 'enderman' | 'blaze',
-  item: 'ender_pearl' | 'blaze_powder',
+  item: 'ender_pearl' | 'blaze_rod',
   required: number,
 ): Promise<void> => {
   const command = mob === 'enderman'
@@ -184,9 +184,17 @@ test('completes and persists a survival End journey without progression-state se
   await grantPointerLock(page)
 
   await collectMobDrop(page, canvas, 'enderman', 'ender_pearl', EYES_REQUIRED)
-  await collectMobDrop(page, canvas, 'blaze', 'blaze_powder', EYES_REQUIRED)
+  const rodsRequired = Math.ceil(EYES_REQUIRED / 2)
+  await collectMobDrop(page, canvas, 'blaze', 'blaze_rod', rodsRequired)
 
   await page.keyboard.press('KeyE')
+  for (let crafted = 0; crafted < rodsRequired; crafted += 1) {
+    await inventoryItemSlot(inventory, 'blaze_rod').click()
+    await craftingCells.nth(0).click()
+    await expect(output).toHaveAttribute('aria-label', 'Crafting output, Blaze Powder, 2')
+    await output.click()
+  }
+  await expect.poll(async () => itemCount(await snapshot(page), 'blaze_powder')).toBeGreaterThanOrEqual(EYES_REQUIRED)
   for (let crafted = 0; crafted < EYES_REQUIRED; crafted += 1) {
     await inventoryItemSlot(inventory, 'ender_pearl').click()
     await craftingCells.nth(0).click()
