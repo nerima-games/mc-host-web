@@ -897,7 +897,7 @@ test('a connected multiplayer player can craft (regression for the empty-grid de
     await connectPage(page, multiplayerUrl(sessionUrl, player, 'Alice', server.url), LEGACY_SECRETS[player])
     await expect.poll(() => canvasRevision(page)).toBe(4)
 
-    expect(itemCount(await snapshot(page), 'oak_planks')).toBe(4)
+    await expect.poll(async () => itemCount(await snapshot(page), 'oak_planks')).toBe(4)
     expect(itemCount(await snapshot(page), 'stick')).toBe(0)
 
     const inventory = page.locator('#inventory-root')

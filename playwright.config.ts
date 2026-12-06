@@ -124,7 +124,10 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
     },
   },
 
-  projects: [{ name: 'chromium-webgl', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium-webgl', testIgnore: '**/end-journey.e2e.ts', use: { ...devices['Desktop Chrome'] } },
+    { name: 'end-journey', testMatch: '**/end-journey.e2e.ts', use: { ...devices['Desktop Chrome'] } },
+  ],
 
   webServer: [
     {

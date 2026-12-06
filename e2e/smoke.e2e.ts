@@ -336,6 +336,8 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'gameplay.seedCraftingTableEncounter',
       'gameplay.seedStickyPistonEncounter',
       'gameplay.seedRedstoneFixtures',
+      'gameplay.beginPressurePlateObservation',
+      'gameplay.finishPressurePlateObservation',
       'gameplay.pressRedstoneBranchButton',
       'gameplay.mutateObserverInput',
       'gameplay.seedRailTrackEncounter',

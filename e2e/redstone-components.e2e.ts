@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { observedPressurePlateContact, type PressurePlateObservation } from '../apps/web/pressure-plate-observation'
 
 type LampTransitionRecord = {
   readonly lit: boolean
@@ -24,6 +25,7 @@ type RedstoneSnapshot = {
   trigger: string | null
   pressurePlate: boolean
   pressurePlateLamp: number | null
+  pressurePlateObservation: PressurePlateObservation
 }
 
 const useTargetedBlock = async (page: Page): Promise<void> => {
@@ -35,7 +37,17 @@ const useTargetedBlock = async (page: Page): Promise<void> => {
 const readRedstoneSnapshot = (page: Page): Promise<{ frames: number; value: RedstoneSnapshot }> =>
   callQaWithFrames(page, 'gameplay.redstoneFixturesSnapshot')
 
-test('redstone components place, activate, tick, and emit host transitions', async ({ page }) => {
+test.afterEach(async ({ page }, testInfo) => {
+  if (!testInfo.title.startsWith('redstone components place') ||
+      testInfo.attachments.some((attachment) => attachment.name === 'pressure-plate-observation.json')) return
+  const observation = await callQa<PressurePlateObservation>(page, 'gameplay.finishPressurePlateObservation')
+    .catch((error: unknown) => ({ captureError: String(error) }))
+  await testInfo.attach('pressure-plate-observation.json', {
+    body: Buffer.from(JSON.stringify(observation)), contentType: 'application/json',
+  })
+})
+
+test('redstone components place, activate, tick, and emit host transitions', async ({ page }, testInfo) => {
   await startGameSession(page, 'redstone-components-e2e')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const initial = await callQa<RedstoneSnapshot>(page, 'gameplay.seedRedstoneFixtures')
@@ -120,19 +132,25 @@ test('redstone components place, activate, tick, and emit host transitions', asy
   // contract actually works. `KeyD` walks the
   // player onto QA_REDSTONE_PLATE (see smoke.e2e.ts #9 / environmental-
   // contact-damage.e2e.ts for the same strafe-along-+x convention from this
-  // spawn pose), and unlike the observer's pulse above, plate power is HELD
-  // for as long as the player stands there — a live poll is the right tool
-  // here, not a durable transition record.
+  // spawn pose). Record occupancy and the read-after-write lamp value in the
+  // same tick because a slow poll can miss the time spent on the plate.
+  await callQa(page, 'gameplay.beginPressurePlateObservation')
   await page.keyboard.down('KeyD')
   try {
     await waitForSimulationProgress(
       page,
       () => readRedstoneSnapshot(page),
-      (snapshot) => snapshot.pressurePlate && snapshot.pressurePlateLamp === 80,
+      (snapshot) => observedPressurePlateContact(snapshot.pressurePlateObservation),
       { description: 'pressure plate powers on real player contact' },
     )
   } finally {
     await page.keyboard.up('KeyD')
+    const observation = await callQa<PressurePlateObservation>(page, 'gameplay.finishPressurePlateObservation')
+      .catch((error: unknown) => ({ captureError: String(error) }))
+    await testInfo.attach('pressure-plate-observation.json', {
+      body: Buffer.from(JSON.stringify(observation)), contentType: 'application/json',
+    })
+    expect('captureError' in observation ? false : observedPressurePlateContact(observation)).toBe(true)
   }
 
   await page.keyboard.down('KeyA')

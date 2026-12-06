@@ -17,6 +17,7 @@ import type { SleepClientState } from '@nerima-games/mc-server/shared'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { RedstoneContainerRuntime } from '../redstone-container-runtime'
 import type { PlayerSettingsV1 } from '../settings'
+import type { PressurePlateObservation } from '../pressure-plate-observation'
 
 type Dimension = SessionState['dimension']
 type EffectValue<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never
@@ -159,6 +160,7 @@ export type H5cTickContext = {
     readonly comparatorModes: Map<string, 'compare' | 'subtract'>
     readonly poweredRails: Set<string>
     readonly redstoneLampTransitionLog: Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+    readonly pressurePlateObservation: PressurePlateObservation
     readonly setInventoryOpen: (open: boolean, mode?: H5cInventoryMode) => void
     readonly isGameplayUseItemType: (item: ItemStack['item']) => item is GameplayUseItemType
     readonly isGameplayHoeItem: (item: ItemStack['item']) => item is GameplayHoeItemType

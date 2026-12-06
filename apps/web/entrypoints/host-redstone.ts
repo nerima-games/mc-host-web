@@ -4,6 +4,7 @@ import { Option } from 'effect'
 
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PersistedLeverState, SessionState } from '../session-persistence'
+import { createPressurePlateObservation, type PressurePlateObservation } from '../pressure-plate-observation'
 
 type Dimension = SessionState['dimension']
 
@@ -29,6 +30,7 @@ export type HostRedstoneState = {
     readonly occupied: boolean
   }>
   readonly redstoneLampTransitionLog: Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+  readonly pressurePlateObservation: PressurePlateObservation
 }
 
 /** The redstone bookkeeping the host keeps beside mx-redstone's graph; only the levers persist. */
@@ -69,5 +71,6 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
     poweredRails,
     pressurePlateOccupancy,
     redstoneLampTransitionLog,
+    pressurePlateObservation: createPressurePlateObservation(),
   }
 }

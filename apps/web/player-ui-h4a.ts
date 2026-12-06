@@ -215,7 +215,7 @@ export type PauseSaveQuitFailure = {
 type PauseButton = DomInteractiveElement & Pick<HTMLElement, 'getAttribute' | 'hasAttribute'>
 
 export type PlayerPauseContext<Button extends PauseButton> = {
-  /** Runs `work` at the next frame boundary; the pause and close paths read and write the world. */
+  /** Runs `work` at the next frame boundary; resume, pointer-lock pause, and gameplay-modal close use it. */
   readonly deferToFrameBoundary: (work: () => void) => void
   readonly getPlayerSettings: () => PlayerSettingsV1
   readonly getPaused: () => boolean
@@ -377,16 +377,15 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
         resumePending = false
         settingsOpen = true
         context.parent.inert = true
-        context.deferToFrameBoundary(() => {
-          if (!disposed && settingsOpen && context.getPaused()) {
-            context.settingsView.open(context.getPlayerSettings(), settingsButton)
-          }
-        })
+        if (!disposed && context.getPaused()) {
+          context.settingsView.open(context.getPlayerSettings(), settingsButton)
+        }
       } else if (settingsOpen) {
         settingsOpen = false
         context.parent.inert = false
       } else if (!context.getPaused()) {
-        context.deferToFrameBoundary(() => pause(false))
+        // Escape is handled in the frame tick; the overlay must never be visible before paused.
+        pause(false)
       }
     },
     onHostIntent: saveAndQuit,
@@ -460,7 +459,6 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
         return
       }
       if (!context.getPaused() && !context.canPause()) { render(); return }
-      context.parent.hidden = false
       view.handleEscape()
     },
     closeSettings: () => {
