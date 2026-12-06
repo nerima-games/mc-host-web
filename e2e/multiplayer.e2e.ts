@@ -604,6 +604,10 @@ test('fires a bow through the authoritative multiplayer server', async ({ browse
 })
 
 test('synchronizes two Creative browser sessions through the authoritative server', async ({ browser }) => {
+  // Two browser clients boot and join the authoritative server inside this one test.
+  // On CI (ubuntu-latest, browser shard 2, workers 1) six passing runs took 40.2–82.7 s
+  // (median 62.3 s), three over the 60 s default; 120 s is about 1.45x the slowest run.
+  test.setTimeout(120_000)
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
   const claimsFile = join(stateDirectory, 'claims.json')
