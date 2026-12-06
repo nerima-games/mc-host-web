@@ -136,6 +136,7 @@ test('redstone components place, activate, tick, and emit host transitions', asy
   // same tick because a slow poll can miss the time spent on the plate.
   await callQa(page, 'gameplay.beginPressurePlateObservation')
   await page.keyboard.down('KeyD')
+  let observation: PressurePlateObservation | { captureError: string }
   try {
     await waitForSimulationProgress(
       page,
@@ -145,13 +146,13 @@ test('redstone components place, activate, tick, and emit host transitions', asy
     )
   } finally {
     await page.keyboard.up('KeyD')
-    const observation = await callQa<PressurePlateObservation>(page, 'gameplay.finishPressurePlateObservation')
+    observation = await callQa<PressurePlateObservation>(page, 'gameplay.finishPressurePlateObservation')
       .catch((error: unknown) => ({ captureError: String(error) }))
     await testInfo.attach('pressure-plate-observation.json', {
       body: Buffer.from(JSON.stringify(observation)), contentType: 'application/json',
     })
-    expect('captureError' in observation ? false : observedPressurePlateContact(observation)).toBe(true)
   }
+  expect('captureError' in observation ? false : observedPressurePlateContact(observation)).toBe(true)
 
   await page.keyboard.down('KeyA')
   try {
