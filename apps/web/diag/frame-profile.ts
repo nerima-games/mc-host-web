@@ -10,6 +10,9 @@ type Frame = {
   paused: boolean
   measurement: boolean
   chunksLoaded: number
+  chunksGenerated: number
+  chunksMeshed: number
+  stageTimes: Record<string, number>
   plate?: unknown
   phases: Record<Phase, number>
 }
@@ -27,6 +30,7 @@ export const beginProfileFrame = (): void => {
   const start = performance.now()
   current = { start, interval: previousStart === undefined ? 0 : start - previousStart, duration: 0, ticks: 0,
     overloaded: false, paused: false, measurement: window.__mcProfileWindow === true, chunksLoaded: 0,
+    chunksGenerated: 0, chunksMeshed: 0, stageTimes: {},
     phases: { input: 0, movement: 0, postFrame: 0, gameplay: 0, stream: 0, stages: 0, presentation: 0 } }
   previousStart = start
 }
@@ -46,6 +50,18 @@ export const profileStep = (ticks: number, overloaded: boolean): void => {
 }
 
 export const profileChunkLoad = (): void => { if (current !== undefined) current.chunksLoaded += 1 }
+export const profileChunkGenerated = (): void => { if (current !== undefined) current.chunksGenerated += 1 }
+export const profileChunkMeshed = (): void => { if (current !== undefined) current.chunksMeshed += 1 }
+
+export const profileStage = <A, E, R>(id: string, work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    if (current === undefined) return work
+    const frame = current
+    const start = performance.now()
+    return work.pipe(Effect.ensuring(Effect.sync(() => {
+      frame.stageTimes[id] = (frame.stageTimes[id] ?? 0) + performance.now() - start
+    })))
+  })
 
 export const profilePlate = (sample: () => unknown): void => {
   if (current !== undefined && window.__mcPlateProfile === true) current.plate = sample()

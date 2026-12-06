@@ -18,7 +18,7 @@ import { runTickPlayerMovement } from '../tick/player-movement'
 import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
-import { beginProfileFrame, endProfileFrame, profileEffect, profilePlate, profileSync, startProfilePhase } from '../diag/frame-profile'
+import { beginProfileFrame, endProfileFrame, profileEffect, profilePlate, profileStage, profileSync, startProfilePhase } from '../diag/frame-profile'
 import { QA_REDSTONE_PLATE_LAMP } from '../qa-fixtures'
 import { Ref } from 'effect'
 
@@ -144,7 +144,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
 export const runHostStages = (
   stages: Result.Result.Success<ReturnType<typeof splitStages>>['tickStages'],
 ): ((deltaSecs: DeltaTimeSecs) => Effect.Effect<void>) => (deltaSecs) =>
-  Effect.provide(Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }), BrowserClockLayer)
+  Effect.provide(Effect.forEach(stages, (stage) => profileStage(stage.id, stage.run(deltaSecs)), { discard: true }), BrowserClockLayer)
 
 export const reportHostComposition = (
   game: { readonly warnings: ReadonlyArray<unknown>; readonly plan: { readonly order: ReadonlyArray<string> } },
