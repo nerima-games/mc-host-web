@@ -18,7 +18,6 @@ import { runTickPlayerMovement } from '../tick/player-movement'
 import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
-import { QA_REDSTONE_PLATE, QA_REDSTONE_PLATE_LAMP } from '../qa-fixtures'
 import { recordPressurePlateSample } from '../pressure-plate-observation'
 
 export const createHostFrameBoundary = (): {
@@ -107,13 +106,13 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
         recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,
-          input.pressed.has('KeyD'), () => {
+          input.pressed.has('KeyD'), (dimension, plate, lamp) => {
             // The frame boundary excludes QA writes; both reads run synchronously after this tick's gameplay writes.
             const occupied = context.h5b.pressurePlateOccupancy.get(context.h5c.services.leverKeyOf({
-              dimension: postFrame.dimensionAfterFrame, position: QA_REDSTONE_PLATE,
+              dimension, position: plate,
             }))?.occupied ?? false
-            const store = context.h5b.dimensionContexts.get(postFrame.dimensionAfterFrame)?.chunkStore
-            const reading = store === undefined ? undefined : Effect.runSync(store.getBlock(QA_REDSTONE_PLATE_LAMP))
+            const store = context.h5b.dimensionContexts.get(dimension)?.chunkStore
+            const reading = store === undefined ? undefined : Effect.runSync(store.getBlock(lamp))
             return { occupied, block: reading?._tag === 'Block' ? reading.block : null }
           })
         return 'continue' as const

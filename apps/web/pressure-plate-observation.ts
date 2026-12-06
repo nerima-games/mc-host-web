@@ -35,12 +35,12 @@ export const recordPressurePlateSample = (
   tick: number,
   dimension: Dimension,
   keyD: boolean,
-  read: () => { occupied: boolean; block: number | null },
+  read: (dimension: Dimension, plate: typeof QA_REDSTONE_PLATE, lamp: typeof QA_REDSTONE_PLATE_LAMP) => { occupied: boolean; block: number | null },
 ): void => {
   if (!observation.active || observation.dimension !== dimension) return
   if (observation.samples.length >= 1024) { observation.overflow = true; return }
   try {
-    const { occupied, block } = read()
+    const { occupied, block } = read(dimension, QA_REDSTONE_PLATE, QA_REDSTONE_PLATE_LAMP)
     if (block === null) observation.readFailure = true
     observation.samples.push({ tick, dimension, plate: QA_REDSTONE_PLATE, lamp: QA_REDSTONE_PLATE_LAMP, keyD, occupied, block })
   } catch {
@@ -52,6 +52,4 @@ export const recordPressurePlateSample = (
 
 export const observedPressurePlateContact = (observation: PressurePlateObservation): boolean =>
   !observation.overflow && !observation.readFailure && observation.dimension !== null &&
-  observation.samples.some((sample) => sample.dimension === observation.dimension && sample.keyD && sample.occupied && sample.block === 80 &&
-    sample.plate.x === QA_REDSTONE_PLATE.x && sample.plate.y === QA_REDSTONE_PLATE.y && sample.plate.z === QA_REDSTONE_PLATE.z &&
-    sample.lamp.x === QA_REDSTONE_PLATE_LAMP.x && sample.lamp.y === QA_REDSTONE_PLATE_LAMP.y && sample.lamp.z === QA_REDSTONE_PLATE_LAMP.z)
+  observation.samples.some((sample) => sample.dimension === observation.dimension && sample.keyD && sample.occupied && sample.block === 80)
