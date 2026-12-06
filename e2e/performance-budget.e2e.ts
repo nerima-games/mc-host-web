@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { startGameSession } from './helpers/session'
+import { installFrameProfile } from './helpers/frame-profile'
+
+installFrameProfile()
 
 const SAMPLE_INTERVAL_MS = 250
 const SAMPLE_DURATION_MS = 8_000

@@ -2,7 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
+import { installFrameProfile } from './helpers/frame-profile'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+installFrameProfile()
 
 type LampTransitionRecord = {
   readonly lit: boolean
@@ -123,6 +126,7 @@ test('redstone components place, activate, tick, and emit host transitions', asy
   // spawn pose), and unlike the observer's pulse above, plate power is HELD
   // for as long as the player stands there — a live poll is the right tool
   // here, not a durable transition record.
+  await page.evaluate(() => { window.__mcPlateProfile = true })
   await page.keyboard.down('KeyD')
   try {
     await waitForSimulationProgress(
@@ -133,6 +137,7 @@ test('redstone components place, activate, tick, and emit host transitions', asy
     )
   } finally {
     await page.keyboard.up('KeyD')
+    await page.evaluate(() => { window.__mcPlateProfile = false })
   }
 
   await page.keyboard.down('KeyA')
