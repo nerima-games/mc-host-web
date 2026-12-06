@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import type { Page, TestInfo } from '@playwright/test'
+import { readTimerDiagnostic } from './timer-diagnostic'
 
 const exec = promisify(execFile)
 type Proc = { pid: number; ppid: number }
@@ -105,42 +106,30 @@ const clock = async (page: Page): Promise<Clock[]> => {
   return result
 }
 
-let running: { sampler: AllThreadSampler; before: Clock[] } | undefined
-
-export const installFrameMarks = async (page: Page): Promise<void> => {
-  await page.addInitScript(() => {
-    const target = globalThis as typeof globalThis & { __s04Frames: number[]; __s04Marking: boolean; __s04FrameMark: () => void }
-    target.__s04Frames = []
-    target.__s04Marking = false
-    target.__s04FrameMark = () => { if (target.__s04Marking) target.__s04Frames.push(performance.timeOrigin + performance.now()) }
-  })
-}
+let running: { sampler: AllThreadSampler; before: Clock[]; initial: unknown } | undefined
 
 export const beginWindow = async (page: Page): Promise<void> => {
   const before = await clock(page)
   const sampler = new AllThreadSampler()
-  running = { sampler, before }
+  running = { sampler, before, initial: null }
   await sampler.start()
-  await page.evaluate(() => { (globalThis as typeof globalThis & { __s04Marking: boolean }).__s04Marking = true })
+  const initial = await page.evaluate(() => ({ origin: performance.timeOrigin, now: performance.now(), visibility: document.visibilityState, focus: document.hasFocus(), webdriver: navigator.webdriver }))
+  running.initial = initial
 }
 
 export const endWindow = async (page: Page): Promise<unknown> => {
   const current = running
   running = undefined
   if (current === undefined) throw new Error('sampler not started')
-  let frames: number[] = []
+  let events: unknown = null
   let after: Clock[] = []
   let error: string | null = null
   try {
-    frames = await page.evaluate(() => {
-      const target = globalThis as typeof globalThis & { __s04Marking: boolean; __s04Frames: number[] }
-      target.__s04Marking = false
-      return target.__s04Frames
-    })
+    events = await readTimerDiagnostic(page)
     after = await clock(page)
   } catch (cause) { error = String(cause) }
   const capture = await current.sampler.stop()
-  return { before: current.before, after, frames, capture, error }
+  return { before: current.before, after, initial: current.initial, events, capture, error }
 }
 
 export const finishIfRunning = async (page: Page): Promise<unknown> => running === undefined ? null : endWindow(page)

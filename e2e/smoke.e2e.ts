@@ -26,7 +26,8 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { beginWindow, endWindow, finishIfRunning, installFrameMarks, writeTrial } from './helpers/sched-diagnostic'
+import { beginWindow, endWindow, finishIfRunning, writeTrial } from './helpers/sched-diagnostic'
+import { installTimerDiagnostic } from './helpers/timer-diagnostic'
 
 let schedTrial: Record<string, unknown> | undefined
 test.afterEach(async ({ page }, testInfo) => {
@@ -681,7 +682,7 @@ test.describe('sustained play', () => {
     const schedMode = process.env['S04_MODE']
     if (schedMode === 'A' || schedMode === 'B') {
       schedTrial = { mode: schedMode, startTime: Date.now() }
-      if (schedMode === 'B') await installFrameMarks(page)
+      if (schedMode === 'B') await installTimerDiagnostic(page)
     }
     // Not "does it boot" but "does it keep going". A frame loop that throws on
     // frame 200, a resolver that drifts the player into the floor, or a stream
