@@ -696,6 +696,8 @@ test.describe('sustained play', () => {
 
     const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))
 
+    // A frame minimum can fail at SwiftShader's 0.5–9 fps; check only that
+    // the counter advances during the walk and again afterward.
     expect(framesAtEnd).toBeGreaterThan(framesAtStart)
     // Use the remaining test timeout rather than a separate polling deadline.
     await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 0 })
