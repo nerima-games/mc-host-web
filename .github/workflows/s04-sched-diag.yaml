@@ -20,18 +20,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 6b45022071263a276c5c4429838e053c23876960
-          path: baseline
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 6b45022071263a276c5c4429838e053c23876960
-          path: force
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 6b45022071263a276c5c4429838e053c23876960
-          path: cutout
+          ref: ${{ github.sha }}
+          path: probe-free
           persist-credentials: false
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -47,22 +37,23 @@ jobs:
       - name: Build variants and verify selection
         run: |
           mkdir -p diagnostic-results
-          for dir in baseline force cutout; do (cd "$dir" && pnpm install --frozen-lockfile); done
+          (cd probe-free && pnpm install --frozen-lockfile)
           node e2e/helpers/prepare-software-aa-comparison.mjs
-          for dir in . baseline force cutout; do
+          for dir in . probe-free; do
             label=${dir//./FD}
             (cd "$dir" && git rev-parse HEAD && pnpm build:web && sha256sum dist/web/index.html dist/web/assets/*) > "diagnostic-results/$label-build.txt"
             (cd "$dir" && pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list) | tee "diagnostic-results/$label-selection.txt"
             grep -F 'Total: 1 test in 1 file' "diagnostic-results/$label-selection.txt"
           done
-      - name: Measure rotated variants
+      - name: Measure probe and probe-free variants
         run: |
           set +e
           failures=0
-          modes=(N FD FF FC)
-          dirs=(baseline . force cutout)
-          for trial in $(seq 1 12); do
-            idx=$(((trial - 1 + ${{ matrix.runner }} - 1) % 4))
+          modes=(FD FP)
+          dirs=(. probe-free)
+          for trial in $(seq 1 8); do
+            case "$(( (trial - 1) % 4 ))" in 0|3) idx=0 ;; 1|2) idx=1 ;; esac
+            if [ "$(( ${{ matrix.runner }} % 2 ))" -eq 0 ]; then idx=$((1 - idx)); fi
             mode=${modes[$idx]}
             dir=${dirs[$idx]}
             (cd "$dir" && S04_MODE="$mode" S04_RESULT_PATH="$GITHUB_WORKSPACE/diagnostic-results/trial-$trial.json" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1)

@@ -1,4 +1,4 @@
-import { copyFile, readFile, rename, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 
 const replaceOnce = (source, search, replacement) => {
   if (source.split(search).length !== 2) throw new Error(`Expected exactly one occurrence: ${search}`)
@@ -9,7 +9,7 @@ const change = async (path, search, replacement) => {
   await writeFile(path, replaceOnce(text, search, replacement))
 }
 
-for (const root of ['.', 'baseline', 'force', 'cutout']) {
+for (const root of ['.', 'probe-free']) {
   if (root !== '.') {
     for (const file of ['webgl-counter.js', 'webgl-frame-window.mjs']) {
       await copyFile(`e2e/helpers/${file}`, `${root}/e2e/helpers/${file}`)
@@ -36,11 +36,12 @@ test.afterEach(async ({ page }, testInfo) => {
   await change(`${root}/playwright.config.ts`, 'corepack pnpm build:web && corepack pnpm exec vite preview', 'corepack pnpm exec vite preview')
 }
 
-await change('apps/web/webgl-context.ts', '  const context = softwareRenderer', '  ;(globalThis as typeof globalThis & { __s04SoftwareRenderer?: boolean }).__s04SoftwareRenderer = softwareRenderer\n  const context = softwareRenderer')
-for (const root of ['force', 'cutout']) {
-  await change(`${root}/apps/web/platform-adapters.ts`, "canvas.getContext('webgl2') ?? canvas.getContext('webgl')", "canvas.getContext('webgl2', { antialias: false }) ?? canvas.getContext('webgl', { antialias: false })")
+for (const root of ['.', 'probe-free']) {
+  await change(`${root}/apps/web/webgl-context.ts`, '  const context = softwareRenderer', '  ;(globalThis as typeof globalThis & { __s04SoftwareRenderer?: boolean }).__s04SoftwareRenderer = softwareRenderer\n  const context = softwareRenderer')
 }
-const meshFile = 'cutout/node_modules/@nerima-games/mc-render/dist/application/world-renderer.js'
-await copyFile(meshFile, `${meshFile}.scratch`)
-await rename(`${meshFile}.scratch`, meshFile)
-await change(meshFile, 'mesh.visible = visible;', 'mesh.visible = visible && mesh.material !== materials.cutout;')
+const fpPath = 'probe-free/apps/web/webgl-context.ts'
+const fpSource = await readFile(fpPath, 'utf8')
+const start = fpSource.indexOf("  const probeCanvas = canvas.ownerDocument.createElement('canvas')")
+const end = fpSource.indexOf('  ;(globalThis as typeof globalThis', start)
+if (start < 0 || end < 0) throw new Error('Probe block not found')
+await writeFile(fpPath, `${fpSource.slice(0, start)}  const softwareRenderer = true\n${fpSource.slice(end)}`)

@@ -158,6 +158,6 @@
   }
   globalThis.__s04WebGL = {
     begin: () => { for (const ctx of contextList) ctx.window = fresh(); active = true },
-    end: () => { active = false; return { contexts: contextList.filter((ctx) => ctx.canvas.id === 'game-canvas').map(snapshot), errors: [...errors], softwareRenderer: globalThis.__s04SoftwareRenderer ?? null } },
+    end: () => { active = false; return { contexts: contextList.filter((ctx) => ctx.canvas.id === 'game-canvas').map(snapshot), createdContexts: contextList.map((ctx) => ({ id: ctx.id, canvasId: ctx.canvas.id, kind: ctx.kind, requests: ctx.requests })), errors: [...errors], softwareRenderer: globalThis.__s04SoftwareRenderer ?? null } },
   }
 })()
