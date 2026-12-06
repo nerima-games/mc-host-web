@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CDPSession, Page, TestInfo } from '@playwright/test'
 
@@ -6,6 +6,7 @@ type Event = { name?: string; ph?: string; pid?: number; tid?: number; ts?: numb
 type Trace = { traceEvents: Event[] }
 type State = { session: CDPSession; maximumBuffer: number; frameStart: number; renderer: unknown }
 let state: State | undefined
+let completedSummary: string | undefined
 
 export const startGcTrace = async (page: Page): Promise<void> => {
   const session = await page.context().newCDPSession(page)
@@ -19,7 +20,7 @@ export const startGcTrace = async (page: Page): Promise<void> => {
   state = current
   session.on('Tracing.bufferUsage', (event) => { current.maximumBuffer = Math.max(current.maximumBuffer, event.percentFull ?? 0) })
   await session.send('Tracing.start', {
-    categories: 'devtools.timeline,v8,blink.user_timing',
+    categories: 'toplevel,devtools.timeline,v8,blink.user_timing',
     options: 'record-until-full', transferMode: 'ReturnAsStream', bufferUsageReportingInterval: 1000,
   })
   current.frameStart = await page.evaluate(() => {
@@ -47,7 +48,7 @@ const collectStream = async (session: CDPSession, stream: string): Promise<strin
 
 export const finishGcTrace = async (page: Page, testInfo: TestInfo, name: string): Promise<{
   threadVerified: boolean; windowVerified: boolean; dataLoss: boolean | null; maximumBuffer: number
-  forcedMajorCount: number; marks: number; frameDelta: number; renderer: unknown
+  forcedMajorCount: number; marks: number; frameDelta: number; renderer: unknown; taskVerified: boolean
 }> => {
   const current = state
   state = undefined
@@ -69,6 +70,9 @@ export const finishGcTrace = async (page: Page, testInfo: TestInfo, name: string
     && event.pid === start.pid && event.tid === start.tid
   const marks = trace.traceEvents.filter((event) => event.name === 's04-frame' && sameThread(event) && event.ts !== undefined)
     .sort((a, b) => a.ts! - b.ts!)
+  const tasks = trace.traceEvents.filter((event) => (event.name === 'ThreadControllerImpl::RunTask' || event.name === 'RunTask')
+    && event.ph === 'X' && sameThread(event) && event.ts !== undefined && event.dur !== undefined && event.dur > 0)
+  const taskVerified = tasks.some((task) => marks.some((mark) => task.ts! <= mark.ts! && mark.ts! < task.ts! + task.dur!))
   const major = trace.traceEvents.filter((event) => event.name === 'MajorGC' && event.ph === 'X' && sameThread(event)
     && event.ts !== undefined && event.dur !== undefined && event.dur > 0)
   const before = trace.traceEvents.find((event) => event.name === 's04-control-before' && sameThread(event))
@@ -89,7 +93,7 @@ export const finishGcTrace = async (page: Page, testInfo: TestInfo, name: string
     for (const event of overlap) { union += Math.max(0, event.overlapEndUs - Math.max(lastEnd, event.overlapStartUs)); lastEnd = Math.max(lastEnd, event.overlapEndUs) }
     return [{ startUs: from, endUs: to, intervalMs: (to - from) / 1000, gcMs: union / 1000, gcPercent: 100 * union / (to - from), events: overlap }]
   })
-  const summary = { name, status: testInfo.status, renderer: current.renderer, start, end, marks: marks.length,
+  const summary = { name, status: name === 'preflight' ? testInfo.status : 'pending', renderer: current.renderer, start, end, marks: marks.length, taskVerified,
     frameStart: current.frameStart, frameEnd, frameDelta: frameEnd - current.frameStart,
     majorCount: major.length, forcedMajorCount: forcedMajor.length, before, after, major, longFrames, maximumBuffer: current.maximumBuffer, dataLoss: result.dataLossOccurred ?? null,
     threadVerified: start !== undefined && end !== undefined && sameThread(end) && marks.length > 0,
@@ -99,9 +103,20 @@ export const finishGcTrace = async (page: Page, testInfo: TestInfo, name: string
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, `${name}-trace.json`), raw)
   await writeFile(join(directory, `${name}-summary.json`), JSON.stringify(summary, null, 2))
+  completedSummary = name
   console.log(`GC_TRACE_SUMMARY ${JSON.stringify(summary)}`)
   await current.session.detach()
   return summary
 }
 
 export const traceStarted = (): boolean => state !== undefined
+
+export const updateTraceStatus = async (testInfo: TestInfo, name: string): Promise<void> => {
+  if (completedSummary !== name) return
+  completedSummary = undefined
+  const path = join('diagnostic-results', `${name}-summary.json`)
+  const summary = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+  summary['status'] = testInfo.status
+  await writeFile(path, JSON.stringify(summary, null, 2))
+  console.log(`GC_TRACE_STATUS ${JSON.stringify({ name, status: testInfo.status })}`)
+}

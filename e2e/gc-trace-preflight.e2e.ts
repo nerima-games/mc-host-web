@@ -18,6 +18,7 @@ test('records a forced major GC on the frame renderer thread', async ({ page }, 
   const summary = await finishGcTrace(page, testInfo, 'preflight')
   expect(summary.threadVerified).toBe(true)
   expect(summary.windowVerified).toBe(true)
+  expect(summary.taskVerified).toBe(true)
   expect(summary.dataLoss).toBe(false)
   expect(summary.maximumBuffer).toBeLessThan(1)
   expect(summary.forcedMajorCount).toBeGreaterThan(0)

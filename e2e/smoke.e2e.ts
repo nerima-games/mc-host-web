@@ -26,10 +26,12 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { finishGcTrace, startGcTrace, traceStarted } from './helpers/gc-trace'
+import { finishGcTrace, startGcTrace, traceStarted, updateTraceStatus } from './helpers/gc-trace'
 
 test.afterEach(async ({ page }, testInfo) => {
-  if (traceStarted()) await finishGcTrace(page, testInfo, `smoke-${testInfo.repeatEachIndex + 1}`)
+  const name = `smoke-${testInfo.repeatEachIndex + 1}`
+  if (traceStarted()) await finishGcTrace(page, testInfo, name)
+  if (testInfo.title.includes('#12')) await updateTraceStatus(testInfo, name)
 })
 
 /** docs/testing.md §3.3. Deliberately not the reference's `__TS_MINECRAFT_QA__`. */
