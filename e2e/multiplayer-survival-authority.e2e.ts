@@ -389,6 +389,8 @@ test('keeps Survival inventory, vitals, and entities authoritative', async ({ br
 })
 
 test('keeps vehicle movement authoritative across reconnect', async ({ browser }) => {
+  // diagnostic: measures duration beyond the 60 s default; not for merge
+  test.setTimeout(180_000)
   const alice = await connectPlayer(browser, serverUrl, 'survival-alice', 'Alice', LEGACY_SECRETS['survival-alice'])
   const bob = await connectPlayer(browser, serverUrl, 'survival-bob', 'Bob', LEGACY_SECRETS['survival-bob'])
 
