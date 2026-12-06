@@ -25,7 +25,10 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
+import { installFrameProfile } from './helpers/frame-profile'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+installFrameProfile()
 
 /** docs/testing.md §3.3. Deliberately not the reference's `__TS_MINECRAFT_QA__`. */
 const QA_GLOBAL_KEY = '__NERIMA_GAMES_QA__'
@@ -681,6 +684,7 @@ test.describe('sustained play', () => {
     await settleOnSmokeTerrain(page)
 
     const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))
+    await page.evaluate(() => { window.__mcProfileWindow = true })
 
     // Walk, turn, walk back. Enough frames that a per-frame leak or a drift
     // would show.
@@ -696,6 +700,7 @@ test.describe('sustained play', () => {
     await page.keyboard.up('KeyS')
 
     const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))
+    await page.evaluate(() => { window.__mcProfileWindow = false })
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,
     // so a stalled loop shows here as a count that stopped rising.

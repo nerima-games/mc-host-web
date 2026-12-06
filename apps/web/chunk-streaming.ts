@@ -28,6 +28,7 @@ import {
   GameplayVillagerTradeSnapshotSchema,
 } from '@nerima-games/mx-gameplay'
 import { Data, Effect, Exit, Result } from 'effect'
+import { profileChunkLoad } from './diag/frame-profile'
 import type { YieldableError } from 'effect/Cause'
 
 import { snapshotResidentChunks, type PersistedVillager } from './session-persistence'
@@ -189,6 +190,7 @@ export const makeChunkStreaming = (
             }
           }
           context.streamLoaded.add(chunkKeyOf(chunk))
+          profileChunkLoad()
           streamed += 1
           if (discovered) dependencies.getMarkSessionDirty()()
         }

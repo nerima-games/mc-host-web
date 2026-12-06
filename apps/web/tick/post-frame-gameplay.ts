@@ -53,6 +53,7 @@ import {
   type SleepCommand,
 } from '@nerima-games/mc-server/shared'
 import { REDSTONE_PLACEMENT_ITEMS } from '../qa-fixtures'
+import { profileEffect } from '../diag/frame-profile'
 import { captionRenderSignature } from '../audio-runtime'
 import type {
   H5cFramePresentationContext,
@@ -973,11 +974,11 @@ export const runTickPostFrameGameplay = (
   // Portal stages can replace both dimension and pose. Stream and present
   // only after the frame so the renderer never meshes the destination pose
   // against the source dimension's store.
-  yield* streamAround(
+  yield* profileEffect('stream', streamAround(
     currentChunkContext(),
     postFramePose.feetPosition.x,
     postFramePose.feetPosition.z,
-  )
+  ))
   canvas.setAttribute(
     'data-player-feet',
     `${postFramePose.feetPosition.x.toFixed(2)},${postFramePose.feetPosition.y.toFixed(2)},${postFramePose.feetPosition.z.toFixed(2)}`,

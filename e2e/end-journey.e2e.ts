@@ -2,9 +2,23 @@ import { getDisplayName } from '@nerima-games/mc-kernel'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { Result } from 'effect'
 
-import { callQa, callQaWithFrames } from './helpers/qa'
+import { callQa as rawCallQa, callQaWithFrames as rawCallQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
+import { installFrameProfile } from './helpers/frame-profile'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+installFrameProfile()
+
+let qaCalls = 0
+let qaWaitMs = 0
+const callQa = async <A>(page: Page, command: string, input: null | number = null): Promise<A> => {
+  const start = Date.now()
+  try { return await rawCallQa<A>(page, command, input) } finally { qaCalls += 1; qaWaitMs += Date.now() - start }
+}
+const callQaWithFrames = async <A>(page: Page, command: string, input: null | number = null): Promise<{ frames: number; value: A }> => {
+  const start = Date.now()
+  try { return await rawCallQaWithFrames<A>(page, command, input) } finally { qaCalls += 1; qaWaitMs += Date.now() - start }
+}
 
 const EYES_REQUIRED = 13
 
@@ -111,6 +125,14 @@ const collectMobDrop = async (
   for (let encounter = 0; encounter < required * 8; encounter += 1) {
     if (itemCount(await snapshot(page), item) >= required) return
 
+    const started = Date.now()
+    const startCalls = qaCalls
+    const startWait = qaWaitMs
+    const startFrame = Number(await page.locator('body').getAttribute('data-frames'))
+    let attacks = 0
+    let dropped = false
+    try {
+
     const encounterSnapshot = await callQa<EndSnapshot>(page, command)
     const experienceBeforeKill = encounterSnapshot.vitals.totalExperience
     // The command despawns every entity of this kind and then spawns one in the
@@ -149,6 +171,7 @@ const collectMobDrop = async (
         throw error
       }
       if (!targeted.entities.some((entity) => entity.id === seededMobId)) break
+      attacks += 1
       await canvas.click({ delay: 50 })
       await page.waitForTimeout(300)
     }
@@ -161,8 +184,15 @@ const collectMobDrop = async (
 
     const beforePickup = itemCount(await snapshot(page), item)
     if ((await snapshot(page)).entities.some((entity) => entity.kind === 'dropped_item' && entity.item === item)) {
+      dropped = true
       await callQa(page, 'gameplay.targetNearestDroppedItem')
       await expect.poll(async () => itemCount(await snapshot(page), item)).toBeGreaterThan(beforePickup)
+    }
+    } finally {
+      const endFrame = await page.locator('body').getAttribute('data-frames').catch(() => null)
+      console.log(`ENCOUNTER ${JSON.stringify({ mob, encounter, started, elapsedMs: Date.now() - started, attacks, dropped,
+        frames: endFrame === null ? null : Number(endFrame) - startFrame, qaCalls: qaCalls - startCalls,
+        qaWaitMs: qaWaitMs - startWait })}`)
     }
   }
 

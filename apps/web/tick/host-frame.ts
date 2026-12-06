@@ -7,6 +7,7 @@ import { Effect } from 'effect'
 import type { FixedStepFrame, FixedStepFrameLoop, FixedStepTick } from './fixed-step-frame'
 import { readFrameTiming, type FrameTiming } from './frame-input'
 import type { MutableState } from '../mutable-state'
+import { profileStep } from '../diag/frame-profile'
 
 /** `halt` ends the frame's ticks and skips its presentation. */
 export type HostFrameTickOutcome = 'continue' | 'halt'
@@ -56,6 +57,7 @@ export const runHostFrame = <TickError, PresentError>(
       if (halted) return
       halted = (yield* context.tick(tick)) === 'halt'
     }))
+    profileStep(stepped.ticks, stepped.overloaded)
     if (halted || !context.presents()) return
     yield* context.present({ ...stepped, timing, nowSecs })
   }).pipe(Effect.ensuring(context.input.endFrame(frameInput)))
