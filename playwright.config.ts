@@ -131,7 +131,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
 
   webServer: [
     {
-      command: `corepack pnpm build:web && corepack pnpm exec vite preview --host 127.0.0.1 --port ${String(E2E_PORT)} --strictPort`,
+      command: `${process.env['S04_SCHED_DIAG'] === '1' ? '' : 'corepack pnpm build:web && '}corepack pnpm exec vite preview --host 127.0.0.1 --port ${String(E2E_PORT)} --strictPort`,
       url: E2E_BASE_URL,
       // Never reuse: the final gate must serve the current checkout and its
       // lockfile-resolved public packages, not a stale process.

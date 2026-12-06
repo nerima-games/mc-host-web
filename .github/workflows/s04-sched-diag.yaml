@@ -1,0 +1,68 @@
+name: S04 schedstat diagnostic
+on:
+  push:
+    branches: [takeokunn-green-diag-5]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      S04_SCHED_DIAG: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Build and verify selection
+        run: |
+          mkdir -p diagnostic-results
+          git rev-parse HEAD > diagnostic-results/revision.txt
+          sha256sum pnpm-lock.yaml > diagnostic-results/lock-sha256.txt
+          pnpm exec vite build --config e2e/sched-diag-vite.config.ts
+          sha256sum dist/web/index.html dist/web/assets/* > diagnostic-results/build-sha256.txt
+          pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list | tee /tmp/s04-selection.txt
+          grep -F 'Total: 1 test in 1 file' /tmp/s04-selection.txt
+      - name: Verify renderer and counters
+        run: pnpm e2e:browser e2e/sched-preflight.e2e.ts --project=chromium-webgl --retries=0 --workers=1
+      - name: Compare A-B-A-B-A
+        if: github.event_name == 'push'
+        run: |
+          set +e
+          for trial in 1 2 3 4 5; do
+            if [ "$trial" = 2 ] || [ "$trial" = 4 ]; then mode=B; else mode=A; fi
+            S04_TRIAL="$trial" S04_MODE="$mode" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1
+            printf '%s\n' "$?" > "diagnostic-results/trial-$trial-exit.txt"
+          done
+          python3 e2e/helpers/sched-analysis.py compare
+      - name: Measure sampled trials
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set +e
+          for trial in 1 2 3 4 5; do
+            S04_TRIAL="$trial" S04_MODE=B pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1
+            printf '%s\n' "$?" > "diagnostic-results/trial-$trial-exit.txt"
+          done
+          python3 e2e/helpers/sched-analysis.py measure
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: sched-diagnostic
+          path: |
+            diagnostic-results/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 7
