@@ -680,7 +680,7 @@ test.describe('sustained play', () => {
     page,
   }) => {
     const schedMode = process.env['S04_MODE']
-    if (schedMode === 'A' || schedMode === 'B') {
+    if (schedMode === 'A' || schedMode === 'B' || schedMode === 'N' || schedMode === 'D') {
       schedTrial = { mode: schedMode, startTime: Date.now() }
       if (schedMode === 'B') await installTimerDiagnostic(page)
     }
