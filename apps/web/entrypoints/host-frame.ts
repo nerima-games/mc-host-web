@@ -18,6 +18,8 @@ import { runTickPlayerMovement } from '../tick/player-movement'
 import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
+import { QA_REDSTONE_PLATE, QA_REDSTONE_PLATE_LAMP } from '../qa-fixtures'
+import { recordPressurePlateSample } from '../pressure-plate-observation'
 
 export const createHostFrameBoundary = (): {
   readonly frameBoundary: FrameBoundary<never>
@@ -93,7 +95,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       look: (frameInput, frameDeltaSecs) => {
         if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty()
       },
-      tick: ({ input }) => Effect.gen(function* () {
+      tick: ({ input, tick }) => Effect.gen(function* () {
         // Counted per tick: dropped-item pickup eligibility is in ticks.
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
@@ -104,6 +106,16 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         if (movement === undefined) return 'halt' as const
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
+        recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,
+          input.pressed.has('KeyD'), () => {
+            // The frame boundary excludes QA writes; both reads run synchronously after this tick's gameplay writes.
+            const occupied = context.h5b.pressurePlateOccupancy.get(context.h5c.services.leverKeyOf({
+              dimension: postFrame.dimensionAfterFrame, position: QA_REDSTONE_PLATE,
+            }))?.occupied ?? false
+            const store = context.h5b.dimensionContexts.get(postFrame.dimensionAfterFrame)?.chunkStore
+            const reading = store === undefined ? undefined : Effect.runSync(store.getBlock(QA_REDSTONE_PLATE_LAMP))
+            return { occupied, block: reading?._tag === 'Block' ? reading.block : null }
+          })
         return 'continue' as const
       }),
       presents: () => !context.paused(),
