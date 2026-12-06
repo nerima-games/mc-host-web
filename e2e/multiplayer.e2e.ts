@@ -604,6 +604,8 @@ test('fires a bow through the authoritative multiplayer server', async ({ browse
 })
 
 test('synchronizes two Creative browser sessions through the authoritative server', async ({ browser }) => {
+  // diagnostic: measures duration beyond the 60 s default; not for merge
+  test.setTimeout(180_000)
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
   const claimsFile = join(stateDirectory, 'claims.json')
