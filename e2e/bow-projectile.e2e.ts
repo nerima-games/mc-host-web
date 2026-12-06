@@ -225,10 +225,24 @@ const predictLanding = (
 // stall directly instead of relying on CPU throttling to induce one.
 const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<void> => {
   await page.addInitScript((ms: number) => {
+    let observeFrames = false
+    let releaseSeen = false
+    for (const type of ['mousedown', 'mouseup'] as const) {
+      window.addEventListener(type, (event: MouseEvent) => {
+        if (event.button !== 2) return
+        observeFrames = true
+        releaseSeen = type === 'mouseup'
+        console.log(`bow-diagnostic ${JSON.stringify({ event: type, timeMs: Date.now() })}`)
+      }, true)
+    }
     const request = window.requestAnimationFrame.bind(window)
     window.requestAnimationFrame = (callback) => request((time) => {
       const stallUntil = performance.now() + ms
       while (performance.now() < stallUntil) { /* hold the main thread so real elapsed time exceeds the clamp */ }
+      if (observeFrames) {
+        console.log(`bow-diagnostic ${JSON.stringify({ event: 'frame-callback', timeMs: Date.now() })}`)
+        if (releaseSeen) observeFrames = false
+      }
       callback(time)
     })
   }, stallMs)
@@ -401,6 +415,9 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {
     if (message.type() === 'error') consoleErrors.push(message.text())
+    if (message.text().startsWith('bow-diagnostic ')) {
+      console.log(`retry=${String(test.info().retry)} ${message.text()}`)
+    }
   })
   page.on('pageerror', (error: Error) => pageErrors.push(`${error.name}: ${error.message}`))
 
@@ -421,6 +438,7 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
 
   await expect.poll(async () => {
     const current = await snapshot(page)
+    console.log(`bow-diagnostic retry=${String(test.info().retry)} projectileCount=${String(current.projectiles.length)} timeMs=${String(Date.now())}`)
     return current.projectiles.length
   }, { timeout: 30_000 }).toBeGreaterThan(0)
 
