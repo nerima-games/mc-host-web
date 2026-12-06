@@ -1,8 +1,8 @@
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readlink, writeFile } from 'node:fs/promises'
 import type { Page, TestInfo } from '@playwright/test'
 
-type Candidate = { pid: number; tid: number; startTime: string; command: string }
+type Candidate = { pid: number; tid: number; ppid: number; ancestry: number[]; startTime: string; comm: string; command: string; pidNamespace: string }
 type Sample = { before: number; after: number; cpu: number; wait: number }
 type Sampler = { pid: number; tid: number; startTime: string; samples: Sample[]; error: string | null }
 type Clock = { a: number; b: number; p: number }
@@ -10,7 +10,7 @@ type WindowResult = { start: Candidate[]; end: Candidate[]; before: Clock[]; aft
 
 const monotonic = (): number => Number(process.hrtime.bigint()) / 1_000_000
 
-export const candidates = async (): Promise<Candidate[]> => {
+export const inspectRenderers = async (): Promise<{ browsers: number[]; observed: { pid: number; ppid: number; command: string }[]; renderers: Candidate[]; issues: string[] }> => {
   const rows = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' }).trim().split('\n')
     .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
     .filter((row): row is RegExpExecArray => row !== null)
@@ -21,14 +21,41 @@ export const candidates = async (): Promise<Candidate[]> => {
     changed = false
     for (const row of rows) if (descendants.has(row.parent) && !descendants.has(row.pid)) { descendants.add(row.pid); changed = true }
   }
-  const found: Candidate[] = []
-  for (const row of rows.filter((item) => descendants.has(item.pid) && item.command.includes('--type=renderer'))) {
-    const stat = await readFile(`/proc/${row.pid}/stat`, 'utf8')
-    const comm = (await readFile(`/proc/${row.pid}/task/${row.pid}/comm`, 'utf8')).trim()
-    if (comm !== 'CrRendererMain') throw new Error(`renderer main thread is ${comm}`)
-    found.push({ pid: row.pid, tid: row.pid, startTime: stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]!, command: row.command })
+  const browsers = rows.filter((row) => descendants.has(row.pid) && row.command.includes('--remote-debugging-pipe')).map((row) => row.pid)
+  const browserDescendants = new Set(browsers)
+  changed = true
+  while (changed) {
+    changed = false
+    for (const row of rows) if (browserDescendants.has(row.parent) && !browserDescendants.has(row.pid)) { browserDescendants.add(row.pid); changed = true }
   }
-  return found
+  const renderers: Candidate[] = []
+  const issues: string[] = []
+  const observed = rows.filter((item) => browserDescendants.has(item.pid) && item.command.includes('--type=renderer')).map(({ pid, parent, command }) => ({ pid, ppid: parent, command }))
+  for (const row of rows.filter((item) => browserDescendants.has(item.pid) && item.command.includes('--type=renderer'))) {
+    try {
+      const args = (await readFile(`/proc/${row.pid}/cmdline`, 'utf8')).split('\0').filter(Boolean)
+      if (!args.includes('--type=renderer')) { issues.push(`PID ${row.pid}: cmdline does not contain --type=renderer`); continue }
+      const stat = await readFile(`/proc/${row.pid}/stat`, 'utf8')
+      const comm = (await readFile(`/proc/${row.pid}/task/${row.pid}/comm`, 'utf8')).trim()
+      const pidNamespace = await readlink(`/proc/${row.pid}/ns/pid`)
+      const ancestry: number[] = []
+      let parent = row.parent
+      while (parent !== 0 && !ancestry.includes(parent)) {
+        ancestry.push(parent)
+        const entry = rows.find((item) => item.pid === parent)
+        if (entry === undefined) break
+        parent = entry.parent
+      }
+      renderers.push({ pid: row.pid, tid: row.pid, ppid: row.parent, ancestry, startTime: stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]!, comm, command: args.join(' '), pidNamespace })
+    } catch (error) { issues.push(`PID ${row.pid}: ${String(error)}`) }
+  }
+  return { browsers, observed, renderers, issues }
+}
+
+export const candidates = async (): Promise<Candidate[]> => {
+  const result = await inspectRenderers()
+  if (result.issues.length > 0 || result.browsers.length !== 1) throw new Error(`renderer discovery: ${JSON.stringify(result)}`)
+  return result.renderers
 }
 
 const clock = async (page: Page): Promise<Clock[]> => {
@@ -42,7 +69,7 @@ const clock = async (page: Page): Promise<Clock[]> => {
   return result
 }
 
-const startSampler = (pid: number): { child: ChildProcessWithoutNullStreams; ready: Promise<void>; output: Promise<Sampler> } => {
+export const startSampler = (pid: number): { child: ChildProcessWithoutNullStreams; ready: Promise<void>; output: Promise<Sampler> } => {
   const child = spawn('python3', ['e2e/helpers/sched-sampler.py', String(pid)], { stdio: 'pipe' })
   let stdout = ''
   let stderr = ''
