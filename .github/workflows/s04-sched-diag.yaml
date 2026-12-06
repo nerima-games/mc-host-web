@@ -23,6 +23,16 @@ jobs:
           ref: 6b45022071263a276c5c4429838e053c23876960
           path: baseline
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6b45022071263a276c5c4429838e053c23876960
+          path: force
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6b45022071263a276c5c4429838e053c23876960
+          path: cutout
+          persist-credentials: false
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -34,26 +44,27 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - name: Build both versions and verify selection
+      - name: Build variants and verify selection
         run: |
           mkdir -p diagnostic-results
-          git rev-parse HEAD > diagnostic-results/f-revision.txt
-          git -C baseline rev-parse HEAD > diagnostic-results/n-revision.txt
-          pnpm build:web
-          sha256sum dist/web/index.html dist/web/assets/* > diagnostic-results/f-build.txt
-          (cd baseline && pnpm install --frozen-lockfile && pnpm build:web)
-          (cd baseline && sha256sum dist/web/index.html dist/web/assets/*) > diagnostic-results/n-build.txt
+          for dir in baseline force cutout; do (cd "$dir" && pnpm install --frozen-lockfile); done
           node e2e/helpers/prepare-software-aa-comparison.mjs
-          pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list | tee diagnostic-results/f-selection.txt
-          (cd baseline && pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list) | tee diagnostic-results/n-selection.txt
-          grep -F 'Total: 1 test in 1 file' diagnostic-results/f-selection.txt
-          grep -F 'Total: 1 test in 1 file' diagnostic-results/n-selection.txt
-      - name: Measure alternating baseline and fix
+          for dir in . baseline force cutout; do
+            label=${dir//./FD}
+            (cd "$dir" && git rev-parse HEAD && pnpm build:web && sha256sum dist/web/index.html dist/web/assets/*) > "diagnostic-results/$label-build.txt"
+            (cd "$dir" && pnpm exec playwright test e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --list) | tee "diagnostic-results/$label-selection.txt"
+            grep -F 'Total: 1 test in 1 file' "diagnostic-results/$label-selection.txt"
+          done
+      - name: Measure rotated variants
         run: |
           set +e
           failures=0
-          for trial in 1 2 3 4 5 6; do
-            if [ "$((trial % 2))" -eq 1 ]; then mode=N; dir=baseline; else mode=F; dir=.; fi
+          modes=(N FD FF FC)
+          dirs=(baseline . force cutout)
+          for trial in $(seq 1 12); do
+            idx=$(((trial - 1 + ${{ matrix.runner }} - 1) % 4))
+            mode=${modes[$idx]}
+            dir=${dirs[$idx]}
             (cd "$dir" && S04_MODE="$mode" S04_RESULT_PATH="$GITHUB_WORKSPACE/diagnostic-results/trial-$trial.json" pnpm e2e:browser e2e/smoke.e2e.ts -g '#12' --project=chromium-webgl --retries=0 --workers=1)
             status=$?
             printf '%s\n' "$status" > "diagnostic-results/trial-$trial-exit.txt"
