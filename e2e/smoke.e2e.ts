@@ -25,7 +25,10 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
+import { installFrameProfile, markProfileWindow, recordProfileCanvas } from './helpers/frame-profile'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+installFrameProfile()
 
 /** docs/testing.md §3.3. Deliberately not the reference's `__TS_MINECRAFT_QA__`. */
 const QA_GLOBAL_KEY = '__NERIMA_GAMES_QA__'
@@ -562,6 +565,7 @@ test.describe('the player', () => {
     await startGameSession(page)
     await expect(page.locator('#game-canvas')).toHaveAttribute('data-world-source', 'generated')
     await settleOnSmokeTerrain(page)
+    await recordProfileCanvas(page)
 
     const feet = await page.locator('#game-canvas').getAttribute('data-player-feet')
     const y = Number(feet?.split(',')[1])
@@ -683,6 +687,8 @@ test.describe('sustained play', () => {
     await settleOnSmokeTerrain(page)
 
     const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))
+    await page.evaluate(() => { window.__mcProfileWindow = true })
+    markProfileWindow('start')
 
     // Walk, turn, walk back. Enough frames that a per-frame leak or a drift
     // would show.
@@ -698,6 +704,8 @@ test.describe('sustained play', () => {
     await page.keyboard.up('KeyS')
 
     const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))
+    await page.evaluate(() => { window.__mcProfileWindow = false })
+    markProfileWindow('end')
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,
     // so a stalled loop shows here as a count that stopped rising.

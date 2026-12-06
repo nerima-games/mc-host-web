@@ -1529,6 +1529,13 @@ export const makeQaSurface = (
       )?.occupied ?? false,
       pressurePlateLamp: readBlock(QA_REDSTONE_PLATE_LAMP),
       pressurePlateObservation: { ...pressurePlateObservation, samples: [...pressurePlateObservation.samples] },
+      ...(window.__mcPlateProfile === true ? {
+        platePoll: {
+          time: performance.now(),
+          x: Effect.runSync(playerApi.pose).feetPosition.x,
+          resident: getCurrentChunkContext().streamLoaded.has('0,0'),
+        },
+      } : {}),
     }
   }
 

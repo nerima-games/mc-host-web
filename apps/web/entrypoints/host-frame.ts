@@ -19,6 +19,9 @@ import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
 import { recordPressurePlateSample } from '../pressure-plate-observation'
+import { beginProfileFrame, beginProfileTick, endProfileFrame, endProfileTick, profileEffect, profilePlate, profileStage, profileSync, profileTickPlate, startProfilePhase } from '../diag/frame-profile'
+import { QA_REDSTONE_PLATE_LAMP } from '../qa-fixtures'
+import { Ref } from 'effect'
 
 export const createHostFrameBoundary = (): {
   readonly frameBoundary: FrameBoundary<never>
@@ -75,6 +78,7 @@ type HostFrameContext = {
 
 export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<void, unknown> =>
   context.frameBoundary.frame(Effect.gen(function* () {
+    beginProfileFrame()
     const nowSecs = context.readNow()
     context.renderLoading(nowSecs)
     context.renderSaveIndicator(nowSecs)
@@ -94,16 +98,18 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       look: (frameInput, frameDeltaSecs) => {
         if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty()
       },
-      tick: ({ input, tick }) => Effect.gen(function* () {
+      tick: ({ input, index, tick }) => Effect.gen(function* () {
+        beginProfileTick(index, Number(tick))
         // Counted per tick: dropped-item pickup eligibility is in ticks.
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
-        const frame = runTickFrameInput(context.h5a, nowSecs, input)
+        const frame = profileSync('input', () => runTickFrameInput(context.h5a, nowSecs, input))
         if (frame === undefined) return 'continue' as const
-        const movement = yield* runTickPlayerMovement(context.h5a, frame)
+        const movement = yield* profileEffect('movement', runTickPlayerMovement(context.h5a, frame))
         // A defected tick stage has already failed the boot; the frame stops there.
         if (movement === undefined) return 'halt' as const
-        const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
+        const postFrame = yield* profileEffect('postFrame', runTickPostFrame(context.h5b, { frame, movement, ticksTotal }))
+        const endGameplay = startProfilePhase('gameplay')
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
         recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,
           input.pressed.has('KeyD'), (dimension, plate, lamp) => {
@@ -115,30 +121,51 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
             const reading = store === undefined ? undefined : Effect.runSync(store.getBlock(lamp))
             return { occupied, block: reading?._tag === 'Block' ? reading.block : null }
           })
+        endGameplay()
+        profileTickPlate(() => {
+          const pose = Effect.runSync(context.h5a.playerApi.pose)
+          const block = Effect.runSync(context.h5a.currentChunkStore.getBlock(QA_REDSTONE_PLATE_LAMP))
+          const plate = [...context.h5b.pressurePlateOccupancy.values()].find((entry) =>
+            entry.position.x === 10 && entry.position.y === 65 && entry.position.z === 10)
+          return { feet: pose.feetPosition, occupied: plate?.occupied ?? false, blockTag: block._tag,
+            lamp: block._tag === 'Block' ? block.block : null, resident: context.h5a.currentChunkContext().streamLoaded.has('0,0'),
+            pressed: [...input.pressed] }
+        })
         return 'continue' as const
-      }),
+      }).pipe(Effect.ensuring(Effect.sync(endProfileTick))),
       presents: () => !context.paused(),
       present: ({ partialTick, simulationTick, timing }) => Effect.gen(function* () {
-        const presentationStages = yield* Effect.exit(context.runFrameStages(timing.deltaSecs))
+        const presentationStages = yield* Effect.exit(profileEffect('stages', context.runFrameStages(timing.deltaSecs)))
         if (Exit.isFailure(presentationStages)) {
           context.failBoot('a frame stage defected', presentationStages.cause)
           return
         }
         yield* context.drainChunkRenderFaults()
+        const endPresentation = startProfilePhase('presentation')
         yield* runFramePresentation(
           { ...context.h5c, updateDebugOverlay: context.updateDebugOverlay },
           // The overlay's frame rate reads the unclamped delta.
           { partialTick, simulationTick, raw: yield* Effect.fromResult(DeltaTimeSecs.result(timing.raw)), nowSecs },
         )
+        endPresentation()
         yield* updateHostMusic(context.music, nowSecs)
       }),
     }, nowSecs)
-  }))
+    profilePlate(() => {
+      const pose = Effect.runSync(context.h5a.playerApi.pose)
+      const block = Effect.runSync(context.h5a.currentChunkStore.getBlock(QA_REDSTONE_PLATE_LAMP))
+      const plate = [...context.h5b.pressurePlateOccupancy.values()].find((entry) =>
+        entry.position.x === 10 && entry.position.y === 65 && entry.position.z === 10)
+      return { feet: pose.feetPosition, grounded: Effect.runSync(Ref.get(context.h5a.simState.isGrounded)),
+        occupied: plate?.occupied ?? false, resident: context.h5a.currentChunkContext().streamLoaded.has('0,0'),
+        lamp: block._tag === 'Block' ? block.block : null, paused: context.paused() }
+    })
+  }).pipe(Effect.ensuring(Effect.sync(() => endProfileFrame(context.paused())))))
 
 export const runHostStages = (
   stages: Result.Result.Success<ReturnType<typeof splitStages>>['tickStages'],
 ): ((deltaSecs: DeltaTimeSecs) => Effect.Effect<void>) => (deltaSecs) =>
-  Effect.provide(Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }), BrowserClockLayer)
+  Effect.provide(Effect.forEach(stages, (stage) => profileStage(stage.id, stage.run(deltaSecs)), { discard: true }), BrowserClockLayer)
 
 export const reportHostComposition = (
   game: { readonly warnings: ReadonlyArray<unknown>; readonly plan: { readonly order: ReadonlyArray<string> } },

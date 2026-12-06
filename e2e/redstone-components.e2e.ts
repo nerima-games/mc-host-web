@@ -2,8 +2,11 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
+import { installFrameProfile, markProfileWindow, recordProfileCanvas } from './helpers/frame-profile'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { observedPressurePlateContact, type PressurePlateObservation } from '../apps/web/pressure-plate-observation'
+
+installFrameProfile()
 
 type LampTransitionRecord = {
   readonly lit: boolean
@@ -26,6 +29,7 @@ type RedstoneSnapshot = {
   pressurePlate: boolean
   pressurePlateLamp: number | null
   pressurePlateObservation: PressurePlateObservation
+  platePoll?: { time: number; x: number; resident: boolean }
 }
 
 const useTargetedBlock = async (page: Page): Promise<void> => {
@@ -135,16 +139,27 @@ test('redstone components place, activate, tick, and emit host transitions', asy
   // spawn pose). Record occupancy and the read-after-write lamp value in the
   // same tick because a slow poll can miss the time spent on the plate.
   await callQa(page, 'gameplay.beginPressurePlateObservation')
+  await recordProfileCanvas(page)
+  await page.evaluate(() => { window.__mcPlateProfile = true })
+  await page.evaluate(() => { window.__mcProfileWindow = true })
+  markProfileWindow('start')
   await page.keyboard.down('KeyD')
   let observation: PressurePlateObservation | { captureError: string }
   try {
     await waitForSimulationProgress(
       page,
-      () => readRedstoneSnapshot(page),
+      async () => {
+        const sample = await readRedstoneSnapshot(page)
+        console.log(`PLATE_POLL ${JSON.stringify({ frames: sample.frames, ...sample.value.platePoll,
+          occupied: sample.value.pressurePlate, lamp: sample.value.pressurePlateLamp })}`)
+        return sample
+      },
       (snapshot) => observedPressurePlateContact(snapshot.pressurePlateObservation),
       { description: 'pressure plate powers on real player contact' },
     )
   } finally {
+    markProfileWindow('end')
+    await page.evaluate(() => { window.__mcProfileWindow = false })
     await page.keyboard.up('KeyD')
     observation = await callQa<PressurePlateObservation>(page, 'gameplay.finishPressurePlateObservation')
       .catch((error: unknown) => ({ captureError: String(error) }))
@@ -164,6 +179,7 @@ test('redstone components place, activate, tick, and emit host transitions', asy
     )
   } finally {
     await page.keyboard.up('KeyA')
+    await page.evaluate(() => { window.__mcPlateProfile = false })
   }
 })
 

@@ -30,6 +30,7 @@ import {
   GameplayVillagerTradeSnapshotSchema,
 } from '@nerima-games/mx-gameplay'
 import { Data, Effect, Exit, Result } from 'effect'
+import { profileChunkLoad, profileChunkMeshed } from './diag/frame-profile'
 import type { YieldableError } from 'effect/Cause'
 
 import { snapshotResidentChunks, type PersistedVillager } from './session-persistence'
@@ -206,6 +207,7 @@ export const makeChunkStreaming = (
             }
           }
           context.streamLoaded.add(chunkKeyOf(chunk))
+          profileChunkLoad()
           streamed += 1
           if (discovered) dependencies.getMarkSessionDirty()()
         }
@@ -297,7 +299,10 @@ export const budgetedRendererStore = (
     )
     return {
       store: {
-        peek: store.peek,
+        peek: (coord) => Effect.map(store.peek(coord), (chunk) => {
+          if (chunk !== undefined) profileChunkMeshed()
+          return chunk
+        }),
         neighbours: store.neighbours,
         getLight: store.getLight,
         subscribeDirty: Effect.succeed({ drain: budgeted.drain, unsubscribe: subscription.unsubscribe }),
