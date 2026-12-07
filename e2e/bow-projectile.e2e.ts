@@ -33,6 +33,7 @@ type GameplaySnapshot = Readonly<{
     durability: ReadonlyArray<Readonly<{ current: number; max: number }> | null>
   }>
   projectiles: ReadonlyArray<ProjectileSnapshot>
+  environmentalContact?: Readonly<{ simulationElapsedSecs: number }>
 }>
 
 const snapshot = (page: Page): Promise<GameplaySnapshot> =>
@@ -225,6 +226,23 @@ const predictLanding = (
 // stall directly instead of relying on CPU throttling to induce one.
 const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<void> => {
   await page.addInitScript((ms: number) => {
+    // Diagnostic buffer, read back by the test only when it failed or is a
+    // retry. Everything here is passive: it never changes event or frame timing
+    // beyond the stall this helper already adds.
+    const MAX_ENTRIES = 200
+    const diagnostics: Array<Record<string, unknown>> = []
+    Object.assign(window, { __bowDiagnostics: diagnostics })
+    const clock = (): Record<string, unknown> => ({
+      perfMs: performance.now(),
+      epochMs: performance.timeOrigin + performance.now(),
+      frames: Number(document.body?.getAttribute('data-frames')),
+    })
+    const record = (entry: Record<string, unknown>): void => {
+      if (diagnostics.length < MAX_ENTRIES) diagnostics.push({ src: 'page', ...entry })
+    }
+    const selectedSlot = (): number =>
+      Array.from(document.querySelectorAll('[data-mx-ui="hotbar"] [data-mx-ui="slot"]'))
+        .findIndex((slot) => slot.hasAttribute('data-selected'))
     let observeFrames = false
     let releaseSeen = false
     for (const type of ['mousedown', 'mouseup'] as const) {
@@ -232,18 +250,49 @@ const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<voi
         if (event.button !== 2) return
         observeFrames = true
         releaseSeen = type === 'mouseup'
-        console.log(`bow-diagnostic ${JSON.stringify({ event: type, timeMs: Date.now() })}`)
+        record({
+          event: type,
+          ...clock(),
+          // timeStamp is when the browser received the input; the gap to perfMs
+          // is how long the stalled main thread held it before dispatch.
+          eventTimeStampMs: event.timeStamp,
+          buttons: event.buttons,
+          trusted: event.isTrusted,
+          selectedSlot: selectedSlot(),
+          pointerLocked: document.pointerLockElement !== null,
+          focused: document.hasFocus(),
+          visibility: document.visibilityState,
+        })
       }, true)
+    }
+    for (const type of ['contextmenu', 'blur', 'pointerlockchange', 'visibilitychange'] as const) {
+      window.addEventListener(type, () => record({ event: type, ...clock() }), true)
     }
     const request = window.requestAnimationFrame.bind(window)
     window.requestAnimationFrame = (callback) => request((time) => {
-      const stallUntil = performance.now() + ms
+      const entryMs = performance.now()
+      const stallUntil = entryMs + ms
       while (performance.now() < stallUntil) { /* hold the main thread so real elapsed time exceeds the clamp */ }
-      if (observeFrames) {
-        console.log(`bow-diagnostic ${JSON.stringify({ event: 'frame-callback', timeMs: Date.now() })}`)
+      if (!observeFrames) {
+        callback(time)
+        return
+      }
+      const framesBefore = Number(document.body?.getAttribute('data-frames'))
+      const stallEndMs = performance.now()
+      try {
+        callback(time)
+      } finally {
+        record({
+          event: 'frame-callback',
+          ...clock(),
+          rafTimeMs: time,
+          entryMs,
+          stallEndMs,
+          framesBefore,
+          afterRelease: releaseSeen,
+        })
         if (releaseSeen) observeFrames = false
       }
-      callback(time)
     })
   }, stallMs)
 }
@@ -398,7 +447,130 @@ test.fixme('charges, fires, and embeds an arrow while settling inventory wear', 
   expect(consoleErrors).toEqual([])
 })
 
-test('still fires a genuinely long hold when every frame stalls well past the physics clamp', async ({ page }) => {
+const LONG_HOLD_TEST = 'still fires a genuinely long hold when every frame stalls well past the physics clamp'
+
+// Diagnostics for the long-hold test. Node-side steps are buffered here and the
+// page-side buffer (see stallEachAnimationFrame) is merged in by the hook
+// below, which prints and attaches the timeline only for a failed run or a
+// retry, so a passing first attempt adds no output.
+type TimelineEntry = Readonly<{ epochMs: number; event: string; [key: string]: unknown }>
+type PollEntry = Readonly<{
+  src: 'node'
+  event: 'poll'
+  poll: number
+  epochMs: number
+  perfMs: number
+  startedPerfMs: number
+  startedEpochMs: number
+  frames: number
+  simulationElapsedSecs: number | null
+  arrows: number
+  projectiles: ReadonlyArray<Pick<ProjectileSnapshot, 'id' | 'state' | 'ageSeconds'>>
+}>
+type ProjectileLifecycle = {
+  id: string
+  firstSeenPoll: number
+  firstSeenEpochMs: number
+  afterEpochMs: number | null
+  firstState: ProjectileSnapshot['state']
+  firstAgeSeconds: number
+  lastSeenPoll: number
+  lastSeenEpochMs: number
+  lastSeenState: ProjectileSnapshot['state']
+}
+
+const nodeDiagnostics: Array<TimelineEntry | PollEntry> = []
+const pollDiagnostics: Array<PollEntry> = []
+const note = (event: string, fields: Readonly<Record<string, unknown>> = {}): void => {
+  nodeDiagnostics.push({ src: 'node', epochMs: Date.now(), perfMs: performance.now(), event, ...fields })
+}
+
+const observedSnapshot = async (page: Page, poll: number): Promise<GameplaySnapshot> => {
+  const startedPerfMs = performance.now()
+  const startedEpochMs = Date.now()
+  const { frames, value } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.snapshot')
+  const entry: PollEntry = {
+    src: 'node',
+    event: 'poll',
+    poll,
+    epochMs: Date.now(),
+    perfMs: performance.now(),
+    startedPerfMs,
+    startedEpochMs,
+    frames,
+    simulationElapsedSecs: value.environmentalContact?.simulationElapsedSecs ?? null,
+    arrows: itemCount(value, 'arrow'),
+    projectiles: value.projectiles.map(({ id, state, ageSeconds }) => ({ id, state, ageSeconds })),
+  }
+  nodeDiagnostics.push(entry)
+  pollDiagnostics.push(entry)
+  return value
+}
+
+// First/last poll that saw each projectile id. A projectile is only known to
+// have appeared or been removed somewhere between two polls.
+const projectileLifecycle = (): Array<ProjectileLifecycle & { removedBeforePoll: boolean }> => {
+  const seen = new Map<string, ProjectileLifecycle>()
+  let previousEpochMs: number | null = null
+  for (const poll of pollDiagnostics) {
+    for (const projectile of poll.projectiles) {
+      const known = seen.get(projectile.id)
+      if (known === undefined) {
+        seen.set(projectile.id, {
+          id: projectile.id,
+          firstSeenPoll: poll.poll,
+          firstSeenEpochMs: poll.epochMs,
+          afterEpochMs: previousEpochMs,
+          firstState: projectile.state,
+          firstAgeSeconds: projectile.ageSeconds,
+          lastSeenPoll: poll.poll,
+          lastSeenEpochMs: poll.epochMs,
+          lastSeenState: projectile.state,
+        })
+      } else {
+        known.lastSeenPoll = poll.poll
+        known.lastSeenEpochMs = poll.epochMs
+        known.lastSeenState = projectile.state
+      }
+    }
+    previousEpochMs = poll.epochMs
+  }
+  const lastPollNumber = pollDiagnostics.at(-1)?.poll
+  return [...seen.values()].map((entry) => ({ ...entry, removedBeforePoll: entry.lastSeenPoll !== lastPollNumber }))
+}
+
+test.beforeEach((_fixtures, testInfo) => {
+  if (testInfo.title !== LONG_HOLD_TEST) return
+  nodeDiagnostics.length = 0
+  pollDiagnostics.length = 0
+})
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.title !== LONG_HOLD_TEST) return
+  if (testInfo.status === testInfo.expectedStatus && testInfo.retry === 0) return
+  let pageEntries: ReadonlyArray<TimelineEntry> = []
+  let pageReadError: string | null = null
+  try {
+    pageEntries = await page.evaluate(
+      () => (Reflect.get(window, '__bowDiagnostics') ?? []) as ReadonlyArray<TimelineEntry>,
+    )
+  } catch (error) {
+    pageReadError = String(error)
+  }
+  const timeline = [...nodeDiagnostics, ...pageEntries]
+    .sort((a, b) => Number(a.epochMs) - Number(b.epochMs))
+  const body = JSON.stringify({
+    retry: testInfo.retry,
+    status: testInfo.status,
+    pageReadError,
+    projectiles: projectileLifecycle(),
+    timeline,
+  })
+  await testInfo.attach('bow-diagnostics', { body, contentType: 'application/json' })
+  console.log(`bow-diagnostic-timeline ${body}`)
+})
+
+test(LONG_HOLD_TEST, async ({ page }) => {
   // A 600ms/frame stall bounds each real frame to cost AT LEAST 600ms, so a
   // 700ms hold can fit at most one full extra frame after the one that
   // starts the draw — structurally at most 2 charge-contributing frames,
@@ -415,9 +587,6 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {
     if (message.type() === 'error') consoleErrors.push(message.text())
-    if (message.text().startsWith('bow-diagnostic ')) {
-      console.log(`retry=${String(test.info().retry)} ${message.text()}`)
-    }
   })
   page.on('pageerror', (error: Error) => pageErrors.push(`${error.name}: ${error.message}`))
 
@@ -427,22 +596,29 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   const seeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedBowProjectileEncounter')
   const initialArrowCount = itemCount(seeded, 'arrow')
   expect(initialArrowCount).toBeGreaterThan(0)
+  note('seeded', { arrows: initialArrowCount, projectiles: seeded.projectiles.length })
 
   // Same reorder as the fixme test above, for consistency; this test does
   // not assert aim, so it was never sensitive to the bug.
   await page.locator('#game-canvas').hover()
   await grantPointerLock(page)
+  note('mouse.down:start')
   await page.mouse.down({ button: 'right' })
+  note('mouse.down:end')
   await page.waitForTimeout(700)
+  note('mouse.up:start')
   await page.mouse.up({ button: 'right' })
+  note('mouse.up:end')
 
+  let poll = 0
   await expect.poll(async () => {
-    const current = await snapshot(page)
-    console.log(`bow-diagnostic retry=${String(test.info().retry)} projectileCount=${String(current.projectiles.length)} timeMs=${String(Date.now())}`)
+    poll += 1
+    const current = await observedSnapshot(page, poll)
     return current.projectiles.length
   }, { timeout: 30_000 }).toBeGreaterThan(0)
 
   const fired = await snapshot(page)
+  note('fired', { arrows: itemCount(fired, 'arrow'), projectiles: fired.projectiles.length })
   expect(itemCount(fired, 'arrow')).toBe(initialArrowCount - 1)
 
   expect(pageErrors).toEqual([])
