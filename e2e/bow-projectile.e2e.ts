@@ -539,15 +539,13 @@ const projectileLifecycle = (): Array<ProjectileLifecycle & { removedBeforePoll:
   return [...seen.values()].map((entry) => ({ ...entry, removedBeforePoll: entry.lastSeenPoll !== lastPollNumber }))
 }
 
-test.beforeEach((_fixtures, testInfo) => {
-  if (testInfo.title !== LONG_HOLD_TEST) return
-  nodeDiagnostics.length = 0
-  pollDiagnostics.length = 0
-})
-
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.title !== LONG_HOLD_TEST) return
-  if (testInfo.status === testInfo.expectedStatus && testInfo.retry === 0) return
+  if (testInfo.status === testInfo.expectedStatus && testInfo.retry === 0) {
+    nodeDiagnostics.length = 0
+    pollDiagnostics.length = 0
+    return
+  }
   let pageEntries: ReadonlyArray<TimelineEntry> = []
   let pageReadError: string | null = null
   try {
@@ -568,6 +566,8 @@ test.afterEach(async ({ page }, testInfo) => {
   })
   await testInfo.attach('bow-diagnostics', { body, contentType: 'application/json' })
   console.log(`bow-diagnostic-timeline ${body}`)
+  nodeDiagnostics.length = 0
+  pollDiagnostics.length = 0
 })
 
 test(LONG_HOLD_TEST, async ({ page }) => {
