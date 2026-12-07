@@ -389,6 +389,10 @@ test('keeps Survival inventory, vitals, and entities authoritative', async ({ br
 })
 
 test('keeps vehicle movement authoritative across reconnect', async ({ browser }) => {
+  // On CI (ubuntu-latest, browser shard 2, workers 1) 11 of 12 runs finished in 30.0–69.8 s
+  // (median 49.9 s), three over the 60 s default; the twelfth hit the 60 s limit. 120 s is about
+  // 1.7x the slowest finished run (small sample, one CI configuration).
+  test.setTimeout(120_000)
   const alice = await connectPlayer(browser, serverUrl, 'survival-alice', 'Alice', LEGACY_SECRETS['survival-alice'])
   const bob = await connectPlayer(browser, serverUrl, 'survival-bob', 'Bob', LEGACY_SECRETS['survival-bob'])
 
