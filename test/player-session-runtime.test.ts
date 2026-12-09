@@ -60,6 +60,7 @@ const lifecycleContext = () => {
     requestBackgroundFlush: vi.fn(),
     resetTouchInput: vi.fn(),
     getStopBrowserPreview: () => undefined,
+    closeFrameBoundary: vi.fn(),
     hasMultiplayer: () => true,
     leaveMultiplayer: vi.fn(),
     pauseMenu: { destroy: vi.fn(() => disposalOrder.push('pause')) },
@@ -270,5 +271,17 @@ describe('player session runtime', () => {
     harness.windowEvents.dispatchEvent(new Event('blur'))
     expect(harness.context.resetTouchInput).toHaveBeenCalledWith('visibility-hidden')
     expect(harness.context.resetTouchInput).toHaveBeenCalledWith('blur')
+  })
+
+  it('closes the boundary before releasing runtime resources on pagehide and HMR', () => {
+    for (const trigger of ['pagehide', 'hmr'] as const) {
+      const harness = lifecycleContext()
+      installPlayerLifecycle(harness.context)
+      if (trigger === 'pagehide') harness.windowEvents.dispatchEvent(new Event('pagehide'))
+      else for (const callback of harness.hotDisposeCallbacks) callback()
+      expect(harness.context.closeFrameBoundary).toHaveBeenCalledOnce()
+      expect(vi.mocked(harness.context.closeFrameBoundary).mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(harness.context.disposeWorldRenderer).mock.invocationCallOrder[0] ?? 0)
+    }
   })
 })

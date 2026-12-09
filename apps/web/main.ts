@@ -1521,7 +1521,7 @@ const bootGame = async (
     lifecycle: {
       registerQaTeardown: qaTeardown.register,
       getStopBrowserPreview: () => stopBrowserPreview,
-      ...createHostQaFrameBoundary(frameBoundary),
+      ...createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() }),
     },
   }, failBoot)
   if (!qaInstalled) return
@@ -1533,6 +1533,7 @@ const bootGame = async (
     requestBackgroundFlush,
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
+    closeFrameBoundary: frameBoundary.close,
     hasMultiplayer: () => multiplayer !== undefined,
     leaveMultiplayer: () => leaveHostMultiplayer(multiplayer),
     pauseMenu,
