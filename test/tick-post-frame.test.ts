@@ -728,8 +728,8 @@ describe('tick post-frame processing', () => {
         ...base.h5a,
         playerIsDead: () => Effect.runSync(world.vitals.view).healthPoints === 0,
       },
-      applyPlayerDamage: (damage, minimumHealthPoints = EntityHealthPoints(0), mitigation) => {
-        applied.push({ ...damage, minimumHealthPoints })
+      applyPlayerDamage: (damage, minimumHealthPoints, mitigation) => {
+        applied.push({ ...damage, minimumHealthPoints: minimumHealthPoints ?? EntityHealthPoints(0) })
         if (mitigation !== 'applied') Effect.runSync(world.vitals.damage(damage))
       },
     }
