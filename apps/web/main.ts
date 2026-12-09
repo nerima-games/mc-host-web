@@ -519,6 +519,7 @@ const bootGame = async (
     poweredRails,
     pressurePlateOccupancy,
     redstoneLampTransitionLog,
+    pressurePlateObservation,
   } = hostRedstone
   const hostVehicle = createHostVehicleState(loadedSession)
   const { vehicleService, vehicleList, vehicleById, replaceVehicle, applyAuthoritativeVehicle, localVehicleOccupant } = createHostVehicles({
@@ -1431,6 +1432,7 @@ const bootGame = async (
       leverStates,
       poweredRails,
       redstoneLampTransitionLog,
+      pressurePlateObservation,
       pressurePlateOccupancy,
       pendingItemUses,
       pendingBlockUses,
@@ -1805,6 +1807,7 @@ const bootGame = async (
         comparatorModes,
         poweredRails,
         redstoneLampTransitionLog,
+        pressurePlateObservation,
         worldWrite: hostWorldWrite.port,
         isGameplayUseItemType,
         isGameplayHoeItem,
