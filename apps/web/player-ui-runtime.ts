@@ -448,10 +448,9 @@ export type PlayerUiRuntime = {
  *
  * - `unmitigated`: damage the host itself raises (falls, lava and cactus, drowning, wither
  *   melee, QA fixtures). The host reduces it by armour, wears the armour and subtracts it.
- * - `mitigated`: the gameplay stage already reduced it by armour and wore the armour but left
- *   the vitals alone (fire contact). Only the subtraction is left.
- * - `applied`: the entities stage also subtracted it from the vitals owner (hostile contact,
- *   explosion). Only the feedback is left.
+ * - `mitigated`: armour was already applied, but vitals were not changed.
+ * - `applied`: gameplay also applied damage to vitals (fire and hostile contact, explosion).
+ *   The host presents feedback or queues multiplayer damage.
  */
 export type PlayerDamageMitigation = 'unmitigated' | 'mitigated' | 'applied'
 

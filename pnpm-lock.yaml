@@ -172,7 +172,7 @@ overrides:
   '@nerima-games/mc-sim': 0.15.0
   '@nerima-games/mc-kernel': 0.19.0
   '@nerima-games/mc-meshing': 0.7.1
-  '@nerima-games/mx-gameplay': 0.14.0
+  '@nerima-games/mx-gameplay': 0.15.0
   ws: 8.23.1
 
 patchedDependencies:
@@ -210,8 +210,8 @@ importers:
         specifier: 0.9.3
         version: 0.9.3
       '@nerima-games/mx-gameplay':
-        specifier: 0.14.0
-        version: 0.14.0
+        specifier: 0.15.0
+        version: 0.15.0
       '@nerima-games/mx-multiplayer':
         specifier: 0.17.0
         version: 0.17.0
@@ -600,8 +600,8 @@ packages:
     resolution: {integrity: sha512-I0QzdoAuaqyiaHLZkUYRinsJh5ZqeqbGRiht9Ol4zVFDWrwyP6FmF5pt5/0YVEmuq494tBxiUmArN4LPVt32oQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-worldgen/0.9.3/1a62220ba472b4d6b024315748d002545109acb7}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
-  '@nerima-games/mx-gameplay@0.14.0':
-    resolution: {integrity: sha512-jWJ6sp2iy7tRfnCIGl1qj4kMyMDVmLRrfepj6Quf/5BACb+arL/jBfHy37wqWLFca/+F74+kkSGLKyt6tTNH3Q==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-gameplay/0.14.0/a23d81040a7b976f82a97dbd75716cc6487080e3}
+  '@nerima-games/mx-gameplay@0.15.0':
+    resolution: {integrity: sha512-qWZ3nPstLbFUKizcUUHlFt+hAqDlGVUd/+ICU5Zmd2muUQBOJjyP2QNSIpoQvFeBNtZZ37HioY0WewpydtB/2w==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-gameplay/0.15.0/367f565170243b19b600bfffefbd0d904bfb3e66}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mx-multiplayer@0.17.0':
@@ -1531,7 +1531,7 @@ snapshots:
       '@nerima-games/mc-save': 0.8.0
       '@nerima-games/mc-sim': 0.15.0
       '@nerima-games/mc-worldgen': 0.9.3
-      '@nerima-games/mx-gameplay': 0.14.0
+      '@nerima-games/mx-gameplay': 0.15.0
       '@nerima-games/mx-multiplayer': 0.17.0
       '@nerima-games/mx-redstone': 0.7.1
       '@nerima-games/mx-ui': 0.11.1
@@ -1576,7 +1576,7 @@ snapshots:
       '@nerima-games/mc-kernel': 0.19.0
       '@nerima-games/mc-sim': 0.15.0
       '@nerima-games/mc-worldgen': 0.9.3
-      '@nerima-games/mx-gameplay': 0.14.0
+      '@nerima-games/mx-gameplay': 0.15.0
       '@nerima-games/mx-multiplayer': 0.17.0
       '@nerima-games/mx-redstone': 0.7.1
       effect: 4.0.5
@@ -1600,7 +1600,7 @@ snapshots:
       '@nerima-games/mc-save': 0.8.0
       effect: 4.0.5
 
-  '@nerima-games/mx-gameplay@0.14.0':
+  '@nerima-games/mx-gameplay@0.15.0':
     dependencies:
       '@nerima-games/mc-audio': 0.7.0
       '@nerima-games/mc-kernel': 0.19.0

@@ -1,4 +1,5 @@
 import { mutableState } from '../apps/web/mutable-state'
+import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
 import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
@@ -706,7 +707,7 @@ describe('tick post-frame processing', () => {
     expect(harness.primaryAttackConsumed.get()).toBe(false)
   })
 
-  it('applies queued player damage and closes inventory on death', async () => {
+  it('presents stage-applied fire damage and closes inventory on death', async () => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
     const startingVitals = Effect.runSync(world.vitals.snapshot)
@@ -716,6 +717,7 @@ describe('tick post-frame processing', () => {
       at: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
       damage: { amount: 6, cause: 'in_fire' as const },
     }
+    Effect.runSync(world.vitals.damage(damageEvent.damage))
     Effect.runSync(Ref.set(harness.context.h5a.gameplayState.playerDamages, [damageEvent]))
 
     const applied: Array<{ readonly amount: number; readonly cause: string; readonly minimumHealthPoints: number }> = []
@@ -726,9 +728,9 @@ describe('tick post-frame processing', () => {
         ...base.h5a,
         playerIsDead: () => Effect.runSync(world.vitals.view).healthPoints === 0,
       },
-      applyPlayerDamage: (damage, minimumHealthPoints = EntityHealthPoints(0)) => {
-        applied.push({ ...damage, minimumHealthPoints })
-        Effect.runSync(world.vitals.damage(damage))
+      applyPlayerDamage: (damage, minimumHealthPoints, mitigation) => {
+        applied.push({ ...damage, minimumHealthPoints: minimumHealthPoints ?? EntityHealthPoints(0) })
+        if (mitigation !== 'applied') Effect.runSync(world.vitals.damage(damage))
       },
     }
 
@@ -751,6 +753,62 @@ describe('tick post-frame processing', () => {
     expect(harness.inventoryOpenEvents).toEqual([false])
     expect(harness.sessionDirtyCount()).toBe(1)
     expect(result?.deadAfterFrame).toBe(true)
+  })
+
+  it('does not subtract fire damage twice after the gameplay stage applies it', async () => {
+    const harness = await makeContext(cell(false))
+    const world = harness.context.h5a.world
+    const startingVitals = Effect.runSync(world.vitals.snapshot)
+    await Effect.runPromise(world.vitals.restore({ ...startingVitals, healthPoints: EntityHealthPoints(10) }))
+    const damage = { amount: 3, cause: 'in_fire' as const }
+    Effect.runSync(world.vitals.damage(damage))
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.playerDamages, [{
+      _tag: 'FireContact',
+      at: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+      damage,
+    }]))
+    const base = inOverworld(harness.context)
+    const routed: Array<string | undefined> = []
+    const context: H5bPostFrameContext = {
+      ...base,
+      applyPlayerDamage: (received, _minimumHealthPoints, mitigation) => {
+        routed.push(mitigation)
+        if (mitigation !== 'applied') Effect.runSync(world.vitals.damage(received))
+      },
+    }
+
+    runTickPostFrame(context, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(routed).toEqual(['applied'])
+    expect(Effect.runSync(world.vitals.view).healthPoints).toBe(7)
+  })
+
+  it('queues the FireContact damage unchanged for multiplayer', async () => {
+    const harness = await makeContext(cell(false))
+    const ui = createPlayerUiRuntimeHarness({ getMultiplayer: () => true })
+    const damage = { amount: 1.38, cause: 'in_fire' as const }
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.playerDamages, [{
+      _tag: 'FireContact',
+      at: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+      damage,
+    }]))
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      applyPlayerDamage: ui.runtime.applyPlayerDamage,
+    }
+
+    runTickPostFrame(context, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(ui.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(1.38, EntityHealthPoints(0))
+    expect(ui.context.applyVitalsDamage).not.toHaveBeenCalled()
   })
 
   it('routes each queued player damage by what the gameplay stage already applied to it', async () => {
@@ -791,7 +849,7 @@ describe('tick post-frame processing', () => {
     expect(routed).toEqual([
       { cause: 'mob', mitigation: 'applied' },
       { cause: 'explosion', mitigation: 'applied' },
-      { cause: 'in_fire', mitigation: 'mitigated' },
+      { cause: 'in_fire', mitigation: 'applied' },
       { cause: 'poison', mitigation: undefined },
     ])
   })

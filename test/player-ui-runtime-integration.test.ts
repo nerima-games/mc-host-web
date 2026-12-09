@@ -427,11 +427,11 @@ describe('player damage armour mitigation', () => {
     expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
   })
 
-  it('subtracts damage the stage already armour-mitigated without reducing or wearing it again', () => {
+  it('subtracts already armour-mitigated damage without reducing or wearing it again', () => {
     const { harness, damageAt, health } = makeDamageHarness()
 
     harness.runtime.applyPlayerDamage(
-      { amount: ONE_HIT_AFTER_ARMOUR, cause: 'in_fire' },
+      { amount: ONE_HIT_AFTER_ARMOUR, cause: 'generic' },
       undefined,
       'mitigated',
     )
