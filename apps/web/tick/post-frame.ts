@@ -454,17 +454,14 @@ export const runTickPostFrame = (
     }
 
     const playerDamages = Effect.runSync(drainPlayerDamages(gameplayState))
-    // The gameplay stages armour-mitigate what they queue here. Hostile contact and explosions
-    // are also subtracted from the vitals owner there; fire contact is not, and a status effect
-    // still goes through the host's own armour rules.
+    // Gameplay applies contact and explosion damage to vitals; status effects still
+    // go through the host's own armour rules.
     for (const event of playerDamages) {
       switch (event._tag) {
         case 'StatusEffect':
           applyPlayerDamage(event.damage, EntityHealthPoints(event.minimumHealthPoints))
           break
         case 'FireContact':
-          applyPlayerDamage(event.damage, undefined, 'mitigated')
-          break
         case 'HostileContact':
         case 'Explosion':
           applyPlayerDamage(event.damage, undefined, 'applied')
