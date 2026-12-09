@@ -178,7 +178,7 @@ test('reduces player damage with equipped iron armor', async ({ page }) => {
     const firstContactDeadlineSecs = equipped.environmentalContact.simulationElapsedSecs + 1
     let damaged = equipped
     while (damaged.environmentalContact.simulationElapsedSecs < firstContactDeadlineSecs) {
-      // Each dispatch reads the next frame boundary. A frame can run up to 10
+      // A frame can run up to 10
       // ticks, so passive regeneration may already have healed part of the
       // first hit; the assertions below account for it from the nutrition delta.
       damaged = await dispatch('snapshot')

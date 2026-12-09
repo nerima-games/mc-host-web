@@ -48,8 +48,13 @@ export const createHostQaFrameBoundary = (frameBoundary: FrameBoundary<never>, f
       stopPreview()
     }))))
   }
+  // Completion means queued work plus one timer task, not arrival at a frame.
+  const atFrameBoundaryEffect: FrameBoundary<never>['atFrameBoundary'] = (work) =>
+    frameBoundary.atFrameBoundary(work, requestDrain).pipe(
+      Effect.ensuring(Effect.callback<void>((resume) => { setTimeout(() => resume(Effect.void), 0) })),
+    )
   return {
-    atFrameBoundary: (run) => Effect.runPromise(frameBoundary.atFrameBoundary(Effect.try({ try: run, catch: (error) => error }), requestDrain)),
-    atFrameBoundaryEffect: (work) => frameBoundary.atFrameBoundary(work, requestDrain),
+    atFrameBoundary: (run) => Effect.runPromise(atFrameBoundaryEffect(Effect.try({ try: run, catch: (error) => error }))),
+    atFrameBoundaryEffect,
   }
 }

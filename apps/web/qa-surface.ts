@@ -451,9 +451,9 @@ type QaSurfaceDeps = {
   readonly lifecycle: {
     readonly registerQaTeardown: (dispose: () => void) => void
     readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
-    /** Runs `run` at the next frame boundary and settles with its result or what it threw. */
+    /** Runs queued `run` under the frame lock and settles with its result or what it threw. */
     readonly atFrameBoundary: <A>(run: () => A) => Promise<A>
-    /** Runs `work` at the next frame boundary, keeping its typed failure. */
+    /** Runs queued `work` under the frame lock, keeping its typed failure. */
     readonly atFrameBoundaryEffect: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E>
   }
 }

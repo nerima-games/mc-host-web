@@ -20,6 +20,7 @@ import {
 import { Deferred, Effect, Exit, Fiber } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { createHostQaFrameBoundary } from '../apps/web/entrypoints/host-qa'
 import { makeFrameBoundary, makeFrameBoundaryQueue } from '../apps/web/frame-boundary-queue'
 import { makeOwnerBackedWorld, type OwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
@@ -378,5 +379,53 @@ describe('early QA drain', () => {
     await Effect.runPromise(Fiber.interrupt(qa))
     await Effect.runPromise(boundary.drainOutsideFrame)
     expect(ran).not.toHaveBeenCalled()
+  })
+
+  it('yields one macrotask between consecutive QA operations', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const qa = createHostQaFrameBoundary(boundary, vi.fn(), vi.fn())
+    const events: Array<string> = []
+    const first = qa.atFrameBoundary(() => {
+      events.push('qa-1')
+      // Queued by the operation itself, so it can only run before the caller's
+      // await resumes if the completion yields a macrotask.
+      setTimeout(() => { events.push('macrotask') }, 0)
+      return 'first'
+    })
+    expect(await first).toBe('first')
+    events.push('qa-1-resolved')
+    await qa.atFrameBoundary(() => { events.push('qa-2') })
+    expect(events).toEqual(['qa-1', 'macrotask', 'qa-1-resolved', 'qa-2'])
+  })
+
+  it('yields before reporting a failed QA operation', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const qa = createHostQaFrameBoundary(boundary, vi.fn(), vi.fn())
+    const events: Array<string> = []
+    const result = await Effect.runPromise(Effect.exit(qa.atFrameBoundaryEffect(Effect.andThen(
+      Effect.sync(() => { setTimeout(() => { events.push('macrotask') }, 0) }),
+      Effect.fail('failed'),
+    ))))
+    expect(Exit.isFailure(result)).toBe(true)
+    expect(events).toEqual(['macrotask'])
+  })
+
+  it('yields before an interrupted QA caller finishes', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const qa = createHostQaFrameBoundary(boundary, vi.fn(), vi.fn())
+    const entered = Effect.runSync(Deferred.make<void>())
+    const release = Effect.runSync(Deferred.make<void>())
+    const frame = Effect.runFork(boundary.frame(Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(release))))
+    await Effect.runPromise(Deferred.await(entered))
+    const caller = Effect.runFork(qa.atFrameBoundaryEffect(Effect.void))
+    await settle()
+    const events: Array<string> = []
+    setTimeout(() => { events.push('macrotask') }, 0)
+    await Effect.runPromise(Fiber.interrupt(caller))
+    const result = await Effect.runPromise(Fiber.await(caller))
+    expect(Exit.isFailure(result)).toBe(true)
+    expect(events).toEqual(['macrotask'])
+    Effect.runSync(Deferred.succeed(release, undefined))
+    await Effect.runPromise(Fiber.join(frame))
   })
 })
