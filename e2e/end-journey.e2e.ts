@@ -95,6 +95,30 @@ const selectHotbarItem = async (page: Page, item: string): Promise<void> => {
   )).toBe(slotIndex)
 }
 
+const combatClick = (page: Page, canvas: Locator): (() => Promise<void>) => {
+  let center: { x: number; y: number } | undefined
+  let checkedAim = false
+  return async () => {
+    if (center === undefined) {
+      await canvas.click({ delay: 50 })
+      const box = await canvas.boundingBox()
+      if (box === null) throw new Error('game canvas is not visible')
+      center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      return
+    }
+    if (!checkedAim) {
+      const before = (await snapshot(page)).pose
+      await page.mouse.click(center.x, center.y, { delay: 50 })
+      const after = (await snapshot(page)).pose
+      expect({ yaw: after.yawRadians, pitch: after.pitchRadians })
+        .toEqual({ yaw: before.yawRadians, pitch: before.pitchRadians })
+      checkedAim = true
+      return
+    }
+    await page.mouse.click(center.x, center.y, { delay: 50 })
+  }
+}
+
 const collectMobDrop = async (
   page: Page,
   canvas: Locator,
@@ -107,6 +131,7 @@ const collectMobDrop = async (
     : 'gameplay.spawnFullHealthBlaze'
   const maximumHealth = mob === 'enderman' ? 40 : 20
   const maximumAttacks = mob === 'enderman' ? 18 : 10
+  const click = combatClick(page, canvas)
 
   for (let encounter = 0; encounter < required * 8; encounter += 1) {
     if (itemCount(await snapshot(page), item) >= required) return
@@ -149,7 +174,7 @@ const collectMobDrop = async (
         throw error
       }
       if (!targeted.entities.some((entity) => entity.id === seededMobId)) break
-      await canvas.click({ delay: 50 })
+      await click()
       await page.waitForTimeout(300)
     }
     await expect.poll(seededMobPresent).toBe(false)
@@ -314,11 +339,12 @@ test('completes and persists a survival End journey without progression-state se
     return (await snapshot(page)).inventory.slots[slot]?.item
   }).toBe('diamond_sword')
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
+  const clickDragon = combatClick(page, canvas)
 
   for (let attack = 0; attack < 240; attack += 1) {
     if ((await snapshot(page)).end.dragon.health === 0) break
     await callQa(page, 'gameplay.targetEndDragon')
-    await canvas.click({ delay: 50 })
+    await clickDragon()
   }
   // The kill loop above stops as soon as health reads 0, but the exit
   // portal materializing, the egg drop, and the experience award are
