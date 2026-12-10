@@ -1,4 +1,5 @@
-import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, DimensionIdSchema, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, chunkCoordOfBlock, DimensionIdSchema, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { chunkKeyOf } from '@nerima-games/mc-render'
 import { addExperience as addVitalsExperience, ExperienceDelta, changed, emptyFurnaceState, UNCHANGED, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import {
@@ -78,6 +79,7 @@ type TickGameplayFailure = Effect.Error<
   | H5cTickContext['services']['time']['timeOfDay']
   | ReturnType<H5cTickContext['services']['worldWrite']['applyBatch']>
   | ReturnType<H5cTickContext['services']['streamAround']>
+  | ReturnType<ReturnType<H5cTickContext['h5a']['getOrCreateDimensionChunkContext']>['chunkStore']['load']>
   | ReturnType<H5cTickContext['services']['useEndFeature']>
   | ReturnType<H5cTickContext['services']['targetedBlock']>
   | ReturnType<H5cTickContext['services']['fishingEnvironmentAt']>
@@ -1237,6 +1239,15 @@ export const runTickPostFrameGameplay = (
           for (let x = -1; x <= 1; x += 1) {
             for (let z = -1; z <= 1; z += 1) {
               edits.push({ position: blockPosition(x, portalY, z), block: END_PORTAL_BLOCK.PORTAL })
+            }
+          }
+          const dimensionContext = getOrCreateDimensionChunkContext(dimensionAfterFrame)
+          for (const edit of edits) {
+            const chunk = chunkCoordOfBlock(edit.position)
+            const key = chunkKeyOf(chunk)
+            if (!dimensionContext.streamLoaded.has(key)) {
+              yield* dimensionContext.chunkStore.load(chunk)
+              dimensionContext.streamLoaded.add(key)
             }
           }
           yield* writeBlocks(asDimensionId(dimensionAfterFrame), edits)
