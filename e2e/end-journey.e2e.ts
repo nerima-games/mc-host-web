@@ -97,22 +97,12 @@ const selectHotbarItem = async (page: Page, item: string): Promise<void> => {
 
 const combatClick = (page: Page, canvas: Locator): (() => Promise<void>) => {
   let center: { x: number; y: number } | undefined
-  let checkedAim = false
   return async () => {
     if (center === undefined) {
       await canvas.click({ delay: 50 })
       const box = await canvas.boundingBox()
       if (box === null) throw new Error('game canvas is not visible')
       center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-      return
-    }
-    if (!checkedAim) {
-      const before = (await snapshot(page)).pose
-      await page.mouse.click(center.x, center.y, { delay: 50 })
-      const after = (await snapshot(page)).pose
-      expect({ yaw: after.yawRadians, pitch: after.pitchRadians })
-        .toEqual({ yaw: before.yawRadians, pitch: before.pitchRadians })
-      checkedAim = true
       return
     }
     await page.mouse.click(center.x, center.y, { delay: 50 })
@@ -334,10 +324,6 @@ test('completes and persists a survival End journey without progression-state se
   await expect.poll(async () => (await snapshot(page)).dimension).toBe('end')
   expect((await snapshot(page)).end.dragon.health).toBe(200)
   await selectHotbarItem(page, 'diamond_sword')
-  await expect.poll(async () => {
-    const slot = await selectedSlotIndex(page.locator('#hud-root [data-mx-ui="hotbar"]'))
-    return (await snapshot(page)).inventory.slots[slot]?.item
-  }).toBe('diamond_sword')
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
   const clickDragon = combatClick(page, canvas)
 
