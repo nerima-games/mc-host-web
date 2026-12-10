@@ -308,6 +308,11 @@ test('completes and persists a survival End journey without progression-state se
   await canvas.click({ button: 'right' })
   await expect.poll(async () => (await snapshot(page)).dimension).toBe('end')
   expect((await snapshot(page)).end.dragon.health).toBe(200)
+  await selectHotbarItem(page, 'diamond_sword')
+  await expect.poll(async () => {
+    const slot = await selectedSlotIndex(page.locator('#hud-root [data-mx-ui="hotbar"]'))
+    return (await snapshot(page)).inventory.slots[slot]?.item
+  }).toBe('diamond_sword')
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
 
   for (let attack = 0; attack < 240; attack += 1) {
