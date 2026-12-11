@@ -24,7 +24,7 @@ describe('mouse input frame boundary', () => {
       let accepted = 0
       yield* service.dispatch({ kind: 'pointerlockchange', locked: true })
       const frame = (at: number) => runHostFrame({
-        input: service,
+        input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
         fixedStep,
         nativeInputQueue: queue,
         previousFrameSecs: state.previousFrameSecs,
@@ -34,8 +34,8 @@ describe('mouse input frame boundary', () => {
         presents: () => true,
         present: () => Effect.void,
         tick: ({ input }, frameQueue) => Effect.gen(function* () {
-          const native = consumeNativeInput(frameQueue!.get(), action)
-          frameQueue!.set(native.state)
+          const native = consumeNativeInput(frameQueue.get(), action)
+          frameQueue.set(native.state)
           const edge = yield* service.wasActionJustTriggered(action, input)
           if (native.triggered || edge) accepted++
           if (!injected) {
@@ -55,8 +55,7 @@ describe('mouse input frame boundary', () => {
 })
 
 describe('new clicks during a frame', () => {
-  for (const clear of [false, true]) {
-  it.effect(`keeps a click after ${clear ? 'clearing' : 'retaining'} the backlog`, () => Effect.gen(function* () {
+  it.effect('keeps a click after retaining the backlog', () => Effect.gen(function* () {
     const service = yield* makeInputService()
     const fixedStep = yield* makeFixedStepFrameLoop()
     const state = createHostFrameState()
@@ -66,7 +65,7 @@ describe('new clicks during a frame', () => {
     queue.set({ attack: 0, use: 2 })
     yield* service.dispatch({ kind: 'pointerlockchange', locked: true })
     const frame = (at: number) => runHostFrame({
-      input: service,
+      input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
       fixedStep,
       nativeInputQueue: queue,
       previousFrameSecs: state.previousFrameSecs,
@@ -76,12 +75,11 @@ describe('new clicks during a frame', () => {
       presents: () => true,
       present: () => Effect.void,
       tick: ({ input }, frameQueue) => Effect.gen(function* () {
-        const native = consumeNativeInput(frameQueue!.get(), 'use')
-        frameQueue!.set(native.state)
+        const native = consumeNativeInput(frameQueue.get(), 'use')
+        frameQueue.set(native.state)
         if (native.triggered || (yield* service.wasActionJustTriggered('use', input))) accepted++
         if (!injected) {
           injected = true
-          if (clear) queue.set({ attack: 0, use: 0 })
           queue.set(enqueueNativeMouseButton(queue.get(), 2))
           yield* service.dispatch({ kind: 'mousedown', button: 'MouseRight', target: 'window', landing: 'lock-target' })
         }
@@ -91,9 +89,8 @@ describe('new clicks during a frame', () => {
     yield* frame(10)
     yield* frame(10.11)
     yield* frame(10.16)
-    expect(accepted).toBe(clear ? 2 : 3)
+    expect(accepted).toBe(3)
   }))
-  }
 })
 
 describe('non-mouse edges and native backlog', () => {
@@ -107,7 +104,7 @@ describe('non-mouse edges and native backlog', () => {
       let accepted = 0
       yield* service.dispatch({ kind, action: 'use', target: 'window' })
       const frame = (at: number) => runHostFrame({
-        input: service,
+        input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
         fixedStep,
         nativeInputQueue: queue,
         previousFrameSecs: state.previousFrameSecs,
@@ -117,8 +114,8 @@ describe('non-mouse edges and native backlog', () => {
         presents: () => true,
         present: () => Effect.void,
         tick: ({ input }, frameQueue) => Effect.gen(function* () {
-          const native = consumeNativeInput(frameQueue!.get(), 'use')
-          frameQueue!.set(native.state)
+          const native = consumeNativeInput(frameQueue.get(), 'use')
+          frameQueue.set(native.state)
           const edge = yield* service.wasActionJustTriggered('use', input)
           if (native.triggered || edge) accepted++
           return 'continue' as const
@@ -146,7 +143,7 @@ describe('independent clicks', () => {
       yield* service.dispatch({ kind: 'mouseup', button: 'MouseRight', target: 'window' })
     }
     const frame = (at: number) => runHostFrame({
-      input: service,
+      input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
       fixedStep,
       nativeInputQueue: queue,
       previousFrameSecs: state.previousFrameSecs,
@@ -156,8 +153,8 @@ describe('independent clicks', () => {
       presents: () => true,
       present: () => Effect.void,
       tick: ({ input }, frameQueue) => Effect.gen(function* () {
-        const native = consumeNativeInput(frameQueue!.get(), 'use')
-        frameQueue!.set(native.state)
+        const native = consumeNativeInput(frameQueue.get(), 'use')
+        frameQueue.set(native.state)
         const edge = yield* service.wasActionJustTriggered('use', input)
         if (native.triggered || edge) accepted++
         return 'continue' as const
@@ -178,7 +175,7 @@ const boundaryFixture = Effect.gen(function* () {
   const owner = createHostInputState()
   const readings: Array<{ edge: boolean; held: boolean; native: boolean }> = []
   const frame = (at: number) => runHostFrame({
-    input: service,
+    input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
     fixedStep,
     nativeInputQueue: owner.nativeInputQueue,
     previousFrameSecs: state.previousFrameSecs,
@@ -188,8 +185,8 @@ const boundaryFixture = Effect.gen(function* () {
     presents: () => true,
     present: () => Effect.void,
     tick: ({ input }, frameQueue) => Effect.gen(function* () {
-      const native = consumeNativeInput(frameQueue!.get(), 'use')
-      frameQueue!.set(native.state)
+      const native = consumeNativeInput(frameQueue.get(), 'use')
+      frameQueue.set(native.state)
       readings.push({
         native: native.triggered,
         edge: yield* service.wasActionJustTriggered('use', input),

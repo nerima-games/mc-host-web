@@ -6,27 +6,13 @@ import type { makeHostGamepadInput } from '../gamepad-input'
 import { EMPTY_NATIVE_INPUT_QUEUE, enqueueNativeMouseButton, type NativeInputQueueState } from '../native-input-queue'
 import { advanceTouchLook, createTouchControlRoster, TOUCH_CONTROL_ACTIONS, TOUCH_LOOK_CONTROLLER_IDLE, type TouchControlAction, type TouchLookControllerState } from '../touch-input'
 
-const createNativeInputQueueState = (): MutableState<NativeInputQueueState> & { readonly generation: () => number } => {
-  let current = EMPTY_NATIVE_INPUT_QUEUE
-  let generation = 0
-  return {
-    get: () => current,
-    set: (next) => {
-      // A clear invalidates a frame's budget even if later clicks restore the count.
-      if (next.attack < current.attack || next.use < current.use) generation++
-      current = next
-    },
-    generation: () => generation,
-  }
-}
-
 export const createHostInputState = (): {
   readonly touchLook: MutableState<TouchLookControllerState>
   readonly nativeInputQueue: MutableState<NativeInputQueueState>
   readonly miningProgress: MutableState<MiningProgressState | null>
 } => ({
   touchLook: createMutableState<TouchLookControllerState>(TOUCH_LOOK_CONTROLLER_IDLE),
-  nativeInputQueue: createNativeInputQueueState(),
+  nativeInputQueue: createMutableState<NativeInputQueueState>(EMPTY_NATIVE_INPUT_QUEUE),
   miningProgress: createMutableState<MiningProgressState | null>(null),
 })
 

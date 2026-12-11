@@ -1,4 +1,5 @@
 import { mutableState } from '../apps/web/mutable-state'
+import { createHostInputState } from '../apps/web/entrypoints/host-input'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Context, Effect, Layer, Option, Ref, Result, Schema } from 'effect'
 import {
@@ -470,10 +471,15 @@ describe('host modules', () => {
       const timeBefore = yield* host.instances.time.snapshot
       const frameAt = (nowSecs: number) => runHostFrame({
         input: {
-          snapshot: Effect.tap(input.snapshot, (reading) => Effect.sync(() => { reads.push(reading) })),
+          snapshot: () => {
+            const reading = Effect.runSync(input.snapshot)
+            reads.push(reading)
+            return reading
+          },
           endFrame: (frame) => Effect.andThen(Effect.sync(() => { ended.push(frame) }), input.endFrame(frame)),
         },
         fixedStep,
+        nativeInputQueue: createHostInputState().nativeInputQueue,
         previousFrameSecs: mutableState(() => previous, (value) => { previous = value }),
         firstFrameSecs: 0.016,
         clampDelta: (raw) => DeltaTimeSecs(Math.min(Math.max(0.001, raw), 0.05)),

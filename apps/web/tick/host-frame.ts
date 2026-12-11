@@ -19,15 +19,15 @@ export type HostPresentedFrame = FixedStepFrame & {
 }
 
 export type HostFrameContext<TickError, PresentError> = {
-  readonly input: Pick<InputServiceApi, 'snapshot' | 'endFrame'>
+  readonly input: Pick<InputServiceApi, 'endFrame'> & { readonly snapshot: () => InputSnapshot }
   readonly fixedStep: Pick<FixedStepFrameLoop, 'runFrame'>
-  readonly nativeInputQueue?: MutableState<NativeInputQueueState> & { readonly generation?: () => number }
+  readonly nativeInputQueue: MutableState<NativeInputQueueState>
   /** The previous frame's instant; the frame reads and advances it once. */
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly firstFrameSecs: number
   readonly clampDelta: (raw: number) => DeltaTimeSecs
   readonly look: (input: InputSnapshot, frameDeltaSecs: DeltaTimeSecs) => void
-  readonly tick: (tick: FixedStepTick, nativeInputQueue: MutableState<NativeInputQueueState> | undefined) => Effect.Effect<HostFrameTickOutcome, TickError>
+  readonly tick: (tick: FixedStepTick, nativeInputQueue: MutableState<NativeInputQueueState>) => Effect.Effect<HostFrameTickOutcome, TickError>
   /** False while the game is paused: a paused frame draws nothing. */
   readonly presents: () => boolean
   readonly present: (frame: HostPresentedFrame) => Effect.Effect<void, PresentError>
@@ -45,15 +45,12 @@ export const runHostFrame = <TickError, PresentError>(
 ): Effect.Effect<void, TickError | PresentError | FixedStepFailure> => Effect.gen(function* () {
   const { frameInput, nativeInputQueue } = yield* Effect.sync(() => {
     // Keep the service reading and native cutoff in the same synchronous turn.
-    const frameInput = Effect.runSync(context.input.snapshot)
+    const frameInput = context.input.snapshot()
     const live = context.nativeInputQueue
-    if (live === undefined) return { frameInput, nativeInputQueue: undefined }
     let remaining = live.get()
-    let generation = live.generation?.()
     const nativeInputQueue: MutableState<NativeInputQueueState> = {
       get: () => {
         const current = live.get()
-        if (generation !== live.generation?.()) remaining = { attack: 0, use: 0 }
         return { attack: Math.min(current.attack, remaining.attack), use: Math.min(current.use, remaining.use) }
       },
       set: (next) => {
@@ -61,7 +58,6 @@ export const runHostFrame = <TickError, PresentError>(
         const available = nativeInputQueue.get()
         live.set({ attack: current.attack - (available.attack - next.attack), use: current.use - (available.use - next.use) })
         remaining = next
-        generation = live.generation?.()
       },
     }
     return { frameInput, nativeInputQueue }

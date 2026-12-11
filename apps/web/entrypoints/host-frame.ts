@@ -85,7 +85,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       console.error('[gamepad] axes rejected; gamepad input released', gamepadPolled.failure)
     }
     yield* runHostFrame({
-      input: context.input,
+      input: { snapshot: () => Effect.runSync(context.input.snapshot), endFrame: context.input.endFrame },
       fixedStep: context.fixedStep,
       nativeInputQueue: context.h5a.state.nativeInputQueue,
       previousFrameSecs: context.previousFrameSecs,
@@ -99,7 +99,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         // Counted per tick: dropped-item pickup eligibility is in ticks.
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
-        const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue: nativeInputQueue! } }, nowSecs, input)
+        const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
         if (frame === undefined) return 'continue' as const
         const movement = yield* runTickPlayerMovement(context.h5a, frame)
         // A defected tick stage has already failed the boot; the frame stops there.
