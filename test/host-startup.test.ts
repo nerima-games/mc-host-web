@@ -97,6 +97,7 @@ describe('host save startup wiring', () => {
     const save = createHostSessionSave({
       onFailure,
       initialKnownChunks: [],
+      onRetainedChunk: () => {},
       dimensionContexts: () => [],
       currentGeneration: saveState.dirtyGeneration.get,
       savedGeneration: saveState.savedGeneration,

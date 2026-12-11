@@ -422,6 +422,7 @@ const bootGame = async (
   const {
     activeSeed,
     initialKnownChunks,
+    rememberRetainedChunk,
     restored,
     world: generatedWorld,
     chunkSourceFor,
@@ -553,6 +554,7 @@ const bootGame = async (
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
   const saveCoordinator = createHostSessionSave({
     initialKnownChunks,
+    onRetainedChunk: rememberRetainedChunk,
     onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
     currentGeneration: hostSave.dirtyGeneration.get,

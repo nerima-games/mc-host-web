@@ -38,6 +38,7 @@ type SnapshotContext = {
 export const createHostSessionSave = (context: {
   readonly onFailure: (error: unknown) => void
   readonly initialKnownChunks: Iterable<DimensionChunk>
+  readonly onRetainedChunk: (chunk: DimensionChunk) => void
   readonly dimensionContexts: () => ReadonlyArray<DimensionChunkContext>
   readonly currentGeneration: () => number
   readonly savedGeneration: MutableState<number>
@@ -49,6 +50,7 @@ export const createHostSessionSave = (context: {
   readonly runStorage: PlatformAdapters['runStorage']
 }): SessionSaveCoordinator => createSessionSaveCoordinator<SessionState>({
   initialKnownChunks: context.initialKnownChunks,
+  onRetainedChunk: context.onRetainedChunk,
   snapshotResidents: () => snapshotHostResidents(context.dimensionContexts()),
   currentGeneration: context.currentGeneration,
   snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),

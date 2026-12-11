@@ -72,6 +72,7 @@ export type SessionWorldInitialization<World> = {
   readonly restored: { readonly chunks: ReadonlyArray<DimensionChunk> } | undefined
   readonly world: World
   readonly chunkSourceFor: (dimension: Dimension) => ChunkSource
+  readonly rememberRetainedChunk: (chunk: DimensionChunk) => void
   /**
    * Every dimension's saved roster as one roster, each entity carrying its
    * dimension: the entities owner's initial state.
@@ -128,6 +129,9 @@ export const initializeSessionWorld = async <
   )
   const chunkSourceFor = (dimension: Dimension): ChunkSource =>
     makeSessionChunkSourceFor(dimension, persistedChunks, dimension === 'end' ? endSource : generatedSource)
+  const rememberRetainedChunk = ({ dimension, chunk }: DimensionChunk): void => {
+    persistedChunks.set(`${dimension}:${String(chunk.coord.cx)},${String(chunk.coord.cz)}`, chunkSnapshotOf(chunk))
+  }
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),
@@ -228,6 +232,7 @@ export const initializeSessionWorld = async <
   return Result.succeed({
     activeSeed,
     initialKnownChunks,
+    rememberRetainedChunk,
     restored,
     world,
     chunkSourceFor,
