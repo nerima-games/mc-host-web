@@ -1282,6 +1282,12 @@ export const makeQaSurface = (
   const gameplaySnapshot = () => {
     const pose = Effect.runSync(playerApi.pose)
     const dimension = Effect.runSync(playerApi.dimension)
+    const traceState = globalThis as typeof globalThis & { __transitionSample?: string }
+    if (traceState.__transitionSample !== undefined) {
+      const target = Effect.runSync(targetedBlock())
+      console.info('[transition-aim]', JSON.stringify({ event: traceState.__transitionSample, pose, dimension, target: target ?? null, portal: { x: 0, y: 64, z: 0 }, eyeDistanceToPortalCenter: Math.hypot(pose.feetPosition.x - 0.5, pose.feetPosition.y + EYE_LEVEL_OFFSET - 64.5, pose.feetPosition.z - 0.5), portalBlock: END_PORTAL_BLOCK.PORTAL }))
+      delete traceState.__transitionSample
+    }
     const reading = Effect.runSync(currentChunkStore.getBlock(KNOWN_TARGET_BLOCK))
     const ignitionReading = Effect.runSync(currentChunkStore.getBlock(QA_IGNITION_CELL))
     const bedExplosionProbeReading = Effect.runSync(
@@ -2750,6 +2756,8 @@ export const makeQaSurface = (
     Effect.runSync(restorePlayer(poseLookingAt({ x: 0, y: 64, z: 0 }, 3), 'end'))
     resetSimState(true)
     markSessionDirty()
+    const traceState = globalThis as typeof globalThis & { __transitionTrace?: boolean; __transitionSample?: string }
+    if (traceState.__transitionTrace === true) traceState.__transitionSample = 'before click'
     return gameplaySnapshot()
   }
 

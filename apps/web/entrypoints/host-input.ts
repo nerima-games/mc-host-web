@@ -63,6 +63,9 @@ export const createHostMouseDown = (
   setState: (state: NativeInputQueueState) => void,
 ): ((event: MouseEvent) => void) => {
   return (event) => {
+    if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true && event.button === 2) {
+      console.info('[transition-input]', JSON.stringify({ event: 'mousedown', canvasTarget: event.target === canvas, x: event.clientX, y: event.clientY, locked: document.pointerLockElement === canvas }))
+    }
     if (event.target !== canvas) return
     const bounds = canvas.getBoundingClientRect()
     const isOverCanvas = event.clientX >= bounds.left
@@ -71,6 +74,9 @@ export const createHostMouseDown = (
       && event.clientY <= bounds.bottom
     if (!isOverCanvas && document.pointerLockElement !== canvas) return
     setState(enqueueNativeMouseButton(getState(), event.button))
+    if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true && event.button === 2) {
+      console.info('[transition-input]', JSON.stringify({ event: 'queued', state: getState() }))
+    }
   }
 }
 

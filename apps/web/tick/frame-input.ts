@@ -163,6 +163,9 @@ export const runTickFrameInput = (
   state.nativeInputQueue.set(nativeUse.state)
   const useTriggered = canUse
     && (Effect.runSync(inputApi.wasActionJustTriggered('use', frameInput)) || nativeUse.triggered)
+  if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true && (useTriggered || state.nativeInputQueue.get().use > 0)) {
+    console.info('[transition-input]', JSON.stringify({ event: 'frame use', canUse, useTriggered, nativeTriggered: nativeUse.triggered, dead, inventoryOpen: state.inventoryOpen.get(), tradeOpen: state.tradeOpen.get(), brewingOpen: state.brewingOpen.get(), queued: state.nativeInputQueue.get() }))
+  }
   const useHeld = held('use') > 0
 
   return {

@@ -235,6 +235,9 @@ export const runTickPostFrameGameplay = (
   } catch (error) {
     console.warn('Unable to resolve nearby villager for interaction', error)
   }
+  if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true && useTriggered) {
+    console.info('[transition-use]', JSON.stringify({ event: 'use gate', deadAfterFrame, dimensionChanged, nearbyVillager: nearbyVillager !== undefined, bowCaptured: bowAdvance.capturedUse, pose: postFramePose }))
+  }
   if (nearbyVillager !== undefined && !bowAdvance.capturedUse) {
     setTradeOpen(true, nearbyVillager.id)
   }
@@ -468,6 +471,9 @@ export const runTickPostFrameGameplay = (
       || endPortalComplete()
       || specialSelected?.item === 'eye_of_ender'
     let usedEndFeature = usedSpecialItem || usedMultiplayerPortal
+    if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true) {
+      console.info('[transition-use]', JSON.stringify({ event: 'end gate', usedSpecialItem, usedMultiplayerPortal, shouldAttemptEndFeature }))
+    }
     if (!usedEndFeature && shouldAttemptEndFeature) {
       const result = yield* Effect.result(useEndFeature())
       if (Result.isFailure(result)) console.warn('Unable to use End feature', result.failure)

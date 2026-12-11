@@ -394,6 +394,8 @@ test('completes and persists a survival End journey without progression-state se
   log('portal targeted')
   await canvas.click({ button: 'right' })
   log('portal clicked')
+  await page.evaluate(() => { (globalThis as typeof globalThis & { __transitionSample?: string }).__transitionSample = 'after click' })
+  await snapshot(page)
   // The dimension transition streams chunks into the overworld over several
   // simulated frames — gated the same way as the eye-of-ender flight above.
   await waitForSimulationProgress(

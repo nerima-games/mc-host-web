@@ -906,8 +906,14 @@ export const createPlayerUiRuntime = (
     }
     const dimension = yield* context.getPlayerDimension()
     const pose = yield* context.getPlayerPose()
+    if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true) {
+      console.info('[transition-use]', JSON.stringify({ event: 'end feature', dimension, pose, materialized: context.getExitPortalMaterialized() }))
+    }
     if (dimension === 'end' && context.getExitPortalMaterialized()) {
       const target = yield* targetedBlock()
+      if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true) {
+        console.info('[transition-use]', JSON.stringify({ event: 'end target', dimension, pose, target: target ?? null, portalBlock: END_PORTAL_BLOCK.PORTAL }))
+      }
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
         yield* context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld')
         context.alignActiveDimension('overworld')
