@@ -58,7 +58,9 @@
     "verify": "pnpm typecheck && pnpm lint && pnpm test",
     "package:verify": "pnpm build && pnpm build:web && node scripts/verify-development-pages.mjs && node scripts/verify-package.mjs",
     "prepublishOnly": "pnpm verify && pnpm package:verify",
-    "e2e:browser": "playwright test"
+    "e2e:browser": "playwright test",
+    "perf:serve": "vite build && vite preview --host 127.0.0.1 --port ${PERF_PORT:?PERF_PORT is required} --strictPort",
+    "perf:t0": "playwright test -c playwright.perf.config.ts && tsx scripts/perf/to-status.ts"
   },
   "dependencies": {
     "@nerima-games/mc-audio": "0.7.0",
