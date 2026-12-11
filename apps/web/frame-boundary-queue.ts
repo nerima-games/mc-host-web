@@ -1,5 +1,9 @@
 import { Deferred, Effect, Semaphore } from 'effect'
 
+const trace = (event: string): void => {
+  if ((globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace === true) console.info('[transition-boundary]', event)
+}
+
 /**
  * World writes from outside the frame fiber (DOM handlers, timers, QA hooks),
  * deferred to the frame boundary.
@@ -33,6 +37,7 @@ export const makeFrameBoundaryQueue = <E>(): FrameBoundaryQueue<E> => {
   const pending: Array<Effect.Effect<void, E>> = []
   return {
     enqueue: (write) => {
+      trace('enqueue')
       pending.push(write)
     },
     drain: Effect.suspend(() =>
@@ -85,6 +90,7 @@ export type FrameBoundary<E> = Readonly<{
 export const makeFrameBoundary = <E>(): Effect.Effect<FrameBoundary<E>> =>
   Effect.map(Semaphore.make(1), (lock) => {
     const queue = makeFrameBoundaryQueue<E>()
+    let lockSequence = 0
     let closed = false
     const pendingQa = new Set<(reason: unknown) => void>()
     const failPending = (reason: unknown): void => {
@@ -95,7 +101,10 @@ export const makeFrameBoundary = <E>(): Effect.Effect<FrameBoundary<E>> =>
       closed = true
       failPending(new Error('Frame boundary stopped'))
     }
-    const drain = Effect.suspend(() => closed ? Effect.void : queue.drain).pipe(
+    const drain = Effect.suspend(() => {
+      trace('drain start')
+      return (closed ? Effect.void : queue.drain).pipe(Effect.ensuring(Effect.sync(() => trace('drain end'))))
+    }).pipe(
       Effect.onError(() => Effect.sync(() => failPending(new Error('Frame boundary drain failed or was interrupted')))),
     )
     const atFrameBoundary = <A, WorkError>(work: Effect.Effect<A, WorkError>, onEnqueued?: () => void): Effect.Effect<A, WorkError> =>
@@ -116,13 +125,21 @@ export const makeFrameBoundary = <E>(): Effect.Effect<FrameBoundary<E>> =>
             Deferred.await(done).pipe(Effect.ensuring(Effect.sync(() => { active = false; pendingQa.delete(reject) }))),
           )
         }))
+    const withLock = <A, Err, R>(name: string, work: Effect.Effect<A, Err, R>): Effect.Effect<A, Err, R> => Effect.suspend(() => {
+      let acquired = false
+      const id = ++lockSequence
+      trace(`${name} ${String(id)} lock request`)
+      return Semaphore.withPermit(lock, Effect.andThen(Effect.sync(() => { acquired = true; trace(`${name} ${String(id)} lock acquired`) }), work)).pipe(
+        Effect.ensuring(Effect.sync(() => { if (acquired) trace(`${name} ${String(id)} lock released`) })),
+      )
+    })
     return {
       enqueue: (work) => { if (closed) throw new Error('Frame boundary stopped'); queue.enqueue(work) },
-      frame: (body) => Semaphore.withPermit(lock, Effect.andThen(drain, Effect.suspend(() => closed
+      frame: (body) => withLock('frame', Effect.andThen(drain, Effect.suspend(() => closed
         ? Effect.die(new Error('Frame boundary stopped'))
         : body))),
-      drainOutsideFrame: Semaphore.withPermit(lock, drain),
-      outsideFrame: (work) => Semaphore.withPermit(lock, work),
+      drainOutsideFrame: withLock('drainOutsideFrame', drain),
+      outsideFrame: (work) => withLock('outsideFrame', work),
       atFrameBoundary,
       close,
       isClosed: () => closed,

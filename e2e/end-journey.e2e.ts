@@ -1,4 +1,6 @@
 import { getDisplayName } from '@nerima-games/mc-kernel'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { Result } from 'effect'
 
@@ -187,7 +189,7 @@ const collectMobDrop = async (
   )
 }
 
-test('completes and persists a survival End journey without progression-state seeds', async ({ page }) => {
+test('completes and persists a survival End journey without progression-state seeds', async ({ page }, testInfo) => {
   test.setTimeout(600_000)
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -360,7 +362,25 @@ test('completes and persists a survival End journey without progression-state se
 
   const beforeReload = await snapshot(page)
   await callQa(page, 'persistence.flush')
+  const logPath = testInfo.outputPath('transition-diagnostics.jsonl')
+  mkdirSync(dirname(logPath), { recursive: true })
+  const log = (event: string, data: unknown = null): void => { appendFileSync(logPath, `${JSON.stringify({ at: Date.now(), event, data })}\n`) }
+  page.on('console', (message) => { if (message.text().startsWith('[transition-') || message.type() === 'error') log('console', message.text()) })
+  page.on('pageerror', (error) => { log('pageerror', error.message) })
+  let probePending = false
+  const heartbeat = setInterval(() => {
+    log('heartbeat', { probePending })
+    if (probePending) return
+    probePending = true
+    log('probe start')
+    void page.evaluate(() => ({ boot: document.body?.getAttribute('data-mc-compose-boot'), frames: document.body?.getAttribute('data-frames') }))
+      .then((value) => { log('probe end', value) }, (error: unknown) => { log('probe error', String(error)) })
+      .finally(() => { probePending = false })
+  }, 1000)
+  try {
+  log('reload start')
   await page.reload()
+  log('reload end')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const restored = await snapshot(page)
   expect(restored.dimension).toBe('end')
@@ -368,8 +388,12 @@ test('completes and persists a survival End journey without progression-state se
   expect(restored.vitals.totalExperience).toBe(experienceBeforeDragon + 12_000)
   expect(itemCount(restored, 'dragon_egg')).toBe(1)
 
+  await page.evaluate(() => { (globalThis as typeof globalThis & { __transitionTrace?: boolean }).__transitionTrace = true })
+  log('transition start')
   await callQa(page, 'gameplay.targetEndExitPortal')
+  log('portal targeted')
   await canvas.click({ button: 'right' })
+  log('portal clicked')
   // The dimension transition streams chunks into the overworld over several
   // simulated frames — gated the same way as the eye-of-ender flight above.
   await waitForSimulationProgress(
@@ -378,4 +402,9 @@ test('completes and persists a survival End journey without progression-state se
     (snap) => snap.dimension === 'overworld',
     { description: 'end exit portal dimension transition' },
   )
+  log('transition complete')
+  } finally {
+    clearInterval(heartbeat)
+    log('test cleanup')
+  }
 })
