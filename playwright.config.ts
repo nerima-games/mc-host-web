@@ -91,7 +91,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   testMatch: '**/*.e2e.ts',
   timeout: 60_000,
 
-  // Keep local failures immediate while retaining the first failure's trace in
+  // Keep local failures immediate and retain failure traces in
   // CI, where renderer scheduling can be noisy under software WebGL.
   retries: process.env['CI'] === undefined ? 0 : 1,
   workers: 1,
@@ -102,7 +102,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   use: {
     baseURL: E2E_BASE_URL,
     viewport: { width: 1280, height: 720 },
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     launchOptions: {
       args: [

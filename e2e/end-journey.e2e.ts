@@ -365,7 +365,7 @@ test('completes and persists a survival End journey without progression-state se
   const logPath = testInfo.outputPath('transition-diagnostics.jsonl')
   mkdirSync(dirname(logPath), { recursive: true })
   const log = (event: string, data: unknown = null): void => { appendFileSync(logPath, `${JSON.stringify({ at: Date.now(), event, data })}\n`) }
-  page.on('console', (message) => { if (message.text().startsWith('[transition-') || message.type() === 'error') log('console', message.text()) })
+  page.on('console', (message) => { log('console', { type: message.type(), text: message.text() }) })
   page.on('pageerror', (error) => { log('pageerror', error.message) })
   let probePending = false
   const heartbeat = setInterval(() => {
