@@ -689,23 +689,33 @@ test.describe('sustained play', () => {
     await page.evaluate(() => {
       const samples: Array<{ time: number, frames: string | null }> = []
       const raf: Array<number> = []
-      const longTasks: Array<{ start: number, duration: number }> = []
+      const longTasks: Array<unknown> = []
+      const longFrames: Array<unknown> = []
       const start = performance.now()
       const observer = new MutationObserver(() => samples.push({ time: performance.now() - start, frames: document.body.getAttribute('data-frames') }))
       observer.observe(document.body, { attributes: true, attributeFilter: ['data-frames'] })
-      const longTaskObserver = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) longTasks.push({ start: entry.startTime - start, duration: entry.duration })
-      })
+      const recordLongTasks = (entries: PerformanceEntry[]): void => {
+        for (const entry of entries) longTasks.push({ ...JSON.parse(JSON.stringify(entry)), start: entry.startTime - start })
+      }
+      const recordLongFrames = (entries: PerformanceEntry[]): void => {
+        for (const entry of entries) longFrames.push({ ...JSON.parse(JSON.stringify(entry)), start: entry.startTime - start })
+      }
+      const longTaskObserver = new PerformanceObserver((list) => recordLongTasks(list.getEntries()))
       longTaskObserver.observe({ entryTypes: ['longtask'] })
+      const loafSupported = PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')
+      const longFrameObserver = new PerformanceObserver((list) => recordLongFrames(list.getEntries()))
+      if (loafSupported) longFrameObserver.observe({ type: 'long-animation-frame' })
       let active = true
       const sample = (time: number): void => { if (active) { raf.push(time - start); requestAnimationFrame(sample) } }
       requestAnimationFrame(sample)
       Object.assign(window, { __smoke12Diagnostic: () => {
         active = false
         observer.disconnect()
-        longTaskObserver.takeRecords().forEach((entry) => longTasks.push({ start: entry.startTime - start, duration: entry.duration }))
+        recordLongTasks(longTaskObserver.takeRecords())
         longTaskObserver.disconnect()
-        return { elapsed: performance.now() - start, samples, raf, longTasks, visibility: document.visibilityState }
+        recordLongFrames(longFrameObserver.takeRecords())
+        longFrameObserver.disconnect()
+        return { elapsed: performance.now() - start, samples, raf, longTasks, loafSupported, longFrames, visibility: document.visibilityState }
       } })
     })
 
@@ -725,9 +735,7 @@ test.describe('sustained play', () => {
     const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))
 
     const diagnostic = await page.evaluate(() => (window as unknown as { __smoke12Diagnostic: () => unknown }).__smoke12Diagnostic())
-    if (framesAtEnd <= framesAtStart + 30) {
-      console.log('SMOKE12_DIAGNOSTIC', JSON.stringify({ framesAtStart, framesAtEnd, diagnostic, cpuStart, cpuEnd: cpus().map((cpu) => cpu.times), load: loadavg() }))
-    }
+    console.log('SMOKE12_DIAGNOSTIC', JSON.stringify({ framesAtStart, framesAtEnd, diagnostic, cpuStart, cpuEnd: cpus().map((cpu) => cpu.times), load: loadavg() }))
 
     // The loop never stopped. `boot` replaces the body attribute on a defect,
     // so a stalled loop shows here as a count that stopped rising.
