@@ -1245,12 +1245,6 @@
     "count": 1,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(restorePlayer(poseLookingAt({ x: 0, y: 64, z: 0 }, 3), 'end'))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(restorePlayer({ ...QA_POSE, feetPosition: { ...QA_POSE.feetPosition, y: 66 }, }, dimension))"
   },
   {

@@ -2,6 +2,7 @@ import { Array as Arr, Option, Result } from 'effect'
 import {
   chunkSnapshotOf,
   generatedChunkSource,
+  generatedDimensionChunkSource,
   NoiseSeed,
   type ChunkWithBlockStates,
   type ChunkSource,
@@ -71,6 +72,7 @@ export type SessionWorldInitialization<World> = {
   readonly restored: { readonly chunks: ReadonlyArray<DimensionChunk> } | undefined
   readonly world: World
   readonly chunkSourceFor: (dimension: Dimension) => ChunkSource
+  readonly rememberRetainedChunk: (chunk: DimensionChunk) => void
   /**
    * Every dimension's saved roster as one roster, each entity carrying its
    * dimension: the entities owner's initial state.
@@ -111,6 +113,7 @@ export const initializeSessionWorld = async <
     ? context.loadedSession.value.state.seed
     : context.worldSeed
   const generatedSource = generatedChunkSource(NoiseSeed(activeSeed))
+  const endSource = generatedDimensionChunkSource(NoiseSeed(activeSeed), 'end')
   const restored = Option.isSome(context.loadedSession)
     ? await context.loadSavedChunks(context.loadedSession.value, context.initialDimension, generatedSource)
     : undefined
@@ -125,7 +128,10 @@ export const initializeSessionWorld = async <
     ]),
   )
   const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    makeSessionChunkSourceFor(dimension, persistedChunks, generatedSource)
+    makeSessionChunkSourceFor(dimension, persistedChunks, dimension === 'end' ? endSource : generatedSource)
+  const rememberRetainedChunk = ({ dimension, chunk }: DimensionChunk): void => {
+    persistedChunks.set(`${dimension}:${String(chunk.coord.cx)},${String(chunk.coord.cz)}`, chunkSnapshotOf(chunk))
+  }
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),
@@ -226,6 +232,7 @@ export const initializeSessionWorld = async <
   return Result.succeed({
     activeSeed,
     initialKnownChunks,
+    rememberRetainedChunk,
     restored,
     world,
     chunkSourceFor,

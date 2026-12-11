@@ -1364,7 +1364,22 @@ describe('tick post-frame gameplay processing', () => {
         nowSecs: MonotonicTimeSecs(2),
       })
       expect(harness.worldWriteBatches).toHaveLength(1)
-      expect(harness.worldWriteBatches[0]?.edits).toHaveLength(9)
+      const edits = harness.worldWriteBatches[0]?.edits
+      expect(edits).toHaveLength(309)
+      const expected = []
+      for (let x = -2; x <= 2; x += 1) {
+        for (let z = -2; z <= 2; z += 1) {
+          for (let y = 65; y <= 76; y += 1) {
+            expected.push({ position: blockPosition(x, y, z), block: Option.getOrThrow(blockIdOf('air')) })
+          }
+        }
+      }
+      for (let x = -1; x <= 1; x += 1) {
+        for (let z = -1; z <= 1; z += 1) {
+          expected.push({ position: blockPosition(x, 64, z), block: Option.getOrThrow(blockIdOf('end_portal')) })
+        }
+      }
+      expect(edits).toEqual(expect.arrayContaining(expected))
       expect(chunkContext.streamLoaded).toEqual(new Set(['-1,-1', '-1,0', '0,-1', '0,0']))
       for (let x = -1; x <= 1; x += 1) {
         for (let z = -1; z <= 1; z += 1) {
@@ -1395,7 +1410,22 @@ describe('tick post-frame gameplay processing', () => {
       expect(harness.context.state.dragonEggRewarded.get()).toBe(true)
       expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
       expect(harness.worldWriteBatches).toHaveLength(1)
-      expect(harness.worldWriteBatches[0]?.edits).toHaveLength(9)
+      const edits = harness.worldWriteBatches[0]?.edits
+      expect(edits).toHaveLength(309)
+      const expected = []
+      for (let x = -2; x <= 2; x += 1) {
+        for (let z = -2; z <= 2; z += 1) {
+          for (let y = 65; y <= 76; y += 1) {
+            expected.push({ position: blockPosition(x, y, z), block: Option.getOrThrow(blockIdOf('air')) })
+          }
+        }
+      }
+      for (let x = -1; x <= 1; x += 1) {
+        for (let z = -1; z <= 1; z += 1) {
+          expected.push({ position: blockPosition(x, 64, z), block: Option.getOrThrow(blockIdOf('end_portal')) })
+        }
+      }
+      expect(edits).toEqual(expect.arrayContaining(expected))
       for (let x = -1; x <= 1; x += 1) {
         for (let z = -1; z <= 1; z += 1) {
           expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(x, 64, z)))).toMatchObject({
