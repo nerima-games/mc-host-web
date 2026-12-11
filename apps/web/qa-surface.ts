@@ -663,6 +663,21 @@ export const makeQaSurface = (
             const pose = yield* playerApi.pose
             const dimension = yield* playerApi.dimension
             const target = yield* targetedBlock()
+            const feet = pose.feetPosition
+            const cells: Array<{ x: number; y: number; z: number; block: number | null }> = []
+            for (let dx = -1; dx <= 1; dx += 1) {
+              for (let dy = -1; dy <= 1; dy += 1) {
+                for (let dz = -1; dz <= 1; dz += 1) {
+                  const x = Math.floor(feet.x) + dx
+                  const y = Math.floor(feet.y) + dy
+                  const z = Math.floor(feet.z) + dz
+                  const reading = yield* currentChunkStore.getBlock(blockPosition(x, y, z))
+                  cells.push({ x, y, z, block: reading._tag === 'Block' ? reading.block : null })
+                }
+              }
+            }
+            const eye = yield* currentChunkStore.getBlock(blockPosition(Math.floor(feet.x), Math.floor(feet.y + EYE_LEVEL_OFFSET), Math.floor(feet.z)))
+            console.info('[transition-water]', JSON.stringify({ event: traceState.__transitionSample, feet: cells.find((cell) => cell.x === Math.floor(feet.x) && cell.y === Math.floor(feet.y) && cell.z === Math.floor(feet.z)), eye: eye._tag === 'Block' ? eye.block : null, waterBlock: blockIdOf('water'), cells }))
             console.info('[transition-aim]', JSON.stringify({ event: traceState.__transitionSample, pose, dimension, target: target ?? null, portal: { x: 0, y: 64, z: 0 }, eyeDistanceToPortalCenter: Math.hypot(pose.feetPosition.x - 0.5, pose.feetPosition.y + EYE_LEVEL_OFFSET - 64.5, pose.feetPosition.z - 0.5), portalBlock: END_PORTAL_BLOCK.PORTAL }))
             delete traceState.__transitionSample
           }

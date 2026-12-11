@@ -118,6 +118,9 @@ export const makeSessionChunkSourceFor = (
   const persisted = persistedChunks.get(
     `${dimension}:${String(coord.cx)},${String(coord.cz)}`,
   )
+  if (dimension === 'end' && coord.cx === 0 && coord.cz === 0) {
+    console.info('[transition-chunk-source]', JSON.stringify({ dimension, coord, source: persisted === undefined ? 'generated' : 'saved' }))
+  }
   return persisted === undefined
     ? generatedSource(coord)
     : Effect.sync(() => chunkSnapshotOf(persisted))
