@@ -422,6 +422,7 @@ const bootGame = async (
   const {
     activeSeed,
     initialKnownChunks,
+    rememberRetainedChunk,
     restored,
     world: generatedWorld,
     chunkSourceFor,
@@ -553,6 +554,7 @@ const bootGame = async (
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
   const saveCoordinator = createHostSessionSave({
     initialKnownChunks,
+    onRetainedChunk: rememberRetainedChunk,
     onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
     currentGeneration: hostSave.dirtyGeneration.get,
@@ -1521,7 +1523,7 @@ const bootGame = async (
     lifecycle: {
       registerQaTeardown: qaTeardown.register,
       getStopBrowserPreview: () => stopBrowserPreview,
-      ...createHostQaFrameBoundary(frameBoundary),
+      ...createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() }),
     },
   }, failBoot)
   if (!qaInstalled) return
@@ -1533,6 +1535,7 @@ const bootGame = async (
     requestBackgroundFlush,
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
+    closeFrameBoundary: frameBoundary.close,
     hasMultiplayer: () => multiplayer !== undefined,
     leaveMultiplayer: () => leaveHostMultiplayer(multiplayer),
     pauseMenu,

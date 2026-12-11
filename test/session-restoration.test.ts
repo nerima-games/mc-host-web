@@ -4,6 +4,9 @@ import { SaveDecodeError, SaveKey, StorageError } from '@nerima-games/mc-save'
 
 import {
   ChunkAxis,
+  BlockId,
+  BlockAxis,
+  blockPosition,
   chunkCoord,
   CHUNK_SIZE_XZ,
   EntityHealthPoints,
@@ -27,6 +30,7 @@ import {
   ChunkCapacity,
   CHUNK_VOLUME,
   generatedChunkSource,
+  generatedDimensionChunkSource,
   makeChunkStore,
   NoiseSeed,
   type ChunkSource,
@@ -70,6 +74,7 @@ import {
 } from '../apps/web/session-restoration'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { initializeSessionWorld } from '../apps/web/session-world'
+import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
 import {
   SessionCorruptError,
   SessionIncompatibleError,
@@ -187,6 +192,13 @@ describe('session restoration', () => {
     assert.isTrue(Result.isSuccess(initialized))
     const world = Result.getOrThrow(initialized)
     const generated = await Effect.runPromise(world.chunkSourceFor('nether')(chunkCoord(ChunkAxis(2), ChunkAxis(-1))))
+    const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
+    const original = await Effect.runPromise(generatedChunkSource(NoiseSeed(42))(coord))
+    const expectedEnd = await Effect.runPromise(generatedDimensionChunkSource(NoiseSeed(42), 'end')(coord))
+    expect(await Effect.runPromise(world.chunkSourceFor('overworld')(coord))).toEqual(original)
+    expect(await Effect.runPromise(world.chunkSourceFor('nether')(coord))).toEqual(original)
+    expect(await Effect.runPromise(world.chunkSourceFor('end')(coord))).toEqual(expectedEnd)
+    expect(expectedEnd.blocks).not.toEqual(original.blocks)
 
     expect(world.activeSeed).toBe(42)
     expect(generated.coord).toEqual(chunkCoord(ChunkAxis(2), ChunkAxis(-1)))
@@ -197,6 +209,45 @@ describe('session restoration', () => {
       nether: { entities: [], nextSerial: 0 },
       end: { entities: [], nextSerial: 0 },
     })
+  })
+
+  it.each(['end', 'overworld', 'nether'] as const)('reloads a retained edited %s chunk before saving instead of regenerating it', async (dimension) => {
+    const initialized = Result.getOrThrow(await initializeSessionWorld({
+      loadedSession: Option.none(),
+      initialDimension: dimension,
+      worldSeed: 42,
+      loadSavedChunks: async () => { throw new Error('new worlds do not load session chunks') },
+      makeWorld: async () => ({}),
+      restoreEntities: () => {},
+      snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
+      droppedItemLifetime: createDroppedItemLifetimeTracker(),
+      droppedItemMetadata: new Map(),
+      droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
+      droppedItemMetadataFromBehaviour: () => ({}),
+    }))
+    const store = await Effect.runPromise(makeChunkStore(initialized.chunkSourceFor(dimension), ChunkCapacity(4)))
+    const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
+    const portal = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(0))
+    const above = blockPosition(BlockAxis(0), BlockAxis(65), BlockAxis(0))
+    await Effect.runPromise(store.load(coord))
+    await Effect.runPromise(store.setBlock(portal, BlockId(89)))
+    await Effect.runPromise(store.setBlock(above, BlockId(0)))
+    const saved = await Effect.runPromise(store.snapshot(coord))
+    assert.isDefined(saved)
+    const coordinator = createSessionSaveCoordinator({
+      initialKnownChunks: [],
+      onRetainedChunk: initialized.rememberRetainedChunk,
+      snapshotResidents: async () => [],
+      currentGeneration: () => 0,
+      snapshotState: async () => ({}),
+      publish: async () => {},
+    })
+    coordinator.retainChunk({ dimension, chunk: saved })
+    await Effect.runPromise(store.unload(coord))
+    await Effect.runPromise(store.load(coord))
+    expect(await Effect.runPromise(store.getBlock(portal))).toMatchObject({ _tag: 'Block', block: 89 })
+    expect(await Effect.runPromise(store.getBlock(above))).toMatchObject({ _tag: 'Block', block: 0 })
+    expect(await Effect.runPromise(initialized.chunkSourceFor(dimension === 'end' ? 'overworld' : 'end')(coord))).not.toEqual(saved)
   })
 
   // The player, storage, vitals and entities start in the owners

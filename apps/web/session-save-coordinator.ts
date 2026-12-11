@@ -62,6 +62,7 @@ export type SessionSaveCoordinator = {
 
 export type SessionSaveCoordinatorOptions<State> = {
   readonly initialKnownChunks: Iterable<DimensionChunk>
+  readonly onRetainedChunk?: (chunk: DimensionChunk) => void
   readonly snapshotResidents: () => Promise<ReadonlyArray<DimensionChunk>>
   readonly currentGeneration: () => number
   /** Asynchronous so the host can take it under the frame lock instead of mid-frame. */
@@ -137,6 +138,7 @@ export const createSessionSaveCoordinator = <State>(
       chunk: dimensionChunkSnapshotOf(chunk),
       version: ++retainedVersion,
     })
+    options.onRetainedChunk?.(chunk)
   }
 
   const publishOnce = async (): Promise<void> => {

@@ -95,11 +95,25 @@ const selectHotbarItem = async (page: Page, item: string): Promise<void> => {
   )).toBe(slotIndex)
 }
 
+const combatClick = (page: Page, canvas: Locator): (() => Promise<void>) => {
+  let center: { x: number; y: number } | undefined
+  return async () => {
+    if (center === undefined) {
+      await canvas.click({ delay: 50 })
+      const box = await canvas.boundingBox()
+      if (box === null) throw new Error('game canvas is not visible')
+      center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      return
+    }
+    await page.mouse.click(center.x, center.y, { delay: 50 })
+  }
+}
+
 const collectMobDrop = async (
   page: Page,
   canvas: Locator,
   mob: 'enderman' | 'blaze',
-  item: 'ender_pearl' | 'blaze_powder',
+  item: 'ender_pearl' | 'blaze_rod',
   required: number,
 ): Promise<void> => {
   const command = mob === 'enderman'
@@ -107,6 +121,7 @@ const collectMobDrop = async (
     : 'gameplay.spawnFullHealthBlaze'
   const maximumHealth = mob === 'enderman' ? 40 : 20
   const maximumAttacks = mob === 'enderman' ? 18 : 10
+  const click = combatClick(page, canvas)
 
   for (let encounter = 0; encounter < required * 8; encounter += 1) {
     if (itemCount(await snapshot(page), item) >= required) return
@@ -149,7 +164,7 @@ const collectMobDrop = async (
         throw error
       }
       if (!targeted.entities.some((entity) => entity.id === seededMobId)) break
-      await canvas.click({ delay: 50 })
+      await click()
       await page.waitForTimeout(300)
     }
     await expect.poll(seededMobPresent).toBe(false)
@@ -184,9 +199,17 @@ test('completes and persists a survival End journey without progression-state se
   await grantPointerLock(page)
 
   await collectMobDrop(page, canvas, 'enderman', 'ender_pearl', EYES_REQUIRED)
-  await collectMobDrop(page, canvas, 'blaze', 'blaze_powder', EYES_REQUIRED)
+  const rodsRequired = Math.ceil(EYES_REQUIRED / 2)
+  await collectMobDrop(page, canvas, 'blaze', 'blaze_rod', rodsRequired)
 
   await page.keyboard.press('KeyE')
+  for (let crafted = 0; crafted < rodsRequired; crafted += 1) {
+    await inventoryItemSlot(inventory, 'blaze_rod').click()
+    await craftingCells.nth(0).click()
+    await expect(output).toHaveAttribute('aria-label', 'Crafting output, Blaze Powder, 2')
+    await output.click()
+  }
+  await expect.poll(async () => itemCount(await snapshot(page), 'blaze_powder')).toBeGreaterThanOrEqual(EYES_REQUIRED)
   for (let crafted = 0; crafted < EYES_REQUIRED; crafted += 1) {
     await inventoryItemSlot(inventory, 'ender_pearl').click()
     await craftingCells.nth(0).click()
@@ -300,12 +323,14 @@ test('completes and persists a survival End journey without progression-state se
   await canvas.click({ button: 'right' })
   await expect.poll(async () => (await snapshot(page)).dimension).toBe('end')
   expect((await snapshot(page)).end.dragon.health).toBe(200)
+  await selectHotbarItem(page, 'diamond_sword')
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
+  const clickDragon = combatClick(page, canvas)
 
   for (let attack = 0; attack < 240; attack += 1) {
     if ((await snapshot(page)).end.dragon.health === 0) break
     await callQa(page, 'gameplay.targetEndDragon')
-    await canvas.click({ delay: 50 })
+    await clickDragon()
   }
   // The kill loop above stops as soon as health reads 0, but the exit
   // portal materializing, the egg drop, and the experience award are

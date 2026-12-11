@@ -1,6 +1,7 @@
 import type { FrameBoundary } from '../frame-boundary-queue'
 import { composeGame, EMPTY_MODULE_LAYER } from '@nerima-games/mc-compose'
-import { Effect } from 'effect'
+import { Cause, Effect } from 'effect'
+import type { HostBootFailure } from './host-boot'
 import type { installPlayerQaSurface } from '../player-session-runtime'
 
 type MakeQaBridge = Parameters<typeof installPlayerQaSurface>[0]['makeQaBridge']
@@ -37,10 +38,23 @@ export const createHostQaTeardown = (): {
   }
 }
 
-export const createHostQaFrameBoundary = (frameBoundary: FrameBoundary<never>): {
+export const createHostQaFrameBoundary = (frameBoundary: FrameBoundary<never>, failBoot: HostBootFailure, stopPreview: () => void): {
   readonly atFrameBoundary: <A>(run: () => A) => Promise<A>
   readonly atFrameBoundaryEffect: FrameBoundary<never>['atFrameBoundary']
-} => ({
-  atFrameBoundary: (run) => Effect.runPromise(frameBoundary.atFrameBoundary(Effect.try({ try: run, catch: (error) => error }))),
-  atFrameBoundaryEffect: (work) => frameBoundary.atFrameBoundary(work),
-})
+} => {
+  const requestDrain = (): void => {
+    Effect.runFork(frameBoundary.drainOutsideFrame.pipe(Effect.catchCause((cause) => Effect.sync(() => {
+      failBoot('a queued world write defected', Cause.squash(cause))
+      stopPreview()
+    }))))
+  }
+  // Completion means queued work plus one timer task, not arrival at a frame.
+  const atFrameBoundaryEffect: FrameBoundary<never>['atFrameBoundary'] = (work) =>
+    frameBoundary.atFrameBoundary(work, requestDrain).pipe(
+      Effect.ensuring(Effect.callback<void>((resume) => { setTimeout(() => resume(Effect.void), 0) })),
+    )
+  return {
+    atFrameBoundary: (run) => Effect.runPromise(atFrameBoundaryEffect(Effect.try({ try: run, catch: (error) => error }))),
+    atFrameBoundaryEffect,
+  }
+}

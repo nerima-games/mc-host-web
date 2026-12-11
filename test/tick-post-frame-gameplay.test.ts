@@ -242,6 +242,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   const currentChunkContext = {
     dimension: options.dimension ?? 'overworld',
     chunkStore: world.chunkStore,
+    streamLoaded: new Set<string>(),
   } as DimensionChunkContext
   const pose = {
     feetPosition: position(PositionAxis(12.346), PositionAxis(64.234), PositionAxis(-7.891)),
@@ -310,6 +311,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
     currentChunkContext: () => currentChunkContext,
+    getOrCreateDimensionChunkContext: () => currentChunkContext,
     canvas: {
       setAttribute: (name: string, value: string) => canvasAttributes.set(name, value),
     },
@@ -1345,6 +1347,51 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('loads nonresident chunks before writing the exit portal in one batch', async () => {
+    await withHarness({ dimension: 'end' }, (harness) => {
+      const chunkContext = harness.context.h5a.currentChunkContext()
+      for (const cx of [-1, 0]) {
+        for (const cz of [-1, 0]) {
+          Effect.runSync(harness.world.chunkStore.unload(chunkCoord(cx, cz)))
+          expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(cx, 64, cz)))._tag).not.toBe('Block')
+        }
+      }
+      Effect.runSync(harness.context.h5a.gameplayState.enderDragonEncounter.damageByPlayer(200))
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(harness.worldWriteBatches).toHaveLength(1)
+      const edits = harness.worldWriteBatches[0]?.edits
+      expect(edits).toHaveLength(309)
+      const expected = []
+      for (let x = -2; x <= 2; x += 1) {
+        for (let z = -2; z <= 2; z += 1) {
+          for (let y = 65; y <= 76; y += 1) {
+            expected.push({ position: blockPosition(x, y, z), block: Option.getOrThrow(blockIdOf('air')) })
+          }
+        }
+      }
+      for (let x = -1; x <= 1; x += 1) {
+        for (let z = -1; z <= 1; z += 1) {
+          expected.push({ position: blockPosition(x, 64, z), block: Option.getOrThrow(blockIdOf('end_portal')) })
+        }
+      }
+      expect(edits).toEqual(expect.arrayContaining(expected))
+      expect(chunkContext.streamLoaded).toEqual(new Set(['-1,-1', '-1,0', '0,-1', '0,0']))
+      for (let x = -1; x <= 1; x += 1) {
+        for (let z = -1; z <= 1; z += 1) {
+          expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(x, 64, z)))).toMatchObject({
+            _tag: 'Block', block: Option.getOrThrow(blockIdOf('end_portal')),
+          })
+        }
+      }
+      expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
+    })
+  })
+
   it('applies the dragon defeat events to the portal and reward state', async () => {
     await withHarness({ dimension: 'end' }, (harness) => {
       for (const cx of [-1, 0]) {
@@ -1363,7 +1410,22 @@ describe('tick post-frame gameplay processing', () => {
       expect(harness.context.state.dragonEggRewarded.get()).toBe(true)
       expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
       expect(harness.worldWriteBatches).toHaveLength(1)
-      expect(harness.worldWriteBatches[0]?.edits).toHaveLength(9)
+      const edits = harness.worldWriteBatches[0]?.edits
+      expect(edits).toHaveLength(309)
+      const expected = []
+      for (let x = -2; x <= 2; x += 1) {
+        for (let z = -2; z <= 2; z += 1) {
+          for (let y = 65; y <= 76; y += 1) {
+            expected.push({ position: blockPosition(x, y, z), block: Option.getOrThrow(blockIdOf('air')) })
+          }
+        }
+      }
+      for (let x = -1; x <= 1; x += 1) {
+        for (let z = -1; z <= 1; z += 1) {
+          expected.push({ position: blockPosition(x, 64, z), block: Option.getOrThrow(blockIdOf('end_portal')) })
+        }
+      }
+      expect(edits).toEqual(expect.arrayContaining(expected))
       for (let x = -1; x <= 1; x += 1) {
         for (let z = -1; z <= 1; z += 1) {
           expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(x, 64, z)))).toMatchObject({

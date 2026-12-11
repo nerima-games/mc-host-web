@@ -451,9 +451,9 @@ type QaSurfaceDeps = {
   readonly lifecycle: {
     readonly registerQaTeardown: (dispose: () => void) => void
     readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
-    /** Runs `run` at the next frame boundary and settles with its result or what it threw. */
+    /** Runs queued `run` under the frame lock and settles with its result or what it threw. */
     readonly atFrameBoundary: <A>(run: () => A) => Promise<A>
-    /** Runs `work` at the next frame boundary, keeping its typed failure. */
+    /** Runs queued `work` under the frame lock, keeping its typed failure. */
     readonly atFrameBoundaryEffect: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E>
   }
 }
@@ -1137,7 +1137,12 @@ export const makeQaSurface = (
         targetCompletedEndPortal: frameOperation('targetCompletedEndPortal', Schema.Null, () => targetCompletedEndPortal()),
         seedEndDragonFinalHit: frameOperation('seedEndDragonFinalHit', Schema.Null, () => seedEndDragonFinalHit()),
         targetEndDragon: frameOperation('targetEndDragon', Schema.Null, () => targetEndDragon()),
-        targetEndExitPortal: frameOperation('targetEndExitPortal', Schema.Null, () => targetEndExitPortal()),
+        targetEndExitPortal: {
+          name: Schema.decodeUnknownSync(QaOperationNameSchema)('targetEndExitPortal'),
+          input: Schema.Null,
+          output: Schema.Unknown,
+          run: () => targetEndExitPortal().pipe(Effect.map(jsonValue)),
+        },
       },
     },
     {
@@ -2745,13 +2750,37 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const targetEndExitPortal = () => {
-    if (!getExitPortalMaterialized()) throw new Error('End exit portal is not materialized')
-    Effect.runSync(restorePlayer(poseLookingAt({ x: 0, y: 64, z: 0 }, 3), 'end'))
-    resetSimState(true)
-    markSessionDirty()
-    return gameplaySnapshot()
-  }
+  const targetEndExitPortal = () => Effect.gen(function* () {
+    yield* lifecycle.atFrameBoundaryEffect(Effect.gen(function* () {
+      if (!getExitPortalMaterialized()) throw new Error('End exit portal is not materialized')
+      yield* restorePlayer({
+        feetPosition: { x: 0.5, y: 65, z: 0.5 },
+        yawRadians: 0,
+        pitchRadians: 0,
+      }, 'end')
+      resetSimState(true)
+    }))
+    let previous: { frame: number; y: number } | undefined
+    let stableFrames = 0
+    while (stableFrames < 2) {
+      yield* Effect.promise(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+      const current = yield* lifecycle.atFrameBoundaryEffect(Effect.sync(() => ({
+        frame: Number(document.body.getAttribute('data-frames')),
+        y: gameplaySnapshot().pose.feetPosition.y,
+      })))
+      if (previous !== undefined && current.frame === previous.frame + 1 && current.y === previous.y) stableFrames += 1
+      else if (previous === undefined || current.frame !== previous.frame) stableFrames = 0
+      previous = current
+    }
+    return yield* lifecycle.atFrameBoundaryEffect(Effect.gen(function* () {
+      const pose = yield* playerApi.pose
+      yield* restorePlayer({ ...pose, yawRadians: 0, pitchRadians: -Math.PI / 2 + 0.01 }, 'end')
+      const target = yield* targetedBlock()
+      if (target?.block !== END_PORTAL_BLOCK.PORTAL) throw new Error('failed to target End exit portal')
+      markSessionDirty()
+      return gameplaySnapshot()
+    }))
+  })
 
   const grantNearestVillagerTradeInput = () => {
     const pose = Effect.runSync(playerApi.pose)

@@ -1,4 +1,5 @@
 import { createHostFrameState } from '../apps/web/entrypoints/host-frame'
+import { createHostInputState } from '../apps/web/entrypoints/host-input'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
 
@@ -35,10 +36,12 @@ const frameTiming = () => {
 
 // The real input service with its reads and frame ends recorded.
 const recordedInput = (service: InputServiceApi, log: FrameLog): HostFrameContext<never, never>['input'] => ({
-  snapshot: Effect.tap(service.snapshot, (reading) => Effect.sync(() => {
+  snapshot: () => {
+    const reading = Effect.runSync(service.snapshot)
     log.events.push('read')
     log.reads.push(reading)
-  })),
+    return reading
+  },
   endFrame: (frame) => Effect.andThen(
     Effect.sync(() => {
       log.events.push('end')
@@ -56,6 +59,7 @@ const makeFrame = Effect.gen(function* () {
   let tickOutcome: HostFrameTickOutcome = 'continue'
   const context: HostFrameContext<never, never> = {
     input: recordedInput(service, log),
+    nativeInputQueue: createHostInputState().nativeInputQueue,
     fixedStep,
     ...frameTiming(),
     look: (input, frameDeltaSecs) => {
@@ -182,6 +186,7 @@ describe('runHostFrame', () => {
       const log: FrameLog = { events: [], reads: [], ended: [], looks: [], presented: [], tickEdges: [] }
       const failing: HostFrameContext<'tick-failed', never> = {
         input: recordedInput(service, log),
+        nativeInputQueue: createHostInputState().nativeInputQueue,
         fixedStep: yield* makeFixedStepFrameLoop(),
         ...frameTiming(),
         look: () => undefined,

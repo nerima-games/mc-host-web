@@ -55,14 +55,8 @@ export const makeFrameBoundaryQueue = <E>(): FrameBoundaryQueue<E> => {
  * hidden-tab network pump and save snapshots. That work runs under the lock
  * instead, so it never interleaves with a frame that has yielded.
  *
- * Once the loop has stopped, only `drainOutsideFrame` drains. The hidden-tab
- * pump keeps starting one until its interval is cleared, and clearing it does
- * not cancel a drain already forked and still waiting for the lock: that drain
- * runs once it takes the lock and applies what is queued at that moment. After
- * the last such drain nothing drains, so work queued later never runs and an
- * `atFrameBoundary` caller never resumes. Such a caller holds only a pending
- * promise, which page unload does not wait for. Work under the lock still runs
- * after the stop, so a final save does.
+ * Closing the boundary rejects pending QA and prevents subsequent drains from
+ * running queued work. `outsideFrame` remains available for the final save.
  */
 export type FrameBoundary<E> = Readonly<{
   enqueue: FrameBoundaryQueue<E>['enqueue']
@@ -83,25 +77,54 @@ export type FrameBoundary<E> = Readonly<{
    * queued write itself always succeeds, so a failing `work` fails this
    * caller and not the frame.
    */
-  atFrameBoundary: <A, WorkError>(work: Effect.Effect<A, WorkError>) => Effect.Effect<A, WorkError>
+  atFrameBoundary: <A, WorkError>(work: Effect.Effect<A, WorkError>, onEnqueued?: () => void) => Effect.Effect<A, WorkError>
+  close: () => void
+  isClosed: () => boolean
 }>
 
 export const makeFrameBoundary = <E>(): Effect.Effect<FrameBoundary<E>> =>
   Effect.map(Semaphore.make(1), (lock) => {
     const queue = makeFrameBoundaryQueue<E>()
-    const atFrameBoundary = <A, WorkError>(work: Effect.Effect<A, WorkError>): Effect.Effect<A, WorkError> =>
+    let closed = false
+    const pendingQa = new Set<(reason: unknown) => void>()
+    const failPending = (reason: unknown): void => {
+      for (const reject of pendingQa) reject(reason)
+      pendingQa.clear()
+    }
+    const close = (): void => {
+      closed = true
+      failPending(new Error('Frame boundary stopped'))
+    }
+    const drain = Effect.suspend(() => closed ? Effect.void : queue.drain).pipe(
+      Effect.onError(() => Effect.sync(() => failPending(new Error('Frame boundary drain failed or was interrupted')))),
+    )
+    const atFrameBoundary = <A, WorkError>(work: Effect.Effect<A, WorkError>, onEnqueued?: () => void): Effect.Effect<A, WorkError> =>
       Effect.flatMap(Deferred.make<A, WorkError>(), (done) =>
-        Effect.andThen(
-          Effect.sync(() => {
-            queue.enqueue(Effect.asVoid(Deferred.into(work, done)))
-          }),
-          Deferred.await(done),
-        ))
+        Effect.suspend(() => {
+          let active = true
+          const reject = (reason: unknown): void => {
+            active = false
+            Deferred.doneUnsafe(done, Effect.die(reason))
+          }
+          return Effect.andThen(
+            Effect.sync(() => {
+              if (closed) { reject(new Error('Frame boundary stopped')); return }
+              pendingQa.add(reject)
+              queue.enqueue(Effect.suspend(() => active ? Effect.asVoid(Deferred.into(work, done)) : Effect.void))
+              onEnqueued?.()
+            }),
+            Deferred.await(done).pipe(Effect.ensuring(Effect.sync(() => { active = false; pendingQa.delete(reject) }))),
+          )
+        }))
     return {
-      enqueue: queue.enqueue,
-      frame: (body) => Semaphore.withPermit(lock, Effect.andThen(queue.drain, body)),
-      drainOutsideFrame: Semaphore.withPermit(lock, queue.drain),
+      enqueue: (work) => { if (closed) throw new Error('Frame boundary stopped'); queue.enqueue(work) },
+      frame: (body) => Semaphore.withPermit(lock, Effect.andThen(drain, Effect.suspend(() => closed
+        ? Effect.die(new Error('Frame boundary stopped'))
+        : body))),
+      drainOutsideFrame: Semaphore.withPermit(lock, drain),
       outsideFrame: (work) => Semaphore.withPermit(lock, work),
       atFrameBoundary,
+      close,
+      isClosed: () => closed,
     }
   })

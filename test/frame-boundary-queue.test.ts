@@ -20,6 +20,7 @@ import {
 import { Deferred, Effect, Exit, Fiber } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { createHostQaFrameBoundary } from '../apps/web/entrypoints/host-qa'
 import { makeFrameBoundary, makeFrameBoundaryQueue } from '../apps/web/frame-boundary-queue'
 import { makeOwnerBackedWorld, type OwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
@@ -270,5 +271,161 @@ describe('frame-boundary queue', () => {
     expect(ran).toEqual(['outer'])
     Effect.runSync(queue.drain)
     expect(ran).toEqual(['outer', 'inner'])
+  })
+})
+
+describe('early QA drain', () => {
+  it('runs preceding DOM work before QA, outside a frame that holds the lock', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const entered = Effect.runSync(Deferred.make<void>())
+    const release = Effect.runSync(Deferred.make<void>())
+    const events: Array<string> = []
+    const frame = Effect.runFork(boundary.frame(Effect.gen(function* () {
+      events.push('frame-start')
+      yield* Deferred.succeed(entered, undefined)
+      yield* Deferred.await(release)
+      events.push('frame-end')
+    })))
+    await Effect.runPromise(Deferred.await(entered))
+    boundary.enqueue(Effect.sync(() => events.push('dom')))
+    const qa = Effect.runFork(boundary.atFrameBoundary(Effect.sync(() => events.push('qa')), () => {
+      Effect.runFork(boundary.drainOutsideFrame)
+    }))
+    await settle()
+    expect(events).toEqual(['frame-start'])
+    Effect.runSync(Deferred.succeed(release, undefined))
+    await Effect.runPromise(Fiber.join(frame))
+    await Effect.runPromise(Fiber.join(qa))
+    await Effect.runPromise(boundary.frame(Effect.sync(() => events.push('next-frame'))))
+    expect(events).toEqual(['frame-start', 'frame-end', 'dom', 'qa', 'next-frame'])
+  })
+
+  it('defers re-enqueued work and serializes simultaneous drains', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const entered = Effect.runSync(Deferred.make<void>())
+    const release = Effect.runSync(Deferred.make<void>())
+    const events: Array<string> = []
+    boundary.enqueue(Effect.gen(function* () {
+      events.push('first')
+      boundary.enqueue(Effect.sync(() => events.push('later')))
+      yield* Deferred.succeed(entered, undefined)
+      yield* Deferred.await(release)
+    }))
+    const first = Effect.runFork(boundary.drainOutsideFrame)
+    await Effect.runPromise(Deferred.await(entered))
+    const second = Effect.runFork(boundary.drainOutsideFrame)
+    await settle()
+    expect(events).toEqual(['first'])
+    Effect.runSync(Deferred.succeed(release, undefined))
+    await Effect.runPromise(Fiber.join(first))
+    await Effect.runPromise(Fiber.join(second))
+    expect(events).toEqual(['first', 'later'])
+  })
+
+  it('fails waiting QA when earlier work fails and preserves later writes', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<string>())
+    const events: Array<string> = []
+    boundary.enqueue(Effect.fail('failed write'))
+    const qa = Effect.runFork(boundary.atFrameBoundary(Effect.sync(() => events.push('qa'))))
+    await settle()
+    boundary.enqueue(Effect.sync(() => events.push('later')))
+    expect(await Effect.runPromise(Effect.flip(boundary.drainOutsideFrame))).toBe('failed write')
+    expect(Exit.isFailure(await Effect.runPromise(Fiber.await(qa)))).toBe(true)
+    await Effect.runPromise(boundary.drainOutsideFrame)
+    expect(events).toEqual(['later'])
+  })
+
+  it('rejects pending and future QA on close and does not drain queued work', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const entered = Effect.runSync(Deferred.make<void>())
+    const release = Effect.runSync(Deferred.make<void>())
+    const frame = Effect.runFork(boundary.frame(Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(release))))
+    await Effect.runPromise(Deferred.await(entered))
+    const work = vi.fn()
+    const qa = Effect.runFork(boundary.atFrameBoundary(Effect.sync(work)))
+    await settle()
+    const drain = Effect.runFork(boundary.drainOutsideFrame)
+    boundary.close()
+    expect(Exit.isFailure(await Effect.runPromise(Fiber.await(qa)))).toBe(true)
+    expect(Exit.isFailure(await Effect.runPromise(Effect.exit(boundary.atFrameBoundary(Effect.sync(work)))))).toBe(true)
+    expect(() => boundary.enqueue(Effect.void)).toThrow('Frame boundary stopped')
+    Effect.runSync(Deferred.succeed(release, undefined))
+    await Effect.runPromise(Fiber.join(frame))
+    await Effect.runPromise(Fiber.join(drain))
+    expect(Exit.isFailure(await Effect.runPromise(Effect.exit(boundary.frame(Effect.sync(work)))))).toBe(true)
+    expect(work).not.toHaveBeenCalled()
+  })
+
+  it('settles waiting QA if a drain is interrupted', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const entered = Effect.runSync(Deferred.make<void>())
+    const ran = vi.fn()
+    boundary.enqueue(Effect.andThen(Deferred.succeed(entered, undefined), Effect.never))
+    const qa = Effect.runFork(boundary.atFrameBoundary(Effect.sync(ran)))
+    await settle()
+    const drain = Effect.runFork(boundary.drainOutsideFrame)
+    await Effect.runPromise(Deferred.await(entered))
+    await Effect.runPromise(Fiber.interrupt(drain))
+    expect(Exit.isFailure(await Effect.runPromise(Fiber.await(qa)))).toBe(true)
+    await Effect.runPromise(boundary.drainOutsideFrame)
+    expect(ran).not.toHaveBeenCalled()
+  })
+
+  it('does not run a queued QA operation after its caller is interrupted', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const ran = vi.fn()
+    const qa = Effect.runFork(boundary.atFrameBoundary(Effect.sync(ran)))
+    await settle()
+    await Effect.runPromise(Fiber.interrupt(qa))
+    await Effect.runPromise(boundary.drainOutsideFrame)
+    expect(ran).not.toHaveBeenCalled()
+  })
+
+  it('yields one macrotask between consecutive QA operations', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const qa = createHostQaFrameBoundary(boundary, vi.fn(), vi.fn())
+    const events: Array<string> = []
+    const first = qa.atFrameBoundary(() => {
+      events.push('qa-1')
+      // Queued by the operation itself, so it can only run before the caller's
+      // await resumes if the completion yields a macrotask.
+      setTimeout(() => { events.push('macrotask') }, 0)
+      return 'first'
+    })
+    expect(await first).toBe('first')
+    events.push('qa-1-resolved')
+    await qa.atFrameBoundary(() => { events.push('qa-2') })
+    expect(events).toEqual(['qa-1', 'macrotask', 'qa-1-resolved', 'qa-2'])
+  })
+
+  it('yields before reporting a failed QA operation', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const qa = createHostQaFrameBoundary(boundary, vi.fn(), vi.fn())
+    const events: Array<string> = []
+    const result = await Effect.runPromise(Effect.exit(qa.atFrameBoundaryEffect(Effect.andThen(
+      Effect.sync(() => { setTimeout(() => { events.push('macrotask') }, 0) }),
+      Effect.fail('failed'),
+    ))))
+    expect(Exit.isFailure(result)).toBe(true)
+    expect(events).toEqual(['macrotask'])
+  })
+
+  it('yields before an interrupted QA caller finishes', async () => {
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const qa = createHostQaFrameBoundary(boundary, vi.fn(), vi.fn())
+    const entered = Effect.runSync(Deferred.make<void>())
+    const release = Effect.runSync(Deferred.make<void>())
+    const frame = Effect.runFork(boundary.frame(Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(release))))
+    await Effect.runPromise(Deferred.await(entered))
+    const caller = Effect.runFork(qa.atFrameBoundaryEffect(Effect.void))
+    await settle()
+    const events: Array<string> = []
+    setTimeout(() => { events.push('macrotask') }, 0)
+    await Effect.runPromise(Fiber.interrupt(caller))
+    const result = await Effect.runPromise(Fiber.await(caller))
+    expect(Exit.isFailure(result)).toBe(true)
+    expect(events).toEqual(['macrotask'])
+    Effect.runSync(Deferred.succeed(release, undefined))
+    await Effect.runPromise(Fiber.join(frame))
   })
 })

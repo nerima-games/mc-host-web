@@ -217,7 +217,7 @@ describe('host entrypoint composition', () => {
 
   it('gives QA a result from work executed at the frame boundary', async () => {
     const { frameBoundary } = createHostFrameBoundary()
-    const qa = createHostQaFrameBoundary(frameBoundary)
+    const qa = createHostQaFrameBoundary(frameBoundary, vi.fn(), vi.fn())
     const callback = vi.fn(() => 'done')
     const result = qa.atFrameBoundary(callback)
     await Effect.runPromise(frameBoundary.frame(Effect.void))

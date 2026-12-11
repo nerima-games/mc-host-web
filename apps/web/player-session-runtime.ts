@@ -56,6 +56,7 @@ export type PlayerLifecycleContext = {
   readonly requestBackgroundFlush: () => void
   readonly resetTouchInput: (reason: TouchLookResetReason) => void
   readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
+  readonly closeFrameBoundary: () => void
   readonly hasMultiplayer: () => boolean
   readonly leaveMultiplayer: () => void
   readonly pauseMenu: { readonly destroy: () => void }
@@ -230,11 +231,13 @@ export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerL
   // Periodic publication persists advancing time and weather without gameplay mutations.
   context.window.addEventListener('pagehide', (event) => {
     context.requestBackgroundFlush()
+    context.closeFrameBoundary()
     void context.getStopBrowserPreview()?.()
     disposeMultiplayer()
     if (!event.persisted) disposeRuntime()
   })
   context.registerHotDispose(() => {
+    context.closeFrameBoundary()
     void context.getStopBrowserPreview()?.()
     disposeMultiplayer()
     disposeRuntime()

@@ -1,4 +1,5 @@
 import type { BlockReading } from './block-reading'
+import { endPortalClearance } from './end-portal-clearance'
 import { type MutableState } from './mutable-state'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
@@ -858,7 +859,7 @@ export const createPlayerUiRuntime = (
     const dimensionContext = context.getOrCreateDimensionChunkContext('end')
     const edits = [
       ...arrival.platform.map(({ at, block }) => ({ position: at, block })),
-      ...arrival.clear.map((position) => ({ position, block: AIR_BLOCK })),
+      ...endPortalClearance().map((position) => ({ position, block: AIR_BLOCK })),
     ]
     const chunks = new Map<string, ChunkCoord>()
     for (const edit of edits) {

@@ -44,7 +44,7 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
       // A hidden tab runs no frames, so this pump drains the frame-boundary
       // queue itself, under the frame lock, after queueing its own network work.
       const hiddenNetworkPump = window.setInterval(() => {
-        if (document.visibilityState !== 'hidden') return
+        if (document.visibilityState !== 'hidden' || context.frameBoundary.isClosed()) return
         const { inbound, outbound } = context
         if (inbound !== undefined && outbound !== undefined) {
           context.frameBoundary.enqueue(Effect.gen(function* () {
@@ -82,6 +82,8 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
       return {
         frame: () => context.tick,
         stop: Effect.sync(() => {
+          context.frameBoundary.close()
+          window.clearInterval(hiddenNetworkPump)
           context.requestBackgroundFlush()
           context.disposeMultiplayer()
           context.disposeRuntime()
@@ -90,7 +92,7 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
     }),
   }))
   const previewHandle = await Effect.runPromise(preview.start)
-  return () => Effect.runPromise(previewHandle.stop)
+  return () => { context.frameBoundary.close(); return Effect.runPromise(previewHandle.stop) }
 }
 
 export const closeHostGameplayScope = (
