@@ -24,7 +24,7 @@ describe('mouse input frame boundary', () => {
       let accepted = 0
       yield* service.dispatch({ kind: 'pointerlockchange', locked: true })
       const frame = (at: number) => runHostFrame({
-        input: service,
+        input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
         fixedStep,
         nativeInputQueue: queue,
         previousFrameSecs: state.previousFrameSecs,
@@ -66,7 +66,7 @@ describe('new clicks during a frame', () => {
     queue.set({ attack: 0, use: 2 })
     yield* service.dispatch({ kind: 'pointerlockchange', locked: true })
     const frame = (at: number) => runHostFrame({
-      input: service,
+      input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
       fixedStep,
       nativeInputQueue: queue,
       previousFrameSecs: state.previousFrameSecs,
@@ -107,7 +107,7 @@ describe('non-mouse edges and native backlog', () => {
       let accepted = 0
       yield* service.dispatch({ kind, action: 'use', target: 'window' })
       const frame = (at: number) => runHostFrame({
-        input: service,
+        input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
         fixedStep,
         nativeInputQueue: queue,
         previousFrameSecs: state.previousFrameSecs,
@@ -146,7 +146,7 @@ describe('independent clicks', () => {
       yield* service.dispatch({ kind: 'mouseup', button: 'MouseRight', target: 'window' })
     }
     const frame = (at: number) => runHostFrame({
-      input: service,
+      input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
       fixedStep,
       nativeInputQueue: queue,
       previousFrameSecs: state.previousFrameSecs,
@@ -178,7 +178,7 @@ const boundaryFixture = Effect.gen(function* () {
   const owner = createHostInputState()
   const readings: Array<{ edge: boolean; held: boolean; native: boolean }> = []
   const frame = (at: number) => runHostFrame({
-    input: service,
+    input: { snapshot: () => Effect.runSync(service.snapshot), endFrame: service.endFrame },
     fixedStep,
     nativeInputQueue: owner.nativeInputQueue,
     previousFrameSecs: state.previousFrameSecs,

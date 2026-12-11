@@ -470,7 +470,11 @@ describe('host modules', () => {
       const timeBefore = yield* host.instances.time.snapshot
       const frameAt = (nowSecs: number) => runHostFrame({
         input: {
-          snapshot: Effect.tap(input.snapshot, (reading) => Effect.sync(() => { reads.push(reading) })),
+          snapshot: () => {
+            const reading = Effect.runSync(input.snapshot)
+            reads.push(reading)
+            return reading
+          },
           endFrame: (frame) => Effect.andThen(Effect.sync(() => { ended.push(frame) }), input.endFrame(frame)),
         },
         fixedStep,

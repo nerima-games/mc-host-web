@@ -19,7 +19,7 @@ export type HostPresentedFrame = FixedStepFrame & {
 }
 
 export type HostFrameContext<TickError, PresentError> = {
-  readonly input: Pick<InputServiceApi, 'snapshot' | 'endFrame'>
+  readonly input: Pick<InputServiceApi, 'endFrame'> & { readonly snapshot: () => InputSnapshot }
   readonly fixedStep: Pick<FixedStepFrameLoop, 'runFrame'>
   readonly nativeInputQueue?: MutableState<NativeInputQueueState> & { readonly generation?: () => number }
   /** The previous frame's instant; the frame reads and advances it once. */
@@ -45,7 +45,7 @@ export const runHostFrame = <TickError, PresentError>(
 ): Effect.Effect<void, TickError | PresentError | FixedStepFailure> => Effect.gen(function* () {
   const { frameInput, nativeInputQueue } = yield* Effect.sync(() => {
     // Keep the service reading and native cutoff in the same synchronous turn.
-    const frameInput = Effect.runSync(context.input.snapshot)
+    const frameInput = context.input.snapshot()
     const live = context.nativeInputQueue
     if (live === undefined) return { frameInput, nativeInputQueue: undefined }
     let remaining = live.get()

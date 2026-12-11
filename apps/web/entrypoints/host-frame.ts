@@ -85,7 +85,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       console.error('[gamepad] axes rejected; gamepad input released', gamepadPolled.failure)
     }
     yield* runHostFrame({
-      input: context.input,
+      input: { snapshot: () => Effect.runSync(context.input.snapshot), endFrame: context.input.endFrame },
       fixedStep: context.fixedStep,
       nativeInputQueue: context.h5a.state.nativeInputQueue,
       previousFrameSecs: context.previousFrameSecs,

@@ -35,10 +35,12 @@ const frameTiming = () => {
 
 // The real input service with its reads and frame ends recorded.
 const recordedInput = (service: InputServiceApi, log: FrameLog): HostFrameContext<never, never>['input'] => ({
-  snapshot: Effect.tap(service.snapshot, (reading) => Effect.sync(() => {
+  snapshot: () => {
+    const reading = Effect.runSync(service.snapshot)
     log.events.push('read')
     log.reads.push(reading)
-  })),
+    return reading
+  },
   endFrame: (frame) => Effect.andThen(
     Effect.sync(() => {
       log.events.push('end')
