@@ -3,6 +3,7 @@ import type { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { FixedStepFailure } from '@nerima-games/mc-sim'
 
 import { Effect } from 'effect'
+import { eyeDiagnosticFrame } from '../eye-diagnostic'
 
 import type { FixedStepFrame, FixedStepFrameLoop, FixedStepTick } from './fixed-step-frame'
 import { readFrameTiming, type FrameTiming } from './frame-input'
@@ -42,6 +43,7 @@ export const runHostFrame = <TickError, PresentError>(
   nowSecs: MonotonicTimeSecs,
 ): Effect.Effect<void, TickError | PresentError | FixedStepFailure> => Effect.gen(function* () {
   const frameInput = yield* context.input.snapshot
+  eyeDiagnosticFrame(frameInput.justPressed)
   yield* Effect.gen(function* () {
     const timing = readFrameTiming(
       nowSecs,

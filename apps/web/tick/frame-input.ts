@@ -1,6 +1,7 @@
 import { ESCAPE_KEY_CODE, type InputAction, type InputSnapshot } from '@nerima-games/mc-render'
 import type { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { Effect, Result } from 'effect'
+import { eyeDiagnostic } from '../eye-diagnostic'
 
 import { gamepadLookDelta } from '../gamepad-input'
 import type { H5aFrameInputContext, H5aFrameInputResult } from './h5a-context'
@@ -161,8 +162,9 @@ export const runTickFrameInput = (
     ? context.consumeNativeInput(state.nativeInputQueue.get(), 'use')
     : { triggered: false, state: state.nativeInputQueue.get() }
   state.nativeInputQueue.set(nativeUse.state)
-  const useTriggered = canUse
-    && (Effect.runSync(inputApi.wasActionJustTriggered('use', frameInput)) || nativeUse.triggered)
+  const inputUse = canUse && Effect.runSync(inputApi.wasActionJustTriggered('use', frameInput))
+  const useTriggered = canUse && (inputUse || nativeUse.triggered)
+  if (inputUse || nativeUse.triggered) eyeDiagnostic('use', { inputUse, nativeUse: nativeUse.triggered, queued: nativeUse.state, edges: [...frameInput.justPressed] })
   const useHeld = held('use') > 0
 
   return {

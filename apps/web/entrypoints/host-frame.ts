@@ -1,4 +1,5 @@
 import type { HostBootFailure } from './host-boot'
+import { eyeDiagnosticTick } from '../eye-diagnostic'
 import { DeltaTimeSecs, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Cause, Effect, Exit, Result } from 'effect'
@@ -95,6 +96,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty()
       },
       tick: ({ input, tick }) => Effect.gen(function* () {
+        eyeDiagnosticTick(Number(tick))
         // Counted per tick: dropped-item pickup eligibility is in ticks.
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)

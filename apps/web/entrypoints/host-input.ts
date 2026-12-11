@@ -1,4 +1,5 @@
 import type { MiningProgressState } from '@nerima-games/mx-gameplay'
+import { eyeDiagnostic } from '../eye-diagnostic'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Effect } from 'effect'
@@ -70,7 +71,10 @@ export const createHostMouseDown = (
       && event.clientY >= bounds.top
       && event.clientY <= bounds.bottom
     if (!isOverCanvas && document.pointerLockElement !== canvas) return
-    setState(enqueueNativeMouseButton(getState(), event.button))
+    const before = getState()
+    const after = enqueueNativeMouseButton(before, event.button)
+    if (event.button === 2) eyeDiagnostic('native-mousedown', { before, after, timeStamp: event.timeStamp })
+    setState(after)
   }
 }
 

@@ -1,4 +1,5 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
+import { eyeDiagnostic } from '../eye-diagnostic'
 import { Cause, Effect, Exit, Option, Ref, Result } from 'effect'
 import { AngleRadians, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
@@ -251,6 +252,8 @@ export const runTickPostFrame = (
         remaining -= accepted
       }
       if (remaining === entity.behaviour.count) continue
+
+      if (entity.behaviour.item === 'eye_of_ender') eyeDiagnostic('pickup', { id: entity.id, before: storage.inventory, after: slots, remaining })
 
       Effect.runSync(world.inventory.restoreStorage({
         ...storage,
@@ -793,12 +796,14 @@ export const runTickPostFrame = (
       )
       eyeOfEnderRuntimeState = advancedEyes.state
       for (const settlement of advancedEyes.settlements) {
+        eyeDiagnostic('settlement', settlement)
         if (!settlement.breaks && multiplayer === undefined) {
           Effect.runSync(spawnDroppedItems(entityManager, [{
             item: 'eye_of_ender',
             count: 1,
             at: position(PositionAxis(settlement.position.x), PositionAxis(settlement.position.y), PositionAxis(settlement.position.z)),
           }]))
+          eyeDiagnostic('drop-created', settlement)
         }
         markSessionDirty()
       }

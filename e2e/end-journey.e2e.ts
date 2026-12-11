@@ -1,4 +1,6 @@
 import { getDisplayName } from '@nerima-games/mc-kernel'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { Result } from 'effect'
 
@@ -187,8 +189,13 @@ const collectMobDrop = async (
   )
 }
 
-test('completes and persists a survival End journey without progression-state seeds', async ({ page }) => {
+test('completes and persists a survival End journey without progression-state seeds', async ({ page }, testInfo) => {
   test.setTimeout(600_000)
+  const diagnosticPath = testInfo.outputPath('eye-diagnostic.jsonl')
+  mkdirSync(dirname(diagnosticPath), { recursive: true })
+  page.on('console', (message) => {
+    if (message.text().startsWith('[eye-diagnostic] ')) appendFileSync(diagnosticPath, `${message.text().slice('[eye-diagnostic] '.length)}\n`)
+  })
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
@@ -219,6 +226,8 @@ test('completes and persists a survival End journey without progression-state se
     await output.click()
   }
   await expect.poll(async () => itemCount(await snapshot(page), 'eye_of_ender')).toBe(EYES_REQUIRED)
+
+  await page.evaluate(() => { (globalThis as typeof globalThis & { __eyeDiagnostic?: boolean }).__eyeDiagnostic = true })
 
   await page.keyboard.press('KeyE')
   await expect(inventory).toBeHidden()

@@ -1,4 +1,5 @@
 import type { BlockReading } from './block-reading'
+import { eyeDiagnostic } from './eye-diagnostic'
 import { type MutableState } from './mutable-state'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
@@ -968,7 +969,9 @@ export const createPlayerUiRuntime = (
         eye: true,
       })
       if (!context.isCreativeMode) {
+        eyeDiagnostic('remove-before', { kind: 'frame', selectedHotbarIndex, inventory })
         yield* context.worldInventory.removeAt(selectedHotbarIndex, 'eye_of_ender', 1)
+        eyeDiagnostic('remove-after', { kind: 'frame', inventory: yield* context.getInventorySnapshot() })
       }
       context.queueEndAudio('frameInsert', target.position)
       context.canvas.setAttribute('data-end-portal-progress', String(
@@ -996,9 +999,12 @@ export const createPlayerUiRuntime = (
     context.canvas.setAttribute('data-stronghold-direction', String(Math.atan2(dx, -dz)))
     context.canvas.setAttribute('data-stronghold-distance', String(Math.round(Math.hypot(dx, dz))))
     if (!context.isCreativeMode) {
+      eyeDiagnostic('remove-before', { kind: 'throw', selectedHotbarIndex, inventory })
       yield* context.worldInventory.removeAt(selectedHotbarIndex, 'eye_of_ender', 1)
+      eyeDiagnostic('remove-after', { kind: 'throw', inventory: yield* context.getInventorySnapshot() })
     }
     const breaks = context.getNextEyeOfEnderBreaks() ?? Math.random() < 0.2
+    eyeDiagnostic('throw', { breaks, target: site.value })
     context.setNextEyeOfEnderBreaks(undefined)
     context.setEyeOfEnderRuntimeState(launchRuntimeEyeOfEnder(context.getEyeOfEnderRuntimeState(), {
       dimension,
