@@ -2,6 +2,7 @@ import { Array as Arr, Option, Result } from 'effect'
 import {
   chunkSnapshotOf,
   generatedChunkSource,
+  generatedDimensionChunkSource,
   NoiseSeed,
   type ChunkWithBlockStates,
   type ChunkSource,
@@ -111,8 +112,9 @@ export const initializeSessionWorld = async <
     ? context.loadedSession.value.state.seed
     : context.worldSeed
   const generatedSource = generatedChunkSource(NoiseSeed(activeSeed))
+  const endSource = generatedDimensionChunkSource(NoiseSeed(activeSeed), 'end')
   const restored = Option.isSome(context.loadedSession)
-    ? await context.loadSavedChunks(context.loadedSession.value, context.initialDimension, generatedSource)
+    ? await context.loadSavedChunks(context.loadedSession.value, context.initialDimension, context.initialDimension === 'end' ? endSource : generatedSource)
     : undefined
   const initialKnownChunks = (restored?.chunks ?? []).map(({ dimension, chunk }) => ({
     dimension,
@@ -125,7 +127,7 @@ export const initializeSessionWorld = async <
     ]),
   )
   const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    makeSessionChunkSourceFor(dimension, persistedChunks, generatedSource)
+    makeSessionChunkSourceFor(dimension, persistedChunks, dimension === 'end' ? endSource : generatedSource)
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),

@@ -1137,7 +1137,12 @@ export const makeQaSurface = (
         targetCompletedEndPortal: frameOperation('targetCompletedEndPortal', Schema.Null, () => targetCompletedEndPortal()),
         seedEndDragonFinalHit: frameOperation('seedEndDragonFinalHit', Schema.Null, () => seedEndDragonFinalHit()),
         targetEndDragon: frameOperation('targetEndDragon', Schema.Null, () => targetEndDragon()),
-        targetEndExitPortal: frameOperation('targetEndExitPortal', Schema.Null, () => targetEndExitPortal()),
+        targetEndExitPortal: {
+          name: Schema.decodeUnknownSync(QaOperationNameSchema)('targetEndExitPortal'),
+          input: Schema.Null,
+          output: Schema.Unknown,
+          run: () => targetEndExitPortal().pipe(Effect.map(jsonValue)),
+        },
       },
     },
     {
@@ -2745,13 +2750,38 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const targetEndExitPortal = () => {
-    if (!getExitPortalMaterialized()) throw new Error('End exit portal is not materialized')
-    Effect.runSync(restorePlayer(poseLookingAt({ x: 0, y: 64, z: 0 }, 3), 'end'))
-    resetSimState(true)
-    markSessionDirty()
-    return gameplaySnapshot()
-  }
+  const targetEndExitPortal = () => Effect.gen(function* () {
+    yield* lifecycle.atFrameBoundaryEffect(Effect.gen(function* () {
+      if (!getExitPortalMaterialized()) throw new Error('End exit portal is not materialized')
+      yield* restorePlayer({
+        feetPosition: { x: 0.5, y: 65, z: 3.5 },
+        yawRadians: 0,
+        pitchRadians: 0,
+      }, 'end')
+      resetSimState(true)
+    }))
+    let previous: { frame: number; y: number } | undefined
+    let stableFrames = 0
+    while (stableFrames < 2) {
+      yield* Effect.promise(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+      const current = yield* lifecycle.atFrameBoundaryEffect(Effect.sync(() => ({
+        frame: Number(document.body.getAttribute('data-frames')),
+        y: gameplaySnapshot().pose.feetPosition.y,
+      })))
+      if (previous !== undefined && current.frame === previous.frame + 1 && current.y === previous.y) stableFrames += 1
+      else if (previous === undefined || current.frame !== previous.frame) stableFrames = 0
+      previous = current
+    }
+    return yield* lifecycle.atFrameBoundaryEffect(Effect.gen(function* () {
+      const pose = yield* playerApi.pose
+      const dy = 64.5 - (pose.feetPosition.y + EYE_LEVEL_OFFSET)
+      yield* restorePlayer({ ...pose, yawRadians: 0, pitchRadians: Math.atan2(dy, pose.feetPosition.z - 0.5) }, 'end')
+      const target = yield* targetedBlock()
+      if (target?.block !== END_PORTAL_BLOCK.PORTAL) throw new Error('failed to target End exit portal')
+      markSessionDirty()
+      return gameplaySnapshot()
+    }))
+  })
 
   const grantNearestVillagerTradeInput = () => {
     const pose = Effect.runSync(playerApi.pose)

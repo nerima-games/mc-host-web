@@ -27,6 +27,7 @@ import {
   ChunkCapacity,
   CHUNK_VOLUME,
   generatedChunkSource,
+  generatedDimensionChunkSource,
   makeChunkStore,
   NoiseSeed,
   type ChunkSource,
@@ -187,6 +188,13 @@ describe('session restoration', () => {
     assert.isTrue(Result.isSuccess(initialized))
     const world = Result.getOrThrow(initialized)
     const generated = await Effect.runPromise(world.chunkSourceFor('nether')(chunkCoord(ChunkAxis(2), ChunkAxis(-1))))
+    const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
+    const original = await Effect.runPromise(generatedChunkSource(NoiseSeed(42))(coord))
+    const expectedEnd = await Effect.runPromise(generatedDimensionChunkSource(NoiseSeed(42), 'end')(coord))
+    expect(await Effect.runPromise(world.chunkSourceFor('overworld')(coord))).toEqual(original)
+    expect(await Effect.runPromise(world.chunkSourceFor('nether')(coord))).toEqual(original)
+    expect(await Effect.runPromise(world.chunkSourceFor('end')(coord))).toEqual(expectedEnd)
+    expect(expectedEnd.blocks).not.toEqual(original.blocks)
 
     expect(world.activeSeed).toBe(42)
     expect(generated.coord).toEqual(chunkCoord(ChunkAxis(2), ChunkAxis(-1)))
