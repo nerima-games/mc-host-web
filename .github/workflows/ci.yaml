@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, end-terrain-above-validation-20261211]
+    branches: [main, end-terrain-above-validation-20261211, end-terrain-above-diagnostics-20261211]
   pull_request:
 
 permissions:
