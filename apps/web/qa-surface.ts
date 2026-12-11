@@ -2754,7 +2754,7 @@ export const makeQaSurface = (
     yield* lifecycle.atFrameBoundaryEffect(Effect.gen(function* () {
       if (!getExitPortalMaterialized()) throw new Error('End exit portal is not materialized')
       yield* restorePlayer({
-        feetPosition: { x: 0.5, y: 65, z: 3.5 },
+        feetPosition: { x: 0.5, y: 65, z: 0.5 },
         yawRadians: 0,
         pitchRadians: 0,
       }, 'end')
@@ -2774,8 +2774,7 @@ export const makeQaSurface = (
     }
     return yield* lifecycle.atFrameBoundaryEffect(Effect.gen(function* () {
       const pose = yield* playerApi.pose
-      const dy = 64.5 - (pose.feetPosition.y + EYE_LEVEL_OFFSET)
-      yield* restorePlayer({ ...pose, yawRadians: 0, pitchRadians: Math.atan2(dy, pose.feetPosition.z - 0.5) }, 'end')
+      yield* restorePlayer({ ...pose, yawRadians: 0, pitchRadians: -Math.PI / 2 + 0.01 }, 'end')
       const target = yield* targetedBlock()
       if (target?.block !== END_PORTAL_BLOCK.PORTAL) throw new Error('failed to target End exit portal')
       markSessionDirty()
