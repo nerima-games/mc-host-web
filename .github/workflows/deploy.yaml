@@ -2,8 +2,8 @@ name: Deploy
 
 # Publishes the production web build to GitHub Pages when a `v*` tag is pushed.
 # `release.yaml` pushes that tag with GITHUB_TOKEN, and a push made with that
-# token does not start other workflows; run this workflow by hand with the tag
-# (workflow_dispatch) until the release workflow dispatches it.
+# token does not start other workflows, so `release.yaml` dispatches this
+# workflow with the tag instead. A manual run with an older tag redeploys it.
 on:
   push:
     tags: ["v*"]
@@ -48,6 +48,20 @@ jobs:
           ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
           persist-credentials: false
+
+      # The deploy tooling comes from the ref this workflow runs from, not from
+      # the tag being built: an older tag has no such scripts, and a rollback
+      # must not depend on what that tag shipped.
+      - name: Checkout the deploy tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: tooling
+          persist-credentials: false
+
+      - name: Use the deploy tooling for the build
+        run: |
+          cp tooling/scripts/pages-size.ts tooling/scripts/verify-pages-size.ts tooling/scripts/write-version-json.ts tooling/scripts/verify-development-pages.mjs scripts/
 
       - name: Check the tag matches the package version
         shell: bash
@@ -103,22 +117,23 @@ jobs:
           mkdir -p release-site
           (cd dist/web && zip -qr "${GITHUB_WORKSPACE}/release-site/site.zip" .)
 
-      # Pages replaces the whole site on every deploy. A browser holding an
-      # older index.html would otherwise 404 on the lazily loaded files of the
-      # version it started with, so the two previous versions' assets stay.
-      - name: Merge the previous two versions' assets
+      # Pages replaces the whole site on every deploy. A browser holding another
+      # version's index.html would otherwise 404 on the lazily loaded files of
+      # the version it started with. The two newest other published versions
+      # are merged, so a rollback keeps the version it replaces and a new
+      # deploy keeps the two before it.
+      - name: Merge the other recent versions' assets
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           released="$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 100 --json tagName --jq '.[].tagName')"
-          mapfile -t previous < <(git tag --list 'v*' --sort=-v:refname | awk -v current="${TAG}" 'seen { print } $0 == current { seen = 1 }' | head -n 2)
-          mkdir -p previous-sites
-          for tag in "${previous[@]}"; do
-            if ! grep -qxF "${tag}" <<<"${released}"; then
-              printf '::notice::%s has no GitHub release, so its assets are not merged\n' "${tag}"
-              continue
+          mapfile -t others < <(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<<"${released}" | grep -vxF "${TAG}" | sort -rV || true)
+          merged=0
+          for tag in "${others[@]}"; do
+            if [[ "${merged}" -ge 2 ]]; then
+              break
             fi
             assets="$(gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')"
             if ! grep -qxF site.zip <<<"${assets}"; then
@@ -127,6 +142,7 @@ jobs:
             fi
             gh release download "${tag}" --repo "${GITHUB_REPOSITORY}" --pattern site.zip --dir "previous-sites/${tag}"
             unzip -q -n "previous-sites/${tag}/site.zip" 'assets/*' -d dist/web
+            merged=$((merged + 1))
             printf 'Merged assets of %s\n' "${tag}"
           done
 
@@ -137,6 +153,8 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist/web
+          # `.nojekyll` is a dotfile; the action leaves dotfiles out by default.
+          include-hidden-files: true
 
       - name: Upload this version's zip
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
