@@ -1,7 +1,8 @@
 import { Data, Effect, type Schema } from 'effect'
 import type { YieldableError } from 'effect/Cause'
 import { StorageError } from '@nerima-games/mc-save'
-import { chunkSnapshotOf } from '@nerima-games/mc-worldgen'
+import { chunkSnapshotOf, getBlockAt } from '@nerima-games/mc-worldgen'
+import { BlockAxis, LocalAxis } from '@nerima-games/mc-kernel'
 import {
   CropSnapshotSchema,
   PlayerServiceSnapshotSchema,
@@ -175,6 +176,14 @@ export const createSessionSaveCoordinator = <State>(
       merged.set(key, dimensionChunkSnapshotOf(retained.chunk))
     }
     for (const chunk of residents) merged.set(coordId(chunk), dimensionChunkSnapshotOf(chunk))
+
+    const probes = [...merged.values()].filter(({ dimension, chunk }) => dimension === 'end' && chunk.coord.cx >= -1 && chunk.coord.cx <= 0 && chunk.coord.cz >= -1 && chunk.coord.cz <= 0)
+      .map(({ chunk }) => {
+        const x = LocalAxis(chunk.coord.cx === -1 ? 15 : 0)
+        const z = LocalAxis(chunk.coord.cz === -1 ? 15 : 0)
+        return { coord: chunk.coord, block64: getBlockAt(chunk, x, BlockAxis(64), z), block65: getBlockAt(chunk, x, BlockAxis(65), z) }
+      })
+    if (probes.length > 0) console.log('[end-diag]', JSON.stringify({ event: 'save-merged', probes }))
 
     await options.publish({ state, chunks: [...merged.values()] })
 

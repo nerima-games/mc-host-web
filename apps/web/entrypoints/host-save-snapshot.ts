@@ -3,6 +3,8 @@ import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
+import { BlockAxis, LocalAxis } from '@nerima-games/mc-kernel'
+import { getBlockAt } from '@nerima-games/mc-worldgen'
 import { saveSession, snapshotResidentChunks, type DimensionChunk, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { DimensionChunkContext } from '../chunk-streaming'
 import { createSessionSaveCoordinator, type SessionSaveCoordinator, type snapshotOwnedSessionState } from '../session-save-coordinator'
@@ -125,7 +127,15 @@ export const snapshotHostResidents = async (contexts: ReadonlyArray<DimensionChu
       ),
     ),
   )
-  return residents.flat()
+  const all = residents.flat()
+  const probes = all.filter(({ dimension, chunk }) => dimension === 'end' && chunk.coord.cx >= -1 && chunk.coord.cx <= 0 && chunk.coord.cz >= -1 && chunk.coord.cz <= 0)
+    .map(({ chunk }) => {
+      const x = LocalAxis(chunk.coord.cx === -1 ? 15 : 0)
+      const z = LocalAxis(chunk.coord.cz === -1 ? 15 : 0)
+      return { coord: chunk.coord, block64: getBlockAt(chunk, x, BlockAxis(64), z), block65: getBlockAt(chunk, x, BlockAxis(65), z) }
+    })
+  if (probes.length > 0) console.log('[end-diag]', JSON.stringify({ event: 'save-residents', probes }))
+  return all
 }
 
 export const advanceHostSavedGeneration = (state: MutableState<number>, generation: number): void => {

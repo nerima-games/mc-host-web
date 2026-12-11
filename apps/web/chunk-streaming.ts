@@ -1,4 +1,4 @@
-import { BlockAxis, ChunkAxis, chunkCoord } from '@nerima-games/mc-kernel'
+import { BlockAxis, ChunkAxis, LocalAxis, chunkCoord } from '@nerima-games/mc-kernel'
 import type { WorldCommitCoordinatorApi, WorldCommitCoordinatorError } from '@nerima-games/mc-sim'
 import {
   chunkKeyOf,
@@ -13,6 +13,7 @@ import {
 } from '@nerima-games/mc-render'
 import {
   biomeFor,
+  getBlockAt,
   DEFAULT_TERRAIN_LEVELS,
   NoiseSeed,
   surfaceHeightAt,
@@ -194,6 +195,13 @@ export const makeChunkStreaming = (
         }
         for (const chunk of removed) {
           const snapshot = yield* context.worldgenChunkStore.snapshot(chunkCoord(chunk.cx, chunk.cz))
+          if (context.dimension === 'end' && chunk.cx >= -1 && chunk.cx <= 0 && chunk.cz >= -1 && chunk.cz <= 0) {
+            const x = LocalAxis(chunk.cx === -1 ? 15 : 0)
+            const z = LocalAxis(chunk.cz === -1 ? 15 : 0)
+            const block64 = snapshot === undefined ? null : getBlockAt(snapshot, x, BlockAxis(64), z)
+            const block65 = snapshot === undefined ? null : getBlockAt(snapshot, x, BlockAxis(65), z)
+            console.log('[end-diag]', JSON.stringify({ event: 'unload', chunk, block64, block65, hasSnapshot: snapshot !== undefined }))
+          }
           if (snapshot !== undefined) {
             dependencies.saveCoordinator.retainChunk({ dimension: context.dimension, chunk: snapshot })
             dependencies.getMarkSessionDirty()()

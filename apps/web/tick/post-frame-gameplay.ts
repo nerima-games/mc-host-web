@@ -1255,6 +1255,11 @@ export const runTickPostFrameGameplay = (
             }
           }
           yield* writeBlocks(asDimensionId(dimensionAfterFrame), edits)
+          const probes = []
+          for (const x of [-1, 0]) for (const z of [-1, 0]) for (const y of [64, 65]) {
+            probes.push({ x, y, z, reading: yield* dimensionContext.chunkStore.getBlock(blockPosition(x, y, z)) })
+          }
+          console.log('[end-diag]', JSON.stringify({ event: 'materialized', probes }))
           state.exitPortalMaterialized.set(true)
           queueEndAudio('exitPortal', position(PositionAxis(0), PositionAxis(portalY), PositionAxis(0)))
         }

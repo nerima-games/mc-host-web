@@ -189,6 +189,9 @@ const collectMobDrop = async (
 
 test('completes and persists a survival End journey without progression-state seeds', async ({ page }) => {
   test.setTimeout(600_000)
+  page.on('console', (message) => {
+    if (message.text().startsWith('[end-diag]')) console.log(message.text())
+  })
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
