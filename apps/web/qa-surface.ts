@@ -79,6 +79,7 @@ import {
   type WeatherState,
   ExperienceDelta,
   ExperienceLevel,
+  targetBlockFromPlayerPose,
   VehicleVelocitySchema,
   WorldCommitCoordinator,
   type BrewingServiceApi,
@@ -91,6 +92,7 @@ import {
   advanceVillagerRestock,
   ENDERMAN_KIND,
   EYE_LEVEL_OFFSET,
+  DEFAULT_BLOCK_REACH,
   MIN_SPAWN_DISTANCE_BLOCKS,
   PLAYER_HALF_WIDTH,
   ZOMBIE_KIND,
@@ -2751,6 +2753,7 @@ export const makeQaSurface = (
   }
 
   const targetEndExitPortal = () => Effect.gen(function* () {
+    let resetState: unknown
     yield* lifecycle.atFrameBoundaryEffect(Effect.gen(function* () {
       if (!getExitPortalMaterialized()) throw new Error('End exit portal is not materialized')
       yield* restorePlayer({
@@ -2759,6 +2762,7 @@ export const makeQaSurface = (
         pitchRadians: 0,
       }, 'end')
       resetSimState(true)
+      resetState = { velocity: yield* Ref.get(simState.velocity), grounded: yield* Ref.get(simState.isGrounded) }
     }))
     let previous: { frame: number; y: number } | undefined
     let stableFrames = 0
@@ -2776,7 +2780,31 @@ export const makeQaSurface = (
       const pose = yield* playerApi.pose
       yield* restorePlayer({ ...pose, yawRadians: 0, pitchRadians: -Math.PI / 2 + 0.01 }, 'end')
       const target = yield* targetedBlock()
-      if (target?.block !== END_PORTAL_BLOCK.PORTAL) throw new Error(`failed to target End exit portal: ${JSON.stringify({ pose, target })}`)
+      if (target?.block !== END_PORTAL_BLOCK.PORTAL) {
+        const aimedPose = yield* playerApi.pose
+        const cells: Array<{ x: number; y: number; z: number }> = []
+        const rayResult = targetBlockFromPlayerPose(aimedPose, DEFAULT_BLOCK_REACH, (x, y, z) => {
+          cells.push({ x, y, z })
+          return false
+        })
+        const rayCells = yield* Effect.forEach(cells, (cell) => Effect.map(
+          currentChunkStore.getBlock(blockPosition(cell.x, cell.y, cell.z)),
+          (reading) => ({ ...cell, reading }),
+        ))
+        const portalCells: Array<{ x: number; y: number; z: number; reading: unknown }> = []
+        for (let x = -2; x <= 2; x += 1) for (let z = -2; z <= 2; z += 1) for (let y = 63; y <= 67; y += 1) {
+          const reading = yield* currentChunkStore.getBlock(blockPosition(x, y, z))
+          portalCells.push({ x, y, z, reading })
+        }
+        const velocity = yield* Ref.get(simState.velocity)
+        const grounded = yield* Ref.get(simState.isGrounded)
+        const ray = {
+          origin: { ...aimedPose.feetPosition, y: aimedPose.feetPosition.y + EYE_LEVEL_OFFSET },
+          direction: { x: -Math.sin(aimedPose.yawRadians) * Math.cos(aimedPose.pitchRadians), y: Math.sin(aimedPose.pitchRadians), z: -Math.cos(aimedPose.yawRadians) * Math.cos(aimedPose.pitchRadians) },
+          distance: DEFAULT_BLOCK_REACH,
+        }
+        throw new Error(`failed to target End exit portal: ${JSON.stringify({ resetState, pose, aimedPose, target: target ?? null, velocity, grounded, ray, rayResult, rayCells, portalCells })}`)
+      }
       markSessionDirty()
       return gameplaySnapshot()
     }))

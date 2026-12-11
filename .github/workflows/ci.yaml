@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   conformance:
+    if: github.ref != 'refs/heads/end-terrain-above-diagnostics-20261211'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -33,6 +34,7 @@ jobs:
           public-api-baseline: .github/conformance/public-api-baseline.json
 
   ci:
+    if: github.ref != 'refs/heads/end-terrain-above-diagnostics-20261211'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -104,8 +106,8 @@ jobs:
       # others, or its duration and pass/fail counts are lost.
       fail-fast: false
       matrix:
-        # shardTotal must equal the length of shardIndex.
-        shardIndex: [1, 2, 3, 4]
+        # Diagnostic branch runs the same shard that contains End journey.
+        shardIndex: [1]
         shardTotal: [4]
     steps:
       - name: Checkout
