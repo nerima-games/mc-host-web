@@ -2777,7 +2777,7 @@ export const makeQaSurface = (
       const dy = 64.5 - (pose.feetPosition.y + EYE_LEVEL_OFFSET)
       yield* restorePlayer({ ...pose, yawRadians: 0, pitchRadians: Math.atan2(dy, pose.feetPosition.z - 0.5) }, 'end')
       const target = yield* targetedBlock()
-      if (target?.block !== END_PORTAL_BLOCK.PORTAL) throw new Error('failed to target End exit portal')
+      if (target?.block !== END_PORTAL_BLOCK.PORTAL) throw new Error(`failed to target End exit portal: ${JSON.stringify({ pose, target })}`)
       markSessionDirty()
       return gameplaySnapshot()
     }))
