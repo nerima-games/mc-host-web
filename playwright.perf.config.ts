@@ -32,7 +32,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   retries: 0,
   workers: 1,
   fullyParallel: false,
-  reporter: [['list'], ['json', { outputFile: 'test-results/perf/playwright.json' }]],
+  reporter: [['list'], ['json', { outputFile: 'perf-results/playwright.json' }]],
   use: {
     baseURL,
     viewport: { width: 1280, height: 720 },
@@ -56,7 +56,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   },
   projects: [{ name: 'chromium-perf', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: `PERF_PORT=${String(PERF_PORT)} corepack pnpm perf:serve`,
+    command: `PERF_PORT=${String(PERF_PORT)} pnpm perf:serve`,
     url: baseURL,
     reuseExistingServer: false,
     timeout: 120_000,

@@ -1,5 +1,5 @@
 /**
- * Converts the measurements in test-results/perf/*.json into a `status/v1`
+ * Converts the measurements in perf-results/*.json into a `status/v1`
  * file (mc-compose `scripts/status/schema.ts`) for the T0 tier. R1-R5 are the
  * DoD-5 thresholds and R6 is DoD-7 (completion-criteria.md); the thresholds
  * below are those documents' numbers, not tuned to the measurement.
@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const RESULT_DIR = join(process.cwd(), 'test-results', 'perf')
+const RESULT_DIR = join(process.cwd(), 'perf-results')
 const OUTPUT = join(RESULT_DIR, 'status-v1.json')
 
 const MIN_FPS_R5 = 65
@@ -23,8 +23,8 @@ interface Context { machine: string; commit: string; load1: number; renderer: st
 interface RenderResult {
   radius: number
   context: Context
-  steady: { fps: number; p99DtMs: number; gameFps: number }
-  move: { ringRenderedMs: number }
+  steady: { p99DtMs: number; gameFps: number }
+  move: { ringRenderedMs: number | null }
 }
 interface SoakResult {
   context: Context
@@ -98,20 +98,23 @@ const worst = (pick: (result: RenderResult) => number) => {
   return { value: Math.max(...results.map((entry) => pick(entry.value))), mtime }
 }
 const p99 = worst((result) => result.steady.p99DtMs)
-const ring = worst((result) => result.move.ringRenderedMs)
+const ring = worst((result) => result.move.ringRenderedMs ?? Number.POSITIVE_INFINITY)
 
 const soakShort = soak !== undefined && soak.value.durationSeconds < DOD7_SECONDS
 const shortReason = soak === undefined ? undefined : `soak ran ${soak.value.durationSeconds.toFixed(0)} s; the criterion needs ${String(DOD7_SECONDS)} s`
 
 const checks: Array<Check> = [
   check('perf/R1', 'Render distance 5 sustains at least 65 fps on SwiftShader', '>= 65 fps', 'fps', 'render-r5.json', 'perf/render.perf.ts',
-    r5 && judge(r5.value.steady.fps, r5.value.steady.fps >= MIN_FPS_R5, r5.mtime)),
+    r5 && judge(r5.value.steady.gameFps, r5.value.steady.gameFps >= MIN_FPS_R5, r5.mtime)),
   check('perf/R2', 'Render distance 8 sustains at least 41.7 fps on SwiftShader', '>= 41.7 fps', 'fps', 'render-r8.json', 'perf/render.perf.ts',
-    r8 && judge(r8.value.steady.fps, r8.value.steady.fps >= MIN_FPS_R8, r8.mtime)),
+    r8 && judge(r8.value.steady.gameFps, r8.value.steady.gameFps >= MIN_FPS_R8, r8.mtime)),
   check('perf/R3', 'Frame-time p99 is at most 50 ms (worst of distances 5 and 8)', '<= 50 ms', 'ms', 'render-r5.json', 'perf/render.perf.ts',
     p99 && judge(p99.value, p99.value <= MAX_P99_MS, p99.mtime)),
   check('perf/R4', 'The visible ring is rendered within 5 s of a 200-block move (worst of distances 5 and 8)', '<= 5000 ms', 'ms', 'render-r5.json', 'perf/render.perf.ts',
-    ring && judge(ring.value, ring.value <= MAX_RING_MS, ring.mtime)),
+    ring && {
+      ...judge(ring.value, ring.value <= MAX_RING_MS, ring.mtime),
+      ...(Number.isFinite(ring.value) ? {} : { reason: 'the ring was not fully rendered before the harness gave up waiting' }),
+    }),
   check('perf/R5', 'Heap after the session is at most 1.5x the start', '<= 1.5 x', 'ratio', 'soak.json', 'perf/soak.perf.ts',
     soak && (soakShort
       ? { value: soak.value.heapBytes.ratio, verdict: 'unmeasurable', reason: shortReason ?? '', mtime: soak.mtime }

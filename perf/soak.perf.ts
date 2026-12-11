@@ -18,6 +18,8 @@ const HOP_SECONDS = 60
 const FLUSH_SECONDS = 120
 const HOP_BLOCKS = 96
 const STALL_SECONDS = 20
+// A flush late in a session can take minutes (measured); the wait is bounded, never skipped.
+const FLUSH_TIMEOUT_MS = 900_000
 const DATABASE_NAME = 'nerima-games-minecraft'
 const SOAK_RADIUS = process.env['PERF_SOAK_RADIUS'] === undefined ? undefined : Number(process.env['PERF_SOAK_RADIUS'])
 
@@ -81,6 +83,7 @@ test(`soak ${String(SOAK_SECONDS)} s`, async ({ page, browser }) => {
 
   const samples: Array<{ t: number; frames: number; fps: number; heapBytes: number }> = []
   const allDts: Array<number> = []
+  const flushMs: Array<{ atSeconds: number; ms: number }> = []
   let lastFrames = await readGameFrames(page)
   let lastProgressAt = Date.now()
   const startedAt = Date.now()
@@ -93,22 +96,36 @@ test(`soak ${String(SOAK_SECONDS)} s`, async ({ page, browser }) => {
   await startFrameRecorder(page)
   try {
     while (!closed && Date.now() - startedAt < SOAK_SECONDS * 1000) {
-      for (let tick = 0; tick < SAMPLE_SECONDS; tick += 1) {
+      const windowStartedAt = Date.now()
+      while (Date.now() - windowStartedAt < SAMPLE_SECONDS * 1000) {
         await page.keyboard.press('Space')
         await page.waitForTimeout(1000)
       }
+      const windowSeconds = (Date.now() - windowStartedAt) / 1000
       const elapsed = (Date.now() - startedAt) / 1000
       const frames = await readGameFrames(page)
       const dts = await stopFrameRecorder(page)
       await startFrameRecorder(page)
       allDts.push(...dts)
       const heapBytes = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize ?? Number.NaN)
-      samples.push({ t: elapsed, frames, fps: (frames - lastFrames) / SAMPLE_SECONDS, heapBytes })
+      samples.push({ t: elapsed, frames, fps: (frames - lastFrames) / windowSeconds, heapBytes })
       if (frames > lastFrames) lastProgressAt = Date.now()
       lastFrames = frames
       if (Date.now() - lastProgressAt > STALL_SECONDS * 1000) { stalled = true; errors.push(`frames did not advance for ${String(STALL_SECONDS)} s at t=${elapsed.toFixed(0)}`); break }
-      if (elapsed >= nextHop) { nextHop += HOP_SECONDS; qaCommands += 1; await callQa(page, 'gameplay.perfTeleport', HOP_BLOCKS) }
-      if (elapsed >= nextFlush) { nextFlush += FLUSH_SECONDS; qaCommands += 1; await callQa(page, 'persistence.flush') }
+      try {
+        if (elapsed >= nextHop) { nextHop += HOP_SECONDS; qaCommands += 1; await callQa(page, 'gameplay.perfTeleport', HOP_BLOCKS) }
+        if (elapsed >= nextFlush) {
+          nextFlush += FLUSH_SECONDS
+          qaCommands += 1
+          const flushStartedAt = Date.now()
+          await callQa(page, 'persistence.flush', null, FLUSH_TIMEOUT_MS)
+          flushMs.push({ atSeconds: Math.round(elapsed), ms: Date.now() - flushStartedAt })
+        }
+      } catch (error) {
+        stalled = true
+        errors.push(`QA call failed at t=${elapsed.toFixed(0)}: ${String(error)}`)
+        break
+      }
     }
   } finally {
     if (!closed) {
@@ -120,29 +137,43 @@ test(`soak ${String(SOAK_SECONDS)} s`, async ({ page, browser }) => {
   const crashed = crashes > 0 || closed
 
   let heapEnd = Number.NaN
+  let endFlushMs: number | undefined
   let poseBefore: PoseSnapshot['pose'] | undefined
   let integrity: { records: number; sessionRecords: number; corrupt: Array<string>; hasHead: boolean } | undefined
   let reload: { bootState: string | null; worldSource: string | null; moved: number | null } | undefined
-  if (!crashed) {
-    heapEnd = await readHeapBytes(page)
-    await page.waitForTimeout(1000)
-    poseBefore = (await callQa<PoseSnapshot>(page, 'gameplay.snapshot')).pose
-    qaCommands += 1
-    await callQa(page, 'persistence.flush')
-    integrity = await scanSaveStore(page, sessionId)
-    await page.goto(`/?${new URLSearchParams({ session: sessionId }).toString()}`)
-    await page.locator('body').waitFor()
-    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 60_000 })
-    const poseAfter = (await callQa<PoseSnapshot>(page, 'gameplay.snapshot')).pose
-    reload = {
-      bootState: await page.locator('body').getAttribute('data-mc-compose-boot'),
-      worldSource: await page.locator('#game-canvas').getAttribute('data-world-source'),
-      moved: Math.hypot(poseAfter.feetPosition.x - poseBefore.feetPosition.x, poseAfter.feetPosition.z - poseBefore.feetPosition.z),
+  if (!crashed && !stalled) {
+    try {
+      heapEnd = await readHeapBytes(page)
+      await page.waitForTimeout(1000)
+      poseBefore = (await callQa<PoseSnapshot>(page, 'gameplay.snapshot')).pose
+      qaCommands += 1
+      const endFlushStartedAt = Date.now()
+      await callQa(page, 'persistence.flush', null, FLUSH_TIMEOUT_MS)
+      endFlushMs = Date.now() - endFlushStartedAt
+      integrity = await scanSaveStore(page, sessionId)
+      writeResult('soak-partial', { integrity, poseBefore, heapEnd, durationSeconds })
+      try {
+        await page.goto(`/?${new URLSearchParams({ session: sessionId }).toString()}`)
+        await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 60_000 })
+        const poseAfter = (await callQa<PoseSnapshot>(page, 'gameplay.snapshot')).pose
+        reload = {
+          bootState: await page.locator('body').getAttribute('data-mc-compose-boot'),
+          worldSource: await page.locator('#game-canvas').getAttribute('data-world-source'),
+          moved: Math.hypot(poseAfter.feetPosition.x - poseBefore.feetPosition.x, poseAfter.feetPosition.z - poseBefore.feetPosition.z),
+        }
+      } catch (error) {
+        errors.push(`reload failed: ${String(error)}`)
+        reload = { bootState: 'failed', worldSource: null, moved: null }
+      }
+    } catch (error) {
+      errors.push(`end-of-soak checks failed: ${String(error)}`)
     }
   }
 
-  const corruptSaves = crashed ? null : (integrity?.corrupt.length ?? 0) + (integrity?.hasHead === true ? 0 : 1)
-    + (reload?.worldSource === 'persisted' && (reload.moved ?? Infinity) < 2 ? 0 : 1)
+  const corruptSaves = crashed || integrity === undefined || reload === undefined
+    ? null
+    : integrity.corrupt.length + (integrity.hasHead ? 0 : 1)
+      + (reload.worldSource === 'persisted' && (reload.moved ?? Infinity) < 2 ? 0 : 1)
   writeResult('soak', {
     kind: 'soak',
     context,
@@ -154,6 +185,8 @@ test(`soak ${String(SOAK_SECONDS)} s`, async ({ page, browser }) => {
     stalled,
     corruptSaves,
     integrity,
+    endFlushMs,
+    flushMs,
     reload,
     qaStateChangingCommands: qaCommands,
     frames: frameStats(allDts),
@@ -161,5 +194,6 @@ test(`soak ${String(SOAK_SECONDS)} s`, async ({ page, browser }) => {
     heapBytes: { start: heapStart, end: heapEnd, ratio: heapEnd / heapStart },
     samples,
   })
+
   expect(crashed).toBe(false)
 })

@@ -5,7 +5,8 @@ import { join } from 'node:path'
 
 import type { Page } from '@playwright/test'
 
-export const RESULT_DIR: string = join(process.cwd(), 'test-results', 'perf')
+// Not under test-results/: Playwright empties its output directory at the start of every run, which would delete the previous spec's measurements.
+export const RESULT_DIR: string = join(process.cwd(), 'perf-results')
 
 /** A host with this 1-minute load cannot give comparable software-rendering numbers (plan §9.3). */
 export const MAX_LOAD_1M = 30
@@ -86,7 +87,15 @@ export const sessionUrl = (sessionId: string, streamRadius?: number): string => 
   return `/?${parameters.toString()}`
 }
 
-export const callQa = <A>(page: Page, command: string, input: number | null = null): Promise<A> =>
+const QA_TIMEOUT_MS = 180_000
+
+/** A QA call is answered at a frame boundary, so a wedged page never answers; bound the wait and say so. */
+export const callQa = <A>(page: Page, command: string, input: number | null = null, timeoutMs: number = QA_TIMEOUT_MS): Promise<A> =>
+  Promise.race([callQaUnbounded<A>(page, command, input), new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error(`QA ${command} unanswered after ${String(timeoutMs)} ms`)), timeoutMs).unref()
+  })])
+
+const callQaUnbounded = <A>(page: Page, command: string, input: number | null = null): Promise<A> =>
   page.evaluate(async ({ commandName, commandInput }) => {
     const transport = (window as unknown as {
       __NERIMA_GAMES_QA__?: {
@@ -100,26 +109,27 @@ export const callQa = <A>(page: Page, command: string, input: number | null = nu
     return result.value
   }, { commandName: command, commandInput: input }) as Promise<A>
 
+/**
+ * Records the interval between game frames. The game stamps `data-frames` on
+ * <body> once per frame it finishes, so an attribute observer sees exactly the
+ * frames the player sees; a requestAnimationFrame loop of our own also fires
+ * for callbacks the game never turned into a frame.
+ */
 export const startFrameRecorder = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    const w = window as unknown as { __perfDt: Array<number>; __perfRun: boolean }
-    w.__perfDt = []
-    w.__perfRun = true
-    let last = performance.now()
-    const tick = (now: number): void => {
-      if (!w.__perfRun) return
-      w.__perfDt.push(now - last)
-      last = now
-      requestAnimationFrame(tick)
-    }
-    requestAnimationFrame(tick)
+    const w = window as unknown as { __perfStamps: Array<number>; __perfObserver?: MutationObserver }
+    w.__perfObserver?.disconnect()
+    w.__perfStamps = [performance.now()]
+    const observer = new MutationObserver(() => { w.__perfStamps.push(performance.now()) })
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-frames'] })
+    w.__perfObserver = observer
   })
 
 export const stopFrameRecorder = (page: Page): Promise<Array<number>> =>
   page.evaluate(() => {
-    const w = window as unknown as { __perfDt: Array<number>; __perfRun: boolean }
-    w.__perfRun = false
-    return w.__perfDt
+    const w = window as unknown as { __perfStamps: Array<number>; __perfObserver?: MutationObserver }
+    w.__perfObserver?.disconnect()
+    return w.__perfStamps.slice(1).map((stamp, index) => stamp - (w.__perfStamps[index] ?? stamp))
   })
 
 export interface HeapReading {
