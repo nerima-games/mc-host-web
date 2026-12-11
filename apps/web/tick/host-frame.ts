@@ -7,6 +7,7 @@ import { Effect } from 'effect'
 import type { FixedStepFrame, FixedStepFrameLoop, FixedStepTick } from './fixed-step-frame'
 import { readFrameTiming, type FrameTiming } from './frame-input'
 import type { MutableState } from '../mutable-state'
+import type { NativeInputQueueState } from '../native-input-queue'
 
 /** `halt` ends the frame's ticks and skips its presentation. */
 export type HostFrameTickOutcome = 'continue' | 'halt'
@@ -20,12 +21,13 @@ export type HostPresentedFrame = FixedStepFrame & {
 export type HostFrameContext<TickError, PresentError> = {
   readonly input: Pick<InputServiceApi, 'snapshot' | 'endFrame'>
   readonly fixedStep: Pick<FixedStepFrameLoop, 'runFrame'>
+  readonly nativeInputQueue?: MutableState<NativeInputQueueState> & { readonly generation?: () => number }
   /** The previous frame's instant; the frame reads and advances it once. */
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly firstFrameSecs: number
   readonly clampDelta: (raw: number) => DeltaTimeSecs
   readonly look: (input: InputSnapshot, frameDeltaSecs: DeltaTimeSecs) => void
-  readonly tick: (tick: FixedStepTick) => Effect.Effect<HostFrameTickOutcome, TickError>
+  readonly tick: (tick: FixedStepTick, nativeInputQueue: MutableState<NativeInputQueueState> | undefined) => Effect.Effect<HostFrameTickOutcome, TickError>
   /** False while the game is paused: a paused frame draws nothing. */
   readonly presents: () => boolean
   readonly present: (frame: HostPresentedFrame) => Effect.Effect<void, PresentError>
@@ -41,7 +43,29 @@ export const runHostFrame = <TickError, PresentError>(
   context: HostFrameContext<TickError, PresentError>,
   nowSecs: MonotonicTimeSecs,
 ): Effect.Effect<void, TickError | PresentError | FixedStepFailure> => Effect.gen(function* () {
-  const frameInput = yield* context.input.snapshot
+  const { frameInput, nativeInputQueue } = yield* Effect.sync(() => {
+    // Keep the service reading and native cutoff in the same synchronous turn.
+    const frameInput = Effect.runSync(context.input.snapshot)
+    const live = context.nativeInputQueue
+    if (live === undefined) return { frameInput, nativeInputQueue: undefined }
+    let remaining = live.get()
+    let generation = live.generation?.()
+    const nativeInputQueue: MutableState<NativeInputQueueState> = {
+      get: () => {
+        const current = live.get()
+        if (generation !== live.generation?.()) remaining = { attack: 0, use: 0 }
+        return { attack: Math.min(current.attack, remaining.attack), use: Math.min(current.use, remaining.use) }
+      },
+      set: (next) => {
+        const current = live.get()
+        const available = nativeInputQueue.get()
+        live.set({ attack: current.attack - (available.attack - next.attack), use: current.use - (available.use - next.use) })
+        remaining = next
+        generation = live.generation?.()
+      },
+    }
+    return { frameInput, nativeInputQueue }
+  })
   yield* Effect.gen(function* () {
     const timing = readFrameTiming(
       nowSecs,
@@ -54,7 +78,7 @@ export const runHostFrame = <TickError, PresentError>(
     let halted = false
     const stepped = yield* context.fixedStep.runFrame({ nowSecs, input: frameInput }, (tick) => Effect.gen(function* () {
       if (halted) return
-      halted = (yield* context.tick(tick)) === 'halt'
+      halted = (yield* context.tick(tick, nativeInputQueue)) === 'halt'
     }))
     if (halted || !context.presents()) return
     yield* context.present({ ...stepped, timing, nowSecs })

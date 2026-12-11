@@ -87,6 +87,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
     yield* runHostFrame({
       input: context.input,
       fixedStep: context.fixedStep,
+      nativeInputQueue: context.h5a.state.nativeInputQueue,
       previousFrameSecs: context.previousFrameSecs,
       firstFrameSecs: context.firstFrameSecs,
       clampDelta: context.clampDelta,
@@ -94,11 +95,11 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       look: (frameInput, frameDeltaSecs) => {
         if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty()
       },
-      tick: ({ input, tick }) => Effect.gen(function* () {
+      tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
         // Counted per tick: dropped-item pickup eligibility is in ticks.
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
-        const frame = runTickFrameInput(context.h5a, nowSecs, input)
+        const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue: nativeInputQueue! } }, nowSecs, input)
         if (frame === undefined) return 'continue' as const
         const movement = yield* runTickPlayerMovement(context.h5a, frame)
         // A defected tick stage has already failed the boot; the frame stops there.
