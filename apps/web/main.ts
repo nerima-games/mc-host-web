@@ -592,10 +592,18 @@ const bootGame = async (
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   const spawnPose = await Effect.runPromise(world.player.pose)
   const STREAM_RADIUS_CHUNKS = configureHostWorldCanvas(canvas, activeSeed, restored !== undefined, softwareRenderer)
+  let displayedStreamRadius = STREAM_RADIUS_CHUNKS
   let chunksStreamedIn = 0
   let chunksDropped = 0
   const { streamAround, retainDimensionResidents } = makeChunkStreaming({
-    streamRadiusChunks: STREAM_RADIUS_CHUNKS,
+    streamRadiusChunks: () => {
+      const radius = playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS
+      if (radius !== displayedStreamRadius) {
+        canvas.setAttribute('data-stream-radius', String(radius))
+        displayedStreamRadius = radius
+      }
+      return radius
+    },
     activeSeed,
     canvas,
     coordinator: hostWorldWrite.coordinator,

@@ -74,6 +74,41 @@ const chunkContext = (events: Array<string>): ChunkStreamingContext => ({
 })
 
 describe('chunk streaming', () => {
+  it('applies radius changes independently across dimensions', async () => {
+    const events: string[] = []
+    let radius = 0
+    const current = chunkContext(events)
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => radius,
+      activeSeed: 71,
+      canvas: { setAttribute: () => {} },
+      coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
+        world: WorldId('chunk-radius-change'), owners: gameplayOwnerRegistrations(),
+      })),
+      villagerResidents: new Map(),
+      saveCoordinator: { retainChunk: () => { events.push('retain') } },
+      getMarkSessionDirty: () => () => {},
+      markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0,
+      setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0,
+      setChunksDropped: () => {},
+    })
+
+    await Effect.runPromise(streaming.streamAround(current, 0, 0))
+    radius = 1
+    await Effect.runPromise(streaming.streamAround(current, 0, 0))
+    expect(current.streamLoaded.size).toBe(9)
+    radius = 0
+    await Effect.runPromise(streaming.streamAround(current, 0, 0))
+    expect([...current.streamLoaded]).toEqual(['0,0'])
+    expect(events.filter((event) => event === 'retain')).toHaveLength(8)
+    const otherDimension = { ...chunkContext(events), dimension: 'end' as const }
+    radius = 1
+    await Effect.runPromise(streaming.streamAround(otherDimension, 0, 0))
+    expect(otherDimension.streamLoaded.size).toBe(9)
+    expect(current.streamLoaded.size).toBe(1)
+  })
   it('counts and notifies partial publication once when a later chunk fails and is retried', async () => {
     const owner = await Effect.runPromise(makeWorldCommitCoordinator({
       world: WorldId('chunk-streaming-partial-retry'),
@@ -92,7 +127,7 @@ describe('chunk streaming', () => {
     const counters = { streamed: 0, dropped: 0 }
     const attributes = new Map<string, string>()
     const streaming = makeChunkStreaming({
-      streamRadiusChunks: 1,
+      streamRadiusChunks: () => 1,
       activeSeed: 71,
       coordinator,
       canvas: { setAttribute: (name, value) => { attributes.set(name, value) } },
@@ -176,7 +211,7 @@ describe('chunk streaming', () => {
     const counters = { streamed: 0, dropped: 0 }
     const villagerResidents = new Map<string, PersistedVillager>()
     const streaming = makeChunkStreaming({
-      streamRadiusChunks: 0,
+      streamRadiusChunks: () => 0,
       activeSeed: 71,
       coordinator,
       canvas: { setAttribute: () => { events.push('attribute') } },
@@ -228,6 +263,45 @@ describe('chunk streaming', () => {
     ))).state).toEqual(intervening)
   })
 
+  it('uses the latest radius on the next pass after an in-flight change', async () => {
+    const events: string[] = []
+    const started = Deferred.makeUnsafe<void>()
+    const resume = Deferred.makeUnsafe<void>()
+    const base = chunkContext(events)
+    let radius = 1
+    let first = true
+    const context: ChunkStreamingContext = {
+      ...base,
+      chunkStore: { ...base.chunkStore, load: (coord) => Effect.gen(function* () {
+        if (first) {
+          first = false
+          yield* Deferred.succeed(started, undefined)
+          yield* Deferred.await(resume)
+        }
+        return yield* base.chunkStore.load(coord)
+      }) },
+    }
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => radius, activeSeed: 71,
+      canvas: { setAttribute: () => {} },
+      coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
+        world: WorldId('radius-in-flight'), owners: gameplayOwnerRegistrations(),
+      })),
+      villagerResidents: new Map(), saveCoordinator: { retainChunk: () => {} },
+      getMarkSessionDirty: () => () => {}, markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0, setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0, setChunksDropped: () => {},
+    })
+    const fiber = Effect.runFork(streaming.streamAround(context, 0, 0))
+    await Effect.runPromise(Deferred.await(started))
+    radius = 0
+    await Effect.runPromise(Deferred.succeed(resume, undefined))
+    await Effect.runPromise(Fiber.join(fiber))
+    expect(context.streamLoaded.size).toBe(9)
+    await Effect.runPromise(streaming.streamAround(context, 0, 0))
+    expect([...context.streamLoaded]).toEqual(['0,0'])
+  })
+
   it('interrupts an in-flight load without marking it loaded or unloading and can retry it', async () => {
     const events: string[] = []
     const started = Deferred.makeUnsafe<void>()
@@ -238,7 +312,7 @@ describe('chunk streaming', () => {
     const counters = { streamed: 0, dropped: 0 }
     const attributes = new Map<string, string>()
     const streaming = makeChunkStreaming({
-      streamRadiusChunks: 0,
+      streamRadiusChunks: () => 0,
       activeSeed: 71,
       coordinator,
       canvas: { setAttribute: (name, value) => { attributes.set(name, value) } },
@@ -310,7 +384,7 @@ describe('chunk streaming', () => {
       owners: gameplayOwnerRegistrations(),
     }))
     const streaming = makeChunkStreaming({
-      streamRadiusChunks: 0,
+      streamRadiusChunks: () => 0,
       activeSeed: 71,
       canvas: { setAttribute: (name, value) => { attributes.set(name, value) } },
       coordinator,
@@ -350,7 +424,7 @@ describe('chunk streaming', () => {
   describe('chunk store failures', () => {
     const streamingFor = async (events: Array<string>, counters: { streamed: number; dropped: number }) =>
       makeChunkStreaming({
-        streamRadiusChunks: 0,
+        streamRadiusChunks: () => 0,
         activeSeed: 71,
         canvas: { setAttribute: () => {} },
         coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
@@ -485,7 +559,7 @@ describe('chunk render attachment wiring', () => {
       >({ ...THREE, WebGLRenderer: GpuSurface }, {}, { width: 64, height: 64 }, new THREE.Texture())
       const counters = { streamed: 0, dropped: 0 }
       const streaming = makeChunkStreaming({
-        streamRadiusChunks: 1,
+        streamRadiusChunks: () => 1,
         // Overworld streaming always runs the village search, whose sampling
         // count depends on the seed; this test checks no villagers, so it uses
         // a seed with a short search (2880 surface samples against 8640 for 71).
