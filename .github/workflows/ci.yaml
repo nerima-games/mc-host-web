@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, end-retained-validation-20261211]
   pull_request:
 
 permissions:
