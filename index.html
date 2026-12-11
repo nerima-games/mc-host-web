@@ -3,6 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- GitHub Pages cannot send response headers, so the policy rides in a meta
+         element. `frame-ancestors` is ignored in a meta policy. `style-src` keeps
+         'unsafe-inline' for the style attributes mx-ui writes (--ui-scale and
+         friends); scripts stay external. `ws://` is limited to loopback because the
+         host accepts a plain ws:// multiplayer server only from a loopback page.
+         A CSP host source cannot name the IPv6 loopback, so only 127.0.0.1 and
+         localhost are listed. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss: ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
     <title>mc-compose — composed frame</title>
     <link rel="icon" href="data:," />
     <style>

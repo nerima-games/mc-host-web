@@ -263,7 +263,7 @@ test('corrupt saved settings warn until a valid change replaces the record', asy
 
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('nerima-games-minecraft')
+      const request = indexedDB.open('tsumiki-lands')
       request.addEventListener('success', () => resolve(request.result), { once: true })
       request.addEventListener('error', () => reject(request.error), { once: true })
     })

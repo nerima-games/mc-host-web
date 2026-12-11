@@ -146,7 +146,7 @@ export const startHost = (
   const boot = route === undefined ? bootTitle(hot) : bootGame(route)
   void boot.catch((error: unknown) => {
     if (error instanceof RequestedSessionNotFoundError) {
-      window.location.replace('/?loadError=missing-session')
+      window.location.replace('./?loadError=missing-session')
       return
     }
     failBoot('boot threw', error)

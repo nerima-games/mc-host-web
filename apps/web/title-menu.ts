@@ -29,6 +29,7 @@ import {
 } from './settings'
 import { createSettingsView } from './settings-view'
 import { listSessions } from './session-persistence'
+import { namespacedKey } from './storage-namespace'
 import { createSessionHref, createUniqueSessionId, sessionHref } from './session-navigation'
 import {
   DATABASE_NAME,
@@ -37,7 +38,7 @@ import {
   type SettingsWriteQueue,
 } from './platform-adapters'
 
-const QUICK_CONTROLS_DISMISSED_KEY = 'mc-host-web/quick-controls-dismissed'
+const QUICK_CONTROLS_DISMISSED_KEY = namespacedKey('quick-controls-dismissed')
 const QUICK_CONTROL_ACTIONS = new Set(['moveForward', 'moveBackward', 'moveLeft', 'moveRight', 'jump', 'openInventory', 'attack', 'use', 'escape'])
 
 export const playerControlHints = (bindings: PlayerSettingsV1['bindings']): {
@@ -321,7 +322,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
       titleStatus.textContent = validation.message
       return
     }
-    const href = new URL(sessionHref(multiplayerWorld.value), window.location.origin)
+    const href = new URL(sessionHref(multiplayerWorld.value), window.location.href)
     href.searchParams.set('multiplayer', validation.url.href)
     href.searchParams.set('player', player)
     href.searchParams.set('multiplayerName', name)

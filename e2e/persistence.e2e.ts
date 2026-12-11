@@ -479,7 +479,7 @@ test('debounces dirty gameplay into a durable save without an explicit flush', a
   }))
   const readPublishedHead = () => page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('nerima-games-minecraft')
+      const request = indexedDB.open('tsumiki-lands')
       request.addEventListener('success', () => resolve(request.result), { once: true })
       request.addEventListener('error', () => reject(request.error), { once: true })
     })

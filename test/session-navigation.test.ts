@@ -39,7 +39,7 @@ describe('session navigation', () => {
   })
 
   it('encodes session ids when constructing a game URL', () => {
-    expect(sessionHref('World / One')).toBe('/?session=World%20%2F%20One')
+    expect(sessionHref('World / One')).toBe('./?session=World%20%2F%20One')
   })
 
   it('round-trips Unicode and reserved characters in creation metadata', () => {

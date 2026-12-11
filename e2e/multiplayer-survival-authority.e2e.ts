@@ -155,7 +155,7 @@ const connectPlayer = async (
   url.searchParams.set('multiplayerName', name)
   const sessionId = await page.locator('body').getAttribute('data-session-id')
   if (sessionId === null) throw new Error('multiplayer session lacks an id')
-  const registrationTokenKey = `mc-compose:multiplayer-registration:${JSON.stringify([serverUrl, sessionId, player])}`
+  const registrationTokenKey = `tsumiki-lands:multiplayer-registration:${JSON.stringify([serverUrl, sessionId, player])}`
   await page.evaluate(({ key, token }) => {
     window.sessionStorage.setItem(key, token)
   }, { key: registrationTokenKey, token: registrationToken })
@@ -443,7 +443,7 @@ test('keeps vehicle movement authoritative across reconnect', async ({ browser }
     await expect(alice.page.locator('#game-canvas'), 'Alice sees Bob disconnect').toHaveAttribute('data-multiplayer-player-count', '1')
     const reconnectedBob = await bob.context.newPage()
     const bobUrl = new URL(bob.url)
-    const bobRegistrationTokenKey = `mc-compose:multiplayer-registration:${JSON.stringify([serverUrl, bob.sessionId, 'survival-bob'])}`
+    const bobRegistrationTokenKey = `tsumiki-lands:multiplayer-registration:${JSON.stringify([serverUrl, bob.sessionId, 'survival-bob'])}`
     await reconnectedBob.goto(bobUrl.origin)
     await reconnectedBob.evaluate(({ key, token }) => {
       window.sessionStorage.setItem(key, token)

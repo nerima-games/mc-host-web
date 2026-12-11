@@ -24,12 +24,21 @@ if (files.length === EMPTY_COUNT) {
 }
 
 const entryHtml = 'index.html'
+// GitHub Pages serves 404.html for unknown paths and skips Jekyll when
+// .nojekyll exists; both must ship, and no other HTML page may.
+const pagesStaticHtml = new Set(['404.html'])
+const requiredPagesFiles = ['404.html', '.nojekyll']
 const htmlFiles = files.filter((file) => file.endsWith('.html'))
 if (!htmlFiles.includes(entryHtml)) {
   throw new Error('Production web output is missing index.html')
 }
 
-const unexpectedHtml = htmlFiles.filter((file) => file !== entryHtml)
+const missingPagesFiles = requiredPagesFiles.filter((file) => !files.includes(file))
+if (missingPagesFiles.length > 0) {
+  throw new Error(`Production web output is missing GitHub Pages files: ${missingPagesFiles.join(', ')}`)
+}
+
+const unexpectedHtml = htmlFiles.filter((file) => file !== entryHtml && !pagesStaticHtml.has(file))
 const developmentArtifacts = files.filter((file) =>
   file.startsWith('apps/render-preview/')
   || file.startsWith('apps/shader-probe/')
