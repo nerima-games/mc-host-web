@@ -53,13 +53,14 @@ import {
 } from './settings'
 import { loadSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import type { SessionRoute } from './session-navigation'
+import { STORAGE_NAMESPACE } from './storage-namespace'
 
 /**
  * The boot-level constants the browser host and the platform-adapters factory
  * both need. They live here rather than in `main.ts` so that `main.ts` can
  * import the factory without the factory importing `main.ts` back (a cycle).
  */
-export const DATABASE_NAME: IndexedDbDatabaseName = IndexedDbDatabaseName('nerima-games-minecraft')
+export const DATABASE_NAME: IndexedDbDatabaseName = IndexedDbDatabaseName(STORAGE_NAMESPACE)
 export const MISSING_SESSION_ERROR = 'The requested saved world could not be found.'
 export class RequestedSessionNotFoundError extends Error {}
 

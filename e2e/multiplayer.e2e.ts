@@ -319,7 +319,7 @@ const connectPage = async (
     if (serverUrl === null || player === null) throw new Error('multiplayer URL lacks auth fields')
     const sessionId = await page.locator('body').getAttribute('data-session-id')
     if (sessionId === null) throw new Error('multiplayer session lacks an id')
-    const key = `mc-compose:multiplayer-registration:${JSON.stringify([serverUrl, sessionId, player])}`
+    const key = `tsumiki-lands:multiplayer-registration:${JSON.stringify([serverUrl, sessionId, player])}`
     await page.evaluate(({ key: storageKey, token }) => {
       window.sessionStorage.setItem(storageKey, token)
     }, { key, token: registrationToken })

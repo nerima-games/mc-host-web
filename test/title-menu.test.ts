@@ -297,7 +297,7 @@ describe('title menu boot', () => {
     const dismiss = root?.find('data-onboarding-action', 'PersistQuickControlsDismissal')
     expect(dismiss).toBeDefined()
     dismiss?.click()
-    expect(state.window.localStorage.setItem).toHaveBeenCalledExactlyOnceWith('mc-host-web/quick-controls-dismissed', 'true')
+    expect(state.window.localStorage.setItem).toHaveBeenCalledExactlyOnceWith('tsumiki-lands:quick-controls-dismissed', 'true')
     expect(root?.attributes.has('hidden')).toBe(true)
   })
 
@@ -473,7 +473,7 @@ describe('player onboarding', () => {
     const first = makeOnboarding(storage)
     expect(Result.isSuccess(first.installed)).toBe(true)
     first.parent.find('data-onboarding-action', 'PersistQuickControlsDismissal')?.click()
-    expect(values.get('mc-host-web/quick-controls-dismissed')).toBe('true')
+    expect(values.get('tsumiki-lands:quick-controls-dismissed')).toBe('true')
     const second = makeOnboarding(storage)
     const root = second.parent.find('data-mx-ui', 'onboarding')
     expect(root?.attributes.has('hidden')).toBe(true)

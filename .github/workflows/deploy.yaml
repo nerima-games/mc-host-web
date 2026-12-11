@@ -1,0 +1,204 @@
+name: Deploy
+
+# Publishes the production web build to GitHub Pages when a `v*` tag is pushed.
+# `release.yaml` pushes that tag with GITHUB_TOKEN, and a push made with that
+# token does not start other workflows, so `release.yaml` dispatches this
+# workflow with the tag instead. A manual run with an older tag redeploys it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag to publish (also redeploys an earlier version)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  PAGES_BASE_PATH: /mc-host-web/
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check the tag name
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            printf 'Not a version tag: %s\n' "${TAG}" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The deploy tooling comes from the ref this workflow runs from, not from
+      # the tag being built: an older tag has no such scripts, and a rollback
+      # must not depend on what that tag shipped.
+      - name: Checkout the deploy tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: tooling
+          persist-credentials: false
+
+      - name: Use the deploy tooling for the build
+        run: |
+          cp tooling/scripts/pages-size.ts tooling/scripts/verify-pages-size.ts tooling/scripts/write-version-json.ts tooling/scripts/verify-development-pages.mjs scripts/
+
+      - name: Check the tag matches the package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [[ "${TAG}" != "v${version}" ]]; then
+            printf 'Tag %s does not match package.json version %s\n' "${TAG}" "${version}" >&2
+            exit 1
+          fi
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+
+      - name: Set up Nix
+        uses: ./.github/actions/nix-setup
+        with:
+          cachix-cache: ${{ vars.CACHIX_CACHE }}
+
+      - name: Configure GitHub Packages authentication
+        run: |
+          pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+          npm config set --location=user //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: nix develop --command pnpm install --frozen-lockfile
+
+      - name: Build the production site
+        run: nix develop --command pnpm build:web
+
+      - name: Write version.json
+        run: |
+          COMMIT_SHA="$(git rev-parse HEAD)" nix develop --command pnpm exec tsx scripts/write-version-json.ts dist/web
+
+      - name: Verify the output and this version's size
+        run: |
+          nix develop --command node scripts/verify-development-pages.mjs
+          nix develop --command pnpm exec tsx scripts/verify-pages-size.ts dist/web version "${PAGES_BASE_PATH}"
+
+      # Zipped before the older assets are merged in, so each release carries
+      # only its own files and the next deploy can take them back out.
+      - name: Zip this version
+        run: |
+          mkdir -p release-site
+          (cd dist/web && zip -qr "${GITHUB_WORKSPACE}/release-site/site.zip" .)
+
+      # Pages replaces the whole site on every deploy. A browser holding another
+      # version's index.html would otherwise 404 on the lazily loaded files of
+      # the version it started with. The two newest other published versions
+      # are merged, so a rollback keeps the version it replaces and a new
+      # deploy keeps the two before it.
+      - name: Merge the other recent versions' assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          released="$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 100 --json tagName --jq '.[].tagName')"
+          mapfile -t others < <(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<<"${released}" | grep -vxF "${TAG}" | sort -rV || true)
+          merged=0
+          for tag in "${others[@]}"; do
+            if [[ "${merged}" -ge 2 ]]; then
+              break
+            fi
+            assets="$(gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')"
+            if ! grep -qxF site.zip <<<"${assets}"; then
+              printf '::notice::%s has no site.zip, so its assets are not merged\n' "${tag}"
+              continue
+            fi
+            gh release download "${tag}" --repo "${GITHUB_REPOSITORY}" --pattern site.zip --dir "previous-sites/${tag}"
+            unzip -q -n "previous-sites/${tag}/site.zip" 'assets/*' -d dist/web
+            merged=$((merged + 1))
+            printf 'Merged assets of %s\n' "${tag}"
+          done
+
+      - name: Verify the whole site's size
+        run: nix develop --command pnpm exec tsx scripts/verify-pages-size.ts dist/web site "${PAGES_BASE_PATH}"
+
+      - name: Upload the Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist/web
+          # `.nojekyll` is a dotfile; the action leaves dotfiles out by default.
+          include-hidden-files: true
+
+      - name: Upload this version's zip
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-site
+          path: release-site/site.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  attach:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download this version's zip
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-site
+          path: release-site
+
+      - name: Attach site.zip to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${TAG}" --notes "Static site for ${TAG}."
+          fi
+          gh release upload "${TAG}" release-site/site.zip --repo "${GITHUB_REPOSITORY}" --clobber

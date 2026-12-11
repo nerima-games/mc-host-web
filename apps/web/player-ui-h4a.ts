@@ -358,7 +358,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     saveQuitButton.setAttribute('disabled', '')
     clearError()
     void Promise.all([context.requestFlush(), context.drainSettingsWrites()])
-      .then(() => { if (!disposed) context.window.location.assign('/') })
+      .then(() => { if (!disposed) context.window.location.assign('./') })
       .catch((cause: unknown) => {
         if (disposed) return
         reportError('Save failed. Your world is still open; please try again.')

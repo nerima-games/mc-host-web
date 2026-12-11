@@ -223,7 +223,7 @@ describe('pointer lock pause menu', () => {
     state.click('save-and-quit')
     expect(state.requestFlush).toHaveBeenCalledOnce()
     expect(state.drainSettingsWrites).toHaveBeenCalledOnce()
-    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('/'))
+    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
   })
 
   it('opens the host settings dialog from Options without waiting for a frame', () => {
@@ -458,7 +458,7 @@ describe('pointer lock pause menu', () => {
     await Promise.resolve()
     expect(state.assign).not.toHaveBeenCalled()
     settingsSave.resolve()
-    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('/'))
+    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
     expect(quit.hasAttribute('aria-busy')).toBe(false)
     expect(quit.hasAttribute('disabled')).toBe(false)
   })
@@ -477,7 +477,7 @@ describe('pointer lock pause menu', () => {
     expect(state.assign).not.toHaveBeenCalled()
     expect(state.parent.findAction('save-and-quit').hasAttribute('disabled')).toBe(false)
     state.click('save-and-quit')
-    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('/'))
+    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
     expect(state.errorText()).toBe('')
   })
 

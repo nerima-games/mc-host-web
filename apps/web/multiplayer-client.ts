@@ -69,6 +69,7 @@ import {
 import { enchantedItemWithLevels } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
+import { namespacedKey } from './storage-namespace'
 import type { OwnerBackedWorld } from './owner-backed-services'
 import {
   initialSleepRuntimeState,
@@ -150,13 +151,13 @@ export const multiplayerReconnectTokenKey = (
   url: string,
   worldId: string,
   player: PlayerId,
-): string => `mc-compose:multiplayer-reconnect:${JSON.stringify([url, worldId, String(player)])}`
+): string => namespacedKey(`multiplayer-reconnect:${JSON.stringify([url, worldId, String(player)])}`)
 
 export const multiplayerRegistrationTokenKey = (
   url: string,
   worldId: string,
   player: string,
-): string => `mc-compose:multiplayer-registration:${JSON.stringify([url, worldId, player])}`
+): string => namespacedKey(`multiplayer-registration:${JSON.stringify([url, worldId, player])}`)
 
 export type MultiplayerCommandIds<CommandIdValue> = Readonly<{
   commandIdFor: (scope: string, sequence: number) => CommandIdValue

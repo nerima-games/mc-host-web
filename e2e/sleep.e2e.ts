@@ -6,7 +6,7 @@ import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const BED_BLOCK_ID = 112
 const AIR_BLOCK_ID = 0
-const DATABASE_NAME = 'nerima-games-minecraft'
+const DATABASE_NAME = 'tsumiki-lands'
 const SAVE_STORE_NAME = 'saves'
 
 type SleepSnapshot = {

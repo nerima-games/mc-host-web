@@ -164,3 +164,22 @@ jobs:
           set -euo pipefail
           git tag "v${VERSION}" "${GITHUB_SHA}"
           git push origin "v${VERSION}"
+
+  deploy:
+    # A push made with GITHUB_TOKEN does not start deploy.yaml, but a
+    # workflow_dispatch made with it does.
+    needs: [detect, tag]
+    if: needs.tag.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the Pages deploy for the new tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.detect.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run deploy.yaml --repo "${GITHUB_REPOSITORY}" --ref "${GITHUB_REF_NAME}" -f "tag=v${VERSION}"
