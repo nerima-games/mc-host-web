@@ -67,3 +67,4 @@ pnpm-debug.log*
 Thumbs.db
 
 # --- Repository-specific entries below this line ---
+pages-smoke-site/

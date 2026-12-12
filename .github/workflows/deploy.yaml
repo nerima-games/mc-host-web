@@ -4,6 +4,7 @@ name: Deploy
 # `release.yaml` pushes that tag with GITHUB_TOKEN, and a push made with that
 # token does not start other workflows, so `release.yaml` dispatches this
 # workflow with the tag instead. A manual run with an older tag redeploys it.
+# Use skip_smoke when rolling back to an older tag.
 on:
   push:
     tags: ["v*"]
@@ -13,6 +14,10 @@ on:
         description: Version tag to publish (also redeploys an earlier version)
         required: true
         type: string
+      skip_smoke:
+        description: Skip smoke tests for rollback
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -174,6 +179,7 @@ jobs:
           retention-days: 1
 
   smoke:
+    if: ${{ !inputs.skip_smoke }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -216,6 +222,7 @@ jobs:
         run: pnpm exec playwright test --config playwright.pages.config.ts
 
   deploy:
+    if: ${{ always() && needs.build.result == 'success' && (needs.smoke.result == 'success' || (inputs.skip_smoke && needs.smoke.result == 'skipped')) }}
     needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 15
