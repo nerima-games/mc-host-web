@@ -156,6 +156,15 @@ jobs:
           # `.nojekyll` is a dotfile; the action leaves dotfiles out by default.
           include-hidden-files: true
 
+      - name: Upload the site for smoke
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: smoke-site
+          path: dist/web
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload this version's zip
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -164,8 +173,50 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  deploy:
+  smoke:
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout smoke tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Download the site
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: smoke-site
+          path: pages-smoke-site/mc-host-web
+
+      - name: Run browser smoke
+        run: pnpm exec playwright test --config playwright.pages.config.ts
+
+  deploy:
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
