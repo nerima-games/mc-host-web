@@ -311,6 +311,7 @@ const connectPage = async (
   url: string,
   registrationToken?: string,
   bootTimeout?: number,
+  diagnostic?: (stage: string, event: string, state?: string) => void,
 ): Promise<void> => {
   if (registrationToken !== undefined) {
     const parsed = new URL(url)
@@ -326,12 +327,26 @@ const connectPage = async (
   }
   await page.goto(url)
   const canvas = page.locator('#game-canvas')
-  await expect(page.locator('body')).toHaveAttribute(
-    'data-mc-compose-boot',
-    'running',
-    bootTimeout === undefined ? undefined : { timeout: bootTimeout },
-  )
-  await expect(canvas).toHaveAttribute('data-multiplayer-connection', 'connected')
+  diagnostic?.('boot-wait', 'start')
+  try {
+    await expect(page.locator('body')).toHaveAttribute(
+      'data-mc-compose-boot',
+      'running',
+      bootTimeout === undefined ? undefined : { timeout: bootTimeout },
+    )
+    diagnostic?.('boot-wait', 'end', 'running')
+  } catch (error) {
+    diagnostic?.('boot-wait', 'end', 'failed; see assertion for observed state')
+    throw error
+  }
+  diagnostic?.('connection-wait', 'start')
+  try {
+    await expect(canvas).toHaveAttribute('data-multiplayer-connection', 'connected')
+    diagnostic?.('connection-wait', 'end', 'connected')
+  } catch (error) {
+    diagnostic?.('connection-wait', 'end', 'failed; see assertion for observed state')
+    throw error
+  }
 }
 
 const startServer = (
@@ -608,6 +623,24 @@ test('synchronizes two Creative browser sessions through the authoritative serve
   // On CI (ubuntu-latest, browser shard 2, workers 1) six passing runs took 40.2–82.7 s
   // (median 62.3 s), three over the 60 s default; 120 s is about 1.45x the slowest run.
   test.setTimeout(120_000)
+  const info = test.info()
+  const testBodyStartMs = Date.now()
+  const activeStages = new Set<string>()
+  const diagnostic = (stage: string, event: string, state?: string): void => {
+    if (event === 'start') activeStages.add(stage)
+    else activeStages.delete(stage)
+    const timeMs = Date.now()
+    console.log(`multiplayer-diagnostic ${JSON.stringify({
+      retry: info.retry,
+      stage,
+      event,
+      timeMs,
+      state,
+      ...(stage === 'reconnect' && event === 'start'
+        ? { remainingMsUpperBound: info.timeout - (timeMs - testBodyStartMs) }
+        : {}),
+    })}`)
+  }
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
   const claimsFile = join(stateDirectory, 'claims.json')
@@ -689,6 +722,7 @@ test('synchronizes two Creative browser sessions through the authoritative serve
   try {
     const aliceCanvas = alice.page.locator('#game-canvas')
     const bobCanvas = bob.page.locator('#game-canvas')
+    diagnostic('initial-sync', 'start')
     await expect(aliceCanvas).toHaveAttribute('data-multiplayer-player-count', '2')
     await expect(bobCanvas).toHaveAttribute('data-multiplayer-player-count', '2')
 
@@ -702,6 +736,7 @@ test('synchronizes two Creative browser sessions through the authoritative serve
         expect.objectContaining({ id: 'multiplayer:alice-e2e', kind: 'player' }),
       ]),
     )
+    diagnostic('initial-sync', 'end')
 
     const aliceSeed = await snapshot(alice.page)
     expect(aliceSeed.ignitionTarget.block).toBe(0)
@@ -728,6 +763,7 @@ test('synchronizes two Creative browser sessions through the authoritative serve
     )
     await expect(bob.page.locator('#multiplayer-chat-log img')).toHaveCount(0)
 
+    diagnostic('chat-51', 'start')
     for (let index = 0; index < 51; index += 1) {
       await alice.page.locator('#multiplayer-chat-input').fill(`bounded message ${index}`)
       await alice.page.locator('#multiplayer-chat-form button').click()
@@ -736,6 +772,7 @@ test('synchronizes two Creative browser sessions through the authoritative serve
     await expect(bob.page.locator('#multiplayer-chat-log li').first()).toHaveText(
       '<Alice> bounded message 1',
     )
+    diagnostic('chat-51', 'end')
 
     const authoritativeX = (await snapshot(alice.page)).pose.feetPosition.x
     await callQa<GameplaySnapshot>(alice.page, 'gameplay.setMultiplayerInvalidPose')
@@ -754,14 +791,17 @@ test('synchronizes two Creative browser sessions through the authoritative serve
       .toBe(0)
     expect(await canvasRevision(alice.page)).toBeGreaterThanOrEqual(revisionAfterBreak)
 
+    diagnostic('bob-leave', 'start')
     await bob.page.close()
     await expect(aliceCanvas).toHaveAttribute('data-multiplayer-player-count', '1')
+    diagnostic('bob-leave', 'end')
 
+    diagnostic('reconnect', 'start')
     const reconnectedBob = await bob.context.newPage()
     // Same concurrent-client contention as Bob's initial join above (Alice's
     // client is still fully live in this context) — confirmed flaky on CI at
     // the bare 5s default (trace: timed out at ~5.2s, still "starting").
-    await connectPage(reconnectedBob, bob.url, undefined, 20_000)
+    await connectPage(reconnectedBob, bob.url, undefined, 20_000, diagnostic)
     await expect(aliceCanvas).toHaveAttribute('data-multiplayer-player-count', '2')
     await expect(reconnectedBob.locator('#game-canvas')).toHaveAttribute(
       'data-multiplayer-player-count',
@@ -771,7 +811,9 @@ test('synchronizes two Creative browser sessions through the authoritative serve
       .toBe(0)
     expect(await canvasRevision(reconnectedBob)).toBeGreaterThanOrEqual(revisionAfterBreak)
     await expect.poll(async () => (await snapshot(reconnectedBob)).ignitionTarget.block).toBe(0)
+    diagnostic('reconnect', 'end')
   } finally {
+    for (const stage of activeStages) diagnostic(stage, 'interrupted')
     await playerContext.close()
     await stopServer(server.process)
     await rm(stateDirectory, { recursive: true, force: true })
