@@ -44,7 +44,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
-test('places one survival block atomically and restores it across reload', async ({ page }) => {
+test('places one survival block atomically and restores it across reload', { tag: ['@ledger:survival/placement'] }, async ({ page }, testInfo) => {
   await clearDatabase(page)
   await startGameSession(page, SESSION_ID)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -75,6 +75,7 @@ test('places one survival block atomically and restores it across reload', async
 
   const placed = await snapshot(page)
   await callQa(page, 'persistence.flush')
+  const beforeReload = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)
   await page.reload()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
@@ -85,4 +86,8 @@ test('places one survival block atomically and restores it across reload', async
     block: STONE_BLOCK_ID,
   })
   expect(inventoryCount(restored, 'stone')).toBe(1)
+  const afterReload = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)
+  if (beforeReload !== undefined && afterReload !== undefined) {
+    testInfo.annotations.push({ type: 'qa-state-changes', description: String(beforeReload + afterReload) })
+  }
 })

@@ -88,7 +88,7 @@ const pressStart = async (page: Page, axes: ReadonlyArray<number> = NEUTRAL.axes
   await setPad(page, { pressed: [], axes })
 }
 
-test('gamepad sticks move and turn the player, and the face button jumps and lands', async ({ page }) => {
+test('gamepad sticks move and turn the player, and the face button jumps and lands', { tag: ['@audit:HW2/gamepad'] }, async ({ page }, testInfo) => {
   await installGamepad(page)
   await startGameSession(page, 'gamepad-movement')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -145,6 +145,8 @@ test('gamepad sticks move and turn the player, and the face button jumps and lan
   )
   expect(landed.pose.feetPosition.y).toBeCloseTo(beforeJump.pose.feetPosition.y, 1)
   await setPad(page, null)
+  const changes = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)
+  if (changes !== undefined) testInfo.annotations.push({ type: 'qa-state-changes', description: String(changes) })
 })
 
 test('standard Start pauses and closes settings before dismissing pause', async ({ page }) => {

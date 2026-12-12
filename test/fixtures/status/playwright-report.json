@@ -1,0 +1,78 @@
+{
+  "suites": [
+    {
+      "specs": [
+        {
+          "title": "pointer lock loss pauses within one frame",
+          "ok": true,
+          "tags": [
+            "ux:4"
+          ],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [
+                {
+                  "type": "status-value",
+                  "description": "1"
+                },
+                {
+                  "type": "status-threshold",
+                  "description": "1"
+                },
+                {
+                  "type": "status-unit",
+                  "description": "frames"
+                },
+                {
+                  "type": "qa-state-changes",
+                  "description": "0"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium-real-input",
+              "projectName": "chromium-real-input",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10383,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-12T18:12:19.071Z",
+                  "annotations": [
+                    {
+                      "type": "status-value",
+                      "description": "1"
+                    },
+                    {
+                      "type": "status-threshold",
+                      "description": "1"
+                    },
+                    {
+                      "type": "status-unit",
+                      "description": "frames"
+                    },
+                    {
+                      "type": "qa-state-changes",
+                      "description": "0"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "94b99d89eb8b675cb239-958c99390b80d78cc413",
+          "file": "ux/ux-04-pause-within-one-frame.e2e.ts",
+          "line": 6,
+          "column": 1
+        }
+      ]
+    }
+  ]
+}

@@ -146,3 +146,56 @@ jobs:
           path: test-results/
           if-no-files-found: warn
           retention-days: 7
+
+  status:
+    timeout-minutes: 10
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [conformance, ci, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+
+      - name: Download browser results
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: e2e-browser-shard-*
+          path: browser-results
+
+      - name: Convert browser results
+        id: convert
+        shell: bash
+        run: |
+          reports=()
+          for shard in 1 2 3 4; do
+            report="browser-results/e2e-browser-shard-${shard}-of-4/e2e-browser.json"
+            if ! test -s "$report"; then
+              echo "::notice::Browser report missing for shard $shard; status was not published"
+              exit 0
+            fi
+            reports+=("$report")
+          done
+          node scripts/status/playwright-to-status.ts ci status-checks.json "${reports[@]}"
+          if test -s status-checks.json.qa; then
+            echo "qa=$(cat status-checks.json.qa)" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish status
+        if: steps.convert.outputs.publish == 'true'
+        uses: nerima-games/mc-compose/.github/actions/status-publish@0a6348f577619718b0ce142a918dde240db6dc1c
+        with:
+          workflow: ci
+          checks-file: status-checks.json
+          browser: chromium
+          state-changing-qa-commands: ${{ steps.convert.outputs.qa }}
+
