@@ -1,0 +1,70 @@
+import { Effect, Schema } from 'effect'
+import { EntityHealthPoints, PositionAxis, QaOperationNameSchema, isItemType, type QaOperation } from '@nerima-games/mc-kernel'
+import { COW_KIND, SHEEP_KIND, initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
+import { FoodSaturation, HungerPoints, type TimeServiceApi } from '@nerima-games/mc-sim'
+import type { OwnerBackedWorld } from './owner-backed-services'
+import { MAX_SWIMMING_OXYGEN_SECS, type PlayerSwimmingRuntimeState } from './player-swimming-runtime'
+import { makeQaNamespaces } from './qa-surface'
+
+type ScreensDebugDeps = {
+  readonly enabled: boolean
+  readonly world: OwnerBackedWorld
+  readonly time: TimeServiceApi
+  readonly getSwimmingState: () => PlayerSwimmingRuntimeState
+  readonly setSwimmingState: (state: PlayerSwimmingRuntimeState) => void
+  readonly atFrameBoundaryEffect: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E>
+  readonly markSessionDirty: () => void
+  readonly renderPlayerUi: () => void
+}
+
+export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<typeof makeQaNamespaces> => {
+  if (!deps.enabled) return []
+  const frameOperation = <Input extends Schema.Codec<unknown>>(
+    name: string, input: Input, run: (value: Input['Type']) => Effect.Effect<unknown, unknown>,
+  ): QaOperation<Input, typeof Schema.Unknown, unknown> => ({
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)(name), input, output: Schema.Unknown,
+    run: (value) => deps.atFrameBoundaryEffect(Effect.suspend(() => run(value))),
+  })
+  return makeQaNamespaces([{
+    namespace: 'screens.debug',
+    observe: {},
+    command: {
+      setTime: frameOperation('setTime', Schema.Number, (ticks) => Effect.gen(function* () {
+        if (!Number.isSafeInteger(ticks) || ticks < 0) return yield* Effect.fail(new Error('Invalid tick'))
+        const current = yield* deps.time.snapshot
+        yield* deps.time.restore({ ...current, ticks })
+        deps.markSessionDirty()
+        return null
+      })),
+      setVitals: frameOperation('setVitals', Schema.Struct({ health: Schema.Number, hunger: Schema.Number, oxygen: Schema.Number }), (input) => Effect.gen(function* () {
+        const current = yield* deps.world.vitals.snapshot
+        if (!Number.isFinite(input.health) || input.health < 0 || input.health > current.maxHealthPoints
+          || !Number.isFinite(input.hunger) || input.hunger < 0 || input.hunger > current.maxHungerPoints
+          || !Number.isFinite(input.oxygen) || input.oxygen < 0 || input.oxygen > MAX_SWIMMING_OXYGEN_SECS) return yield* Effect.fail(new Error('Invalid vitals'))
+        yield* deps.world.vitals.restore({ ...current, healthPoints: EntityHealthPoints(input.health), hungerPoints: HungerPoints(input.hunger), saturation: FoodSaturation(Math.min(current.saturation, input.hunger)) })
+        deps.setSwimmingState({ ...deps.getSwimmingState(), oxygenSecs: input.oxygen })
+        deps.markSessionDirty()
+        deps.renderPlayerUi()
+        return null
+      })),
+      give: frameOperation('give', Schema.Struct({ item: Schema.String, count: Schema.Number }), (input) => Effect.gen(function* () {
+        if (!isItemType(input.item) || !Number.isSafeInteger(input.count) || input.count <= 0) return yield* Effect.fail(new Error('Invalid item or count'))
+        const leftover = yield* deps.world.inventory.add(input.item, input.count)
+        deps.markSessionDirty()
+        deps.renderPlayerUi()
+        return { leftover }
+      })),
+      spawn: frameOperation('spawn', Schema.Struct({ kind: Schema.Literals(['cow', 'sheep']), x: Schema.Number, y: Schema.Number, z: Schema.Number }), (input) => Effect.gen(function* () {
+        if (![input.x, input.y, input.z].every(Number.isFinite)) return yield* Effect.fail(new Error('Invalid position'))
+        const kind = input.kind === 'cow' ? COW_KIND : SHEEP_KIND
+        const pose = yield* deps.world.player.pose
+        const feetPosition = yield* Effect.try({ try: () => ({
+          x: PositionAxis(pose.feetPosition.x + input.x), y: PositionAxis(pose.feetPosition.y + input.y), z: PositionAxis(pose.feetPosition.z + input.z),
+        }), catch: (error) => error })
+        const entity = yield* deps.world.entities.spawn({ kind, feetPosition, healthPoints: EntityHealthPoints(10), behaviour: initialBehaviourOfKind(kind) })
+        deps.markSessionDirty()
+        return entity
+      })),
+    },
+  }])
+}
