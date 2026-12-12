@@ -155,7 +155,6 @@ import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } f
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { makeScreensDebugNamespaces } from './qa-screens-debug'
-import { makeDebugNamespaces } from './qa-debug'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
@@ -1419,21 +1418,19 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown()
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
-  const debugDeps = {
+  const screensDebug = __SCREENS_DEBUG__ ? makeScreensDebugNamespaces({
     enabled: __SCREENS_DEBUG__, world, time,
     getSwimmingState: hostSwimming.swimmingState.get,
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
-  }
-  const screensDebug = __SCREENS_DEBUG__ ? makeScreensDebugNamespaces(debugDeps) : []
-  const debug = __SCREENS_DEBUG__ ? makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit }) : []
+  }) : []
   const qaInstalled = installPlayerQaSurface({
     render: {
       weather,
       getLightingSnapshot: () => currentChunkContext.lightingSnapshot(),
     },
-    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug, ...debug]),
+    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug]),
     gameplay: {
       commit: gameplayCommit,
       targetingEntitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID,
