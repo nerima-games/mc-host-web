@@ -65,11 +65,72 @@ describe('Playwright status conversion', () => {
     expect(qaStateChanges([report([counted('2'), counted('3')], ['ux:4', 'audit:HW2/gamepad'])])).toBe(5)
     expect(qaStateChanges([report([passed])])).toBeUndefined()
     expect(qaStateChanges([report([counted('-1')])])).toBeUndefined()
-    expect(qaStateChanges([report([skipped])])).toBeUndefined()
+    expect(qaStateChanges([report([skipped])])).toBe(0)
     expect(qaStateChanges([report([passed], [])])).toBeUndefined()
   })
 
-  it('writes output only when every executed tagged test has a QA count', () => {
+  it('publishes failed and skipped checks when their QA counts are missing', () => {
+    const counted = { ...passed, annotations: [{ type: 'qa-state-changes', description: '3' }] }
+    const variants = [
+      { ...failed, annotations: [{ type: 'status-value', description: '2' }] },
+      skipped,
+      flaky,
+    ]
+    const dir = mkdtempSync(join(tmpdir(), 'status-missing-'))
+    try {
+      for (const test of variants) {
+        const input = join(dir, `${test.status}.json`)
+        const output = join(dir, `${test.status}-checks.json`)
+        const data = { suites: [
+          ...report([test]).suites,
+          ...report([counted], ['ledger:survival/placement']).suites,
+        ] }
+        writeFileSync(input, JSON.stringify(data))
+        const notice = execFileSync(process.execPath, ['scripts/status/playwright-to-status.ts', 'ci', output, input], { encoding: 'utf8' })
+        const checks = JSON.parse(readFileSync(output, 'utf8')) as { id: string; verdict: string }[]
+        expect(checks).toMatchObject([
+          { id: 'ux/4', verdict: test.status === 'skipped' ? 'missing' : 'fail' },
+          { id: 'ledger/survival/placement', verdict: 'pass' },
+        ])
+        expect(readFileSync(`${output}.qa`, 'utf8')).toBe('3')
+        expect(notice).toContain('QA count unavailable for: ux/4')
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reads the final attempt annotations once and falls back when absent', () => {
+    const steps = { type: 'status-steps', description: JSON.stringify([
+      { name: 'a', result: 'pass', ms: 1 },
+      { name: 'b', result: 'skip', ms: 2 },
+      { name: 'c', result: 'pass', ms: 3 },
+    ]) }
+    const input = { ...passed, annotations: [steps], results: [{ status: 'passed', annotations: [steps] }] }
+    const check = convert([report([input])], 'ci', measuredAt)[0]!
+    expect(check.steps?.map((step) => step.id)).toEqual(['1', '2'])
+    expect(check.reason).toBe('skip した step: 1 件 (b)')
+    const last = { ...passed, annotations: [{ type: 'status-value', description: '9' }], results: [
+      { status: 'failed', annotations: [{ type: 'status-value', description: '8' }] },
+      { status: 'passed', annotations: [{ type: 'status-value', description: '2' }] },
+    ] }
+    expect(convert([report([last])], 'ci', measuredAt)[0]?.value).toBe(2)
+    expect(convert([report([{ ...passed, annotations: [{ type: 'status-value', description: '7' }] }])], 'ci', measuredAt)[0]?.value).toBe(7)
+  })
+
+  it('ignores untagged tests, uses the last QA value, and maps ledger group', () => {
+    const counted = { ...passed, annotations: [
+      { type: 'qa-state-changes', description: '1' },
+      { type: 'qa-state-changes', description: '4' },
+    ] }
+    const reports = [report([counted], ['ledger:survival/placement']), report([passed], [])]
+    expect(qaStateChanges(reports)).toBe(4)
+    expect(convert(reports, 'ci', measuredAt)).toMatchObject([
+      { id: 'ledger/survival/placement', group: 'ledger' },
+    ])
+  })
+
+  it('refuses output when a passed tagged test has no valid QA count', () => {
     const dir = mkdtempSync(join(tmpdir(), 'status-convert-'))
     try {
       for (const counts of [['0', '2'], ['0', undefined], [undefined, '2'], ['0', '-1']] as const) {

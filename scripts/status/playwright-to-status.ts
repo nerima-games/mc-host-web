@@ -29,10 +29,8 @@ const checkId = (tag: string): string | undefined => {
   return `${group}/${id}`
 }
 
-const annotations = (test: Test): Annotation[] => [
-  ...(test.annotations ?? []),
-  ...test.results.flatMap((result) => result.annotations ?? []),
-]
+const annotations = (test: Test): Annotation[] =>
+  test.results.at(-1)?.annotations ?? test.annotations ?? []
 
 const stepsOf = (raw: string): { steps: Step[]; skipped: string[] } => {
   const data: unknown = JSON.parse(raw)
@@ -124,22 +122,27 @@ export const convert = (reports: Report[], workflow: 'ci' | 'nightly' | 'release
   })
 }
 
-export const qaStateChanges = (reports: Report[]): number | undefined => {
+export const qaStateChanges = (reports: Report[], unmeasured: string[] = []): number | undefined => {
   let total = 0
-  let measured = 0
+  let tagged = false
   for (const report of reports) for (const spec of report.suites.flatMap(collect)) {
-    if (!(spec.tags ?? []).some((tag) => checkId(tag) !== undefined)) continue
+    const ids = (spec.tags ?? []).map(checkId).filter((id): id is string => id !== undefined)
+    if (ids.length === 0) continue
     for (const test of spec.tests) {
-      const values = annotations(test).filter((note) => note.type === 'qa-state-changes')
-      const raw = values.at(-1)?.description
-      if (raw === undefined || !/^[0-9]+$/.test(raw)) return undefined
+      tagged = true
+      const raw = annotations(test).filter((note) => note.type === 'qa-state-changes').at(-1)?.description
+      if (raw === undefined) {
+        if (test.status === 'expected' && test.results.every((result) => result.status === 'passed')) return undefined
+        unmeasured.push(...ids)
+        continue
+      }
+      if (!/^[0-9]+$/.test(raw)) return undefined
       const count = Number(raw)
       if (!Number.isSafeInteger(count) || !Number.isSafeInteger(total + count)) return undefined
       total += count
-      measured++
     }
   }
-  return measured === 0 ? undefined : total
+  return tagged ? total : undefined
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -148,7 +151,9 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     throw new Error('Usage: playwright-to-status.ts <ci|nightly|release> <output> <report...>')
   }
   const reports = files.map((file) => JSON.parse(readFileSync(file, 'utf8')) as Report)
-  const qa = qaStateChanges(reports)
+  const unmeasured: string[] = []
+  const qa = qaStateChanges(reports, unmeasured)
+  if (unmeasured.length > 0) console.log(`::notice::QA count unavailable for: ${[...new Set(unmeasured)].join(', ')}`)
   if (qa === undefined) {
     console.log('::notice::Missing or invalid qa-state-changes annotation; status was not published')
   } else {
