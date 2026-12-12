@@ -85,6 +85,8 @@ const inputSnapshot: InputSnapshot = {
   bindings: defaultBindings(),
   pressed: new Set(),
   justPressed: new Set(),
+  heldActions: new Set(),
+  justTriggeredActions: new Set(),
   uiClicks: new Set(),
   uiClickLandings: [],
   pointerDelta: { x: 0, y: 0 },
