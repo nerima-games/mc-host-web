@@ -52,6 +52,7 @@ export const composeHostStages = async (
 type HostFrameContext = {
   readonly frameBoundary: FrameBoundary<never>
   readonly readNow: () => MonotonicTimeSecs
+  readonly isFrozen?: (() => boolean) | undefined
   readonly renderLoading: (now: MonotonicTimeSecs) => void
   readonly renderSaveIndicator: (now: MonotonicTimeSecs) => void
   readonly pollGamepad: Effect.Effect<unknown, unknown>
@@ -75,6 +76,7 @@ type HostFrameContext = {
 
 export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<void, unknown> =>
   context.frameBoundary.frame(Effect.gen(function* () {
+    if (context.isFrozen?.()) return
     const nowSecs = context.readNow()
     context.renderLoading(nowSecs)
     context.renderSaveIndicator(nowSecs)

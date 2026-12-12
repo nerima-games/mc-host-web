@@ -5,10 +5,11 @@ import { browserClock } from '../clock'
 export const createHostSaveIndicator = (
   indicator: ReturnType<typeof createSaveIndicator>,
   setStatus: (status: SaveStatus) => void,
+  shouldRender: () => boolean = () => true,
 ): ((state: SaveState) => void) => (state) => {
   const status = saveStatus(state, Effect.runSync(browserClock.monotonicSecs))
   setStatus(status)
-  indicator.render(saveStatusMessage(status, status.sinceSecs))
+  if (shouldRender()) indicator.render(saveStatusMessage(status, status.sinceSecs))
 }
 
 export const requestHostSave = (context: {

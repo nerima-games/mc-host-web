@@ -38,7 +38,7 @@ import {
  * is the whole conversion — no epoch is added, and adding one would invite
  * somebody to subtract two monotonic readings taken in different tabs.
  */
-export const browserClock: ClockService = {
+const realBrowserClock: ClockService = {
   // The escape-hatch marker is checked PER LINE, so it sits on the line that
   // carries the reading rather than above it. Learned the hard way: the first
   // draft put both markers on the preceding comment line and the lint gate
@@ -47,11 +47,42 @@ export const browserClock: ClockService = {
   wallClockEpochMillis: Effect.sync(() => EpochMillis(Date.now())), // mc-kernel-allow-time-source
 }
 
+declare const __SCREENS_DEBUG__: boolean
+
+type ScreensClock = {
+  readonly clock: ClockService
+  readonly isFrozen: () => boolean
+  readonly freeze: () => void
+  readonly unfreeze: () => void
+}
+
+export const createScreensClock = (source: ClockService): ScreensClock => {
+  let frozen: { monotonic: number; wall: number } | undefined
+  let monotonicOffset = 0
+  let wallOffset = 0
+  const clock: ClockService = {
+    monotonicSecs: Effect.map(source.monotonicSecs, (now) => MonotonicTimeSecs((frozen?.monotonic ?? now) - monotonicOffset)),
+    wallClockEpochMillis: Effect.map(source.wallClockEpochMillis, (now) => EpochMillis((frozen?.wall ?? now) - wallOffset)),
+  }
+  return {
+    clock,
+    isFrozen: () => frozen !== undefined,
+    freeze: () => {
+      if (frozen === undefined) frozen = { monotonic: Effect.runSync(source.monotonicSecs), wall: Effect.runSync(source.wallClockEpochMillis) }
+    },
+    unfreeze: () => {
+      if (frozen === undefined) return
+      monotonicOffset += Effect.runSync(source.monotonicSecs) - frozen.monotonic
+      wallOffset += Effect.runSync(source.wallClockEpochMillis) - frozen.wall
+      frozen = undefined
+    },
+  }
+}
+
+export const screensClock: ScreensClock | undefined = typeof __SCREENS_DEBUG__ !== 'undefined' && __SCREENS_DEBUG__ ? createScreensClock(realBrowserClock) : undefined
+export const browserClock: ClockService = screensClock?.clock ?? realBrowserClock
+
 /**
  * The Layer `runFrameWith` discharges.
- *
- * `Layer.succeed` rather than `Layer.effect`: the service holds no state, so
- * building it twice would be harmless — but saying so with the constructor is
- * cheaper than making a reader check.
  */
 export const BrowserClockLayer: Layer.Layer<ClockPort> = Layer.succeed(ClockPort, browserClock)

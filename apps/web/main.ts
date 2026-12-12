@@ -82,7 +82,8 @@
  * block edits and mc-render meshing all observe the same mc-worldgen store;
  * dirty chunk notifications are the only render synchronization path.
  */
-import { Context, Effect, Layer, Schema, Scope } from 'effect'
+import { Context, Effect, Layer, Result, Schema, Scope } from 'effect'
+import { QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import {
   BlockAxis,
   blockPosition,
@@ -154,7 +155,8 @@ import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M,
 import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
-import { makeScreensDebugNamespaces } from './qa-screens-debug'
+import { createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
+import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
@@ -215,7 +217,7 @@ import {
   snapshotWitherRuntime,
   witherRenderDescriptors,
 } from '@nerima-games/mc-server/shared'
-import { browserClock } from './clock'
+import { browserClock, screensClock } from './clock'
 import {
   createMultiplayerClient,
   type MultiplayerClientContext,
@@ -305,19 +307,29 @@ const bootGame = async (
 ): Promise<void> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
+  let disposeEarlyQa: (() => void) | undefined
   try {
   const { sessionId } = route
   const gameShell = requireElement('game-shell')
   const pauseRoot = requireElement('pause-root')
   const sessionOnboarding = requireElement('session-onboarding')
   const settingsRoot = requireElement('settings-root')
+  let earlyQa: QaDispatchTransport | undefined
+  const loadingHold = __SCREENS_DEBUG__ ? createScreensLoadingHold(Reflect.get(globalThis, '__SCREENS_LOADING_HOLD__')) : undefined
+  if (loadingHold !== undefined) {
+    const bridge = createHostQaBridge([], makeQaNamespaces([{ namespace: 'screens.debug', observe: {}, command: { holdLoading: loadingHold.operation } }]))
+    if (Result.isFailure(bridge)) throw bridge.failure
+    disposeEarlyQa = installQaDispatch(globalThis, bridge.success.qaBridge)
+    earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
+  }
   startHostSessionDisplay(gameShell, sessionId, { startLoading, reportLoading, failBoot, renderLoading })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
   const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'))
   let saveIndicatorStatus: SaveStatus = IDLE_SAVE_STATUS
-  const enterSaveState = createHostSaveIndicator(saveIndicator, (status) => { saveIndicatorStatus = status })
+  const enterSaveState = createHostSaveIndicator(saveIndicator, (status) => { saveIndicatorStatus = status },
+    __SCREENS_DEBUG__ ? () => !screensClock?.isFrozen() : undefined)
   const captionsParent = requireElement('sound-captions')
   const inventoryParent = requireElement('inventory-root')
   const tradeParent = requireElement('trade-root')
@@ -391,6 +403,7 @@ const bootGame = async (
     worldRenderer,
   } = adapters
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.25 })
+  if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.25')
   let playerSettingsWrites = initialPlayerSettingsWrites(adapters.playerSettings)
   const onboarding = installHostOnboarding(sessionOnboarding, () => playerSettingsWrites.applied.bindings)
   const music = initializeHostMusic(adapters.audioBackend, failBoot)
@@ -656,10 +669,12 @@ const bootGame = async (
   } = redstoneContainerRuntime
 
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
+  if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.5')
   if (!await streamInitialHostChunks(
     streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z), failBoot,
   )) return
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
+  if (__SCREENS_DEBUG__) await loadingHold?.wait('render-preparation-0.75')
 
   const uiFrameState = Effect.runSync(makeUiFrameState)
 
@@ -1419,8 +1434,23 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown()
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
+  let pausedAnimations: Animation[] = []
   const debugDeps = {
-    enabled: __SCREENS_DEBUG__, world, time,
+    enabled: __SCREENS_DEBUG__, world, time, loadingHold: loadingHold!,
+    // The visual freeze does not suspend thunder audio or hidden-tab network traffic.
+    freeze: () => {
+      if (screensClock?.isFrozen()) return
+      screensClock?.freeze()
+      pausedAnimations = document.getAnimations().filter((animation) => animation.playState === 'running')
+      for (const animation of pausedAnimations) animation.pause()
+    },
+    unfreeze: () => {
+      if (!screensClock?.isFrozen()) return
+      screensClock.unfreeze()
+      for (const animation of pausedAnimations) animation.play()
+      pausedAnimations = []
+      saveIndicator.render(saveStatusMessage(saveIndicatorStatus, Effect.runSync(browserClock.monotonicSecs)))
+    },
     getSwimmingState: hostSwimming.swimmingState.get,
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
@@ -1549,6 +1579,14 @@ const bootGame = async (
     },
   }, failBoot)
   if (!qaInstalled) return
+  if (__SCREENS_DEBUG__ && earlyQa !== undefined) {
+    const bootQa = earlyQa
+    const currentQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
+    const currentCounter = Object.getOwnPropertyDescriptor(currentQa, 'stateChangingQaCommands')?.get
+    Object.defineProperty(currentQa, 'stateChangingQaCommands', {
+      get: () => bootQa.stateChangingQaCommands + Number(currentCounter?.call(currentQa)),
+    })
+  }
 
   const { disposeMultiplayer, disposeRuntime } = installPlayerLifecycle({
     document,
@@ -1853,6 +1891,7 @@ const bootGame = async (
     return runHostSessionFrame({
       frameBoundary,
       readNow,
+      isFrozen: __SCREENS_DEBUG__ ? () => screensClock?.isFrozen() ?? false : undefined,
       renderLoading,
       renderSaveIndicator: (nowSecs) => saveIndicator.render(saveStatusMessage(saveIndicatorStatus, nowSecs)),
       pollGamepad: hostGamepad.poll,
@@ -1910,6 +1949,7 @@ const bootGame = async (
   })
   gameplayScopeOwner.relinquish()
   } finally {
+    disposeEarlyQa?.()
     const closing = gameplayScopeOwner.closeIfOwned()
     if (closing !== undefined) await closing
   }
