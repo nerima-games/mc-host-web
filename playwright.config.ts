@@ -21,10 +21,8 @@
  * Carried over from the reference implementation's `playwright.config.ts`
  * ---------------------------------------------------------------------------
  *
- * Chromium only, and SwiftShader. There is no GPU in headless CI, and
- * docs/testing.md §3.3 records the consequence the reference paid for: pointer
- * lock does not work headless, so anything needing mouselook goes through the
- * QA API rather than through real pointer capture.
+ * Chromium uses SwiftShader in headless CI. The chromium-real-input project
+ * exercises mouselook through real pointer capture.
  *
  * The base port is 5181, not the reference's 5180 — `vite.config.ts` explains
  * why. The default here is derived per checkout path rather than fixed at
@@ -124,7 +122,18 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
     },
   },
 
-  projects: [{ name: 'chromium-webgl', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium-webgl',
+      testIgnore: ['ux/**', 'drivers/**', 'nightly/**', 'release/**', 'catalog/**'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'chromium-real-input',
+      testMatch: ['ux/**/*.e2e.ts', 'drivers/**/*.e2e.ts'],
+      use: { ...devices['Desktop Chrome'], channel: 'chromium' },
+    },
+  ],
 
   webServer: [
     {

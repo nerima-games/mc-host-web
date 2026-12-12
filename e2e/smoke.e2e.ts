@@ -304,7 +304,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       QA_GLOBAL_KEY,
     )
 
-    expect(surface?.sort()).toEqual(['dispatch'])
+    expect(surface?.sort()).toEqual(['dispatch', 'stateChangingQaCommands'])
 
     const catalog = await callQa<ReadonlyArray<string>>(page, 'runtime.qaCatalog')
     expect([...catalog].sort()).toEqual([

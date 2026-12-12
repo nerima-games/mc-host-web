@@ -1,0 +1,14 @@
+export const READ_ONLY_QA = [
+  'runtime.qaCatalog',
+  'render.snapshotLighting',
+  'gameplay.snapshot',
+  'gameplay.stickyPistonSnapshot',
+  'gameplay.redstoneFixturesSnapshot',
+  'gameplay.railTrackSnapshot',
+  'gameplay.boatWaterSnapshot',
+  'audio.report',
+  'audio.snapshot',
+] as const
+
+export const isReadOnlyQa = (namespace: string, operation: string): boolean =>
+  (READ_ONLY_QA as readonly string[]).includes(`${namespace}.${operation}`)
