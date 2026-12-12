@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { AIR_BLOCK_ID, BlockAxis, ChunkAxis, QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, blockPosition, chunkCoord } from '@nerima-games/mc-kernel'
 import { makeBrewingService, makeTimeService, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
-import { CHUNK_SIZE_XZ, CHUNK_VOLUME, ChunkCapacity, makeChunkStore, type ChunkBiomeType } from '@nerima-games/mc-worldgen'
+import { CHUNK_HEIGHT, CHUNK_SIZE_XZ, CHUNK_VOLUME, ChunkCapacity, makeChunkStore, type ChunkBiomeType } from '@nerima-games/mc-worldgen'
 import { GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_STATUS_EFFECTS_OWNER_ID, GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGameplayFrameStateForOwner, makeInMemoryWorld, snapshotStatusEffects, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
@@ -45,26 +45,37 @@ describe('world.debug', () => {
     await run('setVitals', { health: 5, hunger: 4, oxygen: 10 })
     expect(Effect.runSync(f.world.vitals.snapshot)).toMatchObject({ healthPoints: 5, hungerPoints: 4 })
     const position = blockPosition(BlockAxis(1), BlockAxis(10), BlockAxis(1))
-    for (const block of ['stone', 'air'] as const) {
+    for (const block of ['stone', 'stone', 'air'] as const) {
       await run('setBlock', { block, x: 1, y: 10, z: 1 })
       expect(Effect.runSync(f.chunkStore.getBlock(position))).toMatchObject({ block: Option.getOrThrow(blockIdOf(block)) })
     }
+    const pose = Effect.runSync(f.world.player.pose)
     await run('spawn', { kind: 'zombie', x: 1, y: 0, z: 0 })
-    expect(Effect.runSync(f.world.entities.snapshot).entities).toHaveLength(1)
+    expect(Effect.runSync(f.world.entities.snapshot).entities).toMatchObject([{ kind: 'zombie', feetPosition: { x: pose.feetPosition.x + 1, y: pose.feetPosition.y, z: pose.feetPosition.z } }])
     const effects = { effects: [{ type: 'speed', remainingSecs: 30, pulseClockSecs: 0, amplifier: 0 }] }
     await run('setStatusEffects', effects)
     expect(Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))).toMatchObject(effects)
-    expect(f.transport.stateChangingQaCommands).toBe(7)
+    expect(f.transport.stateChangingQaCommands).toBe(8)
   })
   it('rejects invalid inputs without changing the world', async () => {
     const f = await fixture(true)
+    const position = blockPosition(BlockAxis(1), BlockAxis(10), BlockAxis(1))
+    const initialBlock = Effect.runSync(f.chunkStore.getBlock(position))
+    const initialEffects = Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))
     for (const [name, input] of [
       ['setBlock', { block: 'bad', x: 1, y: 10, z: 1 }],
       ['setBlock', { block: 'stone', x: 1.5, y: 10, z: 1 }],
+      ['setBlock', { block: 'stone', x: 1, y: -1, z: 1 }],
+      ['setBlock', { block: 'stone', x: 1, y: CHUNK_HEIGHT, z: 1 }],
+      ['setBlock', { block: 'stone', x: CHUNK_SIZE_XZ + 1, y: 10, z: 1 }],
       ['spawn', { kind: 'bad', x: 0, y: 0, z: 0 }],
       ['setStatusEffects', { effects: [{ type: 'bad' }] }],
-    ] as const) expect(await f.dispatch(name, input)).toMatchObject({ _tag: 'Failure' })
+    ] as const) {
+      expect(await f.dispatch(name, input)).toMatchObject({ _tag: 'Failure' })
+      expect(Effect.runSync(f.chunkStore.getBlock(position))).toEqual(initialBlock)
+      expect(Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))).toEqual(initialEffects)
+    }
     expect(Effect.runSync(f.world.entities.snapshot).entities).toHaveLength(0)
-    expect(f.transport.stateChangingQaCommands).toBe(4)
+    expect(f.transport.stateChangingQaCommands).toBe(7)
   })
 })

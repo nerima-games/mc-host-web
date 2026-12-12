@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises'
+import { readFile, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 const EMPTY_COUNT = 0
@@ -48,6 +48,14 @@ const developmentArtifacts = files.filter((file) =>
 if (unexpectedHtml.length > 0 || developmentArtifacts.length > 0) {
   const leakedEntries = [...new Set([...unexpectedHtml, ...developmentArtifacts])]
   throw new Error(`Development pages are present in production output: ${leakedEntries.join(', ')}`)
+}
+
+const scripts = files.filter((file) => file.endsWith('.js'))
+if (scripts.length === EMPTY_COUNT) throw new Error('Production web output is missing JavaScript')
+for (const file of scripts) {
+  if ((await readFile(path.join(webOutput, file), 'utf8')).includes('world.debug')) {
+    throw new Error(`Debug namespace is present in production output: ${file}`)
+  }
 }
 
 const entrySize = (await stat(path.join(webOutput, entryHtml))).size

@@ -75,6 +75,11 @@ export const E2E_MULTIPLAYER_PORT: number = readPort(
   derivedPort(`${process.cwd()}:multiplayer`),
 )
 export const E2E_MULTIPLAYER_URL: string = `ws://127.0.0.1:${String(E2E_MULTIPLAYER_PORT)}/ws`
+export const E2E_DEBUG_PORT: number = readPort('E2E_DEBUG_PORT', derivedPort(`${process.cwd()}:debug`))
+export const E2E_DEBUG_BASE_URL: string = `http://127.0.0.1:${String(E2E_DEBUG_PORT)}`
+if ([E2E_PORT, E2E_DEV_PORT, E2E_MULTIPLAYER_PORT].includes(E2E_DEBUG_PORT)) {
+  throw new Error('E2E_DEBUG_PORT must differ from other E2E ports')
+}
 
 if (
   E2E_PORT === E2E_DEV_PORT
@@ -133,9 +138,22 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
       testMatch: ['ux/**/*.e2e.ts', 'drivers/**/*.e2e.ts'],
       use: { ...devices['Desktop Chrome'], channel: 'chromium' },
     },
+    {
+      name: 'chromium-debug',
+      testMatch: ['**/*.debug.ts'],
+      use: { ...devices['Desktop Chrome'], baseURL: E2E_DEBUG_BASE_URL },
+    },
   ],
 
   webServer: [
+    {
+      command: `corepack pnpm exec vite --mode screens-debug --host 127.0.0.1 --port ${String(E2E_DEBUG_PORT)} --strictPort`,
+      url: E2E_DEBUG_BASE_URL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
     {
       command: `corepack pnpm build:web && corepack pnpm exec vite preview --host 127.0.0.1 --port ${String(E2E_PORT)} --strictPort`,
       url: E2E_BASE_URL,

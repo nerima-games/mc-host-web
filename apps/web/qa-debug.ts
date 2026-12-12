@@ -25,15 +25,17 @@ export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNa
   return makeQaNamespaces([{
     namespace: 'world.debug', observe: {}, command: {
       ...sharedCommands,
+      // Block coordinates are absolute in the active dimension.
       setBlock: frameOperation('setBlock', Schema.Struct({ block: Schema.String, x: Schema.Number, y: Schema.Number, z: Schema.Number }), (input) => Effect.gen(function* () {
-        if (!isBlockType(input.block) || ![input.x, input.y, input.z].every(Number.isSafeInteger)) return yield* Effect.fail(new Error('Invalid block or position'))
-        const id = blockIdOf(input.block)
-        if (Option.isNone(id)) return yield* Effect.fail(new Error('Unregistered block'))
+        if (!isBlockType(input.block)) return yield* Effect.fail(new Error('Invalid block'))
+        const id = Option.getOrThrow(blockIdOf(input.block))
         const position = yield* Effect.try({ try: () => blockPosition(BlockAxis(input.x), BlockAxis(input.y), BlockAxis(input.z)), catch: (error) => error })
-        const outcome = yield* deps.chunkStore.setBlock(position, id.value)
+        const outcome = yield* deps.chunkStore.setBlock(position, id)
+        if (outcome._tag === 'ChunkNotLoaded' || outcome._tag === 'OutOfWorld') return yield* Effect.fail(new Error(outcome._tag))
         if (outcome._tag === 'Written') deps.markSessionDirty()
         return outcome
       })),
+      // Spawn coordinates are offsets from the player's feet.
       spawn: frameOperation('spawn', Schema.Struct({ kind: Schema.String, x: Schema.Number, y: Schema.Number, z: Schema.Number }), (input) => Effect.gen(function* () {
         if (!isEntityType(input.kind) || ![input.x, input.y, input.z].every(Number.isFinite)) return yield* Effect.fail(new Error('Invalid entity or position'))
         const kind = EntityKind(input.kind)
