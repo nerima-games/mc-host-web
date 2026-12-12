@@ -7,8 +7,8 @@ export type Environment = {
 }
 
 export const classifyBackend = (renderer: string | null): Environment['backend'] => {
-  if (renderer === null) return 'unverified'
-  if (/swiftshader/i.test(renderer)) return 'swiftshader'
-  if (/\bmetal\b/i.test(renderer)) return 'metal'
+  if (renderer === null) { return 'unverified' }
+  if (/swiftshader/i.test(renderer)) { return 'swiftshader' }
+  if (/\bmetal\b/i.test(renderer)) { return 'metal' }
   return 'unverified'
 }

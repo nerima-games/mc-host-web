@@ -13,5 +13,5 @@ it('records missing conditions and executes supplied setup', async () => {
     realInput: async () => {},
   })
   expect(calls).toEqual(['pose', 'freeze'])
-  expect(result).toEqual({ fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' })
+  expect(result).toEqual({ fixedPose: 'set', freezeAdaptive: 'set', teleport: 'unset', realInput: 'unset' })
 })

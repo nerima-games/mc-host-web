@@ -1,5 +1,15 @@
-import { heapRatio } from './contract'
 import { type Direction } from './readiness'
+import { heapRatio } from './contract'
+
+const ZERO = 0
+const ONE = 1
+const MILLISECONDS = 1_000
+const TELEPORT_DISTANCE = 200
+const SOAK_SECONDS = 7_200
+const BASELINE_START = 120
+const BASELINE_END = 180
+const FINAL_START = 7_140
+const DIRECTIONS: ReadonlyArray<Direction> = ['north', 'south', 'east', 'west']
 
 export const measureMovement = async (
   teleport: (direction: Direction, distance: number) => Promise<void>,
@@ -7,12 +17,16 @@ export const measureMovement = async (
   now: () => number,
 ): Promise<Record<Direction, number>> => {
   const result = {} as Record<Direction, number>
-  for (const direction of ['north', 'south', 'east', 'west'] as const) {
+  const move = async (index: number): Promise<void> => {
+    const direction = DIRECTIONS[index]
+    if (!direction) { return }
     const start = now()
-    await teleport(direction, 200)
+    await teleport(direction, TELEPORT_DISTANCE)
     await waitUntilReady()
-    result[direction] = (now() - start) / 1_000
+    result[direction] = (now() - start) / MILLISECONDS
+    await move(index + ONE)
   }
+  await move(ZERO)
   return result
 }
 
@@ -23,12 +37,19 @@ export const measureHeap = async (
 ): Promise<{ before: Array<number>; after: Array<number>; ratio: number | undefined }> => {
   const before: Array<number> = []
   const after: Array<number> = []
-  for (let second = 0; second < 7_200; second += 1) {
-    await waitUntil(second * 1_000)
+  const sample = async (second: number): Promise<void> => {
+    await waitUntil(second * MILLISECONDS)
     await drive()
-    if (second >= 120 && second < 180) before.push(await sampleHeap())
-    if (second >= 7_140) after.push(await sampleHeap())
+    if (second >= BASELINE_START && second < BASELINE_END) { before.push(await sampleHeap()) }
+    if (second >= FINAL_START) { after.push(await sampleHeap()) }
   }
-  await waitUntil(7_200_000)
-  return { before, after, ratio: heapRatio(before, after) }
+  await new Promise<void>((resolve, reject) => {
+    const step = (second: number): void => {
+      if (second >= SOAK_SECONDS) { resolve(); return }
+      sample(second).then(() => { step(second + ONE) }, reject)
+    }
+    step(ZERO)
+  })
+  await waitUntil(SOAK_SECONDS * MILLISECONDS)
+  return { after, before, ratio: heapRatio(before, after) }
 }

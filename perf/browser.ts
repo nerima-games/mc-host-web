@@ -1,5 +1,15 @@
-import { classifyBackend, type Environment } from './environment'
+import { type Environment, classifyBackend } from './environment'
 import type { Page } from '@playwright/test'
+
+const ZERO = 0
+const ONE = 1
+const ROTATION_STEPS = 100
+const CANVAS_CENTER_X = 640
+const CANVAS_CENTER_Y = 360
+const TWO = 2
+const RADIANS_PER_TURN = Math.PI * TWO
+const MOUSE_SENSITIVITY = 0.0022
+const STEP_MS = 200
 
 export type FrameWindow = {
   readonly requestedMs: number
@@ -9,7 +19,7 @@ export type FrameWindow = {
 }
 
 export const measureFrameWindow = async (page: Page, durationMs: number): Promise<FrameWindow> => {
-  if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error('duration must be positive and finite')
+  if (!Number.isFinite(durationMs) || durationMs <= ZERO) { throw new Error('duration must be positive and finite') }
   return page.evaluate(`new Promise(resolve => { const timestamps = []; const startedAt = performance.now(); const sample = timestamp => { timestamps.push(timestamp); if (timestamp - timestamps[0] >= ${durationMs}) resolve({ requestedMs: ${durationMs}, timestamps, startedAt, finishedAt: performance.now() }); else requestAnimationFrame(sample); }; requestAnimationFrame(sample); })`)
 }
 
@@ -18,21 +28,25 @@ export const readGraphicsEnvironment = async (page: Page, chromeArguments: Reado
     const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas')
     const gl = canvas?.getContext('webgl2') ?? canvas?.getContext('webgl')
     const debug = gl?.getExtension('WEBGL_debug_renderer_info')
-    return {
-      renderer: debug === undefined || debug === null ? null : String(gl?.getParameter(debug.UNMASKED_RENDERER_WEBGL)),
-      vendor: debug === undefined || debug === null ? null : String(gl?.getParameter(debug.UNMASKED_VENDOR_WEBGL)),
-      userAgent: navigator.userAgent,
+    let renderer: string | null = null
+    let vendor: string | null = null
+    if (debug) {
+      renderer = String(gl?.getParameter(debug.UNMASKED_RENDERER_WEBGL))
+      vendor = String(gl?.getParameter(debug.UNMASKED_VENDOR_WEBGL))
     }
+    return { renderer, userAgent: navigator.userAgent, vendor }
   })
   return { ...info, backend: classifyBackend(info.renderer), chromeArguments: [...chromeArguments] }
 }
 
-
 export const rotateView = async (page: Page): Promise<void> => {
   const start = performance.now()
-  for (let step = 1; step <= 100; step += 1) {
-    await page.mouse.move(640 + step * (Math.PI * 2 / 0.0022) / 100, 360)
-    const remaining = start + step * 200 - performance.now()
-    if (remaining > 0) await page.waitForTimeout(remaining)
+  const move = async (step: number): Promise<void> => {
+    if (step > ROTATION_STEPS) { return }
+    await page.mouse.move(CANVAS_CENTER_X + step * RADIANS_PER_TURN / MOUSE_SENSITIVITY / ROTATION_STEPS, CANVAS_CENTER_Y)
+    const remaining = start + step * STEP_MS - performance.now()
+    if (remaining > ZERO) { await page.waitForTimeout(remaining) }
+    await move(step + ONE)
   }
+  await move(ONE)
 }

@@ -27,6 +27,8 @@ describe('performance contract', () => {
     expect(sleepOverlap([{ at: 25, kind: 'sleep' }], 20, 40)).toBe(true)
     expect(sleepOverlap([], 20, 40)).toBeUndefined()
     expect(sleepOverlap([{ at: 25, kind: 'wake' }], 20, 40)).toBeUndefined()
+    expect(sleepOverlap([{ at: 10, kind: 'wake' }, { at: 40, kind: 'sleep' }], 20, 40)).toBe(true)
+    expect(sleepOverlap([{ at: 10, kind: 'wake' }, { at: 41, kind: 'sleep' }], 20, 40)).toBe(false)
   })
   it('never turns missing, stale or unverified GPU evidence into a pass', () => {
     const result = checks({ commit: 'a', now: 100_000_000, runs: [] })
@@ -60,4 +62,28 @@ it('classifies every missing condition and backend without counting invalid runs
   expect(checks({ commit: 'a', now: 2, runs: five.map(item => ({ ...item, value: 50 })) })[0]?.verdict).toBe('fail')
   expect(checks({ commit: 'a', now: 2, runs: Array(5).fill(run) })[0]?.verdict).toBe('unmeasurable')
   expect(checks({ commit: 'a', now: 2, runs: five.map(item => ({ ...item, conditions: { ...item.conditions, fixedPose: 'unset' as const } })) })[0]?.verdict).toBe('unmeasurable')
+})
+
+it('applies each distance threshold and excludes ineligible runs', () => {
+  const base: Run = { id: 'R1', commit: 'a', runId: '', measuredAt: 100_000_000, value: 65, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true, environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] }, conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' } }
+  const five = (overrides: Partial<Run>) => Array.from({ length: 5 }, (_, index) => ({ ...base, ...overrides, runId: String(index) }))
+  const verdict = (runs: ReadonlyArray<Run>, index = 0) => checks({ commit: 'a', now: 100_000_000, runs })[index]?.verdict
+  expect(verdict(five({ value: 64.99 }))).toBe('fail')
+  expect(verdict(five({ id: 'R2', value: 41.69 }), 1)).toBe('fail')
+  expect(verdict(five({ id: 'R2', value: 41.7 }), 1)).toBe('pass')
+  expect(verdict(five({ commit: 'b' }))).toBe('unmeasurable')
+  expect(verdict(five({ measuredAt: 100_000_000 - 48 * 60 * 60 * 1000 - 1 }))).toBe('unmeasurable')
+  expect(verdict(five({ measuredAt: 100_000_001 }))).toBe('unmeasurable')
+  expect(verdict(five({ value: 0 }))).toBe('unmeasurable')
+  expect(verdict(five({}).map((run, i) => i === 0 ? { ...run, runId: '' } : run))).toBe('unmeasurable')
+  const r3 = [...five({ id: 'R3', distance: 5, value: 50 }), ...five({ id: 'R3', distance: 8, value: 50 })]
+  expect(verdict(r3, 2)).toBe('pass')
+  expect(verdict(r3.slice(0, 9), 2)).toBe('unmeasurable')
+  expect(verdict(r3.map(run => run.distance === 8 ? { ...run, value: 51 } : run), 2)).toBe('fail')
+  expect(checks({ commit: 'a', now: 100_000_000, runs: five({ valid: false }) })[0]?.reason).toContain('無効')
+  expect(checks({ commit: 'a', now: 100_000_000, runs: five({ gpu: 'unverified' }) })[0]?.reason).toContain('参考値')
+  expect(checks({ commit: 'a', now: 100_000_000, runs: five({ commit: 'b' }) })[0]?.reason).toContain('別 commit')
+  expect(checks({ commit: 'a', now: 100_000_000, runs: five({ measuredAt: 100_000_000 - 48 * 60 * 60 * 1000 - 1 }) })[0]?.reason).toContain('48 時間超過')
+  expect(checks({ commit: 'a', now: 100_000_000, runs: r3.slice(0, 9) })[2]?.reason).toContain('条件を満たす5回がありません')
+  expect(checks({ commit: 'a', now: 100_000_000, runs: r3.map(run => run.distance === 8 ? { ...run, value: 51 } : run) })[2]?.reason).toContain('基準を超えた')
 })

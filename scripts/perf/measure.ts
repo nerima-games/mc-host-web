@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { loadavg } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { chromium } from '@playwright/test'
+import { chromium, errors } from '@playwright/test'
 import { measureFrameWindow, readGraphicsEnvironment, rotateView } from '../../perf/browser'
-import { frameMetrics, type Run } from '../../perf/contract'
+import { classifyRun, frameMetrics, type Run } from '../../perf/contract'
 import { prepareConditions, type PerfAdapter } from '../../perf/conditions'
 import { outputDirectory, writeResults } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
@@ -28,6 +28,9 @@ for (let i = 2; i < process.argv.length; i += 1) {
 }
 
 const directory = outputDirectory(outputArgs)
+await mkdir(directory, { recursive: true })
+const existing = await readdir(directory)
+if (existing.some(name => /^(?:raw|checks|R[1-5](?:-\d+)?(?:\.raw)?)\.json$/.test(name))) throw new Error('output directory already contains measurement files')
 const adapter: PerfAdapter = adapterPath === undefined ? {} : (await import(pathToFileURL(resolve(adapterPath)).href) as { default: PerfAdapter }).default
 
 const snapshot = async () => {
@@ -45,6 +48,11 @@ const raw: Array<{ readonly id: 'R1' | 'R2'; readonly [key: string]: unknown }> 
 try {
   for (const distance of smoke ? [5] : [5, 8]) {
     for (let iteration = 0; iteration < (smoke ? 1 : 5); iteration += 1) {
+      const id = `perf-${randomUUID()}`
+      const resultId = distance === 5 ? 'R1' : 'R2'
+      const unknownEnvironment = { backend: 'unverified' as const, renderer: null, vendor: null, userAgent: '', chromeArguments }
+      const unsetConditions = { fixedPose: 'unset' as const, freezeAdaptive: 'unset' as const, teleport: 'unset' as const, realInput: 'unset' as const }
+      let record: { readonly id: 'R1' | 'R2'; readonly [key: string]: unknown } | undefined
       const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
       try {
         const page = await context.newPage()
@@ -52,7 +60,6 @@ try {
         await page.locator('[data-menu-entry="settings"]').click()
         await page.locator('[data-render-distance]').fill(String(distance))
         await page.locator('[data-settings-close]').click()
-        const id = `perf-${randomUUID()}`
         const url = new URL(baseUrl)
         url.search = new URLSearchParams({ session: id, create: '1', name: id, mode: 'survival' }).toString()
         await page.goto(url.toString())
@@ -77,14 +84,22 @@ try {
         const after = await snapshot()
         const power = await readPowerLog(started, finished)
         const metrics = frameMetrics(window.timestamps)
-        raw.push({ id: distance === 5 ? 'R1' : 'R2', verdict: 'reference', scenario: 'rotation unverified', build, conditions, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics })
-        if (metrics === undefined) throw new Error('invalid frame timestamps')
-        const common = { commit: build.commit, runId: id, measuredAt: finished.getTime(), gpu: 'unverified' as const, scenario: 'unverified' as const, servedBuildVerified: build.servedBuildVerified, valid: power.valid, environment, conditions }
-        runs.push({ ...common, id: distance === 5 ? 'R1' : 'R2', value: metrics.fps })
-        runs.push({ ...common, id: 'R3', value: metrics.p99 })
+        const common = { commit: build.commit, runId: id, measuredAt: finished.getTime(), gpu: 'unverified' as const, scenario: 'unverified' as const, servedBuildVerified: build.servedBuildVerified, valid: power.valid && metrics !== undefined, environment, conditions }
+        const run: Run = { ...common, id: resultId, value: metrics?.fps ?? 0 }
+        record = { id: resultId, verdict: classifyRun(run), smoke, scenario: 'rotation unverified', build, conditions, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : null }
+        runs.push(run)
+        runs.push({ ...common, id: 'R3', distance: distance as 5 | 8, value: metrics?.p99 ?? 0 })
+      } catch (error) {
+        if (!(error instanceof errors.TimeoutError)) throw error
+        const run: Run = { id: resultId, commit: build.commit, runId: id, measuredAt: Date.now(), value: 0, gpu: 'unverified', scenario: 'unverified', servedBuildVerified: false, valid: false, environment: unknownEnvironment, conditions: unsetConditions }
+        runs.push(run, { ...run, id: 'R3', distance: distance as 5 | 8 })
+        record = { id: resultId, verdict: classifyRun(run), smoke, build, conditions: unsetConditions, environment: unknownEnvironment, error: String(error) }
       } finally {
         await context.close()
       }
+      if (record === undefined) throw new Error('measurement did not produce a record')
+      raw.push(record)
+      await writeFile(join(directory, `${resultId}-${iteration + 1}.raw.json`), `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' })
     }
   }
 } finally {
