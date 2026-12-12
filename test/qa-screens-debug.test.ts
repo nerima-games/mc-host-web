@@ -20,7 +20,7 @@ const fixture = async (enabled: boolean) => {
   let swimming = initialPlayerSwimmingRuntimeState()
   const namespaces = makeScreensDebugNamespaces({ enabled, world, time,
     getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next },
-    atFrameBoundary: async (run) => run(), markSessionDirty: () => {}, renderPlayerUi: () => {},
+    atFrameBoundaryEffect: (work) => work, markSessionDirty: () => {}, renderPlayerUi: () => {},
   })
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
   const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}

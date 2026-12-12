@@ -1422,7 +1422,7 @@ const bootGame = async (
     enabled: __SCREENS_DEBUG__, world, time,
     getSwimmingState: hostSwimming.swimmingState.get,
     setSwimmingState: hostSwimming.swimmingState.set,
-    atFrameBoundary: qaBoundary.atFrameBoundary,
+    atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
   }) : []
   const qaInstalled = installPlayerQaSurface({
