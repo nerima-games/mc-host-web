@@ -124,7 +124,18 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
     },
   },
 
-  projects: [{ name: 'chromium-webgl', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium-webgl',
+      testIgnore: ['ux/**', 'drivers/**', 'nightly/**', 'release/**', 'catalog/**'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'chromium-real-input',
+      testMatch: ['ux/**/*.e2e.ts', 'drivers/**/*.e2e.ts'],
+      use: { ...devices['Desktop Chrome'], channel: 'chromium' },
+    },
+  ],
 
   webServer: [
     {

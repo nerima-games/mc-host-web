@@ -1,0 +1,14 @@
+id: no-qa-call-in-drivers
+language: TypeScript
+severity: error
+files:
+  - "e2e/drivers/**/*.ts"
+message: Drivers must use the read-only observation entry point.
+rule:
+  kind: import_statement
+  has:
+    kind: import_specifier
+    has:
+      field: name
+      regex: '^callQa$'
+    stopBy: end

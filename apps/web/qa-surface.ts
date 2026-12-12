@@ -146,6 +146,7 @@ import {
   QA_GLOBAL_KEY,
   type StageOrderError,
 } from '@nerima-games/mc-compose'
+import { isReadOnlyQa } from './qa-read-only'
 import type { PlayerUiRuntime } from './player-ui-runtime'
 import {
   FARMLAND_BLOCK_ID,
@@ -482,6 +483,7 @@ const jsonValue = (value: unknown): unknown => {
 }
 
 export type QaDispatchTransport = {
+  readonly stateChangingQaCommands: number
   readonly dispatch: (namespace: QaNamespaceName, operation: QaOperationName, inputJson: unknown) => Promise<
     | { readonly _tag: 'Success'; readonly value: unknown }
     | { readonly _tag: 'Failure'; readonly error: unknown }
@@ -490,7 +492,9 @@ export type QaDispatchTransport = {
 
 export const installQaDispatch = (target: object, bridge: QaBridgeApi<unknown>): (() => void) => {
   let active = true
+  let stateChangingQaCommands = 0
   const dispatch = (namespace: QaNamespaceName, operation: QaOperationName, inputJson: unknown) => {
+    if (!isReadOnlyQa(namespace, operation)) stateChangingQaCommands += 1
     const effect = Effect.gen(function* () {
       if (!active) return yield* Effect.fail(new QaOperationNotFound({ namespace, operation }))
       const service = yield* QaBridge
@@ -504,7 +508,10 @@ export const installQaDispatch = (target: object, bridge: QaBridgeApi<unknown>):
     )
     return Effect.runPromise(effect)
   }
-  const transport = { dispatch }
+  const transport: QaDispatchTransport = {
+    dispatch,
+    get stateChangingQaCommands() { return stateChangingQaCommands },
+  }
   Object.defineProperty(target, QA_GLOBAL_KEY, { configurable: true, value: transport })
   return () => {
     active = false
