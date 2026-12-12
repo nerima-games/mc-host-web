@@ -96,7 +96,21 @@ describe('player settings v2 storage', () => {
       expect(yield* loadPlayerSettings()).toEqual(STORED_V2)
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
+  it.effect('round-trips render distance and rejects out-of-range values', () =>
+    Effect.gen(function* () {
+      yield* savePlayerSettings(settingsWith({ renderDistance: 8 }))
+      expect((yield* loadPlayerSettings()).renderDistance).toBe(8)
+      for (const renderDistance of [1, 17, 2.5]) {
+        expect(Result.isFailure(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, { renderDistance }))).toBe(true)
+      }
+      expect(Result.isSuccess(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, { renderDistance: 2 }))).toBe(true)
+      expect(Result.isSuccess(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, { renderDistance: 16 }))).toBe(true)
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
   const invalidStored: ReadonlyArray<readonly [string, unknown]> = [
+    ['render distance below range', { ...STORED_V2, renderDistance: 1 }],
+    ['render distance above range', { ...STORED_V2, renderDistance: 17 }],
+    ['render distance fractional', { ...STORED_V2, renderDistance: 5.5 }],
     ['sensitivity above range', { ...STORED_V2, sensitivity: 99 }],
     ['master volume below range', { ...STORED_V2, masterVolume: -2 }],
     ['sensitivity of the wrong type', { ...STORED_V2, sensitivity: '1.5' }],
@@ -230,6 +244,13 @@ describe('player settings write settlement', () => {
     expect(olderSaved).toEqual({ writes: { applied: second, saved: first }, latest: false })
     expect(playerSettingsWriteFailed(olderSaved.writes, second).writes).toEqual({ applied: first, saved: first })
   })
+})
+
+it('restores the saved render distance after the latest write fails', () => {
+  const saved = settingsWith({ renderDistance: 5 })
+  const next = settingsWith({ renderDistance: 8 })
+  const queued = queuePlayerSettingsWrite(initialPlayerSettingsWrites(saved), next)
+  expect(playerSettingsWriteFailed(queued, next).writes.applied.renderDistance).toBe(5)
 })
 
 describe('player settings v1 migration', () => {

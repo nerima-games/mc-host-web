@@ -21,6 +21,7 @@ import {
   type StorageError,
   type StoragePort,
 } from '@nerima-games/mc-save'
+import { RenderDistanceChunks } from '@nerima-games/mc-kernel'
 import { decodeSettings } from '@nerima-games/mc-sim'
 import { Effect, Option, Result, Schema } from 'effect'
 
@@ -34,6 +35,7 @@ export const PLAYER_BINDING_ACTIONS: ReadonlyArray<BindableAction> = INPUT_ACTIO
 )
 
 export type PlayerSettingsV1 = {
+  readonly renderDistance?: number
   readonly sensitivity: number
   readonly bindings: Bindings
   readonly masterVolume: AudioVolume
@@ -106,6 +108,9 @@ const PlayerBindingsSchema = withExactKeys(
 const AudioVolumeSchema = Schema.Number.pipe(Schema.fromBrand('AudioVolume', AudioVolume))
 
 const PlayerSettingsFieldsSchema = Schema.Struct({
+  renderDistance: Schema.optionalKey(Schema.Number.check(Schema.makeFilter((value) =>
+    Result.isSuccess(RenderDistanceChunks.result(value)) || 'Invalid render distance',
+  ))),
   sensitivity: Schema.Number,
   bindings: PlayerBindingsSchema,
   masterVolume: AudioVolumeSchema,

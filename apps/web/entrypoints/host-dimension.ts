@@ -1,4 +1,5 @@
 import type { BlockReading } from '../block-reading'
+import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import type { HostBootFailure } from './host-boot'
 import type { MutableState } from '../mutable-state'
 import { blockPositionOfPosition, chunkCoordOfBlock, DimensionIdSchema, type BlockPosition, type CoordinateConversionFailure, type Position } from '@nerima-games/mc-kernel'
@@ -88,6 +89,7 @@ export const createDimensionChunkContextResolver = (
       makeGeneratedWorld<MobBehaviour>({
         seed: activeSeed,
         chunkSource: chunkSourceFor(dimension),
+        chunkCapacity: MAX_STREAM_CHUNK_CAPACITY,
         dimension,
       }),
     )

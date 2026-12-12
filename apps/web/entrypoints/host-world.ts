@@ -1,4 +1,5 @@
 import type { HostBootFailure } from './host-boot'
+import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
 import { WorldIdSchema, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Option, Result, Schema } from 'effect'
@@ -27,7 +28,7 @@ export const initializeHostWorld = async (
       Effect.provide(makeSessionChunkSource(session, dimension, fallback), context.storageContext),
     ),
     makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
-      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension }),
+      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY }),
     ),
     restoreEntities: (targetWorld, roster) => Effect.runSync(
       targetWorld.entities.restore(roster as Parameters<typeof targetWorld.entities.restore>[0]),

@@ -56,7 +56,7 @@ export type DimensionChunkContext = ChunkStreamingContext<ChunkStoreApi, ChunkSt
 }
 
 export type ChunkStreamingDependencies = {
-  readonly streamRadiusChunks: number
+  readonly streamRadiusChunks: () => number
   readonly activeSeed: number
   readonly canvas: Pick<HTMLCanvasElement, 'setAttribute'>
   readonly coordinator: WorldCommitCoordinatorApi
@@ -119,7 +119,8 @@ export const makeChunkStreaming = (
       let streamed = 0
       let dropped = 0
       return Effect.gen(function* () {
-        const wanted = desiredChunksAround(dependencies.streamRadiusChunks, x, z)
+        const radius = dependencies.streamRadiusChunks()
+        const wanted = desiredChunksAround(radius, x, z)
         const wantedKeys = new Set<string>(wanted.map(chunkKeyOf))
         const changed = wanted.filter((chunk) => !context.streamLoaded.has(chunkKeyOf(chunk)))
         const removed = [...context.streamLoaded]

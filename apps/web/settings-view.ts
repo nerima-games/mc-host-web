@@ -1,4 +1,5 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
+import { MAX_RENDER_DISTANCE, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
 import type { InputAction } from '@nerima-games/mc-render'
 import { createSaveIndicator } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
@@ -96,6 +97,9 @@ export const createSettingsView = (
       </header>
       <div class="settings-grid">
         <fieldset><legend>Controls</legend>
+          <label class="settings-range">Render distance <output data-render-distance-output></output>
+            <input data-render-distance type="range" min="${MIN_RENDER_DISTANCE}" max="${MAX_RENDER_DISTANCE}" step="1" />
+          </label>
           <label class="settings-range">Look sensitivity <output data-sensitivity-output></output>
             <input data-sensitivity type="range" min="10" max="300" step="5" />
           </label>
@@ -123,6 +127,8 @@ export const createSettingsView = (
     if (element === null) throw new Error(`settings view missing ${selector}`)
     return element
   }
+  const renderDistance = required<HTMLInputElement>('[data-render-distance]')
+  const renderDistanceOutput = required<HTMLOutputElement>('[data-render-distance-output]')
   const sensitivity = required<HTMLInputElement>('[data-sensitivity]')
   const sensitivityOutput = required<HTMLOutputElement>('[data-sensitivity-output]')
   const master = required<HTMLInputElement>('[data-master]')
@@ -188,6 +194,8 @@ export const createSettingsView = (
   }
 
   const render = (): void => {
+    renderDistance.value = String(current.renderDistance ?? MIN_RENDER_DISTANCE)
+    renderDistanceOutput.value = current.renderDistance === undefined ? 'Automatic' : String(current.renderDistance)
     sensitivity.value = String(Math.round(current.sensitivity * 100))
     sensitivityOutput.value = `${Math.round(current.sensitivity * 100)}%`
     master.value = String(Math.round(current.masterVolume * 100))
@@ -211,6 +219,7 @@ export const createSettingsView = (
     focusBinding(action)
   })
 
+  renderDistance.addEventListener('input', () => publishControl({ renderDistance: Number(renderDistance.value) }))
   sensitivity.addEventListener('input', () => publishControl({ sensitivity: Number(sensitivity.value) / 100 }))
   master.addEventListener('input', () => publishControl({ masterVolume: sliderVolume(master) }))
   sfx.addEventListener('input', () => publishControl({ sfxVolume: sliderVolume(sfx) }))
