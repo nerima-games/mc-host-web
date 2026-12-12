@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { AIR_BLOCK_ID, BlockAxis, ChunkAxis, QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, blockPosition, chunkCoord } from '@nerima-games/mc-kernel'
+import { makeBrewingService, makeTimeService, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
+import { CHUNK_SIZE_XZ, CHUNK_VOLUME, ChunkCapacity, makeChunkStore, type ChunkBiomeType } from '@nerima-games/mc-worldgen'
+import { GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_STATUS_EFFECTS_OWNER_ID, GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGameplayFrameStateForOwner, makeInMemoryWorld, snapshotStatusEffects, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
+import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
+import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
+import { makeDebugNamespaces } from '../apps/web/qa-debug'
+import { installQaDispatch, type QaDispatchTransport } from '../apps/web/qa-surface'
+
+const fixture = async (enabled: boolean) => {
+  const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: WorldId('qa-debug-test'), owners: gameplayOwnerRegistrations() }))
+  const memory = await Effect.runPromise(makeInMemoryWorld<MobBehaviour>())
+  const world = await Effect.runPromise(makeOwnerBackedWorld({ coordinator, world: memory, ownerIds: { player: GAMEPLAY_PLAYER_OWNER_ID, playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, vitals: GAMEPLAY_VITALS_OWNER_ID, entities: GAMEPLAY_ENTITIES_OWNER_ID } }))
+  const time = await Effect.runPromise(makeTimeService())
+  const chunkStore = await Effect.runPromise(makeChunkStore((coord) => Effect.succeed({ coord, blocks: new Uint16Array(CHUNK_VOLUME).fill(AIR_BLOCK_ID), biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, (): ChunkBiomeType => 'PLAINS') }), ChunkCapacity(4)))
+  await Effect.runPromise(chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+  const gameplayState = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
+  const commit = { coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, cropOwnerId: GAMEPLAY_CROPS_OWNER_ID, droppedItemsOwnerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, entitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID, statusEffectsOwnerId: GAMEPLAY_STATUS_EFFECTS_OWNER_ID, villagerTradesOwnerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID, brewingOwnerId: GAMEPLAY_BREWING_OWNER_ID, brewingService: await Effect.runPromise(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID)) }
+  let swimming = initialPlayerSwimmingRuntimeState()
+  const namespaces = makeDebugNamespaces({ enabled, world, time, chunkStore, gameplayState, commit, getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next }, atFrameBoundaryEffect: (work) => work, markSessionDirty: () => {}, renderPlayerUi: () => {} })
+  const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
+  const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
+  installQaDispatch(target, bridge)
+  const transport = target[QA_GLOBAL_KEY]
+  if (!transport) throw new Error('missing transport')
+  const dispatch = (name: string, input: unknown) => transport.dispatch(Schema.decodeUnknownSync(QaNamespaceNameSchema)('world.debug'), Schema.decodeUnknownSync(QaOperationNameSchema)(name), input)
+  return { world, time, chunkStore, gameplayState, commit, transport, dispatch }
+}
+
+describe('world.debug', () => {
+  it('is absent when disabled', async () => {
+    const f = await fixture(false)
+    expect(await f.dispatch('setTime', 0)).toMatchObject({ _tag: 'Failure', error: { _tag: 'QaOperationNotFound' } })
+  })
+  it('sets up world state and counts every dispatch', async () => {
+    const f = await fixture(true)
+    const run = async (name: string, input: unknown) => expect(await f.dispatch(name, input)).toMatchObject({ _tag: 'Success' })
+    await run('give', { item: 'stone', count: 3 })
+    expect(Effect.runSync(f.world.inventory.countOf('stone'))).toBe(3)
+    await run('setTime', 12000)
+    expect(Effect.runSync(f.time.snapshot).ticks).toBe(12000)
+    await run('setVitals', { health: 5, hunger: 4, oxygen: 10 })
+    expect(Effect.runSync(f.world.vitals.snapshot)).toMatchObject({ healthPoints: 5, hungerPoints: 4 })
+    const position = blockPosition(BlockAxis(1), BlockAxis(10), BlockAxis(1))
+    for (const block of ['stone', 'air'] as const) {
+      await run('setBlock', { block, x: 1, y: 10, z: 1 })
+      expect(Effect.runSync(f.chunkStore.getBlock(position))).toMatchObject({ block: Option.getOrThrow(blockIdOf(block)) })
+    }
+    await run('spawn', { kind: 'zombie', x: 1, y: 0, z: 0 })
+    expect(Effect.runSync(f.world.entities.snapshot).entities).toHaveLength(1)
+    const effects = { effects: [{ type: 'speed', remainingSecs: 30, pulseClockSecs: 0, amplifier: 0 }] }
+    await run('setStatusEffects', effects)
+    expect(Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))).toMatchObject(effects)
+    expect(f.transport.stateChangingQaCommands).toBe(7)
+  })
+  it('rejects invalid inputs without changing the world', async () => {
+    const f = await fixture(true)
+    for (const [name, input] of [
+      ['setBlock', { block: 'bad', x: 1, y: 10, z: 1 }],
+      ['setBlock', { block: 'stone', x: 1.5, y: 10, z: 1 }],
+      ['spawn', { kind: 'bad', x: 0, y: 0, z: 0 }],
+      ['setStatusEffects', { effects: [{ type: 'bad' }] }],
+    ] as const) expect(await f.dispatch(name, input)).toMatchObject({ _tag: 'Failure' })
+    expect(Effect.runSync(f.world.entities.snapshot).entities).toHaveLength(0)
+    expect(f.transport.stateChangingQaCommands).toBe(4)
+  })
+})
