@@ -213,8 +213,8 @@ importers:
         specifier: 0.16.0
         version: 0.16.0
       '@nerima-games/mx-multiplayer':
-        specifier: 0.17.0
-        version: 0.17.0
+        specifier: 0.18.0
+        version: 0.18.0
       '@nerima-games/mx-redstone':
         specifier: 0.7.1
         version: 0.7.1
@@ -610,6 +610,10 @@ packages:
 
   '@nerima-games/mx-multiplayer@0.17.0':
     resolution: {integrity: sha512-txpPhx2yik6NhKzaNIoCc6n+RuFJ5g85Gq5oQkh3b2b1q3gTYigM5cJf1polJtnA6ozcnsVxUWS8mrVrv9l9Pw==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-multiplayer/0.17.0/fa1acc792dfab77c7f35636482730ac6c4e884f4}
+    engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
+
+  '@nerima-games/mx-multiplayer@0.18.0':
+    resolution: {integrity: sha512-c568x4+bjkkqOCDEexV2gZNAfxY7lRqRLnlmpHQg9KjVVH8l8L4T+CucuTdUGV3E17UZmZyeiQnuu3T0o2Ym9w==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-multiplayer/0.18.0/0dfacb24a87cbafacef9ffca259041ec034cc05e}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mx-redstone@0.7.1':
@@ -1624,6 +1628,12 @@ snapshots:
       effect: 4.0.5
 
   '@nerima-games/mx-multiplayer@0.17.0':
+    dependencies:
+      '@nerima-games/mc-kernel': 0.19.0
+      '@nerima-games/mc-sim': 0.15.0
+      effect: 4.0.5
+
+  '@nerima-games/mx-multiplayer@0.18.0':
     dependencies:
       '@nerima-games/mc-kernel': 0.19.0
       '@nerima-games/mc-sim': 0.15.0
