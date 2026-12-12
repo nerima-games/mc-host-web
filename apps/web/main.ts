@@ -154,6 +154,7 @@ import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M,
 import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
+import { makeScreensDebugNamespaces } from './qa-screens-debug'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
@@ -276,6 +277,8 @@ import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bComba
 import type { H5aTickContext } from './tick/h5a-context'
 import type { H5bPostFrameContext } from './tick/h5b-context'
 import type { H5cTickContext } from './tick/h5c-context'
+
+declare const __SCREENS_DEBUG__: boolean
 
 const LOOK_SENSITIVITY = 0.0022
 const WORLD_SEED = 20260728
@@ -1414,12 +1417,20 @@ const bootGame = async (
 
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown()
+  const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
+  const screensDebug = __SCREENS_DEBUG__ ? makeScreensDebugNamespaces({
+    enabled: __SCREENS_DEBUG__, world, time,
+    getSwimmingState: hostSwimming.swimmingState.get,
+    setSwimmingState: hostSwimming.swimmingState.set,
+    atFrameBoundary: qaBoundary.atFrameBoundary,
+    markSessionDirty: () => markSessionDirty(), renderPlayerUi,
+  }) : []
   const qaInstalled = installPlayerQaSurface({
     render: {
       weather,
       getLightingSnapshot: () => currentChunkContext.lightingSnapshot(),
     },
-    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, namespaces),
+    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug]),
     gameplay: {
       commit: gameplayCommit,
       targetingEntitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID,
@@ -1531,7 +1542,7 @@ const bootGame = async (
     lifecycle: {
       registerQaTeardown: qaTeardown.register,
       getStopBrowserPreview: () => stopBrowserPreview,
-      ...createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() }),
+      ...qaBoundary,
     },
   }, failBoot)
   if (!qaInstalled) return
