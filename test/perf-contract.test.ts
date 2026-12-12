@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { frameMetrics, heapRatio, summarize, sleepOverlap, checks, classifyRun, type Run } from '../perf/contract'
+
+describe('performance contract', () => {
+  it('computes fps and nearest-rank p99 from monotonic frame timestamps', () => {
+    expect(frameMetrics([0, 10, 30, 60])).toEqual({ fps: 50, p99: 30 })
+    expect(frameMetrics([0, 0, 10])).toEqual({ fps: 200, p99: 10 })
+    for (const samples of [[], [0], [0, 0], [1, 0], [0, Number.NaN]]) {
+      expect(frameMetrics(samples)).toBeUndefined()
+    }
+  })
+  it('requires 60 positive samples per heap window', () => {
+    expect(heapRatio(Array(60).fill(10), Array(60).fill(15))).toBe(1.5)
+    expect(heapRatio(Array(59).fill(10), Array(60).fill(15))).toBeUndefined()
+    expect(heapRatio(Array(60).fill(0), Array(60).fill(15))).toBeUndefined()
+  })
+  it('requires five valid runs and includes the worst boundary', () => {
+    expect(summarize([65, 65, 65, 65], 65, 'min').verdict).toBe('unmeasurable')
+    expect(summarize([58.5, 65, 65, 65, 65], 65, 'min').verdict).toBe('pass')
+    expect(summarize([58.49, 65, 65, 65, 65], 65, 'min').verdict).toBe('fail')
+    expect(summarize([50, 50, 50, 50, 55], 50, 'max').verdict).toBe('pass')
+    expect(summarize([50, 50, 50, 50, 55.01], 50, 'max').verdict).toBe('fail')
+  })
+  it('detects sleep spanning the measurement, including a wake during it', () => {
+    expect(sleepOverlap([{ at: 10, kind: 'sleep' }, { at: 30, kind: 'wake' }], 20, 40)).toBe(true)
+    expect(sleepOverlap([{ at: 10, kind: 'sleep' }, { at: 19, kind: 'wake' }], 20, 40)).toBe(false)
+    expect(sleepOverlap([{ at: 25, kind: 'sleep' }], 20, 40)).toBe(true)
+    expect(sleepOverlap([], 20, 40)).toBeUndefined()
+    expect(sleepOverlap([{ at: 25, kind: 'wake' }], 20, 40)).toBeUndefined()
+  })
+  it('never turns missing, stale or unverified GPU evidence into a pass', () => {
+    const result = checks({ commit: 'a', now: 100_000_000, runs: [] })
+    expect(result).toHaveLength(5)
+    expect(result.every(check => check.verdict === 'missing' && !('value' in check))).toBe(true)
+    expect(result.slice(3).map(check => check.reason)).toEqual(['操作経路なし。未実施。', '操作経路なし。未実施。'])
+    const run = { id: 'R1' as const, commit: 'a', runId: 'one', measuredAt: 0, value: 100, gpu: 'unverified' as const, scenario: 'unverified' as const, servedBuildVerified: false, valid: true, conditions: { fixedPose: 'unset' as const, freezeAdaptive: 'unset' as const, teleport: 'unset' as const, realInput: 'unset' as const }, environment: { backend: 'metal' as const, chromeArguments: [], renderer: 'Metal', vendor: null, userAgent: '' } }
+    expect(checks({ commit: 'a', now: 100_000_000, runs: Array(5).fill(run) })[0]?.verdict).toBe('unmeasurable')
+  })
+})
+
+it('classifies every missing condition and backend without counting invalid runs', () => {
+  const run: Run = {
+    id: 'R1', commit: 'a', runId: 'one', measuredAt: 1, value: 65, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true,
+    environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] },
+    conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' },
+  }
+  expect(classifyRun(run)).toBe('eligible')
+  for (const key of ['fixedPose', 'freezeAdaptive', 'teleport', 'realInput'] as const) {
+    expect(classifyRun({ ...run, conditions: { ...run.conditions, [key]: 'unset' } }), key).toBe('reference')
+  }
+  for (const backend of ['unverified', 'swiftshader'] as const) {
+    expect(classifyRun({ ...run, environment: { ...run.environment, backend } })).toBe('reference')
+  }
+  expect(classifyRun({ ...run, gpu: 'unverified' })).toBe('reference')
+  expect(classifyRun({ ...run, scenario: 'unverified' })).toBe('reference')
+  expect(classifyRun({ ...run, servedBuildVerified: false })).toBe('reference')
+  expect(classifyRun({ ...run, valid: false })).toBe('invalid')
+  const five = Array.from({ length: 5 }, (_, index) => ({ ...run, runId: String(index) }))
+  expect(checks({ commit: 'a', now: 2, runs: five })[0]?.verdict).toBe('pass')
+  expect(checks({ commit: 'a', now: 2, runs: five.map(item => ({ ...item, value: 50 })) })[0]?.verdict).toBe('fail')
+  expect(checks({ commit: 'a', now: 2, runs: Array(5).fill(run) })[0]?.verdict).toBe('unmeasurable')
+  expect(checks({ commit: 'a', now: 2, runs: five.map(item => ({ ...item, conditions: { ...item.conditions, fixedPose: 'unset' as const } })) })[0]?.verdict).toBe('unmeasurable')
+})
