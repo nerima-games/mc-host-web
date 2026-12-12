@@ -1440,13 +1440,13 @@ const bootGame = async (
     // The visual freeze does not suspend thunder audio or hidden-tab network traffic.
     freeze: () => {
       if (screensClock?.isFrozen()) return
-      screensClock?.freeze()
+      if (screensClock !== undefined) Effect.runSync(screensClock.freeze())
       pausedAnimations = document.getAnimations().filter((animation) => animation.playState === 'running')
       for (const animation of pausedAnimations) animation.pause()
     },
     unfreeze: () => {
       if (!screensClock?.isFrozen()) return
-      screensClock.unfreeze()
+      Effect.runSync(screensClock.unfreeze())
       for (const animation of pausedAnimations) animation.play()
       pausedAnimations = []
       saveIndicator.render(saveStatusMessage(saveIndicatorStatus, Effect.runSync(browserClock.monotonicSecs)))

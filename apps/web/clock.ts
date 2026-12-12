@@ -52,8 +52,8 @@ declare const __SCREENS_DEBUG__: boolean
 type ScreensClock = {
   readonly clock: ClockService
   readonly isFrozen: () => boolean
-  readonly freeze: () => void
-  readonly unfreeze: () => void
+  readonly freeze: () => Effect.Effect<void>
+  readonly unfreeze: () => Effect.Effect<void>
 }
 
 export const createScreensClock = (source: ClockService): ScreensClock => {
@@ -67,15 +67,21 @@ export const createScreensClock = (source: ClockService): ScreensClock => {
   return {
     clock,
     isFrozen: () => frozen !== undefined,
-    freeze: () => {
-      if (frozen === undefined) frozen = { monotonic: Effect.runSync(source.monotonicSecs), wall: Effect.runSync(source.wallClockEpochMillis) }
-    },
-    unfreeze: () => {
+    freeze: () => Effect.gen(function* () {
+      if (frozen === undefined) {
+        const monotonic = yield* source.monotonicSecs
+        const wall = yield* source.wallClockEpochMillis
+        frozen = { monotonic, wall }
+      }
+    }),
+    unfreeze: () => Effect.gen(function* () {
       if (frozen === undefined) return
-      monotonicOffset += Effect.runSync(source.monotonicSecs) - frozen.monotonic
-      wallOffset += Effect.runSync(source.wallClockEpochMillis) - frozen.wall
+      const monotonic = yield* source.monotonicSecs
+      const wall = yield* source.wallClockEpochMillis
+      monotonicOffset += monotonic - frozen.monotonic
+      wallOffset += wall - frozen.wall
       frozen = undefined
-    },
+    }),
   }
 }
 

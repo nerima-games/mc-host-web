@@ -53,15 +53,15 @@ describe('screens.debug', () => {
       wallClockEpochMillis: Effect.sync(() => EpochMillis(10000 + elapsed * 1000)),
     })
     for (const duration of [1, 3, 5]) {
-      clock.freeze()
-      clock.freeze()
+      Effect.runSync(clock.freeze())
+      Effect.runSync(clock.freeze())
       const before = Effect.runSync(clock.clock.monotonicSecs)
       const beforeWall = Effect.runSync(clock.clock.wallClockEpochMillis)
       elapsed += duration
       expect(Effect.runSync(clock.clock.monotonicSecs)).toBe(before)
       expect(Effect.runSync(clock.clock.wallClockEpochMillis)).toBe(beforeWall)
-      clock.unfreeze()
-      clock.unfreeze()
+      Effect.runSync(clock.unfreeze())
+      Effect.runSync(clock.unfreeze())
       elapsed += 2
       expect(Effect.runSync(clock.clock.monotonicSecs)).toBe(before + 2)
       expect(Effect.runSync(clock.clock.wallClockEpochMillis)).toBe(beforeWall + 2000)
