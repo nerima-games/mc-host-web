@@ -26,21 +26,6 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
   throw new Error('lookAt did not converge')
 }
 
-export const hold = async (page: Page, key: string, ms: number): Promise<void> => {
-  await page.keyboard.down(key)
-  try { await page.waitForTimeout(ms) } finally { await page.keyboard.up(key) }
-}
-
-export const holdMouse = async (page: Page, button: 'left' | 'right' | 'middle', ms: number): Promise<void> => {
-  await page.mouse.down({ button })
-  try { await page.waitForTimeout(ms) } finally { await page.mouse.up({ button }) }
-}
-
-export const clickSlot = async (page: Page, name: string): Promise<void> => {
-  await page.getByRole('button', { name, exact: true }).click()
-}
-
 export const escapePointerLock = async (page: Page): Promise<void> => {
-  await page.keyboard.press('Escape')
   await page.evaluate(() => document.exitPointerLock())
 }

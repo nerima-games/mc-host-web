@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { lockPointer, lookAt, moveLook } from '../drivers/input'
+import { escapePointerLock, lockPointer, lookAt, moveLook } from '../drivers/input'
 import { pose } from '../drivers/observe'
 import { startGameSession } from '../helpers/session'
 
@@ -22,8 +22,7 @@ test('pointer lock loss pauses within one frame', { tag: ['@ux:4'] }, async ({ p
       requestAnimationFrame(() => resolve(document.body.getAttribute('data-session-paused') === 'true'))
     }, { once: true })
   }))
-  await page.keyboard.press('Escape')
-  await page.evaluate(() => document.exitPointerLock())
+  await escapePointerLock(page)
   const paused = await pauseAtNextFrame
   testInfo.annotations.push({ type: 'status-value', description: paused ? '1' : '2' })
   testInfo.annotations.push({ type: 'status-threshold', description: '1' })

@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test'
-import { READ_ONLY_QA } from '../../apps/web/qa-read-only'
+import { isReadOnlyQa } from '../../apps/web/qa-read-only'
 
 export const observe = async <A>(page: Page, command: string): Promise<A> => {
-  if (!(READ_ONLY_QA as readonly string[]).includes(command)) throw new Error('QA operation is not read-only')
+  const separator = command.indexOf('.')
+  if (!isReadOnlyQa(command.slice(0, separator), command.slice(separator + 1))) throw new Error('QA operation is not read-only')
   return page.evaluate(async (name) => {
     const transport = window.__NERIMA_GAMES_QA__
     if (transport === undefined) throw new Error('missing QA transport')
