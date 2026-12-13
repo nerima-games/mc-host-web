@@ -33,6 +33,8 @@ jobs:
           public-api-baseline: .github/conformance/public-api-baseline.json
 
   ci:
+    outputs:
+      status_checks: ${{ steps.suite-count.outputs.status_checks }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -79,7 +81,11 @@ jobs:
           fi
 
       - name: Check coverage
-        run: nix develop --command pnpm test:coverage
+        run: nix develop --command pnpm test:coverage --reporter=json --outputFile=vitest-report.json
+
+      - name: Count unit test suites
+        id: suite-count
+        run: nix develop --command pnpm exec tsx scripts/suite-count.ts unit vitest-report.json >> "$GITHUB_OUTPUT"
 
       - name: Verify package boundary
         run: nix develop --command pnpm package:verify
@@ -189,6 +195,18 @@ jobs:
             echo "qa=$(cat status-checks.json.qa)" >> "$GITHUB_OUTPUT"
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Append test suite counts
+        if: steps.convert.outputs.publish == 'true'
+        env:
+          UNIT_CHECKS: ${{ needs.ci.outputs.status_checks }}
+        shell: bash
+        run: |
+          reports=()
+          for shard in 1 2 3 4; do
+            reports+=("browser-results/e2e-browser-shard-${shard}-of-4/e2e-browser.json")
+          done
+          node scripts/suite-count.ts append status-checks.json "${UNIT_CHECKS:-[]}" "${reports[@]}"
 
       - name: Publish status
         if: steps.convert.outputs.publish == 'true'
