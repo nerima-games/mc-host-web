@@ -1,0 +1,229 @@
+name: Nightly
+
+# Picks specs up by file name, so a unit that adds a spec does not edit this file:
+#   e2e/nightly/*.nightly.ts       -> job `nightly`  (playwright.nightly.config.ts)
+#   e2e/catalog/exec/*.catalog.ts  -> job `catalog`  (playwright.catalog.config.ts)
+#   e2e/**/*.e2e.ts                -> job `rerun`    (playwright.config.ts, sharded)
+# Every job uploads its Playwright JSON report. Only the final `status` job
+# converts them and publishes nightly.json, once: a second publisher in the same
+# run would overwrite the first one's asset.
+
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: nightly
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # A job with no spec yet is a valid, empty run.
+      - name: Run nightly tests
+        run: pnpm exec playwright test --config playwright.nightly.config.ts --pass-with-no-tests
+
+      # The config writes its JSON report next to the failure traces and
+      # screenshots; the status job reads only the report.
+      - name: Upload nightly test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nightly-report-nightly
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  catalog:
+    name: catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # A job with no spec yet is a valid, empty run.
+      - name: Run catalog tests
+        run: pnpm exec playwright test --config playwright.catalog.config.ts --pass-with-no-tests
+
+      # The config writes its JSON report next to the failure traces and
+      # screenshots; the status job reads only the report.
+      - name: Upload catalog test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nightly-report-catalog
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  rerun:
+    name: rerun (${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # A failing shard must not cancel the others, or its results are lost.
+      fail-fast: false
+      matrix:
+        # shardTotal must equal the length of shardIndex.
+        shardIndex: [1, 2, 3, 4]
+        shardTotal: [4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run rerun tests
+        run: pnpm e2e:browser --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+
+      # The config writes its JSON report next to the failure traces and
+      # screenshots; the status job reads only the report.
+      - name: Upload rerun test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nightly-report-rerun-${{ matrix.shardIndex }}-of-${{ matrix.shardTotal }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  status:
+    timeout-minutes: 10
+    if: always()
+    needs: [nightly, catalog, rerun]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+
+      - name: Download reports
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: nightly-report-*
+          path: reports
+
+      - name: Convert reports
+        id: convert
+        shell: bash
+        run: |
+          reports=(
+            reports/nightly-report-nightly/nightly.json
+            reports/nightly-report-catalog/catalog.json
+          )
+          for shard in 1 2 3 4; do
+            reports+=("reports/nightly-report-rerun-${shard}-of-4/e2e-browser.json")
+          done
+          for report in "${reports[@]}"; do
+            if ! test -s "$report"; then
+              echo "::notice::Report $report is missing; status was not published"
+              exit 0
+            fi
+          done
+          node scripts/status/playwright-to-status.ts nightly status-checks.json "${reports[@]}"
+          if test -s status-checks.json.qa; then
+            echo "qa=$(cat status-checks.json.qa)" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The converter writes nothing when no spec carries a check tag. That is
+          # an empty run, not a failed conversion, so it publishes no checks.
+          tagged="$(jq -s '[.. | objects | select(has("tests")) | (.tags // [])[] | select(test("^(ux|journey|catalog|ledger|audit):"))] | length' "${reports[@]}")"
+          if test "$tagged" -eq 0; then
+            echo '[]' > status-checks.json
+            echo "qa=0" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish status
+        if: steps.convert.outputs.publish == 'true'
+        uses: nerima-games/mc-compose/.github/actions/status-publish@0a6348f577619718b0ce142a918dde240db6dc1c
+        with:
+          workflow: nightly
+          checks-file: status-checks.json
+          browser: chromium
+          state-changing-qa-commands: ${{ steps.convert.outputs.qa }}
