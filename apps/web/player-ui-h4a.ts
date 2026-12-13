@@ -449,7 +449,10 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       })
     }
   }
-  const pointerLockFailed: EventListener = (event) => failResume(event)
+  const pointerLockFailed: EventListener = (event) => {
+    context.pointer.send({ _tag: 'LockError' })
+    failResume(event)
+  }
   const handleTab: EventListener = (event) => {
     if (disposed || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
       || !('code' in event) || event.code !== 'Tab') return
