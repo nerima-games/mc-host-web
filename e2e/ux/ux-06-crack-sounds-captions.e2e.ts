@@ -21,7 +21,7 @@ const BREAK_DEADLINE_MS = 15_000
 // docs/ux/50 section 2, UX#6: holding the dig button on a log gives crack
 // progress, two sound events and two caption lines. F03 carries 16 oak logs in
 // hotbar slot 2, so the spec places one with the use button and digs it.
-test('digging a log shows cracks, two sounds and two captions', { tag: ['@ux:6'] }, async ({ page }, testInfo) => {
+test('digging a log shows cracks, two sounds and two captions', { tag: ['@ux:6', '@measured'] }, async ({ page }, testInfo) => {
   await openFixture(page, 'F03')
   await lockPointer(page)
   await page.keyboard.press(HOTBAR_OAK_LOG)

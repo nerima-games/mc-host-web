@@ -11,7 +11,7 @@ declare global {
 // is up within 500 ms of pressing create and does not disappear before the
 // first frame. `data-screen="S04"` and `ui.lastScreenTimings` do not exist in
 // the host, so the overlay and `data-frames` stand in for them.
-test('loading overlay shows within 500 ms and stays until the first frame', { tag: ['@ux:2'] }, async ({ page }, testInfo) => {
+test('loading overlay shows within 500 ms and stays until the first frame', { tag: ['@ux:2', '@measured'] }, async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     const timing: Timing = { shownAt: null, firstFrameAt: null, interruptions: 0 }
     window.__ux02 = timing

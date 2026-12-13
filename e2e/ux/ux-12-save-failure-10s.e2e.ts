@@ -4,7 +4,7 @@ import { openFixture } from '../helpers/open-fixture'
 
 // docs/ux/50 section 2, UX#12: a failed save is shown in Japanese within 10 s.
 // The failure is made in the browser, so no QA command is involved.
-test('save failure is shown in Japanese within 10 seconds', { tag: ['@ux:12'] }, async ({ page }, testInfo) => {
+test('save failure is shown in Japanese within 10 seconds', { tag: ['@ux:12', '@measured'] }, async ({ page }, testInfo) => {
   await openFixture(page, 'F03')
   await lockPointer(page)
   await page.evaluate(() => {

@@ -3,7 +3,7 @@ import { clearDatabase } from '../helpers/database'
 
 // docs/ux/50 section 2, UX#1: with no saved data the title offers exactly one
 // new-world button and no input field.
-test('title offers one new-world button and no input', { tag: ['@ux:1'] }, async ({ page }, testInfo) => {
+test('title offers one new-world button and no input', { tag: ['@ux:1', '@measured'] }, async ({ page }, testInfo) => {
   await clearDatabase(page)
   await page.goto('/')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')

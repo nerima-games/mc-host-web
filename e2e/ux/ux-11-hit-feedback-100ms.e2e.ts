@@ -24,7 +24,7 @@ const ALIGN_TOLERANCE = 0.4
 // the spec walks to the wall, digs the glass pane in front of it and attacks.
 // The hit time is the first frame at which the skeleton's health is lower, so
 // it is resolved to a frame plus one QA round trip.
-test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:11'] }, async ({ page }, testInfo) => {
+test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:11', '@measured'] }, async ({ page }, testInfo) => {
   await openFixture(page, 'F12')
   await lockPointer(page)
   await page.evaluate(async () => {
