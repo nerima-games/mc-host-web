@@ -526,6 +526,14 @@ export const installQaDispatch = (
   }
 }
 
+export const installQaSurfaceDispatch = (
+  target: object,
+  bridge: QaBridgeApi<unknown>,
+  lifecycle: Pick<QaSurfaceDeps['lifecycle'], 'registerQaTeardown' | 'initialStateChangingQaCommands'>,
+): void => {
+  lifecycle.registerQaTeardown(installQaDispatch(target, bridge, lifecycle.initialStateChangingQaCommands))
+}
+
 export const makeQaOperation = <Input extends Schema.Codec<unknown>>(
   name: string,
   input: Input,
@@ -2811,9 +2819,6 @@ export const makeQaSurface = (
 
   const qaWeatherCommand = makeQaWeatherCommand({ weather, presentWeather, markSessionDirty, snapshot: gameplaySnapshot })
   return Result.succeed({
-    install: () => {
-      const dispose = installQaDispatch(globalThis, bridge.success, lifecycle.initialStateChangingQaCommands)
-      lifecycle.registerQaTeardown(dispose)
-    },
+    install: () => installQaSurfaceDispatch(globalThis, bridge.success, lifecycle),
   })
 }

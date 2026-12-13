@@ -38,7 +38,7 @@ export const renderWhileNotFrozen = (clock: Pick<FreezableClock, 'isFrozen'> | u
 export type CaptureFreezeContext = {
   readonly clock: FreezableClock | undefined
   readonly getAnimations: () => ReadonlyArray<PausableAnimation>
-  readonly frozenInput: FrozenInput
+  readonly frozenInput: () => FrozenInput
   readonly refreshSettingsPersistence: () => void
 }
 
@@ -66,8 +66,28 @@ export const createCaptureFreeze = (context: CaptureFreezeContext): {
       Effect.runSync(context.clock.unfreeze())
       for (const animation of paused) animation.play()
       paused = []
-      discardFrozenInput(context.frozenInput)
+      discardFrozenInput(context.frozenInput())
       context.refreshSettingsPersistence()
     },
+  }
+}
+
+/**
+ * Everything the host derives from the screens clock, built in one call so no
+ * consumer can be left unwired: the freeze pair, the frame loop's `isFrozen`,
+ * and the redraw gate the save indicator and settings view share. All of it is
+ * `undefined` or inert without a clock, which only a non-debug build lacks.
+ */
+export const createHostCaptureFreeze = (context: CaptureFreezeContext): {
+  readonly freeze: () => void
+  readonly unfreeze: () => void
+  readonly isFrozen: (() => boolean) | undefined
+  readonly shouldRender: (() => boolean) | undefined
+} => {
+  const { clock } = context
+  return {
+    ...createCaptureFreeze(context),
+    isFrozen: clock === undefined ? undefined : () => clock.isFrozen(),
+    shouldRender: renderWhileNotFrozen(clock),
   }
 }
