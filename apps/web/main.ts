@@ -1406,7 +1406,7 @@ const bootGame = async (
     getPauseMenu: () => pauseMenu,
   })
 
-  const flushHold = __SCREENS_DEBUG__ ? createScreensFlushHold() : undefined
+  const flushHold = createScreensFlushHold()
   const pauseMenu = installPlayerPauseMenu({
     pointer,
     deferToFrameBoundary,
@@ -1429,7 +1429,7 @@ const bootGame = async (
     resetBowUse,
     renderCrosshair: () => renderCrosshair(),
     syncTouchControls,
-    requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
+    requestFlush: async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     canPause: () => !playerIsDead(),
     clearGameplayInput: () => clearHostPauseInput(
@@ -1467,7 +1467,7 @@ const bootGame = async (
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
   // loadingHold and flushHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
-  const debugDeps = loadingHold === undefined || flushHold === undefined ? undefined : {
+  const debugDeps = loadingHold === undefined ? undefined : {
     enabled: true, world, time, loadingHold, flushHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
