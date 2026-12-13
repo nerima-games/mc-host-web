@@ -6,6 +6,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { QaNamespaceNameSchema, QaOperationNameSchema } from '@nerima-games/mc-kernel'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { READ_ONLY_QA } from '../apps/web/qa-read-only'
+import { makePerfNamespace } from '../apps/web/qa-perf'
 import { installQaDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 describe('QA state change count', () => {
@@ -24,7 +25,7 @@ describe('QA state change count', () => {
       get lifecycle(): never { throw stop },
     }
     expect(() => makeQaSurface(context)).toThrow(stop)
-    const observations = registered.flatMap(({ name, observe }) =>
+    const observations = [...registered, ...makePerfNamespace({})].flatMap(({ name, observe }) =>
       Object.keys(observe).map((operation) => `${name}.${operation}`))
     expect(observations.length).toBeGreaterThan(0)
     expect([...READ_ONLY_QA].sort()).toEqual(observations.sort())

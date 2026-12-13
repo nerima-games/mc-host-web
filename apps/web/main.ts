@@ -158,6 +158,7 @@ import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } f
 import { createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
+import { makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
@@ -282,6 +283,7 @@ import type { H5bPostFrameContext } from './tick/h5b-context'
 import type { H5cTickContext } from './tick/h5c-context'
 
 declare const __SCREENS_DEBUG__: boolean
+declare const __PERF_DEBUG__: boolean
 
 const LOOK_SENSITIVITY = 0.0022
 const WORLD_SEED = 20260728
@@ -449,7 +451,7 @@ const bootGame = async (
   } = sessionWorld
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
   const hostOwners = await initializeHostOwners({
-    generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot,
+    generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
   })
   if (hostOwners === undefined) return
@@ -1460,12 +1462,14 @@ const bootGame = async (
   }
   const screensDebug = __SCREENS_DEBUG__ ? makeScreensDebugNamespaces(debugDeps) : []
   const debug = __SCREENS_DEBUG__ ? makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit }) : []
+  const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } })
+  const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
   const qaInstalled = installPlayerQaSurface({
     render: {
       weather,
       getLightingSnapshot: () => currentChunkContext.lightingSnapshot(),
     },
-    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug, ...debug]),
+    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug, ...debug, ...perf, ...perfDebug]),
     gameplay: {
       commit: gameplayCommit,
       targetingEntitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID,

@@ -77,6 +77,11 @@ export const E2E_MULTIPLAYER_PORT: number = readPort(
 export const E2E_MULTIPLAYER_URL: string = `ws://127.0.0.1:${String(E2E_MULTIPLAYER_PORT)}/ws`
 export const E2E_DEBUG_PORT: number = readPort('E2E_DEBUG_PORT', derivedPort(`${process.cwd()}:debug`))
 export const E2E_DEBUG_BASE_URL: string = `http://127.0.0.1:${String(E2E_DEBUG_PORT)}`
+export const E2E_PERF_DEBUG_PORT: number = readPort('E2E_PERF_DEBUG_PORT', derivedPort(`${process.cwd()}:perf-debug`))
+export const E2E_PERF_DEBUG_BASE_URL: string = `http://127.0.0.1:${String(E2E_PERF_DEBUG_PORT)}`
+if ([E2E_PORT, E2E_DEV_PORT, E2E_MULTIPLAYER_PORT, E2E_DEBUG_PORT].includes(E2E_PERF_DEBUG_PORT)) {
+  throw new Error('E2E_PERF_DEBUG_PORT must differ from other E2E ports')
+}
 if ([E2E_PORT, E2E_DEV_PORT, E2E_MULTIPLAYER_PORT].includes(E2E_DEBUG_PORT)) {
   throw new Error('E2E_DEBUG_PORT must differ from other E2E ports')
 }
@@ -146,6 +151,14 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   ],
 
   webServer: [
+    {
+      command: `corepack pnpm exec vite --mode perf-debug --host 127.0.0.1 --port ${String(E2E_PERF_DEBUG_PORT)} --strictPort`,
+      url: E2E_PERF_DEBUG_BASE_URL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
     {
       command: `corepack pnpm exec vite --mode screens-debug --host 127.0.0.1 --port ${String(E2E_DEBUG_PORT)} --strictPort`,
       url: E2E_DEBUG_BASE_URL,
