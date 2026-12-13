@@ -2091,7 +2091,9 @@ export const createPlayerUiRuntime = (
     })
     context.inventoryParent.addEventListener('keydown', (event) => {
       const mode = context.getInventoryMode()
-      if (mode === 'player' || mode === 'anvil' || mode === 'enchanting') {
+      const editable = event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null)
+      if (!editable && (mode === 'player' || mode === 'anvil' || mode === 'enchanting')) {
         const direction = event.key === 'ArrowLeft' ? 'left'
           : event.key === 'ArrowRight' ? 'right'
             : event.key === 'ArrowUp' ? 'up'

@@ -44,7 +44,7 @@ export type PlayerSettingsV1 = {
   readonly captionsEnabled: boolean
   readonly language: 'ja' | 'en'
   readonly uiScale: 0.75 | 1 | 1.25 | 1.5
-  readonly reducedMotion: boolean
+  readonly reducedMotion: 'system' | 'full' | 'reduced'
   readonly colorVisionCorrection: 'off' | 'protanopia' | 'deuteranopia' | 'tritanopia'
   readonly showFps: boolean
 }
@@ -66,7 +66,7 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettingsV1 = {
   captionsEnabled: true,
   language: 'ja',
   uiScale: 1,
-  reducedMotion: false,
+  reducedMotion: 'system',
   colorVisionCorrection: 'off',
   showFps: false,
 }
@@ -129,7 +129,7 @@ const PlayerSettingsFieldsSchema = Schema.Struct({
   captionsEnabled: Schema.Boolean,
   language: Schema.Literals(['ja', 'en']),
   uiScale: Schema.Literals([0.75, 1, 1.25, 1.5]),
-  reducedMotion: Schema.Boolean,
+  reducedMotion: Schema.Literals(['system', 'full', 'reduced']),
   colorVisionCorrection: Schema.Literals(['off', 'protanopia', 'deuteranopia', 'tritanopia']),
   showFps: Schema.Boolean,
 })
@@ -146,7 +146,7 @@ const StoredPlayerSettingsSchema = Schema.toEncoded(PlayerSettingsFieldsSchema).
     audioEnabled: settings.audioEnabled,
     captionsEnabled: settings.captionsEnabled,
     uiScale: settings.uiScale,
-    reducedMotion: settings.reducedMotion ? 'reduced' : 'full',
+    reducedMotion: settings.reducedMotion,
     colorVisionCorrection: settings.colorVisionCorrection,
   }), {
     onFailure: (error) => `mc-sim rejected the player settings: ${error.message}`,
@@ -212,7 +212,7 @@ export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Res
             Schema.declare(isRecord, { expected: 'Player settings v2 record' }),
           ),
           migrate: (record) => fillOmitted(record, {
-            language: 'ja', uiScale: 1, reducedMotion: false, colorVisionCorrection: 'off', showFps: false,
+            language: 'ja', uiScale: 1, reducedMotion: 'system', colorVisionCorrection: 'off', showFps: false,
           }),
         }),
         formatDefinitionError,

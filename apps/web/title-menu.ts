@@ -1,9 +1,4 @@
 import { Array as Arr, Effect, Layer, Result, Scope } from 'effect'
-declare global {
-  interface ImportMeta {
-    readonly env: { readonly DEV: boolean }
-  }
-}
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName, indexedDbStorageLayer } from '@nerima-games/mc-save'
 import {
@@ -173,7 +168,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     throw new Error('index.html has invalid multiplayer join controls')
   }
   titleScreen.hidden = false
-  multiplayerJoin.hidden = new URLSearchParams(window.location.search).get('multiplayer-dev') !== '1' && !import.meta.env.DEV
+  multiplayerJoin.hidden = new URLSearchParams(window.location.search).get('multiplayer-dev') !== '1' && !(import.meta as ImportMeta & { readonly env: { readonly DEV: boolean } }).env.DEV
   document.body.setAttribute('data-mc-compose-route', 'title')
   if (new URLSearchParams(window.location.search).get('loadError') === 'missing-session') {
     titleStatus.textContent = MISSING_SESSION_ERROR

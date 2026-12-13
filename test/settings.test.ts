@@ -52,7 +52,7 @@ const STORED_V2 = {
   captionsEnabled: true,
 }
 const DISPLAY_DEFAULTS = {
-  language: 'ja', uiScale: 1, reducedMotion: false, colorVisionCorrection: 'off', showFps: false,
+  language: 'ja', uiScale: 1, reducedMotion: 'system', colorVisionCorrection: 'off', showFps: false,
 }
 const MIGRATED_V2 = { ...STORED_V2, ...DISPLAY_DEFAULTS }
 
@@ -86,6 +86,17 @@ describe('player settings v2 storage', () => {
       yield* storeRaw(3, { ...MIGRATED_V2, uiScale: 99 })
       expect(yield* loadFailureTag).toBe('SaveDecodeError')
     }).pipe(Effect.provide(InMemoryStorageLayer)))
+  for (const [name, patch] of [
+    ['ui scale', { uiScale: 0.8 }],
+    ['language', { language: 'fr' }],
+    ['color vision', { colorVisionCorrection: 'invalid' }],
+  ] as const) {
+    it.effect(`rejects an invalid v3 ${name}`, () =>
+      Effect.gen(function* () {
+        yield* storeRaw(3, { ...MIGRATED_V2, ...patch })
+        expect(yield* loadFailureTag).toBe('SaveDecodeError')
+      }).pipe(Effect.provide(InMemoryStorageLayer)))
+  }
   it.effect('loads defaults when nothing is stored', () =>
     Effect.gen(function* () {
       expect(yield* loadPlayerSettings()).toEqual({

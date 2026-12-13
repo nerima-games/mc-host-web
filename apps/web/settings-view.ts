@@ -1,7 +1,7 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
 import { MAX_RENDER_DISTANCE, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
 import type { InputAction } from '@nerima-games/mc-render'
-import { applyUiLanguage, createColorVisionFilterController, createSaveIndicator } from '@nerima-games/mx-ui'
+import { applyUiLanguage, applyUiScale, createColorVisionFilterController, createSaveIndicator } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 
 import {
@@ -17,14 +17,17 @@ type BindableAction = Exclude<InputAction, 'escape'>
 
 const colorFilters = new WeakMap<Document, ReturnType<typeof createColorVisionFilterController>>()
 
+export const resolveMotion = (document: Document, preference: PlayerSettingsV1['reducedMotion']): 'full' | 'reduced' =>
+  preference === 'system'
+    ? (document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full')
+    : preference
+
 export const applyDisplaySettings = (document: Document, settings: PlayerSettingsV1): void => {
   document.documentElement.lang = settings.language
   Result.getOrThrow(applyUiLanguage(document.body, settings.language))
-  document.body.style.setProperty('--ui-scale', String(settings.uiScale))
   for (const element of document.querySelectorAll<HTMLElement>('#title-screen, #hud-root, #inventory-root, #trade-root, #brewing-root, #pause-root, #settings-root, #session-onboarding')) {
-    element.style.setProperty('zoom', String(settings.uiScale))
+    Result.getOrThrow(applyUiScale(element.style, settings.uiScale))
   }
-  document.documentElement.dataset['reducedMotion'] = String(settings.reducedMotion)
   const fps = document.getElementById('fps-counter')
   if (fps !== null) fps.hidden = !settings.showFps
   const canvas = document.getElementById('game-canvas')
@@ -135,7 +138,7 @@ export const createSettingsView = (
           <label>Language <select data-language><option value="ja">日本語</option><option value="en">English</option></select></label>
           <label>UI scale <select data-ui-scale><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
           <label>Color vision <select data-color-vision><option value="off">Off</option><option value="protanopia">Protanopia</option><option value="deuteranopia">Deuteranopia</option><option value="tritanopia">Tritanopia</option></select></label>
-          <label><input data-reduced-motion type="checkbox" /> Reduced motion</label>
+          <label>Reduced motion <select data-reduced-motion><option value="system">システムの設定に従う</option><option value="reduced">低減する</option><option value="full">低減しない</option></select></label>
           <label><input data-show-fps type="checkbox" /> Show FPS</label>
         </fieldset>
         <fieldset><legend>Audio &amp; captions</legend>
@@ -172,7 +175,7 @@ export const createSettingsView = (
   const language = required<HTMLSelectElement>('[data-language]')
   const uiScale = required<HTMLSelectElement>('[data-ui-scale]')
   const colorVision = required<HTMLSelectElement>('[data-color-vision]')
-  const reducedMotion = required<HTMLInputElement>('[data-reduced-motion]')
+  const reducedMotion = required<HTMLSelectElement>('[data-reduced-motion]')
   const showFps = required<HTMLInputElement>('[data-show-fps]')
   const bindingList = required<HTMLElement>('[data-binding-list]')
   const status = required<HTMLElement>('[data-settings-status]')
@@ -251,7 +254,7 @@ export const createSettingsView = (
     language.value = current.language
     uiScale.value = String(current.uiScale)
     colorVision.value = current.colorVisionCorrection
-    reducedMotion.checked = current.reducedMotion
+    reducedMotion.value = current.reducedMotion
     showFps.checked = current.showFps
     renderBindings()
   }
@@ -277,7 +280,7 @@ export const createSettingsView = (
   language.addEventListener('change', () => publishControl({ language: language.value as PlayerSettingsV1['language'] }))
   uiScale.addEventListener('change', () => publishControl({ uiScale: Number(uiScale.value) as PlayerSettingsV1['uiScale'] }))
   colorVision.addEventListener('change', () => publishControl({ colorVisionCorrection: colorVision.value as PlayerSettingsV1['colorVisionCorrection'] }))
-  reducedMotion.addEventListener('change', () => publishControl({ reducedMotion: reducedMotion.checked }))
+  reducedMotion.addEventListener('change', () => publishControl({ reducedMotion: reducedMotion.value as PlayerSettingsV1['reducedMotion'] }))
   showFps.addEventListener('change', () => publishControl({ showFps: showFps.checked }))
   required('[data-reset-bindings]').addEventListener('click', () => {
     capturing = undefined
