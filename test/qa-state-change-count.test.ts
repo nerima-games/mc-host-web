@@ -58,4 +58,23 @@ describe('QA state change count', () => {
     expect(transport.stateChangingQaCommands).toBe(2)
     dispose()
   })
+
+  it('keeps counting from the transport it replaces', async () => {
+    const namespaces = makeQaNamespaces([{
+      namespace: 'gameplay',
+      observe: {},
+      command: { damage: makeQaOperation('damage', Schema.Null, () => 2) },
+    }])
+    const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({
+      name: qa.name, layers: Layer.empty, frameStages: [], qa,
+    })))).qaBridge
+    const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
+    const dispose = installQaDispatch(target, bridge, 3)
+    const transport = target[QA_GLOBAL_KEY]
+    if (transport === undefined) throw new Error('missing transport')
+    expect(transport.stateChangingQaCommands).toBe(3)
+    await transport.dispatch(Schema.decodeUnknownSync(QaNamespaceNameSchema)('gameplay'), Schema.decodeUnknownSync(QaOperationNameSchema)('damage'), null)
+    expect(transport.stateChangingQaCommands).toBe(4)
+    dispose()
+  })
 })

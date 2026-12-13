@@ -452,6 +452,8 @@ type QaSurfaceDeps = {
   readonly lifecycle: {
     readonly registerQaTeardown: (dispose: () => void) => void
     readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
+    /** State-changing commands an earlier transport already counted. */
+    readonly initialStateChangingQaCommands?: number | undefined
     /** Runs queued `run` under the frame lock and settles with its result or what it threw. */
     readonly atFrameBoundary: <A>(run: () => A) => Promise<A>
     /** Runs queued `work` under the frame lock, keeping its typed failure. */
@@ -490,9 +492,14 @@ export type QaDispatchTransport = {
   >
 }
 
-export const installQaDispatch = (target: object, bridge: QaBridgeApi<unknown>): (() => void) => {
+export const installQaDispatch = (
+  target: object,
+  bridge: QaBridgeApi<unknown>,
+  // Commands counted by a transport this one replaces, so the count keeps rising across the swap.
+  initialStateChangingQaCommands = 0,
+): (() => void) => {
   let active = true
-  let stateChangingQaCommands = 0
+  let stateChangingQaCommands = initialStateChangingQaCommands
   const dispatch = (namespace: QaNamespaceName, operation: QaOperationName, inputJson: unknown) => {
     if (!isReadOnlyQa(namespace, operation)) stateChangingQaCommands += 1
     const effect = Effect.gen(function* () {
@@ -2805,7 +2812,7 @@ export const makeQaSurface = (
   const qaWeatherCommand = makeQaWeatherCommand({ weather, presentWeather, markSessionDirty, snapshot: gameplaySnapshot })
   return Result.succeed({
     install: () => {
-      const dispose = installQaDispatch(globalThis, bridge.success)
+      const dispose = installQaDispatch(globalThis, bridge.success, lifecycle.initialStateChangingQaCommands)
       lifecycle.registerQaTeardown(dispose)
     },
   })

@@ -155,6 +155,7 @@ import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M,
 import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { resolveMotion } from './settings-view'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
+import { createCaptureFreeze, renderWhileNotFrozen } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
@@ -332,7 +333,7 @@ const bootGame = async (
   const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'))
   let saveIndicatorStatus: SaveStatus = IDLE_SAVE_STATUS
   const enterSaveState = createHostSaveIndicator(saveIndicator, (status) => { saveIndicatorStatus = status },
-    __SCREENS_DEBUG__ ? () => !screensClock?.isFrozen() : undefined)
+    renderWhileNotFrozen(screensClock))
   const captionsParent = requireElement('sound-captions')
   const inventoryParent = requireElement('inventory-root')
   const tradeParent = requireElement('trade-root')
@@ -1369,7 +1370,7 @@ const bootGame = async (
   const settingsView = installHostSettings({
     document,
     settingsRoot,
-    shouldRender: __SCREENS_DEBUG__ ? () => !screensClock?.isFrozen() : undefined,
+    shouldRender: renderWhileNotFrozen(screensClock),
     settingsWrites,
     runStorage,
     storageContext,
@@ -1440,31 +1441,24 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown()
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
-  let pausedAnimations: Animation[] = []
-  const debugDeps = {
-    enabled: __SCREENS_DEBUG__, world, time, loadingHold: loadingHold!,
-    // See the capture freeze contract in qa-screens-debug.ts.
-    freeze: () => {
-      if (screensClock?.isFrozen()) return
-      if (screensClock !== undefined) Effect.runSync(screensClock.freeze())
-      pausedAnimations = document.getAnimations().filter((animation) => animation.playState === 'running')
-      for (const animation of pausedAnimations) animation.pause()
-    },
-    unfreeze: () => {
-      if (!screensClock?.isFrozen()) return
-      Effect.runSync(screensClock.unfreeze())
-      for (const animation of pausedAnimations) animation.play()
-      pausedAnimations = []
-      settingsView.refreshPersistence()
-      saveIndicator.render(saveStatusMessage(saveIndicatorStatus, Effect.runSync(browserClock.monotonicSecs)))
-    },
+  const captureFreeze = createCaptureFreeze({
+    clock: screensClock,
+    getAnimations: () => document.getAnimations(),
+    frozenInput: { input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook },
+    refreshSettingsPersistence: () => settingsView.refreshPersistence(),
+  })
+  // loadingHold exists exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
+  const debugDeps = loadingHold === undefined ? undefined : {
+    enabled: true, world, time, loadingHold,
+    freeze: captureFreeze.freeze,
+    unfreeze: captureFreeze.unfreeze,
     getSwimmingState: hostSwimming.swimmingState.get,
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
   }
-  const screensDebug = __SCREENS_DEBUG__ ? makeScreensDebugNamespaces(debugDeps) : []
-  const debug = __SCREENS_DEBUG__ ? makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit }) : []
+  const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
+  const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
   const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } })
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
   const qaInstalled = installPlayerQaSurface({
@@ -1583,20 +1577,12 @@ const bootGame = async (
     },
     lifecycle: {
       registerQaTeardown: qaTeardown.register,
+      initialStateChangingQaCommands: earlyQa?.stateChangingQaCommands,
       getStopBrowserPreview: () => stopBrowserPreview,
       ...qaBoundary,
     },
   }, failBoot)
   if (!qaInstalled) return
-  if (__SCREENS_DEBUG__ && earlyQa !== undefined) {
-    const bootQa = earlyQa
-    const currentQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
-    const currentCounter = Object.getOwnPropertyDescriptor(currentQa, 'stateChangingQaCommands')?.get
-    Object.defineProperty(currentQa, 'stateChangingQaCommands', {
-      get: () => bootQa.stateChangingQaCommands + Number(currentCounter?.call(currentQa)),
-    })
-  }
-
   const { disposeMultiplayer, disposeRuntime } = installPlayerLifecycle({
     document,
     window,
