@@ -1,0 +1,208 @@
+{
+  "id": "F01",
+  "sessionId": "fixture-f01",
+  "records": [
+    {
+      "key": "mc-compose/session/fixture-f01/head",
+      "seq": 0,
+      "envelope": {
+        "format": "@nerima-games/mc-compose/session",
+        "version": 18,
+        "payload": {
+          "sessionId": "fixture-f01",
+          "revision": "fixture-r1",
+          "metadata": {
+            "name": "F01 First Steps",
+            "mode": "survival"
+          },
+          "state": {
+            "seed": 20260728,
+            "dimension": "overworld",
+            "player": {
+              "feetPosition": {
+                "x": 0.5,
+                "y": 41,
+                "z": 0.5
+              },
+              "yawRadians": 0,
+              "pitchRadians": 0
+            },
+            "storage": {
+              "inventory": {
+                "slots": [
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null
+                ]
+              },
+              "equipment": {
+                "slots": {
+                  "head": null,
+                  "chest": null,
+                  "legs": null,
+                  "feet": null,
+                  "offhand": null
+                }
+              },
+              "inventoryDurability": [
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+              ]
+            },
+            "containerStorage": {
+              "version": 3,
+              "containers": []
+            },
+            "vitals": {
+              "healthPoints": 20,
+              "maxHealthPoints": 20,
+              "hungerPoints": 20,
+              "maxHungerPoints": 20,
+              "saturation": 5,
+              "exhaustion": 0,
+              "foodTimerSecs": 0,
+              "totalExperience": 0,
+              "lastDamageCause": null
+            },
+            "time": {
+              "ticks": 1000,
+              "dayLengthTicks": 24000
+            },
+            "weather": {
+              "weather": "clear",
+              "remainingSecs": 600
+            },
+            "redstone": {
+              "levers": []
+            },
+            "furnaces": [],
+            "portals": [],
+            "crops": {
+              "crops": []
+            },
+            "entities": {
+              "overworld": {
+                "entities": [],
+                "nextSerial": 0
+              },
+              "nether": {
+                "entities": [],
+                "nextSerial": 0
+              },
+              "end": {
+                "entities": [],
+                "nextSerial": 0
+              }
+            },
+            "villagers": {
+              "residents": [],
+              "trades": {
+                "villagers": [],
+                "restockElapsedSecs": 0
+              }
+            },
+            "brewing": {
+              "bottles": [
+                null,
+                null,
+                null
+              ],
+              "ingredient": null,
+              "fuel": null,
+              "fuelCharges": 0,
+              "brewProgressSecs": 0
+            },
+            "statusEffects": {
+              "effects": []
+            },
+            "end": {
+              "frames": [],
+              "portalComplete": false,
+              "dragon": {
+                "phase": "circling",
+                "phaseTimerSecs": 0,
+                "health": 200,
+                "rewardEmitted": false
+              },
+              "exitPortalMaterialized": false,
+              "dragonEggRewarded": false
+            }
+          },
+          "chunks": []
+        },
+        "integrity": {
+          "algorithm": "fnv1a32",
+          "byteLength": 1758,
+          "checksum": "012c8214"
+        }
+      }
+    }
+  ]
+}
