@@ -50,7 +50,7 @@ export const createH5bOwnedState = (owners: {
   readonly eye: import('../eye-of-ender-runtime').HostEyeOfEnderState
 }): Pick<H5bPostFrameContext['state'],
   'witherRuntimeState' | 'projectileRuntimeState' | 'eyeOfEnderRuntimeState' |
-  'nextWitherCommand' | 'nextEnderDragonCommand' | 'miningProgress'
+  'nextWitherCommand' | 'nextEnderDragonCommand' | 'miningProgress' | 'lastMeleeHitAtSecs'
 > => ({
   witherRuntimeState: owners.wither.runtime,
   projectileRuntimeState: owners.projectile.projectileRuntimeState,
@@ -58,6 +58,7 @@ export const createH5bOwnedState = (owners: {
   nextWitherCommand: owners.wither.nextCommand,
   nextEnderDragonCommand: owners.dragon.nextCommand,
   miningProgress: owners.input.miningProgress,
+  lastMeleeHitAtSecs: owners.input.lastMeleeHitAtSecs,
 })
 
 export const h5bCombatOperations: Pick<H5bPostFrameContext,
