@@ -119,7 +119,6 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
     timers.push(timer)
     return () => { timer.live = false }
   })
-  if (locked) pointer.force('Locked')
   const advance = (ms: number): void => {
     now += ms
     for (const timer of timers) if (timer.live && timer.at <= now) { timer.live = false; timer.run() }
@@ -361,6 +360,33 @@ describe('pointer lock pause menu', () => {
     state.lockChanged()
     expect(state.pointer.get()).toBe('Locked')
     expect(state.errorText()).toBe('Save failed. Your world is still open; please try again.')
+  })
+
+  it('seeds the pointer state from a lock taken before the menu was installed', () => {
+    expect(makePauseMenu(true).pointer.get()).toBe('Locked')
+    expect(makePauseMenu(false).pointer.get()).toBe('Unlocked')
+  })
+
+  it('pauses on Escape after a lock that predates the install', () => {
+    const state = makePauseMenu(true)
+    state.document.pointerLockElement = null
+    state.lockChanged()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('does not request a pause when the settings dialog caused the unlock', () => {
+    const state = makePauseMenu()
+    state.document.pointerLockElement = null
+    state.menu.handleEscape()
+    state.frame()
+    state.click('settings')
+    state.document.pointerLockElement = state.canvas
+    state.lockChanged()
+    state.document.pointerLockElement = null
+    state.lockChanged()
+    state.frame()
+    expect(state.setPaused).toHaveBeenCalledTimes(1)
   })
 
   it('treats an unlock caused by a UI modal as ReleasingForUi, not a pause request', () => {

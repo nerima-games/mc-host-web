@@ -20,7 +20,7 @@ import {
 import { deathDropsFromPlayerStorage } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
-import { type PointerStateController } from './pointer-state'
+import type { PointerStateController } from './pointer-state'
 import { type SessionState } from './session-persistence'
 import { type BedRespawnLocation } from './sleep-runtime'
 
@@ -225,7 +225,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   /** Runs `work` at the next frame boundary; resume, pointer-lock pause, and gameplay-modal close use it. */
   readonly deferToFrameBoundary: (work: () => void) => void
   readonly getPlayerSettings: () => PlayerSettingsV1
-  readonly pointer: PointerStateController
+  readonly pointer: Pick<PointerStateController, 'get' | 'send' | 'subscribe'>
   readonly getPaused: () => boolean
   readonly setPaused: (paused: boolean) => void
   readonly brewingOpen: MutableState<boolean>
@@ -274,6 +274,8 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
 } => {
   let disposed = false
   let pointerLockUsed = context.document.pointerLockElement === context.canvas
+  // A lock taken while the page was still loading predates this listener.
+  if (pointerLockUsed) context.pointer.send({ _tag: 'LockChanged', locked: true })
   let resumePending = false
   let settingsOpen = false
   const createdButtons: Array<Button> = []
@@ -438,10 +440,8 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       if (resumePending) context.deferToFrameBoundary(finishResume)
       return
     }
-    const uiOpen = context.settingsView.isOpen() || hasGameplayModal()
-    if (uiOpen) context.pointer.send({ _tag: 'ReleaseForUi' })
     const { pauseRequested } = context.pointer.send({ _tag: 'LockChanged', locked: false })
-    if (pauseRequested && context.canPause() && !uiOpen) {
+    if (pauseRequested && context.canPause()) {
       resumePending = false
       context.deferToFrameBoundary(() => {
         if (context.document.pointerLockElement !== context.canvas) pause(true)
