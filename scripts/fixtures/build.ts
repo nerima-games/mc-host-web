@@ -174,9 +174,9 @@ const makeWorld = (originX: number, originZ: number): World => {
       }
     },
     // Sorted so the record order, and with it the sequence numbers, never depends on edit order.
-    chunks: () => [...edited.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([, chunk]) => ({ dimension: 'overworld' as const, chunk })),
+    chunks: () => [...edited.values()]
+      .sort((left, right) => left.coord.cx - right.coord.cx || left.coord.cz - right.coord.cz)
+      .map((chunk) => ({ dimension: 'overworld' as const, chunk })),
   }
 }
 
@@ -439,7 +439,7 @@ const render = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12']
+export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12']
 
 const hostPackages = (): Readonly<Record<string, string>> => {
   const manifest = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {

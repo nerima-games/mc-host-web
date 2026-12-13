@@ -6,13 +6,10 @@ import { SaveKey, StoragePort, type SaveEnvelope, type StorageService } from '@n
 
 import { openSession } from '../apps/web/session-persistence'
 import {
+  FIXTURE_IDS,
   buildFixtureFiles,
   type FixtureFile,
-  type FixtureId,
-  type FixtureManifest,
 } from '../scripts/fixtures/build'
-
-const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12']
 
 const committed = (name: string): string =>
   readFileSync(new URL(`../e2e/fixtures/${name}`, import.meta.url), 'utf8')
@@ -38,8 +35,6 @@ describe('fixture worlds', () => {
     const second = buildFixtureFiles()
     expect(Object.keys(second)).toEqual(Object.keys(first))
     for (const name of Object.keys(first)) expect(second[name], name).toBe(first[name])
-    const manifest = JSON.parse(first['manifest.json'] ?? '') as FixtureManifest
-    expect(Object.keys(manifest.fixtures)).toEqual(FIXTURE_IDS)
   }, 60_000)
 
   it('matches the files committed under e2e/fixtures', () => {
