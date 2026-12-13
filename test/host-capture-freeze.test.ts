@@ -1,75 +1,125 @@
-import { readFileSync } from 'node:fs'
+import { describe, expect, it } from '@effect/vitest'
+import { makeInputService } from '@nerima-games/mc-render'
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
-import { createCaptureFreeze } from '../apps/web/entrypoints/host-capture-freeze'
+import { vi } from 'vitest'
+import { createCaptureFreeze, discardFrozenInput, renderWhileNotFrozen, type FrozenInput } from '../apps/web/entrypoints/host-capture-freeze'
+import { createMutableState } from '../apps/web/mutable-state'
+import { EMPTY_NATIVE_INPUT_QUEUE, enqueueNativeMouseButton, type NativeInputQueueState } from '../apps/web/native-input-queue'
+import { advanceTouchLook, consumeTouchLook, TOUCH_LOOK_CONTROLLER_IDLE, type TouchLookControllerState } from '../apps/web/touch-input'
 
-const mainSource = readFileSync(new URL('../apps/web/main.ts', import.meta.url), 'utf8')
+const animation = (playState: AnimationPlayState) => ({ playState, pause: vi.fn(), play: vi.fn() })
 
-const animation = (playState: string) => ({ playState, pause: vi.fn(), play: vi.fn() })
+const frozenInputFixture = Effect.gen(function* () {
+  const input = yield* makeInputService()
+  const nativeInputQueue = createMutableState<NativeInputQueueState>(EMPTY_NATIVE_INPUT_QUEUE)
+  const touchLook = createMutableState<TouchLookControllerState>(TOUCH_LOOK_CONTROLLER_IDLE)
+  const frozenInput: FrozenInput = { input, nativeInputQueue, touchLook }
+  return { input, nativeInputQueue, touchLook, frozenInput }
+})
 
-const fixture = (animations: ReadonlyArray<ReturnType<typeof animation>>) => {
+const clockFixture = () => {
   let frozen = false
-  const clock = {
+  return {
     isFrozen: () => frozen,
     freeze: vi.fn(() => Effect.sync(() => { frozen = true })),
     unfreeze: vi.fn(() => Effect.sync(() => { frozen = false })),
   }
-  const discardInput = vi.fn()
-  const refreshSettingsPersistence = vi.fn()
-  const freezeApi = createCaptureFreeze({
-    clock,
-    getAnimations: () => animations as never,
-    discardInput,
-    refreshSettingsPersistence,
-  })
-  return { clock, discardInput, refreshSettingsPersistence, ...freezeApi }
 }
 
+describe('discardFrozenInput', () => {
+  it.effect('drops what piled up while frozen and keeps held keys and later input', () => Effect.gen(function* () {
+    const { input, nativeInputQueue, touchLook, frozenInput } = yield* frozenInputFixture
+    yield* input.dispatch({ kind: 'pointerlockchange', locked: true })
+    yield* input.dispatch({ kind: 'keydown', code: 'KeyW', target: 'window' })
+    yield* input.endFrame(yield* input.snapshot)
+    // Collected while the frame loop is stopped.
+    yield* input.dispatch({ kind: 'pointermove', deltaX: 5, deltaY: 3 })
+    yield* input.dispatch({ kind: 'keydown', code: 'KeyE', target: 'window' })
+    yield* input.dispatch({ kind: 'wheel', deltaY: 100, deltaMode: 'pixel' } as never)
+    nativeInputQueue.set(enqueueNativeMouseButton(nativeInputQueue.get(), 0))
+    touchLook.set(advanceTouchLook(advanceTouchLook(touchLook.get(), 'start', { identifier: 1, clientX: 10, clientY: 10 }),
+      'move', { identifier: 1, clientX: 60, clientY: 40 }))
+    const piled = yield* input.snapshot
+    expect(piled.pointerDelta).not.toEqual({ x: 0, y: 0 })
+    expect([...piled.justPressed]).toContain('KeyE')
+    expect(piled.wheelNotches).not.toBe(0)
+
+    discardFrozenInput(frozenInput)
+
+    const after = yield* input.snapshot
+    expect(after.pointerDelta).toEqual({ x: 0, y: 0 })
+    expect([...after.justPressed]).toEqual([])
+    expect(after.wheelNotches).toBe(0)
+    expect([...after.pressed]).toContain('KeyW')
+    expect(nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    expect(consumeTouchLook(touchLook.get()).delta).toEqual({ positionX: 0, positionY: 0 })
+
+    // The drag in progress survives and keeps producing deltas.
+    touchLook.set(advanceTouchLook(touchLook.get(), 'move', { identifier: 1, clientX: 70, clientY: 45 }))
+    expect(consumeTouchLook(touchLook.get()).delta).not.toEqual({ positionX: 0, positionY: 0 })
+    yield* input.dispatch({ kind: 'pointermove', deltaX: 1, deltaY: 1 })
+    yield* input.dispatch({ kind: 'keydown', code: 'Space', target: 'window' })
+    const later = yield* input.snapshot
+    expect(later.pointerDelta).not.toEqual({ x: 0, y: 0 })
+    expect([...later.justPressed]).toContain('Space')
+  }))
+})
+
 describe('capture freeze', () => {
-  it('pauses only the running animations and resumes exactly those', () => {
+  it.effect('pauses only the running animations and resumes exactly those', () => Effect.gen(function* () {
+    const { frozenInput } = yield* frozenInputFixture
     const running = animation('running')
     const idle = animation('paused')
-    const subject = fixture([running, idle])
+    const subject = createCaptureFreeze({ clock: clockFixture(), getAnimations: () => [running, idle], frozenInput, refreshSettingsPersistence: vi.fn() })
     subject.freeze()
     expect(running.pause).toHaveBeenCalledOnce()
     expect(idle.pause).not.toHaveBeenCalled()
     subject.unfreeze()
     expect(running.play).toHaveBeenCalledOnce()
     expect(idle.play).not.toHaveBeenCalled()
-  })
+  }))
 
-  it('ignores a second freeze and an unfreeze that has nothing to resume', () => {
-    const running = animation('running')
-    const subject = fixture([running])
+  it.effect('ignores a second freeze and an unfreeze with nothing to resume', () => Effect.gen(function* () {
+    const { input, frozenInput } = yield* frozenInputFixture
+    const clock = clockFixture()
+    const refresh = vi.fn()
+    const subject = createCaptureFreeze({ clock, getAnimations: () => [], frozenInput, refreshSettingsPersistence: refresh })
+    yield* input.dispatch({ kind: 'pointerlockchange', locked: true })
+    yield* input.dispatch({ kind: 'pointermove', deltaX: 2, deltaY: 2 })
     subject.unfreeze()
-    expect(subject.discardInput).not.toHaveBeenCalled()
+    // Not frozen: live input is kept and nothing refreshes.
+    expect((yield* input.snapshot).pointerDelta).not.toEqual({ x: 0, y: 0 })
+    expect(refresh).not.toHaveBeenCalled()
     subject.freeze()
     subject.freeze()
-    expect(subject.clock.freeze).toHaveBeenCalledOnce()
-    expect(running.pause).toHaveBeenCalledOnce()
+    expect(clock.freeze).toHaveBeenCalledOnce()
     subject.unfreeze()
     subject.unfreeze()
-    expect(subject.clock.unfreeze).toHaveBeenCalledOnce()
-    expect(running.play).toHaveBeenCalledOnce()
-  })
+    expect(clock.unfreeze).toHaveBeenCalledOnce()
+    expect(refresh).toHaveBeenCalledOnce()
+    expect((yield* input.snapshot).pointerDelta).toEqual({ x: 0, y: 0 })
+  }))
 
-  it('drops the input that piled up while frozen and refreshes the settings display once', () => {
-    const subject = fixture([])
+  it.effect('discards the input collected between freeze and unfreeze', () => Effect.gen(function* () {
+    const { input, frozenInput } = yield* frozenInputFixture
+    const subject = createCaptureFreeze({ clock: clockFixture(), getAnimations: () => [], frozenInput, refreshSettingsPersistence: vi.fn() })
+    yield* input.dispatch({ kind: 'pointerlockchange', locked: true })
     subject.freeze()
-    expect(subject.discardInput).not.toHaveBeenCalled()
+    yield* input.dispatch({ kind: 'pointermove', deltaX: 9, deltaY: 9 })
     subject.unfreeze()
-    expect(subject.discardInput).toHaveBeenCalledOnce()
-    expect(subject.refreshSettingsPersistence).toHaveBeenCalledOnce()
-  })
+    expect((yield* input.snapshot).pointerDelta).toEqual({ x: 0, y: 0 })
+  }))
 })
 
-describe('capture freeze wiring in main.ts', () => {
-  it('stops the frame loop, the save indicator, and the settings view through the same clock', () => {
-    expect(mainSource).toContain('isFrozen: __SCREENS_DEBUG__ ? () => screensClock?.isFrozen() ?? false : undefined')
-    const gates = mainSource.match(/__SCREENS_DEBUG__ \? \(\) => !screensClock\?\.isFrozen\(\) : undefined/g) ?? []
-    expect(gates).toHaveLength(2)
-    expect(mainSource).toContain('createHostSaveIndicator(saveIndicator, (status) => { saveIndicatorStatus = status },\n    __SCREENS_DEBUG__')
-    expect(mainSource).toContain('shouldRender: __SCREENS_DEBUG__')
-    expect(mainSource).toContain('clock: screensClock')
+describe('renderWhileNotFrozen', () => {
+  it('follows the clock and is absent without one', () => {
+    expect(renderWhileNotFrozen(undefined)).toBeUndefined()
+    const clock = clockFixture()
+    const gate = renderWhileNotFrozen(clock)
+    expect(gate?.()).toBe(true)
+    Effect.runSync(clock.freeze())
+    expect(gate?.()).toBe(false)
+    Effect.runSync(clock.unfreeze())
+    expect(gate?.()).toBe(true)
   })
 })

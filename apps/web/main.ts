@@ -155,7 +155,7 @@ import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M,
 import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { resolveMotion } from './settings-view'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
-import { createCaptureFreeze } from './entrypoints/host-capture-freeze'
+import { createCaptureFreeze, renderWhileNotFrozen } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
@@ -231,7 +231,6 @@ import {
 } from './mining-completion'
 import {
   consumeNativeInput,
-  EMPTY_NATIVE_INPUT_QUEUE,
 } from './native-input-queue'
 import { selectedHotbarAfterInput } from './player-experience'
 import { createDroppedItemLifetimeTracker } from './dropped-item-lifetime'
@@ -334,7 +333,7 @@ const bootGame = async (
   const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'))
   let saveIndicatorStatus: SaveStatus = IDLE_SAVE_STATUS
   const enterSaveState = createHostSaveIndicator(saveIndicator, (status) => { saveIndicatorStatus = status },
-    __SCREENS_DEBUG__ ? () => !screensClock?.isFrozen() : undefined)
+    renderWhileNotFrozen(screensClock))
   const captionsParent = requireElement('sound-captions')
   const inventoryParent = requireElement('inventory-root')
   const tradeParent = requireElement('trade-root')
@@ -1371,7 +1370,7 @@ const bootGame = async (
   const settingsView = installHostSettings({
     document,
     settingsRoot,
-    shouldRender: __SCREENS_DEBUG__ ? () => !screensClock?.isFrozen() : undefined,
+    shouldRender: renderWhileNotFrozen(screensClock),
     settingsWrites,
     runStorage,
     storageContext,
@@ -1445,10 +1444,7 @@ const bootGame = async (
   const captureFreeze = createCaptureFreeze({
     clock: screensClock,
     getAnimations: () => document.getAnimations(),
-    discardInput: () => {
-      Effect.runSync(inputApi.endFrame())
-      inputState.nativeInputQueue.set(EMPTY_NATIVE_INPUT_QUEUE)
-    },
+    frozenInput: { input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook },
     refreshSettingsPersistence: () => settingsView.refreshPersistence(),
   })
   // loadingHold exists exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
