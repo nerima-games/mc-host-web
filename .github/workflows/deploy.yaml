@@ -5,6 +5,8 @@ name: Deploy
 # token does not start other workflows, so `release.yaml` dispatches this
 # workflow with the tag instead. A manual run with an older tag redeploys it.
 # Use skip_smoke when rolling back to an older tag.
+# After the deploy, `live` runs the same browser smoke against the published
+# URL and `status` publishes the result as `live/smoke` in deploy.json.
 on:
   push:
     tags: ["v*"]
@@ -232,6 +234,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
@@ -260,3 +264,101 @@ jobs:
             gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${TAG}" --notes "Static site for ${TAG}."
           fi
           gh release upload "${TAG}" release-site/site.zip --repo "${GITHUB_REPOSITORY}" --clobber
+
+  live:
+    if: ${{ needs.deploy.result == 'success' && !inputs.skip_smoke }}
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      LIVE_PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout smoke tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Pages can serve the previous version for a while after the deploy
+      # finishes, and a smoke run against it would measure the wrong site.
+      - name: Wait for the published version
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            served="$(curl -fsS -H 'Cache-Control: no-cache' "${LIVE_PAGE_URL}version.json?run=${GITHUB_RUN_ID}-${attempt}" | jq -r .version || true)"
+            if [[ "${served}" == "${TAG#v}" ]]; then
+              printf 'Serving %s\n' "${served}"
+              exit 0
+            fi
+            printf 'Attempt %s: serving %s, waiting for %s\n' "${attempt}" "${served:-nothing}" "${TAG#v}"
+            sleep 10
+          done
+          printf '::error::%s did not start serving %s\n' "${LIVE_PAGE_URL}" "${TAG#v}"
+          exit 1
+
+      - name: Run browser smoke against the published site
+        run: pnpm exec playwright test --config playwright.live.config.ts
+
+  # Publishes deploy.json once per run. It runs whether or not the earlier jobs
+  # passed, and `live/smoke` passes only when both the deploy and the smoke on
+  # the published site did. status-publish skips every ref except main.
+  status:
+    timeout-minutes: 10
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.deploy.result != 'skipped' }}
+    needs: [deploy, live]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+
+      - name: Write the live/smoke check
+        id: check
+        env:
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          LIVE_RESULT: ${{ needs.live.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/status/live-smoke-check.ts status-checks.json "${DEPLOY_RESULT}" "${LIVE_RESULT}"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish status
+        uses: nerima-games/mc-compose/.github/actions/status-publish@0a6348f577619718b0ce142a918dde240db6dc1c
+        with:
+          workflow: deploy
+          checks-file: status-checks.json
+          version: ${{ steps.check.outputs.version }}
+          tier: live
+          browser: chromium
