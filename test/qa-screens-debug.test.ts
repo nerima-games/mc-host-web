@@ -93,6 +93,19 @@ describe('screens.debug', () => {
     }
     expect(() => createScreensLoadingHold('invalid')).toThrow()
   })
+  it('discards releases before a hold and after it is released', async () => {
+    const hold = createScreensLoadingHold('generation-0.25')
+    expect(Effect.runSync(hold.operation.run('release'))).toBeNull()
+    let completed = false
+    const waiting = hold.wait('generation-0.25').then(() => { completed = true })
+    expect(Effect.runSync(hold.operation.run('status'))).toBe('generation-0.25')
+    expect(completed).toBe(false)
+    expect(Effect.runSync(hold.operation.run('release'))).toBe('generation-0.25')
+    await waiting
+    expect(completed).toBe(true)
+    expect(Effect.runSync(hold.operation.run('release'))).toBeNull()
+    expect(Effect.runSync(createScreensLoadingHold(undefined).operation.run('release'))).toBeNull()
+  })
   it('does not register commands when disabled', async () => {
     const f = await fixture(false)
     expect(await f.dispatch('give', { item: 'stone', count: 1 })).toMatchObject({ _tag: 'Failure', error: { _tag: 'QaOperationNotFound' } })

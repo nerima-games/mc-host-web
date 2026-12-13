@@ -54,7 +54,7 @@ const scripts = files.filter((file) => file.endsWith('.js'))
 if (scripts.length === EMPTY_COUNT) throw new Error('Production web output is missing JavaScript')
 for (const file of scripts) {
   const source = await readFile(path.join(webOutput, file), 'utf8')
-  if (['world.debug', 'screens.debug'].some((namespace) => source.includes(namespace))) {
+  if (['world.debug', 'screens.debug', '__SCREENS_LOADING_HOLD__', 'holdLoading'].some((namespace) => source.includes(namespace))) {
     throw new Error(`Debug namespace is present in production output: ${file}`)
   }
 }

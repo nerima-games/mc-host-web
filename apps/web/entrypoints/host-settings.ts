@@ -60,6 +60,7 @@ export type SettingsPauseMenu = {
 export type HostSettingsContext = {
   readonly document: Document
   readonly settingsRoot: HTMLElement
+  readonly shouldRender?: (() => boolean) | undefined
   readonly settingsWrites: SettingsWriteQueue
   readonly runStorage: PlatformAdapters['runStorage']
   readonly storageContext: PlatformAdapters['storageContext']
@@ -79,17 +80,29 @@ export type HostSettingsContext = {
  * persistence state and, for the newest write, the pause menu error line.
  */
 export const installHostSettings = (context: HostSettingsContext): SettingsView => {
+  let pendingOnboarding = false
+  let pendingPauseError: string | null | undefined
+  const updatePauseError = (message: string | null): void => {
+    if (context.shouldRender?.() === false) {
+      pendingPauseError = message
+      return
+    }
+    if (message === null) context.getPauseMenu().clearError()
+    else context.getPauseMenu().reportError(message)
+  }
   const applyPlayerSettings = (settings: PlayerSettingsV1): void => {
     applyBindings(context.inputApi, settings.bindings)
-    context.renderOnboarding()
+    if (context.shouldRender?.() === false) pendingOnboarding = true
+    else context.renderOnboarding()
     context.audio.configure(settings)
   }
   const settingsView: SettingsView = createSettingsView(context.document, context.settingsRoot, {
+    shouldRender: context.shouldRender,
     onChange: (next) => {
       context.setPlayerSettingsWrites(queuePlayerSettingsWrite(context.getPlayerSettingsWrites(), next))
       applyPlayerSettings(next)
       context.document.body.setAttribute('data-player-settings-persistence', 'dirty')
-      context.getPauseMenu().clearError()
+      updatePauseError(null)
       settingsView.clearPersistenceError()
       settingsView.reportPersistenceSaving()
       enqueueSettingsWrite(
@@ -101,7 +114,7 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
           settingsView.reportStoredRecordReplaced()
           if (settled.latest) {
             context.document.body.setAttribute('data-player-settings-persistence', 'saved')
-            context.getPauseMenu().clearError()
+            updatePauseError(null)
             settingsView.reportPersistenceSaved()
           }
         },
@@ -114,7 +127,7 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
           }
           context.document.body.setAttribute('data-player-settings-persistence', 'error')
           const message = 'Settings could not be saved.'
-          context.getPauseMenu().reportError(message)
+          updatePauseError(message)
           settingsView.reportPersistenceError(message)
           console.error('[mc-compose] player settings persistence failed', error)
         },
@@ -124,7 +137,18 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
       context.getPauseMenu().closeSettings()
     },
   })
-  return settingsView
+  return {
+    ...settingsView,
+    refreshPersistence: () => {
+      settingsView.refreshPersistence()
+      if (pendingOnboarding) { pendingOnboarding = false; context.renderOnboarding() }
+      if (pendingPauseError !== undefined) {
+        const message = pendingPauseError
+        pendingPauseError = undefined
+        updatePauseError(message)
+      }
+    },
+  }
 }
 
 /**

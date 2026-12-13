@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { startGameSession } from './helpers/session'
+import { callQa } from './helpers/qa'
 
 test('freeze stops frames until unfreeze', async ({ page }) => {
   await startGameSession(page)
@@ -10,13 +11,47 @@ test('freeze stops frames until unfreeze', async ({ page }) => {
     return qa.dispatch('screens.debug', args.operation, args.input)
   }, { operation, input })
   expect(await dispatch('freeze', null)).toMatchObject({ _tag: 'Success' })
+  const snapshot = () => callQa<{ environmentalContact: { simulationElapsedSecs: number } }>(page, 'gameplay.snapshot')
+  const frozenTime = (await snapshot()).environmentalContact.simulationElapsedSecs
   const frames = await page.locator('body').getAttribute('data-frames')
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await page.waitForTimeout(1200)
   expect(await page.locator('body').getAttribute('data-frames')).toBe(frames)
+  expect((await snapshot()).environmentalContact.simulationElapsedSecs).toBe(frozenTime)
   expect(await dispatch('unfreeze', 'invalid')).toMatchObject({ _tag: 'Failure' })
   expect(await page.locator('body').getAttribute('data-frames')).toBe(frames)
   expect(await dispatch('unfreeze', null)).toMatchObject({ _tag: 'Success' })
   await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(Number(frames))
+  const resumedTime = (await snapshot()).environmentalContact.simulationElapsedSecs
+  expect(resumedTime).toBeGreaterThanOrEqual(frozenTime)
+  expect(resumedTime - frozenTime).toBeLessThan(1)
+})
+
+test('settings persistence display catches up after freeze', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const modulePath = '/apps/web/settings-view.ts'
+    const { createSettingsView } = await import(modulePath)
+    const root = document.createElement('div')
+    document.body.append(root)
+    let frozen = false
+    const view = createSettingsView(document, root, {
+      onChange: () => {}, onClose: () => {}, shouldRender: () => !frozen,
+    })
+    view.reportPersistenceSaving()
+    const before = root.innerHTML
+    frozen = true
+    view.reportPersistenceError('Save failed')
+    const during = root.innerHTML
+    frozen = false
+    view.refreshPersistence()
+    const after = root.innerHTML
+    view.dispose()
+    root.remove()
+    return { before, during, after }
+  })
+  expect(result.during).toBe(result.before)
+  expect(result.after).not.toBe(result.before)
+  expect(result.after).toContain('Save failed')
 })
 
 for (const stage of ['generation-0.25', 'generation-0.5', 'render-preparation-0.75']) {

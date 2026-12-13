@@ -1,3 +1,12 @@
+/**
+ * Capture freeze pauses frame-driven game time, UI clocks, weather, day and night,
+ * mobs, physics, and animations already running. It does not suspend thunder
+ * audio timers, hidden-tab networking, or animations started while frozen.
+ * The wall-clock offset remains in persisted timestamps after unfreeze.
+ *
+ * holdLoading discards releases made before a hold starts. Check status for the
+ * requested stage before releasing it; repeated releases return null.
+ */
 import { Effect, Schema } from 'effect'
 import { EntityHealthPoints, PositionAxis, QaOperationNameSchema, isItemType, type QaOperation } from '@nerima-games/mc-kernel'
 import { COW_KIND, SHEEP_KIND, initialBehaviourOfKind } from '@nerima-games/mx-gameplay'

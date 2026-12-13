@@ -1365,6 +1365,7 @@ const bootGame = async (
   const settingsView = installHostSettings({
     document,
     settingsRoot,
+    shouldRender: __SCREENS_DEBUG__ ? () => !screensClock?.isFrozen() : undefined,
     settingsWrites,
     runStorage,
     storageContext,
@@ -1437,7 +1438,7 @@ const bootGame = async (
   let pausedAnimations: Animation[] = []
   const debugDeps = {
     enabled: __SCREENS_DEBUG__, world, time, loadingHold: loadingHold!,
-    // The visual freeze does not suspend thunder audio or hidden-tab network traffic.
+    // See the capture freeze contract in qa-screens-debug.ts.
     freeze: () => {
       if (screensClock?.isFrozen()) return
       if (screensClock !== undefined) Effect.runSync(screensClock.freeze())
@@ -1449,6 +1450,7 @@ const bootGame = async (
       Effect.runSync(screensClock.unfreeze())
       for (const animation of pausedAnimations) animation.play()
       pausedAnimations = []
+      settingsView.refreshPersistence()
       saveIndicator.render(saveStatusMessage(saveIndicatorStatus, Effect.runSync(browserClock.monotonicSecs)))
     },
     getSwimmingState: hostSwimming.swimmingState.get,
