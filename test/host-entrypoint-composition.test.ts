@@ -111,11 +111,28 @@ describe('host entrypoint composition', () => {
       getPaused: () => false,
       ...dialogs,
       getMiningProgress: () => null,
+      getLastHitAtSecs: () => undefined,
     }, readClock)
     render()
     render(MonotonicTimeSecs(2))
     expect(readClock).toHaveBeenCalledOnce()
     expect(draw).toHaveBeenCalledTimes(2)
+  })
+
+  it('draws the crosshair pulse from the hit time held in the shared input state', () => {
+    const input = createHostInputState()
+    const draw = vi.fn()
+    const render = createCrosshairRenderer({
+      crosshair: { render: draw },
+      getPaused: () => false,
+      ...createHostDialogState(),
+      getMiningProgress: input.miningProgress.get,
+      getLastHitAtSecs: input.lastMeleeHitAtSecs.get,
+    }, () => MonotonicTimeSecs(10))
+    render()
+    input.lastMeleeHitAtSecs.set(9.95)
+    render()
+    expect(draw.mock.calls.map(([viewModel]) => (viewModel as { hit: boolean }).hit)).toEqual([false, true])
   })
 
   it('projects a chunk block read without coupling to the player UI', () => {
@@ -156,6 +173,7 @@ describe('host entrypoint composition', () => {
     expect(fishing.fishingWater.get()?.position).toEqual({ x: 1, y: 2, z: 3 })
     expect(h5a.fishingWater).toBe(fishing.fishingWater)
     expect(h5b.miningProgress).toBe(input.miningProgress)
+    expect(h5b.lastMeleeHitAtSecs).toBe(input.lastMeleeHitAtSecs)
     expect(vehicle.mountedVehicleId.get()).toBe('v:1')
     expect(redstone.redstoneDirty.get()).toBe(false)
     expect(h5c.sleepRuntimeState).toBe(sleep.sleepRuntimeState)

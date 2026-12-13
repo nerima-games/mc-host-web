@@ -103,6 +103,7 @@ const isLegacyGameplayItemType = (
 ): item is LegacyGameplayItemType => item !== 'arrow' && item !== 'bow'
 
 const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
+  const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
     chunkSource: allAirChunkSource,
@@ -239,6 +240,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       nextWitherCommand: cell(0).state,
       nextEnderDragonCommand: cell(0).state,
       nextMeleeAttackRequestId: cell(0).state,
+      lastMeleeHitAtSecs: lastMeleeHitAtSecs.state,
       miningProgress: miningProgress.state,
       primaryAttackGestureConsumed: primaryAttackConsumed.state,
       activeChestId: cell<string | undefined>(undefined).state,
@@ -347,6 +349,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
 
   return {
     context,
+    lastMeleeHitAtSecs,
     coordinator,
     generated,
     input,
@@ -1124,6 +1127,46 @@ describe('tick post-frame processing', () => {
 
     expect(Effect.runSync(gameplay.drainMeleeAttackResults(state))).toEqual([])
   })
+
+  it('records the frame time of a landed melee hit and ignores misses', async () => {
+    const harness = await makeContext(cell(false))
+    const state = harness.context.h5a.gameplayState
+    const tick = () => runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+    Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
+      ...results,
+      { requestId: 'melee-attack-1', success: false as const, outcome: 'PlayerDead' as const },
+    ]))
+    tick()
+    expect(harness.lastMeleeHitAtSecs.get()).toBeUndefined()
+    Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
+      ...results,
+      { requestId: 'melee-attack-2', success: true as const, target: { id: EntityId('mx-gameplay:test-target'), distance: 2 } },
+    ]))
+    tick()
+    expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
+  })
+
+  it.each([['a miss before the hit', ['miss', 'hit']], ['a miss after the hit', ['hit', 'miss']]] as const)(
+    'records the hit time when one tick drains %s',
+    async (_name, order) => {
+      const harness = await makeContext(cell(false))
+      const state = harness.context.h5a.gameplayState
+      const results = order.map((kind, index) => kind === 'hit'
+        ? { requestId: `melee-attack-${index}`, success: true as const, target: { id: EntityId('mx-gameplay:test-target'), distance: 2 } }
+        : { requestId: `melee-attack-${index}`, success: false as const, outcome: 'PlayerDead' as const })
+      Effect.runSync(Ref.update(state.meleeAttackResults, (existing) => [...existing, ...results]))
+      runTickPostFrame(inOverworld(harness.context), {
+        frame: harness.input,
+        movement: inOverworldMovement(harness.movement),
+        ticksTotal: 5,
+      })
+      expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
+    },
+  )
 
   describe('metadata of emptied inventory slots', () => {
     const sharpSword: gameplay.EnchantedItem = {

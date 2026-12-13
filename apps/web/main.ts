@@ -157,6 +157,7 @@ import { resolveMotion } from './settings-view'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
+import { hostHudPresentation } from './hud-presentation'
 import { createPointerStateController } from './pointer-state'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
@@ -389,10 +390,16 @@ const bootGame = async (
   // `./platform-adapters` and returned as one typed struct. The two closures
   // keep the adapters' pointer-lock / modal predicates reading this host's
   // live UI state instead of a stale copy of it.
+  // Created before the adapters because their canvas click is the first way to ask for the lock.
+  const pointer = createPointerStateController((run, ms) => {
+    const handle = window.setTimeout(run, ms)
+    return () => window.clearTimeout(handle)
+  })
   const adapters = await makePlatformAdapters({
     route,
     canvas,
     touchControls,
+    pointer,
     ...createHostDialogPredicates(dialogs, () => paused),
   })
   const {
@@ -1127,6 +1134,7 @@ const bootGame = async (
     tradeOpen: dialogs.tradeOpen,
     brewingOpen: dialogs.brewingOpen,
     getMiningProgress: inputState.miningProgress.get,
+    getLastHitAtSecs: inputState.lastMeleeHitAtSecs.get,
   }
   const renderCrosshair = createCrosshairRenderer(
     crosshairContext,
@@ -1236,6 +1244,13 @@ const bootGame = async (
       render: (viewModel) => hud.render(viewModel),
       getVitals: () => Effect.runSync(world.vitals.snapshot),
       getSelectedHotbarIndex: inventoryInteractionState.selectedHotbarIndex.get,
+      getLanguage: () => playerSettingsWrites.applied.language,
+      getPresentation: () => hostHudPresentation({
+        time: Effect.runSync(time.snapshot),
+        feetPosition: Effect.runSync(world.player.pose).feetPosition,
+        effects: Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
+        vitals: Effect.runSync(world.vitals.snapshot),
+      }),
       getActiveEffects: () => Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
       statusEffectsHud,
       documentBody: document.body,
@@ -1391,11 +1406,7 @@ const bootGame = async (
     getPauseMenu: () => pauseMenu,
   })
 
-  const pointer = createPointerStateController((run, ms) => {
-    const handle = window.setTimeout(run, ms)
-    return () => window.clearTimeout(handle)
-  })
-  const flushHold = createScreensFlushHold()
+  const flushHold = __SCREENS_DEBUG__ ? createScreensFlushHold() : undefined
   const pauseMenu = installPlayerPauseMenu({
     pointer,
     deferToFrameBoundary,
@@ -1418,7 +1429,7 @@ const bootGame = async (
     resetBowUse,
     renderCrosshair: () => renderCrosshair(),
     syncTouchControls,
-    requestFlush: async () => { await flushHold.wait(); await requestFlush() },
+    requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     canPause: () => !playerIsDead(),
     clearGameplayInput: () => clearHostPauseInput(
@@ -1455,8 +1466,8 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
-  // loadingHold exists exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
-  const debugDeps = loadingHold === undefined ? undefined : {
+  // loadingHold and flushHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
+  const debugDeps = loadingHold === undefined || flushHold === undefined ? undefined : {
     enabled: true, world, time, loadingHold, flushHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,

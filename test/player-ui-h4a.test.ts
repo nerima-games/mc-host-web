@@ -344,6 +344,14 @@ describe('pointer lock pause menu', () => {
     expect(state.errorText()).toBe('')
   })
 
+  it('enters Cooldown when the browser refuses a lock that Resume did not ask for', () => {
+    const state = makePauseMenu(false, { ...DEFAULT_PLAYER_SETTINGS, language: 'en' })
+    state.pointer.send({ _tag: 'RequestLock' })
+    state.lockFailed()
+    expect(state.pointer.get()).toBe('Cooldown')
+    expect(state.errorText()).toContain("Couldn't lock the cursor")
+  })
+
   it('uses the English relock message when the language is en', () => {
     const state = makePauseMenu(true, { ...DEFAULT_PLAYER_SETTINGS, language: 'en' })
     state.menu.handleEscape()
@@ -375,7 +383,7 @@ describe('pointer lock pause menu', () => {
     expect(state.getPaused()).toBe(true)
   })
 
-  it('does not request a pause when the settings dialog caused the unlock', () => {
+  it('does not pause again when the settings dialog caused the unlock', () => {
     const state = makePauseMenu()
     state.document.pointerLockElement = null
     state.menu.handleEscape()
@@ -387,9 +395,10 @@ describe('pointer lock pause menu', () => {
     state.lockChanged()
     state.frame()
     expect(state.setPaused).toHaveBeenCalledTimes(1)
+    expect(state.pointer.get()).toBe('Unlocked')
   })
 
-  it('treats an unlock caused by a UI modal as ReleasingForUi, not a pause request', () => {
+  it('does not pause when a UI modal caused the unlock', () => {
     const state = makePauseMenu()
     state.document.pointerLockElement = state.canvas
     state.lockChanged()
@@ -605,10 +614,29 @@ describe('H4a player UI', () => {
       tradeOpen: mutableState(() => { getterOrder.push('trade'); return false }, () => undefined),
       brewingOpen: mutableState(() => { getterOrder.push('brewing'); return false }, () => undefined),
       getMiningProgress: () => { getterOrder.push('mining'); return null },
+      getLastHitAtSecs: () => undefined,
     }, MonotonicTimeSecs(0))
 
     expect(getterOrder).toEqual(['paused', 'inventory', 'trade', 'brewing', 'mining'])
     expect(rendered).toEqual([{ breakProgress: undefined, hit: false }])
+  })
+
+  it('pulses the crosshair for a hit that landed within the pulse and not for an older one', () => {
+    const draw = (lastHitAtSecs: number | undefined, nowSecs: number) => {
+      const rendered: Array<unknown> = []
+      renderCrosshair({
+        crosshair: { render: (viewModel) => rendered.push(viewModel) },
+        getPaused: () => false,
+        inventoryOpen: mutableState(() => false, () => undefined),
+        tradeOpen: mutableState(() => false, () => undefined),
+        brewingOpen: mutableState(() => false, () => undefined),
+        getMiningProgress: () => null,
+        getLastHitAtSecs: () => lastHitAtSecs,
+      }, MonotonicTimeSecs(nowSecs))
+      return rendered
+    }
+    expect(draw(10, 10.05)).toEqual([{ breakProgress: undefined, hit: true }])
+    expect(draw(10, 10.5)).toEqual([{ breakProgress: undefined, hit: false }])
   })
 
   it('renders status effects into the HUD DOM with fixed labels and data', () => {

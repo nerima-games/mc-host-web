@@ -1,4 +1,7 @@
-import { createAnvilView, createChestStorageView, createEnchantingTableView, createCrosshairView, createFurnaceView, createHudView, createInventoryView } from '@nerima-games/mx-ui'
+import {
+  createAnvilView, createChestStorageView, createEnchantingTableView, createCrosshairView, createFurnaceView, createHudView, createInventoryView,
+  defaultItemDisplayNameResolver, type HudPresentationSnapshot, type UiLanguage,
+} from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
 import type { OwnerBackedVitals } from '../owner-backed-services'
@@ -10,6 +13,8 @@ type HostHudContext = {
   readonly render: H4aHudContext['render']
   readonly getVitals: () => ReturnType<H4aHudContext['getHudInput']>[0]
   readonly getSelectedHotbarIndex: () => number
+  readonly getLanguage: () => UiLanguage
+  readonly getPresentation: () => HudPresentationSnapshot
   readonly getActiveEffects: H4aHudContext['getActiveEffects']
   readonly statusEffectsHud: H4aHudContext['statusEffectsHud']
   readonly documentBody: H4aHudContext['documentBody']
@@ -26,7 +31,11 @@ export const renderHostHud = (
       const durability = storage.inventoryDurability[slotIndex] ?? null
       return slot === undefined ? undefined : durability === null ? slot : { ...slot, durability }
     }),
-    context.getSelectedHotbarIndex(),
+    {
+      selectedHotbarSlot: context.getSelectedHotbarIndex(),
+      itemDisplayNameOptions: { language: context.getLanguage(), resolver: defaultItemDisplayNameResolver },
+      presentation: context.getPresentation(),
+    },
   ],
   getActiveEffects: context.getActiveEffects,
   statusEffectsHud: context.statusEffectsHud,

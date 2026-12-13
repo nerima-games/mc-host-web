@@ -28,7 +28,7 @@ const fakeScheduler = () => {
 describe('stepPointerState', () => {
   const step = (state: PointerState, event: PointerEvent) => stepPointerState(state, event)
 
-  it('follows the foundation transitions and accepts a re-request from ReleasingForUi', () => {
+  it('requests a lock from Unlocked, Cooldown and ReleasingForUi, and follows the lock, error, cooldown and release transitions', () => {
     expect(step('Unlocked', { _tag: 'RequestLock' }).state).toBe('Requesting')
     expect(step('Cooldown', { _tag: 'RequestLock' }).state).toBe('Requesting')
     expect(step('ReleasingForUi', { _tag: 'RequestLock' }).state).toBe('Requesting')
