@@ -392,6 +392,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'gameplay.targetEndDragon',
       'gameplay.targetEndExitPortal',
       'persistence.flush',
+      'pointer.state',
       'audio.report',
       'audio.snapshot',
       'lifecycle.stop',
