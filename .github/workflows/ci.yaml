@@ -247,6 +247,8 @@ jobs:
           # status instead of blocking the shard results.
           if test -s ux-results/ux-measured.json; then
             reports+=("ux-results/ux-measured.json")
+          else
+            echo "::notice::ux-measured report missing; ux/N not published"
           fi
           node scripts/status/playwright-to-status.ts ci status-checks.json "${reports[@]}"
           if test -s status-checks.json.qa; then

@@ -15,7 +15,13 @@ type Snapshot = {
 }
 
 const EYE_HEIGHT = 1.62
-const AIM_DEADLINE_MS = 45_000
+// One budget covers the walk, the alignment and the aim, so the sum stays well
+// under the 60 s test timeout (setup takes about 5 s) and the annotations below
+// are still written when the skeleton is never hit.
+const BUDGET_MS = 35_000
+const WALL_Z = -10.5
+// mc-audio cues that a landed attack on a mob produces (audio-event-map).
+const HIT_CUE_IDS = ['entityHit', 'mobHurt']
 const FEEDBACK_WINDOW_MS = 500
 const ALIGN_TOLERANCE = 0.4
 
@@ -44,7 +50,9 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
     }
     const cueKeys = async (): Promise<string[]> =>
       ((await read('audio', 'snapshot')) as { captions: Array<{ cueId: string; atSecs: number }> }).captions.map((c) => `${c.cueId}@${String(c.atSecs)}`)
-    const earlier = new Set(await cueKeys())
+    // Cues seen up to the last sample before the damage is detected; only a hit
+    // cue that is not in this set counts, so footsteps and earlier sounds cannot.
+    let before = new Set(await cueKeys())
     const health = new Map<string, number>()
     const sample = async (): Promise<void> => {
       const entities = ((await read('gameplay', 'snapshot')) as Snapshot).entities
@@ -54,7 +62,9 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
         if (before !== undefined && entity.healthPoints < before && marks.damagedAt === null) marks.damagedAt = now
         health.set(entity.id, entity.healthPoints)
       }
-      if (marks.soundAt === null && marks.damagedAt !== null && (await cueKeys()).some((key) => !earlier.has(key))) marks.soundAt = performance.now()
+      const keys = await cueKeys()
+      if (marks.damagedAt === null) before = new Set(keys)
+      else if (marks.soundAt === null && keys.some((key) => HIT_CUE_IDS.includes(key.split('@')[0] ?? '') && !before.has(key))) marks.soundAt = performance.now()
       requestAnimationFrame(() => { void sample() })
     }
     void sample()
@@ -65,16 +75,16 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
   if (target === undefined) throw new Error('F12 has no skeleton')
   // The pen's glass wall stops the player 2.8 blocks from the skeleton, so the
   // spec walks to the wall, then strafes until the skeleton is within reach.
+  const deadline = Date.now() + BUDGET_MS
   await page.keyboard.down('KeyW')
-  await expect.poll(async () => (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition.z, { timeout: 15_000 }).toBeGreaterThan(-10.5)
+  while ((await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition.z <= WALL_Z && Date.now() < deadline) await page.waitForTimeout(100)
   await page.keyboard.up('KeyW')
   const offset = async (): Promise<number> => {
     const now = await observe<Snapshot>(page, 'gameplay.snapshot')
     return (now.entities.find((entity) => entity.id === target.id)?.feetPosition.x ?? Number.NaN) - now.pose.feetPosition.x
   }
-  const startedAt = Date.now()
   let strafeKey = 'KeyA'
-  for (let attempt = 0; attempt < 40 && Math.abs(await offset()) > ALIGN_TOLERANCE; attempt += 1) {
+  while (Date.now() < deadline && Math.abs(await offset()) > ALIGN_TOLERANCE) {
     const before = await offset()
     await page.keyboard.down(strafeKey)
     await page.waitForTimeout(150)
@@ -83,7 +93,7 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
     if (Math.abs(await offset()) > Math.abs(before)) strafeKey = strafeKey === 'KeyA' ? 'KeyD' : 'KeyA'
   }
   let marks = await page.evaluate(() => window.__ux11 as Marks)
-  while (marks.damagedAt === null && Date.now() - startedAt < AIM_DEADLINE_MS) {
+  while (marks.damagedAt === null && Date.now() < deadline) {
     const now = await observe<Snapshot>(page, 'gameplay.snapshot')
     const mob = now.entities.find((entity) => entity.id === target.id)
     if (mob === undefined) break
@@ -97,21 +107,21 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
     await page.mouse.up({ button: 'left' })
     marks = await page.evaluate(() => window.__ux11 as Marks)
   }
-  expect(marks.damagedAt, 'the skeleton took damage').not.toBeNull()
-  await page.waitForTimeout(FEEDBACK_WINDOW_MS)
+  if (marks.damagedAt !== null) await page.waitForTimeout(FEEDBACK_WINDOW_MS)
   marks = await page.evaluate(() => window.__ux11 as Marks)
-  const damagedAt = marks.damagedAt as number
+  const hit = marks.damagedAt !== null
   const feedbackAt = marks.markerAt === null || marks.soundAt === null ? null : Math.max(marks.markerAt, marks.soundAt)
-  const delayMs = feedbackAt === null ? null : Math.max(0, feedbackAt - damagedAt)
+  const delayMs = marks.damagedAt === null || feedbackAt === null ? null : Math.max(0, feedbackAt - marks.damagedAt)
   const qaCommands = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)
   const missing = [marks.markerAt === null ? '照準' : '', marks.soundAt === null ? '音' : ''].filter((name) => name !== '')
   testInfo.annotations.push({
     type: 'status-value',
-    description: delayMs === null ? `${FEEDBACK_WINDOW_MS} ms 以内に ${missing.join('・')} の反応なし` : String(Math.round(delayMs)),
+    description: !hit ? '時間内に骸骨へ命中せず' : delayMs === null ? `${FEEDBACK_WINDOW_MS} ms 以内に ${missing.join('・')} の反応なし` : String(Math.round(delayMs)),
   })
   testInfo.annotations.push({ type: 'status-threshold', description: '100' })
   testInfo.annotations.push({ type: 'status-unit', description: 'ms' })
   testInfo.annotations.push({ type: 'qa-state-changes', description: String(qaCommands) })
+  expect(hit, 'the skeleton took damage').toBe(true)
   expect(delayMs, `hit feedback missing: ${missing.join(', ')}`).not.toBeNull()
   expect(delayMs as number).toBeLessThanOrEqual(100)
   expect(qaCommands).toBe(0)

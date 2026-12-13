@@ -7,6 +7,9 @@ test('title offers one new-world button and no input', { tag: ['@ux:1', '@measur
   await clearDatabase(page)
   await page.goto('/')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  // Count only after the title has rendered and settled, so an empty page cannot satisfy "0 inputs".
+  await expect(page.getByRole('button').first()).toBeVisible()
+  await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) }) }))
   const buttons = await page.getByRole('button', { name: '新しいワールド' }).count()
   const inputs = await page.locator('input:visible, select:visible, textarea:visible').count()
   // No QA command is issued here, and the title route does not install the QA transport.
