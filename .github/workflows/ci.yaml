@@ -154,13 +154,12 @@ jobs:
           retention-days: 7
 
   # Measurement-only UX specs (`@measured`). They put a measured value in the status
-  # and may fail where the product lacks the behaviour, so the job is allowed to fail
-  # and the gating shards above skip them.
+  # and may fail where the product lacks the behaviour, so the test step is allowed to
+  # fail (the job stays green) and the gating shards above skip them.
   ux-measured:
     name: ux measured
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,6 +187,7 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run measured UX tests
+        continue-on-error: true
         run: pnpm exec playwright test --config playwright.ux.config.ts
 
       - name: Upload measured UX results
