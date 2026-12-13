@@ -489,9 +489,10 @@ export const runTickPostFrame = (
     deadAfterFrame = playerIsDead()
 
     // A portal may change dimension in the same frame that gameplay confirms an
-    // attack. Drain the results before dimension reset clears the outboxes. The host keeps
-    // no state per swing (gameplay wears the weapon), but the result list only shrinks when drained.
-    yield* drainMeleeAttackResults(gameplayState)
+    // attack. Drain the results before dimension reset clears the outboxes. Gameplay wears the
+    // weapon per swing; the host keeps only when the last swing landed, for the crosshair pulse.
+    const meleeResults = yield* drainMeleeAttackResults(gameplayState)
+    if (meleeResults.some((result) => result.success)) state.lastMeleeHitAtSecs.set(nowSecs)
 
     // mx-gameplay removes a broken tool from the inventory without reporting it, so metadata
     // left on a now-empty inventory slot would pass to the next item stored there. Only

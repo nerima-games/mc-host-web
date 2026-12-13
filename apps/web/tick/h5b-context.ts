@@ -83,6 +83,8 @@ export type H5bPostFrameContext = {
     readonly nextWitherCommand: MutableState<number>
     readonly nextEnderDragonCommand: MutableState<number>
     readonly nextMeleeAttackRequestId: MutableState<number>
+    /** Monotonic seconds at which the last melee swing landed on a mob, for the crosshair hit pulse. */
+    readonly lastMeleeHitAtSecs: MutableState<number | undefined>
     readonly miningProgress: MutableState<import('@nerima-games/mx-gameplay').MiningProgressState | null>
     readonly primaryAttackGestureConsumed: MutableState<boolean>
     readonly activeChestId: MutableState<string | undefined>
