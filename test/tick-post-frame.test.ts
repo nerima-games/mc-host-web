@@ -1150,6 +1150,24 @@ describe('tick post-frame processing', () => {
     expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
   })
 
+  it.each([['a miss before the hit', ['miss', 'hit']], ['a miss after the hit', ['hit', 'miss']]] as const)(
+    'records the hit time when one tick drains %s',
+    async (_name, order) => {
+      const harness = await makeContext(cell(false))
+      const state = harness.context.h5a.gameplayState
+      const results = order.map((kind, index) => kind === 'hit'
+        ? { requestId: `melee-attack-${index}`, success: true as const, target: { id: EntityId('mx-gameplay:test-target'), distance: 2 } }
+        : { requestId: `melee-attack-${index}`, success: false as const, outcome: 'PlayerDead' as const })
+      Effect.runSync(Ref.update(state.meleeAttackResults, (existing) => [...existing, ...results]))
+      runTickPostFrame(inOverworld(harness.context), {
+        frame: harness.input,
+        movement: inOverworldMovement(harness.movement),
+        ticksTotal: 5,
+      })
+      expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
+    },
+  )
+
   describe('metadata of emptied inventory slots', () => {
     const sharpSword: gameplay.EnchantedItem = {
       item: 'wooden_sword',

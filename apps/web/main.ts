@@ -752,7 +752,6 @@ const bootGame = async (
   let nextBlockUseRequestId = 0
   let nextBlockPlacementRequestId = 0
   let nextMeleeAttackRequestId = 0
-  let lastMeleeHitAtSecs: number | undefined
 
   // THE FRAME STATE IS BUILT HERE, not inside `gameplayModule`, and that is the
   // whole reason breaking works. `gameplayStages` takes the state as an
@@ -1135,7 +1134,7 @@ const bootGame = async (
     tradeOpen: dialogs.tradeOpen,
     brewingOpen: dialogs.brewingOpen,
     getMiningProgress: inputState.miningProgress.get,
-    getLastHitAtSecs: () => lastMeleeHitAtSecs,
+    getLastHitAtSecs: inputState.lastMeleeHitAtSecs.get,
   }
   const renderCrosshair = createCrosshairRenderer(
     crosshairContext,
@@ -1756,7 +1755,6 @@ const bootGame = async (
         bowUseState: mutableState(() => bowUseState, (value) => { bowUseState = value }),
         footstepRuntimeState: mutableState(() => footstepRuntimeState, (value) => { footstepRuntimeState = value }),
         nextMeleeAttackRequestId: mutableState(() => nextMeleeAttackRequestId, (value) => { nextMeleeAttackRequestId = value }),
-        lastMeleeHitAtSecs: mutableState(() => lastMeleeHitAtSecs, (value) => { lastMeleeHitAtSecs = value }),
         primaryAttackGestureConsumed: mutableState(
           () => primaryAttackGestureConsumed,
           (value) => { primaryAttackGestureConsumed = value },

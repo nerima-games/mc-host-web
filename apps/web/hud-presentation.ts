@@ -10,6 +10,18 @@ type HostHudPresentationInput = {
   readonly vitals: { readonly healthPoints: number; readonly lastDamageCause: string | undefined }
 }
 
+/**
+ * mc-sim counts tick 0 as midnight and mx-ui counts it as sunrise. Shifting the clock back by this fraction of
+ * the day starts the mx-ui sunset warning 30 s plus 1/80 of the day (45 s for the default 1200 s day) before
+ * mc-sim's `isNight` begins at 0.75 of the day.
+ */
+const SUNSET_PHASE_SHIFT = 3 / 16
+
+const mxUiTicks = ({ ticks, dayLengthTicks }: HostHudPresentationInput['time']): number => {
+  const shift = Math.round(dayLengthTicks * SUNSET_PHASE_SHIFT)
+  return (((ticks - shift) % dayLengthTicks) + dayLengthTicks) % dayLengthTicks
+}
+
 const decode = Schema.decodeUnknownResult(HudPresentationSnapshotSchema)
 
 /**
@@ -18,7 +30,7 @@ const decode = Schema.decodeUnknownResult(HudPresentationSnapshotSchema)
  */
 export const hostHudPresentation = (input: HostHudPresentationInput): HudPresentationSnapshot => {
   const snapshot = (deathCause: string | undefined): unknown => ({
-    time: { ticks: input.time.ticks, dayLengthTicks: input.time.dayLengthTicks },
+    time: { ticks: mxUiTicks(input.time), dayLengthTicks: input.time.dayLengthTicks },
     position: { xCoordinate: input.feetPosition.x, yCoordinate: input.feetPosition.y, zCoordinate: input.feetPosition.z },
     statusEffects: input.effects
       .filter((effect) => effect.remainingSecs > 0)

@@ -10,10 +10,13 @@ export const createHostInputState = (): {
   readonly touchLook: MutableState<TouchLookControllerState>
   readonly nativeInputQueue: MutableState<NativeInputQueueState>
   readonly miningProgress: MutableState<MiningProgressState | null>
+  /** Browser clock time of the last landed melee hit; the crosshair pulses from it. */
+  readonly lastMeleeHitAtSecs: MutableState<number | undefined>
 } => ({
   touchLook: createMutableState<TouchLookControllerState>(TOUCH_LOOK_CONTROLLER_IDLE),
   nativeInputQueue: createMutableState<NativeInputQueueState>(EMPTY_NATIVE_INPUT_QUEUE),
   miningProgress: createMutableState<MiningProgressState | null>(null),
+  lastMeleeHitAtSecs: createMutableState<number | undefined>(undefined),
 })
 
 export const installHostTouchLook = (
