@@ -20,8 +20,15 @@ import {
 import { deathDropsFromPlayerStorage } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
+import { type PointerStateController } from './pointer-state'
 import { type SessionState } from './session-persistence'
 import { type BedRespawnLocation } from './sleep-runtime'
+
+// docs/ux/90-strings.md `pause.relockFailed`.
+const RELOCK_FAILED_MESSAGE: Readonly<Record<PlayerSettingsV1['language'], string>> = {
+  ja: 'カーソルを固定できませんでした。ブラウザの制限で、Esc の直後は約1秒待つ必要があります。もう一度クリックしてください。',
+  en: 'Couldn\'t lock the cursor. Browsers require about a second after Esc. Please click again.',
+}
 
 type CrosshairView = {
   readonly render: (viewModel: Result.Result.Success<ReturnType<typeof crosshairViewModel>>) => void
@@ -218,6 +225,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   /** Runs `work` at the next frame boundary; resume, pointer-lock pause, and gameplay-modal close use it. */
   readonly deferToFrameBoundary: (work: () => void) => void
   readonly getPlayerSettings: () => PlayerSettingsV1
+  readonly pointer: PointerStateController
   readonly getPaused: () => boolean
   readonly setPaused: (paused: boolean) => void
   readonly brewingOpen: MutableState<boolean>
@@ -322,7 +330,10 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     } else {
       render()
     }
-    if (context.document.pointerLockElement === context.canvas) context.document.exitPointerLock()
+    if (context.document.pointerLockElement === context.canvas) {
+      context.pointer.send({ _tag: 'ReleaseForUi' })
+      context.document.exitPointerLock()
+    }
   }
   const finishResume = (): void => {
     if (disposed || !resumePending || !context.getPaused() || settingsOpen || context.settingsView.isOpen()) return
@@ -336,7 +347,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     if (disposed || !resumePending) return
     resumePending = false
     render()
-    reportError('Could not capture the pointer. Select Back to Game to try again.')
+    context.pointer.send({ _tag: 'LockError' })
     context.onFailure({ _tag: 'PointerLockPauseFailure', cause })
   }
   const resume = (): void => {
@@ -348,6 +359,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       return
     }
     // The native request must stay in the button's user gesture, before the frame boundary.
+    context.pointer.send({ _tag: 'RequestLock' })
     const requested = Result.try(() => context.canvas.requestPointerLock())
     if (Result.isFailure(requested)) failResume(requested.failure)
     else if (requested.success !== undefined) void requested.success.catch(failResume)
@@ -404,15 +416,32 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   view.root.appendChild(pauseError)
   const reportError = (message: string): void => { pauseError.textContent = message }
   const clearError = (): void => reportError('')
+  let relockFailedShown = false
+  const unsubscribePointer = context.pointer.subscribe((next) => {
+    if (next === 'Cooldown') {
+      relockFailedShown = true
+      reportError(RELOCK_FAILED_MESSAGE[context.getPlayerSettings().language])
+    } else if (relockFailedShown && (next === 'Requesting' || next === 'Locked')) {
+      relockFailedShown = false
+      clearError()
+    }
+  })
   const pointerLockChanged: EventListener = () => {
     if (context.document.pointerLockElement === context.canvas) {
       pointerLockUsed = true
+      context.pointer.send({ _tag: 'LockChanged', locked: true })
       if (context.getPaused() && !resumePending) {
+        context.pointer.send({ _tag: 'ReleaseForUi' })
         context.document.exitPointerLock()
         return
       }
       if (resumePending) context.deferToFrameBoundary(finishResume)
-    } else if (pointerLockUsed && context.canPause() && !context.settingsView.isOpen() && !hasGameplayModal()) {
+      return
+    }
+    const uiOpen = context.settingsView.isOpen() || hasGameplayModal()
+    if (uiOpen) context.pointer.send({ _tag: 'ReleaseForUi' })
+    const { pauseRequested } = context.pointer.send({ _tag: 'LockChanged', locked: false })
+    if (pauseRequested && context.canPause() && !uiOpen) {
       resumePending = false
       context.deferToFrameBoundary(() => {
         if (context.document.pointerLockElement !== context.canvas) pause(true)
@@ -473,6 +502,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       context.document.removeEventListener('pointerlockchange', pointerLockChanged)
       context.document.removeEventListener('pointerlockerror', pointerLockFailed)
       context.document.removeEventListener('keydown', handleTab)
+      unsubscribePointer()
       view.destroy()
     },
   }

@@ -157,7 +157,8 @@ import { resolveMotion } from './settings-view'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
-import { createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
+import { createPointerStateController } from './pointer-state'
+import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
 import { makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
@@ -1390,7 +1391,13 @@ const bootGame = async (
     getPauseMenu: () => pauseMenu,
   })
 
+  const pointer = createPointerStateController((run, ms) => {
+    const handle = window.setTimeout(run, ms)
+    return () => window.clearTimeout(handle)
+  })
+  const flushHold = createScreensFlushHold()
   const pauseMenu = installPlayerPauseMenu({
+    pointer,
     deferToFrameBoundary,
     document,
     window,
@@ -1411,7 +1418,7 @@ const bootGame = async (
     resetBowUse,
     renderCrosshair: () => renderCrosshair(),
     syncTouchControls,
-    requestFlush,
+    requestFlush: async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     canPause: () => !playerIsDead(),
     clearGameplayInput: () => clearHostPauseInput(
@@ -1450,7 +1457,8 @@ const bootGame = async (
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
   // loadingHold exists exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
   const debugDeps = loadingHold === undefined ? undefined : {
-    enabled: true, world, time, loadingHold,
+    enabled: true, world, time, loadingHold, flushHold,
+    setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
     unfreeze: captureFreeze.unfreeze,
     getSwimmingState: hostSwimming.swimmingState.get,
@@ -1578,6 +1586,7 @@ const bootGame = async (
     },
     lifecycle: {
       ...qaTeardown.lifecycle,
+      getPointerState: pointer.get,
       getStopBrowserPreview: () => stopBrowserPreview,
       ...qaBoundary,
     },

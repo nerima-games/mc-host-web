@@ -9,6 +9,7 @@ export const READ_ONLY_QA = [
   'gameplay.boatWaterSnapshot',
   'audio.report',
   'audio.snapshot',
+  'pointer.state',
 ] as const
 
 export const isReadOnlyQa = (namespace: string, operation: string): boolean =>
