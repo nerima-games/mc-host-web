@@ -101,3 +101,14 @@ test('setPointerState Cooldown shows the relock message and returns to Unlocked 
   await expect(page.locator('[data-pause-error]')).toContainText('カーソルを固定できませんでした')
   await expect.poll(() => callQa<string>(page, 'pointer.state')).toBe('Unlocked')
 })
+
+test('the HUD shows the Japanese time cue and, once dead, the death coordinates', async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  const hud = page.locator('[data-mx-ui="hud"]')
+  await expect(hud).toContainText(/昼|夕|夜/)
+  expect(await screensDebug(page, 'setVitals', { health: 0, hunger: 20, oxygen: 10 })).toMatchObject({ _tag: 'Success' })
+  await expect(hud).toContainText('死亡しました')
+  await expect(hud).toContainText(/座標: .*\d/)
+})

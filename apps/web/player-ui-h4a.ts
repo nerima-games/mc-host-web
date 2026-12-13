@@ -41,6 +41,7 @@ export type H4aCrosshairContext = {
   readonly tradeOpen: MutableState<boolean>
   readonly brewingOpen: MutableState<boolean>
   readonly getMiningProgress: () => MiningProgressState | null
+  readonly getLastHitAtSecs: () => number | undefined
 }
 
 export const renderCrosshair = (
@@ -51,12 +52,12 @@ export const renderCrosshair = (
     context.getPaused() ? ['pause'] : context.inventoryOpen.get() || context.tradeOpen.get() || context.brewingOpen.get() ? ['inventory'] : []
   const miningProgress = context.getMiningProgress()
   // Every input crosshairViewModel can reject is constant or already validated: modals
-  // are ScreenId literals, lastHitAtSecs is undefined, pulseSecs is the library default,
-  // breakProgress is a MiningProgressFraction decoded as finite in [0, 1], and nowSecs is a
-  // MonotonicTimeSecs (finite, non-negative).
+  // are ScreenId literals, lastHitAtSecs is a MonotonicTimeSecs recorded by the frame (finite,
+  // non-negative), pulseSecs is the library default, breakProgress is a MiningProgressFraction
+  // decoded as finite in [0, 1], and nowSecs is a MonotonicTimeSecs (finite, non-negative).
   context.crosshair.render(Result.getOrThrow(crosshairViewModel({
     modals,
-    lastHitAtSecs: undefined,
+    lastHitAtSecs: context.getLastHitAtSecs(),
     breakProgress: miningProgress === null ? undefined : miningProgressFraction(miningProgress),
   }, nowSecs)))
 }
@@ -448,7 +449,10 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       })
     }
   }
-  const pointerLockFailed: EventListener = (event) => failResume(event)
+  const pointerLockFailed: EventListener = (event) => {
+    context.pointer.send({ _tag: 'LockError' })
+    failResume(event)
+  }
   const handleTab: EventListener = (event) => {
     if (disposed || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
       || !('code' in event) || event.code !== 'Tab') return

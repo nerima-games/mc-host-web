@@ -111,6 +111,7 @@ describe('host entrypoint composition', () => {
       getPaused: () => false,
       ...dialogs,
       getMiningProgress: () => null,
+      getLastHitAtSecs: () => undefined,
     }, readClock)
     render()
     render(MonotonicTimeSecs(2))
