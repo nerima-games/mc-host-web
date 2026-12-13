@@ -9,7 +9,7 @@ import {
   FIXTURE_IDS,
   buildFixtureFiles,
   type FixtureFile,
-} from '../scripts/fixtures/build'
+} from './fixtures/build'
 
 const committed = (name: string): string =>
   readFileSync(new URL(`../e2e/fixtures/${name}`, import.meta.url), 'utf8')
@@ -39,7 +39,7 @@ describe('fixture worlds', () => {
 
   it('matches the files committed under e2e/fixtures', () => {
     for (const [name, text] of Object.entries(first)) {
-      expect(committed(name), `${name} is stale: run scripts/fixtures/build.ts`).toBe(text)
+      expect(committed(name), `${name} is stale: run test/fixtures/build.ts`).toBe(text)
     }
   })
 

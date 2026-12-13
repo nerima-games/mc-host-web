@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { observe } from '../drivers/observe'
 import { openFixture } from '../helpers/open-fixture'
-import type { FixtureId } from '../../scripts/fixtures/build'
+import type { FixtureId } from '../../test/fixtures/build'
 
 type Snapshot = {
   readonly mode: string

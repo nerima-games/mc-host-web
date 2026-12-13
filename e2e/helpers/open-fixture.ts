@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 
 import { STORAGE_NAMESPACE } from '../../apps/web/storage-namespace'
-import type { FixtureFile, FixtureId, FixtureManifest } from '../../scripts/fixtures/build'
+import type { FixtureFile, FixtureId, FixtureManifest } from '../../test/fixtures/build'
 import { clearDatabase } from './database'
 
 // The IndexedDB layout mc-save's adapter creates (store `saves` keyed by `key`, index
