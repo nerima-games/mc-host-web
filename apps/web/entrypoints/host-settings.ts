@@ -12,7 +12,7 @@ import {
   type PlayerSettingsV1,
   type PlayerSettingsWrites,
 } from '../settings'
-import { createSettingsView, PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE, type SettingsView } from '../settings-view'
+import { applyDisplaySettings, createSettingsView, PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE, type SettingsView } from '../settings-view'
 
 export const enqueueSettingsWrite = (
   queue: SettingsWriteQueue,
@@ -91,6 +91,7 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
     else context.getPauseMenu().reportError(message)
   }
   const applyPlayerSettings = (settings: PlayerSettingsV1): void => {
+    applyDisplaySettings(context.document, settings)
     applyBindings(context.inputApi, settings.bindings)
     if (context.shouldRender?.() === false) pendingOnboarding = true
     else context.renderOnboarding()
@@ -137,6 +138,7 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
       context.getPauseMenu().closeSettings()
     },
   })
+  applyDisplaySettings(context.document, context.getPlayerSettingsWrites().applied)
   return {
     ...settingsView,
     refreshPersistence: () => {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,7 +14,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss: ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
-    <title>mc-compose — composed frame</title>
+    <title>ツミキの大地</title>
     <link rel="icon" href="data:," />
     <style>
       /* Deliberately minimal. Every colour the HUD and the crosshair use is
@@ -396,7 +396,6 @@
       }
 
       #fps-counter,
-      #stage-order,
       #boot-status {
         position: fixed;
         z-index: 20;
@@ -408,13 +407,6 @@
       #fps-counter {
         top: 10px;
         right: 10px;
-      }
-
-      #stage-order {
-        bottom: 10px;
-        left: 10px;
-        max-width: calc(100vw - 40px);
-        word-break: break-all;
       }
 
       #boot-status {
@@ -690,7 +682,7 @@
   <body data-mc-compose-boot="starting">
     <main id="title-screen" data-testid="title-screen" hidden>
       <div id="main-menu-root"></div>
-      <form id="multiplayer-join" data-testid="multiplayer-join">
+      <form id="multiplayer-join" data-testid="multiplayer-join" hidden>
         <h2>Join Multiplayer</h2>
         <div id="multiplayer-join-fields">
           <label>World<select id="multiplayer-world" required></select></label>
@@ -709,7 +701,7 @@
            getContext, because a context created here would make
            docs/e2e-triage.md #1 pass without mc-render drawing anything. It is
            also the pointer-lock target and the element a click can land on. -->
-      <canvas id="game-canvas" tabindex="0" aria-label="Minecraft game world"></canvas>
+      <canvas id="game-canvas" tabindex="0" aria-label="Game world"></canvas>
       <div id="touch-controls" data-testid="touch-controls" hidden inert>
         <div id="touch-look-surface" data-testid="touch-look-surface" aria-hidden="true"></div>
         <div class="touch-control-group touch-movement" aria-label="Movement controls">
@@ -741,8 +733,8 @@
         aria-atomic="false"
         data-testid="sound-captions"
       ></div>
-      <div id="fps-counter">FPS: <span id="fps-value">0</span></div>
-      <div id="stage-order" data-stage-count="0"></div>
+      <div id="fps-counter" hidden>FPS: <span id="fps-value">0</span></div>
+
       <output id="multiplayer-status" role="status" aria-live="polite" hidden></output>
       <section id="multiplayer-chat" aria-label="Multiplayer chat" hidden>
         <ol id="multiplayer-chat-log" aria-live="polite"></ol>

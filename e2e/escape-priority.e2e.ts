@@ -12,7 +12,7 @@ test('Escape closes inventory before toggling pause', async ({ page }) => {
   const saveQuitButton = page.getByTestId('save-quit-button')
 
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
-  await expect(canvas).toHaveAttribute('aria-label', 'Minecraft game world')
+  await expect(canvas).toHaveAttribute('aria-label', 'Game world')
   await page.keyboard.press('e')
   await expect(body).toHaveAttribute('data-inventory-open', 'true')
 

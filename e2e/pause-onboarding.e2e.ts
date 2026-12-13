@@ -19,12 +19,12 @@ test('first-run title controls stay dismissed after reload and reopen from Contr
   await page.goto('/')
   const title = page.getByTestId('title-screen')
   const controls = title.getByRole('button', { name: 'Controls', exact: true })
-  const onboarding = title.getByRole('region', { name: 'Quick Controls onboarding' })
+  const onboarding = title.getByRole('region', { name: 'かんたん操作ガイド' })
 
   await expect(onboarding).toBeVisible()
   await expect(onboarding.locator('[data-onboarding-control-action="moveForward"]')).toBeVisible()
   await expect(onboarding.locator('[data-onboarding-control-action="jump"]')).toBeVisible()
-  await onboarding.getByRole('button', { name: 'Dismiss Quick Controls' }).click()
+  await onboarding.getByRole('button', { name: '操作ガイドを閉じる' }).click()
   await expect(onboarding).toBeHidden()
 
   await page.reload()
@@ -44,7 +44,7 @@ test('a short title viewport scrolls to reachable Controls and dismissal buttons
   await page.goto('/')
   const title = page.getByTestId('title-screen')
   const controls = title.getByRole('button', { name: 'Controls', exact: true })
-  const onboarding = title.getByRole('region', { name: 'Quick Controls onboarding' })
+  const onboarding = title.getByRole('region', { name: 'かんたん操作ガイド' })
 
   await expect(onboarding).toBeVisible()
   const initialScrollTop = await title.evaluate((element) => element.scrollTop)
@@ -54,7 +54,7 @@ test('a short title viewport scrolls to reachable Controls and dismissal buttons
   await expect.poll(() => title.evaluate((element) => element.scrollTop)).toBeGreaterThan(initialScrollTop)
   await controls.click()
   await expect(controls).toBeInViewport()
-  const dismiss = onboarding.getByRole('button', { name: 'Dismiss Quick Controls' })
+  const dismiss = onboarding.getByRole('button', { name: '操作ガイドを閉じる' })
   await dismiss.click()
   await expect(onboarding).toBeHidden()
 })
@@ -92,7 +92,7 @@ test('Escape keeps the death screen active without opening pause', async ({ page
   const pause = page.getByTestId('pause-overlay')
 
   await expect(death).toBeVisible()
-  await expect(death.getByRole('button', { name: 'Respawn' })).toBeVisible()
+  await expect(death.getByRole('button', { name: 'リスポーン' })).toBeVisible()
   for (let press = 0; press < 2; press += 1) {
     await page.keyboard.press('Escape')
     const framesAfterEscape = Number(await page.locator('body').getAttribute('data-frames'))

@@ -89,6 +89,8 @@ import {
   createInventoryView,
   enchantingTableViewModel,
   furnaceViewModel,
+  focusTargetForElement,
+  moveFocusTarget,
   inventoryViewModel,
   inventoryActionTarget,
   type InventoryAction,
@@ -2088,8 +2090,18 @@ export const createPlayerUiRuntime = (
       context.setInventoryDragSource(undefined)
     })
     context.inventoryParent.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return
       const mode = context.getInventoryMode()
+      if (mode === 'player' || mode === 'anvil' || mode === 'enchanting') {
+        const direction = event.key === 'ArrowLeft' ? 'left'
+          : event.key === 'ArrowRight' ? 'right'
+            : event.key === 'ArrowUp' ? 'up'
+              : event.key === 'ArrowDown' ? 'down' : undefined
+        const target = direction === undefined ? undefined : focusTargetForElement(event.target)
+        if (target !== undefined && direction !== undefined && moveFocusTarget(context.inventoryParent, target, direction)) {
+          event.preventDefault()
+        }
+      }
+      if (event.key !== 'Enter' && event.key !== ' ') return
       if (mode === 'anvil' || mode === 'enchanting') return
       if (mode === 'chest') {
         if (event.target instanceof Element && event.target.closest(

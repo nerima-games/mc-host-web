@@ -72,10 +72,10 @@ const itemCount = (current: EndSnapshot, item: string): number =>
   )
 
 const inventoryItemSlot = (inventory: Locator, item: string): Locator => {
-  const displayName = Result.getOrThrow(getDisplayName({ kind: 'item', id: item, language: 'en' }))
+  const displayName = Result.getOrThrow(getDisplayName({ kind: 'item', id: item, language: 'ja' }))
   return inventory.locator(
-    `[data-region="hotbar"] [data-mx-ui="slot"][aria-label*=", ${displayName}, "], `
-    + `[data-region="main"] [data-mx-ui="slot"][aria-label*=", ${displayName}, "]`,
+    `[data-region="hotbar"] [data-mx-ui="slot"][aria-label*=": ${displayName}、"], `
+    + `[data-region="main"] [data-mx-ui="slot"][aria-label*=": ${displayName}、"]`,
   ).first()
 }
 
@@ -206,7 +206,7 @@ test('completes and persists a survival End journey without progression-state se
   for (let crafted = 0; crafted < rodsRequired; crafted += 1) {
     await inventoryItemSlot(inventory, 'blaze_rod').click()
     await craftingCells.nth(0).click()
-    await expect(output).toHaveAttribute('aria-label', 'Crafting output, Blaze Powder, 2')
+    await expect(output).toHaveAttribute('aria-label', 'クラフト結果: ブレイズパウダー、2 個')
     await output.click()
   }
   await expect.poll(async () => itemCount(await snapshot(page), 'blaze_powder')).toBeGreaterThanOrEqual(EYES_REQUIRED)
@@ -215,7 +215,7 @@ test('completes and persists a survival End journey without progression-state se
     await craftingCells.nth(0).click()
     await inventoryItemSlot(inventory, 'blaze_powder').click()
     await craftingCells.nth(1).click()
-    await expect(output).toHaveAttribute('aria-label', 'Crafting output, Eye Of Ender, 1')
+    await expect(output).toHaveAttribute('aria-label', 'クラフト結果: エンダーの目、1 個')
     await output.click()
   }
   await expect.poll(async () => itemCount(await snapshot(page), 'eye_of_ender')).toBe(EYES_REQUIRED)

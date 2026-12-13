@@ -1,7 +1,7 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
 import { MAX_RENDER_DISTANCE, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
 import type { InputAction } from '@nerima-games/mc-render'
-import { createSaveIndicator } from '@nerima-games/mx-ui'
+import { applyUiLanguage, createColorVisionFilterController, createSaveIndicator } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 
 import {
@@ -14,6 +14,29 @@ import {
 } from './settings'
 
 type BindableAction = Exclude<InputAction, 'escape'>
+
+const colorFilters = new WeakMap<Document, ReturnType<typeof createColorVisionFilterController>>()
+
+export const applyDisplaySettings = (document: Document, settings: PlayerSettingsV1): void => {
+  document.documentElement.lang = settings.language
+  Result.getOrThrow(applyUiLanguage(document.body, settings.language))
+  document.body.style.setProperty('--ui-scale', String(settings.uiScale))
+  for (const element of document.querySelectorAll<HTMLElement>('#title-screen, #hud-root, #inventory-root, #trade-root, #brewing-root, #pause-root, #settings-root, #session-onboarding')) {
+    element.style.setProperty('zoom', String(settings.uiScale))
+  }
+  document.documentElement.dataset['reducedMotion'] = String(settings.reducedMotion)
+  const fps = document.getElementById('fps-counter')
+  if (fps !== null) fps.hidden = !settings.showFps
+  const canvas = document.getElementById('game-canvas')
+  if (canvas !== null) {
+    let filter = colorFilters.get(document)
+    if (filter === undefined) {
+      filter = createColorVisionFilterController(document.body, canvas)
+      colorFilters.set(document, filter)
+    }
+    Result.getOrThrow(filter.apply(settings.colorVisionCorrection))
+  }
+}
 
 export type SettingsView = {
   readonly open: (settings: PlayerSettingsV1, returnFocus: HTMLElement) => void
@@ -80,7 +103,7 @@ const rejectionText = (rejection: PlayerBindingRejected): string =>
     : `${ACTION_LABELS[rejection.action]} was not changed: ${rejection.code} is reserved.`
 
 const focusableElements = (root: HTMLElement): ReadonlyArray<HTMLElement> =>
-  [...root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')]
+  [...root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled])')]
 
 export const createSettingsView = (
   document: Document,
@@ -107,6 +130,13 @@ export const createSettingsView = (
           </label>
           <div class="binding-list" data-binding-list></div>
           <button type="button" data-reset-bindings>Reset key bindings</button>
+        </fieldset>
+        <fieldset><legend>Display &amp; accessibility</legend>
+          <label>Language <select data-language><option value="ja">日本語</option><option value="en">English</option></select></label>
+          <label>UI scale <select data-ui-scale><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
+          <label>Color vision <select data-color-vision><option value="off">Off</option><option value="protanopia">Protanopia</option><option value="deuteranopia">Deuteranopia</option><option value="tritanopia">Tritanopia</option></select></label>
+          <label><input data-reduced-motion type="checkbox" /> Reduced motion</label>
+          <label><input data-show-fps type="checkbox" /> Show FPS</label>
         </fieldset>
         <fieldset><legend>Audio &amp; captions</legend>
           <label class="settings-toggle"><input data-audio-enabled type="checkbox" /> Audio enabled</label>
@@ -139,6 +169,11 @@ export const createSettingsView = (
   const sfxOutput = required<HTMLOutputElement>('[data-sfx-output]')
   const audioEnabled = required<HTMLInputElement>('[data-audio-enabled]')
   const captionsEnabled = required<HTMLInputElement>('[data-captions-enabled]')
+  const language = required<HTMLSelectElement>('[data-language]')
+  const uiScale = required<HTMLSelectElement>('[data-ui-scale]')
+  const colorVision = required<HTMLSelectElement>('[data-color-vision]')
+  const reducedMotion = required<HTMLInputElement>('[data-reduced-motion]')
+  const showFps = required<HTMLInputElement>('[data-show-fps]')
   const bindingList = required<HTMLElement>('[data-binding-list]')
   const status = required<HTMLElement>('[data-settings-status]')
   const persistenceError = required<HTMLElement>('[data-settings-error]')
@@ -213,6 +248,11 @@ export const createSettingsView = (
     sfxOutput.value = `${Math.round(current.sfxVolume * 100)}%`
     audioEnabled.checked = current.audioEnabled
     captionsEnabled.checked = current.captionsEnabled
+    language.value = current.language
+    uiScale.value = String(current.uiScale)
+    colorVision.value = current.colorVisionCorrection
+    reducedMotion.checked = current.reducedMotion
+    showFps.checked = current.showFps
     renderBindings()
   }
 
@@ -234,6 +274,11 @@ export const createSettingsView = (
   sfx.addEventListener('input', () => publishControl({ sfxVolume: sliderVolume(sfx) }))
   audioEnabled.addEventListener('change', () => publishControl({ audioEnabled: audioEnabled.checked }))
   captionsEnabled.addEventListener('change', () => publishControl({ captionsEnabled: captionsEnabled.checked }))
+  language.addEventListener('change', () => publishControl({ language: language.value as PlayerSettingsV1['language'] }))
+  uiScale.addEventListener('change', () => publishControl({ uiScale: Number(uiScale.value) as PlayerSettingsV1['uiScale'] }))
+  colorVision.addEventListener('change', () => publishControl({ colorVisionCorrection: colorVision.value as PlayerSettingsV1['colorVisionCorrection'] }))
+  reducedMotion.addEventListener('change', () => publishControl({ reducedMotion: reducedMotion.checked }))
+  showFps.addEventListener('change', () => publishControl({ showFps: showFps.checked }))
   required('[data-reset-bindings]').addEventListener('click', () => {
     capturing = undefined
     status.textContent = 'Key bindings reset.'

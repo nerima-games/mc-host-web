@@ -382,7 +382,7 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
   const hud = page.locator('#hud-root')
   const hotbar = hud.locator('[data-mx-ui="hotbar"]')
   const deathOverlay = hud.locator('[data-mx-ui="death"]')
-  const respawn = hud.getByRole('button', { name: 'Respawn' })
+  const respawn = hud.getByRole('button', { name: 'リスポーン' })
   const inventory = page.locator('#inventory-root')
 
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')

@@ -1,0 +1,19 @@
+import { expect, test } from '@playwright/test'
+
+test('title and settings structure only; all screens and fonts are checked by S3-CAP and S3-FONT', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  await page.locator('[data-menu-entry="settings"]').click()
+  const structure = () => page.evaluate(() => {
+    const roots = [document.querySelector('#title-screen'), document.querySelector('#settings-root')]
+    return roots.map((root) => Array.from(root!.querySelectorAll('*'), (element) => ({
+      tag: element.tagName,
+      role: element.getAttribute('role'),
+      ui: element.getAttribute('data-mx-ui'),
+    })))
+  })
+  const japanese = await structure()
+  await page.locator('[data-language]').selectOption('en')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  expect(await structure()).toEqual(japanese)
+})

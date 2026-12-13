@@ -93,7 +93,7 @@ test('creates, plays, saves, and resumes a Creative world', async ({ page }) => 
   await page.locator('[data-mx-ui="menu-game-mode"]').click()
   await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
     'aria-label',
-    'Game mode: Creative',
+    'ゲームモード: クリエイティブ',
   )
   await page.locator('[data-menu-action="confirm"]').click()
 

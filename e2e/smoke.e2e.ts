@@ -233,7 +233,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
-    const order = await page.locator('#stage-order').textContent()
+    const order = await page.locator('body').getAttribute('data-stage-order')
 
     // The skeleton places `gameplay:block-state-rules` after interactions,
     // and `gameplay:time-weather` after the redstone pair. `render:input` is

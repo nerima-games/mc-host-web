@@ -1,4 +1,9 @@
 import { Array as Arr, Effect, Layer, Result, Scope } from 'effect'
+declare global {
+  interface ImportMeta {
+    readonly env: { readonly DEV: boolean }
+  }
+}
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName, indexedDbStorageLayer } from '@nerima-games/mc-save'
 import {
@@ -27,7 +32,7 @@ import {
   savePlayerSettings,
   type PlayerSettingsV1,
 } from './settings'
-import { createSettingsView } from './settings-view'
+import { applyDisplaySettings, createSettingsView } from './settings-view'
 import { listSessions } from './session-persistence'
 import { namespacedKey } from './storage-namespace'
 import { createSessionHref, createUniqueSessionId, sessionHref } from './session-navigation'
@@ -168,6 +173,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     throw new Error('index.html has invalid multiplayer join controls')
   }
   titleScreen.hidden = false
+  multiplayerJoin.hidden = new URLSearchParams(window.location.search).get('multiplayer-dev') !== '1' && !import.meta.env.DEV
   document.body.setAttribute('data-mc-compose-route', 'title')
   if (new URLSearchParams(window.location.search).get('loadError') === 'missing-session') {
     titleStatus.textContent = MISSING_SESSION_ERROR
@@ -211,6 +217,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
         const settled = playerSettingsWriteFailed(playerSettingsWrites, next)
         playerSettingsWrites = settled.writes
         if (settled.latest) {
+          applyDisplaySettings(document, settled.writes.applied)
           settingsView.replaceSettings(settled.writes.applied)
           if (Result.isSuccess(onboarding)) onboarding.success.render()
         }
@@ -271,6 +278,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   }
   settingsView = createSettingsView(document, settingsRoot, {
     onChange: (next) => {
+      applyDisplaySettings(document, next)
       persistPlayerSettings(next)
       if (Result.isSuccess(onboarding)) onboarding.success.render()
     },
@@ -358,6 +366,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     onStateChange: (state) => {
       menuState = state
       menuView.render(mainMenuViewModel(menuState, savedWorlds))
+      applyDisplaySettings(document, playerSettingsWrites.applied)
     },
     onCreateWorld: (request) => {
       void createWorld(request)
@@ -375,6 +384,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     },
   })
   menuView.render(mainMenuViewModel(menuState, savedWorlds))
+  applyDisplaySettings(document, playerSettingsWrites.applied)
   const handleTitlePageHide = (event: PageTransitionEvent): void => {
     if (!event.persisted) settingsView.dispose()
   }
