@@ -155,9 +155,10 @@ import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M,
 import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { resolveMotion } from './settings-view'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
-import { createCaptureFreeze, renderWhileNotFrozen } from './entrypoints/host-capture-freeze'
+import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
-import { createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
+import { createPointerStateController } from './pointer-state'
+import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
 import { makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
@@ -332,8 +333,15 @@ const bootGame = async (
   const hudParent = requireElement('hud-root')
   const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'))
   let saveIndicatorStatus: SaveStatus = IDLE_SAVE_STATUS
+  // Input and settings exist later in this boot; the freeze reads them only when it runs.
+  const captureFreeze = createHostCaptureFreeze({
+    clock: screensClock,
+    getAnimations: () => document.getAnimations(),
+    frozenInput: () => ({ input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook }),
+    refreshSettingsPersistence: () => settingsView.refreshPersistence(),
+  })
   const enterSaveState = createHostSaveIndicator(saveIndicator, (status) => { saveIndicatorStatus = status },
-    renderWhileNotFrozen(screensClock))
+    captureFreeze.shouldRender)
   const captionsParent = requireElement('sound-captions')
   const inventoryParent = requireElement('inventory-root')
   const tradeParent = requireElement('trade-root')
@@ -1370,7 +1378,7 @@ const bootGame = async (
   const settingsView = installHostSettings({
     document,
     settingsRoot,
-    shouldRender: renderWhileNotFrozen(screensClock),
+    shouldRender: captureFreeze.shouldRender,
     settingsWrites,
     runStorage,
     storageContext,
@@ -1383,7 +1391,13 @@ const bootGame = async (
     getPauseMenu: () => pauseMenu,
   })
 
+  const pointer = createPointerStateController((run, ms) => {
+    const handle = window.setTimeout(run, ms)
+    return () => window.clearTimeout(handle)
+  })
+  const flushHold = createScreensFlushHold()
   const pauseMenu = installPlayerPauseMenu({
+    pointer,
     deferToFrameBoundary,
     document,
     window,
@@ -1404,7 +1418,7 @@ const bootGame = async (
     resetBowUse,
     renderCrosshair: () => renderCrosshair(),
     syncTouchControls,
-    requestFlush,
+    requestFlush: async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     canPause: () => !playerIsDead(),
     clearGameplayInput: () => clearHostPauseInput(
@@ -1439,17 +1453,12 @@ const bootGame = async (
   const { syncRenderedEntities, nearestVillagerForTrade } = playerSessionRuntime
 
   let stopBrowserPreview: (() => Promise<void>) | undefined
-  const qaTeardown = createHostQaTeardown()
+  const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
-  const captureFreeze = createCaptureFreeze({
-    clock: screensClock,
-    getAnimations: () => document.getAnimations(),
-    frozenInput: { input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook },
-    refreshSettingsPersistence: () => settingsView.refreshPersistence(),
-  })
   // loadingHold exists exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
   const debugDeps = loadingHold === undefined ? undefined : {
-    enabled: true, world, time, loadingHold,
+    enabled: true, world, time, loadingHold, flushHold,
+    setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
     unfreeze: captureFreeze.unfreeze,
     getSwimmingState: hostSwimming.swimmingState.get,
@@ -1576,8 +1585,8 @@ const bootGame = async (
       browserClock,
     },
     lifecycle: {
-      registerQaTeardown: qaTeardown.register,
-      initialStateChangingQaCommands: earlyQa?.stateChangingQaCommands,
+      ...qaTeardown.lifecycle,
+      getPointerState: pointer.get,
       getStopBrowserPreview: () => stopBrowserPreview,
       ...qaBoundary,
     },
@@ -1886,7 +1895,7 @@ const bootGame = async (
     return runHostSessionFrame({
       frameBoundary,
       readNow,
-      isFrozen: __SCREENS_DEBUG__ ? () => screensClock?.isFrozen() ?? false : undefined,
+      isFrozen: captureFreeze.isFrozen,
       renderLoading,
       renderSaveIndicator: (nowSecs) => saveIndicator.render(saveStatusMessage(saveIndicatorStatus, nowSecs)),
       pollGamepad: hostGamepad.poll,

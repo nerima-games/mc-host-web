@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { startGameSession } from './helpers/session'
 import { callQa } from './helpers/qa'
 
@@ -72,3 +72,32 @@ for (const stage of ['generation-0.25', 'generation-0.5', 'render-preparation-0.
     expect(countAfterBoot).toBeGreaterThanOrEqual(countBeforeRelease + 1)
   })
 }
+
+const screensDebug = (page: Page, operation: string, input: unknown) => page.evaluate(async (args) => {
+  const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown> }
+  return qa.dispatch('screens.debug', args.operation, args.input)
+}, { operation, input })
+
+test('save and quit stays at the flush stage while held and leaves after release', async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('pause-overlay')).toBeVisible()
+  expect(await screensDebug(page, 'holdFlush', 'arm')).toEqual({ _tag: 'Success', value: { armed: true, holding: false } })
+  await page.locator('[data-pause-action="save-and-quit"]').click()
+  await expect.poll(() => screensDebug(page, 'holdFlush', 'status')).toEqual({ _tag: 'Success', value: { armed: true, holding: true } })
+  await expect(page.locator('[data-pause-action="save-and-quit"]')).toHaveAttribute('aria-busy', 'true')
+  expect(new URL(page.url()).searchParams.get('session')).toBe('e2e')
+  expect(await screensDebug(page, 'holdFlush', 'release')).toEqual({ _tag: 'Success', value: { armed: false, holding: false } })
+  await expect.poll(() => new URL(page.url()).searchParams.has('session')).toBe(false)
+})
+
+test('setPointerState Cooldown shows the relock message and returns to Unlocked after one second', async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  expect(await screensDebug(page, 'setPointerState', 'Sideways')).toMatchObject({ _tag: 'Failure' })
+  expect(await screensDebug(page, 'setPointerState', 'Cooldown')).toMatchObject({ _tag: 'Success' })
+  expect(await callQa<string>(page, 'pointer.state')).toBe('Cooldown')
+  await expect(page.locator('[data-pause-error]')).toContainText('カーソルを固定できませんでした')
+  await expect.poll(() => callQa<string>(page, 'pointer.state')).toBe('Unlocked')
+})

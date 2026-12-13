@@ -35,6 +35,7 @@ import {
   respawnPlayer,
   type H4aDeathContext,
 } from '../apps/web/player-ui-h4a'
+import { createPointerStateController, POINTER_COOLDOWN_MS } from '../apps/web/pointer-state'
 
 class FakeElement {
   value = ''
@@ -110,7 +111,18 @@ const emit = (target: FakeElement, type: string, event: Event): void => {
   else listener?.handleEvent(event)
 }
 
-const makePauseMenu = (locked = true) => {
+const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETTINGS = DEFAULT_PLAYER_SETTINGS) => {
+  const timers: Array<{ at: number; run: () => void; live: boolean }> = []
+  let now = 0
+  const pointer = createPointerStateController((run, ms) => {
+    const timer = { at: now + ms, run, live: true }
+    timers.push(timer)
+    return () => { timer.live = false }
+  })
+  const advance = (ms: number): void => {
+    now += ms
+    for (const timer of timers) if (timer.live && timer.at <= now) { timer.live = false; timer.run() }
+  }
   let focused: FakeElement | null = null
   const focus = (element: FakeElement): void => { focused = element }
   const events = new FakeElement()
@@ -163,7 +175,8 @@ const makePauseMenu = (locked = true) => {
     canPause: () => canPause,
     clearGameplayInput,
     settingsView: { isOpen: () => settingsVisible, open: onOpenSettings, close: closeSettings },
-    getPlayerSettings: () => DEFAULT_PLAYER_SETTINGS,
+    getPlayerSettings: () => playerSettings,
+    pointer,
     brewingOpen: mutableState(() => brewingOpen, (value) => { brewingOpen = value }),
     closeBrewing: () => { brewingOpen = false; order.push('close:brewing') },
     tradeOpen: mutableState(() => tradeOpen, (value) => { tradeOpen = value }),
@@ -179,7 +192,7 @@ const makePauseMenu = (locked = true) => {
     onFailure,
   })
   return {
-    menu, document, parent, canvas, body, gameShell, order,
+    menu, pointer, advance, document, parent, canvas, body, gameShell, order,
     clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, assign,
     getPaused: () => paused,
     getFocused: () => focused,
@@ -312,6 +325,91 @@ describe('pointer lock pause menu', () => {
     state.lockFailed()
     expect(state.getPaused()).toBe(true)
     expect(state.onFailure).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows the localized relock message in Cooldown and clears it on the next request', () => {
+    const state = makePauseMenu(true, { ...DEFAULT_PLAYER_SETTINGS, language: 'ja' })
+    state.menu.handleEscape()
+    state.frame()
+    state.click('resume')
+    expect(state.pointer.get()).toBe('Requesting')
+    state.lockFailed()
+    expect(state.pointer.get()).toBe('Cooldown')
+    expect(state.errorText()).toContain('カーソルを固定できませんでした')
+    state.advance(POINTER_COOLDOWN_MS)
+    expect(state.pointer.get()).toBe('Unlocked')
+    expect(state.errorText()).toContain('カーソルを固定できませんでした')
+    state.click('resume')
+    expect(state.pointer.get()).toBe('Requesting')
+    expect(state.errorText()).toBe('')
+  })
+
+  it('uses the English relock message when the language is en', () => {
+    const state = makePauseMenu(true, { ...DEFAULT_PLAYER_SETTINGS, language: 'en' })
+    state.menu.handleEscape()
+    state.frame()
+    state.click('resume')
+    state.lockFailed()
+    expect(state.errorText()).toBe("Couldn't lock the cursor. Browsers require about a second after Esc. Please click again.")
+  })
+
+  it('keeps an unrelated error when the lock is acquired', () => {
+    const state = makePauseMenu()
+    state.menu.reportError('Save failed. Your world is still open; please try again.')
+    state.document.pointerLockElement = state.canvas
+    state.lockChanged()
+    expect(state.pointer.get()).toBe('Locked')
+    expect(state.errorText()).toBe('Save failed. Your world is still open; please try again.')
+  })
+
+  it('seeds the pointer state from a lock taken before the menu was installed', () => {
+    expect(makePauseMenu(true).pointer.get()).toBe('Locked')
+    expect(makePauseMenu(false).pointer.get()).toBe('Unlocked')
+  })
+
+  it('pauses on Escape after a lock that predates the install', () => {
+    const state = makePauseMenu(true)
+    state.document.pointerLockElement = null
+    state.lockChanged()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('does not request a pause when the settings dialog caused the unlock', () => {
+    const state = makePauseMenu()
+    state.document.pointerLockElement = null
+    state.menu.handleEscape()
+    state.frame()
+    state.click('settings')
+    state.document.pointerLockElement = state.canvas
+    state.lockChanged()
+    state.document.pointerLockElement = null
+    state.lockChanged()
+    state.frame()
+    expect(state.setPaused).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats an unlock caused by a UI modal as ReleasingForUi, not a pause request', () => {
+    const state = makePauseMenu()
+    state.document.pointerLockElement = state.canvas
+    state.lockChanged()
+    state.openModals()
+    state.document.pointerLockElement = null
+    state.lockChanged()
+    state.frame()
+    expect(state.pointer.get()).toBe('Unlocked')
+    expect(state.getPaused()).toBe(false)
+  })
+
+  it('requests a pause when the lock is lost without UI', () => {
+    const state = makePauseMenu()
+    state.document.pointerLockElement = state.canvas
+    state.lockChanged()
+    state.document.pointerLockElement = null
+    state.lockChanged()
+    state.frame()
+    expect(state.pointer.get()).toBe('Unlocked')
+    expect(state.getPaused()).toBe(true)
   })
 
   it('does not resume if the acquired lock is lost again before the frame boundary', () => {

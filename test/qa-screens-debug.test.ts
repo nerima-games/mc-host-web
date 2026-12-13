@@ -9,7 +9,7 @@ import { createHostQaFrameBoundary } from '../apps/web/entrypoints/host-qa'
 import { makeFrameBoundary } from '../apps/web/frame-boundary-queue'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
-import { createScreensLoadingHold, makeScreensDebugNamespaces } from '../apps/web/qa-screens-debug'
+import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from '../apps/web/qa-screens-debug'
 import { installQaDispatch, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHostQaFrameBoundary>) => {
@@ -28,9 +28,11 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   }
   const freeze = vi.fn()
   const unfreeze = vi.fn()
+  const flushHold = createScreensFlushHold()
+  const setPointerState = vi.fn()
   const markSessionDirty = vi.fn()
   const renderPlayerUi = vi.fn()
-  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), freeze, unfreeze,
+  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold, setPointerState, freeze, unfreeze,
     getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next },
     atFrameBoundaryEffect, markSessionDirty, renderPlayerUi,
   })
@@ -42,7 +44,7 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   const dispatch = (operation: string, input: unknown) => transport.dispatch(
     Schema.decodeUnknownSync(QaNamespaceNameSchema)('screens.debug'), Schema.decodeUnknownSync(QaOperationNameSchema)(operation), input,
   )
-  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi, freeze, unfreeze }
+  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi, freeze, unfreeze, flushHold, setPointerState }
 }
 
 describe('screens.debug', () => {
@@ -92,6 +94,28 @@ describe('screens.debug', () => {
       expect(Effect.runSync(hold.operation.run('status'))).toBeNull()
     }
     expect(() => createScreensLoadingHold('invalid')).toThrow()
+  })
+  it('lets the flush through until armed, then holds it until released', async () => {
+    const hold = createScreensFlushHold()
+    await hold.wait()
+    expect(Effect.runSync(hold.operation.run('arm'))).toEqual({ armed: true, holding: false })
+    let completed = false
+    const waiting = hold.wait().then(() => { completed = true })
+    expect(Effect.runSync(hold.operation.run('status'))).toEqual({ armed: true, holding: true })
+    await Promise.resolve()
+    expect(completed).toBe(false)
+    expect(Effect.runSync(hold.operation.run('release'))).toEqual({ armed: false, holding: false })
+    await waiting
+    expect(completed).toBe(true)
+    await hold.wait()
+  })
+  it('forces the pointer state through the frame boundary and rejects unknown states', async () => {
+    const f = await fixture(true)
+    expect(await f.dispatch('setPointerState', 'Cooldown')).toMatchObject({ _tag: 'Success' })
+    expect(f.setPointerState).toHaveBeenCalledExactlyOnceWith('Cooldown')
+    expect(f.frameBoundary).toHaveBeenCalledTimes(1)
+    expect(await f.dispatch('setPointerState', 'Sideways')).toMatchObject({ _tag: 'Failure' })
+    expect(f.setPointerState).toHaveBeenCalledTimes(1)
   })
   it('discards releases before a hold and after it is released', async () => {
     const hold = createScreensLoadingHold('generation-0.25')

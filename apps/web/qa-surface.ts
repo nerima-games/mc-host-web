@@ -452,6 +452,7 @@ type QaSurfaceDeps = {
   readonly lifecycle: {
     readonly registerQaTeardown: (dispose: () => void) => void
     readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
+    readonly getPointerState: () => string
     /** State-changing commands an earlier transport already counted. */
     readonly initialStateChangingQaCommands?: number | undefined
     /** Runs queued `run` under the frame lock and settles with its result or what it threw. */
@@ -524,6 +525,14 @@ export const installQaDispatch = (
     active = false
     if (Reflect.get(target, QA_GLOBAL_KEY) === transport) Reflect.deleteProperty(target, QA_GLOBAL_KEY)
   }
+}
+
+export const installQaSurfaceDispatch = (
+  target: object,
+  bridge: QaBridgeApi<unknown>,
+  lifecycle: Pick<QaSurfaceDeps['lifecycle'], 'registerQaTeardown' | 'initialStateChangingQaCommands'>,
+): void => {
+  lifecycle.registerQaTeardown(installQaDispatch(target, bridge, lifecycle.initialStateChangingQaCommands))
 }
 
 export const makeQaOperation = <Input extends Schema.Codec<unknown>>(
@@ -1170,6 +1179,11 @@ export const makeQaSurface = (
         report: frameOperation('report', Schema.Null, () => Effect.runSync(audioBackend.report)),
         snapshot: frameOperation('snapshot', Schema.Null, () => audioRuntime.snapshot(Effect.runSync(browserClock.monotonicSecs))),
       },
+      command: {},
+    },
+    {
+      namespace: 'pointer',
+      observe: { state: frameOperation('state', Schema.Null, () => lifecycle.getPointerState()) },
       command: {},
     },
     {
@@ -2811,9 +2825,6 @@ export const makeQaSurface = (
 
   const qaWeatherCommand = makeQaWeatherCommand({ weather, presentWeather, markSessionDirty, snapshot: gameplaySnapshot })
   return Result.succeed({
-    install: () => {
-      const dispose = installQaDispatch(globalThis, bridge.success, lifecycle.initialStateChangingQaCommands)
-      lifecycle.registerQaTeardown(dispose)
-    },
+    install: () => installQaSurfaceDispatch(globalThis, bridge.success, lifecycle),
   })
 }

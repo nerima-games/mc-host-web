@@ -25,16 +25,27 @@ export const createHostQaBridge = (
   ({ qaBridge, qaNamespaces }) => ({ qaBridge, qaNamespaces }),
 )))
 
-export const createHostQaTeardown = (): {
+export const createHostQaTeardown = (replaced?: { readonly stateChangingQaCommands: number }): {
   readonly register: (dispose: () => void) => void
   readonly dispose: () => void
+  /** The `lifecycle` fields the QA surface needs from its predecessor and its teardown. */
+  readonly lifecycle: {
+    readonly registerQaTeardown: (dispose: () => void) => void
+    readonly initialStateChangingQaCommands: number | undefined
+  }
 } => {
   // `installPlayerQaSurface` registers the dispatch teardown synchronously.
   // Draining the list makes every later call a no-op.
   const teardowns: Array<() => void> = []
+  const register = (dispose: () => void): void => { teardowns.push(dispose) }
   return {
-    register: (dispose) => { teardowns.push(dispose) },
+    register,
     dispose: () => { for (const dispose of teardowns.splice(0)) dispose() },
+    // `replaced` is the boot-time transport the session surface takes over from.
+    lifecycle: {
+      registerQaTeardown: register,
+      get initialStateChangingQaCommands() { return replaced?.stateChangingQaCommands },
+    },
   }
 }
 

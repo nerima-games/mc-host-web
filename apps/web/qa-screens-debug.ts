@@ -13,6 +13,7 @@ import { COW_KIND, SHEEP_KIND, initialBehaviourOfKind } from '@nerima-games/mx-g
 import { FoodSaturation, HungerPoints, type TimeServiceApi } from '@nerima-games/mc-sim'
 import type { OwnerBackedWorld } from './owner-backed-services'
 import { MAX_SWIMMING_OXYGEN_SECS, type PlayerSwimmingRuntimeState } from './player-swimming-runtime'
+import { POINTER_STATES, type PointerState } from './pointer-state'
 import { makeQaNamespaces } from './qa-surface'
 
 const loadingStages = ['generation-0.25', 'generation-0.5', 'render-preparation-0.75'] as const
@@ -46,9 +47,39 @@ export const createScreensLoadingHold = (initial: unknown): ScreensLoadingHold =
   }
 }
 
+const flushHoldInput: Schema.Literals<readonly ['arm', 'status', 'release']> = Schema.Literals(['arm', 'status', 'release'])
+type ScreensFlushHold = {
+  readonly operation: QaOperation<typeof flushHoldInput, typeof Schema.Unknown, never>
+  readonly wait: () => Promise<void>
+}
+
+/** S13 stage 1 stop hook: once armed, the next save-and-quit flush waits until released. */
+export const createScreensFlushHold = (): ScreensFlushHold => {
+  let armed = false
+  let release: (() => void) | undefined
+  const operation = {
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)('holdFlush'),
+    input: flushHoldInput, output: Schema.Unknown,
+    run: (action: 'arm' | 'status' | 'release') => Effect.sync(() => {
+      if (action === 'arm') armed = true
+      if (action === 'release') { armed = false; release?.(); release = undefined }
+      return { armed, holding: release !== undefined }
+    }),
+  }
+  return {
+    operation,
+    wait: () => {
+      if (!armed) return Promise.resolve()
+      return new Promise((resolve) => { release = resolve })
+    },
+  }
+}
+
 type ScreensDebugDeps = {
   readonly enabled: boolean
   readonly loadingHold: ReturnType<typeof createScreensLoadingHold>
+  readonly flushHold: ScreensFlushHold
+  readonly setPointerState: (state: PointerState) => void
   readonly freeze: () => void
   readonly unfreeze: () => void
   readonly world: OwnerBackedWorld
@@ -73,6 +104,8 @@ export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<t
     observe: {},
     command: {
       holdLoading: deps.loadingHold.operation,
+      holdFlush: deps.flushHold.operation,
+      setPointerState: frameOperation('setPointerState', Schema.Literals(POINTER_STATES), (state) => Effect.sync(() => { deps.setPointerState(state); return state })),
       freeze: frameOperation('freeze', Schema.Null, () => Effect.sync(() => { deps.freeze(); return null })),
       unfreeze: frameOperation('unfreeze', Schema.Null, () => Effect.sync(() => { deps.unfreeze(); return null })),
       setTime: frameOperation('setTime', Schema.Number, (ticks) => Effect.gen(function* () {

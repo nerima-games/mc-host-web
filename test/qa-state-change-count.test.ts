@@ -7,7 +7,8 @@ import { QaNamespaceNameSchema, QaOperationNameSchema } from '@nerima-games/mc-k
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { READ_ONLY_QA } from '../apps/web/qa-read-only'
 import { makePerfNamespace } from '../apps/web/qa-perf'
-import { installQaDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, type QaDispatchTransport } from '../apps/web/qa-surface'
+import { createHostQaTeardown } from '../apps/web/entrypoints/host-qa'
+import { installQaDispatch, installQaSurfaceDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 describe('QA state change count', () => {
   it('matches the registered observe operations', () => {
@@ -76,5 +77,39 @@ describe('QA state change count', () => {
     await transport.dispatch(Schema.decodeUnknownSync(QaNamespaceNameSchema)('gameplay'), Schema.decodeUnknownSync(QaOperationNameSchema)('damage'), null)
     expect(transport.stateChangingQaCommands).toBe(4)
     dispose()
+  })
+})
+
+describe('QA transport hand-over', () => {
+  const bridge = () => Effect.runSync(composeGame(makeQaNamespaces([{
+    namespace: 'gameplay', observe: {}, command: { damage: makeQaOperation('damage', Schema.Null, () => 2) },
+  }]).map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
+
+  it('installs the session surface on top of the count of the transport it replaces and registers its teardown', async () => {
+    const early = { stateChangingQaCommands: 5 }
+    const teardown = createHostQaTeardown(early)
+    const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
+    installQaSurfaceDispatch(target, bridge(), { ...teardown.lifecycle })
+    const transport = target[QA_GLOBAL_KEY]
+    if (transport === undefined) throw new Error('missing transport')
+    expect(transport.stateChangingQaCommands).toBe(5)
+    await transport.dispatch(Schema.decodeUnknownSync(QaNamespaceNameSchema)('gameplay'), Schema.decodeUnknownSync(QaOperationNameSchema)('damage'), null)
+    expect(transport.stateChangingQaCommands).toBe(6)
+    teardown.dispose()
+    expect(target[QA_GLOBAL_KEY]).toBeUndefined()
+  })
+
+  it('starts from zero when no boot-time transport exists', () => {
+    const teardown = createHostQaTeardown()
+    const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
+    installQaSurfaceDispatch(target, bridge(), { ...teardown.lifecycle })
+    expect(target[QA_GLOBAL_KEY]?.stateChangingQaCommands).toBe(0)
+  })
+
+  it('reads the replaced count when the lifecycle is spread, not when the teardown is created', () => {
+    const early = { stateChangingQaCommands: 1 }
+    const teardown = createHostQaTeardown(early)
+    early.stateChangingQaCommands = 4
+    expect({ ...teardown.lifecycle }.initialStateChangingQaCommands).toBe(4)
   })
 })
