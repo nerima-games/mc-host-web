@@ -142,6 +142,9 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
     {
       name: 'chromium-real-input',
       testMatch: ['ux/**/*.e2e.ts', 'drivers/**/*.e2e.ts'],
+      // `@measured` specs report a status value and may fail on missing product behaviour;
+      // playwright.ux.config.ts runs them outside the gating shards.
+      grepInvert: /@measured/,
       use: { ...devices['Desktop Chrome'], channel: 'chromium' },
     },
     {
