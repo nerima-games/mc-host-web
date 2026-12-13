@@ -5,9 +5,10 @@ import {
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
 import type { OwnerBackedVitals } from '../owner-backed-services'
-import { renderPlayerHud, type H4aHudContext } from '../player-ui-h4a'
+import { renderPlayerHud, type H4aCrosshairContext, type H4aHudContext } from '../player-ui-h4a'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
-import { setHostBrewingDialogAttributes, setHostTradeDialogAttributes } from './host-workstations'
+import type { createHostInputState } from './host-input'
+import { setHostBrewingDialogAttributes, setHostTradeDialogAttributes, type createHostDialogState } from './host-workstations'
 
 type HostHudContext = {
   readonly render: H4aHudContext['render']
@@ -19,6 +20,21 @@ type HostHudContext = {
   readonly statusEffectsHud: H4aHudContext['statusEffectsHud']
   readonly documentBody: H4aHudContext['documentBody']
 }
+
+export const createHostCrosshairContext = (context: {
+  readonly crosshair: H4aCrosshairContext['crosshair']
+  readonly getPaused: () => boolean
+  readonly dialogs: Pick<ReturnType<typeof createHostDialogState>, 'inventoryOpen' | 'tradeOpen' | 'brewingOpen'>
+  readonly input: Pick<ReturnType<typeof createHostInputState>, 'miningProgress' | 'lastMeleeHitAtSecs'>
+}): H4aCrosshairContext => ({
+  crosshair: context.crosshair,
+  getPaused: context.getPaused,
+  inventoryOpen: context.dialogs.inventoryOpen,
+  tradeOpen: context.dialogs.tradeOpen,
+  brewingOpen: context.dialogs.brewingOpen,
+  getMiningProgress: context.input.miningProgress.get,
+  getLastHitAtSecs: context.input.lastMeleeHitAtSecs.get,
+})
 
 export const renderHostHud = (
   context: HostHudContext,

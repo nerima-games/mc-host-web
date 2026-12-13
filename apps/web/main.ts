@@ -152,7 +152,7 @@ import {
 import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
-import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
+import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { resolveMotion } from './settings-view'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
@@ -1127,15 +1127,7 @@ const bootGame = async (
     inputState.miningProgress,
     mutableState(() => primaryAttackGestureConsumed, (value) => { primaryAttackGestureConsumed = value }),
   )
-  const crosshairContext = {
-    crosshair,
-    getPaused: () => paused,
-    inventoryOpen: dialogs.inventoryOpen,
-    tradeOpen: dialogs.tradeOpen,
-    brewingOpen: dialogs.brewingOpen,
-    getMiningProgress: inputState.miningProgress.get,
-    getLastHitAtSecs: inputState.lastMeleeHitAtSecs.get,
-  }
+  const crosshairContext = createHostCrosshairContext({ crosshair, getPaused: () => paused, dialogs, input: inputState })
   const renderCrosshair = createCrosshairRenderer(
     crosshairContext,
     () => Effect.runSync(browserClock.monotonicSecs),

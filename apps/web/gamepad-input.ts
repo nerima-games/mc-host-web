@@ -73,6 +73,9 @@ export const makeHostGamepadInput = (
   // a release from one source would cancel the other if both dispatched.
   const adapter = makeGamepadInputAdapter(input, () => frame, {
     ...DEFAULT_GAMEPAD_BINDINGS,
+    // The triggers carry attack and use alongside X and Y, as on a console controller.
+    rightTrigger: 'attack',
+    leftTrigger: 'use',
     dpadUp: undefined,
     dpadDown: undefined,
     dpadLeft: undefined,

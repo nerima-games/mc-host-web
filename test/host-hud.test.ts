@@ -2,7 +2,9 @@ import { emptyPlayerStorage, itemStack, type Vitals } from '@nerima-games/mc-sim
 import { type UiLanguage } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { renderHostHud } from '../apps/web/entrypoints/host-hud'
+import { createHostCrosshairContext, renderHostHud } from '../apps/web/entrypoints/host-hud'
+import { createHostInputState } from '../apps/web/entrypoints/host-input'
+import { createHostDialogState } from '../apps/web/entrypoints/host-workstations'
 import { hostHudPresentation } from '../apps/web/hud-presentation'
 
 const vitals = {
@@ -56,5 +58,40 @@ describe('renderHostHud', () => {
     const view = render('ja').presentation
     expect(view?.timeLabel).toBe('hud.time.night')
     expect(view?.coordinates).toBe('1.0 / 64.0 / 2.0')
+  })
+})
+
+describe('createHostCrosshairContext', () => {
+  it('reads the melee hit time and mining progress from the shared input state on every call', () => {
+    const input = createHostInputState()
+    const context = createHostCrosshairContext({
+      crosshair: { render: () => undefined },
+      getPaused: () => false,
+      dialogs: createHostDialogState(),
+      input,
+    })
+    expect(context.getLastHitAtSecs()).toBeUndefined()
+    input.lastMeleeHitAtSecs.set(12.5)
+    expect(context.getLastHitAtSecs()).toBe(12.5)
+    expect(context.getMiningProgress()).toBeNull()
+    const progress = { sentinel: true } as unknown as NonNullable<ReturnType<typeof input.miningProgress.get>>
+    input.miningProgress.set(progress)
+    expect(context.getMiningProgress()).toBe(progress)
+  })
+
+  it('shares the dialog flags and the pause predicate', () => {
+    const dialogs = createHostDialogState()
+    let paused = false
+    const context = createHostCrosshairContext({
+      crosshair: { render: () => undefined },
+      getPaused: () => paused,
+      dialogs,
+      input: createHostInputState(),
+    })
+    expect(context.inventoryOpen).toBe(dialogs.inventoryOpen)
+    expect(context.tradeOpen).toBe(dialogs.tradeOpen)
+    expect(context.brewingOpen).toBe(dialogs.brewingOpen)
+    paused = true
+    expect(context.getPaused()).toBe(true)
   })
 })
