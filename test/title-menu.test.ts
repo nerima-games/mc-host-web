@@ -63,6 +63,7 @@ vi.mock('../apps/web/session-persistence', async (importOriginal) => {
 
 vi.mock('../apps/web/settings-view', () => ({
   createSettingsView: mocks.createSettingsView,
+  applyDisplaySettings: vi.fn(),
 }))
 
 class FakeElement {

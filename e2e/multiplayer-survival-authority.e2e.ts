@@ -123,7 +123,7 @@ const createSurvivalWorld = async (page: Page, name: string): Promise<string> =>
   await page.locator('[data-mx-ui="menu-world-name"]').fill(name)
   await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
     'aria-label',
-    'Game mode: Survival',
+    'ゲームモード: サバイバル',
   )
   await page.locator('[data-menu-action="confirm"]').click()
   await expect(page.locator('body')).toHaveAttribute(

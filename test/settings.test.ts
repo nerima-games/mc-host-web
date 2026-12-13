@@ -51,6 +51,10 @@ const STORED_V2 = {
   audioEnabled: false,
   captionsEnabled: true,
 }
+const DISPLAY_DEFAULTS = {
+  language: 'ja', uiScale: 1, reducedMotion: 'system', colorVisionCorrection: 'off', showFps: false,
+}
+const MIGRATED_V2 = { ...STORED_V2, ...DISPLAY_DEFAULTS }
 
 // Writes a payload under the player settings format name and the given
 // version without the strict schema, the way an older or corrupted build could.
@@ -71,6 +75,28 @@ const volume = (value: number): AudioVolume => Result.getOrThrow(AudioVolume.res
 const settingsWith = (patch: Partial<PlayerSettingsV1>): PlayerSettingsV1 => ({ ...DEFAULT_PLAYER_SETTINGS, ...patch })
 
 describe('player settings v2 storage', () => {
+  it.effect('migrates v2 without changing existing values', () =>
+    Effect.gen(function* () {
+      yield* storeRaw(2, STORED_V2)
+      expect(yield* loadPlayerSettings()).toEqual(MIGRATED_V2)
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
+  it.effect('rejects a corrupted v3 setting', () =>
+    Effect.gen(function* () {
+      yield* storeRaw(3, { ...MIGRATED_V2, uiScale: 99 })
+      expect(yield* loadFailureTag).toBe('SaveDecodeError')
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+  for (const [name, patch] of [
+    ['ui scale', { uiScale: 0.8 }],
+    ['language', { language: 'fr' }],
+    ['color vision', { colorVisionCorrection: 'invalid' }],
+  ] as const) {
+    it.effect(`rejects an invalid v3 ${name}`, () =>
+      Effect.gen(function* () {
+        yield* storeRaw(3, { ...MIGRATED_V2, ...patch })
+        expect(yield* loadFailureTag).toBe('SaveDecodeError')
+      }).pipe(Effect.provide(InMemoryStorageLayer)))
+  }
   it.effect('loads defaults when nothing is stored', () =>
     Effect.gen(function* () {
       expect(yield* loadPlayerSettings()).toEqual({
@@ -80,6 +106,7 @@ describe('player settings v2 storage', () => {
         sfxVolume: 1,
         audioEnabled: true,
         captionsEnabled: true,
+        ...DISPLAY_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -93,7 +120,7 @@ describe('player settings v2 storage', () => {
         audioEnabled: false,
       }))
 
-      expect(yield* loadPlayerSettings()).toEqual(STORED_V2)
+      expect(yield* loadPlayerSettings()).toEqual(MIGRATED_V2)
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
   it.effect('round-trips render distance and rejects out-of-range values', () =>
@@ -152,7 +179,7 @@ describe('player settings v2 storage', () => {
         yield* storeRaw(2, { ...STORED_V2, ...patch })
         const loaded = yield* Effect.result(loadPlayerSettings())
         if (accepted) {
-          expect(loaded).toEqual(Result.succeed({ ...STORED_V2, ...patch }))
+          expect(loaded).toEqual(Result.succeed({ ...MIGRATED_V2, ...patch }))
         } else {
           expect(Result.isFailure(loaded) && loaded.failure._tag).toBe('SaveDecodeError')
         }
@@ -170,7 +197,7 @@ describe('player settings v2 storage', () => {
 
       expect(error._tag).toBe('SaveDecodeError')
       expect(duplicate._tag).toBe('SaveDecodeError')
-      expect(yield* loadPlayerSettings()).toEqual(STORED_V2)
+      expect(yield* loadPlayerSettings()).toEqual(MIGRATED_V2)
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 })
 
@@ -178,7 +205,7 @@ describe('loadPlayerSettingsForSession', () => {
   it.effect('starts with the stored settings and no failure', () =>
     Effect.gen(function* () {
       yield* storeRaw(2, STORED_V2)
-      expect(yield* loadPlayerSettingsForSession()).toEqual({ settings: STORED_V2, failure: undefined })
+      expect(yield* loadPlayerSettingsForSession()).toEqual({ settings: MIGRATED_V2, failure: undefined })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
   it.effect('starts with the defaults and keeps the failure for an unreadable record, which it leaves stored', () =>
@@ -257,7 +284,7 @@ describe('player settings v1 migration', () => {
   it.effect('loads a full v1 record unchanged', () =>
     Effect.gen(function* () {
       yield* storeRaw(1, STORED_V2)
-      expect(yield* loadPlayerSettings()).toEqual(STORED_V2)
+      expect(yield* loadPlayerSettings()).toEqual(MIGRATED_V2)
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
   it.effect('fills only the omitted fields and binding actions', () =>
@@ -281,6 +308,7 @@ describe('player settings v1 migration', () => {
         sfxVolume: 0.25,
         audioEnabled: false,
         captionsEnabled: true,
+        ...DISPLAY_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -294,6 +322,7 @@ describe('player settings v1 migration', () => {
         sfxVolume: 1,
         audioEnabled: true,
         captionsEnabled: true,
+        ...DISPLAY_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -360,6 +389,7 @@ describe('updatePlayerSettings', () => {
       sfxVolume: 1,
       audioEnabled: true,
       captionsEnabled: false,
+      ...DISPLAY_DEFAULTS,
     }))
   })
 

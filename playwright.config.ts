@@ -114,6 +114,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
     screenshot: 'only-on-failure',
     launchOptions: {
       args: [
+        '--mute-audio',
         // ANGLE over SwiftShader: software WebGL, and the only thing that works
         // on headless macOS arm64.
         '--use-gl=angle',

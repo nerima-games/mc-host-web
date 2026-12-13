@@ -91,7 +91,7 @@ const createCreativeWorld = async (page: Page, name: string, bootTimeout?: numbe
   await page.locator('[data-mx-ui="menu-game-mode"]').click()
   await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
     'aria-label',
-    'Game mode: Creative',
+    'ゲームモード: クリエイティブ',
   )
   await page.locator('[data-menu-action="confirm"]').click()
   await expect(page.locator('body')).toHaveAttribute(
@@ -110,7 +110,7 @@ const createSurvivalWorld = async (page: Page, name: string, bootTimeout?: numbe
   await page.locator('input[data-mx-ui="menu-world-name"]').fill(name)
   await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
     'aria-label',
-    'Game mode: Survival',
+    'ゲームモード: サバイバル',
   )
   await page.locator('[data-menu-action="confirm"]').click()
   await expect(page.locator('body')).toHaveAttribute(
@@ -426,6 +426,7 @@ test('joins a saved world from the title screen multiplayer form', async ({ page
     page.getByTestId('save-quit-button').click(),
   ])
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')
+  await page.goto('/?multiplayer-dev=1')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('#multiplayer-join')).toBeVisible()
 
@@ -915,7 +916,7 @@ test('a connected multiplayer player can craft (regression for the empty-grid de
 
     await page.keyboard.press('KeyE')
     await expect(inventory).toBeVisible()
-    await expect(hotbarSlot).toHaveAttribute('aria-label', 'Hotbar slot 1, Oak Planks, 4')
+    await expect(hotbarSlot).toHaveAttribute('aria-label', 'ホットバー 1: オークの板材、4 個')
 
     // One click selects the whole plank stack as the multiplayer move-source
     // (the same selection `activateInventoryTarget` already uses for
@@ -931,7 +932,7 @@ test('a connected multiplayer player can craft (regression for the empty-grid de
     // against the grid's actual contents, never by network-pending status.
     await expect(outcome).toHaveAttribute('data-crafting-state', 'match')
     await expect(output).toHaveAttribute('aria-disabled', 'false')
-    await expect(output).toHaveAttribute('aria-label', 'Crafting output, Stick, 4')
+    await expect(output).toHaveAttribute('aria-label', 'クラフト結果: 棒、4 個')
 
     // The real gate this defect broke: a genuine click on a genuinely
     // enabled button reaching the server.
@@ -942,7 +943,7 @@ test('a connected multiplayer player can craft (regression for the empty-grid de
       sticks: itemCount(await snapshot(page), 'stick'),
     })).toEqual({ rejection: null, sticks: 4 })
     await expect.poll(async () => itemCount(await snapshot(page), 'oak_planks')).toBe(2)
-    await expect(craftingCellTop).toHaveAttribute('aria-label', /empty/)
+    await expect(craftingCellTop).toHaveAttribute('aria-label', /空き/)
   } finally {
     await stopServer(server.process)
     await rm(stateDirectory, { recursive: true, force: true })

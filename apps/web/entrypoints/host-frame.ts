@@ -145,7 +145,7 @@ export const runHostStages = (
 
 export const reportHostComposition = (
   game: { readonly warnings: ReadonlyArray<unknown>; readonly plan: { readonly order: ReadonlyArray<string> } },
-  stageList: HTMLElement,
+  stageReport: HTMLElement,
 ): void => {
   // Reported, never enforced — `domain/composition.ts` on why a dangling `after`
   // is legal and still worth printing.
@@ -154,11 +154,11 @@ export const reportHostComposition = (
   }
 
   // The resolved total order, in the DOM. This is (a) of docs/testing.md §3.4
-  // made visible in the browser: `test/e2e/roster-frame-order.test.ts` proves it
+  // observable in the browser: `test/e2e/roster-frame-order.test.ts` proves it
   // headless from a transcript, and this is the same claim about the modules
   // actually loaded.
-  stageList.textContent = game.plan.order.join(' ')
-  stageList.setAttribute('data-stage-count', String(game.plan.order.length))
+  stageReport.setAttribute('data-stage-order', game.plan.order.join(' '))
+  stageReport.setAttribute('data-stage-count', String(game.plan.order.length))
 }
 
 export type HostFrameState = {

@@ -153,6 +153,7 @@ import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
+import { resolveMotion } from './settings-view'
 import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
@@ -340,7 +341,7 @@ const bootGame = async (
   const touchLookSurface = requireElement('touch-look-surface')
   const fpsValue = requireElement('fps-value')
   const { multiplayerStatus, multiplayerChat, multiplayerChatLog, multiplayerChatForm, multiplayerChatInput } = initializeHostSessionControls(fpsValue)
-  const stageList = requireElement('stage-order')
+  const stageReport = document.body
   const dialogs = createHostDialogState()
   const inputState = createHostInputState()
   let brewingStatus = ''
@@ -1046,7 +1047,7 @@ const bootGame = async (
   if (composed === undefined) return
   const { game, stages: { tickStages, frameStages } } = composed
 
-  reportHostComposition(game, stageList)
+  reportHostComposition(game, stageReport)
 
   // -------------------------------------------------------------------------
   // 4. Screens
@@ -1061,6 +1062,7 @@ const bootGame = async (
   // anvil, enchanting, and trade overlays, so it composes those screens here.
   const { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, statusEffectsHud, swimmingHud, projectileHud, sleepHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent,
+    motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
   })
 
@@ -1373,6 +1375,7 @@ const bootGame = async (
     storageContext,
     audio,
     inputApi,
+    setMotion: (motion) => { hud.setMotion(motion); crosshair.setMotion(motion) },
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
     renderOnboarding: () => renderHostOnboarding(onboarding),

@@ -42,6 +42,11 @@ export type PlayerSettingsV1 = {
   readonly sfxVolume: AudioVolume
   readonly audioEnabled: boolean
   readonly captionsEnabled: boolean
+  readonly language: 'ja' | 'en'
+  readonly uiScale: 0.75 | 1 | 1.25 | 1.5
+  readonly reducedMotion: 'system' | 'full' | 'reduced'
+  readonly colorVisionCorrection: 'off' | 'protanopia' | 'deuteranopia' | 'tritanopia'
+  readonly showFps: boolean
 }
 
 // AudioVolume accepts every finite number in [0, 1] and 1 is inside it, so a
@@ -59,6 +64,11 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettingsV1 = {
   sfxVolume: FULL_SFX_VOLUME,
   audioEnabled: true,
   captionsEnabled: true,
+  language: 'ja',
+  uiScale: 1,
+  reducedMotion: 'system',
+  colorVisionCorrection: 'off',
+  showFps: false,
 }
 
 export type PlayerBindingRejected = {
@@ -117,6 +127,11 @@ const PlayerSettingsFieldsSchema = Schema.Struct({
   sfxVolume: AudioVolumeSchema,
   audioEnabled: Schema.Boolean,
   captionsEnabled: Schema.Boolean,
+  language: Schema.Literals(['ja', 'en']),
+  uiScale: Schema.Literals([0.75, 1, 1.25, 1.5]),
+  reducedMotion: Schema.Literals(['system', 'full', 'reduced']),
+  colorVisionCorrection: Schema.Literals(['off', 'protanopia', 'deuteranopia', 'tritanopia']),
+  showFps: Schema.Boolean,
 })
 
 // mc-sim owns the ranges of the settings it shares with the host, so the raw
@@ -130,6 +145,9 @@ const StoredPlayerSettingsSchema = Schema.toEncoded(PlayerSettingsFieldsSchema).
     sfxVolume: settings.sfxVolume,
     audioEnabled: settings.audioEnabled,
     captionsEnabled: settings.captionsEnabled,
+    uiScale: settings.uiScale,
+    reducedMotion: settings.reducedMotion,
+    colorVisionCorrection: settings.colorVisionCorrection,
   }), {
     onFailure: (error) => `mc-sim rejected the player settings: ${error.message}`,
     onSuccess: () => undefined,
@@ -156,9 +174,11 @@ const fillOmitted = (
 // value is carried as is, so an invalid one still fails the v2 decode.
 const migrateFromV1 = (record: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
   const bindings = record['bindings']
+  const { language: _language, uiScale: _uiScale, reducedMotion: _reducedMotion,
+    colorVisionCorrection: _colorVisionCorrection, showFps: _showFps, ...v2Defaults } = DEFAULT_PLAYER_SETTINGS
   return fillOmitted(
     isRecord(bindings) ? { ...record, bindings: fillOmitted(bindings, DEFAULT_BINDINGS) } : record,
-    DEFAULT_PLAYER_SETTINGS,
+    v2Defaults,
   )
 }
 
@@ -173,7 +193,7 @@ const formatDefinitionError = (problems: ReadonlyArray<string>): Error =>
 export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Result.getOrThrowWith(
   defineFormat({
     name: PLAYER_SETTINGS_FORMAT_NAME,
-    version: 2,
+    version: 3,
     schema: PlayerSettingsSchema,
     migrations: [
       Result.getOrThrowWith(
@@ -181,6 +201,19 @@ export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Res
           fromVersion: 1,
           schema: Schema.declare(isRecord, { expected: 'Player settings v1 record' }),
           migrate: migrateFromV1,
+        }),
+        formatDefinitionError,
+      ),
+      Result.getOrThrowWith(
+        defineFormatMigration({
+          fromVersion: 2,
+          schema: withExactKeys(
+            ['renderDistance', 'sensitivity', 'bindings', 'masterVolume', 'sfxVolume', 'audioEnabled', 'captionsEnabled'],
+            Schema.declare(isRecord, { expected: 'Player settings v2 record' }),
+          ),
+          migrate: (record) => fillOmitted(record, {
+            language: 'ja', uiScale: 1, reducedMotion: 'system', colorVisionCorrection: 'off', showFps: false,
+          }),
         }),
         formatDefinitionError,
       ),

@@ -12,7 +12,7 @@ import {
   type PlayerSettingsV1,
   type PlayerSettingsWrites,
 } from '../settings'
-import { createSettingsView, PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE, type SettingsView } from '../settings-view'
+import { applyDisplaySettings, createSettingsView, PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE, resolveMotion, type SettingsView } from '../settings-view'
 
 export const enqueueSettingsWrite = (
   queue: SettingsWriteQueue,
@@ -66,6 +66,7 @@ export type HostSettingsContext = {
   readonly storageContext: PlatformAdapters['storageContext']
   readonly audio: Pick<PlatformAdapters['audio'], 'configure'>
   readonly inputApi: Pick<InputServiceApi, 'rebind'>
+  readonly setMotion: (motion: 'full' | 'reduced') => void
   readonly getPlayerSettingsWrites: () => PlayerSettingsWrites
   readonly setPlayerSettingsWrites: (writes: PlayerSettingsWrites) => void
   readonly renderOnboarding: () => void
@@ -91,6 +92,8 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
     else context.getPauseMenu().reportError(message)
   }
   const applyPlayerSettings = (settings: PlayerSettingsV1): void => {
+    applyDisplaySettings(context.document, settings)
+    context.setMotion(resolveMotion(context.document, settings.reducedMotion))
     applyBindings(context.inputApi, settings.bindings)
     if (context.shouldRender?.() === false) pendingOnboarding = true
     else context.renderOnboarding()
@@ -137,8 +140,18 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
       context.getPauseMenu().closeSettings()
     },
   })
+  applyDisplaySettings(context.document, context.getPlayerSettingsWrites().applied)
+  const motionQuery = context.document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')
+  const onMotionChange = (): void => {
+    context.setMotion(resolveMotion(context.document, context.getPlayerSettingsWrites().applied.reducedMotion))
+  }
+  motionQuery?.addEventListener('change', onMotionChange)
   return {
     ...settingsView,
+    dispose: () => {
+      motionQuery?.removeEventListener('change', onMotionChange)
+      settingsView.dispose()
+    },
     refreshPersistence: () => {
       settingsView.refreshPersistence()
       if (pendingOnboarding) { pendingOnboarding = false; context.renderOnboarding() }

@@ -132,14 +132,14 @@ test('moves, persists, and spills chest contents', async ({ page }) => {
     durability: null,
   })
 
-  await chest.getByRole('button', { name: 'Close chest' }).click()
+  await chest.getByRole('button', { name: 'チェストを閉じる' }).click()
   await callQa(page, 'persistence.flush')
   await page.reload()
   await waitForGame(page)
 
   await openTargetedChest(page)
   await expect(
-    chest.getByRole('button', { name: 'Chest slot 1, Oak Log, 1', exact: true }),
+    chest.getByRole('button', { name: 'チェスト 1: オークの原木、1 個', exact: true }),
   ).toBeVisible()
   snapshot = await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')
   expect(snapshot.containerStorage.containers[0]?.slots[0]).toEqual({
@@ -149,7 +149,7 @@ test('moves, persists, and spills chest contents', async ({ page }) => {
     durability: null,
   })
 
-  await page.getByRole('button', { name: 'Close chest' }).click()
+  await page.getByRole('button', { name: 'チェストを閉じる' }).click()
   await mineCurrentTarget(page)
   // Block destruction settling and the dropped item's pickup both need
   // several simulated frames to complete — see waitForSimulationProgress.
@@ -202,7 +202,7 @@ test('moves chest item metadata without merging incompatible stacks', async ({ p
     enchantments: [{ id: 'efficiency', level: 5 }],
   })
 
-  await chest.getByRole('button', { name: 'Close chest' }).click()
+  await chest.getByRole('button', { name: 'チェストを閉じる' }).click()
   await callQa(page, 'persistence.flush')
   await page.reload()
   await waitForGame(page)
@@ -252,7 +252,7 @@ test('retains chest item metadata through destruction, pickup, and reload', asyn
   const chest = page.locator('[data-mx-ui="chest-storage"]')
   await chest.locator('[data-region="player-hotbar"] [data-interaction-slot="0"]').click()
   await chest.locator('[data-region="chest"] [data-interaction-slot="0"]').click()
-  await chest.getByRole('button', { name: 'Close chest' }).click()
+  await chest.getByRole('button', { name: 'チェストを閉じる' }).click()
   await mineCurrentTarget(page)
 
   await waitForSimulationProgress(

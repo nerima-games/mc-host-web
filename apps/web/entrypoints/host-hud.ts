@@ -49,6 +49,7 @@ export const createHostScreenViews = (context: {
   readonly inventoryParent: HTMLElement
   readonly tradeParent: HTMLElement
   readonly brewingParent: HTMLElement
+  readonly motion: 'full' | 'reduced'
   readonly onRespawn: () => void
 }): {
   readonly hud: ReturnType<typeof createHudView>
@@ -63,8 +64,7 @@ export const createHostScreenViews = (context: {
   readonly projectileHud: HTMLElement
   readonly sleepHud: HTMLElement
 } => {
-  const { hudParent, inventoryParent, tradeParent, brewingParent, onRespawn } = context
-  const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full'
+  const { hudParent, inventoryParent, tradeParent, brewingParent, onRespawn, motion } = context
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
