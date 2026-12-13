@@ -33,7 +33,10 @@ const ALIGN_TOLERANCE = 0.4
 test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:11', '@measured'] }, async ({ page }, testInfo) => {
   await openFixture(page, 'F12')
   await lockPointer(page)
-  await page.evaluate(async () => {
+  const first = await observe<Snapshot>(page, 'gameplay.snapshot')
+  const target = first.entities.find((entity) => entity.kind === 'skeleton')
+  if (target === undefined) throw new Error('F12 has no skeleton')
+  await page.evaluate(async ({ hitCueIds, targetId }: { hitCueIds: string[]; targetId: string }) => {
     const marks: Marks = { damagedAt: null, markerAt: null, soundAt: null }
     window.__ux11 = marks
     const transport = window.__NERIMA_GAMES_QA__
@@ -50,29 +53,23 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
     }
     const cueKeys = async (): Promise<string[]> =>
       ((await read('audio', 'snapshot')) as { captions: Array<{ cueId: string; atSecs: number }> }).captions.map((c) => `${c.cueId}@${String(c.atSecs)}`)
-    // Cues seen up to the last sample before the damage is detected; only a hit
-    // cue that is not in this set counts, so footsteps and earlier sounds cannot.
-    let before = new Set(await cueKeys())
+    const earlier = new Set(await cueKeys())
     const health = new Map<string, number>()
     const sample = async (): Promise<void> => {
       const entities = ((await read('gameplay', 'snapshot')) as Snapshot).entities
       const now = performance.now()
       for (const entity of entities) {
         const before = health.get(entity.id)
-        if (before !== undefined && entity.healthPoints < before && marks.damagedAt === null) marks.damagedAt = now
+        if (before !== undefined && entity.healthPoints < before && entity.id === targetId && marks.damagedAt === null) marks.damagedAt = now
         health.set(entity.id, entity.healthPoints)
       }
       const keys = await cueKeys()
-      if (marks.damagedAt === null) before = new Set(keys)
-      else if (marks.soundAt === null && keys.some((key) => HIT_CUE_IDS.includes(key.split('@')[0] ?? '') && !before.has(key))) marks.soundAt = performance.now()
+      if (marks.damagedAt !== null && marks.soundAt === null && keys.some((key) => hitCueIds.includes(key.split('@')[0] ?? '') && !earlier.has(key))) marks.soundAt = performance.now()
       requestAnimationFrame(() => { void sample() })
     }
     void sample()
-  })
+  }, { hitCueIds: HIT_CUE_IDS, targetId: target.id })
 
-  const first = await observe<Snapshot>(page, 'gameplay.snapshot')
-  const target = first.entities.find((entity) => entity.kind === 'skeleton')
-  if (target === undefined) throw new Error('F12 has no skeleton')
   // The pen's glass wall stops the player 2.8 blocks from the skeleton, so the
   // spec walks to the wall, then strafes until the skeleton is within reach.
   const deadline = Date.now() + BUDGET_MS
