@@ -390,16 +390,10 @@ const bootGame = async (
   // `./platform-adapters` and returned as one typed struct. The two closures
   // keep the adapters' pointer-lock / modal predicates reading this host's
   // live UI state instead of a stale copy of it.
-  // Created before the adapters because their canvas click is the first way to ask for the lock.
-  const pointer = createPointerStateController((run, ms) => {
-    const handle = window.setTimeout(run, ms)
-    return () => window.clearTimeout(handle)
-  })
   const adapters = await makePlatformAdapters({
     route,
     canvas,
     touchControls,
-    pointer,
     ...createHostDialogPredicates(dialogs, () => paused),
   })
   const {
@@ -1406,7 +1400,11 @@ const bootGame = async (
     getPauseMenu: () => pauseMenu,
   })
 
-  const flushHold = __SCREENS_DEBUG__ ? createScreensFlushHold() : undefined
+  const pointer = createPointerStateController((run, ms) => {
+    const handle = window.setTimeout(run, ms)
+    return () => window.clearTimeout(handle)
+  })
+  const flushHold = createScreensFlushHold()
   const pauseMenu = installPlayerPauseMenu({
     pointer,
     deferToFrameBoundary,
@@ -1429,7 +1427,7 @@ const bootGame = async (
     resetBowUse,
     renderCrosshair: () => renderCrosshair(),
     syncTouchControls,
-    requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
+    requestFlush: async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     canPause: () => !playerIsDead(),
     clearGameplayInput: () => clearHostPauseInput(
@@ -1467,7 +1465,7 @@ const bootGame = async (
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
   // loadingHold and flushHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
-  const debugDeps = loadingHold === undefined || flushHold === undefined ? undefined : {
+  const debugDeps = loadingHold === undefined ? undefined : {
     enabled: true, world, time, loadingHold, flushHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,

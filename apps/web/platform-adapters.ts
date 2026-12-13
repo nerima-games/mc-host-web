@@ -51,8 +51,6 @@ import {
   type PlayerSettingsPersistenceError,
   type PlayerSettingsV1,
 } from './settings'
-import { createCanvasPointerLockClick } from './canvas-pointer-lock'
-import type { PointerStateController } from './pointer-state'
 import { loadSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import type { SessionRoute } from './session-navigation'
 import { STORAGE_NAMESPACE } from './storage-namespace'
@@ -151,9 +149,8 @@ export const makePlatformAdapters = async (deps: {
   readonly touchControls: ReadonlyArray<TouchControlTarget>
   readonly allowsPointerLock: () => boolean
   readonly uiModalOpen: () => boolean
-  readonly pointer: Pick<PointerStateController, 'send'>
 }): Promise<PlatformAdapters> => {
-  const { route, canvas, touchControls, allowsPointerLock, uiModalOpen, pointer } = deps
+  const { route, canvas, touchControls, allowsPointerLock, uiModalOpen } = deps
   const { sessionId } = route
   const creationMetadata = route.kind === 'create' ? route.metadata : undefined
 
@@ -303,13 +300,31 @@ export const makePlatformAdapters = async (deps: {
     touchControls,
   })
 
-  canvas.addEventListener('click', createCanvasPointerLockClick({
-    canvas,
-    document,
-    pointer,
-    uiModalOpen,
-    unlockAudio: () => audio.unlock(),
-  }))
+  // The gesture the browser requires: pointer lock can only be requested from a
+  // user activation, so the canvas asks on click.
+  //
+  // A REFUSAL IS NOT AN ERROR. Some environments decline pointer lock outright
+  // — Playwright on SwiftShader is one, and answers `WrongDocumentError` — and
+  // a host that let that reach the console would make every automated run
+  // report a failure it cannot do anything about.
+  canvas.addEventListener('click', (event) => {
+    if (event.isTrusted) audio.unlock()
+    if (uiModalOpen() || document.pointerLockElement === canvas) {
+      return
+    }
+    try {
+      const requested: unknown = canvas.requestPointerLock()
+      if (requested instanceof Promise) {
+        requested.catch(() => {
+          canvas.setAttribute('data-pointer-lock', 'refused')
+        })
+      }
+    } catch {
+      // The attribute IS the record. A boolean nobody reads would be the
+      // unread-field shape this project keeps finding; a test can see this.
+      canvas.setAttribute('data-pointer-lock', 'refused')
+    }
+  })
   canvas.addEventListener('keydown', (event) => {
     if (event.isTrusted) audio.unlock()
   })
