@@ -19,9 +19,7 @@ export const createCanvasPointerLockClick = (context: CanvasPointerLockContext) 
   if (context.uiModalOpen() || context.document.pointerLockElement === context.canvas) return
   const refused = (): void => {
     context.canvas.setAttribute('data-pointer-lock', 'refused')
-    context.pointer.send({ _tag: 'LockError' })
   }
-  context.pointer.send({ _tag: 'RequestLock' })
   try {
     const requested: unknown = context.canvas.requestPointerLock()
     if (requested instanceof Promise) requested.catch(refused)

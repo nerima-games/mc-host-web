@@ -34,7 +34,6 @@ export const renderHostHud = (
     {
       selectedHotbarSlot: context.getSelectedHotbarIndex(),
       itemDisplayNameOptions: { language: context.getLanguage(), resolver: defaultItemDisplayNameResolver },
-      presentation: context.getPresentation(),
     },
   ],
   getActiveEffects: context.getActiveEffects,
