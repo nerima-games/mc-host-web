@@ -8,6 +8,7 @@ import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
 import { makeDebugNamespaces } from '../apps/web/qa-debug'
+import { createScreensLoadingHold } from '../apps/web/qa-screens-debug'
 import { installQaDispatch, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 const fixture = async (enabled: boolean) => {
@@ -20,7 +21,7 @@ const fixture = async (enabled: boolean) => {
   const gameplayState = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
   const commit = { coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, cropOwnerId: GAMEPLAY_CROPS_OWNER_ID, droppedItemsOwnerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, entitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID, statusEffectsOwnerId: GAMEPLAY_STATUS_EFFECTS_OWNER_ID, villagerTradesOwnerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID, brewingOwnerId: GAMEPLAY_BREWING_OWNER_ID, brewingService: await Effect.runPromise(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID)) }
   let swimming = initialPlayerSwimmingRuntimeState()
-  const namespaces = makeDebugNamespaces({ enabled, world, time, chunkStore, gameplayState, commit, getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next }, atFrameBoundaryEffect: (work) => work, markSessionDirty: () => {}, renderPlayerUi: () => {} })
+  const namespaces = makeDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), freeze: () => {}, unfreeze: () => {}, chunkStore, gameplayState, commit, getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next }, atFrameBoundaryEffect: (work) => work, markSessionDirty: () => {}, renderPlayerUi: () => {} })
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
   const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
   installQaDispatch(target, bridge)

@@ -1,3 +1,12 @@
+/**
+ * Capture freeze pauses frame-driven game time, UI clocks, weather, day and night,
+ * mobs, physics, and animations already running. It does not suspend thunder
+ * audio timers, hidden-tab networking, or animations started while frozen.
+ * The wall-clock offset remains in persisted timestamps after unfreeze.
+ *
+ * holdLoading discards releases made before a hold starts. Check status for the
+ * requested stage before releasing it; repeated releases return null.
+ */
 import { Effect, Schema } from 'effect'
 import { EntityHealthPoints, PositionAxis, QaOperationNameSchema, isItemType, type QaOperation } from '@nerima-games/mc-kernel'
 import { COW_KIND, SHEEP_KIND, initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
@@ -6,8 +15,42 @@ import type { OwnerBackedWorld } from './owner-backed-services'
 import { MAX_SWIMMING_OXYGEN_SECS, type PlayerSwimmingRuntimeState } from './player-swimming-runtime'
 import { makeQaNamespaces } from './qa-surface'
 
+const loadingStages = ['generation-0.25', 'generation-0.5', 'render-preparation-0.75'] as const
+type LoadingStage = typeof loadingStages[number]
+const loadingCommandInput: Schema.Literals<readonly ['status', 'release']> = Schema.Literals(['status', 'release'])
+type ScreensLoadingHold = {
+  readonly operation: QaOperation<typeof loadingCommandInput, typeof Schema.Unknown, never>
+  readonly wait: (stage: LoadingStage) => Promise<void>
+}
+
+export const createScreensLoadingHold = (initial: unknown): ScreensLoadingHold => {
+  const stage = Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.Literals(loadingStages)))(initial)
+  let held: LoadingStage | undefined
+  let release: (() => void) | undefined
+  const operation = {
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)('holdLoading'),
+    input: loadingCommandInput, output: Schema.Unknown,
+    run: (action: 'status' | 'release') => Effect.sync(() => {
+      const current = held ?? null
+      if (action === 'release') { release?.(); release = undefined; held = undefined }
+      return current
+    }),
+  }
+  return {
+    operation,
+    wait: (current: LoadingStage): Promise<void> => {
+      if (stage !== current) return Promise.resolve()
+      held = current
+      return new Promise((resolve) => { release = resolve })
+    },
+  }
+}
+
 type ScreensDebugDeps = {
   readonly enabled: boolean
+  readonly loadingHold: ReturnType<typeof createScreensLoadingHold>
+  readonly freeze: () => void
+  readonly unfreeze: () => void
   readonly world: OwnerBackedWorld
   readonly time: TimeServiceApi
   readonly getSwimmingState: () => PlayerSwimmingRuntimeState
@@ -29,6 +72,9 @@ export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<t
     namespace: 'screens.debug',
     observe: {},
     command: {
+      holdLoading: deps.loadingHold.operation,
+      freeze: frameOperation('freeze', Schema.Null, () => Effect.sync(() => { deps.freeze(); return null })),
+      unfreeze: frameOperation('unfreeze', Schema.Null, () => Effect.sync(() => { deps.unfreeze(); return null })),
       setTime: frameOperation('setTime', Schema.Number, (ticks) => Effect.gen(function* () {
         if (!Number.isSafeInteger(ticks) || ticks < 0) return yield* Effect.fail(new Error('Invalid tick'))
         const current = yield* deps.time.snapshot

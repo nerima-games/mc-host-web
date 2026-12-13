@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Deferred, Effect, Layer, Schema } from 'effect'
-import { QaNamespaceNameSchema, QaOperationNameSchema, WorldId } from '@nerima-games/mc-kernel'
+import { EpochMillis, MonotonicTimeSecs, QaNamespaceNameSchema, QaOperationNameSchema, WorldId } from '@nerima-games/mc-kernel'
+import { createScreensClock } from '../apps/web/clock'
 import { makeTimeService, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
@@ -8,7 +9,7 @@ import { createHostQaFrameBoundary } from '../apps/web/entrypoints/host-qa'
 import { makeFrameBoundary } from '../apps/web/frame-boundary-queue'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
-import { makeScreensDebugNamespaces } from '../apps/web/qa-screens-debug'
+import { createScreensLoadingHold, makeScreensDebugNamespaces } from '../apps/web/qa-screens-debug'
 import { installQaDispatch, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHostQaFrameBoundary>) => {
@@ -25,9 +26,11 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
     frameBoundary()
     return boundary ? boundary.atFrameBoundaryEffect(work) : work
   }
+  const freeze = vi.fn()
+  const unfreeze = vi.fn()
   const markSessionDirty = vi.fn()
   const renderPlayerUi = vi.fn()
-  const namespaces = makeScreensDebugNamespaces({ enabled, world, time,
+  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), freeze, unfreeze,
     getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next },
     atFrameBoundaryEffect, markSessionDirty, renderPlayerUi,
   })
@@ -39,10 +42,70 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   const dispatch = (operation: string, input: unknown) => transport.dispatch(
     Schema.decodeUnknownSync(QaNamespaceNameSchema)('screens.debug'), Schema.decodeUnknownSync(QaOperationNameSchema)(operation), input,
   )
-  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi }
+  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi, freeze, unfreeze }
 }
 
 describe('screens.debug', () => {
+  it('freezes and resumes both clocks without counting frozen time', () => {
+    let elapsed = 0
+    const clock = createScreensClock({
+      monotonicSecs: Effect.sync(() => MonotonicTimeSecs(10 + elapsed)),
+      wallClockEpochMillis: Effect.sync(() => EpochMillis(10000 + elapsed * 1000)),
+    })
+    for (const duration of [1, 3, 5]) {
+      Effect.runSync(clock.freeze())
+      Effect.runSync(clock.freeze())
+      const before = Effect.runSync(clock.clock.monotonicSecs)
+      const beforeWall = Effect.runSync(clock.clock.wallClockEpochMillis)
+      elapsed += duration
+      expect(Effect.runSync(clock.clock.monotonicSecs)).toBe(before)
+      expect(Effect.runSync(clock.clock.wallClockEpochMillis)).toBe(beforeWall)
+      Effect.runSync(clock.unfreeze())
+      Effect.runSync(clock.unfreeze())
+      elapsed += 2
+      expect(Effect.runSync(clock.clock.monotonicSecs)).toBe(before + 2)
+      expect(Effect.runSync(clock.clock.wallClockEpochMillis)).toBe(beforeWall + 2000)
+    }
+  })
+  it('rejects invalid freeze commands without changing state', async () => {
+    const f = await fixture(true)
+    for (const operation of ['freeze', 'unfreeze']) {
+      expect(await f.dispatch(operation, 'invalid')).toMatchObject({ _tag: 'Failure' })
+      expect(f.freeze).not.toHaveBeenCalled()
+      expect(f.unfreeze).not.toHaveBeenCalled()
+    }
+    expect(await f.dispatch('freeze', null)).toMatchObject({ _tag: 'Success' })
+    expect(await f.dispatch('unfreeze', null)).toMatchObject({ _tag: 'Success' })
+    expect(f.freeze).toHaveBeenCalledTimes(1)
+    expect(f.unfreeze).toHaveBeenCalledTimes(1)
+  })
+  it('holds each configured loading stage until released', async () => {
+    for (const stage of ['generation-0.25', 'generation-0.5', 'render-preparation-0.75'] as const) {
+      const hold = createScreensLoadingHold(stage)
+      let completed = false
+      const waiting = hold.wait(stage).then(() => { completed = true })
+      expect(Effect.runSync(hold.operation.run('status'))).toBe(stage)
+      expect(completed).toBe(false)
+      expect(Effect.runSync(hold.operation.run('release'))).toBe(stage)
+      await waiting
+      expect(completed).toBe(true)
+      expect(Effect.runSync(hold.operation.run('status'))).toBeNull()
+    }
+    expect(() => createScreensLoadingHold('invalid')).toThrow()
+  })
+  it('discards releases before a hold and after it is released', async () => {
+    const hold = createScreensLoadingHold('generation-0.25')
+    expect(Effect.runSync(hold.operation.run('release'))).toBeNull()
+    let completed = false
+    const waiting = hold.wait('generation-0.25').then(() => { completed = true })
+    expect(Effect.runSync(hold.operation.run('status'))).toBe('generation-0.25')
+    expect(completed).toBe(false)
+    expect(Effect.runSync(hold.operation.run('release'))).toBe('generation-0.25')
+    await waiting
+    expect(completed).toBe(true)
+    expect(Effect.runSync(hold.operation.run('release'))).toBeNull()
+    expect(Effect.runSync(createScreensLoadingHold(undefined).operation.run('release'))).toBeNull()
+  })
   it('does not register commands when disabled', async () => {
     const f = await fixture(false)
     expect(await f.dispatch('give', { item: 'stone', count: 1 })).toMatchObject({ _tag: 'Failure', error: { _tag: 'QaOperationNotFound' } })

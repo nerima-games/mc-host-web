@@ -4,6 +4,8 @@ import { BrewingServiceStateSchema, CHEST_CONTAINER_CAPACITY, furnaceState, INVE
 import { GAMEPLAY_BREWING_OWNER_ID } from '@nerima-games/mx-gameplay'
 import { CommandId, EntityId, PlayerId, WorldId, type NetworkMessage } from '@nerima-games/mx-multiplayer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EpochMillis, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
+import { browserClock, createScreensClock } from '../apps/web/clock'
 
 import {
   connectMultiplayer,
@@ -15,6 +17,37 @@ import type { PersistedFurnaceState } from '../apps/web/session-persistence'
 import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
 
 describe('multiplayer client', () => {
+  it('keeps lightning and player move timing on the frozen clock', async () => {
+    let now = 10
+    const clock = createScreensClock({
+      monotonicSecs: Effect.sync(() => MonotonicTimeSecs(now)),
+      wallClockEpochMillis: Effect.sync(() => EpochMillis(now * 1000)),
+    })
+    const original = Object.getOwnPropertyDescriptor(browserClock, 'monotonicSecs')!
+    Object.defineProperty(browserClock, 'monotonicSecs', { ...original, value: clock.clock.monotonicSecs })
+    try {
+      const harness = await makeMultiplayerClientHarness()
+      const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+      const outbound = vi.spyOn(multiplayer.host, 'enqueueOutbound')
+      Effect.runSync(clock.freeze())
+      now += 5
+      Effect.runSync(clock.unfreeze())
+      harness.deliver({ _tag: 'LightningStrikeDelta', revision: 1, world: OVERWORLD, at: { x: 1, y: 64, z: 2 } })
+      harness.deliver({ _tag: 'PlayerMove', player: harness.localPlayer, world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } })
+      expect(harness.context.state.authoritativeLightning?.expiresAtSecs).toBeCloseTo(10.35)
+      expect(harness.context.state.lastPlayerMoveSentAt).toBe(10)
+      harness.client.enqueueMultiplayerPlayerMove(Effect.runSync(clock.clock.monotonicSecs))
+      expect(outbound).not.toHaveBeenCalled()
+      now += 1.01
+      harness.client.enqueueMultiplayerPlayerMove(Effect.runSync(clock.clock.monotonicSecs))
+      expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ _tag: 'PlayerMove' }))
+      expect(Effect.runSync(clock.clock.monotonicSecs)).toBeGreaterThan(harness.context.state.authoritativeLightning!.expiresAtSecs)
+    } finally {
+      Object.defineProperty(browserClock, 'monotonicSecs', original)
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
+  })
   it('records unsupported brewing without replacing other rejections and keeps the server revision', async () => {
     const harness = await makeMultiplayerClientHarness()
     const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))

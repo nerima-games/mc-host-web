@@ -1,0 +1,74 @@
+import { expect, test } from '@playwright/test'
+import { startGameSession } from './helpers/session'
+import { callQa } from './helpers/qa'
+
+test('freeze stops frames until unfreeze', async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(0)
+  const dispatch = (operation: string, input: unknown) => page.evaluate(async (args) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown> }
+    return qa.dispatch('screens.debug', args.operation, args.input)
+  }, { operation, input })
+  expect(await dispatch('freeze', null)).toMatchObject({ _tag: 'Success' })
+  const snapshot = () => callQa<{ environmentalContact: { simulationElapsedSecs: number } }>(page, 'gameplay.snapshot')
+  const frozenTime = (await snapshot()).environmentalContact.simulationElapsedSecs
+  const frames = await page.locator('body').getAttribute('data-frames')
+  await page.waitForTimeout(1200)
+  expect(await page.locator('body').getAttribute('data-frames')).toBe(frames)
+  expect((await snapshot()).environmentalContact.simulationElapsedSecs).toBe(frozenTime)
+  expect(await dispatch('unfreeze', 'invalid')).toMatchObject({ _tag: 'Failure' })
+  expect(await page.locator('body').getAttribute('data-frames')).toBe(frames)
+  expect(await dispatch('unfreeze', null)).toMatchObject({ _tag: 'Success' })
+  await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(Number(frames))
+  const resumedTime = (await snapshot()).environmentalContact.simulationElapsedSecs
+  expect(resumedTime).toBeGreaterThanOrEqual(frozenTime)
+  expect(resumedTime - frozenTime).toBeLessThan(1)
+})
+
+test('settings persistence display catches up after freeze', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const modulePath = '/apps/web/settings-view.ts'
+    const { createSettingsView } = await import(modulePath)
+    const root = document.createElement('div')
+    document.body.append(root)
+    let frozen = false
+    const view = createSettingsView(document, root, {
+      onChange: () => {}, onClose: () => {}, shouldRender: () => !frozen,
+    })
+    view.reportPersistenceSaving()
+    const before = root.innerHTML
+    frozen = true
+    view.reportPersistenceError('Save failed')
+    const during = root.innerHTML
+    frozen = false
+    view.refreshPersistence()
+    const after = root.innerHTML
+    view.dispose()
+    root.remove()
+    return { before, during, after }
+  })
+  expect(result.during).toBe(result.before)
+  expect(result.after).not.toBe(result.before)
+  expect(result.after).toContain('Save failed')
+})
+
+for (const stage of ['generation-0.25', 'generation-0.5', 'render-preparation-0.75']) {
+  test(`loading holds at ${stage} until released`, async ({ page }) => {
+    await page.addInitScript((value) => { Reflect.set(globalThis, '__SCREENS_LOADING_HOLD__', value) }, stage)
+    await startGameSession(page)
+    const dispatch = (action: string) => page.evaluate(async (input) => {
+      const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: string) => Promise<unknown> } | undefined
+      return qa?.dispatch('screens.debug', 'holdLoading', input)
+    }, action)
+    await expect.poll(() => dispatch('status')).toEqual({ _tag: 'Success', value: stage })
+    expect(await dispatch('invalid')).toMatchObject({ _tag: 'Failure' })
+    expect(await dispatch('status')).toEqual({ _tag: 'Success', value: stage })
+    const countBeforeRelease = await page.evaluate(() => (Reflect.get(window as object, '__NERIMA_GAMES_QA__') as { stateChangingQaCommands: number }).stateChangingQaCommands)
+    expect(await dispatch('release')).toEqual({ _tag: 'Success', value: stage })
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    const countAfterBoot = await page.evaluate(() => (Reflect.get(window as object, '__NERIMA_GAMES_QA__') as { stateChangingQaCommands: number }).stateChangingQaCommands)
+    expect(countAfterBoot).toBeGreaterThanOrEqual(countBeforeRelease + 1)
+  })
+}

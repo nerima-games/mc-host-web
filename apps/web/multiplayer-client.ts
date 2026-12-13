@@ -1,4 +1,5 @@
 import { type MutableState } from './mutable-state'
+import { browserClock } from './clock'
 import { Data, Effect, Option, Queue, Result, type Brand } from 'effect'
 import type { YieldableError } from 'effect/Cause'
 import {
@@ -1703,7 +1704,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           clientContext.services.alignActiveDimension(dimension)
           clientContext.services.resetSimState(true)
           clientContext.state.lastPlayerMoveSent = { world: message.destinationWorld, at: message.at, facing: message.facing }
-          clientContext.state.lastPlayerMoveSentAt = performance.now() / 1_000
+          clientContext.state.lastPlayerMoveSentAt = yield* browserClock.monotonicSecs
           pendingPortalCommand = null
           clientContext.ui.multiplayerStatus.textContent = `Connected to multiplayer server (${dimension})`
           return
@@ -1813,7 +1814,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           clientContext.state.authoritativeLightning = {
             sequence: message.revision,
             at: strike,
-            expiresAtSecs: performance.now() / 1_000 + 0.35,
+            expiresAtSecs: (yield* browserClock.monotonicSecs) + 0.35,
           }
           return
         }
@@ -1937,7 +1938,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               pitchRadians: message.facing.pitchRadians,
             }, dimension))
             clientContext.state.lastPlayerMoveSent = { world: worldId, at: message.at, facing: message.facing }
-            clientContext.state.lastPlayerMoveSentAt = performance.now() / 1_000
+            clientContext.state.lastPlayerMoveSentAt = yield* browserClock.monotonicSecs
             clientContext.ui.multiplayerStatus.textContent = 'Movement corrected by server.'
             clientContext.ui.multiplayerStatus.hidden = false
             return

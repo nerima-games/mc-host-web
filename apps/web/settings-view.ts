@@ -23,6 +23,7 @@ export type SettingsView = {
   // Shows `settings` without publishing them, for a host that takes the
   // session back to its saved settings after a failed write.
   readonly replaceSettings: (settings: PlayerSettingsV1) => void
+  readonly refreshPersistence: () => void
   readonly reportPersistenceSaving: () => void
   readonly reportPersistenceSaved: () => void
   readonly reportPersistenceError: (message: string) => void
@@ -87,6 +88,7 @@ export const createSettingsView = (
   options: {
     readonly onChange: (settings: PlayerSettingsV1) => void
     readonly onClose: () => void
+    readonly shouldRender?: (() => boolean) | undefined
   },
 ): SettingsView => {
   root.innerHTML = `
@@ -147,10 +149,17 @@ export const createSettingsView = (
   let capturing: BindableAction | undefined
   let loadFailed = false
   let saveError: string | undefined
+  let pendingSettingsRender = false
+  let indicatorState: Parameters<typeof saveIndicator.render>[0]
+  const renderIndicator = (state: Parameters<typeof saveIndicator.render>[0]): void => {
+    indicatorState = state
+    if (options.shouldRender?.() !== false) saveIndicator.render(state)
+  }
 
   // A save failure is the newer and more specific problem, so it takes the
   // alert while present; the load warning returns once it is cleared.
   const renderPersistenceError = (): void => {
+    if (options.shouldRender?.() === false) return
     if (saveError !== undefined) persistenceError.textContent = saveError
     else persistenceError.textContent = loadFailed ? PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE : ''
   }
@@ -301,7 +310,7 @@ export const createSettingsView = (
       status.textContent = ''
       saveError = undefined
       renderPersistenceError()
-      saveIndicator.render(loadFailed ? 'failed' : undefined)
+      renderIndicator(loadFailed ? 'failed' : undefined)
       render()
       root.hidden = false
       closeButton.focus()
@@ -311,21 +320,27 @@ export const createSettingsView = (
     settings: () => current,
     replaceSettings: (settings) => {
       current = settings
-      render()
+      if (options.shouldRender?.() === false) pendingSettingsRender = true
+      else render()
+    },
+    refreshPersistence: () => {
+      if (pendingSettingsRender) { pendingSettingsRender = false; render() }
+      renderPersistenceError()
+      renderIndicator(indicatorState)
     },
     reportPersistenceSaving: () => {
-      saveIndicator.render('saving')
+      renderIndicator('saving')
     },
     reportPersistenceSaved: () => {
       loadFailed = false
       saveError = undefined
       renderPersistenceError()
-      saveIndicator.render('saved')
+      renderIndicator('saved')
     },
     reportPersistenceError: (message) => {
       saveError = message
       renderPersistenceError()
-      saveIndicator.render('failed')
+      renderIndicator('failed')
     },
     clearPersistenceError: () => {
       saveError = undefined
@@ -338,7 +353,7 @@ export const createSettingsView = (
     reportLoadFailure: () => {
       loadFailed = true
       renderPersistenceError()
-      saveIndicator.render('failed')
+      renderIndicator('failed')
     },
     dispose: () => {
       document.removeEventListener('keydown', handleDocumentKeydown, true)
