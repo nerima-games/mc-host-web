@@ -9,8 +9,6 @@ name: Nightly
 # run would overwrite the first one's asset.
 
 on:
-  push:
-    branches: [takeokunn-h4-n]
   schedule:
     - cron: "17 18 * * *"
   workflow_dispatch:
