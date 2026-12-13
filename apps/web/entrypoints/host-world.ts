@@ -1,11 +1,11 @@
 import type { HostBootFailure } from './host-boot'
 import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
-import { WorldIdSchema, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { AngleRadians, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Option, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { makeSessionChunkSource, type SessionState } from '../session-persistence'
-import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, restoreStatusEffects, type GameplayFrameState, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { EYE_LEVEL_OFFSET, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, restoreStatusEffects, type GameplayFrameState, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { makeTimeService, makeWeatherService } from '@nerima-games/mc-sim'
 import { gameplayOwnerInitialState, restoreInitialWorld, restoreLoadedSessionServices } from '../session-restoration'
 import type { GameplayCommitServices } from '../host-modules'
@@ -42,8 +42,14 @@ export const initializeHostWorld = async (
   return { ...result.success, loadedSessionState: Option.isSome(context.loadedSession) ? context.loadedSession.value.state : undefined }
 }
 
+export const selectInitialSpawnPose = (generated: Effect.Success<HostWorld['player']['pose']>, perfDebug: boolean, loaded: boolean): Effect.Success<HostWorld['player']['pose']> =>
+  perfDebug && !loaded
+    ? { feetPosition: position(PositionAxis(8), PositionAxis(48 - EYE_LEVEL_OFFSET), PositionAxis(32)), yawRadians: AngleRadians(0), pitchRadians: AngleRadians(-0.16) }
+    : generated
+
 export const initializeHostOwners = async (context: {
   readonly generatedWorld: HostWorld
+  readonly perfDebug: boolean
   readonly loadedSessionState: SessionState | undefined
   readonly initialEntities: Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>>['entities']
   readonly sessionId: string
@@ -61,7 +67,8 @@ export const initializeHostOwners = async (context: {
   readonly world: Pick<HostWorld, 'chunkStore' | 'worldgenChunkStore'> & Effect.Success<ReturnType<typeof makeOwnerBackedHost>>['views']
 } | undefined> => {
   const { generatedWorld, loadedSessionState, failBoot } = context
-  const initialSpawnPose = await Effect.runPromise(generatedWorld.player.pose)
+  const generatedSpawnPose = await Effect.runPromise(generatedWorld.player.pose)
+  const initialSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
   const initialSpawnDimension = await Effect.runPromise(generatedWorld.player.dimension)
   const time = await Effect.runPromise(makeTimeService())
   const weather = await Effect.runPromise(makeWeatherService())

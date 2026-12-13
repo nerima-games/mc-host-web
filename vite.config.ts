@@ -45,7 +45,7 @@ const pagesStaticFiles = (): Plugin => ({
 })
 
 const config: ReturnType<typeof defineConfig> = defineConfig(({ mode }) => ({
-  define: { __SCREENS_DEBUG__: JSON.stringify(mode === 'screens-debug') },
+  define: { __SCREENS_DEBUG__: JSON.stringify(mode === 'screens-debug'), __PERF_DEBUG__: JSON.stringify(mode === 'perf-debug') },
   base: resolveBase(),
   plugins: [pagesStaticFiles()],
   server: {

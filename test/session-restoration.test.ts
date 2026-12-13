@@ -37,6 +37,7 @@ import {
   type ChunkWithBlockStates,
 } from '@nerima-games/mc-worldgen'
 import {
+  EYE_LEVEL_OFFSET,
   ExperienceOrbVitalsOwnerSnapshotSchema,
   GAMEPLAY_BREWING_OWNER_ID,
   GAMEPLAY_CROPS_OWNER_ID,
@@ -72,6 +73,7 @@ import {
   sessionOpenFailureMessage,
   type GeneratedOwnerState,
 } from '../apps/web/session-restoration'
+import { selectInitialSpawnPose } from '../apps/web/entrypoints/host-world'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
@@ -355,6 +357,12 @@ const zombie = (serial: number): MobEntity => ({
 })
 
 describe('owner initial state', () => {
+  it('uses the fixed eye position only for new perf worlds', () => {
+    const generated = generatedOwnerState.pose
+    expect(selectInitialSpawnPose(generated, true, false)).toEqual({ feetPosition: { x: 8, y: 48 - EYE_LEVEL_OFFSET, z: 32 }, yawRadians: 0, pitchRadians: -0.16 })
+    expect(selectInitialSpawnPose(generated, false, false)).toEqual(generated)
+    expect(selectInitialSpawnPose(generated, true, true)).toEqual(generated)
+  })
   it.effect('seeds every owner with the loaded session, including the player pose and dimension', () =>
     Effect.gen(function* () {
       const loaded: Pick<SessionState, 'dimension' | 'player' | 'storage' | 'vitals' | 'villagers' | 'brewing' | 'statusEffects' | 'crops'> = {
