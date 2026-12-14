@@ -1,6 +1,6 @@
 import { BlockAddressSchema, BlockAxis, BlockId, WorldId, blockIdOf, blockPosition, capabilitiesOfBlockId, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
 import { bonusChestStructureId, containerStorageOwnerRegistration, EntitySerial, makeContainerStorageService, makeWorldCommitCoordinator, rollBonusChestSlots, WorldCommitCoordinator } from '@nerima-games/mc-sim'
-import { blockIndex, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
+import { blockIndex, CHUNK_HEIGHT, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -101,6 +101,16 @@ describe('bonus chest', () => {
     const session = await createSession(0, false)
     expect(session.bonusChest).toEqual(Option.none())
     expect((await Effect.runPromise(session.world.inventory.containerStorageSnapshot)).containers).toEqual([])
+  })
+
+  it.each([12, 36])('returns no plan when the footprint is blocked (seed %i)', (seed) => {
+    expect(bonusChestPlan(seed, { x: BlockAxis(0), z: BlockAxis(0) })).toEqual(Option.none())
+  })
+
+  it('scans the full height of a column', () => {
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    expect(surfaceYForColumn((y) => y === 97 ? stone : 0)).toBe(97)
+    expect(surfaceYForColumn((y) => y === CHUNK_HEIGHT - 1 ? stone : 0)).toBe(CHUNK_HEIGHT - 1)
   })
 
   it('accepts a footprint at sea level', () => {
