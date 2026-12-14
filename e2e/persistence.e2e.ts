@@ -1,4 +1,5 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 import { DROPPED_ITEM_PICKUP_RADIUS, isDroppedItemBehaviour } from '@nerima-games/mx-gameplay'
 
 import type { SessionHead } from '../apps/web/session-persistence'
@@ -7,6 +8,8 @@ import { clearDatabase } from './helpers/database'
 import { withoutNaturalMobs } from './helpers/entities'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('persistence')
 
 const SAVED_MARKER_KEY = '__mcComposeSawSavedPersistence'
 const AIR_BLOCK_ID = 0
@@ -153,7 +156,7 @@ const testMadeEntities = (
   current: GameplaySnapshot,
 ): ReadonlyArray<GameplaySnapshot['entities'][number]> => withoutNaturalMobs(current.entities)
 
-test('restores a dynamic entity with stable identity and state', async ({ page }) => {
+test('restores a dynamic entity with stable identity and state', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -178,7 +181,7 @@ test('restores a dynamic entity with stable identity and state', async ({ page }
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('retains death-drop custom name and enchantments through reload and pickup', async ({ page }) => {
+test('retains death-drop custom name and enchantments through reload and pickup', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -244,7 +247,7 @@ test('retains death-drop custom name and enchantments through reload and pickup'
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('isolates and restores entity rosters across dimensions and reload', async ({ page }) => {
+test('isolates and restores entity rosters across dimensions and reload', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -406,7 +409,7 @@ test('isolates and restores entity rosters across dimensions and reload', async 
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('publishes a mined world, inventory, and exact pose across reload', async ({ page }) => {
+test('publishes a mined world, inventory, and exact pose across reload', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -462,7 +465,7 @@ test('publishes a mined world, inventory, and exact pose across reload', async (
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('debounces dirty gameplay into a durable save without an explicit flush', async ({ page }) => {
+test('debounces dirty gameplay into a durable save without an explicit flush', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -571,7 +574,7 @@ test('debounces dirty gameplay into a durable save without an explicit flush', a
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('isolates and restores edits while travelling overworld to nether and back', async ({ page }) => {
+test('isolates and restores edits while travelling overworld to nether and back', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -598,7 +601,7 @@ test('isolates and restores edits while travelling overworld to nether and back'
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('materializes, persists, and reuses a portal round trip without duplicates', async ({ page }) => {
+test('materializes, persists, and reuses a portal round trip without duplicates', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -662,7 +665,7 @@ test('materializes, persists, and reuses a portal round trip without duplicates'
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('reaches saved after an autosave, even while the player keeps drifting', async ({ page }) => {
+test('reaches saved after an autosave, even while the player keeps drifting', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 

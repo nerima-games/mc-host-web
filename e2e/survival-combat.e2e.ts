@@ -1,11 +1,14 @@
 import { itemComponents, type ItemComponents } from '@nerima-games/mc-kernel'
-import { expect, test, type ConsoleMessage, type Locator, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Locator, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 import { Result } from 'effect'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('survival-combat')
 
 type Position = { readonly x: number; readonly y: number; readonly z: number }
 type Pose = {
@@ -136,7 +139,7 @@ const selectedSlotIndex = async (hotbar: Locator): Promise<number> =>
 const framesDrawn = async (page: Page): Promise<number> =>
   Number(await page.locator('body').getAttribute('data-frames'))
 
-test('shows a damage caption without requiring autoplay unlock', async ({ page }) => {
+test('shows a damage caption without requiring autoplay unlock', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -154,7 +157,7 @@ test('shows a damage caption without requiring autoplay unlock', async ({ page }
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('reduces player damage with equipped iron armor', async ({ page }) => {
+test('reduces player damage with equipped iron armor', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -309,7 +312,7 @@ const seedZombieEncounter = async (page: Page, command: string) => {
   return { baselineIds, zombieId: spawnedZombie!.id }
 }
 
-test('renders a zombie pursuing the player and persists contact damage', async ({ page }) => {
+test('renders a zombie pursuing the player and persists contact damage', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -372,7 +375,7 @@ test('renders a zombie pursuing the player and persists contact damage', async (
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('renders a lethal zombie encounter and recovers through the Respawn control', async ({
+test('renders a lethal zombie encounter and recovers through the Respawn control', { tag: CATALOG_TAGS }, async ({
   page,
 }) => {
   const faults = watchForFaults(page)
@@ -544,7 +547,7 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('preserves Nether death drops and unrelated drops across respawn', async ({ page }) => {
+test('preserves Nether death drops and unrelated drops across respawn', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -635,7 +638,7 @@ test('preserves Nether death drops and unrelated drops across respawn', async ({
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('eats the selected potato through a right-click use action', async ({ page }) => {
+test('eats the selected potato through a right-click use action', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -668,7 +671,7 @@ test('eats the selected potato through a right-click use action', async ({ page 
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('consumes one fire charge only after successful ignition', async ({ page }) => {
+test('consumes one fire charge only after successful ignition', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -706,7 +709,7 @@ test('consumes one fire charge only after successful ignition', async ({ page })
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('does not consume a fire charge when ignition is refused', async ({ page }) => {
+test('does not consume a fire charge when ignition is refused', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -733,7 +736,7 @@ test('does not consume a fire charge when ignition is refused', async ({ page })
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('damages flint and steel after successful ignition', async ({ page }) => {
+test('damages flint and steel after successful ignition', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -769,7 +772,7 @@ test('damages flint and steel after successful ignition', async ({ page }) => {
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('lights a completed obsidian portal frame with flint and steel', async ({ page }) => {
+test('lights a completed obsidian portal frame with flint and steel', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -817,7 +820,7 @@ test('lights a completed obsidian portal frame with flint and steel', async ({ p
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('mines only after continuous hold and exposes progress at the crosshair', async ({
+test('mines only after continuous hold and exposes progress at the crosshair', { tag: CATALOG_TAGS }, async ({
   page,
 }) => {
   const faults = watchForFaults(page)
@@ -909,7 +912,7 @@ test('mines only after continuous hold and exposes progress at the crosshair', a
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('kills a hostile with a left click and collects its dropped item', async ({ page }) => {
+test('kills a hostile with a left click and collects its dropped item', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -1000,7 +1003,7 @@ test('kills a hostile with a left click and collects its dropped item', async ({
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('lands a melee attack on a full-health hostile after spawnFullHealthHostile repositions the player', async ({ page }) => {
+test('lands a melee attack on a full-health hostile after spawnFullHealthHostile repositions the player', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -1055,7 +1058,7 @@ test('lands a melee attack on a full-health hostile after spawnFullHealthHostile
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('grounds the player within a couple of frames after spawnFullHealthHostile repositions them', async ({ page }) => {
+test('grounds the player within a couple of frames after spawnFullHealthHostile repositions them', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -1109,7 +1112,7 @@ test('grounds the player within a couple of frames after spawnFullHealthHostile 
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('spawns a full-health hostile with an initialised behaviour rather than an inert one', async ({ page }) => {
+test('spawns a full-health hostile with an initialised behaviour rather than an inert one', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)

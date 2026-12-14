@@ -58,7 +58,7 @@ export const convert = (reports: Report[], workflow: 'ci' | 'nightly' | 'release
   for (const report of reports) for (const spec of report.suites.flatMap(collect)) {
     for (const tag of new Set(spec.tags ?? [])) {
       const id = checkId(tag)
-      if (id === undefined || (id.startsWith('catalog/') && workflow !== 'nightly') ||
+      if (id === undefined || id.startsWith('catalog/') ||
           (id.startsWith('audit/') && workflow !== 'ci') ||
           (id === 'journey/full' && workflow !== 'release')) continue
       const entries = grouped.get(id) ?? []

@@ -180,10 +180,11 @@ describe('Playwright status conversion', () => {
     expect(Result.isSuccess(decoded)).toBe(true)
   })
 
-  it('only emits catalog and audit checks from their authorized workflows', () => {
-    const input = report([passed], ['ux:4', 'journey:J01', 'journey:full', 'catalog:S01', 'audit:HW2/gamepad'])
-    expect(convert([input], 'ci', measuredAt).map((c) => c.id)).toEqual(['ux/4', 'journey/J1', 'audit/HW2/gamepad'])
-    expect(convert([input], 'nightly', measuredAt).map((c) => c.id)).toEqual(['ux/4', 'journey/J1', 'catalog/S01'])
-    expect(convert([input], 'release', measuredAt).map((c) => c.id)).toEqual(['ux/4', 'journey/J1', 'journey/full'])
+  it('only emits audit and journey/full checks from their authorized workflows, and never turns a catalog case tag into a check', () => {
+    const input = report([passed], ['ux:4', 'journey:J01', 'journey:full', 'catalog:t1/B-12', 'audit:HW2/gamepad'])
+    const ids = (workflow: 'ci' | 'nightly' | 'release') => convert([input], workflow, measuredAt).map((c) => c.id)
+    expect(ids('ci')).toEqual(['ux/4', 'journey/J1', 'audit/HW2/gamepad'])
+    expect(ids('nightly')).toEqual(['ux/4', 'journey/J1'])
+    expect(ids('release')).toEqual(['ux/4', 'journey/J1', 'journey/full'])
   })
 })

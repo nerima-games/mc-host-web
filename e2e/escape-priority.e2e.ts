@@ -1,8 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { startGameSession } from './helpers/session'
 
-test('Escape closes inventory before toggling pause', async ({ page }) => {
+const CATALOG_TAGS = catalogTags('escape-priority')
+
+test('Escape closes inventory before toggling pause', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page, 'escape-priority')
   const body = page.locator('body')
   const gameShell = page.getByTestId('game-shell')

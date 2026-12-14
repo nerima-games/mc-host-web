@@ -1,9 +1,12 @@
 import { itemComponents, type ItemComponents } from '@nerima-games/mc-kernel'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 import { Result } from 'effect'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
+
+const CATALOG_TAGS = catalogTags('item-upgrades')
 
 type GameplaySnapshot = {
   readonly vitals: { readonly totalExperience: number }
@@ -69,7 +72,7 @@ const waitForGameFrames = (page: Page, count: number): Promise<void> => page.eva
   count,
 )
 
-test('enchants, repairs, renames, and persists an upgraded item', async ({ page }) => {
+test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG_TAGS }, async ({ page }) => {
   test.setTimeout(120_000)
   const sessionId = `item-upgrades-${String(Date.now())}`
   await startGameSession(page, sessionId)

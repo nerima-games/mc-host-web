@@ -1,8 +1,11 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('dimension-sky')
 
 
 /**
@@ -97,7 +100,7 @@ function assertClearColor(
 
 const NOTICEABLE_COLOR_DISTANCE = 0.05
 
-test('the rendered sky changes when the player crosses dimensions, and restores on return', async ({ page }) => {
+test('the rendered sky changes when the player crosses dimensions, and restores on return', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)

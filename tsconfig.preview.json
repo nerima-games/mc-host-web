@@ -5,7 +5,8 @@
   "compilerOptions": {
     "types": ["node"],
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["apps/**/*.ts", "e2e/**/*.ts", "vite.config.ts", "playwright.config.ts"],
   "exclude": ["node_modules", "coverage", "dist"]

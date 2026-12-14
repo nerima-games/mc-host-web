@@ -1,9 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase } from './helpers/database'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('minecart-corners')
 
 // Mirrors qa-fixtures.ts's QA_RAIL_TRACK_ORIGIN / _WIDTH / _HEIGHT — the loop
 // gameplay.seedRailTrackEncounter (apps/web/main.ts) actually builds. Kept as
@@ -61,7 +64,7 @@ const railSnapshotWithFrames = (
 // vehicleService and frame stage (gameplayStages) production play uses, not
 // a test-only stepper, so what this test observes afterward is the real
 // simulation turning the corners.
-test('a minecart driven around a closed rail circuit turns all four corners and never leaves the rails', async ({ page }) => {
+test('a minecart driven around a closed rail circuit turns all four corners and never leaves the rails', { tag: CATALOG_TAGS }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message) => {

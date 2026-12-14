@@ -1,11 +1,14 @@
 import { itemComponents, type ItemComponents } from '@nerima-games/mc-kernel'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 import { Result } from 'effect'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase } from './helpers/database'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('chest-storage')
 
 type StoredStack = {
   item: string
@@ -107,7 +110,7 @@ const waitForGame = async (page: Page): Promise<void> => {
   await expect(page.locator('[data-mx-ui="hotbar"] [data-mx-ui="slot"]')).toHaveCount(9)
 }
 
-test('moves, persists, and spills chest contents', async ({ page }) => {
+test('moves, persists, and spills chest contents', { tag: CATALOG_TAGS }, async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'chest-storage-e2e')
   await waitForGame(page)
@@ -178,7 +181,7 @@ test('moves, persists, and spills chest contents', async ({ page }) => {
   expect(snapshot.inventory.durability[pickedUpSlot]).toBeNull()
 })
 
-test('moves chest item metadata without merging incompatible stacks', async ({ page }) => {
+test('moves chest item metadata without merging incompatible stacks', { tag: CATALOG_TAGS }, async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'chest-item-metadata-e2e')
   await waitForGame(page)
@@ -241,7 +244,7 @@ test('moves chest item metadata without merging incompatible stacks', async ({ p
   })
 })
 
-test('retains chest item metadata through destruction, pickup, and reload', async ({ page }) => {
+test('retains chest item metadata through destruction, pickup, and reload', { tag: CATALOG_TAGS }, async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'chest-dropped-item-metadata-e2e')
   await waitForGame(page)
@@ -285,7 +288,7 @@ test('retains chest item metadata through destruction, pickup, and reload', asyn
   })
 })
 
-test('discards restored custom names without a backing stack', async ({ page }) => {
+test('discards restored custom names without a backing stack', { tag: CATALOG_TAGS }, async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'stale-custom-name-e2e')
   await waitForGame(page)

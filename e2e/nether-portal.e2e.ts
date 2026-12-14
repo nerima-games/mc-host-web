@@ -1,10 +1,13 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 import { overworldToNether } from '@nerima-games/mc-worldgen'
 import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('nether-portal')
 
 // Mirrors qa-fixtures.ts's QA_PORTAL_ANCHOR — the interior cell
 // seedPortalArrivalIntoSolidGround (apps/web/main.ts) restores the player
@@ -44,7 +47,7 @@ const snapshot = (page: Page): Promise<GameplaySnapshot> => callQa(page, 'gamepl
 const readGameplayWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
 
-test('grounds the player after a Nether portal arrival lands inside solid ground', async ({ page }) => {
+test('grounds the player after a Nether portal arrival lands inside solid ground', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)

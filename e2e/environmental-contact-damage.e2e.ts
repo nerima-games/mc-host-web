@@ -1,10 +1,13 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { FIXED_TICK_SECS, HOST_MAX_CATCH_UP_TICKS, ticksBetween } from './helpers/ticks'
+
+const CATALOG_TAGS = catalogTags('environmental-contact-damage')
 
 const PLAYER_HALF_WIDTH = 0.3
 const PLAYER_HEIGHT = 1.8
@@ -125,7 +128,7 @@ const expectRealContacts = (current: GameplaySnapshot): void => {
   }
 }
 
-test('applies cactus damage on the first normal-physics side contact', async ({
+test('applies cactus damage on the first normal-physics side contact', { tag: CATALOG_TAGS }, async ({
   page,
 }) => {
   const faults = watchForFaults(page)
@@ -173,7 +176,7 @@ test('applies cactus damage on the first normal-physics side contact', async ({
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('resets lava cadence and preserves its half-second repeat interval', async ({ page }) => {
+test('resets lava cadence and preserves its half-second repeat interval', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -272,7 +275,7 @@ test('resets lava cadence and preserves its half-second repeat interval', async 
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('uses only the strongest simultaneous contact and preserves the lethal cause', async ({
+test('uses only the strongest simultaneous contact and preserves the lethal cause', { tag: CATALOG_TAGS }, async ({
   page,
 }) => {
   const faults = watchForFaults(page)

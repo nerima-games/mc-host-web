@@ -1,8 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
 
-test('returns to the title screen when the requested saved world is missing', async ({ page }) => {
+const CATALOG_TAGS = catalogTags('session-lifecycle')
+
+test('returns to the title screen when the requested saved world is missing', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.goto('/?session=missing-e2e-session')
 
   await expect(page).toHaveURL('/?loadError=missing-session')
@@ -13,7 +16,7 @@ test('returns to the title screen when the requested saved world is missing', as
   )
 })
 
-test('creates, saves, and reloads a session from the title screen', async ({ page }) => {
+test('creates, saves, and reloads a session from the title screen', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('title-screen')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')

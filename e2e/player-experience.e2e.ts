@@ -1,10 +1,13 @@
 import { getDisplayName, itemComponents, type ItemComponents, type ItemType } from '@nerima-games/mc-kernel'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 import { Result } from 'effect'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('player-experience')
 
 type GameplaySnapshot = {
   readonly inventory: {
@@ -38,7 +41,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
 }
 
 test.describe('player inventory experience', () => {
-  test('keeps HUD selection and the interactive inventory overlay in sync', async ({ page }) => {
+  test('keeps HUD selection and the interactive inventory overlay in sync', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
@@ -74,7 +77,7 @@ test.describe('player inventory experience', () => {
     await expect.poll(() => selectedSlotIndex(hudHotbar)).toBe(4)
   })
 
-  test('crafts four planks through the service and clears a draft on close', async ({ page }) => {
+  test('crafts four planks through the service and clears a draft on close', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedCraftingLog')
@@ -130,7 +133,7 @@ test.describe('player inventory experience', () => {
     await expect(output).toBeHidden()
   })
 
-    test('moves a complete stack between ordinary inventory slots by dragging', async ({ page }) => {
+    test('moves a complete stack between ordinary inventory slots by dragging', { tag: CATALOG_TAGS }, async ({ page }) => {
       await startGameSession(page)
       await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedCreativeBreakEncounter')
@@ -157,7 +160,7 @@ test.describe('player inventory experience', () => {
     })
     })
 
-    test('places an inventory stack into the crafting grid by dragging', async ({ page }) => {
+    test('places an inventory stack into the crafting grid by dragging', { tag: CATALOG_TAGS }, async ({ page }) => {
       await startGameSession(page)
       await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
       await callQa(page, 'gameplay.seedCraftingLog')
@@ -181,7 +184,7 @@ test.describe('player inventory experience', () => {
       await expect(output).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
     })
 
-    test('progresses from wood through diamond and mines obsidian', async ({ page }) => {
+    test('progresses from wood through diamond and mines obsidian', { tag: CATALOG_TAGS }, async ({ page }) => {
     // Wood/crafting/mining plus a 3-ingot smelt, end to end. The smelt waits
     // below are simulation-gated (see waitForSimulationProgress) rather than
     // wall-clock-bound, so this outer budget only needs to be a coarse
@@ -590,9 +593,9 @@ test.describe('player inventory experience', () => {
     await expect.poll(() => itemCount('obsidian')).toBe(1)
     const afterObsidian = await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')
     expect(afterObsidian.inventory.durability[diamondPickaxeSlotIndex]?.current).toBe(1560)
-  })
+      })
 
-  test('opens an empty 3x3 crafting table through targeted canvas use', async ({ page }) => {
+  test('opens an empty 3x3 crafting table through targeted canvas use', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedCraftingTableEncounter')

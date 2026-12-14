@@ -1,8 +1,11 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('sleep')
 
 const BED_BLOCK_ID = 112
 const AIR_BLOCK_ID = 0
@@ -63,7 +66,7 @@ const persistedTime = async (page: Page, sessionId: string): Promise<PersistedTi
   })
 }
 
-test('one player sleeps in a bed and advances to morning', async ({ page }) => {
+test('one player sleeps in a bed and advances to morning', { tag: CATALOG_TAGS }, async ({ page }) => {
   const sessionId = 'sleep-single-player-e2e'
   await startGameSession(page, sessionId)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -104,7 +107,7 @@ test('one player sleeps in a bed and advances to morning', async ({ page }) => {
   expect(morning.ticks / morning.dayLengthTicks).toBeLessThan(0.3)
 })
 
-test('using a bed in the Nether explodes it and damages the player', async ({ page }) => {
+test('using a bed in the Nether explodes it and damages the player', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page, 'sleep-nether-explosion-e2e')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 

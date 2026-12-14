@@ -1,8 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('world-lighting')
 
 type LightingSnapshot = {
   readonly resolvedChunks: number
@@ -12,7 +15,7 @@ type LightingSnapshot = {
   readonly weatherBrightness: number
 }
 
-test('generated world lighting reaches rendered chunk vertex colors', async ({ page }) => {
+test('generated world lighting reaches rendered chunk vertex colors', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page, 'world-lighting')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 

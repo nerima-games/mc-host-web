@@ -1,8 +1,11 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('swimming')
 
 const MAX_OXYGEN_SECS = 15
 
@@ -23,7 +26,7 @@ const snapshot = (page: Page): Promise<SwimmingSnapshot> =>
 const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: SwimmingSnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
 
-test('consumes oxygen, applies drowning damage, and recovers after surfacing', async ({ page }) => {
+test('consumes oxygen, applies drowning damage, and recovers after surfacing', { tag: CATALOG_TAGS }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {

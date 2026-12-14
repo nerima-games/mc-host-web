@@ -1,6 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { startGameSession } from './helpers/session'
+
+const CATALOG_TAGS = catalogTags('performance-budget')
 
 const SAMPLE_INTERVAL_MS = 250
 const SAMPLE_DURATION_MS = 8_000
@@ -86,14 +89,14 @@ const measureSustainedPerformance = async (page: Page): Promise<void> => {
 }
 
 test.describe('browser performance budget', () => {
-  test('desktop 1280x720 sustains an interactive frame rate', async ({ page }) => {
+  test('desktop 1280x720 sustains an interactive frame rate', { tag: CATALOG_TAGS }, async ({ page }) => {
     await measureSustainedPerformance(page)
   })
 
   test.describe('touch mobile 390x844', () => {
     test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
-    test('sustains an interactive frame rate', async ({ page }) => {
+    test('sustains an interactive frame rate', { tag: CATALOG_TAGS }, async ({ page }) => {
       await measureSustainedPerformance(page)
     })
   })

@@ -1,9 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase } from './helpers/database'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('sticky-piston')
 
 type PistonSnapshot = {
   active: boolean
@@ -49,7 +52,7 @@ const useTargetedBlock = async (page: Page): Promise<void> => {
 // showed useTriggered firing correctly on every click; requestTargetedBlockUse
 // simply found nothing along the raycast once eye height had drifted a
 // block or more between the two clicks. Fixed in seedStickyPistonEncounter.
-test('a lever extends and retracts a sticky piston through normal play input', async ({ page }) => {
+test('a lever extends and retracts a sticky piston through normal play input', { tag: CATALOG_TAGS }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message) => {
