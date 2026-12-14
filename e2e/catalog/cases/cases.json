@@ -1,0 +1,2682 @@
+{
+  "source": {
+    "repository": "nerima-games/mc-compose",
+    "path": "docs/execution/verification-catalog.md",
+    "commit": "3a23a6c57cf6def8f5673aced26da89843fa1982",
+    "sha256": "ec80c6205be7066e322e8d345e1749822bc90b8af28a03dd3f6fbf671cfd3e84"
+  },
+  "cases": [
+    {
+      "id": "t1/B-01",
+      "tier": "t1",
+      "ref": "B-01",
+      "title": "WASDの移動。斜め移動が速くなりすぎない",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-02",
+      "tier": "t1",
+      "ref": "B-02",
+      "title": "pointer lockの取得と解除。感度の反映。真上・真下で視点が反転しない",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-03",
+      "tier": "t1",
+      "ref": "B-03",
+      "title": "Spaceでジャンプ。長押しで連続ジャンプする",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-04",
+      "tier": "t1",
+      "ref": "B-04",
+      "title": "Shiftでしゃがみ。速度が落ち、ブロックの端から落ちない",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-05",
+      "tier": "t1",
+      "ref": "B-05",
+      "title": "Ctrlでダッシュ。W二度押しでのダッシュ（本家の操作。基準に入るかは要確認）",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-06",
+      "tier": "t1",
+      "ref": "B-06",
+      "title": "左クリックで攻撃・採掘し、長押しで採掘が続く",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-07",
+      "tier": "t1",
+      "ref": "B-07",
+      "title": "右クリックで設置・使用し、長押しで食べる・弓を引く",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-08",
+      "tier": "t1",
+      "ref": "B-08",
+      "title": "中クリックのpick block（遊べない見込み）",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-09",
+      "tier": "t1",
+      "ref": "B-09",
+      "title": "1〜9とホイールでホットバーを選ぶ。トラックパッドの細かいスクロール",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-10",
+      "tier": "t1",
+      "ref": "B-10",
+      "title": "Eでインベントリを開閉し、開いている間は移動と視点が止まる",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-11",
+      "tier": "t1",
+      "ref": "B-11",
+      "title": "Tでチャットを開く（MPのchat要素は `main.ts` line 1023）。シングルでの挙動",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-12",
+      "tier": "t1",
+      "ref": "B-12",
+      "title": "Escapeの優先順位: インベントリを閉じてからポーズ (escape-priority)",
+      "method": "実",
+      "specs": [
+        "escape-priority"
+      ],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-13",
+      "tier": "t1",
+      "ref": "B-13",
+      "title": "キーの再割り当て、重複時の扱い、Escape/Backspaceでのクリア、保存 (player-settings)",
+      "method": "実",
+      "specs": [
+        "player-settings"
+      ],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-14",
+      "tier": "t1",
+      "ref": "B-14",
+      "title": "Q、F5、F3、スクリーンショット: 操作が存在しないことの確認",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-15",
+      "tier": "t1",
+      "ref": "B-15",
+      "title": "ゲームパッドの左右スティック、ボタン割り当て、デッドゾーン",
+      "method": "実(Gamepad APIのエミュレーション)",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-16",
+      "tier": "t1",
+      "ref": "B-16",
+      "title": "タッチの仮想スティック、視点ドラッグ、長押しが途中で切れたときの解除 (touch-controls)",
+      "method": "実",
+      "specs": [
+        "touch-controls"
+      ],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-17",
+      "tier": "t1",
+      "ref": "B-17",
+      "title": "blurやタブ切替で、押しっぱなしのキーが解除される",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-18",
+      "tier": "t1",
+      "ref": "B-18",
+      "title": "同時押し: W+Ctrl+Space、移動しながら採掘",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/B-19",
+      "tier": "t1",
+      "ref": "B-19",
+      "title": "日本語IMEが有効なとき、JIS配列のとき",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/D-01",
+      "tier": "t1",
+      "ref": "D-01",
+      "title": "歩行4.317、ダッシュ5.612、しゃがみ1.295 b/s（台帳の実測は4.18/6.0） (movement-jump-sprint)",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-02",
+      "tier": "t1",
+      "ref": "D-02",
+      "title": "ジャンプの高さ約1.25、ダッシュジャンプの飛距離",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-03",
+      "tier": "t1",
+      "ref": "D-03",
+      "title": "1ブロックの段差は登れ、2ブロックは登れない",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-04",
+      "tier": "t1",
+      "ref": "D-04",
+      "title": "壁・天井との衝突、角で引っかからない、1ブロックの隙間を通れる",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-05",
+      "tier": "t1",
+      "ref": "D-05",
+      "title": "加速と減速、空中での制御",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-06",
+      "tier": "t1",
+      "ref": "D-06",
+      "title": "水中で泳ぐ・浮く、水流に押される、酸素 (swimming)",
+      "method": "実・数",
+      "specs": [
+        "swimming"
+      ],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-07",
+      "tier": "t1",
+      "ref": "D-07",
+      "title": "溶岩の中で動きが遅くなる",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-08",
+      "tier": "t1",
+      "ref": "D-08",
+      "title": "はしご、つた、ソウルサンド、氷など特殊ブロック（ブロックがあるかを先に確認）",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-09",
+      "tier": "t1",
+      "ref": "D-09",
+      "title": "落下ダメージceil(d−3)、水への着地で無効 (fall-damage)",
+      "method": "数",
+      "specs": [
+        "fall-damage"
+      ],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-10",
+      "tier": "t1",
+      "ref": "D-10",
+      "title": "奈落に落ちたとき、高さの上限",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/D-11",
+      "tier": "t1",
+      "ref": "D-11",
+      "title": "低FPSのとき（delta 0.05秒でクランプされ、ゲーム内時間が遅れる）",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-01",
+      "tier": "t1",
+      "ref": "E-01",
+      "title": "長押しで採掘、進捗表示、離すと進捗が戻る (survival-combat)",
+      "method": "実",
+      "specs": [
+        "survival-combat"
+      ],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-02",
+      "tier": "t1",
+      "ref": "E-02",
+      "title": "道具の段階ごとの採掘時間（素手、木、石、鉄、ダイヤ、金）",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-03",
+      "tier": "t1",
+      "ref": "E-03",
+      "title": "適正な道具でないとドロップしない",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-04",
+      "tier": "t1",
+      "ref": "E-04",
+      "title": "道具の耐久が減り、0で壊れる",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-05",
+      "tier": "t1",
+      "ref": "E-05",
+      "title": "面に隣接して設置。自分やモブと重なる場所には置けない",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-06",
+      "tier": "t1",
+      "ref": "E-06",
+      "title": "向きのあるブロック（ピストン、かまど）",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-07",
+      "tier": "t1",
+      "ref": "E-07",
+      "title": "2マスのブロック（ドア、ベッド）",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-08",
+      "tier": "t1",
+      "ref": "E-08",
+      "title": "設置条件: サトウキビは水辺、サボテンは横が空き、キノコは暗所",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-09",
+      "tier": "t1",
+      "ref": "E-09",
+      "title": "砂・砂利が落下する",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-10",
+      "tier": "t1",
+      "ref": "E-10",
+      "title": "バケツで水・溶岩を汲む、置く、流れる",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-11",
+      "tier": "t1",
+      "ref": "E-11",
+      "title": "TNTの着火、爆発、クレーター、誘爆",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-12",
+      "tier": "t1",
+      "ref": "E-12",
+      "title": "火の着火、延焼、自然に消える",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-13",
+      "tier": "t1",
+      "ref": "E-13",
+      "title": "ドア、チェスト、作業台を右クリックで使う",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-14",
+      "tier": "t1",
+      "ref": "E-14",
+      "title": "岩盤は壊せない",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/E-15",
+      "tier": "t1",
+      "ref": "E-15",
+      "title": "手の届く距離",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/F-01",
+      "tier": "t1",
+      "ref": "F-01",
+      "title": "ホットバーの表示と選択 (player-experience)",
+      "method": "実",
+      "specs": [
+        "player-experience"
+      ],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-02",
+      "tier": "t1",
+      "ref": "F-02",
+      "title": "36枠、ドラッグ、Shiftクリック、右クリックで半分、スタック上限64/16/1",
+      "method": "実",
+      "specs": [],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-03",
+      "tier": "t1",
+      "ref": "F-03",
+      "title": "カーソルにアイテムを持ったまま閉じたとき",
+      "method": "実",
+      "specs": [],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-04",
+      "tier": "t1",
+      "ref": "F-04",
+      "title": "ドロップの重力、着地、合体、1.5ブロックで拾う、消滅",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-05",
+      "tier": "t1",
+      "ref": "F-05",
+      "title": "インベントリが満杯のとき、拾えずに残る",
+      "method": "実",
+      "specs": [],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-06",
+      "tier": "t1",
+      "ref": "F-06",
+      "title": "名前、エンチャント、耐久の保持 (chest-storage)",
+      "method": "実",
+      "specs": [
+        "chest-storage"
+      ],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-07",
+      "tier": "t1",
+      "ref": "F-07",
+      "title": "オフハンドと防具スロット (equipment-ui)",
+      "method": "実",
+      "specs": [
+        "equipment-ui"
+      ],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-08",
+      "tier": "t1",
+      "ref": "F-08",
+      "title": "アイテム名などのツールチップ",
+      "method": "画",
+      "specs": [],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/F-09",
+      "tier": "t1",
+      "ref": "F-09",
+      "title": "Creativeのアイテム一覧、検索",
+      "method": "実",
+      "specs": [],
+      "stream": "S03b"
+    },
+    {
+      "id": "t1/G-01",
+      "tier": "t1",
+      "ref": "G-01",
+      "title": "2×2クラフト",
+      "method": "実",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-02",
+      "tier": "t1",
+      "ref": "G-02",
+      "title": "作業台の3×3クラフト",
+      "method": "実",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-03",
+      "tier": "t1",
+      "ref": "G-03",
+      "title": "kernelのレシピデータ全件で、結果が出るか",
+      "method": "数(データ駆動で全件)",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-04",
+      "tier": "t1",
+      "ref": "G-04",
+      "title": "レシピブックと、作れるものの強調（hostに痕跡なし）",
+      "method": "実",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-05",
+      "tier": "t1",
+      "ref": "G-05",
+      "title": "Shiftクリックで一括クラフト",
+      "method": "実",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-06",
+      "tier": "t1",
+      "ref": "G-06",
+      "title": "かまどの燃料、精錬時間、取り出し、XP",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-07",
+      "tier": "t1",
+      "ref": "G-07",
+      "title": "チェスト27枠、ラージチェスト",
+      "method": "実",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-08",
+      "tier": "t1",
+      "ref": "G-08",
+      "title": "醸造台 (brewing-effects)",
+      "method": "実",
+      "specs": [
+        "brewing-effects"
+      ],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-09",
+      "tier": "t1",
+      "ref": "G-09",
+      "title": "金床の修理と名前変更、エンチャント台 (item-upgrades)",
+      "method": "実",
+      "specs": [
+        "item-upgrades"
+      ],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/G-10",
+      "tier": "t1",
+      "ref": "G-10",
+      "title": "砥石、鍛冶台、石切台: 基準外として記録",
+      "method": "実",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t1/H-01",
+      "tier": "t1",
+      "ref": "H-01",
+      "title": "体力20とハート表示",
+      "method": "画",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-02",
+      "tier": "t1",
+      "ref": "H-02",
+      "title": "空腹度とサチュレーション、ダッシュ・ジャンプ・採掘での消耗",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-03",
+      "tier": "t1",
+      "ref": "H-03",
+      "title": "食べ物ごとの回復量、満腹のときは食べられない",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-04",
+      "tier": "t1",
+      "ref": "H-04",
+      "title": "自然回復 (health-regeneration)",
+      "method": "数",
+      "specs": [
+        "health-regeneration"
+      ],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-05",
+      "tier": "t1",
+      "ref": "H-05",
+      "title": "餓死（難易度によって変わる）",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-06",
+      "tier": "t1",
+      "ref": "H-06",
+      "title": "溶岩、火、サボテン、溺れ、窒息、爆発、奈落によるダメージ (environmental-contact-damage)",
+      "method": "実",
+      "specs": [
+        "environmental-contact-damage"
+      ],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-07",
+      "tier": "t1",
+      "ref": "H-07",
+      "title": "防具によるダメージ軽減",
+      "method": "数",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-08",
+      "tier": "t1",
+      "ref": "H-08",
+      "title": "死亡画面、死因の表示、アイテムが散らばる、XPを失う、リスポーン",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-09",
+      "tier": "t1",
+      "ref": "H-09",
+      "title": "ベッドでリスポーン地点が変わる",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-10",
+      "tier": "t1",
+      "ref": "H-10",
+      "title": "状態効果の時間、HUDの表示、重ね掛け",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/H-11",
+      "tier": "t1",
+      "ref": "H-11",
+      "title": "XPオーブ、レベル、レベルアップの演出",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/I-01",
+      "tier": "t1",
+      "ref": "I-01",
+      "title": "武器ごとのダメージ",
+      "method": "数",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-02",
+      "tier": "t1",
+      "ref": "I-02",
+      "title": "攻撃のクールダウン",
+      "method": "数",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-03",
+      "tier": "t1",
+      "ref": "I-03",
+      "title": "落下中のクリティカル(1.5倍)",
+      "method": "数",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-04",
+      "tier": "t1",
+      "ref": "I-04",
+      "title": "ノックバック",
+      "method": "数",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-05",
+      "tier": "t1",
+      "ref": "I-05",
+      "title": "弓を引く強さ、矢の消費、着弾、矢の回収 (bow-projectile)",
+      "method": "実・数",
+      "specs": [
+        "bow-projectile"
+      ],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-06",
+      "tier": "t1",
+      "ref": "I-06",
+      "title": "盾（hostに痕跡なし）",
+      "method": "実",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-07",
+      "tier": "t1",
+      "ref": "I-07",
+      "title": "エンチャントの効果（ダメージ増加、射撃強化、防護、修繕など）",
+      "method": "数",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-08",
+      "tier": "t1",
+      "ref": "I-08",
+      "title": "被弾の演出: 赤いフラッシュ、方向表示、ヒットストップ、パーティクル",
+      "method": "画",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/I-09",
+      "tier": "t1",
+      "ref": "I-09",
+      "title": "PvP（マルチ）",
+      "method": "実",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t1/J-01",
+      "tier": "t1",
+      "ref": "J-01",
+      "title": "夜や暗所での自然スポーンと範囲（未確認）",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-02",
+      "tier": "t1",
+      "ref": "J-02",
+      "title": "デスポーン",
+      "method": "数",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-03",
+      "tier": "t1",
+      "ref": "J-03",
+      "title": "ゾンビの追跡と攻撃 (survival-combat)",
+      "method": "実",
+      "specs": [
+        "survival-combat"
+      ],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-04",
+      "tier": "t1",
+      "ref": "J-04",
+      "title": "スケルトンの射撃、クモ",
+      "method": "実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-05",
+      "tier": "t1",
+      "ref": "J-05",
+      "title": "クリーパーの点火と爆発",
+      "method": "実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-06",
+      "tier": "t1",
+      "ref": "J-06",
+      "title": "エンダーマンのテレポート",
+      "method": "実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-07",
+      "tier": "t1",
+      "ref": "J-07",
+      "title": "ブレイズ、ガスト、ゾンビピグリン（ネザー）",
+      "method": "注・実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-08",
+      "tier": "t1",
+      "ref": "J-08",
+      "title": "シュルカー（エンド）",
+      "method": "注・実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-09",
+      "tier": "t1",
+      "ref": "J-09",
+      "title": "動物4種が湧く、動く、ドロップする（未確認）",
+      "method": "実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-10",
+      "tier": "t1",
+      "ref": "J-10",
+      "title": "繁殖、毛刈り、搾乳（パッケージに無いという過去の記録あり）",
+      "method": "実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-11",
+      "tier": "t1",
+      "ref": "J-11",
+      "title": "段差・水・崖での経路探索",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-12",
+      "tier": "t1",
+      "ref": "J-12",
+      "title": "アンデッドが日光で燃える",
+      "method": "実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/J-13",
+      "tier": "t1",
+      "ref": "J-13",
+      "title": "台帳にあるイカ、コウモリ、ハチ、ウィッチ、ドラウンド（固定版ではkindを見つけていない）",
+      "method": "実",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t1/K-01",
+      "tier": "t1",
+      "ref": "K-01",
+      "title": "13バイオームそれぞれの地表 (`biome.ts` line 39)",
+      "method": "画",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-02",
+      "tier": "t1",
+      "ref": "K-02",
+      "title": "川・湖・海と、岸のなだらかさ",
+      "method": "画",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-03",
+      "tier": "t1",
+      "ref": "K-03",
+      "title": "洞窟、渓谷",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-04",
+      "tier": "t1",
+      "ref": "K-04",
+      "title": "高さごとの鉱石分布",
+      "method": "数",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-05",
+      "tier": "t1",
+      "ref": "K-05",
+      "title": "バイオームごとの木と植生",
+      "method": "画",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-06",
+      "tier": "t1",
+      "ref": "K-06",
+      "title": "構造物15種: 砂漠とジャングルの寺院、井戸、イグルー、廃坑、海底神殿、海底遺跡、前哨基地、難破船、要塞、村、ネザー要塞、砦の遺跡、エンドシティ、エンドゲートウェイ。見つかるか、中にチェストがあるか",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-07",
+      "tier": "t1",
+      "ref": "K-07",
+      "title": "チャンク境界で地形や構造物が切れない",
+      "method": "画",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-08",
+      "tier": "t1",
+      "ref": "K-08",
+      "title": "歩き続けたときチャンク生成が追いつく (smoke #11)",
+      "method": "数",
+      "specs": [
+        "smoke"
+      ],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/K-09",
+      "tier": "t1",
+      "ref": "K-09",
+      "title": "ネザーとエンドの地形",
+      "method": "画",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t1/L-01",
+      "tier": "t1",
+      "ref": "L-01",
+      "title": "昼夜20分、夕暮れと夜明け、月の満ち欠け",
+      "method": "数・画",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/L-02",
+      "tier": "t1",
+      "ref": "L-02",
+      "title": "ディメンションごとの空 (dimension-sky)",
+      "method": "画",
+      "specs": [
+        "dimension-sky"
+      ],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/L-03",
+      "tier": "t1",
+      "ref": "L-03",
+      "title": "雨、雷、雪、落雷ダメージ（hostに配線あり、E2Eなし）",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/L-04",
+      "tier": "t1",
+      "ref": "L-04",
+      "title": "松明、日光、暗所。置く・壊すで光が更新される (world-lighting)",
+      "method": "画・数",
+      "specs": [
+        "world-lighting"
+      ],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/L-05",
+      "tier": "t1",
+      "ref": "L-05",
+      "title": "水と溶岩の流れ、黒曜石と丸石ができる",
+      "method": "実",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/L-06",
+      "tier": "t1",
+      "ref": "L-06",
+      "title": "寝て夜を飛ばす (sleep)",
+      "method": "実",
+      "specs": [
+        "sleep"
+      ],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/M-01",
+      "tier": "t1",
+      "ref": "M-01",
+      "title": "クワで耕し、植え、育ち、収穫する (farming はジャガイモ)",
+      "method": "実",
+      "specs": [
+        "farming"
+      ],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/M-02",
+      "tier": "t1",
+      "ref": "M-02",
+      "title": "骨粉",
+      "method": "実",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/M-03",
+      "tier": "t1",
+      "ref": "M-03",
+      "title": "小麦、ネザーウォート（未配線という過去の記録あり）。ニンジンとビートルートは基準外",
+      "method": "実",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/M-04",
+      "tier": "t1",
+      "ref": "M-04",
+      "title": "サトウキビ、サボテン、キノコの成長",
+      "method": "実",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/M-05",
+      "tier": "t1",
+      "ref": "M-05",
+      "title": "水が近くにあるかどうかでの成長差",
+      "method": "数",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/M-06",
+      "tier": "t1",
+      "ref": "M-06",
+      "title": "釣り (fishing)",
+      "method": "実",
+      "specs": [
+        "fishing"
+      ],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/N-01",
+      "tier": "t1",
+      "ref": "N-01",
+      "title": "ボートの乗り降り、水上の速度 (boat-water)",
+      "method": "実・数",
+      "specs": [
+        "boat-water"
+      ],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/N-02",
+      "tier": "t1",
+      "ref": "N-02",
+      "title": "トロッコ、レール、カーブ、坂、パワードレール (minecart-corners)",
+      "method": "実",
+      "specs": [
+        "minecart-corners"
+      ],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/N-03",
+      "tier": "t1",
+      "ref": "N-03",
+      "title": "降りたときにアイテムが戻る",
+      "method": "実",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/N-04",
+      "tier": "t1",
+      "ref": "N-04",
+      "title": "置いたままのボート・トロッコ（台帳では❌）",
+      "method": "実",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t1/O-01",
+      "tier": "t1",
+      "ref": "O-01",
+      "title": "ワイヤーの信号が15から減衰する",
+      "method": "実・数",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-02",
+      "tier": "t1",
+      "ref": "O-02",
+      "title": "トーチで反転する",
+      "method": "実",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-03",
+      "tier": "t1",
+      "ref": "O-03",
+      "title": "レバー、ボタン、感圧板",
+      "method": "実",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-04",
+      "tier": "t1",
+      "ref": "O-04",
+      "title": "ランプ",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-05",
+      "tier": "t1",
+      "ref": "O-05",
+      "title": "リピーターの遅延",
+      "method": "数",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-06",
+      "tier": "t1",
+      "ref": "O-06",
+      "title": "ピストンと粘着ピストン、12ブロックの上限、押せないブロック (sticky-piston)",
+      "method": "実",
+      "specs": [
+        "sticky-piston"
+      ],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-07",
+      "tier": "t1",
+      "ref": "O-07",
+      "title": "オブザーバー、ホッパー、コンパレーターの2モード、ディスペンサー（矢、TNT）、ターゲットブロック",
+      "method": "実",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-08",
+      "tier": "t1",
+      "ref": "O-08",
+      "title": "遠くへ行って戻っても回路の状態が保たれる、保存して再開しても保たれる (redstone-components)",
+      "method": "実",
+      "specs": [
+        "redstone-components"
+      ],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/O-09",
+      "tier": "t1",
+      "ref": "O-09",
+      "title": "実際に回路を組む: クロック回路、ドアの自動開閉",
+      "method": "実",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t1/P-01",
+      "tier": "t1",
+      "ref": "P-01",
+      "title": "素手からダイヤのツルハシ、黒曜石まで (player-experience)",
+      "method": "実",
+      "specs": [
+        "player-experience"
+      ],
+      "stream": "S10"
+    },
+    {
+      "id": "t1/P-02",
+      "tier": "t1",
+      "ref": "P-02",
+      "title": "ネザーゲートを建てて着火し、移動する。座標比8:1 (nether-portal)",
+      "method": "実・数",
+      "specs": [
+        "nether-portal"
+      ],
+      "stream": "S10"
+    },
+    {
+      "id": "t1/P-03",
+      "tier": "t1",
+      "ref": "P-03",
+      "title": "ネザー要塞でブレイズロッドを得る",
+      "method": "注・実",
+      "specs": [],
+      "stream": "S10"
+    },
+    {
+      "id": "t1/P-04",
+      "tier": "t1",
+      "ref": "P-04",
+      "title": "エンダーアイを作って投げ、要塞を見つける",
+      "method": "実",
+      "specs": [],
+      "stream": "S10"
+    },
+    {
+      "id": "t1/P-05",
+      "tier": "t1",
+      "ref": "P-05",
+      "title": "エンドポータルを起動し、エンドへ行く",
+      "method": "実",
+      "specs": [],
+      "stream": "S10"
+    },
+    {
+      "id": "t1/P-06",
+      "tier": "t1",
+      "ref": "P-06",
+      "title": "ドラゴン戦、クリスタル、卵、帰還ゲート (end-journey)",
+      "method": "注・実",
+      "specs": [
+        "end-journey"
+      ],
+      "stream": "S10"
+    },
+    {
+      "id": "t1/P-07",
+      "tier": "t1",
+      "ref": "P-07",
+      "title": "ウィザー: 基準外だが実装はある",
+      "method": "注・実",
+      "specs": [],
+      "stream": "S10"
+    },
+    {
+      "id": "t1/P-08",
+      "tier": "t1",
+      "ref": "P-08",
+      "title": "注入を使わない通しプレイで、どこまで進めるか",
+      "method": "実",
+      "specs": [],
+      "stream": "S01"
+    },
+    {
+      "id": "t1/R-01",
+      "tier": "t1",
+      "ref": "R-01",
+      "title": "保存して終了し、再開する (session-lifecycle)",
+      "method": "実",
+      "specs": [
+        "session-lifecycle"
+      ],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-02",
+      "tier": "t1",
+      "ref": "R-02",
+      "title": "オートセーブ (persistence)",
+      "method": "実",
+      "specs": [
+        "persistence"
+      ],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-03",
+      "tier": "t1",
+      "ref": "R-03",
+      "title": "リロードやタブを閉じる途中での保存",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-04",
+      "tier": "t1",
+      "ref": "R-04",
+      "title": "位置、インベントリ、XP、装備、空腹、時刻、チェスト、かまど、作物、エンティティがすべて戻る",
+      "method": "数",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-05",
+      "tier": "t1",
+      "ref": "R-05",
+      "title": "ディメンションをまたいだ保存",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-06",
+      "tier": "t1",
+      "ref": "R-06",
+      "title": "容量超過、IndexedDBが使えない、プライベートブラウズのとき (player-settings)",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-07",
+      "tier": "t1",
+      "ref": "R-07",
+      "title": "古い保存形式からの移行",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-08",
+      "tier": "t1",
+      "ref": "R-08",
+      "title": "大きなワールドでの保存時間",
+      "method": "数",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/R-09",
+      "tier": "t1",
+      "ref": "R-09",
+      "title": "Java版ワールドの読み込み: mc-saveに実装はあるがhostに参照なし。基準外",
+      "method": "記録",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/S-01",
+      "tier": "t1",
+      "ref": "S-01",
+      "title": "タイトル画面から参加する (multiplayer)",
+      "method": "実",
+      "specs": [
+        "multiplayer"
+      ],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/S-02",
+      "tier": "t1",
+      "ref": "S-02",
+      "title": "2人の位置、ブロック、エンティティ、時刻の同期",
+      "method": "実",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/S-03",
+      "tier": "t1",
+      "ref": "S-03",
+      "title": "チャット",
+      "method": "実",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/S-04",
+      "tier": "t1",
+      "ref": "S-04",
+      "title": "切断と再接続",
+      "method": "実",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/S-05",
+      "tier": "t1",
+      "ref": "S-05",
+      "title": "サバイバルの判定をサーバーが持つ: ダメージ、拾う、乗り物 (multiplayer-survival-authority)",
+      "method": "実",
+      "specs": [
+        "multiplayer-survival-authority"
+      ],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/S-06",
+      "tier": "t1",
+      "ref": "S-06",
+      "title": "遅延やパケットロスがあるとき",
+      "method": "実(通信を絞る)",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/S-07",
+      "tier": "t1",
+      "ref": "S-07",
+      "title": "同じブロックを同時に操作したとき",
+      "method": "実",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/S-08",
+      "tier": "t1",
+      "ref": "S-08",
+      "title": "3人以上、互いに遠く離れたとき",
+      "method": "実",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t1/T-01",
+      "tier": "t1",
+      "ref": "T-01",
+      "title": "タイトル画面、ワールド作成、ロード画面",
+      "method": "実・画",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/T-02",
+      "tier": "t1",
+      "ref": "T-02",
+      "title": "ポーズメニュー、設定、保存して終了",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/T-03",
+      "tier": "t1",
+      "ref": "T-03",
+      "title": "HUD: ハート、空腹、XPバー、ホットバー、クロスヘア、防具値、酸素",
+      "method": "画",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/T-04",
+      "tier": "t1",
+      "ref": "T-04",
+      "title": "1280×720、390×844、4Kでのレイアウト",
+      "method": "画",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/T-05",
+      "tier": "t1",
+      "ref": "T-05",
+      "title": "保存インジケーター、字幕",
+      "method": "画",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/T-06",
+      "tier": "t1",
+      "ref": "T-06",
+      "title": "オンボーディング、操作説明（台帳で✅、hostに痕跡なし）",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/T-07",
+      "tier": "t1",
+      "ref": "T-07",
+      "title": "FPS表示",
+      "method": "画",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/U-01",
+      "tier": "t1",
+      "ref": "U-01",
+      "title": "最初の操作で音が鳴り始める（自動再生の制限） (audio-runtime)",
+      "method": "数",
+      "specs": [
+        "audio-runtime"
+      ],
+      "stream": "S14"
+    },
+    {
+      "id": "t1/U-02",
+      "tier": "t1",
+      "ref": "U-02",
+      "title": "採掘、設置、足音、被弾、食べるなどの効果音",
+      "method": "数",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t1/U-03",
+      "tier": "t1",
+      "ref": "U-03",
+      "title": "地面の種類で足音が変わる",
+      "method": "数",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t1/U-04",
+      "tier": "t1",
+      "ref": "U-04",
+      "title": "左右の定位、距離による減衰",
+      "method": "数",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t1/U-05",
+      "tier": "t1",
+      "ref": "U-05",
+      "title": "全体音量、効果音量、ミュートの反映",
+      "method": "数",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t1/U-06",
+      "tier": "t1",
+      "ref": "U-06",
+      "title": "環境音、天候の音",
+      "method": "数",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t1/U-07",
+      "tier": "t1",
+      "ref": "U-07",
+      "title": "BGM（音量0で組まれているため鳴らない見込み）",
+      "method": "数",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t1/W-01",
+      "tier": "t1",
+      "ref": "W-01",
+      "title": "デスクトップとモバイルのFPS (performance-budget)",
+      "method": "数",
+      "specs": [
+        "performance-budget"
+      ],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/W-02",
+      "tier": "t1",
+      "ref": "W-02",
+      "title": "フレーム時間のp95/p99、50msを超えるヒッチの回数",
+      "method": "数",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/W-03",
+      "tier": "t1",
+      "ref": "W-03",
+      "title": "チャンク生成中、遠くへ移動した後の描画完了時間",
+      "method": "数",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/W-04",
+      "tier": "t1",
+      "ref": "W-04",
+      "title": "長時間プレイでのメモリ増加",
+      "method": "数",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/W-05",
+      "tier": "t1",
+      "ref": "W-05",
+      "title": "エンティティ多数、爆発の連続、レッドストーン多数のとき",
+      "method": "数",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/W-06",
+      "tier": "t1",
+      "ref": "W-06",
+      "title": "CPUを4倍遅くしたとき",
+      "method": "数",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/X-01",
+      "tier": "t1",
+      "ref": "X-01",
+      "title": "感度、音量、字幕、キー割り当ての反映と保存",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/X-02",
+      "tier": "t1",
+      "ref": "X-02",
+      "title": "色覚補正、視差の低減（実装はあるが設定に出ていない）",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/X-03",
+      "tier": "t1",
+      "ref": "X-03",
+      "title": "FOV、UIスケール、描画距離、グラフィック品質（設定にない）",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/X-04",
+      "tier": "t1",
+      "ref": "X-04",
+      "title": "キーボードだけでメニューを操作できる、スクリーンリーダーで読める",
+      "method": "実",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/X-05",
+      "tier": "t1",
+      "ref": "X-05",
+      "title": "文字と背景のコントラスト",
+      "method": "数(axe-core)",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t1/Y-01",
+      "tier": "t1",
+      "ref": "Y-01",
+      "title": "タブを非表示にして戻る、ウィンドウを最小化する",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/Y-02",
+      "tier": "t1",
+      "ref": "Y-02",
+      "title": "連打や素早い操作",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/Y-03",
+      "tier": "t1",
+      "ref": "Y-03",
+      "title": "2つのタブで同じワールドを開く",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/Y-04",
+      "tier": "t1",
+      "ref": "Y-04",
+      "title": "WebGLコンテキストを失ったとき",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/Y-05",
+      "tier": "t1",
+      "ref": "Y-05",
+      "title": "壊れた保存データ",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/Y-06",
+      "tier": "t1",
+      "ref": "Y-06",
+      "title": "MPでの回線切断",
+      "method": "実",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t1/Z-01",
+      "tier": "t1",
+      "ref": "Z-01",
+      "title": "Chromium（CIと同じ）",
+      "method": "実",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/Z-02",
+      "tier": "t1",
+      "ref": "Z-02",
+      "title": "Firefox",
+      "method": "実",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/Z-03",
+      "tier": "t1",
+      "ref": "Z-03",
+      "title": "WebKit（Safari相当）",
+      "method": "実",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/Z-04",
+      "tier": "t1",
+      "ref": "Z-04",
+      "title": "実GPU（macOSのMetal）とSwiftShader",
+      "method": "数・画",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/Z-05",
+      "tier": "t1",
+      "ref": "Z-05",
+      "title": "高DPI、ウルトラワイド",
+      "method": "画",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t1/Z-06",
+      "tier": "t1",
+      "ref": "Z-06",
+      "title": "タッチ端末のエミュレーション",
+      "method": "実",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t2/G-01/S02a",
+      "tier": "t2",
+      "ref": "G-01",
+      "title": "ブロック (kernel `block-type-data.ts`)",
+      "specs": [],
+      "stream": "S02a"
+    },
+    {
+      "id": "t2/G-01/S02b",
+      "tier": "t2",
+      "ref": "G-01",
+      "title": "ブロック (kernel `block-type-data.ts`)",
+      "specs": [],
+      "stream": "S02b"
+    },
+    {
+      "id": "t2/G-02",
+      "tier": "t2",
+      "ref": "G-02",
+      "title": "アイテム (kernel `item-type-data.ts`)",
+      "specs": [],
+      "stream": "S03a"
+    },
+    {
+      "id": "t2/G-03",
+      "tier": "t2",
+      "ref": "G-03",
+      "title": "クラフトレシピ (mc-sim `recipe-data.ts`)",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t2/G-04",
+      "tier": "t2",
+      "ref": "G-04",
+      "title": "精錬レシピ (mc-sim `smelting-data.ts`)",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t2/G-05",
+      "tier": "t2",
+      "ref": "G-05",
+      "title": "燃料 (`STARTER_FUEL_RULES`)",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t2/G-06",
+      "tier": "t2",
+      "ref": "G-06",
+      "title": "醸造 (mc-sim `brewing-data.ts`)",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t2/G-07",
+      "tier": "t2",
+      "ref": "G-07",
+      "title": "エンチャント (mc-sim `enchantment-data.ts`)",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t2/G-08",
+      "tier": "t2",
+      "ref": "G-08",
+      "title": "状態効果 (kernel `status-effect-data.ts`)",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t2/G-09",
+      "tier": "t2",
+      "ref": "G-09",
+      "title": "ダメージの種類 (kernel `damage-type-data.ts`)",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t2/G-10",
+      "tier": "t2",
+      "ref": "G-10",
+      "title": "ゲームに登場するモブ（mx-gameplayとhostで確認できたkind）",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t2/G-11",
+      "tier": "t2",
+      "ref": "G-11",
+      "title": "kernelのエンティティ種 (`entity-type-data.ts`)",
+      "specs": [],
+      "stream": "S06"
+    },
+    {
+      "id": "t2/G-12",
+      "tier": "t2",
+      "ref": "G-12",
+      "title": "バイオーム (mc-worldgen `biome.ts`)",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t2/G-13",
+      "tier": "t2",
+      "ref": "G-13",
+      "title": "構造物 (mc-worldgen v0.3.2)",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t2/G-14",
+      "tier": "t2",
+      "ref": "G-14",
+      "title": "効果音のcue (mc-audio `cue-definitions.ts`)",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t2/G-15",
+      "tier": "t2",
+      "ref": "G-15",
+      "title": "操作 (mc-render `input-bindings.ts`)",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t2/G-16",
+      "tier": "t2",
+      "ref": "G-16",
+      "title": "ゲームパッドのボタン (`gamepad-input.ts`)",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t2/G-17",
+      "tier": "t2",
+      "ref": "G-17",
+      "title": "設定 (`apps/web/settings.ts` line 32-37)",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t2/G-18",
+      "tier": "t2",
+      "ref": "G-18",
+      "title": "UI画面 (mx-ui `application/*-view.ts`)",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t2/G-19",
+      "tier": "t2",
+      "ref": "G-19",
+      "title": "作物 (kernel `crop-data.ts`)",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t2/G-20",
+      "tier": "t2",
+      "ref": "G-20",
+      "title": "レッドストーン部品（mx-redstoneとkernelのブロック）",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t2/G-21",
+      "tier": "t2",
+      "ref": "G-21",
+      "title": "ディメンション",
+      "specs": [],
+      "stream": "S10"
+    },
+    {
+      "id": "t2/G-22",
+      "tier": "t2",
+      "ref": "G-22",
+      "title": "既存のE2Eテスト（39ファイル、約115本）",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t2/M-01",
+      "tier": "t2",
+      "ref": "M-01",
+      "title": "モード2（Survival、Creative） × ディメンション3 × 主要操作10（採掘、設置、攻撃、食べる、容器を開く、死亡、保存、寝る、乗る、ポータル）",
+      "specs": [],
+      "stream": "S10"
+    },
+    {
+      "id": "t2/M-02",
+      "tier": "t2",
+      "ref": "M-02",
+      "title": "入力デバイス4 × 画面サイズ3（1280×720、390×844、4K） × ブラウザ3 × 代表シナリオ5",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t2/M-03",
+      "tier": "t2",
+      "ref": "M-03",
+      "title": "保存対象10 × 保存のきっかけ5（手動、オートセーブ、リロード、タブを閉じる、ディメンション移動）",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t2/M-04",
+      "tier": "t2",
+      "ref": "M-04",
+      "title": "MPの主要操作20 × 立場3（ホスト、ゲスト、再接続後）",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t2/M-05",
+      "tier": "t2",
+      "ref": "M-05",
+      "title": "画面のリフレッシュレート4（30、60、120、144Hz） × 移動・ジャンプ・落下・採掘・弓の5つ。物理がフレームレートに依存しないかを見る",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t2/M-08",
+      "tier": "t2",
+      "ref": "M-08",
+      "title": "ゲーム内の時刻4（朝、昼、夕、夜） × 天候3 × 描画と音の確認5",
+      "specs": [],
+      "stream": "S08"
+    },
+    {
+      "id": "t2/M-09",
+      "tier": "t2",
+      "ref": "M-09",
+      "title": "負荷3（低、中、高） × 時間に依存するE2E約15本",
+      "specs": [],
+      "stream": "S15"
+    },
+    {
+      "id": "t3/X-01",
+      "tier": "t3",
+      "ref": "X-01",
+      "title": "ブロック123 × 道具7段階 × 効率強化0〜5の6段階（採掘時間）",
+      "specs": [],
+      "stream": "S02a"
+    },
+    {
+      "id": "t3/X-02",
+      "tier": "t3",
+      "ref": "X-02",
+      "title": "鉱石14 × 幸運0〜3 × シルクタッチの有無（ドロップ）",
+      "specs": [],
+      "stream": "S02a"
+    },
+    {
+      "id": "t3/X-03",
+      "tier": "t3",
+      "ref": "X-03",
+      "title": "形のあるクラフトレシピ × 3×3内の置く位置 × 左右反転",
+      "specs": [],
+      "stream": "S04"
+    },
+    {
+      "id": "t3/X-04",
+      "tier": "t3",
+      "ref": "X-04",
+      "title": "アイテム280 × 容器9（ホットバー、インベントリ、防具、オフハンド、チェスト、かまど、醸造台、金床、エンチャント台） × 操作6（左クリック、右クリック、Shiftクリック、ドラッグ、数字キー、捨てる）。入れられない組み合わせが拒否されることも確かめる",
+      "specs": [],
+      "stream": "S03b"
+    },
+    {
+      "id": "t3/X-05",
+      "tier": "t3",
+      "ref": "X-05",
+      "title": "モブ16 × 武器約13 × 攻撃系エンチャントのレベル16",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t3/X-06",
+      "tier": "t3",
+      "ref": "X-06",
+      "title": "ダメージの種類47 × 防具4段階（なし、鉄、ダイヤ、ネザライト） × 防護0〜4",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t3/X-07",
+      "tier": "t3",
+      "ref": "X-07",
+      "title": "状態効果39 × 強さ2 × 長さ2",
+      "specs": [],
+      "stream": "S05"
+    },
+    {
+      "id": "t3/X-08",
+      "tier": "t3",
+      "ref": "X-08",
+      "title": "UI画面13 × 入力4 × 解像度3 × ブラウザ3",
+      "specs": [],
+      "stream": "S13"
+    },
+    {
+      "id": "t3/X-09",
+      "tier": "t3",
+      "ref": "X-09",
+      "title": "保存項目10 × 保存のきっかけ5 × 保存データの状態4（正常、途中で切れている、古い版、改ざん）",
+      "specs": [],
+      "stream": "S11"
+    },
+    {
+      "id": "t3/X-10",
+      "tier": "t3",
+      "ref": "X-10",
+      "title": "MPのメッセージ約40種 (verified, mx-multiplayer v0.11.0 `protocol.ts` のTaggedStruct) × 6通り（正常、不正な値、重複、順番の入れ替え、遅延、別のクライアントから送られた）",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "t3/X-11",
+      "tier": "t3",
+      "ref": "X-11",
+      "title": "レッドストーン部品15 × 隣に置く部品15 × 向き6",
+      "specs": [],
+      "stream": "S09"
+    },
+    {
+      "id": "t3/X-12",
+      "tier": "t3",
+      "ref": "X-12",
+      "title": "ブロック123 × 当たり方4（歩いてぶつかる、上に乗る、しゃがんで端に立つ、下から頭をぶつける）",
+      "specs": [],
+      "stream": "S02c"
+    },
+    {
+      "id": "t3/X-13",
+      "tier": "t3",
+      "ref": "X-13",
+      "title": "光るブロック約8 × 距離0〜15 × 置く・壊す",
+      "specs": [],
+      "stream": "S02c"
+    },
+    {
+      "id": "t3/X-14",
+      "tier": "t3",
+      "ref": "X-14",
+      "title": "液体2 × 隣のブロック123",
+      "specs": [],
+      "stream": "S02c"
+    },
+    {
+      "id": "t3/X-15",
+      "tier": "t3",
+      "ref": "X-15",
+      "title": "ブロック123 × 爆発2（TNT、クリーパー）",
+      "specs": [],
+      "stream": "S02c"
+    },
+    {
+      "id": "t3/X-16",
+      "tier": "t3",
+      "ref": "X-16",
+      "title": "ブロック123 × 面6 × 明るさ4（テクスチャのスクリーンショット）",
+      "specs": [],
+      "stream": "S02b"
+    },
+    {
+      "id": "t3/X-17",
+      "tier": "t3",
+      "ref": "X-17",
+      "title": "効果音17 × 音源の方向3（左、右、後ろ） × 音量3",
+      "specs": [],
+      "stream": "S14"
+    },
+    {
+      "id": "t4/R-01",
+      "tier": "t4",
+      "ref": "R-01",
+      "title": "1,000個のシード × 8項目。スポーン地点が安全か（水中やブロックの中でないか）、チャンク生成でエラーが出ないか、半径内のバイオーム数、構造物の有無、真っ暗なチャンクがないか、生成時間、FPS、保存して戻るか",
+      "specs": [],
+      "stream": "S07"
+    },
+    {
+      "id": "t4/R-02",
+      "tier": "t4",
+      "ref": "R-02",
+      "title": "ランダムな操作列で数分間遊ばせ、毎フレーム不変条件を確かめる。例外が出ない、位置がNaNにならない、アイテムが増えない（クラフトや取引以外で総数が変わらない）、保存して戻した状態が一致する",
+      "specs": [],
+      "stream": "S16"
+    },
+    {
+      "id": "t4/R-03",
+      "tier": "t4",
+      "ref": "R-03",
+      "title": "MPのメッセージをランダムに変えて送り、サーバーが拒否し、クライアントの状態が壊れないこと",
+      "specs": [],
+      "stream": "S12"
+    },
+    {
+      "id": "extra/15",
+      "tier": "extra",
+      "ref": "15",
+      "title": "最初の1分: 何も知らない人が起動して、最初の木を切るまでに迷わないか（感覚系の項目として録画）",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/01",
+      "tier": "sensory",
+      "ref": "01",
+      "title": "操作の反応",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/02",
+      "tier": "sensory",
+      "ref": "02",
+      "title": "移動",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/03",
+      "tier": "sensory",
+      "ref": "03",
+      "title": "採掘",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/04",
+      "tier": "sensory",
+      "ref": "04",
+      "title": "戦闘",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/05",
+      "tier": "sensory",
+      "ref": "05",
+      "title": "見た目",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/06",
+      "tier": "sensory",
+      "ref": "06",
+      "title": "滑らかさ",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/07",
+      "tier": "sensory",
+      "ref": "07",
+      "title": "音",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/08",
+      "tier": "sensory",
+      "ref": "08",
+      "title": "視点の揺れ",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/09",
+      "tier": "sensory",
+      "ref": "09",
+      "title": "読みやすさ",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/10",
+      "tier": "sensory",
+      "ref": "10",
+      "title": "進行",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/11",
+      "tier": "sensory",
+      "ref": "11",
+      "title": "難しさ",
+      "specs": [],
+      "stream": "S17"
+    },
+    {
+      "id": "sensory/12",
+      "tier": "sensory",
+      "ref": "12",
+      "title": "楽しさ全般",
+      "specs": [],
+      "stream": "S17"
+    }
+  ],
+  "unassigned": [
+    {
+      "id": "t1/A-01",
+      "tier": "t1",
+      "ref": "A-01",
+      "title": "`pnpm install --frozen-lockfile` がGitHub Packagesから解決できる",
+      "method": "数(終了ステータス)",
+      "specs": []
+    },
+    {
+      "id": "t1/A-02",
+      "tier": "t1",
+      "ref": "A-02",
+      "title": "`pnpm dev` (port 5181) でタイトル画面が出る",
+      "method": "実・画",
+      "specs": [
+        "port"
+      ]
+    },
+    {
+      "id": "t1/A-03",
+      "tier": "t1",
+      "ref": "A-03",
+      "title": "`build:web` と `vite preview` の本番ビルドで同じように動く",
+      "method": "実",
+      "specs": []
+    },
+    {
+      "id": "t1/A-04",
+      "tier": "t1",
+      "ref": "A-04",
+      "title": "タイトル表示、ワールド入場、最初のチャンク描画までの時間",
+      "method": "数",
+      "specs": []
+    },
+    {
+      "id": "t1/A-05",
+      "tier": "t1",
+      "ref": "A-05",
+      "title": "起動時のコンソールエラーが0件 (smoke)",
+      "method": "数",
+      "specs": [
+        "smoke"
+      ]
+    },
+    {
+      "id": "t1/A-06",
+      "tier": "t1",
+      "ref": "A-06",
+      "title": "WebGL2が使えない環境で、原因の分かる失敗表示が出る",
+      "method": "実",
+      "specs": []
+    },
+    {
+      "id": "t1/A-07",
+      "tier": "t1",
+      "ref": "A-07",
+      "title": "multiplayer serverが起動し、`/health` が応答する",
+      "method": "数",
+      "specs": []
+    },
+    {
+      "id": "t1/A-08",
+      "tier": "t1",
+      "ref": "A-08",
+      "title": "公開URL: 存在しない (verified)。記録だけ",
+      "method": "なし",
+      "specs": [
+        "verified"
+      ]
+    },
+    {
+      "id": "t1/C-01",
+      "tier": "t1",
+      "ref": "C-01",
+      "title": "新規ワールド作成: 名前、シード入力、モード選択",
+      "method": "実",
+      "specs": []
+    },
+    {
+      "id": "t1/C-02",
+      "tier": "t1",
+      "ref": "C-02",
+      "title": "Survivalで始められる",
+      "method": "実",
+      "specs": []
+    },
+    {
+      "id": "t1/C-03",
+      "tier": "t1",
+      "ref": "C-03",
+      "title": "Creative: アイテムが減らない、即時破壊、ダメージ無効、飛行（飛行は未配線という過去の記録あり） (creative-mode)",
+      "method": "実",
+      "specs": [
+        "creative-mode"
+      ]
+    },
+    {
+      "id": "t1/C-04",
+      "tier": "t1",
+      "ref": "C-04",
+      "title": "難易度4段階（設定項目がないため遊べない見込み）",
+      "method": "実",
+      "specs": []
+    },
+    {
+      "id": "t1/C-05",
+      "tier": "t1",
+      "ref": "C-05",
+      "title": "同じシードで同じ地形になる",
+      "method": "数・画",
+      "specs": []
+    },
+    {
+      "id": "t1/C-06",
+      "tier": "t1",
+      "ref": "C-06",
+      "title": "複数ワールドの一覧、切替、削除",
+      "method": "実",
+      "specs": []
+    },
+    {
+      "id": "t1/C-07",
+      "tier": "t1",
+      "ref": "C-07",
+      "title": "Adventure、Spectator、ハードコア、ゲームルール: 基準外として記録",
+      "method": "実",
+      "specs": []
+    },
+    {
+      "id": "t1/Q-01",
+      "tier": "t1",
+      "ref": "Q-01",
+      "title": "村が生成され、見つけられる",
+      "method": "実・画",
+      "specs": []
+    },
+    {
+      "id": "t1/Q-02",
+      "tier": "t1",
+      "ref": "Q-02",
+      "title": "村人との取引、価格、在庫 (villager-trading)",
+      "method": "実",
+      "specs": [
+        "villager-trading"
+      ]
+    },
+    {
+      "id": "t1/Q-03",
+      "tier": "t1",
+      "ref": "Q-03",
+      "title": "村人の行動",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-01",
+      "tier": "t1",
+      "ref": "V-01",
+      "title": "テクスチャの見分けやすさ、遠景のちらつき",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-02",
+      "tier": "t1",
+      "ref": "V-02",
+      "title": "葉・ガラス・水などの透過の描画順",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-03",
+      "tier": "t1",
+      "ref": "V-03",
+      "title": "水面と屈折",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-04",
+      "tier": "t1",
+      "ref": "V-04",
+      "title": "陰影（頂点色、AO）",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-05",
+      "tier": "t1",
+      "ref": "V-05",
+      "title": "フォグと描画距離の端",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-06",
+      "tier": "t1",
+      "ref": "V-06",
+      "title": "モブ・アイテム・乗り物の見た目と動き",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-07",
+      "tier": "t1",
+      "ref": "V-07",
+      "title": "破壊・爆発・雨のパーティクル",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-08",
+      "tier": "t1",
+      "ref": "V-08",
+      "title": "ポストプロセス",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-09",
+      "tier": "t1",
+      "ref": "V-09",
+      "title": "手に持ったアイテムと腕",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-10",
+      "tier": "t1",
+      "ref": "V-10",
+      "title": "z-fighting、ブロックのつなぎ目の隙間",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t1/V-11",
+      "tier": "t1",
+      "ref": "V-11",
+      "title": "ウィンドウのリサイズ、高DPI",
+      "method": "画",
+      "specs": []
+    },
+    {
+      "id": "t2/M-06",
+      "tier": "t2",
+      "ref": "M-06",
+      "title": "座標の位置6（原点、チャンク境界の上、負の座標、遠方、高さ上限、奈落の近く） × 主要操作10",
+      "specs": []
+    },
+    {
+      "id": "t2/M-07",
+      "tier": "t2",
+      "ref": "M-07",
+      "title": "難易度4 × 生存系の5項目（空腹、餓死、モブの攻撃力、自然回復、スポーン数）。難易度設定がない場合はすべて「遊べない」",
+      "specs": []
+    },
+    {
+      "id": "extra/01",
+      "tier": "extra",
+      "ref": "01",
+      "title": "境界値: 最大スタック、インベントリ満杯、体力0.5、空腹0、耐久1、XPレベルの極大値、ワールド座標の上限",
+      "specs": []
+    },
+    {
+      "id": "extra/02",
+      "tier": "extra",
+      "ref": "02",
+      "title": "長時間: 1分、20分（ゲーム内1日）、2時間連続のプレイ。ゲーム内100日（時刻のオーバーフロー）、月の満ち欠け8周",
+      "specs": []
+    },
+    {
+      "id": "extra/03",
+      "tier": "extra",
+      "ref": "03",
+      "title": "速度: 高速移動時のチャンク読み込み、トロッコの最高速で壁をすり抜けないか",
+      "specs": []
+    },
+    {
+      "id": "extra/04",
+      "tier": "extra",
+      "ref": "04",
+      "title": "大量: ドロップ1,000個、TNT 100個の連鎖、モブ多数、チェスト多数",
+      "specs": []
+    },
+    {
+      "id": "extra/05",
+      "tier": "extra",
+      "ref": "05",
+      "title": "時間のずれ: PCのスリープ復帰、システム時計の変更、バックグラウンドタブでゲーム時間が進むかどうか",
+      "specs": []
+    },
+    {
+      "id": "extra/06",
+      "tier": "extra",
+      "ref": "06",
+      "title": "MPの不正入力: ありえない座標や速度の送信、届かない距離のブロック破壊、他人のインベントリ操作、巨大なメッセージ、チャットや名前にHTMLを入れたときの扱い",
+      "specs": []
+    },
+    {
+      "id": "extra/07",
+      "tier": "extra",
+      "ref": "07",
+      "title": "保存の安全性: ストレージの容量上限、他のタブとの書き込み競合、手で書き換えた保存データ",
+      "specs": []
+    },
+    {
+      "id": "extra/08",
+      "tier": "extra",
+      "ref": "08",
+      "title": "文字入力: 日本語のワールド名、チャット、金床での名前変更、絵文字、IMEの変換中にEnterを押したとき",
+      "specs": []
+    },
+    {
+      "id": "extra/09",
+      "tier": "extra",
+      "ref": "09",
+      "title": "言語: UIの日本語表示があるかどうか",
+      "specs": []
+    },
+    {
+      "id": "extra/10",
+      "tier": "extra",
+      "ref": "10",
+      "title": "通信: 外部への通信があるかどうか（network requestsの一覧）、オフラインで起動できるか",
+      "specs": []
+    },
+    {
+      "id": "extra/11",
+      "tier": "extra",
+      "ref": "11",
+      "title": "ブラウザ操作: ブラウザのズーム50〜200%、フルスクリーン、画面の回転、pointer lockを拒否したとき、ウィンドウの外へカーソルが出たとき、alertの割り込み",
+      "specs": []
+    },
+    {
+      "id": "extra/12",
+      "tier": "extra",
+      "ref": "12",
+      "title": "入力機器: マウスの左右ボタン入れ替え、高DPI・高ポーリングレートのマウス、キーリピート",
+      "specs": []
+    },
+    {
+      "id": "extra/13",
+      "tier": "extra",
+      "ref": "13",
+      "title": "端末の状態: 省電力でrAFが間引かれるとき、メモリが少ない端末、広告ブロッカーが入ったブラウザ",
+      "specs": []
+    },
+    {
+      "id": "extra/14",
+      "tier": "extra",
+      "ref": "14",
+      "title": "OSの設定: prefers-reduced-motion、forced-colors、画面拡大",
+      "specs": []
+    },
+    {
+      "id": "extra/16",
+      "tier": "extra",
+      "ref": "16",
+      "title": "文書との一致: READMEと台帳が「できる」と書いている機能が、実際にできるか",
+      "specs": []
+    }
+  ]
+}

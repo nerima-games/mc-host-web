@@ -1,7 +1,10 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
+
+const CATALOG_TAGS = catalogTags('audio-runtime')
 
 type AudioReport = {
   readonly availability: string
@@ -33,7 +36,7 @@ const watchForFaults = (page: Page): PageFaults => {
   return { consoleErrors, pageErrors }
 }
 
-test('unlocks Web Audio and schedules a player-hurt node from a game event', async ({ page }) => {
+test('unlocks Web Audio and schedules a player-hurt node from a game event', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await startGameSession(page)
 

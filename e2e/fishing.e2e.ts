@@ -1,8 +1,11 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('fishing')
 
 type InventorySlot = { readonly item: string; readonly count: number } | null
 type Durability = { readonly current: number; readonly maximum: number } | null
@@ -25,7 +28,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
-test('catches fishing loot and consumes rod durability during the bite window', async ({ page }) => {
+test('catches fishing loot and consumes rod durability during the bite window', { tag: CATALOG_TAGS }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {

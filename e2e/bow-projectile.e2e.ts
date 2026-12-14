@@ -1,4 +1,5 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 import {
   DeltaTimeSecs,
   FixedDurationSecs,
@@ -12,6 +13,8 @@ import { Result } from 'effect'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('bow-projectile')
 
 type Position = Readonly<{ x: number; y: number; z: number }>
 type InventorySlot = Readonly<{ item: string; count: number }> | null
@@ -288,7 +291,7 @@ const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<voi
 // collision computes the crossing analytically — and that the real error
 // scales with flight time. That correction is worth landing, but it is a
 // different problem from the aim, and it cannot un-park this test.
-test.fixme('charges, fires, and embeds an arrow while settling inventory wear', async ({ page }) => {
+test.fixme('charges, fires, and embeds an arrow while settling inventory wear', { tag: CATALOG_TAGS }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {
@@ -384,7 +387,7 @@ test.fixme('charges, fires, and embeds an arrow while settling inventory wear', 
   expect(consoleErrors).toEqual([])
 })
 
-test('still fires a genuinely long hold when every frame stalls well past the physics clamp', async ({ page }) => {
+test('still fires a genuinely long hold when every frame stalls well past the physics clamp', { tag: CATALOG_TAGS }, async ({ page }) => {
   // A 600ms/frame stall bounds each real frame to cost AT LEAST 600ms, so a
   // 700ms hold can fit at most one full extra frame after the one that
   // starts the draw — structurally at most 2 charge-contributing frames,

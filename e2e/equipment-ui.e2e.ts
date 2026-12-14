@@ -1,8 +1,11 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('equipment-ui')
 
 type EquipmentEntry = {
   readonly item: string
@@ -36,7 +39,7 @@ const equipmentItems = (equipment: Equipment): Record<keyof Equipment, string | 
   offhand: equipment.offhand?.item ?? null,
 })
 
-test('equips armour and offhand, rejects invalid gear, persists, and applies armour', async ({
+test('equips armour and offhand, rejects invalid gear, persists, and applies armour', { tag: CATALOG_TAGS }, async ({
   page,
 }) => {
   await startGameSession(page, 'equipment-ui')

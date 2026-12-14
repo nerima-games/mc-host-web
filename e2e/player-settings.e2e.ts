@@ -1,7 +1,10 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { PLAYER_SETTINGS_KEY } from '../apps/web/settings'
 import { startGameSession } from './helpers/session'
+
+const CATALOG_TAGS = catalogTags('player-settings')
 
 const installSettingsWriteFault = async (page: import('@playwright/test').Page): Promise<void> => {
   await page.addInitScript(({ settingsKey }) => {
@@ -52,7 +55,7 @@ const expectSettingsWriteFaultConsumed = async (
   })
 }
 
-test('player settings persist and preserve Escape priority from title and pause', async ({ page }) => {
+test('player settings persist and preserve Escape priority from title and pause', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.goto('/')
   const settingsRoot = page.getByTestId('settings-root')
   const titleSettings = page.locator('[data-menu-entry="settings"]')
@@ -126,7 +129,7 @@ test('player settings persist and preserve Escape priority from title and pause'
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
 })
 
-test('settings dialog stays within a narrow mobile viewport', async ({ page }) => {
+test('settings dialog stays within a narrow mobile viewport', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/')
   await page.locator('[data-menu-entry="settings"]').click()
@@ -148,7 +151,7 @@ test('settings dialog stays within a narrow mobile viewport', async ({ page }) =
   expect(layout.rootScrollWidth).toBe(layout.rootClientWidth)
 })
 
-test('rapid setting changes finish saving before title navigation', async ({ page }) => {
+test('rapid setting changes finish saving before title navigation', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.goto('/')
   await page.locator('[data-menu-entry="settings"]').click()
 
@@ -185,7 +188,7 @@ test('rapid setting changes finish saving before title navigation', async ({ pag
   await expect(page.locator('[data-sensitivity]')).toHaveValue('245')
 })
 
-test('settings write failures block navigation until a later save succeeds', async ({ page }) => {
+test('settings write failures block navigation until a later save succeeds', { tag: CATALOG_TAGS }, async ({ page }) => {
   await installSettingsWriteFault(page)
   await startGameSession(page, 'settings-write-failure')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -257,7 +260,7 @@ test('settings write failures block navigation until a later save succeeds', asy
   await expect(page).toHaveURL('/?session=settings-write-failure')
 })
 
-test('corrupt saved settings warn until a valid change replaces the record', async ({ page }) => {
+test('corrupt saved settings warn until a valid change replaces the record', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.goto('/')
   const settings = page.locator('[data-menu-entry="settings"]')
   const error = page.locator('[data-settings-error]')

@@ -1,10 +1,13 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { FIXED_TICK_SECS, HOST_MAX_CATCH_UP_TICKS, ticksBetween } from './helpers/ticks'
+
+const CATALOG_TAGS = catalogTags('fall-damage')
 
 type GameplaySnapshot = {
   readonly pose: {
@@ -104,7 +107,7 @@ const waitForLanding = async (
   return read
 }
 
-test('keeps a normal-physics fall within the safe distance harmless', async ({ page }) => {
+test('keeps a normal-physics fall within the safe distance harmless', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = await startRunningGame(page)
   const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedSafeFall')
   expect(seeded.pose.feetPosition.y - 65).toBeLessThanOrEqual(3)
@@ -116,7 +119,7 @@ test('keeps a normal-physics fall within the safe distance harmless', async ({ p
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('applies ceil(distance - 3) once for a damaging landing', async ({ page }) => {
+test('applies ceil(distance - 3) once for a damaging landing', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = await startRunningGame(page)
   const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
   expect(seeded.pose.feetPosition.y - 65).toBe(7)
@@ -128,7 +131,7 @@ test('applies ceil(distance - 3) once for a damaging landing', async ({ page }) 
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('uses the existing death and respawn flow for a lethal landing', async ({ page }) => {
+test('uses the existing death and respawn flow for a lethal landing', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = await startRunningGame(page)
   await callQa<GameplaySnapshot>(page, 'gameplay.seedLethalFall')
 
@@ -151,7 +154,7 @@ test('uses the existing death and respawn flow for a lethal landing', async ({ p
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('does not replay a consumed landing after a dimension change', async ({ page }) => {
+test('does not replay a consumed landing after a dimension change', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = await startRunningGame(page)
   const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
   await waitForLanding(page, seeded, 16, frames)

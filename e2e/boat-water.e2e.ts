@@ -1,9 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase } from './helpers/database'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('boat-water')
 
 // Mirrors qa-fixtures.ts's QA_WATER_ORIGIN / _SIZE — the pool
 // gameplay.seedBoatWaterEncounter (apps/web/main.ts) actually builds. Kept as
@@ -76,7 +79,7 @@ const distance = (
  * production play uses, so what it observes afterward is the real game, not
  * a QA-only substitute for any part of it.
  */
-test('a boat placed on open water is driven by the real vehicle service and frame stage', async ({ page }) => {
+test('a boat placed on open water is driven by the real vehicle service and frame stage', { tag: CATALOG_TAGS }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message) => {

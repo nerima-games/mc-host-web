@@ -21,11 +21,14 @@
  * #16 and #17 are OBSOLETE in the triage for exactly that reason, and nothing
  * here is allowed to reintroduce the shape.
  */
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('smoke')
 
 /** docs/testing.md §3.3. Deliberately not the reference's `__TS_MINECRAFT_QA__`. */
 const QA_GLOBAL_KEY = '__NERIMA_GAMES_QA__'
@@ -623,7 +626,7 @@ test.describe('the player', () => {
  */
 
 test.describe('sustained play', () => {
-  test('#11 chunks stream in and out as the player walks', async ({ page }) => {
+  test('#11 chunks stream in and out as the player walks', { tag: CATALOG_TAGS }, async ({ page }) => {
     // THE DIFFERENCE BETWEEN A DEMO AND A WORLD. A boot-time load of everything
     // passes every earlier test in this file and is the wrong shape: it bounds
     // the world by what fits in memory at once and never releases anything.

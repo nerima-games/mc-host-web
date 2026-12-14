@@ -1,9 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { observedPressurePlateContact, type PressurePlateObservation } from '../apps/web/pressure-plate-observation'
+
+const CATALOG_TAGS = catalogTags('redstone-components')
 
 type LampTransitionRecord = {
   readonly lit: boolean
@@ -47,7 +50,7 @@ test.afterEach(async ({ page }, testInfo) => {
   })
 })
 
-test('redstone components place, activate, tick, and emit host transitions', async ({ page }, testInfo) => {
+test('redstone components place, activate, tick, and emit host transitions', { tag: CATALOG_TAGS }, async ({ page }, testInfo) => {
   await startGameSession(page, 'redstone-components-e2e')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const initial = await callQa<RedstoneSnapshot>(page, 'gameplay.seedRedstoneFixtures')
@@ -181,7 +184,7 @@ test('redstone components place, activate, tick, and emit host transitions', asy
 // silent no-op: every fixture block simply never gets placed, and a real
 // click on the (never-placed) button has nothing to act on. This is "input
 // received, target resolved to nothing" rather than "input not received".
-test('presses the redstone button after the player has traveled far away and back', async ({ page }) => {
+test('presses the redstone button after the player has traveled far away and back', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page, 'redstone-far-travel-e2e')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 

@@ -1,8 +1,11 @@
-import { expect, test, type CDPSession, type Page } from '@playwright/test'
+import { expect, type CDPSession, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('touch-controls')
 
 type Position = { readonly x: number; readonly y: number; readonly z: number }
 type GameplaySnapshot = {
@@ -89,7 +92,7 @@ const dispatchTouch = (
   touchPoints: point === undefined ? [] : [{ ...point, id: 1, radiusX: 4, radiusY: 4, force: 1 }],
 })
 
-test('keeps touch controls hidden on a desktop input surface', async ({ page }) => {
+test('keeps touch controls hidden on a desktop input surface', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page, 'touch-desktop')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.getByTestId('touch-controls')).toBeHidden()
@@ -98,7 +101,7 @@ test('keeps touch controls hidden on a desktop input surface', async ({ page }) 
 test.describe('touch input surface', () => {
   test.use({ hasTouch: true, viewport: { width: 844, height: 390 } })
 
-  test('moves, looks, follows overlays, and clears interrupted holds', async ({ page }) => {
+  test('moves, looks, follows overlays, and clears interrupted holds', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page, 'touch-gameplay')
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 

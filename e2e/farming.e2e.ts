@@ -1,9 +1,12 @@
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase } from './helpers/database'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('farming')
 
 const AIR_BLOCK_ID = 0
 const FARMLAND_BLOCK_ID = 49
@@ -75,7 +78,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
-test('matures, persists, harvests, eats, and replants potatoes', async ({ page }) => {
+test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
   await startGameSession(page)

@@ -15,11 +15,14 @@
  * `apps/web/main.ts` calls `survivalHunger.tick(deltaSecs)` every frame
  * (confirmed at the call site), so this is wired if it works at all.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('health-regeneration')
 
 type GameplaySnapshot = {
   readonly vitals: {
@@ -35,7 +38,7 @@ type GameplaySnapshot = {
 const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
 
-test('a fed, standing player regenerates health over time after taking damage', async ({ page }) => {
+test('a fed, standing player regenerates health over time after taking damage', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
