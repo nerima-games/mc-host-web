@@ -1,0 +1,116 @@
+import { BlockAddressSchema, BlockAxis, WorldId, blockPosition, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
+import { bonusChestStructureId, containerStorageOwnerRegistration, EntitySerial, makeContainerStorageService, makeWorldCommitCoordinator, rollBonusChestSlots, WorldCommitCoordinator } from '@nerima-games/mc-sim'
+import { blockIndex, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
+import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
+import { Effect, Option, Result, Schema } from 'effect'
+import { describe, expect, it } from 'vitest'
+import { bonusChestPlan, initializeBonusChest } from '../apps/web/bonus-chest'
+import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
+import { initializeSessionWorld } from '../apps/web/session-world'
+import { EMPTY_ENTITY_ROSTERS } from '../apps/web/session-persistence'
+
+const createSession = async (seed: number, enabled: boolean, loaded = false) => Result.getOrThrow(await initializeSessionWorld({
+  loadedSession: loaded ? Option.some({ state: { seed, entities: EMPTY_ENTITY_ROSTERS } }) : Option.none(),
+  initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled,
+  loadSavedChunks: async () => ({ chunks: [] }),
+  makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
+  restoreEntities: () => {},
+  snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
+  droppedItemLifetime: createDroppedItemLifetimeTracker(),
+  droppedItemMetadata: new Map(),
+  droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
+  droppedItemMetadataFromBehaviour: () => ({}),
+}))
+
+describe('bonus chest', () => {
+  it.each([0, 1, 3])('places and preserves a bonus chest for seed %i', async (seed) => {
+    const session = await createSession(seed, true)
+    const pose = await Effect.runPromise(session.world.player.pose)
+    const spawn = { x: BlockAxis(Math.floor(pose.feetPosition.x)), z: BlockAxis(Math.floor(pose.feetPosition.z)) }
+    const plan = Option.getOrThrow(session.bonusChest)
+    const inventory = session.world.inventory
+    await Effect.runPromise(initializeBonusChest(inventory, plan))
+    const position = blockPosition(plan.origin.x, plan.origin.y, plan.origin.z)
+    const chest = await Effect.runPromise(inventory.containerSnapshotAt('overworld', position))
+    expect(chest?.slots).toEqual(rollBonusChestSlots(Result.getOrThrow(bonusChestStructureId(plan.id))))
+    expect((await Effect.runPromise(inventory.containerStorageSnapshot)).containers).toEqual([chest])
+    const ranges = { wooden_axe: [1, 1], wooden_pickaxe: [1, 1], stone_axe: [1, 1], stone_pickaxe: [1, 1], oak_log: [3, 10], oak_planks: [1, 12], stick: [1, 12], apple: [1, 5], bread: [1, 3], cod: [1, 2] } as const
+    const contents = chest?.slots.filter((slot) => slot !== null) ?? []
+    expect(contents).toHaveLength(Object.keys(ranges).length)
+    for (const [item, [min, max]] of Object.entries(ranges)) {
+      const stacks = contents.filter((slot) => slot.item === item)
+      expect(stacks).toHaveLength(1)
+      expect(stacks[0]?.count).toBeGreaterThanOrEqual(min)
+      expect(stacks[0]?.count).toBeLessThanOrEqual(max)
+    }
+    const occupiedSlot = chest?.slots.findIndex((slot) => slot !== null) ?? -1
+    expect(occupiedSlot).toBeGreaterThanOrEqual(0)
+    await Effect.runPromise(inventory.extractOneContainerItemAt('overworld', position, occupiedSlot))
+    const afterTaking = await Effect.runPromise(inventory.containerSnapshotAt('overworld', position))
+    expect(afterTaking).not.toEqual(chest)
+    const saved = await Effect.runPromise(inventory.containerStorageSnapshot)
+    expect(saved.containers).toHaveLength(1)
+    const reloaded = await createSession(seed, true, true)
+    await Effect.runPromise(reloaded.world.inventory.restoreContainerStorage(saved))
+    expect(reloaded.bonusChest).toEqual(Option.none())
+    expect(await Effect.runPromise(reloaded.world.inventory.containerSnapshotAt('overworld', position))).toEqual(afterTaking)
+    const source = session.chunkSourceFor('overworld')
+    const netherSource = session.chunkSourceFor('nether')
+    const markerCoord = chunkCoordOfBlock(position)
+    const nether = await Effect.runPromise(netherSource(markerCoord))
+    const base = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(markerCoord))
+    expect(nether.blocks).toEqual(base.blocks)
+    for (const placement of plan.blocks) {
+      const coord = chunkCoordOfBlock(blockPosition(placement.x, placement.y, placement.z))
+      const chunk = await Effect.runPromise(source(coord))
+      const x = ((placement.x % 16) + 16) % 16
+      const z = ((placement.z % 16) + 16) % 16
+      expect(chunk.blocks[blockIndex(x, placement.y, z)]).toBe(placement.block)
+      expect(chunk.blocks[blockIndex(x, placement.y - 1, z)]).not.toBe(0)
+      expect(placement.y - 1).toBeGreaterThanOrEqual(DEFAULT_TERRAIN_LEVELS.seaLevel)
+    }
+    expect(bonusChestPlan(seed, spawn)).toEqual(Option.some(plan))
+  })
+
+  it.each([20260728, 8675309])('creates a world without a bonus plan for seed %i', async (seed) => {
+    const session = Result.getOrThrow(await initializeSessionWorld({
+      loadedSession: Option.none(), initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: true,
+      loadSavedChunks: async () => { throw new Error('unexpected save load') },
+      makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
+      restoreEntities: () => {},
+      snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
+      droppedItemLifetime: createDroppedItemLifetimeTracker(),
+      droppedItemMetadata: new Map(),
+      droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
+      droppedItemMetadataFromBehaviour: () => ({}),
+    }))
+    expect(session.bonusChest).toEqual(Option.none())
+    expect((await Effect.runPromise(session.world.inventory.containerStorageSnapshot)).containers).toEqual([])
+  })
+
+  it('does not plan a chest when the option is off', async () => {
+    const session = await createSession(0, false)
+    expect(session.bonusChest).toEqual(Option.none())
+    expect((await Effect.runPromise(session.world.inventory.containerStorageSnapshot)).containers).toEqual([])
+  })
+
+  it('rolls from the structure id supplied to the container service', async () => {
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: WorldId('bonus-service'), owners: [containerStorageOwnerRegistration()] }))
+    const service = await Effect.runPromise(makeContainerStorageService().pipe(Effect.provideService(WorldCommitCoordinator, coordinator)))
+    const address = Schema.decodeUnknownSync(BlockAddressSchema)({ dimension: 'overworld', position: { x: -2, y: 70, z: 5 } })
+    const id = Result.getOrThrow(bonusChestStructureId('bonus-chest:-42:-7:8'))
+    await Effect.runPromise(service.createBonusChestAt(address, id))
+    expect((await Effect.runPromise(service.containerSnapshotAt(address)))?.slots).toEqual(rollBonusChestSlots(id))
+    expect(rollBonusChestSlots(id)).not.toEqual(rollBonusChestSlots(Result.getOrThrow(bonusChestStructureId('bonus-chest:-42:-7:-8'))))
+  })
+
+  it('validates negative and varied spawn coordinates in structure ids', () => {
+    for (const [seed, x, z] of [[-42, -7, 0], [-42, -7, 8], [-42, -7, -8]] as const) {
+      const id = `bonus-chest:${String(seed)}:${String(x)}:${String(z)}`
+      expect(Result.isSuccess(bonusChestStructureId(id))).toBe(true)
+    }
+    for (const id of ['bonus-chest::-7:0', 'bonus-chest:-42::0', 'bonus-chest:-42:-7:']) {
+      expect(Result.isFailure(bonusChestStructureId(id))).toBe(true)
+    }
+  })
+})

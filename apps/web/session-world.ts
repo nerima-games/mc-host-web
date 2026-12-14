@@ -1,4 +1,6 @@
 import { Array as Arr, Option, Result } from 'effect'
+import { BlockAxis } from '@nerima-games/mc-kernel'
+import { bonusChestChunkSource, bonusChestPlan } from './bonus-chest'
 import {
   chunkSnapshotOf,
   generatedChunkSource,
@@ -67,6 +69,7 @@ export type SessionEntityRosterEntitiesDiscarded = Readonly<{
 export type SessionEntityRosterMergeFailure = EntitySerialExhausted | SessionEntityRosterEntitiesDiscarded
 
 export type SessionWorldInitialization<World> = {
+  readonly bonusChest: Option.Option<import('@nerima-games/mc-worldgen').SpawnAnchoredPlan>
   readonly activeSeed: number
   /**
    * True when the server's seed differs from the loaded session's. The saved
@@ -98,6 +101,7 @@ export const initializeSessionWorld = async <
   readonly loadedSession: Option.Option<Head>
   readonly initialDimension: Dimension
   readonly worldSeed: number
+  readonly bonusChestEnabled?: boolean
   /** The seed a multiplayer server announced; it owns the world and wins over a saved seed. */
   readonly serverSeed?: number | undefined
   readonly loadSavedChunks: (
@@ -120,7 +124,11 @@ export const initializeSessionWorld = async <
   const savedSeed = Option.isSome(context.loadedSession) ? context.loadedSession.value.state.seed : undefined
   const savingSuspended = context.serverSeed !== undefined && savedSeed !== undefined && savedSeed !== context.serverSeed
   const activeSeed = context.serverSeed ?? savedSeed ?? context.worldSeed
-  const generatedSource = generatedChunkSource(NoiseSeed(activeSeed))
+  const bonusChest = context.bonusChestEnabled === true && Option.isNone(context.loadedSession) && context.serverSeed === undefined
+    ? bonusChestPlan(activeSeed, { x: BlockAxis(0), z: BlockAxis(0) })
+    : Option.none()
+  const baseSource = generatedChunkSource(NoiseSeed(activeSeed))
+  const generatedSource = Option.isSome(bonusChest) ? bonusChestChunkSource(activeSeed, bonusChest.value) : baseSource
   const endSource = generatedDimensionChunkSource(NoiseSeed(activeSeed), 'end')
   const restored = Option.isSome(context.loadedSession) && !savingSuspended
     ? await context.loadSavedChunks(context.loadedSession.value, context.initialDimension, generatedSource)
@@ -135,8 +143,10 @@ export const initializeSessionWorld = async <
       chunk,
     ]),
   )
-  const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    makeSessionChunkSourceFor(dimension, persistedChunks, dimension === 'end' ? endSource : generatedSource)
+  const chunkSourceFor = (dimension: Dimension): ChunkSource => {
+    if (dimension === 'end') return makeSessionChunkSourceFor(dimension, persistedChunks, endSource)
+    return makeSessionChunkSourceFor(dimension, persistedChunks, dimension === 'overworld' ? generatedSource : baseSource)
+  }
   const rememberRetainedChunk = ({ dimension, chunk }: DimensionChunk): void => {
     persistedChunks.set(`${dimension}:${String(chunk.coord.cx)},${String(chunk.coord.cz)}`, chunkSnapshotOf(chunk))
   }
@@ -238,6 +248,7 @@ export const initializeSessionWorld = async <
   })
 
   return Result.succeed({
+    bonusChest,
     activeSeed,
     savingSuspended,
     initialKnownChunks,
