@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
+import { catalogChecks } from './catalog-to-status.ts'
+
 type Annotation = { type: string; description?: string }
 type Attempt = { status: string; annotations?: Annotation[] }
 type Test = { status: string; results: Attempt[]; annotations?: Annotation[] }
@@ -66,7 +68,7 @@ export const convert = (reports: Report[], workflow: 'ci' | 'nightly' | 'release
       grouped.set(id, entries)
     }
   }
-  return [...grouped].filter(([, entries]) => entries.length > 0).map(([id, entries]) => {
+  const checks = [...grouped].filter(([, entries]) => entries.length > 0).map(([id, entries]): Check => {
     let failed = 0
     let missing = 0
     const reasons: string[] = []
@@ -120,6 +122,8 @@ export const convert = (reports: Report[], workflow: 'ci' | 'nightly' | 'release
     if (steps.length || badSteps) check.steps = badSteps ? [] : steps
     return check
   })
+  // `catalog/*` is rolled up from the catalog's own case set, not from the tagged specs alone.
+  return workflow === 'nightly' ? [...checks, ...catalogChecks(reports, measuredAt)] : checks
 }
 
 export const qaStateChanges = (reports: Report[], unmeasured: string[] = []): number | undefined => {

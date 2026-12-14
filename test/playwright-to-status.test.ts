@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Result } from 'effect'
 import { describe, expect, it } from 'vitest'
+import { CATALOG_STREAMS } from '../e2e/catalog/cases/generate.ts'
 import { convert, qaStateChanges } from '../scripts/status/playwright-to-status'
 import { decodeStatusRun } from './fixtures/status/schema'
 
@@ -180,11 +181,20 @@ describe('Playwright status conversion', () => {
     expect(Result.isSuccess(decoded)).toBe(true)
   })
 
-  it('only emits audit and journey/full checks from their authorized workflows, and never turns a catalog case tag into a check', () => {
+  it('only emits audit and journey/full checks from their authorized workflows, and rolls catalog cases up for nightly', () => {
     const input = report([passed], ['ux:4', 'journey:J01', 'journey:full', 'catalog:t1/B-12', 'audit:HW2/gamepad'])
     const ids = (workflow: 'ci' | 'nightly' | 'release') => convert([input], workflow, measuredAt).map((c) => c.id)
     expect(ids('ci')).toEqual(['ux/4', 'journey/J1', 'audit/HW2/gamepad'])
-    expect(ids('nightly')).toEqual(['ux/4', 'journey/J1'])
     expect(ids('release')).toEqual(['ux/4', 'journey/J1', 'journey/full'])
+    // A case tag is not a check: nightly gets the 20 catalog checks, never `catalog/t1/B-12`.
+    expect(ids('nightly')).toEqual(['ux/4', 'journey/J1', ...CATALOG_STREAMS.map((stream) => `catalog/${stream}`)])
+  })
+
+  it('leaves every non-catalog check unchanged when catalog tags are present', () => {
+    const plain = report([passed], ['ux:4'])
+    const tagged = report([passed], ['ux:4', 'catalog:t1/B-12'])
+    const withoutCatalog = (checks: ReturnType<typeof convert>) => checks.filter((check) => !check.id.startsWith('catalog/'))
+    expect(withoutCatalog(convert([tagged], 'nightly', measuredAt))).toEqual(convert([plain], 'nightly', measuredAt).filter((check) => !check.id.startsWith('catalog/')))
+    expect(convert([tagged], 'ci', measuredAt)).toEqual(convert([plain], 'ci', measuredAt))
   })
 })
