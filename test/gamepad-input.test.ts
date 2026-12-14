@@ -16,6 +16,8 @@ import {
 } from '../apps/web/gamepad-input'
 
 // W3C standard-mapping indices (https://w3c.github.io/gamepad/#remapping).
+const X = 2
+const Y = 3
 const LEFT_TRIGGER = 6
 const RIGHT_TRIGGER = 7
 const START = 9
@@ -88,6 +90,27 @@ describe('makeHostGamepadInput', () => {
         { action: 'use', kind: 'gamepadrelease', target: 'window' },
         { action: 'attack', kind: 'gamepadrelease', target: 'window' },
       ])
+    }))
+
+  it.effect('X and Y do not attack or use', () =>
+    Effect.gen(function* () {
+      const { edges, input, pollWith } = yield* fixture
+      yield* pollWith([pad({ pressed: [X, Y] })])
+      expect(edges()).toEqual([])
+      expect(yield* input.isActionActive('attack')).toBe(false)
+      expect(yield* input.isActionActive('use')).toBe(false)
+    }))
+
+  it.effect('releasing one trigger keeps the other action held', () =>
+    Effect.gen(function* () {
+      const { input, pollWith } = yield* fixture
+      yield* pollWith([pad({ pressed: [RIGHT_TRIGGER, LEFT_TRIGGER] })])
+      yield* pollWith([pad({ pressed: [RIGHT_TRIGGER] })])
+      expect(yield* input.isActionActive('attack')).toBe(true)
+      expect(yield* input.isActionActive('use')).toBe(false)
+      yield* pollWith([pad({ pressed: [LEFT_TRIGGER] })])
+      expect(yield* input.isActionActive('attack')).toBe(false)
+      expect(yield* input.isActionActive('use')).toBe(true)
     }))
 
   it.effect('reads the source once per poll', () =>

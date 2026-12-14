@@ -68,12 +68,15 @@ export const makeHostGamepadInput = (
   source: GamepadSource,
 ): HostGamepadInput => {
   let frame: ReadonlyArray<GamepadSnapshot | null> = []
-  // The dpad is unbound in the adapter: it and the left stick drive the same
-  // move actions, which resolve to one keyboard code in the input service, so
-  // a release from one source would cancel the other if both dispatched.
+  // Each action keeps one source in the adapter. The input service tracks held
+  // keyboard codes as a set, not a count, so a release from one source would
+  // cancel another that is still held. The dpad and the left stick drive the
+  // same move actions; the triggers alone carry attack and use, so X and Y are
+  // unbound.
   const adapter = makeGamepadInputAdapter(input, () => frame, {
     ...DEFAULT_GAMEPAD_BINDINGS,
-    // The triggers carry attack and use alongside X and Y, as on a console controller.
+    x: undefined,
+    y: undefined,
     rightTrigger: 'attack',
     leftTrigger: 'use',
     dpadUp: undefined,
