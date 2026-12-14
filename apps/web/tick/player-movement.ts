@@ -149,17 +149,20 @@ export const runTickPlayerMovement = (
   ) {
     const pose = Effect.runSync(context.playerApi.pose)
     const worldId = WorldId.make(Effect.runSync(context.playerApi.dimension))
-    Effect.runSync(multiplayer.host.transitionConnection({
-      _tag: 'HandshakeSucceeded',
-      player: multiplayer.query.player,
-      world: worldId,
-    }))
-    Effect.runSync(multiplayer.host.enqueueOutbound({
-      _tag: 'PlayerJoin',
-      player: multiplayer.query.player,
-      name: multiplayer.query.name,
-      at: pose.feetPosition,
-    }))
+    // Boot joins before the world exists, to learn the server's seed.
+    if (Effect.runSync(multiplayer.host.connectionSnapshot)?._tag !== 'Connected') {
+      Effect.runSync(multiplayer.host.transitionConnection({
+        _tag: 'HandshakeSucceeded',
+        player: multiplayer.query.player,
+        world: worldId,
+      }))
+      Effect.runSync(multiplayer.host.enqueueOutbound({
+        _tag: 'PlayerJoin',
+        player: multiplayer.query.player,
+        name: multiplayer.query.name,
+        at: pose.feetPosition,
+      }))
+    }
     context.state.multiplayerHandshakeComplete.set(true)
     context.pumpPlayerDamage()
     context.state.lastPlayerMoveSent.set({

@@ -51,7 +51,7 @@ const makeFrame = (deltaSecs = 0.025): H5aMovementFrameInput => ({
   held: () => 0,
 })
 
-const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed') => {
+const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed', joined = false) => {
   const transitions: Array<unknown> = []
   const outbound: Array<unknown> = []
   const player = PlayerId.make('alice')
@@ -59,6 +59,7 @@ const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed') => {
   const runtime = {
     query: { url: 'ws://example.test', player, name },
     host: {
+      connectionSnapshot: Effect.succeed(joined ? { _tag: 'Connected' } : undefined),
       transitionConnection: (event: unknown) => Effect.sync(() => { transitions.push(event) }),
       enqueueOutbound: (message: unknown) => Effect.sync(() => { outbound.push(message) }),
     },
@@ -461,6 +462,17 @@ describe('tick player movement branches', () => {
     expect(harness.fishingSession.get()).toBeUndefined()
     expect(harness.fishingWater.get()).toBeUndefined()
     expect(harness.fishingResults).toEqual(['lost-water'])
+  })
+
+  it('does not join again when boot already joined, and still completes the handshake', async () => {
+    const multiplayer = makeMultiplayer('open', true)
+    const harness = await makeHarness(multiplayer.runtime)
+
+    runTickPlayerMovement(harness.context, makeFrame(0.025))
+
+    expect(multiplayer.transitions).toEqual([])
+    expect(multiplayer.outbound).toEqual([])
+    expect(harness.multiplayerHandshakeComplete.get()).toBe(true)
   })
 
   it('completes the multiplayer handshake and emits the fixed join state', async () => {

@@ -626,6 +626,10 @@ export const QaVillagerRestockNotFresh: new (fields: QaVillagerRestockNotFreshFi
  * QA_VILLAGER_RESTOCK_ELAPSED_SECS in one coordinator commit, so every other
  * owner and every villager offer keeps its state.
  */
+/** Columns the `world.terrain` observation reads: the highest non-air block of each, scanned down from the scan top. */
+const QA_TERRAIN_COLUMNS = [[0, 0], [8, 8], [3, 12], [-5, 7], [3, 3]] as const
+const QA_TERRAIN_SCAN_TOP = 120
+
 export const seedQaVillagerRestock = <Snapshot>(context: {
   readonly coordinator: WorldCommitCoordinatorApi
   readonly markSessionDirty: () => void
@@ -1167,6 +1171,22 @@ export const makeQaSurface = (
           run: () => targetEndExitPortal().pipe(Effect.map(jsonValue)),
         },
       },
+    },
+    {
+      namespace: 'world',
+      observe: {
+        terrain: frameOperation('terrain', Schema.Null, () => ({
+          seed: getActiveSeed(),
+          columns: QA_TERRAIN_COLUMNS.map(([x, z]) => {
+            for (let y = QA_TERRAIN_SCAN_TOP; y >= 0; y -= 1) {
+              const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(x, y, z)))
+              if (reading._tag === 'Block' && reading.block !== 0) return { x, z, top: y, block: reading.block }
+            }
+            return { x, z, top: -1, block: 0 }
+          }),
+        })),
+      },
+      command: {},
     },
     {
       namespace: 'persistence',

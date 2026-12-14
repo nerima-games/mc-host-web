@@ -254,6 +254,8 @@ export type MultiplayerConnectionContext = {
 
 export type MultiplayerClientContext = {
   readonly multiplayer: MultiplayerRuntime | undefined
+  /** Messages received during the boot handshake; applied before the first live drain. */
+  readonly pendingMessages: Array<NetworkMessage>
   readonly ui: {
     readonly canvas: Pick<HTMLCanvasElement, 'setAttribute'>
     readonly multiplayerStatus: Pick<HTMLOutputElement, 'hidden' | 'textContent'>
@@ -914,7 +916,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
     }
     const multiplayer = clientContext.multiplayer
-    Effect.runSync(Effect.flatMap(multiplayer.host.drainInbound, (messages) => Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })))
+    const handshake = clientContext.pendingMessages.splice(0)
+    Effect.runSync(Effect.flatMap(multiplayer.host.drainInbound, (messages) => Effect.forEach([...handshake, ...messages], (message) => applyNetworkMessage(multiplayer, message), { discard: true })))
   }
   clientContext.ui.multiplayerStatus.hidden = clientContext.multiplayer === undefined
   clientContext.ui.multiplayerStatus.textContent = clientContext.multiplayer === undefined ? '' : 'Connecting to multiplayer server...'

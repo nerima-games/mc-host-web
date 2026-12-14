@@ -10,6 +10,7 @@ export const READ_ONLY_QA = [
   'audio.report',
   'audio.snapshot',
   'pointer.state',
+  'world.terrain',
 ] as const
 
 export const isReadOnlyQa = (namespace: string, operation: string): boolean =>

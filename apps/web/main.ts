@@ -154,7 +154,7 @@ import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPla
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { resolveMotion } from './settings-view'
-import { connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
+import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { hostHudPresentation } from './hud-presentation'
@@ -443,10 +443,18 @@ const bootGame = async (
   if (workstations === undefined) return
   const { restoredWorkstations } = workstations
   const hostSleep = createHostSleepState(workstations.respawnLocation)
+  // The server owns the world's seed, so the connection comes first and the
+  // world is generated from the seed the server announces. When that differs
+  // from the saved world's seed, the saved world is neither read nor written.
+  const multiplayerConnection = await connectHostMultiplayer(sessionId, failBoot)
+  if (multiplayerConnection === undefined) return
+  const worldHandshake = await joinHostForWorldSeed(multiplayerConnection, WorldId.make(initialDimension), failBoot)
+  if (worldHandshake === undefined) return
   const sessionWorld = await initializeHostWorld({
     loadedSession,
     initialDimension,
     worldSeed: WORLD_SEED,
+    serverSeed: worldHandshake.seed,
     storageContext,
     runStorage,
     droppedItemLifetime,
@@ -457,6 +465,7 @@ const bootGame = async (
   if (sessionWorld === undefined) return
   const {
     activeSeed,
+    savingSuspended,
     initialKnownChunks,
     rememberRetainedChunk,
     restored,
@@ -839,8 +848,6 @@ const bootGame = async (
     readonly blockId: number
   }> = []
 
-  const multiplayerConnection = await connectHostMultiplayer(sessionId, failBoot)
-  if (multiplayerConnection === undefined) return
   const {
     multiplayer,
     multiplayerInboundStage,
@@ -877,6 +884,7 @@ const bootGame = async (
 
   const multiplayerClientContext: MultiplayerClientContext = {
     multiplayer,
+    pendingMessages: [...worldHandshake.pending],
     ui: {
       canvas,
       multiplayerStatus,
@@ -1291,6 +1299,7 @@ const bootGame = async (
       saveStatus: () => saveIndicatorStatus,
       enterSaveState,
       requestSave: () => saveCoordinator.requestSave(),
+      suspended: savingSuspended,
     }),
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),

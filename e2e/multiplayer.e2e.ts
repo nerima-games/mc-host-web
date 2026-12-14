@@ -4,10 +4,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { blockIdOf, defaultBlockState, encodeBlockState } from '@nerima-games/mc-kernel'
+import { BlockAxis, ChunkAxis, blockIdOf, blockPosition, chunkCoord, defaultBlockState, encodeBlockState } from '@nerima-games/mc-kernel'
+import { ChunkCapacity, NoiseSeed, generatedChunkSource, makeChunkStore } from '@nerima-games/mc-worldgen'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { Option, Result } from 'effect'
+import { Effect, Option, Result } from 'effect'
 import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
 
@@ -334,16 +335,22 @@ const connectPage = async (
   await expect(canvas).toHaveAttribute('data-multiplayer-connection', 'connected')
 }
 
+// Servers still running when a test ends. A failure before a test's `try`, or in a
+// `finally` step that precedes `stopServer`, would otherwise leave the child running.
+const startedServers: ChildProcess[] = []
+
 const startServer = (
   stateFile: string,
   claimsFile: string,
   worldId = 'overworld',
+  seed = 0,
 ): Promise<{ process: ChildProcess; url: string }> =>
   new Promise((resolve, reject) => {
     const child = spawn(join(process.cwd(), 'node_modules/.bin/mc-server'), [
       '--host', '127.0.0.1',
       '--port', '0',
       '--world', worldId,
+      '--seed', String(seed),
       '--state-file', stateFile,
       '--legacy-player-claims-file', claimsFile,
     ], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -367,6 +374,7 @@ const startServer = (
       const match = /multiplayer server listening on (ws:\/\/[^\s]+)/.exec(chunk.toString())
       if (match?.[1] === undefined) return
       clearTimeout(timeout)
+      startedServers.push(child)
       resolve({ process: child, url: match[1] })
     })
   })
@@ -391,6 +399,10 @@ const stopServer = (child: ChildProcess): Promise<void> => {
     child.kill('SIGTERM')
   })
 }
+
+test.afterEach(async () => {
+  await Promise.all(startedServers.splice(0).map(stopServer))
+})
 
 const openPlayer = async (
   browser: Browser,
@@ -451,7 +463,7 @@ test('does not explode or mutate a Nether bed in multiplayer', async ({ page }) 
   await writeFile(stateFile, `${JSON.stringify({
     format: 1,
     worldId: 'nether',
-    seed: 0,
+    seed: HOST_WORLD_SEED,
     state: {
       // The local fixture advances before the multiplayer connection is established.
       // Keep the server snapshot newer so the client accepts it during reconciliation.
@@ -471,7 +483,7 @@ test('does not explode or mutate a Nether bed in multiplayer', async ({ page }) 
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({
     [player]: LEGACY_SECRETS[player],
   }))}\n`, 'utf8')
-    const server = await startServer(stateFile, claimsFile, 'nether')
+    const server = await startServer(stateFile, claimsFile, 'nether', HOST_WORLD_SEED)
 
   try {
     const sessionUrl = await createCreativeWorld(page, 'Multiplayer Nether Bed E2E')
@@ -604,6 +616,86 @@ test('fires a bow through the authoritative multiplayer server', async ({ browse
   }
 })
 
+// The seed a host's own new world uses (`WORLD_SEED` in apps/web/main.ts). A
+// server on this seed matches the saved world these tests create first, so
+// the saved chunks they edit are read; a server on any other seed replaces them.
+const HOST_WORLD_SEED = 20_260_728
+
+// A seed no other fixture uses, so terrain generated from the local default
+// seed (20260728) or from seed 0 cannot match it by accident.
+const SERVER_SEED = 1_234_567
+const TERRAIN_EDIT = { x: 3, y: 100, z: 3 }
+
+type TerrainObservation = {
+  readonly seed: number
+  readonly columns: ReadonlyArray<{ readonly x: number; readonly z: number; readonly top: number; readonly block: number }>
+}
+
+const expectedTerrain = async (seed: number, columns: TerrainObservation['columns']): Promise<TerrainObservation['columns']> => {
+  const store = await Effect.runPromise(makeChunkStore(generatedChunkSource(NoiseSeed(seed)), ChunkCapacity(4)))
+  const expected: Array<TerrainObservation['columns'][number]> = []
+  for (const { x, z } of columns) {
+    await Effect.runPromise(store.load(chunkCoord(ChunkAxis(Math.floor(x / 16)), ChunkAxis(Math.floor(z / 16)))))
+    let found = { x, z, top: -1, block: 0 }
+    for (let y = 120; y >= 0; y -= 1) {
+      const reading = await Effect.runPromise(store.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))))
+      if (reading._tag === 'Block' && reading.block !== 0) {
+        found = { x, z, top: y, block: reading.block }
+        break
+      }
+    }
+    expected.push(found)
+  }
+  return expected
+}
+
+test('generates the world from the server seed and replays the server block edit over a saved world with another seed', async ({ browser }) => {
+  test.setTimeout(90_000)
+  const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
+  const stateFile = join(stateDirectory, 'state.json')
+  const claimsFile = join(stateDirectory, 'claims.json')
+  const player = 'alice-e2e'
+  await writeFile(stateFile, `${JSON.stringify({
+    format: 1,
+    worldId: 'overworld',
+    seed: SERVER_SEED,
+    state: {
+      revision: 4,
+      blocks: [{ at: TERRAIN_EDIT, block: 'stone' }],
+      inventories: [{
+        player,
+        state: { slots: [{ item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 },
+      }],
+      playerPositions: [{
+        player,
+        at: { x: 8.5, y: 80, z: 10.5 },
+        facing: { yawRadians: 0, pitchRadians: 0 },
+      }],
+    },
+  })}\n`, 'utf8')
+  await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
+  const server = await startServer(stateFile, claimsFile, 'overworld', SERVER_SEED)
+  let alice: Awaited<ReturnType<typeof openPlayer>> | undefined
+  try {
+    // The saved world is created first, from the host's own seed.
+    const session = await openPlayer(browser, 'Server Seed Multiplayer E2E', player, 'Alice', server.url, LEGACY_SECRETS[player])
+    alice = session
+    const observed = await callQa<TerrainObservation>(session.page, 'world.terrain')
+    expect(observed.seed).toBe(SERVER_SEED)
+    const expected = await expectedTerrain(SERVER_SEED, observed.columns)
+    const edited = expected.map((column) => (
+      column.x === TERRAIN_EDIT.x && column.z === TERRAIN_EDIT.z
+        ? { ...column, top: TERRAIN_EDIT.y, block: Option.getOrThrow(blockIdOf('stone')) }
+        : column
+    ))
+    await expect.poll(async () => (await callQa<TerrainObservation>(session.page, 'world.terrain')).columns).toEqual(edited)
+  } finally {
+    await alice?.context.close()
+    await stopServer(server.process)
+    await rm(stateDirectory, { recursive: true, force: true })
+  }
+})
+
 test('synchronizes two Creative browser sessions through the authoritative server', async ({ browser }) => {
   // Two browser clients boot and join the authoritative server inside this one test.
   // On CI (ubuntu-latest, browser shard 2, workers 1) six passing runs took 40.2–82.7 s
@@ -616,7 +708,7 @@ test('synchronizes two Creative browser sessions through the authoritative serve
   await writeFile(stateFile, `${JSON.stringify({
     format: 1,
     worldId: 'overworld',
-    seed: 0,
+    seed: HOST_WORLD_SEED,
     state: {
       revision: 0,
       // The QA placement encounter clears its target cell in the client's local
@@ -652,7 +744,7 @@ test('synchronizes two Creative browser sessions through the authoritative serve
     },
   })}\n`, 'utf8')
   await writeFile(claimsFile, `${JSON.stringify(claimsFor(LEGACY_SECRETS))}\n`, 'utf8')
-  const server = await startServer(stateFile, claimsFile)
+  const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
   const playerContext = await browser.newContext()
   const alice = await openPlayer(
     browser,
@@ -870,7 +962,7 @@ test('a connected multiplayer player can craft (regression for the empty-grid de
   await writeFile(stateFile, `${JSON.stringify({
     format: 1,
     worldId: 'overworld',
-    seed: 0,
+    seed: HOST_WORLD_SEED,
     state: {
       revision: 4,
       blocks: [],
@@ -889,7 +981,7 @@ test('a connected multiplayer player can craft (regression for the empty-grid de
     },
   })}\n`, 'utf8')
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
-  const server = await startServer(stateFile, claimsFile)
+  const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
 
   try {
     await startGameSession(page, 'mp-crafting-e2e')
@@ -961,7 +1053,7 @@ test('closing a chest is honored once a facility command already in flight resol
   await writeFile(stateFile, `${JSON.stringify({
     format: 1,
     worldId: 'overworld',
-    seed: 0,
+    seed: HOST_WORLD_SEED,
     state: {
       revision: 4,
       blocks: [],
@@ -982,7 +1074,7 @@ test('closing a chest is honored once a facility command already in flight resol
     },
   })}\n`, 'utf8')
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
-  const server = await startServer(stateFile, claimsFile)
+  const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
 
   try {
     // Local single-player pass only places the chest BLOCK (terrain, which
@@ -1060,7 +1152,7 @@ test('breaking a chest through the authoritative multiplayer server drops its st
   await writeFile(stateFile, `${JSON.stringify({
     format: 1,
     worldId: 'overworld',
-    seed: 0,
+    seed: HOST_WORLD_SEED,
     state: {
       revision: 4,
       // Unlike the chest-close-race fixture above (which never actually
@@ -1088,7 +1180,7 @@ test('breaking a chest through the authoritative multiplayer server drops its st
     },
   })}\n`, 'utf8')
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
-  const server = await startServer(stateFile, claimsFile)
+  const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
 
   try {
     // Same local-pass-places-terrain-only shape as the chest-close-race test

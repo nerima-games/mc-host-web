@@ -296,9 +296,12 @@ test('routes environmental survival damage through multiplayer authority', async
 
     await expect.poll(async () => (await snapshot(alice!.page)).vitals.healthPoints).toBeLessThanOrEqual(9)
   } finally {
-    await alice?.context.close()
-    if (environmentServer !== undefined) await stopServer(environmentServer)
-    await rm(environmentStateDirectory, { recursive: true, force: true })
+    try {
+      await alice?.context.close()
+    } finally {
+      if (environmentServer !== undefined) await stopServer(environmentServer)
+      await rm(environmentStateDirectory, { recursive: true, force: true })
+    }
   }
 })
 
