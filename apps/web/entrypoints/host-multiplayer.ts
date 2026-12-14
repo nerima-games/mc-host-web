@@ -57,12 +57,6 @@ const seedOf = (message: NetworkMessage): number | undefined =>
  */
 const PROVISIONAL_JOIN_AT = { x: 0, y: 64, z: 0 }
 
-/**
- * Joins the server before the world exists and waits for the `WorldSnapshot`
- * that carries the server's seed, so the world can be generated from it. The
- * frame loop has not started, so the inbound and outbound stages are run here.
- * The tick's join step skips a connection marked by `hasJoinedAtBoot`.
- */
 const joinedAtBoot = new WeakSet<object>()
 
 /** True once boot has sent this connection's `PlayerJoin`; the tick must not send another. */
@@ -70,6 +64,14 @@ export const hasJoinedAtBoot = (multiplayer: object): boolean => joinedAtBoot.ha
 
 export const markJoinedAtBoot = (multiplayer: object): void => { joinedAtBoot.add(multiplayer) }
 
+/**
+ * Joins the server before the world exists and waits for the `WorldSnapshot`
+ * that carries the server's seed, so the world can be generated from it. The
+ * frame loop has not started, so the inbound and outbound stages are run here.
+ * The tick's join step skips a connection marked by `hasJoinedAtBoot`. A
+ * connection that closes, or a server that stays silent past `timeoutMs`,
+ * fails boot; a silent server's connection is closed first.
+ */
 export const joinHostForWorldSeed = async (
   connection: Started,
   world: WorldId,
@@ -104,10 +106,15 @@ export const joinHostForWorldSeed = async (
     pending.push(...await Effect.runPromise(multiplayer.host.drainInbound))
     const seed = pending.map(seedOf).find((value) => value !== undefined)
     if (seed !== undefined) return { seed, pending }
+    if (multiplayer.transport.state() === 'closed') {
+      failBoot('the multiplayer connection closed before the server sent its world seed')
+      return undefined
+    }
     if (performance.now() >= deadline) {
+      await Effect.runPromise(multiplayer.transport.close)
       failBoot('the multiplayer server did not send its world seed')
       return undefined
     }
-    await new Promise<void>((resolve) => { window.setTimeout(resolve, WORLD_SEED_POLL_MS) })
+    await new Promise<void>((resolve) => { setTimeout(resolve, WORLD_SEED_POLL_MS) })
   }
 }

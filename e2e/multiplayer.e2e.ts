@@ -666,6 +666,16 @@ test('generates the world from the server seed and replays the server block edit
         : column
     ))
     await expect.poll(async () => (await callQa<TerrainObservation>(session.page, 'world.terrain')).columns).toEqual(edited)
+
+    // Saving is suspended: a flush fails and the saved world keeps the host's seed.
+    await expect(callQa(session.page, 'persistence.flush')).rejects.toThrow('QA command failed: persistence.flush')
+    await session.page.close()
+    const reopened = await session.context.newPage()
+    const savedUrl = new URL(session.url)
+    for (const key of ['multiplayer', 'player', 'multiplayerName']) savedUrl.searchParams.delete(key)
+    await reopened.goto(savedUrl.href)
+    await expect(reopened.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 30_000 })
+    expect((await callQa<TerrainObservation>(reopened, 'world.terrain')).seed).toBe(HOST_WORLD_SEED)
   } finally {
     await alice?.context.close()
     await stopServer(server.process)
