@@ -398,6 +398,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'lifecycle.stop',
       'runtime.qaCatalog',
       'perf.memory',
+      'world.terrain',
     ].sort())
   })
 

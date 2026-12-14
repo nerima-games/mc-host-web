@@ -4,11 +4,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { BlockAxis, ChunkAxis, blockIdOf, blockPosition, chunkCoord, defaultBlockState, encodeBlockState } from '@nerima-games/mc-kernel'
-import { ChunkCapacity, NoiseSeed, generatedChunkSource, makeChunkStore } from '@nerima-games/mc-worldgen'
+import { blockIdOf, defaultBlockState, encodeBlockState } from '@nerima-games/mc-kernel'
+import { expectedTerrain, type TerrainObservation } from '../test/helpers/expected-terrain'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { Effect, Option, Result } from 'effect'
+import { Option, Result } from 'effect'
 import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
 
@@ -625,29 +625,6 @@ const HOST_WORLD_SEED = 20_260_728
 // seed (20260728) or from seed 0 cannot match it by accident.
 const SERVER_SEED = 1_234_567
 const TERRAIN_EDIT = { x: 3, y: 100, z: 3 }
-
-type TerrainObservation = {
-  readonly seed: number
-  readonly columns: ReadonlyArray<{ readonly x: number; readonly z: number; readonly top: number; readonly block: number }>
-}
-
-const expectedTerrain = async (seed: number, columns: TerrainObservation['columns']): Promise<TerrainObservation['columns']> => {
-  const store = await Effect.runPromise(makeChunkStore(generatedChunkSource(NoiseSeed(seed)), ChunkCapacity(4)))
-  const expected: Array<TerrainObservation['columns'][number]> = []
-  for (const { x, z } of columns) {
-    await Effect.runPromise(store.load(chunkCoord(ChunkAxis(Math.floor(x / 16)), ChunkAxis(Math.floor(z / 16)))))
-    let found = { x, z, top: -1, block: 0 }
-    for (let y = 120; y >= 0; y -= 1) {
-      const reading = await Effect.runPromise(store.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))))
-      if (reading._tag === 'Block' && reading.block !== 0) {
-        found = { x, z, top: y, block: reading.block }
-        break
-      }
-    }
-    expected.push(found)
-  }
-  return expected
-}
 
 test('generates the world from the server seed and replays the server block edit over a saved world with another seed', async ({ browser }) => {
   test.setTimeout(90_000)

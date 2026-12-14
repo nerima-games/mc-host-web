@@ -254,8 +254,6 @@ export type MultiplayerConnectionContext = {
 
 export type MultiplayerClientContext = {
   readonly multiplayer: MultiplayerRuntime | undefined
-  /** Messages received during the boot handshake; applied before the first live drain. */
-  readonly pendingMessages: Array<NetworkMessage>
   readonly ui: {
     readonly canvas: Pick<HTMLCanvasElement, 'setAttribute'>
     readonly multiplayerStatus: Pick<HTMLOutputElement, 'hidden' | 'textContent'>
@@ -666,6 +664,8 @@ const decodeNetworkFurnace = (state: NetworkFurnaceState, known: FurnaceLocation
 export type MultiplayerClientApi = Readonly<{
   enqueueMultiplayerPlayerMove: (nowSecs: number) => void
   drainMultiplayerInbound: () => void
+  /** Applies messages received before the client existed, in order. */
+  applyServerMessages: (messages: ReadonlyArray<NetworkMessage>) => Effect.Effect<void>
   sendVitalsCommand: (action: Extract<NetworkMessage, { readonly _tag: 'PlayerVitalsCommand' }>['action']) => void
   sendPortalUseCommand: (portal: MultiplayerPosition, tag: 'EndPortalUseCommand' | 'NetherPortalUseCommand') => boolean
   sendEndProgressCommand: (
@@ -916,8 +916,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
     }
     const multiplayer = clientContext.multiplayer
-    const handshake = clientContext.pendingMessages.splice(0)
-    Effect.runSync(Effect.flatMap(multiplayer.host.drainInbound, (messages) => Effect.forEach([...handshake, ...messages], (message) => applyNetworkMessage(multiplayer, message), { discard: true })))
+    Effect.runSync(Effect.flatMap(multiplayer.host.drainInbound, (messages) => Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })))
   }
   clientContext.ui.multiplayerStatus.hidden = clientContext.multiplayer === undefined
   clientContext.ui.multiplayerStatus.textContent = clientContext.multiplayer === undefined ? '' : 'Connecting to multiplayer server...'
@@ -2006,10 +2005,18 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       clientContext.ui.canvas.setAttribute('data-multiplayer-rejection', clientContext.state.multiplayerRejection)
     })
 
+  const applyServerMessages = (messages: ReadonlyArray<NetworkMessage>): Effect.Effect<void> => {
+    const multiplayer = clientContext.multiplayer
+    return multiplayer === undefined
+      ? Effect.void
+      : Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })
+  }
+
   installMultiplayerChatInputListeners(clientContext)
   return {
     enqueueMultiplayerPlayerMove,
     drainMultiplayerInbound,
+    applyServerMessages,
     sendVitalsCommand,
     sendPortalUseCommand,
     sendEndProgressCommand,

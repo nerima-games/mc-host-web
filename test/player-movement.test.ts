@@ -1,3 +1,4 @@
+import { markJoinedAtBoot } from '../apps/web/entrypoints/host-multiplayer'
 import { mutableState } from '../apps/web/mutable-state'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
@@ -59,7 +60,6 @@ const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed', joine
   const runtime = {
     query: { url: 'ws://example.test', player, name },
     host: {
-      connectionSnapshot: Effect.succeed(joined ? { _tag: 'Connected' } : undefined),
       transitionConnection: (event: unknown) => Effect.sync(() => { transitions.push(event) }),
       enqueueOutbound: (message: unknown) => Effect.sync(() => { outbound.push(message) }),
     },
@@ -69,6 +69,7 @@ const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed', joine
     },
     players: new Map(),
   } as unknown as NonNullable<H5aMovementContext['multiplayer']>
+  if (joined) markJoinedAtBoot(runtime)
   return { runtime, transitions, outbound, player, name }
 }
 

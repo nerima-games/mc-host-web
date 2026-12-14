@@ -180,7 +180,6 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
   })
 
   const context: MultiplayerClientContext = {
-    pendingMessages: [],
     multiplayer,
     ui: {
       canvas: { setAttribute: (name, value) => { canvasAttributes.set(name, value) } },

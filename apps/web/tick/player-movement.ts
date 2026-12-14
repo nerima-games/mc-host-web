@@ -6,6 +6,7 @@ import { Effect, Exit, Option, Ref, Result } from 'effect'
 import type { InputAction } from '@nerima-games/mc-render'
 import type { Vitals } from '@nerima-games/mc-sim'
 import type { H5aMovementContext, H5aMovementFrameInput, H5aMovementResult } from './h5a-context'
+import { hasJoinedAtBoot } from '../entrypoints/host-multiplayer'
 
 /**
  * Whether the vitals moved the way the survival-hunger tick reports work:
@@ -149,8 +150,7 @@ export const runTickPlayerMovement = (
   ) {
     const pose = Effect.runSync(context.playerApi.pose)
     const worldId = WorldId.make(Effect.runSync(context.playerApi.dimension))
-    // Boot joins before the world exists, to learn the server's seed.
-    if (Effect.runSync(multiplayer.host.connectionSnapshot)?._tag !== 'Connected') {
+    if (!hasJoinedAtBoot(multiplayer)) {
       Effect.runSync(multiplayer.host.transitionConnection({
         _tag: 'HandshakeSucceeded',
         player: multiplayer.query.player,

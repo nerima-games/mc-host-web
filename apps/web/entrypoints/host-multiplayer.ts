@@ -61,8 +61,15 @@ const PROVISIONAL_JOIN_AT = { x: 0, y: 64, z: 0 }
  * Joins the server before the world exists and waits for the `WorldSnapshot`
  * that carries the server's seed, so the world can be generated from it. The
  * frame loop has not started, so the inbound and outbound stages are run here.
- * The tick's join step sees the connection already `Connected` and sends nothing.
+ * The tick's join step skips a connection marked by `hasJoinedAtBoot`.
  */
+const joinedAtBoot = new WeakSet<object>()
+
+/** True once boot has sent this connection's `PlayerJoin`; the tick must not send another. */
+export const hasJoinedAtBoot = (multiplayer: object): boolean => joinedAtBoot.has(multiplayer)
+
+export const markJoinedAtBoot = (multiplayer: object): void => { joinedAtBoot.add(multiplayer) }
+
 export const joinHostForWorldSeed = async (
   connection: Started,
   world: WorldId,
@@ -90,6 +97,7 @@ export const joinHostForWorldSeed = async (
         at: PROVISIONAL_JOIN_AT,
       }))
       joined = true
+      markJoinedAtBoot(multiplayer)
     }
     await Effect.runPromise(multiplayerOutboundStage.run(DeltaTimeSecs(0)).pipe(Effect.provide(BrowserClockLayer)))
     await Effect.runPromise(multiplayerInboundStage.run(DeltaTimeSecs(0)).pipe(Effect.provide(BrowserClockLayer)))

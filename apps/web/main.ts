@@ -154,6 +154,7 @@ import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPla
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { resolveMotion } from './settings-view'
+import { observeHostTerrain } from './entrypoints/host-qa-terrain'
 import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
@@ -884,7 +885,6 @@ const bootGame = async (
 
   const multiplayerClientContext: MultiplayerClientContext = {
     multiplayer,
-    pendingMessages: [...worldHandshake.pending],
     ui: {
       canvas,
       multiplayerStatus,
@@ -1551,6 +1551,7 @@ const bootGame = async (
       setFishingResult,
       deleteItemMetadata,
       getActiveSeed: () => activeSeed,
+      observeTerrain: () => observeHostTerrain(currentChunkStore, activeSeed),
       getCurrentChunkContext: () => currentChunkContext,
       getSelectedHotbarIndex: inventoryInteractionState.selectedHotbarIndex.get,
       setSelectedHotbarIndex: inventoryInteractionState.selectedHotbarIndex.set,
@@ -1937,6 +1938,7 @@ const bootGame = async (
     })
   })()
 
+  Effect.runSync(multiplayerClientApi.applyServerMessages(worldHandshake.pending))
   stopBrowserPreview = await startHostPreview({
     container: gameShell,
     canvas,
