@@ -213,6 +213,60 @@ describe('session restoration', () => {
     })
   })
 
+  describe('server seed', () => {
+    type LoadedSession = Parameters<typeof initializeSessionWorld>[0]['loadedSession']
+    const head = (seed: number) => ({ state: { seed, entities: {} } })
+    const initializeWith = (
+      loadedSeed: number | undefined,
+      serverSeed: number | undefined,
+      loadSavedChunks: () => Promise<{ readonly chunks: ReadonlyArray<never> }>,
+    ) => initializeSessionWorld({
+      loadedSession: (loadedSeed === undefined ? Option.none() : Option.some(head(loadedSeed))) as LoadedSession,
+      initialDimension: 'overworld',
+      worldSeed: 42,
+      serverSeed,
+      loadSavedChunks,
+      makeWorld: async () => ({}),
+      restoreEntities: () => {},
+      snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
+      droppedItemLifetime: createDroppedItemLifetimeTracker(),
+      droppedItemMetadata: new Map(),
+      droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
+      droppedItemMetadataFromBehaviour: () => ({}),
+    })
+
+    it('uses the server seed, skips saved chunks and suspends saving when it differs from the saved seed', async () => {
+      let loads = 0
+      const world = Result.getOrThrow(await initializeWith(7, 99, async () => { loads += 1; return { chunks: [] } }))
+      expect(world.activeSeed).toBe(99)
+      expect(world.savingSuspended).toBe(true)
+      expect(world.restored).toBeUndefined()
+      expect(loads).toBe(0)
+    })
+
+    it('keeps loading and saving when the server seed equals the saved seed', async () => {
+      let loads = 0
+      const world = Result.getOrThrow(await initializeWith(7, 7, async () => { loads += 1; return { chunks: [] } }))
+      expect(world.activeSeed).toBe(7)
+      expect(world.savingSuspended).toBe(false)
+      expect(loads).toBe(1)
+    })
+
+    it('keeps loading and saving the saved seed without a server', async () => {
+      let loads = 0
+      const world = Result.getOrThrow(await initializeWith(7, undefined, async () => { loads += 1; return { chunks: [] } }))
+      expect(world.activeSeed).toBe(7)
+      expect(world.savingSuspended).toBe(false)
+      expect(loads).toBe(1)
+    })
+
+    it('uses the server seed for a new world without suspending saving', async () => {
+      const world = Result.getOrThrow(await initializeWith(undefined, 99, async () => { throw new Error('new worlds do not load session chunks') }))
+      expect(world.activeSeed).toBe(99)
+      expect(world.savingSuspended).toBe(false)
+    })
+  })
+
   it.each(['end', 'overworld', 'nether'] as const)('reloads a retained edited %s chunk before saving instead of regenerating it', async (dimension) => {
     const initialized = Result.getOrThrow(await initializeSessionWorld({
       loadedSession: Option.none(),

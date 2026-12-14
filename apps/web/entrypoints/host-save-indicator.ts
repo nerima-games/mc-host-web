@@ -18,7 +18,11 @@ export const requestHostSave = (context: {
   readonly saveStatus: () => SaveStatus
   readonly enterSaveState: (state: SaveState) => void
   readonly requestSave: () => Promise<void>
+  /** The world is not the saved one: nothing is written, no save state is shown, and the request fails. */
+  readonly suspended: boolean
 }): Promise<void> => {
+  // A resolved request would let `requestFlush` loop forever, since the saved generation never advances.
+  if (context.suspended) return Promise.reject(new Error('saving is suspended: the saved world was made from another seed'))
   // The autosave runs even when nothing changed; only a dirty session's
   // save is shown, so the indicator does not stay up forever.
   const indicate = context.dirtyGeneration() !== context.savedGeneration()

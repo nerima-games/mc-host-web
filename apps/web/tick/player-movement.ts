@@ -6,6 +6,7 @@ import { Effect, Exit, Option, Ref, Result } from 'effect'
 import type { InputAction } from '@nerima-games/mc-render'
 import type { Vitals } from '@nerima-games/mc-sim'
 import type { H5aMovementContext, H5aMovementFrameInput, H5aMovementResult } from './h5a-context'
+import { hasJoinedAtBoot } from '../entrypoints/host-multiplayer'
 
 /**
  * Whether the vitals moved the way the survival-hunger tick reports work:
@@ -149,17 +150,19 @@ export const runTickPlayerMovement = (
   ) {
     const pose = Effect.runSync(context.playerApi.pose)
     const worldId = WorldId.make(Effect.runSync(context.playerApi.dimension))
-    Effect.runSync(multiplayer.host.transitionConnection({
-      _tag: 'HandshakeSucceeded',
-      player: multiplayer.query.player,
-      world: worldId,
-    }))
-    Effect.runSync(multiplayer.host.enqueueOutbound({
-      _tag: 'PlayerJoin',
-      player: multiplayer.query.player,
-      name: multiplayer.query.name,
-      at: pose.feetPosition,
-    }))
+    if (!hasJoinedAtBoot(multiplayer)) {
+      Effect.runSync(multiplayer.host.transitionConnection({
+        _tag: 'HandshakeSucceeded',
+        player: multiplayer.query.player,
+        world: worldId,
+      }))
+      Effect.runSync(multiplayer.host.enqueueOutbound({
+        _tag: 'PlayerJoin',
+        player: multiplayer.query.player,
+        name: multiplayer.query.name,
+        at: pose.feetPosition,
+      }))
+    }
     context.state.multiplayerHandshakeComplete.set(true)
     context.pumpPlayerDamage()
     context.state.lastPlayerMoveSent.set({

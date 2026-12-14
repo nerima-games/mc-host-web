@@ -664,6 +664,8 @@ const decodeNetworkFurnace = (state: NetworkFurnaceState, known: FurnaceLocation
 export type MultiplayerClientApi = Readonly<{
   enqueueMultiplayerPlayerMove: (nowSecs: number) => void
   drainMultiplayerInbound: () => void
+  /** Applies messages received before the client existed, in order. */
+  applyServerMessages: (messages: ReadonlyArray<NetworkMessage>) => Effect.Effect<void>
   sendVitalsCommand: (action: Extract<NetworkMessage, { readonly _tag: 'PlayerVitalsCommand' }>['action']) => void
   sendPortalUseCommand: (portal: MultiplayerPosition, tag: 'EndPortalUseCommand' | 'NetherPortalUseCommand') => boolean
   sendEndProgressCommand: (
@@ -2003,10 +2005,18 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       clientContext.ui.canvas.setAttribute('data-multiplayer-rejection', clientContext.state.multiplayerRejection)
     })
 
+  const applyServerMessages = (messages: ReadonlyArray<NetworkMessage>): Effect.Effect<void> => {
+    const multiplayer = clientContext.multiplayer
+    return multiplayer === undefined
+      ? Effect.void
+      : Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })
+  }
+
   installMultiplayerChatInputListeners(clientContext)
   return {
     enqueueMultiplayerPlayerMove,
     drainMultiplayerInbound,
+    applyServerMessages,
     sendVitalsCommand,
     sendPortalUseCommand,
     sendEndProgressCommand,

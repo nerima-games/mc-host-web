@@ -68,6 +68,12 @@ export type SessionEntityRosterMergeFailure = EntitySerialExhausted | SessionEnt
 
 export type SessionWorldInitialization<World> = {
   readonly activeSeed: number
+  /**
+   * True when the server's seed differs from the loaded session's. The saved
+   * chunks were generated from another seed, so they are not read, and the
+   * host must not write this world over the saved one.
+   */
+  readonly savingSuspended: boolean
   readonly initialKnownChunks: ReadonlyArray<DimensionChunk>
   readonly restored: { readonly chunks: ReadonlyArray<DimensionChunk> } | undefined
   readonly world: World
@@ -92,6 +98,8 @@ export const initializeSessionWorld = async <
   readonly loadedSession: Option.Option<Head>
   readonly initialDimension: Dimension
   readonly worldSeed: number
+  /** The seed a multiplayer server announced; it owns the world and wins over a saved seed. */
+  readonly serverSeed?: number | undefined
   readonly loadSavedChunks: (
     session: Head,
     dimension: Dimension,
@@ -109,12 +117,12 @@ export const initializeSessionWorld = async <
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
   readonly droppedItemMetadataFromBehaviour: (behaviour: unknown) => DroppedItemMetadata
 }): Promise<Result.Result<SessionWorldInitialization<World>, SessionEntityRosterMergeFailure>> => {
-  const activeSeed = Option.isSome(context.loadedSession)
-    ? context.loadedSession.value.state.seed
-    : context.worldSeed
+  const savedSeed = Option.isSome(context.loadedSession) ? context.loadedSession.value.state.seed : undefined
+  const savingSuspended = context.serverSeed !== undefined && savedSeed !== undefined && savedSeed !== context.serverSeed
+  const activeSeed = context.serverSeed ?? savedSeed ?? context.worldSeed
   const generatedSource = generatedChunkSource(NoiseSeed(activeSeed))
   const endSource = generatedDimensionChunkSource(NoiseSeed(activeSeed), 'end')
-  const restored = Option.isSome(context.loadedSession)
+  const restored = Option.isSome(context.loadedSession) && !savingSuspended
     ? await context.loadSavedChunks(context.loadedSession.value, context.initialDimension, generatedSource)
     : undefined
   const initialKnownChunks = (restored?.chunks ?? []).map(({ dimension, chunk }) => ({
@@ -231,6 +239,7 @@ export const initializeSessionWorld = async <
 
   return Result.succeed({
     activeSeed,
+    savingSuspended,
     initialKnownChunks,
     rememberRetainedChunk,
     restored,

@@ -226,6 +226,7 @@ import {
 import type { OwnerBackedWorld } from './owner-backed-services'
 import { type SessionSaveCoordinator } from './session-save-coordinator'
 import { type AudioRuntime } from './audio-runtime'
+import type { TerrainObservation } from './entrypoints/host-qa-terrain'
 
 /**
  * A QA command published by a module that owns it. Kept in sync with
@@ -404,6 +405,7 @@ type QaSurfaceDeps = {
     readonly deleteItemMetadata: (key: string) => void
 
     readonly getActiveSeed: () => number
+    readonly observeTerrain: () => TerrainObservation
     readonly getCurrentChunkContext: () => QaChunkContext
     readonly getSelectedHotbarIndex: () => number
     readonly setSelectedHotbarIndex: (index: number) => void
@@ -1169,6 +1171,13 @@ export const makeQaSurface = (
       },
     },
     {
+      namespace: 'world',
+      observe: {
+        terrain: frameOperation('terrain', Schema.Null, () => observeTerrain()),
+      },
+      command: {},
+    },
+    {
       namespace: 'persistence',
       observe: {},
       command: { flush: makeQaOperation('flush', Schema.Null, () => requestFlush()) },
@@ -1259,6 +1268,7 @@ export const makeQaSurface = (
     setFishingResult,
     deleteItemMetadata,
     getActiveSeed,
+    observeTerrain,
     getCurrentChunkContext,
     getSelectedHotbarIndex,
     setSelectedHotbarIndex,
