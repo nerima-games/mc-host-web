@@ -1,17 +1,17 @@
-import { BlockAddressSchema, BlockAxis, WorldId, blockPosition, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
+import { BlockAddressSchema, BlockAxis, BlockId, WorldId, blockIdOf, blockPosition, capabilitiesOfBlockId, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
 import { bonusChestStructureId, containerStorageOwnerRegistration, EntitySerial, makeContainerStorageService, makeWorldCommitCoordinator, rollBonusChestSlots, WorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { blockIndex, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { bonusChestPlan, initializeBonusChest } from '../apps/web/bonus-chest'
+import { applyBonusChestPlan, bonusChestPlan, initializeBonusChest, surfaceYForColumn } from '../apps/web/bonus-chest'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { EMPTY_ENTITY_ROSTERS } from '../apps/web/session-persistence'
 
-const createSession = async (seed: number, enabled: boolean, loaded = false) => Result.getOrThrow(await initializeSessionWorld({
+const createSession = async (seed: number, enabled: boolean, loaded = false, serverSeed?: number) => Result.getOrThrow(await initializeSessionWorld({
   loadedSession: loaded ? Option.some({ state: { seed, entities: EMPTY_ENTITY_ROSTERS } }) : Option.none(),
-  initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled,
+  initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled, serverSeed,
   loadSavedChunks: async () => ({ chunks: [] }),
   makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
   restoreEntities: () => {},
@@ -54,6 +54,13 @@ describe('bonus chest', () => {
     await Effect.runPromise(reloaded.world.inventory.restoreContainerStorage(saved))
     expect(reloaded.bonusChest).toEqual(Option.none())
     expect(await Effect.runPromise(reloaded.world.inventory.containerSnapshotAt('overworld', position))).toEqual(afterTaking)
+    const original = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(chunkCoordOfBlock(position)))
+    const localX = ((position.x % 16) + 16) % 16
+    const localZ = ((position.z % 16) + 16) % 16
+    const atChest = BlockId(original.blocks[blockIndex(localX, position.y, localZ)] ?? 0)
+    const belowChest = BlockId(original.blocks[blockIndex(localX, position.y - 1, localZ)] ?? 0)
+    expect(Result.getOrThrow(capabilitiesOfBlockId(atChest)).replaceable).toBe(true)
+    expect(Result.getOrThrow(capabilitiesOfBlockId(belowChest)).validSpawnSurface).toBe(true)
     const source = session.chunkSourceFor('overworld')
     const netherSource = session.chunkSourceFor('nether')
     const markerCoord = chunkCoordOfBlock(position)
@@ -67,6 +74,8 @@ describe('bonus chest', () => {
       const z = ((placement.z % 16) + 16) % 16
       expect(chunk.blocks[blockIndex(x, placement.y, z)]).toBe(placement.block)
       expect(chunk.blocks[blockIndex(x, placement.y - 1, z)]).not.toBe(0)
+      const generated = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(coord))
+      expect(placement.y).toBe(surfaceYForColumn((y) => generated.blocks[blockIndex(x, y, z)] ?? 0) + 1)
       expect(placement.y - 1).toBeGreaterThanOrEqual(DEFAULT_TERRAIN_LEVELS.seaLevel)
     }
     expect(bonusChestPlan(seed, spawn)).toEqual(Option.some(plan))
@@ -92,6 +101,38 @@ describe('bonus chest', () => {
     const session = await createSession(0, false)
     expect(session.bonusChest).toEqual(Option.none())
     expect((await Effect.runPromise(session.world.inventory.containerStorageSnapshot)).containers).toEqual([])
+  })
+
+  it('accepts a footprint at sea level', () => {
+    const plan = Option.getOrThrow(bonusChestPlan(7, { x: BlockAxis(0), z: BlockAxis(0) }))
+    expect(plan.origin).toEqual({ x: 2, y: 64, z: 3 })
+    expect(Math.min(...plan.blocks.map(({ y }) => y - 1))).toBe(DEFAULT_TERRAIN_LEVELS.seaLevel)
+  })
+
+  it('preserves original structure metadata and adds the loot marker', async () => {
+    const plan = Option.getOrThrow(bonusChestPlan(0, { x: BlockAxis(0), z: BlockAxis(0) }))
+    const position = blockPosition(plan.origin.x, plan.origin.y, plan.origin.z)
+    const chunk = await Effect.runPromise(generatedChunkSource(NoiseSeed(0))(chunkCoordOfBlock(position)))
+    const marker = { ...plan.markers[0]!, structureId: 'original', structureKind: 'bonus-chest' as const }
+    const original = { ...chunk, naturalStructureIds: ['original'], naturalStructureMarkers: [marker] }
+    const result = applyBonusChestPlan(original, plan)
+    expect(result.naturalStructureIds).toContain('original')
+    expect(result.naturalStructureIds).toContain(plan.id)
+    expect(result.naturalStructureMarkers).toContainEqual(marker)
+    expect(result.naturalStructureMarkers).toContainEqual({ ...plan.markers[0], structureId: plan.id, structureKind: 'bonus-chest' })
+  })
+
+  it('does not plan a chest when the server supplies the seed', async () => {
+    const session = await createSession(0, true, false, 0)
+    expect(session.bonusChest).toEqual(Option.none())
+  })
+
+  it('scans past fluids and vegetation down to the bottom of a column', () => {
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    const lava = Option.getOrThrow(blockIdOf('lava'))
+    const leaves = Option.getOrThrow(blockIdOf('oak_leaves'))
+    expect(surfaceYForColumn((y) => y === 12 ? stone : y === 13 ? lava : leaves)).toBe(12)
+    expect(surfaceYForColumn((y) => y === 0 ? stone : leaves)).toBe(0)
   })
 
   it('rolls from the structure id supplied to the container service', async () => {
