@@ -12,6 +12,8 @@ import {
   failingStorageLayer,
 } from '@nerima-games/mc-save'
 import {
+  BlockAxis,
+  blockPosition,
   ChunkAxis,
   CHUNK_SIZE_XZ,
   chunkCoord,
@@ -69,6 +71,7 @@ import {
   type SessionHead,
   type SessionState,
 } from '../apps/web/session-persistence'
+import { bonusChestPlan, initializeBonusChest } from '../apps/web/bonus-chest'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { initializeSessionWorld } from '../apps/web/session-world'
@@ -643,6 +646,29 @@ const generatedSessionState = async (): Promise<SessionState> => {
     end: EMPTY_END_STATE,
   }
 }
+
+describe('bonus chest session save', () => {
+  it('does not refill removed items after the session save and load', async () => {
+    const world = await Effect.runPromise(makeGeneratedWorld({ seed: 1 }))
+    const plan = Option.getOrThrow(bonusChestPlan(1, { x: BlockAxis(0), z: BlockAxis(0) }))
+    await Effect.runPromise(initializeBonusChest(world.inventory, plan))
+    const position = blockPosition(plan.origin.x, plan.origin.y, plan.origin.z)
+    const chest = await Effect.runPromise(world.inventory.containerSnapshotAt('overworld', position))
+    const slot = chest?.slots.findIndex((item) => item !== null) ?? -1
+    expect(slot).toBeGreaterThanOrEqual(0)
+    await Effect.runPromise(world.inventory.extractOneContainerItemAt('overworld', position, slot))
+    const savedContainers = await Effect.runPromise(world.inventory.containerStorageSnapshot)
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const layer = Layer.succeed(StoragePort, storage)
+    const state = { ...await generatedSessionState(), containerStorage: savedContainers }
+    await Effect.runPromise(Effect.provide(saveSession({ sessionId: 'bonus', revision: 'r1', metadata: { name: 'Bonus', mode: 'survival' }, state, chunks: [] }), layer))
+    const head = Option.getOrThrow(await Effect.runPromise(Effect.provide(loadSession('bonus'), layer)))
+    const restored = await Effect.runPromise(makeGeneratedWorld({ seed: 1 }))
+    await Effect.runPromise(restored.inventory.restoreContainerStorage(head.state.containerStorage))
+    await Effect.runPromise(initializeBonusChest(restored.inventory, plan))
+    expect(await Effect.runPromise(restored.inventory.containerStorageSnapshot)).toEqual(savedContainers)
+  })
+})
 
 describe('session save failure messages', () => {
   // The host's publish: Effect.runPromise over saveSession, so a coordinator

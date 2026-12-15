@@ -59,6 +59,14 @@ describe('session navigation', () => {
     })
   })
 
+  it('accepts only true for the bonus chest creation option', () => {
+    const route = '?session=world-123&create=1&name=World&mode=survival'
+    expect(readSessionRoute(`${route}&bonusChest=true`)).toMatchObject({ kind: 'create', bonusChest: true })
+    for (const value of ['false', '1', '']) {
+      expect(readSessionRoute(`${route}&bonusChest=${value}`)).toBeUndefined()
+    }
+  })
+
   it('accepts Creative creation routes', () => {
     const href = createSessionHref('creative-world', {
       name: 'Creative World',

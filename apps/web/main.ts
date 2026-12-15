@@ -82,7 +82,7 @@
  * block edits and mc-render meshing all observe the same mc-worldgen store;
  * dirty chunk notifications are the only render synchronization path.
  */
-import { Context, Effect, Layer, Result, Schema, Scope } from 'effect'
+import { Context, Effect, Layer, Option, Result, Schema, Scope } from 'effect'
 import { QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import {
   BlockAxis,
@@ -173,6 +173,7 @@ import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHo
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
 import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
+import { initializeBonusChest } from './bonus-chest'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
@@ -455,6 +456,7 @@ const bootGame = async (
     loadedSession,
     initialDimension,
     worldSeed: WORLD_SEED,
+    bonusChestEnabled: route.kind === 'create' && route.bonusChest === true,
     serverSeed: worldHandshake.seed,
     storageContext,
     runStorage,
@@ -466,6 +468,7 @@ const bootGame = async (
   if (sessionWorld === undefined) return
   const {
     activeSeed,
+    bonusChest,
     savingSuspended,
     initialKnownChunks,
     rememberRetainedChunk,
@@ -492,6 +495,7 @@ const bootGame = async (
   })
   // Containers are not owner state, so they are still restored locally.
   await restoreHostInitialWorld(loadedSessionState, isCreativeMode, world.inventory)
+  if (Option.isSome(bonusChest)) await Effect.runPromise(initializeBonusChest(world.inventory, bonusChest.value))
   // A WorldWriteBatch names its dimension by the branded DimensionId. Every
   // host Dimension is a DimensionIdSchema input, so the three ids are decoded
   // once here and a decode failure stops the boot like any other.

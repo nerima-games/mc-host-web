@@ -9,7 +9,7 @@ const SESSION_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/u
 
 export type SessionRoute =
   | { readonly kind: 'load'; readonly sessionId: string }
-  | { readonly kind: 'create'; readonly sessionId: string; readonly metadata: SessionMetadata }
+  | { readonly kind: 'create'; readonly sessionId: string; readonly metadata: SessionMetadata; readonly bonusChest?: boolean }
 
 const sessionNameSlug = (name: string): string => {
   const slug = name
@@ -44,18 +44,20 @@ export const readSessionRoute = (search: string): SessionRoute | undefined => {
   const create = parameters.get('create')
   const name = parameters.get('name')
   const mode = parameters.get('mode')
+  const bonusChest = parameters.get('bonusChest')
   const normalizedName = name === null ? undefined : normalizeWorldName(name)
-  const hasCreationParameter = create !== null || name !== null || mode !== null
+  const hasCreationParameter = create !== null || name !== null || mode !== null || bonusChest !== null
   if (!hasCreationParameter) return { kind: 'load', sessionId }
   if (
     create !== '1'
     || normalizedName === undefined
     || (mode !== 'survival' && mode !== 'creative')
+    || (bonusChest !== null && bonusChest !== 'true')
   ) {
     return undefined
   }
 
-  return { kind: 'create', sessionId, metadata: { name: normalizedName, mode } }
+  return { kind: 'create', sessionId, metadata: { name: normalizedName, mode }, ...(bonusChest === 'true' ? { bonusChest: true } : {}) }
 }
 
 export const sessionHref = (sessionId: string): string =>

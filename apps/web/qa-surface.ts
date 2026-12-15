@@ -1114,13 +1114,17 @@ export const makeQaSurface = (
             y: Math.sin(currentPose.pitchRadians),
             z: -Math.cos(currentPose.yawRadians) * horizontal,
           }
-          const eyeY = Math.floor(currentPose.feetPosition.y + EYE_LEVEL_OFFSET)
-          for (let zOffset = 0; zOffset >= -3; zOffset -= 1) {
-            Effect.runSync(currentChunkStore.setBlock(blockPosition(
-              Math.floor(currentPose.feetPosition.x),
-              eyeY,
-              Math.floor(currentPose.feetPosition.z) + zOffset,
-            ), blockIdOf('air')))
+          // The spawn column can be submerged, and water in the feet cell lifts the
+          // player out of melee reach, so the feet row is cleared with the eye row.
+          const feetY = Math.floor(currentPose.feetPosition.y)
+          for (const eyeY of [feetY, Math.floor(currentPose.feetPosition.y + EYE_LEVEL_OFFSET)]) {
+            for (let zOffset = 0; zOffset >= -3; zOffset -= 1) {
+              Effect.runSync(currentChunkStore.setBlock(blockPosition(
+                Math.floor(currentPose.feetPosition.x),
+                eyeY,
+                Math.floor(currentPose.feetPosition.z) + zOffset,
+              ), blockIdOf('air')))
+            }
           }
           Effect.runSync(
             world.entities.spawn({
@@ -2465,7 +2469,7 @@ export const makeQaSurface = (
       x += 1
     ) {
       for (
-        let z = Math.floor(pose.feetPosition.z - PLAYER_HALF_WIDTH);
+        let z = Math.floor(target.z);
         z <= Math.floor(pose.feetPosition.z + PLAYER_HALF_WIDTH);
         z += 1
       ) {
