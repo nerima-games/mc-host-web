@@ -1,0 +1,24 @@
+id: no-novice-observation-import
+language: TypeScript
+severity: error
+files:
+  - "e2e/drivers/novice/**/*.ts"
+  - "e2e/drivers/novice-phrases.ts"
+message: Novice drivers must not import observation or gameplay modules.
+rule:
+  any:
+    - all:
+        - any:
+            - kind: import_statement
+            - kind: export_statement
+        - has:
+            field: source
+            regex: '(?:["\x27/]|-)(?:observe(?:\.[cm]?[jt]s)?|gameplay(?:[./-][^"\x27]*)?)["\x27]$'
+    - all:
+        - any:
+            - pattern: import($SOURCE)
+            - pattern: require($SOURCE)
+        - has:
+            kind: string
+            regex: '(?:["\x27/]|-)(?:observe(?:\.[cm]?[jt]s)?|gameplay(?:[./-][^"\x27]*)?)["\x27]$'
+            stopBy: end
