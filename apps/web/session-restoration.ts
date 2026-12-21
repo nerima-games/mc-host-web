@@ -31,7 +31,7 @@ export type GeneratedOwnerState = Readonly<{
  * schema rather than asserted to be a `PlayerPose`.
  */
 export const gameplayOwnerInitialState = (
-  loaded: Pick<SessionState, 'dimension' | 'player' | 'storage' | 'vitals' | 'villagers' | 'brewing' | 'statusEffects' | 'crops'> | undefined,
+  loaded: Pick<SessionState, 'dimension' | 'player' | 'storage' | 'vitals' | 'villagers' | 'brewing' | 'statusEffects' | 'crops' | 'maps'> | undefined,
   generated: GeneratedOwnerState,
   entities: MobRoster,
 ): Result.Result<GameplayOwnerInitialState, Schema.SchemaError> => {
@@ -64,6 +64,7 @@ export const gameplayOwnerInitialState = (
       brewing: loaded.brewing,
       statusEffects: loaded.statusEffects,
       crops: loaded.crops,
+      maps: loaded.maps,
     }),
   )
 }

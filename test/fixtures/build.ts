@@ -249,6 +249,7 @@ const originOf = (scene: Scene): Origin => scene.pad ? { x: STAGE_X, z: STAGE_Z 
 const stateOf = (scene: Scene, floorY: number): SessionState => {
   const origin = originOf(scene)
   return {
+    ...emptySessionFields,
     seed: WORLD_SEED,
     dimension: 'overworld',
     player: {
@@ -494,3 +495,4 @@ const main = (): void => {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()
+import { emptySessionFields } from './u9-session'

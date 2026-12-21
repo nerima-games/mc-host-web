@@ -15,6 +15,7 @@ import {
   BlockAxis,
   blockPosition,
   ChunkAxis,
+  MapId,
   CHUNK_SIZE_XZ,
   chunkCoord,
   EntityHealthPoints,
@@ -25,6 +26,9 @@ import {
 } from '@nerima-games/mc-kernel'
 import {
   CropSnapshotSchema,
+  MapLedgerSchema,
+  MapSnapshotSchema,
+  itemStack,
   emptyBrewingState,
   EntitySerial,
   makeWorldCommitCoordinator,
@@ -42,6 +46,7 @@ import {
 } from '@nerima-games/mc-worldgen'
 import {
   GAMEPLAY_CROPS_OWNER_ID,
+  GAMEPLAY_MAPS_OWNER_ID,
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
@@ -447,6 +452,7 @@ describe('owner-backed save state', () => {
   it('round-trips growing and mature crops across dimensions through owner saves and the session schema', async () => {
     const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
     const loaded: SessionState = {
+      ...emptySessionFields,
       seed: 1,
       dimension: 'overworld',
       player: await Effect.runPromise(generated.player.pose),
@@ -514,7 +520,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(18)
+    expect(SESSION_FORMAT_VERSION).toBe(19)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -627,6 +633,7 @@ describe('owner-backed save state', () => {
 const generatedSessionState = async (): Promise<SessionState> => {
   const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
   return {
+    ...emptySessionFields,
     seed: 1,
     dimension: 'overworld',
     player: await Effect.runPromise(generated.player.pose),
@@ -646,6 +653,43 @@ const generatedSessionState = async (): Promise<SessionState> => {
     end: EMPTY_END_STATE,
   }
 }
+
+it('round-trips a map and its item through the owner and storage adapter in isolated worlds', async () => {
+  const storage = await Effect.runPromise(makeInMemoryStorage)
+  const layer = Layer.succeed(StoragePort, storage)
+  const base = await generatedSessionState()
+  const maps = Schema.decodeUnknownSync(MapSnapshotSchema)({
+    version: 1, nextId: 2, maps: [{ id: 1, dimension: 'overworld', center: { x: 0, z: 0 }, scale: 0,
+      pixels: Buffer.alloc(16_384, 7).toString('base64') }],
+  })
+  const filled = Result.getOrThrow(itemStack('filled_map', 1))
+  const slots = [...base.storage.inventory.slots]
+  slots[27] = { ...filled, components: { ...filled.components, mapId: MapId(1) } }
+  const state: SessionState = { ...base, maps, storage: { ...base.storage, inventory: { slots } },
+    worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: position(PositionAxis(2), PositionAxis(70), PositionAxis(3)) } }
+  const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+  const generated = { pose: await Effect.runPromise(world.player.pose), dimension: state.dimension, storage: state.storage, vitals: state.vitals }
+  const initial = Result.getOrThrow(gameplayOwnerInitialState(state, generated, { entities: [], nextSerial: EntitySerial(0) }))
+  const owners = Result.getOrThrow(gameplayOwnerRegistrations(initial))
+  const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: Schema.decodeUnknownSync(WorldIdSchema)('map-world'), owners }))
+  const owned = await Effect.runPromise(snapshotOwnedSessionState(coordinator, {
+    player: GAMEPLAY_PLAYER_OWNER_ID, playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+    vitals: GAMEPLAY_VITALS_OWNER_ID, entities: GAMEPLAY_ENTITIES_OWNER_ID,
+  }, () => EMPTY_ENTITY_ROSTERS))
+  expect(owned.maps).toEqual(maps)
+  const saved = { ...state, ...owned }
+  await Effect.runPromise(saveSession({ sessionId: 'map-world', revision: 'r1', metadata: { name: 'Map World', mode: 'survival' }, state: saved, chunks: [] }).pipe(Effect.provide(layer)))
+  await Effect.runPromise(saveSession({ sessionId: 'other-world', revision: 'r1', metadata: { name: 'Other World', mode: 'survival' }, state: base, chunks: [] }).pipe(Effect.provide(layer)))
+  const reopened = Option.getOrThrow(await Effect.runPromise(loadSession('map-world').pipe(Effect.provide(layer))))
+  const other = Option.getOrThrow(await Effect.runPromise(loadSession('other-world').pipe(Effect.provide(layer))))
+  expect(reopened.state.storage.inventory.slots[27]?.components.mapId).toBe(1)
+  expect(reopened.state.maps).toEqual(maps)
+  expect(reopened.state.worldSpawn).toEqual(state.worldSpawn)
+  expect(other.state.maps).toEqual(emptySessionFields.maps)
+  const restored = Result.getOrThrow(gameplayOwnerInitialState(reopened.state, generated, { entities: [], nextSerial: EntitySerial(0) }))
+  const restoredCoordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: Schema.decodeUnknownSync(WorldIdSchema)('reopened'), owners: Result.getOrThrow(gameplayOwnerRegistrations(restored)) }))
+  expect((await Effect.runPromise(restoredCoordinator.snapshot(GAMEPLAY_MAPS_OWNER_ID, MapLedgerSchema))).state.maps[0]?.pixels[0]).toBe(7)
+})
 
 describe('bonus chest session save', () => {
   it('does not refill removed items after the session save and load', async () => {
@@ -710,7 +754,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(19),
+      version: SaveFormatVersion(20),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
@@ -724,7 +768,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 19, currentVersion: 18 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 20, currentVersion: 19 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )
@@ -965,3 +1009,4 @@ describe('session save yielding between chunks', () => {
     }
   })
 })
+import { emptySessionFields } from './fixtures/u9-session'

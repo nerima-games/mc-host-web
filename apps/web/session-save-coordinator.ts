@@ -4,6 +4,8 @@ import { StorageError } from '@nerima-games/mc-save'
 import { chunkSnapshotOf } from '@nerima-games/mc-worldgen'
 import {
   CropSnapshotSchema,
+  MapLedgerSchema,
+  snapshotMapLedger,
   PlayerServiceSnapshotSchema,
   PlayerStorageSnapshotSchema,
   type ReplicatedOwnerUnknown,
@@ -12,6 +14,7 @@ import {
 import {
   ExperienceOrbVitalsOwnerSnapshotSchema,
   GAMEPLAY_CROPS_OWNER_ID,
+  GAMEPLAY_MAPS_OWNER_ID,
   GameplayEntityRosterSchema,
   type GameplayEntityRoster,
 } from '@nerima-games/mx-gameplay'
@@ -20,7 +23,7 @@ import { poseOfPlayerOwner, type OwnerBackedOwnerIds } from './owner-backed-serv
 import { SessionIncompatibleError, type DimensionChunk, type SessionState } from './session-persistence'
 
 /** The saved fields whose source of truth is a coordinator owner. */
-export type OwnedSessionState = Pick<SessionState, 'dimension' | 'player' | 'storage' | 'vitals' | 'entities' | 'crops'>
+export type OwnedSessionState = Pick<SessionState, 'dimension' | 'player' | 'storage' | 'vitals' | 'entities' | 'crops' | 'maps'>
 
 /**
  * Read the owner-held part of a save straight from the owners, so a save
@@ -38,6 +41,7 @@ export const snapshotOwnedSessionState = (
     const vitals = yield* coordinator.snapshot(ownerIds.vitals, ExperienceOrbVitalsOwnerSnapshotSchema)
     const entities = yield* coordinator.snapshot(ownerIds.entities, GameplayEntityRosterSchema)
     const crops = yield* coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)
+    const maps = yield* coordinator.snapshot(GAMEPLAY_MAPS_OWNER_ID, MapLedgerSchema)
     return {
       dimension: player.pose.feetPosition.dimension,
       player: poseOfPlayerOwner(player),
@@ -45,6 +49,7 @@ export const snapshotOwnedSessionState = (
       vitals: vitals.state.vitals,
       entities: entityRostersOf(entities.state),
       crops: crops.state,
+      maps: snapshotMapLedger(maps.state),
     }
   })
 

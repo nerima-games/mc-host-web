@@ -485,7 +485,7 @@ const bootGame = async (
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
   })
   if (hostOwners === undefined) return
-  const { initialSpawnPose, initialSpawnDimension, time, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
+  const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
   const { debugOverlay, dispose: disposeDebugOverlay } = createHostDebugOverlay({
     gameShell,
     player: world.player,
@@ -615,6 +615,7 @@ const bootGame = async (
       owned: () => snapshotOwnedSessionState(hostWorldWrite.coordinator, ownerIds, snapshotEntityRosters),
       containerStorage: world.inventory.containerStorageSnapshot,
       time: time.snapshot,
+      worldSpawn: worldSpawn.snapshot,
       weather: weather.snapshot,
       levers: () => [...leverStates.values()],
       furnaces: () => [...furnaceStates.values()],

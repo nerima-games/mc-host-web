@@ -1,6 +1,6 @@
 import { Context, Deferred, Effect, Option, Result, Schema } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, EntitySerial, emptyBrewingState } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
@@ -8,8 +8,21 @@ import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoi
 import { describe, expect, it, vi } from 'vitest'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { decodeHostDimensionIds, streamInitialHostChunks } from '../apps/web/entrypoints/host-dimension'
+import { initializeHostOwners } from '../apps/web/entrypoints/host-world'
 
 describe('host startup', () => {
+  it('records the selected generated spawn when starting a new world', async () => {
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const failBoot = vi.fn()
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState: undefined,
+      initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'spawn-test',
+      getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
+    expect(host).toBeDefined()
+    if (host === undefined) return
+    expect(await Effect.runPromise(host.worldSpawn.snapshot)).toEqual({ version: 1, kind: 'known',
+      dimension: host.initialSpawnDimension, position: host.initialSpawnPose.feetPosition })
+    expect(failBoot).not.toHaveBeenCalled()
+  })
   it('runs deferred input at the next frame boundary', async () => {
     const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
     const events: Array<string> = []
@@ -37,6 +50,7 @@ describe('host save startup wiring', () => {
   it('waits for the frame lock and publishes the latest state', async () => {
     const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
     const state: SessionState = {
+      ...emptySessionFields,
       seed: 1,
       dimension: 'overworld',
       player: await Effect.runPromise(generated.player.pose),
@@ -68,13 +82,14 @@ describe('host save startup wiring', () => {
     const onFailure = vi.fn()
     const readOwned = vi.fn(() => Effect.succeed({
       dimension: state.dimension, player: state.player, storage: state.storage,
-      vitals: state.vitals, entities: state.entities, crops: state.crops,
+      vitals: state.vitals, entities: state.entities, crops: state.crops, maps: state.maps,
     }))
     const snapshot = vi.fn(() => ({
       seed: state.seed,
       owned: readOwned,
       containerStorage: Effect.succeed(state.containerStorage),
       time: Effect.succeed(state.time),
+      worldSpawn: Effect.succeed(state.worldSpawn),
       weather: Effect.succeed(state.weather),
       levers: () => state.redstone.levers,
       furnaces: () => state.furnaces,
@@ -134,3 +149,4 @@ describe('host save startup wiring', () => {
     expect(saveState.savedGeneration.get()).toBe(2)
   })
 })
+import { emptySessionFields } from './fixtures/u9-session'

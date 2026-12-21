@@ -122,6 +122,7 @@ const flintAndSteelSlots = () => {
 }
 
 const sessionState = (seed: number): SessionState => ({
+  ...emptySessionFields,
   seed,
   dimension: 'overworld',
   player: {
@@ -553,6 +554,21 @@ const controlledStorage = (): ControlledStorage => {
 }
 
 describe('session persistence', () => {
+  it.effect('migrates a v18 save to empty maps and unknown world spawn', () => {
+    const storage = controlledStorage()
+    const { maps: _maps, worldSpawn: _worldSpawn, ...oldState } = storedRecord(sessionState(42))
+    storage.setEnvelope(sessionHeadKey('v18-map'), {
+      format: SESSION_FORMAT_NAME, version: 18,
+      payload: { sessionId: 'v18-map', revision: 'r1', metadata: defaultMetadata, state: oldState, chunks: [] },
+    })
+    return Effect.gen(function* () {
+      const loaded = Option.getOrThrow(yield* loadSession('v18-map'))
+      expect(loaded.state.maps).toEqual(emptySessionFields.maps)
+      expect(loaded.state.worldSpawn).toEqual({ version: 1, kind: 'unknown' })
+      expect(loaded.state.time).toEqual(sessionState(42).time)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('round-trips session state and its revision manifest', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
@@ -667,6 +683,8 @@ describe('session persistence', () => {
     const storage = controlledStorage()
     const state = sessionState(42)
     const invalidStates = [
+      storedStateWith(state, { maps: { version: 1, nextId: 0, maps: [] } }),
+      storedStateWith(state, { worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: { x: 'bad', y: 0, z: 0 } } }),
       storedStateWith(state, {
         brewing: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: -1, brewProgressSecs: 0 },
       }),
@@ -741,7 +759,7 @@ describe('session persistence', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'unsupported-version',
           storedVersion: version,
-          currentVersion: 18,
+          currentVersion: 19,
         })
       }
     }).pipe(Effect.provide(storage.layer))
@@ -992,8 +1010,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 19,
-        currentVersion: 18,
+        storedVersion: 20,
+        currentVersion: 19,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -1889,6 +1907,8 @@ describe('session persistence', () => {
       return Effect.gen(function* () {
         expect(envelope.version).toBe(17)
         const loaded = Option.getOrThrow(yield* loadSession('v17-stackless-fixture'))
+        expect(loaded.state.maps).toEqual(emptySessionFields.maps)
+        expect(loaded.state.worldSpawn).toEqual({ version: 1, kind: 'unknown' })
 
         expect(loaded.state.furnaces).toEqual([{
           dimension: 'overworld',
@@ -2267,13 +2287,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 19,
-      currentVersion: 18,
+      storedVersion: 20,
+      currentVersion: 19,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 19))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 20))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2299,7 +2319,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 18,
+      currentVersion: 19,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {
@@ -2692,3 +2712,4 @@ describe('session checkpoint and compatibility', () => {
   })
 })
 
+import { emptySessionFields } from './fixtures/u9-session'

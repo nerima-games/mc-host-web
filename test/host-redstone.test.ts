@@ -27,6 +27,7 @@ describe('host redstone state', () => {
     const head: SessionHead = {
       sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival' }, chunks: [],
       state: {
+        ...emptySessionFields,
         seed: 1, dimension: 'overworld', player: await Effect.runPromise(generated.player.pose),
         storage: await Effect.runPromise(generated.inventory.storageSnapshot),
         containerStorage: await Effect.runPromise(generated.inventory.containerStorageSnapshot),
@@ -55,3 +56,4 @@ describe('host redstone state', () => {
     expect({ x: cell.x, y: cell.y, z: cell.z }).toEqual({ x: 4, y: 64, z: -7 })
   })
 })
+import { emptySessionFields } from './fixtures/u9-session'
