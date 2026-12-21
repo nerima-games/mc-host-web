@@ -1,5 +1,5 @@
 import { emptySessionFields } from './fixtures/u9-session'
-import { Context, Deferred, Effect, Option, Result, Schema } from 'effect'
+import { Context, Deferred, Effect, Option, Ref, Result, Schema } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
 import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
@@ -9,9 +9,20 @@ import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoi
 import { describe, expect, it, vi } from 'vitest'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { decodeHostDimensionIds, streamInitialHostChunks } from '../apps/web/entrypoints/host-dimension'
-import { initializeHostOwners } from '../apps/web/entrypoints/host-world'
+import { initializeHostOwners, restoreHostPassiveSpawn } from '../apps/web/entrypoints/host-world'
 
 describe('host startup', () => {
+  it('disables the initial passive spawn for a loaded session', async () => {
+    const passiveInitialSpawnPending = Effect.runSync(Ref.make(true))
+    await Effect.runPromise(restoreHostPassiveSpawn({ passiveInitialSpawnPending }, true))
+    expect(Effect.runSync(Ref.get(passiveInitialSpawnPending))).toBe(false)
+  })
+
+  it('keeps the initial passive spawn for a new session', async () => {
+    const passiveInitialSpawnPending = Effect.runSync(Ref.make(true))
+    await Effect.runPromise(restoreHostPassiveSpawn({ passiveInitialSpawnPending }, false))
+    expect(Effect.runSync(Ref.get(passiveInitialSpawnPending))).toBe(true)
+  })
   it.each([
     ['unknown', { version: 1, kind: 'unknown' }],
     ['known', { version: 1, kind: 'known', dimension: 'overworld', position: { x: 123, y: 75, z: -45 } }],
