@@ -1,6 +1,7 @@
-import { Context, Deferred, Effect, Option, Result, Schema } from 'effect'
+import { emptySessionFields } from './fixtures/u9-session'
+import { Context, Deferred, Effect, Option, Ref, Result, Schema } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
@@ -8,8 +9,59 @@ import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoi
 import { describe, expect, it, vi } from 'vitest'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { decodeHostDimensionIds, streamInitialHostChunks } from '../apps/web/entrypoints/host-dimension'
+import { initializeHostOwners, restoreHostPassiveSpawn } from '../apps/web/entrypoints/host-world'
 
 describe('host startup', () => {
+  it('disables the initial passive spawn for a loaded session', async () => {
+    const passiveInitialSpawnPending = Effect.runSync(Ref.make(true))
+    await Effect.runPromise(restoreHostPassiveSpawn({ passiveInitialSpawnPending }, true))
+    expect(Effect.runSync(Ref.get(passiveInitialSpawnPending))).toBe(false)
+  })
+
+  it('keeps the initial passive spawn for a new session', async () => {
+    const passiveInitialSpawnPending = Effect.runSync(Ref.make(true))
+    await Effect.runPromise(restoreHostPassiveSpawn({ passiveInitialSpawnPending }, false))
+    expect(Effect.runSync(Ref.get(passiveInitialSpawnPending))).toBe(true)
+  })
+  it.each([
+    ['unknown', { version: 1, kind: 'unknown' }],
+    ['known', { version: 1, kind: 'known', dimension: 'overworld', position: { x: 123, y: 75, z: -45 } }],
+  ])('restores a loaded world spawn as %s', async (_name, encodedSpawn) => {
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const worldSpawn = Schema.decodeUnknownSync(WorldSpawnSnapshotSchema)(encodedSpawn)
+    const loadedSessionState: SessionState = {
+      ...emptySessionFields, worldSpawn, seed: 1, dimension: 'overworld',
+      player: await Effect.runPromise(generatedWorld.player.pose),
+      storage: await Effect.runPromise(generatedWorld.inventory.storageSnapshot),
+      containerStorage: await Effect.runPromise(generatedWorld.inventory.containerStorageSnapshot),
+      vitals: await Effect.runPromise(generatedWorld.vitals.snapshot),
+      time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
+      redstone: { levers: [] }, furnaces: [], portals: [],
+      crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
+      entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+      statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
+    }
+    const failBoot = vi.fn()
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState,
+      initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'loaded-spawn-test',
+      getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
+    expect(host).toBeDefined()
+    if (host === undefined) return
+    expect(await Effect.runPromise(host.worldSpawn.snapshot)).toEqual(worldSpawn)
+    expect(failBoot).not.toHaveBeenCalled()
+  })
+  it('records the selected generated spawn when starting a new world', async () => {
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const failBoot = vi.fn()
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState: undefined,
+      initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'spawn-test',
+      getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
+    expect(host).toBeDefined()
+    if (host === undefined) return
+    expect(await Effect.runPromise(host.worldSpawn.snapshot)).toEqual({ version: 1, kind: 'known',
+      dimension: host.initialSpawnDimension, position: host.initialSpawnPose.feetPosition })
+    expect(failBoot).not.toHaveBeenCalled()
+  })
   it('runs deferred input at the next frame boundary', async () => {
     const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
     const events: Array<string> = []
@@ -37,6 +89,7 @@ describe('host save startup wiring', () => {
   it('waits for the frame lock and publishes the latest state', async () => {
     const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
     const state: SessionState = {
+      ...emptySessionFields,
       seed: 1,
       dimension: 'overworld',
       player: await Effect.runPromise(generated.player.pose),
@@ -68,13 +121,14 @@ describe('host save startup wiring', () => {
     const onFailure = vi.fn()
     const readOwned = vi.fn(() => Effect.succeed({
       dimension: state.dimension, player: state.player, storage: state.storage,
-      vitals: state.vitals, entities: state.entities, crops: state.crops,
+      vitals: state.vitals, entities: state.entities, crops: state.crops, maps: state.maps,
     }))
     const snapshot = vi.fn(() => ({
       seed: state.seed,
       owned: readOwned,
       containerStorage: Effect.succeed(state.containerStorage),
       time: Effect.succeed(state.time),
+      worldSpawn: Effect.succeed(state.worldSpawn),
       weather: Effect.succeed(state.weather),
       levers: () => state.redstone.levers,
       furnaces: () => state.furnaces,

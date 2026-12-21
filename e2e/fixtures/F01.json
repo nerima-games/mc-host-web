@@ -7,7 +7,7 @@
       "seq": 0,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 18,
+        "version": 19,
         "payload": {
           "sessionId": "fixture-f01",
           "revision": "fixture-r1",
@@ -16,6 +16,15 @@
             "mode": "survival"
           },
           "state": {
+            "maps": {
+              "version": 1,
+              "nextId": 1,
+              "maps": []
+            },
+            "worldSpawn": {
+              "version": 1,
+              "kind": "unknown"
+            },
             "seed": 20260728,
             "dimension": "overworld",
             "player": {
@@ -199,8 +208,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 1758,
-          "checksum": "012c8214"
+          "byteLength": 1844,
+          "checksum": "137e6199"
         }
       }
     }

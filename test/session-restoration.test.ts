@@ -1,3 +1,4 @@
+import { emptySessionFields } from './fixtures/u9-session'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, Option, Result, Schema } from 'effect'
 import { SaveDecodeError, SaveKey, StorageError } from '@nerima-games/mc-save'
@@ -419,7 +420,8 @@ describe('owner initial state', () => {
   })
   it.effect('seeds every owner with the loaded session, including the player pose and dimension', () =>
     Effect.gen(function* () {
-      const loaded: Pick<SessionState, 'dimension' | 'player' | 'storage' | 'vitals' | 'villagers' | 'brewing' | 'statusEffects' | 'crops'> = {
+      const loaded: Pick<SessionState, 'dimension' | 'player' | 'storage' | 'vitals' | 'villagers' | 'brewing' | 'statusEffects' | 'crops' | 'maps'> = {
+        maps: emptySessionFields.maps,
         dimension: 'nether',
         player: { feetPosition: { x: 3.5, y: 70, z: -4.5 }, yawRadians: 0.5, pitchRadians: -0.25 },
         storage: storageFromInventory({
@@ -489,6 +491,7 @@ describe('owner initial state', () => {
   it('returns the decode failure for a saved pose that is not a finite position', () => {
     const initial = gameplayOwnerInitialState(
       {
+        maps: emptySessionFields.maps,
         dimension: 'overworld',
         player: { feetPosition: { x: Number.NaN, y: 70, z: 0 }, yawRadians: 0, pitchRadians: 0 },
         storage: emptyStorage(),
@@ -512,6 +515,7 @@ describe('owner initial state', () => {
         crops: [{ dimension: 'overworld', position: { x: 1, y: 65, z: 2 }, crop: 'potato_crop', growthSecs: 120 }],
       })
       const initial = yield* Effect.fromResult(gameplayOwnerInitialState({
+        maps: emptySessionFields.maps,
         dimension: 'overworld',
         player: generatedOwnerState.pose,
         storage: emptyStorage(),

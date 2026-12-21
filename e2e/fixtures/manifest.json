@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sessionFormatVersion": 18,
+  "sessionFormatVersion": 19,
   "worldSeed": 20260728,
   "packages": {
     "@nerima-games/mc-host-web": "0.1.0",
@@ -11,9 +11,9 @@
     "@nerima-games/mc-render": "0.16.0",
     "@nerima-games/mc-save": "0.8.0",
     "@nerima-games/mc-server": "0.2.0",
-    "@nerima-games/mc-sim": "0.16.0",
+    "@nerima-games/mc-sim": "0.18.0",
     "@nerima-games/mc-worldgen": "0.10.0",
-    "@nerima-games/mx-gameplay": "0.16.0",
+    "@nerima-games/mx-gameplay": "0.17.0",
     "@nerima-games/mx-multiplayer": "0.17.0",
     "@nerima-games/mx-redstone": "0.7.1",
     "@nerima-games/mx-ui": "0.11.1"
@@ -22,8 +22,8 @@
     "F01": {
       "file": "F01.json",
       "sessionId": "fixture-f01",
-      "sha256": "5f694b2fcb88f271a0a6e41e842e3b2c9d7b8b01a3294cc714dd8d395e63fced",
-      "bytes": 5180,
+      "sha256": "f7d57ea25345af6294208b60916ee944f25fc48f7456a4a9fb30640ecce7bdf0",
+      "bytes": 5400,
       "records": 1,
       "usedBy": [
         "J1",
@@ -41,8 +41,8 @@
     "F02": {
       "file": "F02.json",
       "sessionId": "fixture-f02",
-      "sha256": "872c4ab5407da2f8a9b73a93636a8056ffc67c96d825d88bb7af53f669d93616",
-      "bytes": 545205,
+      "sha256": "1e2937e2ef39c38ebd8f1bb2d6593cb710ec9c43052151a43f7254fad3256d9b",
+      "bytes": 545425,
       "records": 2,
       "usedBy": [
         "J5",
@@ -53,8 +53,8 @@
     "F03": {
       "file": "F03.json",
       "sessionId": "fixture-f03",
-      "sha256": "d63af1b5e13473d5b27dde128765c22532e2e5c416f0a92b3388adff88507e38",
-      "bytes": 538425,
+      "sha256": "6317059340a98c03ba50bac7fa687a6fb9b29c9ef8bb3c4539a0d27bb04e43c7",
+      "bytes": 538645,
       "records": 2,
       "usedBy": [
         "C3",
@@ -64,8 +64,8 @@
     "F12": {
       "file": "F12.json",
       "sessionId": "fixture-f12",
-      "sha256": "a239d099813ee6f9f1041ec07fa614b50379d4daae03ee4e20d82a8c1f24612c",
-      "bytes": 547920,
+      "sha256": "54049dc48731bd28082d164de6535dbeca43fc560ad34799e32c0ff51c7e4185",
+      "bytes": 548140,
       "records": 2,
       "usedBy": [
         "3.9",

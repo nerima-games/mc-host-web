@@ -28,6 +28,11 @@ import {
 } from '@nerima-games/mc-save'
 import {
   isValidTimeState,
+  MapSnapshotSchema,
+  WorldSpawnSnapshotSchema,
+  unknownWorldSpawnSnapshot,
+  type MapSnapshot,
+  type WorldSpawnSnapshot,
   isValidVitals,
   isValidWeatherState,
   durabilityForItem,
@@ -82,7 +87,7 @@ import {
 } from '@nerima-games/mx-gameplay'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 18
+export const SESSION_FORMAT_VERSION = 19
 
 // Effect 4 runs a schema's checks on encode as well as decode, so a plain
 // `check` keeps the old "validate before encoding too" guarantee.
@@ -412,6 +417,8 @@ const BlockPositionSchema = Schema.Struct({
 })
 
 export type SessionState = {
+  readonly maps: MapSnapshot
+  readonly worldSpawn: WorldSpawnSnapshot
   readonly seed: number
   readonly dimension: Dimension
   readonly player: {
@@ -791,6 +798,8 @@ const PersistedVehiclesSchema = Schema.declare(isPersistableVehicles, {
 })
 
 const SessionStateSchema = Schema.Struct({
+  maps: MapSnapshotSchema,
+  worldSpawn: WorldSpawnSnapshotSchema,
   seed: Schema.Number,
   dimension: DimensionSchema,
   player: Schema.Struct({
@@ -908,7 +917,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 
 // v17 is the last format written against mc-sim 0.4 (Effect 3). Only the
 // fields whose shape changed are described here; every other key is carried
-// to the v18 schema untouched, which then validates the whole payload. Older
+// to the v19 schema untouched, which then validates the whole payload. Older
 // versions (v1-v16) have no migration and stay unreadable.
 const V17_SESSION_FORMAT_VERSION = 17
 
@@ -1106,13 +1115,21 @@ const SESSION_V17_MIGRATION: SaveFormatMigration = {
   migrate: migrateV17SessionHead,
 }
 
+const SESSION_V18_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(18),
+  migrate: (payload) => Result.flatMap(
+    Schema.decodeUnknownResult(Schema.StructWithRest(Schema.Struct({ state: Schema.Record(Schema.String, Schema.Unknown) }), V17Rest))(payload),
+    (head) => Result.succeed({ ...head, state: { ...head.state, maps: { version: 1, nextId: 1, maps: [] }, worldSpawn: unknownWorldSpawnSnapshot() } }),
+  ),
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION],
 }))
 
 type SessionManifestErrorFields =

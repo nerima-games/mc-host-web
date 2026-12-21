@@ -1,3 +1,4 @@
+import { emptySessionFields } from './u9-session'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -249,6 +250,7 @@ const originOf = (scene: Scene): Origin => scene.pad ? { x: STAGE_X, z: STAGE_Z 
 const stateOf = (scene: Scene, floorY: number): SessionState => {
   const origin = originOf(scene)
   return {
+    ...emptySessionFields,
     seed: WORLD_SEED,
     dimension: 'overworld',
     player: {

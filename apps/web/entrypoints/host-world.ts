@@ -2,11 +2,11 @@ import type { HostBootFailure } from './host-boot'
 import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
 import { AngleRadians, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
-import { Cause, Effect, Exit, Option, Result, Schema } from 'effect'
+import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { makeSessionChunkSource, type SessionState } from '../session-persistence'
 import { EYE_LEVEL_OFFSET, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, restoreStatusEffects, type GameplayFrameState, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { makeTimeService, makeWeatherService } from '@nerima-games/mc-sim'
+import { makeTimeService, makeWeatherService, makeWorldSpawnService } from '@nerima-games/mc-sim'
 import { gameplayOwnerInitialState, restoreInitialWorld, restoreLoadedSessionServices } from '../session-restoration'
 import type { GameplayCommitServices } from '../host-modules'
 import type { ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
@@ -59,6 +59,7 @@ export const initializeHostOwners = async (context: {
   readonly initialSpawnPose: Effect.Success<HostWorld['player']['pose']>
   readonly initialSpawnDimension: Effect.Success<HostWorld['player']['dimension']>
   readonly time: Effect.Success<ReturnType<typeof makeTimeService>>
+  readonly worldSpawn: Effect.Success<ReturnType<typeof makeWorldSpawnService>>
   readonly weather: Effect.Success<ReturnType<typeof makeWeatherService>>
   readonly hostChunkStores: ChunkStoreRegistryApi
   readonly hostWorldWrite: Effect.Success<ReturnType<typeof makeHostWorldWrite>>
@@ -71,6 +72,12 @@ export const initializeHostOwners = async (context: {
   const initialSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
   const initialSpawnDimension = await Effect.runPromise(generatedWorld.player.dimension)
   const time = await Effect.runPromise(makeTimeService())
+  const worldSpawn = await Effect.runPromise(makeWorldSpawnService())
+  if (loadedSessionState === undefined) {
+    await Effect.runPromise(worldSpawn.recordGeneratedSpawn({ dimension: initialSpawnDimension, position: initialSpawnPose.feetPosition }))
+  } else {
+    await Effect.runPromise(worldSpawn.restore(loadedSessionState.worldSpawn))
+  }
   const weather = await Effect.runPromise(makeWeatherService())
   const ownerInitialState = gameplayOwnerInitialState(loadedSessionState, {
     pose: initialSpawnPose,
@@ -112,7 +119,7 @@ export const initializeHostOwners = async (context: {
     worldgenChunkStore: generatedWorld.worldgenChunkStore,
     ...ownerBacked.views,
   }
-  return { initialSpawnPose, initialSpawnDimension, time, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world }
+  return { initialSpawnPose, initialSpawnDimension, time, worldSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world }
 }
 
 export const restoreHostInitialWorld = async (
@@ -124,20 +131,28 @@ export const restoreHostInitialWorld = async (
   addCreativeStartingItems: () => addHostCreativeStartingItems(inventory),
 })
 
+export const restoreHostPassiveSpawn = (
+  state: Pick<GameplayFrameState, 'passiveInitialSpawnPending'>,
+  hasLoadedSession: boolean,
+): Effect.Effect<void> => hasLoadedSession ? Ref.set(state.passiveInitialSpawnPending, false) : Effect.void
+
 export const restoreHostWorldServices = async (context: {
   readonly state: SessionState | undefined
   readonly time: Effect.Success<ReturnType<typeof makeTimeService>>
   readonly weather: Effect.Success<ReturnType<typeof makeWeatherService>>
   readonly gameplayState: GameplayFrameState
   readonly gameplayCommit: GameplayCommitServices
-}): Promise<void> => restoreLoadedSessionServices(context.state, {
-  restoreTime: (state) => Effect.runPromise(context.time.restore(state.time)),
-  restoreWeather: (state) => Effect.runPromise(context.weather.restore(state.weather)),
-  restoreStatusEffects: (state) => Effect.runPromise(
-    restoreStatusEffects(context.gameplayState, state.statusEffects, context.gameplayCommit),
-  ),
-  restoreEnderDragon: (state) => Effect.runPromise(context.gameplayState.enderDragonEncounter.restore(state.end.dragon)),
-})
+}): Promise<void> => {
+  await Effect.runPromise(restoreHostPassiveSpawn(context.gameplayState, context.state !== undefined))
+  await restoreLoadedSessionServices(context.state, {
+    restoreTime: (state) => Effect.runPromise(context.time.restore(state.time)),
+    restoreWeather: (state) => Effect.runPromise(context.weather.restore(state.weather)),
+    restoreStatusEffects: (state) => Effect.runPromise(
+      restoreStatusEffects(context.gameplayState, state.statusEffects, context.gameplayCommit),
+    ),
+    restoreEnderDragon: (state) => Effect.runPromise(context.gameplayState.enderDragonEncounter.restore(state.end.dragon)),
+  })
+}
 
 export const createHostBlockWriter = (
   hostWorldWrite: Effect.Success<ReturnType<typeof makeHostWorldWrite>>,

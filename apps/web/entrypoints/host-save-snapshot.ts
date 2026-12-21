@@ -15,6 +15,7 @@ type SnapshotContext = {
   readonly owned: () => ReturnType<typeof snapshotOwnedSessionState>
   readonly containerStorage: Effect.Effect<SessionState['containerStorage'], unknown>
   readonly time: Effect.Effect<SessionState['time'], unknown>
+  readonly worldSpawn: Effect.Effect<SessionState['worldSpawn'], unknown>
   readonly weather: Effect.Effect<SessionState['weather'], unknown>
   readonly levers: () => SessionState['redstone']['levers']
   readonly furnaces: () => SessionState['furnaces']
@@ -72,6 +73,7 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     ...yield* context.owned(),
     containerStorage: yield* context.containerStorage,
     time: yield* context.time,
+    worldSpawn: yield* context.worldSpawn,
     weather: yield* context.weather,
     redstone: { levers: context.levers() },
     furnaces: context.furnaces(),
