@@ -1,3 +1,4 @@
+import { emptySessionFields } from './fixtures/u9-session'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, Option, Result, Schema } from 'effect'
 import { SaveDecodeError, SaveKey, StorageError } from '@nerima-games/mc-save'
@@ -659,4 +660,3 @@ describe('saved entity rosters and the entities owner', () => {
       })
     }))
 })
-import { emptySessionFields } from './fixtures/u9-session'

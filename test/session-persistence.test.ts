@@ -1,3 +1,4 @@
+import { emptySessionFields } from './fixtures/u9-session'
 import { readFileSync } from 'node:fs'
 
 import { assert, describe, expect, it } from '@effect/vitest'
@@ -2712,4 +2713,3 @@ describe('session checkpoint and compatibility', () => {
   })
 })
 
-import { emptySessionFields } from './fixtures/u9-session'

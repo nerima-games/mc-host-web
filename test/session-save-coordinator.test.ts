@@ -1,3 +1,4 @@
+import { emptySessionFields } from './fixtures/u9-session'
 import { assert, describe, expect, it, vi } from 'vitest'
 import { Effect, Layer, Option, Result, Schema } from 'effect'
 import {
@@ -1009,4 +1010,3 @@ describe('session save yielding between chunks', () => {
     }
   })
 })
-import { emptySessionFields } from './fixtures/u9-session'

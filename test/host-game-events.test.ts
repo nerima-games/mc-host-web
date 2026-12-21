@@ -1,3 +1,4 @@
+import { emptySessionFields } from './fixtures/u9-session'
 import { Effect, Option, Result, Schema } from 'effect'
 import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
@@ -42,4 +43,3 @@ describe('portal ledger', () => {
     ])
   })
 })
-import { emptySessionFields } from './fixtures/u9-session'

@@ -1,3 +1,4 @@
+import { emptySessionFields } from './u9-session'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -495,4 +496,3 @@ const main = (): void => {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()
-import { emptySessionFields } from './u9-session'

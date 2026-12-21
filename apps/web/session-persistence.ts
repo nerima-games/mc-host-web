@@ -917,7 +917,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 
 // v17 is the last format written against mc-sim 0.4 (Effect 3). Only the
 // fields whose shape changed are described here; every other key is carried
-// to the v18 schema untouched, which then validates the whole payload. Older
+// to the v19 schema untouched, which then validates the whole payload. Older
 // versions (v1-v16) have no migration and stay unreadable.
 const V17_SESSION_FORMAT_VERSION = 17
 
