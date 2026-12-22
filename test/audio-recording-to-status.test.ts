@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { recordingCheck } from '../scripts/status/audio-recording-to-status'
+import { prepareRecordingReport, recordingCheck } from '../scripts/status/audio-recording-to-status'
+import { convert, qaStateChanges } from '../scripts/status/playwright-to-status'
 
 const id = 'audio/recording/analysis'
 const measuredAt = '2026-12-22T00:00:00Z'
@@ -54,6 +55,31 @@ describe('recording status conversion', () => {
       execFileSync(process.execPath, ['scripts/status/audio-recording-to-status.ts', checksPath, join(dir, 'missing.json'), id])
       const checks: unknown = JSON.parse(readFileSync(checksPath, 'utf8'))
       expect(checks).toMatchObject([{ id: 'ux/4', verdict: 'pass' }, { id, verdict: 'missing' }])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('adds the recording QA count to the nightly report, including on job failure', () => {
+    const base = { suites: [] }
+    const prepared = prepareRecordingReport(base, 4, 'failure') as Parameters<typeof convert>[0][number]
+    expect(qaStateChanges([prepared])).toBe(4)
+    expect(convert([prepared], 'nightly', measuredAt).find((check) => check.id === id)).toMatchObject({ id, verdict: 'fail' })
+    const unavailable = prepareRecordingReport({ suites: [] }, undefined, 'failure') as Parameters<typeof convert>[0][number]
+    expect(qaStateChanges([unavailable])).toBe(0)
+    expect(convert([unavailable], 'nightly', measuredAt).find((check) => check.id === id)).toMatchObject({ id, verdict: 'fail' })
+  })
+
+  it('does not turn a failed recording job into a pass when analysis passes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audio-merge-'))
+    try {
+      const checksPath = join(dir, 'checks.json')
+      const analysisPath = join(dir, 'analysis.json')
+      writeFileSync(checksPath, JSON.stringify([{ id, verdict: 'fail' }]))
+      writeFileSync(analysisPath, JSON.stringify(report()))
+      execFileSync(process.execPath, ['scripts/status/audio-recording-to-status.ts', 'merge', checksPath, analysisPath, id])
+      const checks: unknown = JSON.parse(readFileSync(checksPath, 'utf8'))
+      expect(checks).toMatchObject([{ id, verdict: 'fail', reason: 'recording job failed' }])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
