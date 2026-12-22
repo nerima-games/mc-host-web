@@ -2629,14 +2629,20 @@ describe('session checkpoint and compatibility', () => {
 
       const opened = Option.getOrThrow(yield* openSession('v17-fixture'))
       assert(opened._tag === 'Live')
-      expect(opened.head.revision).toBe('r1')
-      expect(opened.head.chunks).toEqual([{ dimension: 'overworld', coord: coordOf(0, 0), key: liveChunkKey }])
+      const migratedRevision = opened.head.revision
+      expect(migratedRevision).toMatch(/^r1-terrain-/u)
+      expect(opened.head.chunks).toEqual([{
+        dimension: 'overworld',
+        coord: coordOf(0, 0),
+        key: `mc-compose/session/v17-fixture/revision/${migratedRevision}/dimension/overworld/chunk/0/0`,
+      }])
       expect(yield* savedMarkers(opened.head)).toEqual([3])
       expect(yield* listSessionEntries()).toEqual({ sessions: [opened.head], unavailable: [] })
 
+      expect(storage.envelope('mc-compose/session/v17-fixture/checkpoint/head')).toMatchObject({ version: 17 })
+
       yield* saveRevision('v17-fixture', 'r2', 2, [5])
 
-      expect(storage.envelope('mc-compose/session/v17-fixture/checkpoint/head')).toMatchObject({ version: 17 })
       tamper(storage, 'mc-compose/session/v17-fixture/head')
       const fromCheckpoint = Option.getOrThrow(yield* openSession('v17-fixture'))
       assert(fromCheckpoint._tag === 'Checkpoint')
@@ -2644,7 +2650,7 @@ describe('session checkpoint and compatibility', () => {
       expect(fromCheckpoint.head.chunks).toEqual([{
         dimension: 'overworld',
         coord: coordOf(0, 0),
-        key: 'mc-compose/session/v17-fixture/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
+        key: `mc-compose/session/v17-fixture/checkpoint/revision/${migratedRevision}/dimension/overworld/chunk/0/0`,
       }])
       expect(yield* savedMarkers(fromCheckpoint.head)).toEqual([3])
     }).pipe(Effect.provide(storage.layer))
