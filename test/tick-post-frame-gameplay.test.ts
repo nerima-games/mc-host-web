@@ -1160,14 +1160,18 @@ describe('tick post-frame gameplay processing', () => {
         ...harness.world.chunkStore,
         getBlock: (at: ReturnType<typeof blockPosition>) => Effect.sync(() => { reads.push(at); return reading }),
       }
+      const bedStore = {
+        ...harness.world.chunkStore,
+        getBlock: () => Effect.succeed({ _tag: 'Block' as const, block: Option.getOrThrow(blockIdOf('bed')) }),
+      }
       const context: H5cTickContext = {
         ...harness.context,
         h5a: {
           ...harness.context.h5a,
-          currentChunkStore: {
-            ...harness.world.chunkStore,
-            getBlock: () => Effect.succeed({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('bed')) }),
-          },
+          currentChunkStore: bedStore,
+          getOrCreateDimensionChunkContext: () => ({
+            ...harness.context.h5a.getOrCreateDimensionChunkContext('overworld'), chunkStore: bedStore,
+          }),
         },
         h5b: { ...harness.context.h5b, isGameplayBlockSolid: gameplay.solidityFromStore(store) },
       }
