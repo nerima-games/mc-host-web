@@ -11,6 +11,7 @@ import { classifyRun, frameMetrics, type Run } from '../../perf/contract'
 import { prepareConditions, type PerfAdapter } from '../../perf/conditions'
 import { outputDirectory, writeResults } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
+import { verifyGpu, verifyRotation, verifyServedBuild } from '../../perf/verify'
 
 const execute = promisify(execFile)
 const chromeArguments = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-angle=metal']
@@ -41,7 +42,7 @@ const snapshot = async () => {
   return { at: Date.now(), load: loadavg(), uptime: uptime.stdout, processes: processes.stdout.split('\n').slice(0, 21) }
 }
 const { stdout: revision } = await execute('jj', ['--ignore-working-copy', 'log', '-r', '@-', '--no-graph', '-T', 'commit_id'])
-const build = { commit: revision.trim(), servedBuildVerified: false }
+const commit = revision.trim()
 const browser = await chromium.launch({ headless: true, channel: 'chromium', args: chromeArguments })
 const runs: Array<Run> = []
 const raw: Array<{ readonly id: 'R1' | 'R2'; readonly [key: string]: unknown }> = []
@@ -56,6 +57,10 @@ try {
       const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
       try {
         const page = await context.newPage()
+        const response = await context.request.get(new URL('version.json', baseUrl).toString())
+        // A preview server answers a missing file with an HTML page, which is not a manifest.
+        const manifest: unknown = response.ok() ? await response.json().catch(() => null) : null
+        const build = { commit, servedBuildVerified: verifyServedBuild(manifest, commit), served: manifest }
         await page.goto(baseUrl)
         await page.locator('[data-menu-entry="settings"]').click()
         await page.locator('[data-render-distance]').fill(String(distance))
@@ -75,8 +80,9 @@ try {
         const loads: Array<{ at: number; values: Array<number> }> = []
         const timer = setInterval(() => { loads.push({ at: Date.now(), values: loadavg() }) }, 1_000)
         let window
+        let rotation
         try {
-          ;[window] = await Promise.all([measureFrameWindow(page, smoke ? 25_000 : 50_000), rotateView(page)])
+          ;[window, rotation] = await Promise.all([measureFrameWindow(page, smoke ? 25_000 : 50_000), rotateView(page)])
         } finally {
           clearInterval(timer)
         }
@@ -84,16 +90,18 @@ try {
         const after = await snapshot()
         const power = await readPowerLog(started, finished)
         const metrics = frameMetrics(window.timestamps)
-        const common = { commit: build.commit, runId: id, measuredAt: finished.getTime(), gpu: 'unverified' as const, scenario: 'unverified' as const, servedBuildVerified: build.servedBuildVerified, valid: power.valid && metrics !== undefined, environment, conditions }
+        const gpu = verifyGpu(environment)
+        const scenario = verifyRotation(rotation, window.timestamps)
+        const common = { commit, runId: id, measuredAt: finished.getTime(), gpu, scenario, servedBuildVerified: build.servedBuildVerified, valid: power.valid && metrics !== undefined, environment, conditions }
         const run: Run = { ...common, id: resultId, value: metrics?.fps ?? 0 }
-        record = { id: resultId, verdict: classifyRun(run), smoke, scenario: 'rotation unverified', build, conditions, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : null }
+        record = { id: resultId, verdict: classifyRun(run), smoke, gpu, scenario, rotation, build, conditions, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : null }
         runs.push(run)
         runs.push({ ...common, id: 'R3', distance: distance as 5 | 8, value: metrics?.p99 ?? 0 })
       } catch (error) {
         if (!(error instanceof errors.TimeoutError)) throw error
-        const run: Run = { id: resultId, commit: build.commit, runId: id, measuredAt: Date.now(), value: 0, gpu: 'unverified', scenario: 'unverified', servedBuildVerified: false, valid: false, environment: unknownEnvironment, conditions: unsetConditions }
+        const run: Run = { id: resultId, commit, runId: id, measuredAt: Date.now(), value: 0, gpu: 'unverified', scenario: 'unverified', servedBuildVerified: false, valid: false, environment: unknownEnvironment, conditions: unsetConditions }
         runs.push(run, { ...run, id: 'R3', distance: distance as 5 | 8 })
-        record = { id: resultId, verdict: classifyRun(run), smoke, build, conditions: unsetConditions, environment: unknownEnvironment, error: String(error) }
+        record = { id: resultId, verdict: classifyRun(run), smoke, build: { commit, servedBuildVerified: false }, conditions: unsetConditions, environment: unknownEnvironment, error: String(error) }
       } finally {
         await context.close()
       }
@@ -111,4 +119,4 @@ for (const id of ['R1', 'R2', 'R3', 'R4', 'R5'] as const) {
   const samples = id === 'R3' ? raw : id === 'R1' || id === 'R2' ? raw.filter(run => run.id === id) : []
   await writeFile(join(directory, `${id}.raw.json`), `${JSON.stringify(samples, null, 2)}\n`, { flag: 'wx' })
 }
-await writeResults(directory, { commit: build.commit, now: Date.now(), runs })
+await writeResults(directory, { commit, now: Date.now(), runs })

@@ -1,4 +1,5 @@
 import { type Environment, classifyBackend } from './environment'
+import type { Rotation } from './verify'
 import type { Page } from '@playwright/test'
 
 const ZERO = 0
@@ -10,6 +11,8 @@ const TWO = 2
 const RADIANS_PER_TURN = Math.PI * TWO
 const MOUSE_SENSITIVITY = 0.0022
 const STEP_MS = 200
+// Far fewer than half a turn between reads, and rare enough not to load the measured frames.
+const YAW_SAMPLE_STEPS = 10
 
 export type FrameWindow = {
   readonly requestedMs: number
@@ -39,14 +42,25 @@ export const readGraphicsEnvironment = async (page: Page, chromeArguments: Reado
   return { ...info, backend: classifyBackend(info.renderer), chromeArguments: [...chromeArguments] }
 }
 
-export const rotateView = async (page: Page): Promise<void> => {
+const readYaw = async (page: Page): Promise<number | null> => page.evaluate(async () => {
+  await new Promise(resolve => { requestAnimationFrame(() => { requestAnimationFrame(resolve) }) })
+  const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: { pose?: { yawRadians?: unknown } } }> } | undefined
+  const result = await qa?.dispatch('gameplay', 'snapshot', null)
+  const yaw = result?._tag === 'Success' ? result.value?.pose?.yawRadians : undefined
+  return typeof yaw === 'number' ? yaw : null
+})
+
+export const rotateView = async (page: Page): Promise<Rotation> => {
+  const yaws: Array<number | null> = [await readYaw(page)]
   const start = performance.now()
   const move = async (step: number): Promise<void> => {
     if (step > ROTATION_STEPS) { return }
-    await page.mouse.move(CANVAS_CENTER_X + step * RADIANS_PER_TURN / MOUSE_SENSITIVITY / ROTATION_STEPS, CANVAS_CENTER_Y)
+    await page.mouse.move(CANVAS_CENTER_X + Math.ceil(step * RADIANS_PER_TURN / MOUSE_SENSITIVITY / ROTATION_STEPS), CANVAS_CENTER_Y)
+    if (step % YAW_SAMPLE_STEPS === ZERO) { yaws.push(await readYaw(page)) }
     const remaining = start + step * STEP_MS - performance.now()
     if (remaining > ZERO) { await page.waitForTimeout(remaining) }
     await move(step + ONE)
   }
   await move(ONE)
+  return { yaws, finishedAt: await page.evaluate(() => performance.now()) }
 }

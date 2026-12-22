@@ -7,6 +7,8 @@ const ZERO = 0
 const ONE = 1
 const ISO_SECONDS = 19
 const END_PADDING_MS = 999
+// powerd can stay quiet for many minutes, so look far enough back to find an entry older than the window.
+const LOOKBACK_MS = 86_400_000
 const TIMEOUT_MS = 20_000
 const LOG_MEBIBYTES = 16
 const BYTES_PER_KIB = 1024
@@ -28,10 +30,16 @@ const classifyEvent = (at: number, message: string): PowerEvent | null | undefin
   if (/\b(?:Sleep|Wake|DarkWake)\b/.test(message)) { return }
   return null
 }
-const eventFor = (entry: LogEntry): PowerEvent | null | undefined => {
-  if (typeof entry.timestamp !== 'string' || typeof entry.eventMessage !== 'string' || !/[+-]\d{4}$/.test(entry.timestamp)) { return }
+const timeOf = (entry: LogEntry | null): number | undefined => {
+  if (typeof entry?.timestamp !== 'string' || !/[+-]\d{4}$/.test(entry.timestamp)) { return }
   const at = Date.parse(entry.timestamp.replace(' ', 'T'))
   if (!Number.isFinite(at)) { return }
+  return at
+}
+
+const eventFor = (entry: LogEntry): PowerEvent | null | undefined => {
+  const at = timeOf(entry)
+  if (at === undefined || typeof entry.eventMessage !== 'string') { return }
   return classifyEvent(at, entry.eventMessage)
 }
 
@@ -50,18 +58,23 @@ const appendEvent = (line: string, start: number, events: Array<PowerEvent>): bo
   return true
 }
 
+const isBefore = (line: string, start: number): boolean => (timeOf(decode(line)) ?? Infinity) < start
+
+/** The retained log reaches back past the window only if it holds an entry older than its start. */
+export const coversStart = (output: string, start: number): boolean => output.split('\n').some(line => isBefore(line, start))
+
 const decodeEvents = (lines: ReadonlyArray<string>, start: number): Array<PowerEvent> | undefined => {
   const footer = decode(lines.at(-ONE) ?? '')
   if (footer?.finished !== ONE) { return }
   const events: Array<PowerEvent> = [{ at: start - ONE, kind: 'wake' }]
-  for (const line of lines.slice(ZERO, -ONE)) {
+  for (const line of lines.slice(ZERO, -ONE).filter(candidate => !isBefore(candidate, start))) {
     if (!appendEvent(line, start, events)) { return }
   }
   return events
 }
 
 export const parsePowerLog = (output: string, start: number, end: number): boolean | undefined => {
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) { return }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || !coversStart(output, start)) { return }
   const events = decodeEvents(output.trim().split('\n'), start)
   if (!events) { return }
   return sleepOverlap(events, start, end)
@@ -70,7 +83,7 @@ export const parsePowerLog = (output: string, start: number, end: number): boole
 export type PowerLog = {
   readonly output: string | null
   readonly error: string | null
-  readonly coverage: 'unverified'
+  readonly coverage: 'unverified' | 'verified'
   readonly overlap: boolean | null
   readonly valid: boolean
 }
@@ -78,11 +91,11 @@ export type PowerLog = {
 export const readPowerLog = async (start: Date, end: Date): Promise<PowerLog> => {
   try {
     const { stdout } = await execute('/usr/bin/log', [
-      'show', '--start', format(start), '--end', format(new Date(end.getTime() + END_PADDING_MS)), '--style', 'ndjson',
+      'show', '--start', format(new Date(start.getTime() - LOOKBACK_MS)), '--end', format(new Date(end.getTime() + END_PADDING_MS)), '--style', 'ndjson',
       '--predicate', 'subsystem == "com.apple.powerd" AND category == "sleepWake"',
     ], { env: { ...process.env, TZ: 'UTC' }, maxBuffer: MAX_LOG_BYTES, timeout: TIMEOUT_MS })
     const overlap = parsePowerLog(stdout, start.getTime(), end.getTime())
-    return { coverage: 'unverified', error: null, output: stdout, overlap: overlap ?? null, valid: overlap === false }
+    return { coverage: coversStart(stdout, start.getTime()) ? 'verified' : 'unverified', error: null, output: stdout, overlap: overlap ?? null, valid: overlap === false }
   } catch (error) {
     return { coverage: 'unverified', error: String(error), output: null, overlap: null, valid: false }
   }
