@@ -29,6 +29,8 @@ import {
   emptyBrewingState,
   equipFromInventory,
   itemStack,
+  MapPixels,
+  snapshotMapLedger,
   storageFromInventory,
   validateCropSnapshot,
   validateVehicleSnapshot,
@@ -40,6 +42,8 @@ import {
 } from '@nerima-games/mc-sim'
 import {
   CHUNK_SIZE_XZ,
+  BlockAxis,
+  MapId,
   ChunkAxis,
   ItemDamage,
   PositionAxis,
@@ -555,6 +559,24 @@ const controlledStorage = (): ControlledStorage => {
 }
 
 describe('session persistence', () => {
+  it.effect('preserves a map in host slot 3 with its ledger identity', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      const id = MapId(1)
+      const map = Result.getOrThrow(itemStack('filled_map', 1))
+      const state = {
+        ...sessionState(42),
+        storage: storageFromInventory({ slots: Array.from({ length: INVENTORY_SLOT_COUNT }, (_, index) =>
+          index === 3 ? { ...map, components: { ...map.components, mapId: id } } : undefined) }),
+        maps: snapshotMapLedger({ nextId: MapId(2), maps: [{ id, dimension: 'overworld', center: { x: BlockAxis(0), z: BlockAxis(0) }, scale: 0, pixels: MapPixels(new Uint8Array(128 * 128)) }] }),
+      }
+      yield* saveSession({ sessionId: 'map-slot', revision: 'r1', metadata: defaultMetadata, state, chunks: [] })
+      const loaded = Option.getOrThrow(yield* loadSession('map-slot'))
+      expect(loaded.state.storage.inventory.slots[3]?.components.mapId).toBe(id)
+      expect(loaded.state.maps.maps[0]?.id).toBe(id)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('migrates a v18 save to empty maps and unknown world spawn', () => {
     const storage = controlledStorage()
     const { maps: _maps, worldSpawn: _worldSpawn, ...oldState } = storedRecord(sessionState(42))

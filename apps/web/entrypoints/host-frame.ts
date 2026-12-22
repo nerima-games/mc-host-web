@@ -68,6 +68,7 @@ type HostFrameContext = {
   readonly h5b: H5bPostFrameContext
   readonly h5c: H5cTickContext
   readonly runFrameStages: (delta: DeltaTimeSecs) => Effect.Effect<unknown, unknown>
+  readonly updateHeldToolInput: (frame: ReturnType<typeof runTickFrameInput>) => Effect.Effect<void>
   readonly drainChunkRenderFaults: () => Effect.Effect<void, unknown>
   readonly updateDebugOverlay: Parameters<typeof runFramePresentation>[0]['updateDebugOverlay']
   readonly failBoot: HostBootFailure
@@ -102,6 +103,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
         const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
+        yield* context.updateHeldToolInput(frame)
         if (frame === undefined) return 'continue' as const
         const movement = yield* runTickPlayerMovement(context.h5a, frame)
         // A defected tick stage has already failed the boot; the frame stops there.
