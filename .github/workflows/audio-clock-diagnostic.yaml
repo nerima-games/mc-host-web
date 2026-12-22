@@ -44,7 +44,13 @@ jobs:
           points = [float(p['pts_time']) for p in packets if 'pts_time' in p]
           durations = [float(p['duration_time']) for p in packets if 'duration_time' in p]
           gaps = [b-a for a,b in zip(points, points[1:])]
-          result = {'count':len(packets), 'first':points[0], 'last':points[-1], 'duration_sum':sum(durations), 'max_pts_step':max(gaps), 'steps_over_100ms':sum(g > .1 for g in gaps), 'decoded_seconds':int(Path('original-recording/decoded-bytes.txt').read_text()) / 32000, 'resampled_seconds':int(Path('original-recording/resampled-bytes.txt').read_text()) / 32000}
+          buckets = {}
+          for a, b, d in zip(points, points[1:], durations):
+              missing = b - a - d
+              if missing > .1:
+                  key = str(int(a // 60))
+                  buckets[key] = buckets.get(key, 0) + 1
+          result = {'count':len(packets), 'first':points[0], 'last':points[-1], 'duration_sum':sum(durations), 'max_pts_step':max(gaps), 'steps_over_100ms':sum(g > .1 for g in gaps), 'gap_count_per_minute':buckets, 'decoded_seconds':int(Path('original-recording/decoded-bytes.txt').read_text()) / 32000, 'resampled_seconds':int(Path('original-recording/resampled-bytes.txt').read_text()) / 32000}
           Path('original-recording/packet-summary.json').write_text(json.dumps(result, indent=2))
           print(json.dumps(result))
           PY
