@@ -794,6 +794,7 @@ describe('H4a player UI', () => {
     })
     const setDeathDropDimension = vi.fn()
     const markSessionDirty = vi.fn()
+    const recordDeathSite = vi.fn()
 
     handleLocalPlayerDeath({
       getPlayerPosition: () => deathPosition,
@@ -814,6 +815,7 @@ describe('H4a player UI', () => {
       restoreVitals,
       setDeathDropDimension,
       markSessionDirty,
+      recordDeathSite,
     })
 
     expect(spawnedDrops).toStrictEqual([
@@ -863,6 +865,11 @@ describe('H4a player UI', () => {
     })
     expect(setDeathDropDimension).toHaveBeenCalledExactlyOnceWith('overworld')
     expect(markSessionDirty).toHaveBeenCalledOnce()
+    expect(recordDeathSite).toHaveBeenCalledExactlyOnceWith({
+      dimension: 'overworld',
+      position: deathPosition,
+      dropIds: new Set(['drop-1', 'drop-2']),
+    })
   })
 
   it('closes open modals in priority order before toggling pause and restores focus on resume', () => {

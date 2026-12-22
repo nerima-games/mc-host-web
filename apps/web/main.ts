@@ -119,6 +119,7 @@ import {
 import {
   createSaveIndicator,
   createHeldToolScreenView,
+  createDeathMarkerView,
   heldToolHidesHud,
   makeUiFrameState,
 } from '@nerima-games/mx-ui'
@@ -164,7 +165,10 @@ import { observeHostTerrain } from './entrypoints/host-qa-terrain'
 import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
+import { deathMarkerFor, type DeathSite } from './death-marker'
 import { hostHudPresentation } from './hud-presentation'
+import { secondsUntilHostileSpawns } from './spawn-window'
+import { readVisibleText } from './visible-text'
 import { createPointerStateController } from './pointer-state'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
@@ -1378,7 +1382,23 @@ const bootGame = async (
   const renderPlayerUi = inventoryRuntime.renderPlayerUi
   let deathDropDimension: SessionState['dimension'] | undefined =
     restoredWorkstations?.deathDropDimension
+  // Held for this page only: a reload drops the marker, not the dropped items.
+  let deathSite: DeathSite | undefined
+  const deathMarkerView = createDeathMarkerView(document, hudParent)
+  const refreshDeathMarker = Effect.gen(function* () {
+    const player = yield* world.player.snapshot
+    const vitals = yield* world.vitals.snapshot
+    const entities = yield* ownerBacked.entityManager.entities
+    deathMarkerView.render(deathMarkerFor(deathSite, {
+      dimension: player.state.pose.feetPosition.dimension,
+      position: player.state.pose.feetPosition,
+      yawRadians: player.state.pose.yawRadians,
+      alive: vitals.healthPoints > 0,
+    }, new Set(entities.map((entity) => String(entity.id)))), playerSettingsWrites.applied.language)
+  })
+
   const handleLocalPlayerDeath = (): void => handleLocalPlayerDeathUi({
+    recordDeathSite: (site) => { deathSite = site },
     getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
     getStorageSnapshot: () => Effect.runSync(world.inventory.storageSnapshot),
     customNames,
@@ -1537,13 +1557,17 @@ const bootGame = async (
   const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } })
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
   const hostFrame = createHostFrameState()
+  // Read before the first frame, while the restored clock still shows the moment the world is ready.
+  const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))
   const qaInstalled = installPlayerQaSurface({
     render: {
       weather,
       getLightingSnapshot: () => currentChunkContext.lightingSnapshot(),
     },
     makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug, ...debug, ...perf, ...perfDebug]),
+    ui: { visibleText: () => readVisibleText(document.body) },
     gameplay: {
+      spawnAllowedAtSecs,
       commit: gameplayCommit,
       targetingEntitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID,
       brewingService: gameplayBrewingService,
@@ -2002,7 +2026,7 @@ const bootGame = async (
         isMusicEnabled: () => playerSettingsWrites.applied.audioEnabled,
       },
       musicScene: hostFrame.musicScene,
-    }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool)))
+    }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool.pipe(Effect.andThen(refreshDeathMarker)))))
   })()
 
   Effect.runSync(multiplayerClientApi.applyServerMessages(worldHandshake.pending))

@@ -7,10 +7,12 @@ export const READ_ONLY_QA = [
   'gameplay.redstoneFixturesSnapshot',
   'gameplay.railTrackSnapshot',
   'gameplay.boatWaterSnapshot',
+  'gameplay.spawn.allowedAt',
   'audio.report',
   'audio.snapshot',
   'audio.scene',
   'pointer.state',
+  'ui.visibleText',
   'world.terrain',
 ] as const
 

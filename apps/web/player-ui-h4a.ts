@@ -17,6 +17,7 @@ import {
   type EnchantedItem,
   type MiningProgressState,
 } from '@nerima-games/mx-gameplay'
+import type { DeathSite } from './death-marker'
 import { deathDropsFromPlayerStorage } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
@@ -116,6 +117,7 @@ export type H4aDeathContext = {
   readonly restoreVitals: (vitals: Vitals) => void
   readonly setDeathDropDimension: (dimension: Dimension) => void
   readonly markSessionDirty: () => void
+  readonly recordDeathSite: (site: DeathSite) => void
 }
 
 export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
@@ -131,6 +133,11 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
       eligibleFromFrame: context.getFramesTotal() + 1,
     })))
     const dimension = context.getPlayerDimension()
+    context.recordDeathSite({
+      dimension,
+      position: deathPosition,
+      dropIds: new Set(dropped.map((entity) => String(entity.id))),
+    })
     dropped.forEach((entity, index) => {
       const drop = drops[index]
       if (drop === undefined) return
