@@ -1,10 +1,11 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Cause, Effect, Exit, Option, Ref, Result } from 'effect'
-import { AngleRadians, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, blockTypeOfId, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
+import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 
@@ -279,6 +280,7 @@ export const runTickPostFrame = (
           emit: undefined,
         })))
       }
+      playAudioEvent(audio, { kind: 'pickup' })
       markSessionDirty()
       renderPlayerUi()
     }
@@ -337,6 +339,17 @@ export const runTickPostFrame = (
       }
       blockBreakCounters = nextBlockBreakCounters
       canvas.setAttribute('data-breaks-completed', String(blockBreakCounters.completed))
+      playAudioEvent(
+        audio,
+        { kind: 'mining', blockType: Result.getOrThrow(blockTypeOfId(BlockId(pending.blockId))) },
+        {
+          position: position(
+            PositionAxis(pending.position.x + 0.5),
+            PositionAxis(pending.position.y + 0.5),
+            PositionAxis(pending.position.z + 0.5),
+          ),
+        },
+      )
       if (
         pending.blockId === Option.getOrThrow(blockIdOf('chest')) ||
         pending.blockId === Option.getOrThrow(blockIdOf('shulker_box')) ||
@@ -492,7 +505,10 @@ export const runTickPostFrame = (
     // attack. Drain the results before dimension reset clears the outboxes. Gameplay wears the
     // weapon per swing; the host keeps only when the last swing landed, for the crosshair pulse.
     const meleeResults = yield* drainMeleeAttackResults(gameplayState)
-    if (meleeResults.some((result) => result.success)) state.lastMeleeHitAtSecs.set(nowSecs)
+    if (meleeResults.some((result) => result.success)) {
+      state.lastMeleeHitAtSecs.set(nowSecs)
+      playAudioEvent(audio, { kind: 'attack' })
+    }
 
     // mx-gameplay removes a broken tool from the inventory without reporting it, so metadata
     // left on a now-empty inventory slot would pass to the next item stored there. Only
@@ -977,6 +993,11 @@ export const runTickPostFrame = (
             'melee',
           ))
           witherRuntimeState = result.state
+          // A charging wither ignores damage; only a hit that lands is audible.
+          const survivor = result.state.withers.find((wither) => wither.id === target.wither.id)
+          if (result.death !== undefined || (survivor !== undefined && survivor.state.healthPoints < target.wither.state.healthPoints)) {
+            playAudioEvent(audio, { kind: 'attack' }, { position: target.wither.state.feetPosition })
+          }
           if (result.death !== undefined) {
             Effect.runSync(spawnDroppedItems(entityManager, [{
               item: result.death.drop.item,

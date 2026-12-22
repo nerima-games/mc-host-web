@@ -1,5 +1,5 @@
 import {
-  createAnvilView, createChestStorageView, createEnchantingTableView, createCrosshairView, createFurnaceView, createHudView, createInventoryView,
+  createAnvilView, createChestStorageView, createEnchantingTableView, createCaptionView, createCrosshairView, createFurnaceView, createHudView, createInventoryView,
   defaultItemDisplayNameResolver, type HudPresentationSnapshot, type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
@@ -74,6 +74,7 @@ export const createHostScreenViews = (context: {
   readonly inventoryParent: HTMLElement
   readonly tradeParent: HTMLElement
   readonly brewingParent: HTMLElement
+  readonly captionsParent: HTMLElement
   readonly motion: 'full' | 'reduced'
   readonly onRespawn: () => void
 }): {
@@ -84,12 +85,13 @@ export const createHostScreenViews = (context: {
   readonly anvilView: ReturnType<typeof createAnvilView>
   readonly enchantingView: ReturnType<typeof createEnchantingTableView>
   readonly crosshair: ReturnType<typeof createCrosshairView>
+  readonly captionView: ReturnType<typeof createCaptionView>
   readonly statusEffectsHud: HTMLElement
   readonly swimmingHud: HTMLElement
   readonly projectileHud: HTMLElement
   readonly sleepHud: HTMLElement
 } => {
-  const { hudParent, inventoryParent, tradeParent, brewingParent, onRespawn, motion } = context
+  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, motion } = context
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
@@ -100,6 +102,7 @@ export const createHostScreenViews = (context: {
   const anvilView = createAnvilView(document, inventoryParent)
   const enchantingView = createEnchantingTableView(document, inventoryParent)
   const crosshair = createCrosshairView(document, hudParent, motion)
+  const captionView = createCaptionView(document, captionsParent, motion)
   const statusEffectsHud = document.createElement('div')
   statusEffectsHud.id = 'status-effects-hud'
   statusEffectsHud.dataset['testid'] = 'status-effects'
@@ -130,5 +133,5 @@ export const createHostScreenViews = (context: {
   brewingParent.setAttribute('aria-label', 'Brewing stand')
   setHostBrewingDialogAttributes(brewingParent, false)
 
-  return { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, statusEffectsHud, swimmingHud, projectileHud, sleepHud }
+  return { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud }
 }

@@ -103,6 +103,7 @@ const isLegacyGameplayItemType = (
 ): item is LegacyGameplayItemType => item !== 'arrow' && item !== 'bow'
 
 const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
+  const playedCues: string[] = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
@@ -302,7 +303,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     bowDamage: gameplay.bowDamage,
     bowDamageWithEnchantments: gameplay.bowDamageWithEnchantments,
     advanceFootstepRuntime,
-    audio: { play: () => undefined },
+    audio: { play: (cueId) => { playedCues.push(cueId) } },
     advanceWitherRuntime,
     damageRuntimeWither,
     advanceProjectileRuntime,
@@ -350,6 +351,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
 
   return {
     context,
+    playedCues,
     lastMeleeHitAtSecs,
     coordinator,
     generated,
@@ -516,6 +518,7 @@ describe('tick post-frame processing', () => {
     expect(result.deadAfterFrame).toBe(false)
     expect(appleCountAfter).toBe(appleCountBefore + 2)
     expect(harness.customNames.get(String(appleSlot))).toBe('Field apples')
+    expect(harness.playedCues).toEqual(['itemPickup'])
     expect(harness.droppedItemMetadata.has(metadataKey)).toBe(false)
     expect(remainingDropIds).toEqual([])
     expect(harness.sessionDirtyCount()).toBe(1)
@@ -1143,12 +1146,14 @@ describe('tick post-frame processing', () => {
     ]))
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBeUndefined()
+    expect(harness.playedCues).toEqual([])
     Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
       ...results,
       { requestId: 'melee-attack-2', success: true as const, target: { id: EntityId('mx-gameplay:test-target'), distance: 2 } },
     ]))
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
+    expect(harness.playedCues).toEqual(['entityHit'])
   })
 
   it.each([['a miss before the hit', ['miss', 'hit']], ['a miss after the hit', ['hit', 'miss']]] as const)(
@@ -1338,6 +1343,7 @@ describe('tick post-frame processing', () => {
     expect(harness.canvasAttributes.get('data-breaks-requested')).toBe('1')
     expect(context.pendingBlockBreakConfirmations).toHaveLength(1)
     expect(context.h5a.state.redstoneDirty.get()).toBe(true)
+    expect(harness.playedCues).toEqual([])
 
     await Effect.runPromise(harness.generated.worldgenChunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
     await Effect.runPromise(harness.generated.chunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
@@ -1347,6 +1353,7 @@ describe('tick post-frame processing', () => {
       ticksTotal: 6,
     })
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
+    expect(harness.playedCues).toEqual(['blockBreak'])
   })
 
   it('applies a projectile impact with fixed entity damage and knockback', async () => {

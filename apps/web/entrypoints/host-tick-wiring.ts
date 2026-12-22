@@ -113,11 +113,10 @@ export const createH5cOwnedState = (owners: {
   readonly sleep: import('../sleep-runtime').HostSleepState
   readonly end: ReturnType<typeof import('./host-game-events').createHostEndPortalState>
 }): Pick<H5cTickContext['state'],
-  'framesTotal' | 'renderedCaptionSignature' | 'nextFishingRoll' | 'mountedVehicleId' |
+  'framesTotal' | 'nextFishingRoll' | 'mountedVehicleId' |
   'sleepRuntimeState' | 'respawnLocation' | 'dragonEggRewarded' | 'exitPortalMaterialized'
 > => ({
   framesTotal: owners.frame.framesTotal,
-  renderedCaptionSignature: owners.frame.renderedCaptionSignature,
   nextFishingRoll: owners.fishing.nextFishingRoll,
   mountedVehicleId: owners.vehicle.mountedVehicleId,
   sleepRuntimeState: owners.sleep.sleepRuntimeState,
