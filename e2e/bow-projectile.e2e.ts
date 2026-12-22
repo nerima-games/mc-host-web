@@ -389,15 +389,14 @@ test.fixme('charges, fires, and embeds an arrow while settling inventory wear', 
 
 test('still fires a genuinely long hold when every frame stalls well past the physics clamp', { tag: CATALOG_TAGS }, async ({ page }) => {
   // A 600ms/frame stall bounds each real frame to cost AT LEAST 600ms, so a
-  // 700ms hold can fit at most one full extra frame after the one that
-  // starts the draw — structurally at most 2 charge-contributing frames,
-  // never the 4 a clamped accumulator (MAX_FRAME_SECS=0.05s) would need to
+  // 700ms hold after the frame that starts the draw can fit at most two more
+  // — at most 3 charge-contributing frames, never the 4 a clamped accumulator (MAX_FRAME_SECS=0.05s) would need to
   // reach mx-gameplay's BOW_MIN_CHARGE_SECS=0.2s by accident (4 * 0.05 =
   // 0.20, the inclusive boundary — an earlier version of this probe used
   // parameters that landed almost exactly on it and passed even against the
   // pre-fix clamped-delta code, which is why the margin here is deliberate
   // and documented rather than tuned by feel). Real elapsed time across
-  // those same 1-2 frames is ~0.6-1.2s, well clear of the 0.2s threshold.
+  // those same 1-3 frames is at least 0.6s, well clear of the 0.2s threshold.
   await stallEachAnimationFrame(page, 600)
 
   const consoleErrors: Array<string> = []
@@ -419,6 +418,11 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   await page.locator('#game-canvas').hover()
   await grantPointerLock(page)
   await page.mouse.down({ button: 'right' })
+  // The hold counts only once a frame has read it: a release that arrives before
+  // any frame does is a zero-charge tap, however long the button was down.
+  const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
+  const framesAtPress = await framesDrawn()
+  await expect.poll(framesDrawn, { intervals: [20] }).toBeGreaterThan(framesAtPress)
   await page.waitForTimeout(700)
   await page.mouse.up({ button: 'right' })
 

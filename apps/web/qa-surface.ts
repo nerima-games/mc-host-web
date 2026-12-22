@@ -121,7 +121,6 @@ import {
   type GameplayFrameState,
   type HoeItemType,
   type IgnitionItemType,
-  type ItemUseResult,
   type MobDropEvent,
   type SurvivalHungerRuntimeApi,
 } from '@nerima-games/mx-gameplay'
@@ -224,6 +223,7 @@ import {
   type SessionPosition,
 } from './session-persistence'
 import type { OwnerBackedWorld } from './owner-backed-services'
+import type { ObservedItemUse } from './observed-item-use'
 import { type SessionSaveCoordinator } from './session-save-coordinator'
 import { type AudioRuntime } from './audio-runtime'
 import type { MusicFrameResult } from './music-runtime'
@@ -244,6 +244,8 @@ type QaSurfaceApi = {
  * offset keeps it clearly apart from the player at that first read.
  */
 const PURSUIT_SPAWN_OFFSET = 10
+// The world is 256 blocks tall, far above any terrain the seeds generate.
+const CRAFTING_REFUGE_FLOOR_Y = 200
 
 /** Every failure `composeGame` reports while the host builds the QA bridge. */
 export type QaBridgeCompositionFailure =
@@ -415,8 +417,8 @@ type QaSurfaceDeps = {
     readonly setNextBlockUseRequestId: (id: number) => void
     readonly getNextItemUseRequestId: () => number
     readonly setNextItemUseRequestId: (id: number) => void
-    readonly getLastObservedItemUse: () => ItemUseResult | undefined
-    readonly setLastObservedItemUse: (result: ItemUseResult | undefined) => void
+    readonly getLastObservedItemUse: () => ObservedItemUse | undefined
+    readonly setLastObservedItemUse: (result: ObservedItemUse | undefined) => void
     readonly setRedstoneDirty: (dirty: boolean) => void
     readonly setFishingSession: (session: FishingSession | undefined) => void
     readonly setFishingWater: (water: { readonly dimension: Dimension; readonly position: SessionPosition } | undefined) => void
@@ -1161,6 +1163,8 @@ export const makeQaSurface = (
         }),
         spawnFullHealthEnderman: frameOperation('spawnFullHealthEnderman', Schema.Null, () => spawnFullHealthHostile(ENDERMAN_KIND, 40)),
         spawnFullHealthBlaze: frameOperation('spawnFullHealthBlaze', Schema.Null, () => spawnFullHealthHostile(BLAZE_KIND, 20)),
+        enterCraftingRefuge: frameOperation('enterCraftingRefuge', Schema.Null, () => enterCraftingRefuge()),
+        leaveCraftingRefuge: frameOperation('leaveCraftingRefuge', Schema.Null, () => leaveCraftingRefuge()),
         targetNearestHostile: frameOperation('targetNearestHostile', Schema.Null, () => targetNearestHostile()),
         targetNearestDroppedItem: frameOperation('targetNearestDroppedItem', Schema.Null, () => targetNearestDroppedItem()),
         targetNearestStrongholdFrame: makeQaOperation('targetNearestStrongholdFrame', Schema.Null, () => targetNearestStrongholdFrame()),
@@ -2130,6 +2134,44 @@ export const makeQaSurface = (
     setLastObservedItemUse(undefined)
     markSessionDirty()
     renderPlayerUi()
+    return gameplaySnapshot()
+  }
+
+  // A survival journey crafts for minutes with the inventory open, where the
+  // player cannot fight. The refuge is out of reach of every ground mob: melee
+  // and blasts measure distance in three dimensions, pursuit keeps a mob's own
+  // height, and ranged attacks see at most 64 blocks.
+  let craftingRefugeReturnPose: QaPose | undefined
+  const enterCraftingRefuge = () => {
+    const pose = Effect.runSync(playerApi.pose)
+    craftingRefugeReturnPose = pose
+    const x = Math.floor(pose.feetPosition.x)
+    const z = Math.floor(pose.feetPosition.z)
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        Effect.runSync(currentChunkStore.setBlock(blockPosition(x + dx, CRAFTING_REFUGE_FLOOR_Y, z + dz), blockIdOf('stone')))
+      }
+    }
+    Effect.runSync(restorePlayer({
+      ...pose,
+      feetPosition: { x: x + 0.5, y: CRAFTING_REFUGE_FLOOR_Y + 1, z: z + 0.5 },
+    }, Effect.runSync(playerApi.dimension)))
+    resetSimState(true)
+    markSessionDirty()
+    return gameplaySnapshot()
+  }
+
+  const leaveCraftingRefuge = () => {
+    const pose = craftingRefugeReturnPose
+    if (pose === undefined) throw new Error('not in the crafting refuge')
+    craftingRefugeReturnPose = undefined
+    // Mobs that walked under the refuge would otherwise be waiting at the return point.
+    for (const entityId of qaNaturalHostileDespawnIds(Effect.runSync(world.entities.snapshot).entities, pose.feetPosition)) {
+      Effect.runSync(world.entities.despawn(entityId))
+    }
+    Effect.runSync(restorePlayer(pose, Effect.runSync(playerApi.dimension)))
+    resetSimState(true)
+    markSessionDirty()
     return gameplaySnapshot()
   }
 

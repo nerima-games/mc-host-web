@@ -148,7 +148,6 @@ import {
   snapshotStatusEffects,
   type IgnitionItemType,
   type HoeItemType,
-  type ItemUseResult,
   type MobDropEvent,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -296,6 +295,7 @@ import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bComba
 import type { H5aTickContext } from './tick/h5a-context'
 import type { H5bPostFrameContext } from './tick/h5b-context'
 import type { H5cTickContext } from './tick/h5c-context'
+import type { ObservedItemUse } from './observed-item-use'
 
 declare const __SCREENS_DEBUG__: boolean
 declare const __PERF_DEBUG__: boolean
@@ -822,7 +822,7 @@ const bootGame = async (
   Effect.runSync(syncPortalCandidateSnapshots())
   const observedMobDrops: Array<MobDropEvent & { readonly renderId: string }> = []
   let nextMobDropId = 0
-  let lastObservedItemUse: ItemUseResult | undefined
+  let lastObservedItemUse: ObservedItemUse | undefined
   type PendingItemUse =
     | {
         readonly kind: 'ignition'

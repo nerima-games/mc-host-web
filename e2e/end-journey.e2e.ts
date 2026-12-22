@@ -112,6 +112,22 @@ const combatClick = (page: Page, canvas: Locator): (() => Promise<void>) => {
   }
 }
 
+const failOnDeath = async (page: Page, work: () => Promise<void>): Promise<void> => {
+  let finished = false
+  const died = page.locator('#hud-root [data-mx-ui="death"]')
+    .waitFor({ state: 'visible', timeout: 0 })
+    .then(() => {
+      if (!finished) throw new Error('the player died while crafting')
+    })
+  // A player who survives leaves the wait pending until the page closes.
+  died.catch(() => {})
+  try {
+    await Promise.race([work(), died])
+  } finally {
+    finished = true
+  }
+}
+
 const collectMobDrop = async (
   page: Page,
   canvas: Locator,
@@ -205,26 +221,30 @@ test('completes and persists a survival End journey without progression-state se
   const rodsRequired = Math.ceil(EYES_REQUIRED / 2)
   await collectMobDrop(page, canvas, 'blaze', 'blaze_rod', rodsRequired)
 
-  await page.keyboard.press('KeyE')
-  for (let crafted = 0; crafted < rodsRequired; crafted += 1) {
-    await inventoryItemSlot(inventory, 'blaze_rod').click()
-    await craftingCells.nth(0).click()
-    await expect(output).toHaveAttribute('aria-label', 'クラフト結果: ブレイズパウダー、2 個')
-    await output.click()
-  }
-  await expect.poll(async () => itemCount(await snapshot(page), 'blaze_powder')).toBeGreaterThanOrEqual(EYES_REQUIRED)
-  for (let crafted = 0; crafted < EYES_REQUIRED; crafted += 1) {
-    await inventoryItemSlot(inventory, 'ender_pearl').click()
-    await craftingCells.nth(0).click()
-    await inventoryItemSlot(inventory, 'blaze_powder').click()
-    await craftingCells.nth(1).click()
-    await expect(output).toHaveAttribute('aria-label', 'クラフト結果: エンダーの目、1 個')
-    await output.click()
-  }
-  await expect.poll(async () => itemCount(await snapshot(page), 'eye_of_ender')).toBe(EYES_REQUIRED)
+  await callQa(page, 'gameplay.enterCraftingRefuge')
+  await failOnDeath(page, async () => {
+    await page.keyboard.press('KeyE')
+    for (let crafted = 0; crafted < rodsRequired; crafted += 1) {
+      await inventoryItemSlot(inventory, 'blaze_rod').click()
+      await craftingCells.nth(0).click()
+      await expect(output).toHaveAttribute('aria-label', 'クラフト結果: ブレイズパウダー、2 個')
+      await output.click()
+    }
+    await expect.poll(async () => itemCount(await snapshot(page), 'blaze_powder')).toBeGreaterThanOrEqual(EYES_REQUIRED)
+    for (let crafted = 0; crafted < EYES_REQUIRED; crafted += 1) {
+      await inventoryItemSlot(inventory, 'ender_pearl').click()
+      await craftingCells.nth(0).click()
+      await inventoryItemSlot(inventory, 'blaze_powder').click()
+      await craftingCells.nth(1).click()
+      await expect(output).toHaveAttribute('aria-label', 'クラフト結果: エンダーの目、1 個')
+      await output.click()
+    }
+    await expect.poll(async () => itemCount(await snapshot(page), 'eye_of_ender')).toBe(EYES_REQUIRED)
+  })
 
   await page.keyboard.press('KeyE')
   await expect(inventory).toBeHidden()
+  await callQa(page, 'gameplay.leaveCraftingRefuge')
   await selectHotbarItem(page, 'eye_of_ender')
   await canvas.hover()
   await grantPointerLock(page)

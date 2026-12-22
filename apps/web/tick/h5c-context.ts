@@ -1,7 +1,7 @@
 import type { BlockId, BlockPosition, DeltaTimeSecs, InterpolationFraction, MonotonicTimeSecs, Position, SimulationTick } from '@nerima-games/mc-kernel'
 import type { ItemStack, Vehicle } from '@nerima-games/mc-sim'
 import type { Brand, Effect, Result, Schema } from 'effect'
-import type { GameplayFrameState, ItemUseResult, MobDropEvent } from '@nerima-games/mx-gameplay'
+import type { GameplayFrameState, MobDropEvent } from '@nerima-games/mx-gameplay'
 
 import type {
   H5aFrameInputResult,
@@ -18,6 +18,7 @@ import type { PlatformAdapters } from '../platform-adapters'
 import type { RedstoneContainerRuntime } from '../redstone-container-runtime'
 import type { PlayerSettingsV1 } from '../settings'
 import type { PressurePlateObservation } from '../pressure-plate-observation'
+import type { ObservedItemUse } from '../observed-item-use'
 
 type Dimension = SessionState['dimension']
 type EffectValue<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never
@@ -82,7 +83,7 @@ export type H5cTickContext = {
     readonly dragonEggRewarded: MutableState<boolean>
     readonly exitPortalMaterialized: MutableState<boolean>
     readonly nextMobDropId: MutableState<number>
-    readonly lastObservedItemUse: MutableState<ItemUseResult | undefined>
+    readonly lastObservedItemUse: MutableState<ObservedItemUse | undefined>
   }
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
