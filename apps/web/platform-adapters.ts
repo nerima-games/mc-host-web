@@ -121,6 +121,7 @@ export type PlatformAdapters = {
   readonly playerSettingsLoadFailure: PlayerSettingsPersistenceError | undefined
   readonly settingsWrites: SettingsWriteQueue
   readonly setReadAudioListener: (listener: () => Vec3) => void
+  readonly setReadFovScale: (read: () => number) => void
   readonly setReadAudioListenerForward: (listener: () => Vec3) => void
   readonly getReadAudioListenerForward: () => Vec3
   readonly audio: AudioRuntime
@@ -175,6 +176,7 @@ export const makePlatformAdapters = async (deps: {
   )
   const settingsWrites = makeSettingsWriteQueue()
   let readAudioListener = (): Vec3 => ({ x: PositionAxis(0), y: PositionAxis(0), z: PositionAxis(0) })
+  let readFovScale = (): number => 1
   let readAudioListenerForward = (): Vec3 => horizontalListenerForward(AngleRadians(0))
   const sampleManifestResult = createOriginalSampleManifest()
   if (Result.isFailure(sampleManifestResult)) {
@@ -409,14 +411,14 @@ export const makePlatformAdapters = async (deps: {
       canvas,
       { width: canvas.clientWidth, height: canvas.clientHeight },
       atlasTexture,
-      { dimension: initialDimension },
+      { dimension: initialDimension, readFovScale: () => readFovScale() },
     ))
     : await Effect.runPromise(
         makeWorldRenderer<HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial>(
           THREE,
           canvas,
           { width: canvas.clientWidth, height: canvas.clientHeight },
-          { dimension: initialDimension },
+          { dimension: initialDimension, readFovScale: () => readFovScale() },
         ),
       )
 
@@ -434,6 +436,7 @@ export const makePlatformAdapters = async (deps: {
     playerSettingsLoadFailure,
     settingsWrites,
     setReadAudioListener: (listener: () => Vec3): void => { readAudioListener = listener },
+    setReadFovScale: (read: () => number): void => { readFovScale = read },
     setReadAudioListenerForward: (listener: () => Vec3): void => { readAudioListenerForward = listener },
     getReadAudioListenerForward: (): Vec3 => readAudioListenerForward(),
     audio,
