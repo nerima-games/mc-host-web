@@ -26,7 +26,7 @@ export const clampDelta = (raw: number): DeltaTimeSecs =>
  * contract and accepts this physics configuration; keeping the values here
  * makes this product composition's tuning explicit.
  */
-export const WALK_SPEED_M_PER_S = 4.3
+export const WALK_SPEED_M_PER_S = 4.317
 /**
  * Jump take-off speed, m/s.
  *
