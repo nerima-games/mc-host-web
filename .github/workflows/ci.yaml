@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# A shared group drops its pending run even without cancel-in-progress, so every
+# run other than a pull request gets a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   packages: read
