@@ -23,7 +23,7 @@ import { type H5aFrameInputResult, type H5aMovementResult, type H5aTickContext }
 import type { Eating } from '../apps/web/tick/eating'
 import type { H5bPostFrameResult } from '../apps/web/tick/h5b-context'
 import type { H5cTickContext } from '../apps/web/tick/h5c-context'
-import { runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
+import { REDSTONE_LAMP_LOG_LIMIT, runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { type ChunkStreamingFailure, type DimensionChunkContext } from '../apps/web/chunk-streaming'
@@ -1093,6 +1093,25 @@ describe('tick post-frame gameplay processing', () => {
         positionKey: '0,65,-1',
         heldItem: 'flint_and_steel',
       }])
+    })
+  })
+
+  it('keeps only the newest transitions of a lamp', async () => {
+    const position = { x: 4, y: 70, z: -2 }
+    const lit = Array.from({ length: REDSTONE_LAMP_LOG_LIMIT + 3 }, (_, index) => index % 3 === 0)
+    await withHarness({
+      lampTransitions: lit.map((value) => ({ dimension: 'overworld', position, lit: value })),
+    }, (harness) => {
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect([...harness.context.services.redstoneLampTransitionLog.values()].map((log) => log.map((entry) => entry.lit)))
+        .toEqual([lit.slice(-REDSTONE_LAMP_LOG_LIMIT)])
     })
   })
 
