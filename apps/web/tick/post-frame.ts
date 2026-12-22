@@ -196,7 +196,7 @@ export const runTickPostFrame = (
     const playerDimension = Effect.runSync(playerApi.dimension)
     const slotsAfterGameplay: CountedSlots = pendingBlockBreakConfirmations.length === 0
       ? []
-      : Effect.runSync(world.inventory.snapshot).slots
+      : (yield* world.inventory.snapshot).slots
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
@@ -337,7 +337,7 @@ export const runTickPostFrame = (
           pending.blockId === Option.getOrThrow(blockIdOf('potato_crop'))
           && retryingHarvestPositions.has(blockPositionKeyOf(blockPosition(pending.position.x, pending.position.y, pending.position.z)))
         ) {
-          pendingBlockBreakConfirmations.push({ ...pending, slotsBefore: Effect.runSync(world.inventory.snapshot).slots })
+          pendingBlockBreakConfirmations.push({ ...pending, slotsBefore: (yield* world.inventory.snapshot).slots })
         }
         continue
       }
@@ -1151,7 +1151,7 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
-                slotsBefore: Effect.runSync(world.inventory.snapshot).slots,
+                slotsBefore: (yield* world.inventory.snapshot).slots,
               })
               pendingItemUses.set(requestId, {
                 kind: 'harvest',
@@ -1175,7 +1175,7 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
-                slotsBefore: Effect.runSync(world.inventory.snapshot).slots,
+                slotsBefore: (yield* world.inventory.snapshot).slots,
               })
               if (
                 !isCreativeMode && (
