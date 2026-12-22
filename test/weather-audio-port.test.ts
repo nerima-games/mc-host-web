@@ -11,18 +11,27 @@ import {
 } from '@nerima-games/mc-audio'
 import { Effect } from 'effect'
 
-import { makeWeatherAudioPort, withBundledRainSample } from '../apps/web/platform-adapters'
+import { makeWeatherAudioPort, withBundledRainSample } from '../apps/web/entrypoints/host-weather-audio'
 
-const harness = (ready: Promise<void> = Promise.resolve()) => {
+// Without `ready` the fake answers synchronously, as the backend does for a
+// tone that needs no sample load.
+const harness = (ready?: Promise<void>) => {
   const played: ToneRequest[] = []
   const stopped: ToneHandle[] = []
   const gains: number[] = []
   const { port, clearPendingThunder } = makeWeatherAudioPort({
-    playTone: (request) => Effect.promise(async () => {
-      played.push(request)
-      await ready
-      return { id: AudioHandleId(played.length), accepted: true }
-    }),
+    playTone: (request) => {
+      const admit = () => {
+        played.push(request)
+        return { id: AudioHandleId(played.length), accepted: true }
+      }
+      if (ready === undefined) return Effect.sync(admit)
+      return Effect.promise(async () => {
+        const tone = admit()
+        await ready
+        return tone
+      })
+    },
     stopTone: (handle) => Effect.sync(() => { stopped.push(handle) }),
     setToneGain: (_handle, gain) => Effect.sync(() => { gains.push(gain) }),
   })
