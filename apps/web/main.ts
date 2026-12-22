@@ -120,6 +120,7 @@ import {
   createSaveIndicator,
   createHeldToolScreenView,
   createDeathMarkerView,
+  createGoalTrackerView,
   heldToolHidesHud,
   makeUiFrameState,
 } from '@nerima-games/mx-ui'
@@ -150,6 +151,8 @@ import {
   type IgnitionItemType,
   type HoeItemType,
   type MobDropEvent,
+  GOAL_CATALOG,
+  getGoalProgressView,
 } from '@nerima-games/mx-gameplay'
 import {
   WorldId,
@@ -165,6 +168,7 @@ import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } fr
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { deathMarkerFor, type DeathSite } from './death-marker'
+import { goalPanelModel } from './goal-panel'
 import { hostHudPresentation } from './hud-presentation'
 import { secondsUntilHostileSpawns } from './spawn-window'
 import { readVisibleText } from './visible-text'
@@ -1421,6 +1425,24 @@ const bootGame = async (
     }, new Set(entities.map((entity) => String(entity.id)))), playerSettingsWrites.applied.language)
   })
 
+  const goalTrackerView = createGoalTrackerView(document, hudParent)
+  let renderedGoal: string | undefined
+  const refreshGoalPanel = Effect.gen(function* () {
+    const storage = yield* world.inventory.storageSnapshot
+    const views = yield* Effect.forEach(GOAL_CATALOG, ({ id }) => getGoalProgressView(gameplayState, id))
+    const language = playerSettingsWrites.applied.language
+    const model = goalPanelModel(
+      (goal) => views.find((view) => view.goal === goal)?.completed ?? [],
+      storage.inventory.slots.reduce((sum, slot) => sum + (slot?.item === 'oak_log' ? slot.count : 0), 0),
+      language,
+    )
+    // The view rebuilds its DOM on every render, so render only when what it shows changes.
+    const next = JSON.stringify([language, model])
+    if (next === renderedGoal) return
+    renderedGoal = next
+    goalTrackerView.render(model, language)
+  })
+
   const handleLocalPlayerDeath = (): void => handleLocalPlayerDeathUi({
     recordDeathSite: (site) => { deathSite = site },
     getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
@@ -2057,7 +2079,7 @@ const bootGame = async (
         isMusicEnabled: () => playerSettingsWrites.applied.audioEnabled,
       },
       musicScene: hostFrame.musicScene,
-    }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool.pipe(Effect.andThen(refreshDeathMarker)))))
+    }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool.pipe(Effect.andThen(refreshDeathMarker), Effect.andThen(refreshGoalPanel)))))
   })()
 
   Effect.runSync(multiplayerClientApi.applyServerMessages(worldHandshake.pending))
