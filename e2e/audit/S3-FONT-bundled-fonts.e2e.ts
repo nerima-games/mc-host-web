@@ -25,7 +25,7 @@ const PROBES: ReadonlyArray<Probe> = [
   { family: 'JetBrains Mono', weight: '600', text: 'x: -12.5 y: 64', faces: [ALL] },
 ]
 
-test('the three bundled screen fonts load from the site', { tag: '@audit:S3-FONT/bundled-fonts' }, async ({ page, baseURL }) => {
+test('the three bundled screen fonts load from the site', { tag: '@audit:S3-FONT/bundled-fonts' }, async ({ page, baseURL }, testInfo) => {
   const external: Array<string> = []
   const origin = new URL(baseURL!).origin
   page.on('request', (request) => {
@@ -47,4 +47,6 @@ test('the three bundled screen fonts load from the site', { tag: '@audit:S3-FONT
     expect(result.check, `${probe.family} ${probe.weight} document.fonts.check`).toBe(true)
   }
   expect(external).toEqual([])
+  expect(await page.evaluate(() => window.__NERIMA_GAMES_QA__)).toBeUndefined()
+  testInfo.annotations.push({ type: 'qa-state-changes', description: '0' })
 })
