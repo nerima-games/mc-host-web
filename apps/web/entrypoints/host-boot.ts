@@ -5,7 +5,7 @@ import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
 import { multiplayerRegistrationTokenKey } from '../multiplayer-client'
 import { bootTitleMenu } from '../title-menu'
-import { startTitleMusic } from '../title-music'
+import { startTitleMusic } from './title-music'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
 import { RequestedSessionNotFoundError } from '../platform-adapters'
 

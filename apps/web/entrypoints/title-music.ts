@@ -3,11 +3,11 @@ import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { INITIAL_TIME_STATE } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
 
-import { browserClock } from './clock'
-import { MUSIC_VOLUME, presentHostMusic, setUpHostMusic } from './entrypoints/host-audio'
-import { fetchMusicSample, musicSampleManifest, MUSIC_CREDITS_URL, MUSIC_LICENSE_URL } from './music-assets'
-import { reportMusicLoadFailure } from './music-load-failure'
-import type { PlayerSettingsV1 } from './settings'
+import { browserClock } from '../clock'
+import { MUSIC_VOLUME, presentHostMusic, setUpHostMusic } from './host-audio'
+import { fetchMusicSample, musicSampleManifest, MUSIC_CREDITS_URL, MUSIC_LICENSE_URL } from '../music-assets'
+import { reportMusicLoadFailure } from '../music-load-failure'
+import type { PlayerSettingsV1 } from '../settings'
 
 // One mc-sim game tick.
 const UPDATE_INTERVAL_MS = 50

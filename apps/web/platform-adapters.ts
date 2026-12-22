@@ -6,11 +6,9 @@ import {
   AudioFrequencyHz,
   AudioHandleId,
   AudioPan,
-  AudioVolume,
   createOriginalSampleManifest,
   makeEndAudioController,
   makeWeatherAudioController,
-  makeWebAudioBackend,
   type EndAudioController,
   type EndAudioEvent,
   type OriginalSampleBankFailure,
@@ -44,15 +42,13 @@ import {
   RedstoneWorldRuntimeLayer,
   type RedstoneWorldRuntimeService,
 } from '@nerima-games/mx-redstone'
-import { BrowserClockLayer } from './clock'
 import {
   horizontalListenerForward,
-  makeAudioRuntime,
   makePlacementAudioLatch,
   type AudioRuntime,
   type PlacementAudioLatch,
 } from './audio-runtime'
-import { fetchMusicSample, musicSampleManifest, preloadOnUnlock } from './music-assets'
+import { makeHostAudioRuntime } from './entrypoints/host-audio-runtime'
 import {
   loadPlayerSettingsForSession,
   type PlayerSettingsPersistenceError,
@@ -193,20 +189,13 @@ export const makePlatformAdapters = async (deps: {
     throw new PlatformAdapterBootFailure(sampleManifestResult.failure)
   }
   const sampleManifest = sampleManifestResult.success
-  const audioBackend = Effect.runSync(makeWebAudioBackend({
-    global: globalThis,
-    initialMasterGain: playerSettings.audioEnabled ? playerSettings.masterVolume : AudioVolume(0),
-    sampleManifest: new Map([...sampleManifest, ...musicSampleManifest]),
-    loadSampleData: fetchMusicSample,
-  }))
-  canvas.setAttribute('data-audio-samples', String(sampleManifest.size))
-  const audio = Effect.runSync(makeAudioRuntime({
-    backend: preloadOnUnlock(audioBackend, [...sampleManifest.keys()]),
-    clockLayer: BrowserClockLayer,
+  const { audioBackend, audio } = makeHostAudioRuntime({
+    settings: playerSettings,
+    sampleManifest,
     listener: () => readAudioListener(),
     listenerForward: () => readAudioListenerForward(),
-    settings: playerSettings,
-  }))
+  })
+  canvas.setAttribute('data-audio-samples', String(sampleManifest.size))
   const endAudio = makeEndAudioController({
     createLoop: (_kind, initialGain) => Effect.runSync(audioBackend.playTone({
       durationSecs: AMBIENT_LOOP_DURATION_SECS,
