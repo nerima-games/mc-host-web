@@ -3,7 +3,7 @@
  * `{ "schema": "t0/v1", "runs": [...] }`. Every run carries:
  *
  *   scenario, runId, commit, measuredAt, failure, machine, renderer, chromeArguments,
- *   viewport: { width, height }, load1: { before, peak, after }, power: { valid },
+ *   viewport: { width, height }, load1: { before, peak, after }, power: { overlap },
  *   conditions: { fixedPose, freezeAdaptive, teleport, realInput }, gpu, scenarioCheck,
  *   servedBuildVerified, renderDistance (P01, P02, P04), metrics
  *
@@ -11,8 +11,9 @@
  * teleport or a save that never completed); such a run needs no metrics and fails the
  * case. `conditions`, `gpu`, `scenarioCheck` and `servedBuildVerified` mean what the
  * fields of `perf/contract.ts` mean. `measuredAt` is an ISO 8601 UTC time.
- * `load1.peak` is the highest 1-minute load seen while measuring, and `power.valid`
- * is false when the power log shows a sleep or does not cover the run (§7.2).
+ * `load1.peak` is the highest 1-minute load seen while measuring. `power.overlap` is
+ * that of `readPowerLog` (perf/power.ts): true when the run overlapped a sleep, which
+ * voids it (§7.2), and null when the log cannot tell, which leaves the record incomplete.
  *
  * `metrics` per scenario (mc-compose docs/ux/80-performance.md §4.4, §6):
  *
@@ -131,7 +132,7 @@ const spoiled = (run: Fields, commit: string): string[] => {
   const why: string[] = []
   if (typeof run['commit'] === 'string' && /^[0-9a-f]{40}$/.test(run['commit']) && run['commit'] !== commit) why.push('集計する commit と違う')
   if (loadsOf(run).some((value) => value !== undefined && value > MAX_LOAD)) why.push(`負荷の 1 分平均が ${String(MAX_LOAD)} 超`)
-  if (isFields(run['power']) && run['power']['valid'] === false) why.push('測定中にスリープしたか、電源の記録が足りない')
+  if (isFields(run['power']) && run['power']['overlap'] === true) why.push('測定中にスリープした')
   return why
 }
 
@@ -170,7 +171,7 @@ const conditionDefects = (run: Fields, commit: string): string[] => {
   if (!CHROME_FLAGS.every((flag) => flags.includes(flag))) defects.push('垂直同期を外す起動フラグが無い')
   if (viewport['width'] !== 1280 || viewport['height'] !== 720) defects.push('画面が 1280×720 でない')
   if (loadsOf(run).some((value) => value === undefined)) defects.push('負荷の 1 分平均が無い')
-  if (!isFields(run['power']) || run['power']['valid'] !== true) defects.push('電源の記録が無い')
+  if (!isFields(run['power']) || run['power']['overlap'] !== false) defects.push('スリープの有無を確かめられない')
   return defects
 }
 
