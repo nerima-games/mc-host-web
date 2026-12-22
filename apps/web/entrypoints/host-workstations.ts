@@ -6,9 +6,10 @@ import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { createMutableState, type MutableState } from '../mutable-state'
 import {
   BlockAddressSchema,
-  BREWING_TIME_SECS,
   EntityIdSchema,
+  getDisplayName,
   SimulationTickSchema,
+  VANILLA_BREWING_RECIPES,
 } from '@nerima-games/mc-kernel'
 import { WorldCommitCoordinator, type BrewingState, type makeBrewingService } from '@nerima-games/mc-sim'
 import {
@@ -25,7 +26,22 @@ import {
   type GameplayFrameState,
   type VillagerTradeResult,
 } from '@nerima-games/mx-gameplay'
-import type { ChestStorageSlotTarget, EquipmentSlotId, FurnaceSlotId, InventoryDragTarget, InventoryInteractionTarget } from '@nerima-games/mx-ui'
+import {
+  applyUiLanguage,
+  BrewingBottleColorSchema,
+  brewingViewModel,
+  createBrewingScreen,
+  inventoryViewModel,
+  ScreenIndexSchema,
+  UiMessageTextSchema,
+  type BrewingIntent,
+  type ChestStorageSlotTarget,
+  type EquipmentSlotId,
+  type FurnaceSlotId,
+  type InventoryDragTarget,
+  type InventoryInteractionTarget,
+  type UiLanguage,
+} from '@nerima-games/mx-ui'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 
 import { decodeProjectedEnchantedItem } from '../enchanted-item-state'
@@ -149,6 +165,7 @@ export type WorkstationUiState = {
 export type HostWorkstationsContext = {
   readonly tradeParent: HTMLElement
   readonly brewingParent: HTMLElement
+  readonly getLanguage: () => UiLanguage
   readonly canvas: HTMLCanvasElement
   readonly state: WorkstationUiState
   readonly isMultiplayer: () => boolean
@@ -196,8 +213,43 @@ const brewingBottleFromItem = (item: string): BrewingBottle | undefined => {
   return undefined
 }
 
-const brewingSlotLabel = (slot: BrewingState['fuel']): string =>
-  slot === undefined ? 'Empty' : `${String(slot.count)} ${slot.item}`
+const POTION_COLORS: ReadonlyMap<string, string> = new Map([
+  ['water_bottle', '#385dc6'],
+  ['awkward_potion', '#6a5acd'],
+  ['potion_of_swiftness', '#33ebff'],
+  ['potion_of_poison', '#4e9331'],
+  ['potion_of_regeneration', '#cd5cab'],
+])
+
+const uiMessageText = Schema.decodeUnknownSync(UiMessageTextSchema)
+
+const itemNames = (item: string): Readonly<Record<UiLanguage, typeof UiMessageTextSchema.Type>> => {
+  const name = (language: UiLanguage) =>
+    uiMessageText(Result.getOrThrow(getDisplayName({ id: item, kind: 'item', language })))
+  return { ja: name('ja'), en: name('en') }
+}
+
+const brewingScreenModel = (brewing: BrewingState) => {
+  const recipe = VANILLA_BREWING_RECIPES.find((candidate) =>
+    candidate.ingredient === brewing.ingredient?.item
+    && brewing.bottles.some((bottle) => bottle?.item === candidate.input))
+  const model = brewingViewModel(brewing)
+  const bottleDetail = (bottle: (typeof model.bottles)[number]) => bottle.stack === undefined
+    ? null
+    : {
+        color: Schema.decodeUnknownSync(BrewingBottleColorSchema)(POTION_COLORS.get(bottle.stack.item) ?? POTION_COLORS.get('water_bottle')),
+        tooltip: itemNames(bottle.stack.item),
+      }
+  return {
+    brewing: model,
+    bottleDetails: [bottleDetail(model.bottles[0]), bottleDetail(model.bottles[1]), bottleDetail(model.bottles[2])] as const,
+    // The screen reads the result only while a brew is in progress, which implies a recipe.
+    resultName: recipe === undefined ? { ja: uiMessageText('-'), en: uiMessageText('-') } : itemNames(recipe.output),
+    resultCount: Schema.decodeUnknownSync(ScreenIndexSchema)(
+      brewing.bottles.filter((bottle) => bottle !== undefined && bottle.item === recipe?.input).length,
+    ),
+  }
+}
 
 export const createHostWorkstations = (context: HostWorkstationsContext): HostWorkstations => {
   const { tradeParent, brewingParent, canvas, state, deferToFrameBoundary } = context
@@ -279,62 +331,68 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     })
   })
 
+  let brewingView: {
+    readonly host: HTMLElement
+    readonly screen: ReturnType<typeof createBrewingScreen>
+    readonly status: HTMLElement
+  } | undefined
+
+  // mx-ui's CollectBottle intent does not say which bottle slot was pressed.
+  let pressedBottleIndex: number | undefined
+
+  const mountBrewingView = (): NonNullable<typeof brewingView> => {
+    const host = document.createElement('div')
+    host.addEventListener('click', (event) => {
+      const slots = [...host.querySelectorAll('[data-mx-ui="brewing-screen-slot"]')]
+      const pressed = slots.findIndex((slot) => slot.contains(event.target as Node))
+      // The fuel and ingredient slots precede the bottle slots.
+      pressedBottleIndex = pressed >= 2 ? pressed - 2 : undefined
+    }, { capture: true })
+    const screen = createBrewingScreen(document, host, { brewing: { onIntent: (intent) => dispatchBrewing(intent) } })
+    const status = document.createElement('p')
+    status.className = 'brewing-status'
+    status.setAttribute('role', 'status')
+    brewingParent.replaceChildren(host, status)
+    Result.getOrThrow(applyUiLanguage(host, context.getLanguage()))
+    return { host, screen, status }
+  }
+
   const renderBrewingUi = (): void => {
     if (!state.brewingOpen.get()) {
       brewingParent.replaceChildren()
+      brewingView = undefined
       return
     }
-    let summary = brewingParent.querySelector<HTMLElement>('[data-testid="brewing-state"]')
-    let progress = brewingParent.querySelector<HTMLElement>('[data-testid="brewing-progress"]')
-    let status = brewingParent.querySelector<HTMLElement>('.brewing-status')
-    let collect = brewingParent.querySelector<HTMLButtonElement>('[data-brewing-action="collect"]')
+    brewingView ??= mountBrewingView()
+    const { host, screen, status } = brewingView
     const protocolFailure = context.getBrewingProtocolFailure()
-    if (summary === null || progress === null || status === null || collect === null) {
-      const title = document.createElement('h2')
-      title.textContent = 'Brewing Stand'
-      summary = document.createElement('p')
-      summary.dataset['testid'] = 'brewing-state'
-      progress = document.createElement('p')
-      progress.dataset['testid'] = 'brewing-progress'
-      const insert = document.createElement('button')
-      insert.type = 'button'
-      insert.dataset['brewingAction'] = 'insert'
-      insert.textContent = 'Insert selected item'
-      insert.disabled = protocolFailure !== undefined
-      collect = document.createElement('button')
-      collect.type = 'button'
-      collect.dataset['brewingAction'] = 'collect'
-      collect.textContent = 'Collect bottle'
-      collect.disabled = protocolFailure !== undefined
-      const drink = document.createElement('button')
-      drink.type = 'button'
-      drink.dataset['brewingAction'] = 'drink'
-      drink.textContent = 'Drink potion'
-      drink.disabled = protocolFailure !== undefined
-      const close = document.createElement('button')
-      close.type = 'button'
-      close.dataset['brewingAction'] = 'close'
-      close.textContent = 'Close'
-      status = document.createElement('p')
-      status.className = 'brewing-status'
-      status.setAttribute('role', 'status')
-      brewingParent.replaceChildren(title, summary, progress, insert, collect, drink, close, status)
-    }
     if (protocolFailure !== undefined) {
       switch (protocolFailure.reason) {
         case 'LegacySingleBottleState':
-          summary.textContent = MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE
-          progress.textContent = ''
-          status.textContent = state.brewingStatus
+          status.textContent = MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE
       }
+      for (const control of host.querySelectorAll<HTMLButtonElement>(
+        '[data-brewing-operation]:not([data-brewing-operation="close"]), [data-mx-ui="brewing-screen-slot"]',
+      )) control.disabled = true
       return
     }
     const brewing = context.readBrewing()
-    collect.disabled = brewing.brewProgressSecs > 0
-    summary.textContent = `Fuel: ${brewingSlotLabel(brewing.fuel)} (${String(brewing.fuelCharges)} charges) | Bottles: ${brewing.bottles.map(brewingSlotLabel).join(', ')} | Ingredient: ${brewingSlotLabel(brewing.ingredient)}`
-    progress.textContent = brewing.brewProgressSecs === 0
-      ? 'Idle'
-      : `Brewing: ${brewing.brewProgressSecs.toFixed(1)}s / ${BREWING_TIME_SECS.toFixed(1)}s`
+    const inventory = Effect.runSync(context.inventory.snapshot)
+    Result.getOrThrow(screen.render({
+      ...brewingScreenModel(brewing),
+      inventory: inventoryViewModel({
+        inventory,
+        selectedHotbarIndex: state.selectedHotbarIndex,
+        durabilityBySlot: undefined,
+        carried: undefined,
+        armour: undefined,
+        offhand: undefined,
+        crafting: undefined,
+        mergeableSlotIndices: undefined,
+      }),
+    }))
+    const collect = host.querySelector<HTMLButtonElement>('[data-brewing-operation="collect-bottle"]')
+    if (collect !== null) collect.disabled = brewing.brewProgressSecs > 0
     status.textContent = state.brewingStatus
   }
 
@@ -358,15 +416,12 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
 
   // Queue against the owners at the frame boundary; the stage alone consumes
   // storage, and the result drain presents the correlated outcome.
-  brewingParent.addEventListener('click', (event) => {
-    if (!(event.target instanceof Element)) return
-    const action = event.target.closest<HTMLElement>('[data-brewing-action]')
-      ?.dataset['brewingAction']
-    if (action === undefined) return
+  const dispatchBrewing = ({ _tag: action }: BrewingIntent): void => {
+    const requestedBottleIndex = pressedBottleIndex
     deferToFrameBoundary(() => {
       // The frame can close the stand before this runs.
       if (!state.brewingOpen.get()) return
-      if (action === 'close') {
+      if (action === 'Close') {
         setBrewingOpen(false)
         return
       }
@@ -375,7 +430,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         renderBrewingUi()
         return
       }
-      if (action === 'insert') {
+      if (action === 'InsertSelectedItem') {
         const selected = Effect.runSync(context.inventory.snapshot).slots[state.selectedHotbarIndex]
         if (selected === undefined) {
           state.brewingStatus = 'Select brewing fuel, a bottle, or an ingredient'
@@ -413,15 +468,15 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         context.renderPlayerUi()
         return
       }
-      if (action === 'collect') {
+      if (action === 'CollectBottle') {
         const brewing = context.readBrewing()
         if (brewing.brewProgressSecs > 0) {
           state.brewingStatus = 'Cannot collect bottle: Brewing'
           renderBrewingUi()
           return
         }
-        const bottleIndex = brewing.bottles.findIndex((slot) => slot !== undefined)
-        if (bottleIndex === -1) {
+        const bottleIndex = requestedBottleIndex ?? brewing.bottles.findIndex((slot) => slot !== undefined)
+        if (brewing.bottles[bottleIndex] === undefined) {
           state.brewingStatus = 'Cannot collect bottle: Empty'
           renderBrewingUi()
           return
@@ -449,7 +504,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         context.renderPlayerUi()
         return
       }
-      if (action === 'drink') {
+      if (action === 'DrinkPotion') {
         state.nextItemUseRequestId += 1
         const requestId = `brewing-${String(state.nextItemUseRequestId)}`
         Effect.runSync(useBrewingPotion(context.gameplayState, {
@@ -464,7 +519,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         context.renderPlayerUi()
       }
     })
-  })
+  }
 
   return { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen }
 }

@@ -73,7 +73,7 @@ const selectAndInsert = async (page: Page, digit: 'Digit1' | 'Digit2' | 'Digit3'
   const brewing = page.locator('#brewing-root')
   await selectHotbar(page, digit)
   if (!(await brewing.isVisible())) await openBrewingStand(page)
-  await brewing.locator('[data-brewing-action="insert"]').click()
+  await brewing.locator('[data-brewing-operation="insert-selected-item"]').click()
 }
 
 test.describe('brewing, effects, and experience', () => {
@@ -107,7 +107,7 @@ test.describe('brewing, effects, and experience', () => {
     expect(beforeReload.brewing.bottles).toHaveLength(3)
     expect(beforeReload.brewing.bottles[0]?.item).toBe('water_bottle')
     expect(beforeReload.brewing.ingredient?.item).toBe('nether_wart')
-    await expect(page.locator('#brewing-root [data-brewing-action="collect"]')).toBeDisabled()
+    await expect(page.locator('#brewing-root [data-brewing-operation="collect-bottle"]')).toBeDisabled()
     await callQa(page, 'persistence.flush')
     await startGameSession(page, sessionId)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -141,11 +141,11 @@ test.describe('brewing, effects, and experience', () => {
     )
 
     const brewing = page.locator('#brewing-root')
-    await expect(brewing.locator('[data-brewing-action="collect"]')).toBeEnabled()
-    await brewing.locator('[data-brewing-action="collect"]').click()
+    await expect(brewing.locator('[data-brewing-operation="collect-bottle"]')).toBeEnabled()
+    await brewing.locator('[data-brewing-operation="collect-bottle"]').click()
     await expect.poll(async () => (await snapshot(page)).inventory.slots[1]?.item).toBe('potion_of_poison')
     await selectHotbar(page, 'Digit2')
-    await brewing.locator('[data-brewing-action="drink"]').click()
+    await brewing.locator('[data-brewing-operation="drink-potion"]').click()
 
     await expect(page.locator('[data-testid="status-effects"]')).toContainText('poison:')
     await expect.poll(async () => (await snapshot(page)).statusEffects.effects[0]?.type).toBe('poison')

@@ -387,11 +387,37 @@
         display: none;
       }
 
+      /* Without a width, `left: 50%` caps the shrink-to-fit panel at half the viewport. */
+      #inventory-root:has([data-screen="S09"]) {
+        width: min(960px, calc(100vw - 24px));
+      }
+
+      /* mx-ui's work screens declare no panel background of their own. */
+      #inventory-root [data-screen="S09"] {
+        box-sizing: border-box;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100vh - 24px);
+        overflow: auto;
+        padding: 22px;
+        border: 2px solid #8b7854;
+        background: #262116;
+        box-shadow: 0 20px 70px rgba(0, 0, 0, 0.68);
+      }
+
       /* mx-ui places a slot's tooltip absolutely just below the slot, so it covers
          the slot beneath while the slot is focused or pressed and swallows clicks
          and drags meant for it. mx-ui sets no pointer-events inline, so a plain
          stylesheet rule wins. Unscoped because slots also render in the HUD hotbar
          and the container panels. */
+      /* mx-ui's work screens describe drag, gather and swap gestures that this host does not
+         implement, and offer no option to omit them. */
+      [data-mx-ui="work.legend"],
+      [data-mx-ui="work.legendTouch"],
+      /* The host cannot place a recipe into the grid. */
+      [data-mx-ui="recipe-book-place"] {
+        display: none;
+      }
+
       [data-mx-ui="slot-tooltip"] {
         pointer-events: none;
       }
@@ -418,6 +444,8 @@
         z-index: 31;
         display: grid;
         width: min(460px, calc(100vw - 40px));
+        max-height: calc(100vh - 24px);
+        overflow: auto;
         box-sizing: border-box;
         gap: 9px;
         padding: 22px;
@@ -545,6 +573,11 @@
 
       /* The label follows the document language, which the host sets with the
          player settings. */
+      html[lang="ja"] [data-title-action="show-controls"]::before,
+      html[lang="ja"] [data-session-action="show-controls"]::before { content: "操作方法"; }
+      html[lang="en"] [data-title-action="show-controls"]::before,
+      html[lang="en"] [data-session-action="show-controls"]::before { content: "Controls"; }
+
       html[lang="ja"] #swimming-hud::before {
         content: "酸素 ";
       }

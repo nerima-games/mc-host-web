@@ -1,12 +1,12 @@
 import {
-  createAnvilView, createChestStorageView, createEnchantingTableView, createCaptionView, createCrosshairView, createFurnaceView, createHudView, createInventoryView,
-  defaultItemDisplayNameResolver, type HudPresentationSnapshot, type UiLanguage,
+  applyUiLanguage, createAnvilView, createCaptionView, createChestStorageView, createCraftingTableView, createEnchantingTableView, createCrosshairView,
+  createFurnaceView, createHudView, createInventoryView, defaultItemDisplayNameResolver, type HudPresentationSnapshot, type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
 import type { OwnerBackedVitals } from '../owner-backed-services'
 import { renderPlayerHud, type H4aCrosshairContext, type H4aHudContext } from '../player-ui-h4a'
-import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
+import type { InventoryMode, PlayerUiRuntimeContext } from '../player-ui-runtime'
 import type { createHostInputState } from './host-input'
 import { setHostBrewingDialogAttributes, setHostTradeDialogAttributes, type createHostDialogState } from './host-workstations'
 
@@ -77,10 +77,14 @@ export const createHostScreenViews = (context: {
   readonly captionsParent: HTMLElement
   readonly motion: 'full' | 'reduced'
   readonly onRespawn: () => void
+  readonly onCloseScreen: () => void
+  readonly getLanguage: () => UiLanguage
 }): {
   readonly hud: ReturnType<typeof createHudView>
   readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly craftingTableView: ReturnType<typeof createCraftingTableView>
   readonly furnaceView: ReturnType<typeof createFurnaceView>
+  readonly mountScreen: (mode: InventoryMode) => void
   readonly chestView: ReturnType<typeof createChestStorageView>
   readonly anvilView: ReturnType<typeof createAnvilView>
   readonly enchantingView: ReturnType<typeof createEnchantingTableView>
@@ -91,16 +95,43 @@ export const createHostScreenViews = (context: {
   readonly projectileHud: HTMLElement
   readonly sleepHud: HTMLElement
 } => {
-  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, motion } = context
+  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onCloseScreen, getLanguage, motion } = context
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
   })
-  const inventoryView = createInventoryView(document, inventoryParent)
-  const furnaceView = createFurnaceView(document, inventoryParent)
-  const chestView = createChestStorageView(document, inventoryParent)
-  const anvilView = createAnvilView(document, inventoryParent)
-  const enchantingView = createEnchantingTableView(document, inventoryParent)
+  const screenHost = (): HTMLElement => {
+    const host = document.createElement('div')
+    host.style.display = 'contents'
+    return host
+  }
+  // The furnace view shares the player screen's host so the hidden player inventory stays in the DOM.
+  const playerHost = screenHost()
+  const screenHosts: Readonly<Record<InventoryMode, HTMLElement>> = {
+    player: playerHost,
+    craftingTable: screenHost(),
+    furnace: playerHost,
+    chest: screenHost(),
+    anvil: screenHost(),
+    enchanting: screenHost(),
+  }
+  // The input layer reads keys on the window, so typing in the recipe search would close the screen.
+  screenHosts.craftingTable.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
+  })
+  const inventoryView = createInventoryView(document, screenHosts.player)
+  const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen })
+  const furnaceView = createFurnaceView(document, screenHosts.furnace)
+  const chestView = createChestStorageView(document, screenHosts.chest)
+  const anvilView = createAnvilView(document, screenHosts.anvil)
+  const enchantingView = createEnchantingTableView(document, screenHosts.enchanting)
+  // A detached view misses `applyUiLanguage(document.body, ...)`, so mounting re-applies the current language.
+  const mountScreen = (mode: InventoryMode): void => {
+    const host = screenHosts[mode]
+    if (host.parentElement === inventoryParent) return
+    inventoryParent.replaceChildren(host)
+    Result.getOrThrow(applyUiLanguage(host, getLanguage()))
+  }
   const crosshair = createCrosshairView(document, hudParent, motion)
   const captionView = createCaptionView(document, captionsParent, motion)
   // role="status" is atomic by default, which would re-read every line for each new caption.
@@ -135,5 +166,5 @@ export const createHostScreenViews = (context: {
   brewingParent.setAttribute('aria-label', 'Brewing stand')
   setHostBrewingDialogAttributes(brewingParent, false)
 
-  return { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud }
+  return { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud }
 }

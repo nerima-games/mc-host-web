@@ -295,7 +295,6 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     const controlsButton = document.createElement('button')
     controlsButton.setAttribute('type', 'button')
     controlsButton.setAttribute('data-title-action', 'show-controls')
-    controlsButton.textContent = 'Controls'
     controlsButton.addEventListener('click', () => onboarding.success.showControls())
     titleScreen.appendChild(controlsButton)
   }
