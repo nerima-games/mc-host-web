@@ -1,0 +1,62 @@
+name: AU1 diagnostic
+on:
+  push:
+    branches: [takeokunn-au1-diag]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: diagnostic
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 72593565139e84bee623dc654572d72c571b8ebe
+          path: before
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7fc24a4b82563c2985c04ddf171409c5ea43ae73
+          path: main
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: daf456c71488bf70650f90969a3221e86f13d782
+          path: head
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with:
+          package_json_file: diagnostic/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+      - name: Configure packages
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare revisions
+        run: |
+          for revision in before main head; do
+            (cd "$revision" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium)
+            python3 diagnostic/scripts/au1-instrument.py "$revision"
+          done
+      - name: Measure
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/results"
+          for round in 1 2 3 4 5; do
+            for revision in before main head; do
+              (cd "$revision" && AU1_OUTPUT="$GITHUB_WORKSPACE/results/${round}-${revision}" pnpm exec playwright test e2e/smoke.e2e.ts --project=chromium-webgl --grep '#12 a sustained session') || true
+            done
+          done
+          python3 diagnostic/scripts/au1-report.py "$GITHUB_WORKSPACE/results"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: au1-diagnostic
+          path: results/
+          if-no-files-found: error
