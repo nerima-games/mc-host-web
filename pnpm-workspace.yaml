@@ -11,6 +11,7 @@ overrides:
   '@nerima-games/mc-worldgen': 0.10.0
   '@nerima-games/mc-sim': 0.18.0
   '@nerima-games/mc-kernel': 0.19.0
+  '@nerima-games/mc-audio': 0.8.0
   '@nerima-games/mc-meshing': 0.7.1
   '@nerima-games/mx-gameplay': 0.17.0
   # Resolve ws 8.23.1 because @nerima-games/mc-server pins 8.22.0, which GHSA-37g9-w4hg-h9qr affects.
@@ -22,7 +23,7 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@nerima-games/mc-kernel@0.5.1 || 0.7.0 || 0.7.1 || 0.17.0 || 0.18.0 || 0.19.0'
-  - '@nerima-games/mc-audio@0.2.7 || 0.2.8 || 0.6.0 || 0.7.0'
+  - '@nerima-games/mc-audio@0.2.7 || 0.2.8 || 0.6.0 || 0.7.0 || 0.8.0'
   - '@nerima-games/mc-physics@0.2.1 || 0.2.2 || 0.6.0'
   - '@nerima-games/mc-playground-kit@0.2.0 || 0.3.1'
   - '@nerima-games/mc-render@0.3.0 || 0.5.2 || 0.6.0 || 0.7.0 || 0.11.0 || 0.12.0 || 0.13.0 || 0.15.0 || 0.15.1 || 0.16.0'
