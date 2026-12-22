@@ -38,6 +38,7 @@ type SnapshotContext = {
 
 export const createHostSessionSave = (context: {
   readonly onFailure: (error: unknown) => void
+  readonly onProgress?: (chunk: number, total: number) => void
   readonly initialKnownChunks: Iterable<DimensionChunk>
   readonly onRetainedChunk: (chunk: DimensionChunk) => void
   readonly dimensionContexts: () => ReadonlyArray<DimensionChunkContext>
@@ -61,6 +62,7 @@ export const createHostSessionSave = (context: {
     metadata: context.sessionMetadata,
     state,
     chunks,
+    ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),
   }), context.storageContext)).then(() => undefined),
   onPublished: (generation) => advanceHostSavedGeneration(context.savedGeneration, generation),
   onFailure: context.onFailure,

@@ -107,7 +107,6 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
       context.document.body.setAttribute('data-player-settings-persistence', 'dirty')
       updatePauseError(null)
       settingsView.clearPersistenceError()
-      settingsView.reportPersistenceSaving()
       enqueueSettingsWrite(
         context.settingsWrites,
         () => context.runStorage(Effect.provide(savePlayerSettings(next), context.storageContext)),

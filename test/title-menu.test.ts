@@ -31,7 +31,6 @@ const mocks = vi.hoisted(() => ({
     replaceSettings: vi.fn(),
     clearPersistenceError: vi.fn(),
     reportPersistenceError: vi.fn(),
-    reportPersistenceSaving: vi.fn(),
     reportPersistenceSaved: vi.fn(),
     reportLoadFailure: vi.fn(),
     reportStoredRecordReplaced: vi.fn(),
@@ -389,7 +388,6 @@ describe('title menu player settings persistence', () => {
 
     callbacks?.onChange(first)
     callbacks?.onChange(second)
-    expect(view?.reportPersistenceSaving).toHaveBeenCalledTimes(2)
     settled[0]?.fail()
     expect(view?.replaceSettings).not.toHaveBeenCalled()
     expect(jump?.children[1]?.textContent).toBe('K')

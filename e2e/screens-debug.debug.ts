@@ -37,7 +37,6 @@ test('settings persistence display catches up after freeze', async ({ page }) =>
     const view = createSettingsView(document, root, {
       onChange: () => {}, onClose: () => {}, shouldRender: () => !frozen,
     })
-    view.reportPersistenceSaving()
     const before = root.innerHTML
     frozen = true
     view.reportPersistenceError('Save failed')
@@ -47,11 +46,12 @@ test('settings persistence display catches up after freeze', async ({ page }) =>
     const after = root.innerHTML
     view.dispose()
     root.remove()
-    return { before, during, after }
+    return { before, during, after, hasSaveIndicator: root.querySelector('[data-mx-ui="save-indicator"]') !== null }
   })
   expect(result.during).toBe(result.before)
   expect(result.after).not.toBe(result.before)
   expect(result.after).toContain('Save failed')
+  expect(result.hasSaveIndicator).toBe(false)
 })
 
 for (const stage of ['generation-0.25', 'generation-0.5', 'render-preparation-0.75']) {

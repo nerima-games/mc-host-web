@@ -1726,6 +1726,7 @@ export type SaveSessionInput = {
   readonly metadata: SessionMetadata
   readonly state: SessionState
   readonly chunks: ReadonlyArray<DimensionChunk>
+  readonly onProgress?: (chunk: number, total: number) => void
 }
 
 /**
@@ -1813,10 +1814,15 @@ export const saveSession = (
     // Encoding a chunk is synchronous CPU work, so the fiber yields to a
     // macrotask before each one and the frame loop can render in between.
     // Effect's own yield every 2048 operations cannot split a single encode.
+    let completedChunks = 0
+    input.onProgress?.(0, entries.length)
     const chunkEnvelopes = yield* Effect.forEach(entries, ({ entry, chunk }) =>
       Effect.yieldNow.pipe(
         Effect.flatMap(() => sealedRecord(CHUNK_FORMAT, chunk)),
-        Effect.map((value) => ({ key: SaveKey(entry.key), value })),
+        Effect.map((value) => {
+          input.onProgress?.(++completedChunks, entries.length)
+          return { key: SaveKey(entry.key), value }
+        }),
       ))
     const lookup = makeCheckpointKeyLookup()
 

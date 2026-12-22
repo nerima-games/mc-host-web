@@ -195,7 +195,6 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     playerSettingsWrites = queuePlayerSettingsWrite(playerSettingsWrites, next)
     document.body.setAttribute('data-player-settings-persistence', 'dirty')
     settingsView.clearPersistenceError()
-    settingsView.reportPersistenceSaving()
     enqueueSettingsWrite(
       settingsWrites,
       () => Effect.runPromise(Effect.provide(savePlayerSettings(next), storageContext)),
