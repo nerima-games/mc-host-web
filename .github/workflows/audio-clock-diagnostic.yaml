@@ -1,7 +1,7 @@
 name: Audio clock diagnostic
 on:
   push:
-    branches: [takeokunn-audio-clock-diag]
+    branches: [takeokunn-audio-silence-diag]
 permissions:
   actions: read
   contents: read
