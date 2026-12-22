@@ -6,12 +6,14 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockAxis, blockIdOf, blockPosition, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, itemStack, InterpolationFraction, MonotonicTimeSecs, position, PositionAxis, StackCount, VehicleVelocityComponent } from '@nerima-games/mc-kernel'
 import { BlockLength, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import type { InputAction } from '@nerima-games/mc-render'
-import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, type FurnaceState, type SimPhysicsConfig, type Vehicle } from '@nerima-games/mc-sim'
+import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, makeCropService, simStages, type FurnaceState, type SimPhysicsConfig, type Vehicle } from '@nerima-games/mc-sim'
 import { BIOMES, CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { advanceFishing, cancelFishing, castFishing, enderPearlDisplacement, EnderPearlOutcomeSchema, isDroppedItemBehaviour, makeGameplayFrameState, makeGeneratedWorld, spawnDroppedItems, type FishingSession, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { PlayerId, PlayerName, WorldId } from '@nerima-games/mx-multiplayer'
 
 import { ChunkRenderFailure } from '../apps/web/chunk-streaming'
+import { createHostPhysics } from '../apps/web/entrypoints/host-physics'
+import { PLAYER_STEP_HEIGHT_M, WALK_SPEED_M_PER_S } from '../apps/web/entrypoints/host-tuning'
 import { createDroppedItemLifetimeTracker, DROPPED_ITEM_LIFETIME_SECS } from '../apps/web/dropped-item-lifetime'
 import {
   movementInput,
@@ -259,6 +261,44 @@ describe('tick player movement input', () => {
 
   it('suppresses walking input while mounted', () => {
     expect(movementInput(true, () => 1)).toEqual({ forward: 0, strafe: 0 })
+  })
+})
+
+describe('tick player movement walking speed', () => {
+  it('walks over flat ground at the reference steady speed', async () => {
+    const harness = await makeHarness()
+    const { world, simState } = harness
+    Effect.runSync(world.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    for (let x = 0; x < CHUNK_SIZE_XZ; x += 1) {
+      for (let z = 0; z < CHUNK_SIZE_XZ; z += 1) {
+        Effect.runSync(world.chunkStore.setBlock(blockPosition(BlockAxis(x), BlockAxis(63), BlockAxis(z)), stone))
+      }
+    }
+    Effect.runSync(world.player.moveTo(position(PositionAxis(8.5), PositionAxis(64), PositionAxis(14.5))))
+    const crops = await Effect.runPromise(makeCropService())
+    const stages = simStages(simState, world.time, world.player, crops)
+    const context: H5aMovementContext = {
+      ...harness.context,
+      playerApi: world.player,
+      simPhysicsConfig: createHostPhysics(world.chunkStore, {
+        stepHeight: PLAYER_STEP_HEIGHT_M,
+        walkSpeed: WALK_SPEED_M_PER_S,
+        jumpSpeed: 1,
+      }).simPhysicsConfig,
+      getPlayerMovementSpeedMultiplier: () => Effect.succeed(1),
+      runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }),
+    }
+    const frame: H5aMovementFrameInput = { ...makeFrame(0.05), held: (action) => action === 'moveForward' ? 1 : 0 }
+    const walkOneSecond = () => {
+      for (let tick = 0; tick < 20; tick += 1) runTickPlayerMovement(context, frame)
+      return Effect.runSync(world.player.pose).feetPosition
+    }
+
+    const start = walkOneSecond()
+    const end = walkOneSecond()
+
+    expect(start.z - end.z).toBeCloseTo(4.317, 3)
   })
 })
 
