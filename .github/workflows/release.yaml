@@ -104,8 +104,10 @@ jobs:
           retention-days: 1
 
   publish:
+    # A manual run is the acceptance run: it publishes nothing, so tag and
+    # deploy, which follow this job, are skipped with it.
     needs: [detect, verify]
-    if: needs.detect.outputs.changed == 'true'
+    if: github.event_name == 'push' && needs.detect.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -183,3 +185,20 @@ jobs:
         run: |
           set -euo pipefail
           gh workflow run deploy.yaml --repo "${GITHUB_REPOSITORY}" --ref "${GITHUB_REF_NAME}" -f "tag=v${VERSION}"
+
+  # The approval of this deployment is the release acceptance (DoD-9), which
+  # the status site reads from the Environment's deployments. Cancel a trial
+  # run instead of rejecting it: one rejection fails that version for good.
+  acceptance:
+    needs: [detect, verify]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    environment: release
+    steps:
+      - name: Record the accepted version
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+        shell: bash
+        run: printf 'Accepted v%s at %s\n' "${VERSION}" "${GITHUB_SHA}"
