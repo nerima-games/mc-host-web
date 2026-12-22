@@ -184,7 +184,7 @@ test.describe('player inventory experience', () => {
       await expect(output).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
     })
 
-    test('progresses from wood through diamond and mines obsidian', { tag: CATALOG_TAGS }, async ({ page }) => {
+    test('progresses from wood through diamond and mines obsidian', { tag: CATALOG_TAGS.concat('@ledger:survival/mining', '@ledger:crafting/grid-3x3') }, async ({ page }) => {
     // Wood/crafting/mining plus a 3-ingot smelt, end to end. The smelt waits
     // below are simulation-gated (see waitForSimulationProgress) rather than
     // wall-clock-bound, so this outer budget only needs to be a coarse
@@ -595,7 +595,7 @@ test.describe('player inventory experience', () => {
     expect(afterObsidian.inventory.durability[diamondPickaxeSlotIndex]?.current).toBe(1560)
       })
 
-  test('opens an empty 3x3 crafting table through targeted canvas use', { tag: CATALOG_TAGS }, async ({ page }) => {
+  test('opens an empty 3x3 crafting table through targeted canvas use', { tag: CATALOG_TAGS.concat('@ledger:crafting/grid-3x3') }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedCraftingTableEncounter')

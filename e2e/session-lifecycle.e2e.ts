@@ -16,7 +16,7 @@ test('returns to the title screen when the requested saved world is missing', { 
   )
 })
 
-test('creates, saves, and reloads a session from the title screen', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('creates, saves, and reloads a session from the title screen', { tag: CATALOG_TAGS.concat('@ledger:survival/save-load') }, async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('title-screen')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')

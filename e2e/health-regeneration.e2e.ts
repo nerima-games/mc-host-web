@@ -37,7 +37,7 @@ type GameplaySnapshot = {
 const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
 
-test('a fed, standing player regenerates health over time after taking damage', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('a fed, standing player regenerates health over time after taking damage', { tag: CATALOG_TAGS.concat('@ledger:survival/health-fall-regen') }, async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 

@@ -375,7 +375,7 @@ test('renders a zombie pursuing the player and persists contact damage', { tag: 
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('renders a lethal zombie encounter and recovers through the Respawn control', { tag: CATALOG_TAGS }, async ({
+test('renders a lethal zombie encounter and recovers through the Respawn control', { tag: CATALOG_TAGS.concat('@ledger:survival/death-respawn') }, async ({
   page,
 }) => {
   const faults = watchForFaults(page)
@@ -547,7 +547,7 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('preserves Nether death drops and unrelated drops across respawn', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('preserves Nether death drops and unrelated drops across respawn', { tag: CATALOG_TAGS.concat('@ledger:survival/death-respawn') }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -638,7 +638,7 @@ test('preserves Nether death drops and unrelated drops across respawn', { tag: C
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('eats the selected potato through a right-click use action', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('eats the selected potato through a right-click use action', { tag: CATALOG_TAGS.concat('@ledger:survival/hunger') }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -820,7 +820,7 @@ test('lights a completed obsidian portal frame with flint and steel', { tag: CAT
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('mines only after continuous hold and exposes progress at the crosshair', { tag: CATALOG_TAGS }, async ({
+test('mines only after continuous hold and exposes progress at the crosshair', { tag: CATALOG_TAGS.concat('@ledger:survival/mining') }, async ({
   page,
 }) => {
   const faults = watchForFaults(page)

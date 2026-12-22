@@ -78,7 +78,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
-test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_TAGS.concat('@ledger:survival/hunger') }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
   await startGameSession(page)

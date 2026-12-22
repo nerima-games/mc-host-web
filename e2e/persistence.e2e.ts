@@ -409,7 +409,7 @@ test('isolates and restores entity rosters across dimensions and reload', { tag:
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('publishes a mined world, inventory, and exact pose across reload', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('publishes a mined world, inventory, and exact pose across reload', { tag: CATALOG_TAGS.concat('@ledger:survival/save-load') }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -465,7 +465,7 @@ test('publishes a mined world, inventory, and exact pose across reload', { tag: 
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('debounces dirty gameplay into a durable save without an explicit flush', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('debounces dirty gameplay into a durable save without an explicit flush', { tag: CATALOG_TAGS.concat('@ledger:survival/save-load') }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
