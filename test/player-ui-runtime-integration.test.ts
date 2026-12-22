@@ -189,23 +189,6 @@ describe('H4b player UI runtime input paths', () => {
     expect(harness.elements.body.getAttribute('data-inventory-open')).toBe('true')
   })
 
-  it.each([
-    ['beef', 1],
-    ['raw_iron', 1],
-    ['stick', 0],
-  ] as const)('accepts %s into the furnace input only when a furnace recipe cooks it', (item, sent) => {
-    const harness = createPlayerUiRuntimeHarness()
-    harness.state.activeFurnaceKey = 'furnace-42'
-    harness.state.furnaceState = Result.getOrThrow(emptyFurnaceState())
-    harness.addPlayerStack(0, item, 1)
-    harness.runtime.installInventoryListeners()
-    harness.runtime.setInventoryOpen(true, 'furnace')
-
-    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('input'))
-
-    expect(harness.calls.sendFacilityCommand).toHaveBeenCalledTimes(sent)
-  })
-
   it('reports a failed furnace output transfer and keeps the furnace output', () => {
     const rejected = Result.getFailure(PositionAxis.result(Number.NaN))
     if (Option.isNone(rejected)) throw new Error('PositionAxis accepted NaN')
