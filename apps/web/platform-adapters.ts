@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Context, Effect, Layer, Option, Result, Scope } from 'effect'
+import { Context, Effect, Layer, Option, Result, Schema, Scope } from 'effect'
 import {
   AudioEventId,
   AudioFrequencyHz,
@@ -12,11 +12,19 @@ import {
   type WeatherAudioController,
   type WebAudioBackend,
 } from '@nerima-games/mc-audio'
-import { AngleRadians, PositionAxis, type Position as Vec3 } from '@nerima-games/mc-kernel'
+import {
+  AngleRadians,
+  DeltaTimeSecs,
+  PositionAxis,
+  type MonotonicTimeSecs,
+  type Position as Vec3,
+} from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName, indexedDbStorageLayer, StoragePort } from '@nerima-games/mc-save'
 import {
+  AnimationClockInputSchema,
   browserInputLayer,
   CAMERA_FOV_DEGREES,
+  CHUNK_SHADER_UNIFORMS,
   createHeldToolRenderer,
   generateTerrainAtlas,
   InputService,
@@ -32,6 +40,7 @@ import {
   type ThreeMaterial,
   type WorldRenderer,
 } from '@nerima-games/mc-render'
+import { createInteractionRenderer, InteractionFrameInputSchema } from '@nerima-games/mc-render/browser'
 import {
   RedstoneWorldRuntime,
   RedstoneWorldRuntimeLayer,
@@ -161,8 +170,19 @@ export type PlatformAdapters = {
   readonly softwareRenderer: boolean
   readonly renderQuality: GraphicsQuality | undefined
   readonly worldRenderer: WorldRenderer
+  readonly advanceRenderFrame: (frame: RenderFrameInput) => Effect.Effect<void>
   readonly bindDebugOverlayToggle: (toggle: () => void) => () => void
 }
+
+type RenderFrameInput = Readonly<{
+  nowSecs: MonotonicTimeSecs
+  camera: Vec3
+  /** Fraction of a day in [0, 1], as mc-sim's `timeOfDay` reports it. */
+  timeOfDay: number
+}>
+
+const RENDER_TICKS_PER_SEC = 20
+const DAY_LENGTH_TICKS = 24_000
 
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
@@ -339,8 +359,15 @@ export const makePlatformAdapters = async (deps: {
     THREE.RGBAFormat,
   )
   atlasTexture.magFilter = THREE.NearestFilter
-  atlasTexture.minFilter = THREE.NearestFilter
+  atlasTexture.minFilter = THREE.NearestMipmapLinearFilter
+  atlasTexture.generateMipmaps = true
   atlasTexture.needsUpdate = true
+  canvas.setAttribute(
+    'data-atlas-filtering',
+    atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.generateMipmaps
+      ? 'nearest-mipmap-linear'
+      : 'nearest',
+  )
   canvas.setAttribute('data-atlas-size', `${String(terrainAtlas.width)}x${String(terrainAtlas.height)}`)
   const glContext = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
   const webGlAvailable = glContext !== null
@@ -376,11 +403,34 @@ export const makePlatformAdapters = async (deps: {
     THREE.LineBasicMaterial,
     THREE.PointsMaterial
   >(THREE)
+  const firstPerson = createInteractionRenderer<
+    THREE.Texture,
+    THREE.BufferGeometry,
+    THREE.MeshBasicMaterial,
+    THREE.LineBasicMaterial,
+    THREE.PointsMaterial
+  >(THREE)
+  // One idle frame puts the arm in its resting pose.
+  Effect.runSync(Effect.fromResult(firstPerson.update(Schema.decodeUnknownSync(InteractionFrameInputSchema)({
+    action: 'idle',
+    actionProgress: 0,
+    damageDirection: { x: 0, y: 0 },
+    damageIntensity: 0,
+    gaitPhaseRadians: 0,
+    miningProgress: 0,
+    movementIntensity: 0,
+    reducedMotion: false,
+  }))))
   let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0 })
   const drawHeldTool = () => Effect.suspend(() => {
     const { clientWidth, clientHeight } = canvas
+    const held = readHeldTool()
+    const showsArm = held.view.kind === 'none'
+    firstPerson.cameraObject.visible = showsArm
+    const hand = showsArm ? 'arm' : held.view.kind
+    if (canvas.getAttribute('data-first-person-hand') !== hand) canvas.setAttribute('data-first-person-hand', hand)
     return Effect.fromResult(heldTool.update({
-      ...readHeldTool(),
+      ...held,
       effectiveFov: CAMERA_FOV_DEGREES * readFovScale(),
       // The renderer keeps drawing a collapsed canvas with a square aspect, so the tool does too.
       aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
@@ -388,7 +438,14 @@ export const makePlatformAdapters = async (deps: {
   })
   const withHeldTool = <R extends WorldRenderer, E>(build: Effect.Effect<R, E>) => build.pipe(
     Effect.tap((renderer) => renderer.attachCameraObject(heldTool.object)),
-    Effect.map((renderer) => ({ ...renderer, dispose: renderer.dispose.pipe(Effect.andThen(Effect.sync(heldTool.dispose))) })),
+    Effect.tap((renderer) => renderer.attachCameraObject(firstPerson.cameraObject)),
+    Effect.map((renderer) => ({
+      ...renderer,
+      dispose: renderer.dispose.pipe(Effect.andThen(Effect.sync(() => {
+        heldTool.dispose()
+        firstPerson.dispose()
+      }))),
+    })),
   )
   const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
     ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, M, I, S>>
@@ -396,7 +453,7 @@ export const makePlatformAdapters = async (deps: {
   const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
     ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
   ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
-  const worldRenderer = webGlAvailable
+  const productionRenderer = webGlAvailable
     ? await Effect.runPromise(makeProductionWorldRenderer<
       HTMLCanvasElement,
       THREE.BufferGeometry,
@@ -410,14 +467,43 @@ export const makePlatformAdapters = async (deps: {
       atlasTexture,
       { dimension: initialDimension },
     ))
-    : await Effect.runPromise(
-        makeWorldRenderer<HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial>(
-          THREE,
-          canvas,
-          { width: canvas.clientWidth, height: canvas.clientHeight },
-          { dimension: initialDimension },
-        ),
+    : undefined
+  const worldRenderer: WorldRenderer = productionRenderer ?? await Effect.runPromise(
+    makeWorldRenderer<HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial>(
+      THREE,
+      canvas,
+      { width: canvas.clientWidth, height: canvas.clientHeight },
+      { dimension: initialDimension },
+    ),
+  )
+
+  let previousFrameSecs: number | undefined
+  const advanceRenderFrame = ({ nowSecs, camera, timeOfDay }: RenderFrameInput): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      if (productionRenderer === undefined) return Effect.void
+      const deltaSecs = previousFrameSecs === undefined ? 0 : Math.max(0, nowSecs - previousFrameSecs)
+      previousFrameSecs = nowSecs
+      const ticks = Math.max(0, nowSecs * RENDER_TICKS_PER_SEC)
+      const clock = Schema.decodeUnknownSync(AnimationClockInputSchema)({
+        simulationTick: Math.floor(ticks),
+        partialTick: ticks - Math.floor(ticks),
+        timeOfDayTicks: Math.floor(timeOfDay * DAY_LENGTH_TICKS) % DAY_LENGTH_TICKS,
+      })
+      return productionRenderer.advanceFrame({
+        ...clock,
+        deltaSecs: DeltaTimeSecs(deltaSecs),
+        cameraPosition: { worldX: camera.x, worldY: camera.y, worldZ: camera.z },
+      }).pipe(
+        // Every input is built above, so a rejection is a host defect.
+        Effect.orDie,
+        Effect.andThen(Effect.sync(() => {
+          canvas.setAttribute(
+            'data-texture-animation-secs',
+            String(productionRenderer.chunkMaterial.uniforms[CHUNK_SHADER_UNIFORMS.time]?.value),
+          )
+        })),
       )
+    })
 
   // The canvas is the host's element and its SIZE is the host's business, so
   // the resize listener is here rather than in mc-render — mc-render ships no
@@ -457,6 +543,7 @@ export const makePlatformAdapters = async (deps: {
     softwareRenderer,
     renderQuality,
     worldRenderer,
+    advanceRenderFrame,
     bindDebugOverlayToggle,
   }
 }
