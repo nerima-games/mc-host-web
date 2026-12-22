@@ -10,7 +10,7 @@ declare global {
 }
 
 const DURATION_MS = 125_000
-const SAMPLE_MS = 5000
+const SAMPLE_MS = 1000
 const SCENE_INTERVAL_MS = 12_000
 
 test('records and observes a 30-minute audio session', async ({ page }) => {
@@ -22,6 +22,11 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
         super(options)
         const destination = this.createMediaStreamDestination()
         Object.defineProperty(this, 'destination', { value: destination })
+        const source = this.createConstantSource()
+        const zero = this.createGain()
+        zero.gain.value = 0
+        source.connect(zero).connect(destination)
+        source.start()
         window.__audioRecording = { stream: destination.stream, chunks: [] }
         const context = this
         const observations: unknown[] = []
