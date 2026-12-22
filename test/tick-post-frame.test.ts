@@ -60,6 +60,7 @@ import {
   advanceWitherRuntime,
   damageRuntimeWither,
   initialWitherRuntimeState,
+  summonRuntimeWither,
 } from '@nerima-games/mc-server/shared'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -890,6 +891,36 @@ describe('tick post-frame processing', () => {
     } finally {
       warning.mockRestore()
     }
+  })
+
+  it.each([
+    ['charging', []],
+    ['airborne', ['entityHit']],
+  ] as const)('sounds a melee hit on a %s wither only when it takes damage', async (phase, cues) => {
+    const harness = await makeContext(cell(false))
+    const pose = Effect.runSync(harness.context.h5a.world.player.pose)
+    const summoned = Result.getOrThrow(summonRuntimeWither(initialWitherRuntimeState(), 'overworld', {
+      ...pose.feetPosition,
+      z: PositionAxis(pose.feetPosition.z - 2),
+    }))
+    harness.context.state.witherRuntimeState.set({
+      ...summoned,
+      withers: summoned.withers.map((wither) => ({ ...wither, state: { ...wither.state, phase } })),
+    })
+    harness.context.state.projectileRuntimeState.set(initialProjectileRuntimeState())
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      advanceWitherRuntime: (state) => Result.succeed({ state, meleeDamage: 0, explosions: [] }),
+    }
+
+    runTickPostFrame(context, {
+      frame: { ...harness.input, attackTriggered: true },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(harness.primaryAttackConsumed.get()).toBe(true)
+    expect(harness.playedCues).toEqual(cues)
   })
 
   it('persists advanced projectile state when targeting fails with a typed error', async () => {

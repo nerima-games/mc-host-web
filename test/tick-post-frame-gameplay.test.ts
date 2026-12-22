@@ -1444,6 +1444,33 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('sounds a non-lethal dragon hit and stays silent for damage the defeated dragon ignores', async () => {
+    await withHarness({ dimension: 'end' }, (harness) => {
+      for (const cx of [-1, 0]) {
+        for (const cz of [-1, 0]) Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(cx, cz)))
+      }
+      const encounter = harness.context.h5a.gameplayState.enderDragonEncounter
+      const damageAndRunFrame = (amount: number) => {
+        const damage = Effect.runSync(encounter.damageByPlayer(amount))
+        runTickPostFrameGameplay(harness.context, {
+          frame: harness.frame,
+          movement: harness.movement,
+          postFrame: harness.postFrame,
+          nowSecs: MonotonicTimeSecs(2),
+        })
+        return damage
+      }
+      const hits = () => harness.playedCues.filter((cue) => cue === 'entityHit')
+
+      expect(damageAndRunFrame(10)).toMatchObject({ _tag: 'Applied', state: { health: 190 } })
+      expect(hits()).toHaveLength(1)
+      expect(damageAndRunFrame(200)).toMatchObject({ _tag: 'Applied', state: { phase: 'dead' } })
+      expect(hits()).toHaveLength(2)
+      expect(damageAndRunFrame(10)).toMatchObject({ _tag: 'Rejected', reason: 'dragon-defeated' })
+      expect(hits()).toHaveLength(2)
+    })
+  })
+
   it('applies the dragon defeat events to the portal and reward state', async () => {
     await withHarness({ dimension: 'end' }, (harness) => {
       for (const cx of [-1, 0]) {
