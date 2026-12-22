@@ -26,7 +26,7 @@ import {
  * Above mc-save's 256 MiB default, and below the longest string V8 can build,
  * which bounds mc-save's single-document bundle. An importer needs this limit too.
  */
-export const WORLD_EXPORT_MAX_BYTES = SaveMaxBytes(480 * 1024 * 1024)
+export const WORLD_EXPORT_MAX_BYTES: SaveMaxBytes = SaveMaxBytes(480 * 1024 * 1024)
 
 const WORLD_ENTRY_NAME = 'world.json'
 const STORED_PREFIX = 'mc-compose/session/'

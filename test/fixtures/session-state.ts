@@ -24,6 +24,7 @@ import {
   chunkCoord,
   position,
   type ChunkCoord,
+  type ItemStack,
 } from '@nerima-games/mc-kernel'
 import {
   CHUNK_VOLUME,
@@ -51,7 +52,7 @@ export const validCrops = (value: unknown): CropSnapshot => {
   return result.snapshot
 }
 
-export const stoneStack = Result.getOrThrow(itemStack('stone', 12))
+export const stoneStack: ItemStack = Result.getOrThrow(itemStack('stone', 12))
 
 export const sessionState = (seed: number): SessionState => ({
   ...emptySessionFields,

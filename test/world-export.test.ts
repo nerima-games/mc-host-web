@@ -84,11 +84,12 @@ describe('world export', () => {
     await run(storage, saveSession(session('alpha')))
     await run(storage, saveSession(session('beta')))
 
-    const entries = entriesOf(await exported(storage, 'alpha'))
+    const file = await exported(storage, 'alpha')
 
-    expect(entries).toHaveLength(3)
-    expect(entries.every((entry) => entry.startsWith('mc-compose/session|'))).toBe(true)
-    expect(entries.join()).not.toContain('beta')
+    expect(entriesOf(file)).toHaveLength(3)
+    const text = new TextDecoder().decode(bundleOf(file))
+    expect(JSON.parse(text)).toMatchObject({ worldId: 'alpha' })
+    expect(text).not.toContain('beta')
   })
 
   it('leaves out the checkpoint and orphaned chunks', async () => {
@@ -104,9 +105,9 @@ describe('world export', () => {
     const entries = entriesOf(await exported(storage, 'alpha'))
 
     expect(entries).toEqual([
-      'mc-compose/session|alpha|head',
-      'mc-compose/session|alpha|revision|r2|dimension|nether|chunk|-1|2',
-      'mc-compose/session|alpha|revision|r2|dimension|overworld|chunk|0|0',
+      'mc-compose/session|head',
+      'mc-compose/session|revision|r2|dimension|nether|chunk|-1|2',
+      'mc-compose/session|revision|r2|dimension|overworld|chunk|0|0',
     ])
   })
 
