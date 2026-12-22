@@ -7,7 +7,7 @@ import { multiplayerRegistrationTokenKey } from '../multiplayer-client'
 import { bootTitleMenu } from '../title-menu'
 import { startTitleMusic } from './title-music'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
-import { RequestedSessionNotFoundError } from '../platform-adapters'
+import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from '../platform-adapters'
 
 export type HostBootFailure = (reason: string, detail?: unknown) => void
 
@@ -149,6 +149,10 @@ export const startHost = (
   void boot.catch((error: unknown) => {
     if (error instanceof RequestedSessionNotFoundError) {
       window.location.replace('./?loadError=missing-session')
+      return
+    }
+    if (error instanceof RequestedSessionUnavailableError) {
+      window.location.replace(`./?loadError=${error.loadError}`)
       return
     }
     failBoot('boot threw', error)

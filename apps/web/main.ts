@@ -258,7 +258,7 @@ import { initialPlayerSettingsWrites } from './settings'
 import {
   drainSettingsWrites,
   installHostSettings,
-  reportHostSettingsLoadFailure,
+  reportHostBootNotices,
 } from './entrypoints/host-settings'
 import { browserGamepadSource, makeHostGamepadInput } from './gamepad-input'
 import {
@@ -1495,7 +1495,7 @@ const bootGame = async (
     ),
     onFailure: (failure) => console.error('[mc-compose] pause menu failed', failure),
   })
-  reportHostSettingsLoadFailure(settingsView, pauseMenu, adapters.playerSettingsLoadFailure)
+  reportHostBootNotices(settingsView, pauseMenu, adapters.playerSettingsLoadFailure, adapters.sessionOpenNotice)
 
   // -------------------------------------------------------------------------
   // 5. QA surface

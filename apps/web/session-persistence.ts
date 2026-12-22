@@ -1698,13 +1698,6 @@ export const listSessionEntries = (): Effect.Effect<SessionEntries, StorageError
     return { sessions, unavailable }
   }))
 
-/** The sessions `listSessionEntries` lists: those `loadSession` can open by their live or checkpoint head. */
-export const listSessions = (): Effect.Effect<
-  ReadonlyArray<SessionHead>,
-  StorageError,
-  StoragePort
-> => listSessionEntries().pipe(Effect.map(({ sessions }) => sessions))
-
 /** Remove every record belonging to one encoded session key prefix, checkpoint included. */
 export const deleteSession = (
   sessionId: string,
