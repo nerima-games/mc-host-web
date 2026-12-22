@@ -64,7 +64,7 @@ const railSnapshotWithFrames = (
 // vehicleService and frame stage (gameplayStages) production play uses, not
 // a test-only stepper, so what this test observes afterward is the real
 // simulation turning the corners.
-test('a minecart driven around a closed rail circuit turns all four corners and never leaves the rails', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('a minecart driven around a closed rail circuit turns all four corners and never leaves the rails', { tag: CATALOG_TAGS.concat('@ledger:gap/minecarts') }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message) => {

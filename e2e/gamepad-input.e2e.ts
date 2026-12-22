@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+
+import { test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
@@ -218,4 +220,63 @@ test('a forward stick held through pause moves again after Resume without anothe
   )
   await setPad(page, NEUTRAL)
   await setPad(page, null)
+})
+
+// Standard gamepad mapping: bumpers = 4 and 5, triggers = 6 and 7.
+const LEFT_BUMPER = 4
+const RIGHT_BUMPER = 5
+const LEFT_TRIGGER = 6
+const RIGHT_TRIGGER = 7
+
+type ActionSnapshot = {
+  readonly target: { readonly block: number | null }
+  readonly ignitionTarget: { readonly block: number | null }
+}
+
+test('gamepad bumpers change the hotbar slot and the triggers use and attack', { tag: ['@ledger:ux/gamepad'] }, async ({ page }) => {
+  test.setTimeout(120_000)
+  await installGamepad(page)
+  await startGameSession(page, 'gamepad-actions')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  const canvas = page.locator('#game-canvas')
+  const slots = page.locator('#hud-root [data-mx-ui="hotbar"] [data-mx-ui="slot"]')
+  const selectedSlot = (): Promise<number> =>
+    slots.evaluateAll((elements) => elements.findIndex((element) => element.hasAttribute('data-selected')))
+  const snapshot = (): Promise<{ frames: number; value: ActionSnapshot }> => callQaWithFrames(page, 'gameplay.snapshot')
+  const press = async (button: number): Promise<void> => {
+    await setPad(page, { pressed: [button], axes: NEUTRAL.axes })
+    await setPad(page, NEUTRAL)
+  }
+
+  await expect.poll(selectedSlot).toBe(0)
+  // mc-render's default bindings give each bumper a fixed slot: left is slot 9, right is slot 1.
+  await press(LEFT_BUMPER)
+  await expect.poll(selectedSlot).toBe(8)
+  await press(RIGHT_BUMPER)
+  await expect.poll(selectedSlot).toBe(0)
+
+  const placement = await callQa<ActionSnapshot>(page, 'gameplay.seedCreativePlacementEncounter')
+  expect(placement.ignitionTarget.block).toBe(0)
+  await press(LEFT_TRIGGER)
+  await waitForSimulationProgress(
+    page,
+    snapshot,
+    (current) => current.ignitionTarget.block !== 0,
+    { description: 'left trigger places the held block' },
+  )
+
+  await callQa(page, 'gameplay.seedCreativeBreakEncounter')
+  const before = Number(await canvas.getAttribute('data-breaks-requested'))
+  await setPad(page, { pressed: [RIGHT_TRIGGER], axes: NEUTRAL.axes })
+  // The session is Survival, so breaking stone by hand takes several simulated seconds.
+  await waitForSimulationProgress(
+    page,
+    async () => {
+      const { frames } = await snapshot()
+      return { frames, value: Number(await canvas.getAttribute('data-breaks-requested')) }
+    },
+    (requested) => requested > before,
+    { description: 'right trigger breaks the target' },
+  )
+  await setPad(page, NEUTRAL)
 })

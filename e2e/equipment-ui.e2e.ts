@@ -39,7 +39,7 @@ const equipmentItems = (equipment: Equipment): Record<keyof Equipment, string | 
   offhand: equipment.offhand?.item ?? null,
 })
 
-test('equips armour and offhand, rejects invalid gear, persists, and applies armour', { tag: CATALOG_TAGS }, async ({
+test('equips armour and offhand, rejects invalid gear, persists, and applies armour', { tag: CATALOG_TAGS.concat('@ledger:combat/armor') }, async ({
   page,
 }) => {
   await startGameSession(page, 'equipment-ui')

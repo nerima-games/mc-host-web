@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { startGameSession } from '../helpers/session'
 
-test('applies display and accessibility settings', { tag: '@audit:UI4/accessibility-settings' }, async ({ page }, testInfo) => {
+test('applies display and accessibility settings', { tag: ['@audit:UI4/accessibility-settings', '@ledger:ux/reduced-motion-ui-scale', '@ledger:ux/colorblind'] }, async ({ page }, testInfo) => {
   await page.goto('/')
   await page.locator('[data-menu-entry="settings"]').click()
   await page.locator('[data-ui-scale]').selectOption('1.25')

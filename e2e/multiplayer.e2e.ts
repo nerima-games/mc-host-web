@@ -12,6 +12,7 @@ import { Option, Result } from 'effect'
 import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
 
+import { annotateQaStateChanges, watchQaStateChanges } from './catalog/cases/measured'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { E2E_MULTIPLAYER_URL } from '../playwright.config'
@@ -416,6 +417,7 @@ const openPlayer = async (
   bootTimeout?: number,
 ): Promise<{ readonly context: BrowserContext; readonly page: Page; readonly url: string }> => {
   const context = existingContext ?? await browser.newContext()
+  if (existingContext === undefined) await watchQaStateChanges(context)
   const page = await context.newPage()
   const sessionUrl = await createWorld(page, worldName, bootTimeout)
   if (createWorld !== createSurvivalWorld) {
@@ -626,7 +628,7 @@ const HOST_WORLD_SEED = 20_260_728
 const SERVER_SEED = 1_234_567
 const TERRAIN_EDIT = { x: 3, y: 100, z: 3 }
 
-test('generates the world from the server seed and replays the server block edit over a saved world with another seed', async ({ browser }) => {
+test('generates the world from the server seed and replays the server block edit over a saved world with another seed', { tag: ['@ledger:multiplayer/seed-handshake'] }, async ({ browser }) => {
   test.setTimeout(90_000)
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
@@ -669,6 +671,7 @@ test('generates the world from the server seed and replays the server block edit
 
     // Saving is suspended: a flush fails and the saved world keeps the host's seed.
     await expect(callQa(session.page, 'persistence.flush')).rejects.toThrow('QA command failed: persistence.flush')
+    await annotateQaStateChanges([session.page], test.info().annotations)
     await session.page.close()
     const reopened = await session.context.newPage()
     const savedUrl = new URL(session.url)
@@ -1215,4 +1218,155 @@ test('breaking a chest through the authoritative multiplayer server drops its st
     await stopServer(server.process)
     await rm(stateDirectory, { recursive: true, force: true })
   }
+})
+
+type PairSnapshot = Omit<GameplaySnapshot, 'renderedEntities'> & {
+  readonly renderedEntities: ReadonlyArray<{
+    readonly id: string
+    readonly kind: string
+    readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
+  }>
+}
+
+const pairSnapshot = (page: Page): Promise<PairSnapshot> => callQa(page, 'gameplay.snapshot')
+
+const remotePlayer = async (page: Page, player: string): Promise<PairSnapshot['renderedEntities'][number] | undefined> =>
+  (await pairSnapshot(page)).renderedEntities.find((entity) => entity.id === `multiplayer:${player}`)
+
+const skyGreen = (page: Page): Promise<number | undefined> =>
+  page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>('#game-canvas')?.getContext('webgl2')
+    if (gl === null || gl === undefined) return undefined
+    return (gl.getParameter(gl.COLOR_CLEAR_VALUE) as Float32Array)[1]
+  })
+
+const ownState = async (page: Page): Promise<{ x: number; z: number; slots: PairSnapshot['inventory']['slots'] }> => {
+  const current = await pairSnapshot(page)
+  return { x: current.pose.feetPosition.x, z: current.pose.feetPosition.z, slots: current.inventory.slots }
+}
+
+type Pair = Readonly<{
+  alice: Awaited<ReturnType<typeof openPlayer>>
+  bob: Awaited<ReturnType<typeof openPlayer>>
+}>
+
+const annotatePair = ({ alice, bob }: Pair): Promise<void> =>
+  annotateQaStateChanges([alice.page, bob.page], test.info().annotations)
+
+// Two clients in separate browser contexts on one server, joined under the given display names.
+const withPlayerPair = async (
+  browser: Browser,
+  names: Readonly<{ alice: string; bob: string }>,
+  timeWeather: Readonly<{ timeOfDay: number; weather: 'clear' | 'rain' }>,
+  body: (pair: Pair) => Promise<void>,
+): Promise<void> => {
+  const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
+  const stateFile = join(stateDirectory, 'state.json')
+  const claimsFile = join(stateDirectory, 'claims.json')
+  await writeFile(stateFile, `${JSON.stringify({
+    format: 1,
+    worldId: 'overworld',
+    seed: HOST_WORLD_SEED,
+    state: {
+      revision: 4,
+      // Seeded terrain blocks Alice's way forward, so give her a clear walk north.
+      blocks: [5, 6, 7, 8, 9, 10].flatMap((z) => [
+        { at: { x: 8, y: 64, z }, block: 'stone' },
+        { at: { x: 8, y: 65, z }, block: null },
+        { at: { x: 8, y: 66, z }, block: null },
+      ]),
+      inventories: [
+        { player: 'alice-e2e', state: { slots: [{ item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
+        { player: 'bob-e2e', state: { slots: [{ item: 'dirt', count: 5 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
+      ],
+      playerPositions: [
+        { player: 'alice-e2e', at: { x: 8.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
+        { player: 'bob-e2e', at: { x: 12.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
+      ],
+      timeWeather,
+      // Without a clock the server's default one expires and replaces the seeded weather mid-test.
+      weatherClock: { remainingSecs: 100_000, seed: 1 },
+    },
+  })}\n`, 'utf8')
+  await writeFile(claimsFile, `${JSON.stringify(claimsFor(LEGACY_SECRETS))}\n`, 'utf8')
+  const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
+  const contexts: BrowserContext[] = []
+  try {
+    const alice = await openPlayer(browser, 'Alice Ledger E2E', 'alice-e2e', names.alice, server.url, LEGACY_SECRETS['alice-e2e'])
+    contexts.push(alice.context)
+    const bob = await openPlayer(
+      browser, 'Bob Ledger E2E', 'bob-e2e', names.bob, server.url, LEGACY_SECRETS['bob-e2e'],
+      createCreativeWorld, undefined, 20_000,
+    )
+    contexts.push(bob.context)
+    await expect(alice.page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-player-count', '2')
+    await expect(bob.page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-player-count', '2')
+    await body({ alice, bob })
+    // A no-op when the body already annotated before closing a page.
+    await annotatePair({ alice, bob })
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()))
+    await stopServer(server.process)
+    await rm(stateDirectory, { recursive: true, force: true })
+  }
+}
+
+test('shares the server weather and a moving player with the other client', { tag: ['@ledger:multiplayer/player-time-sync'] }, async ({ browser }) => {
+  test.setTimeout(150_000)
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 12_000, weather: 'rain' }, async ({ alice, bob }) => {
+    for (const { page } of [alice, bob]) {
+      await expect(page.locator('#game-canvas')).toHaveAttribute('data-weather', 'rain')
+      // A rainy noon sky is about 0.66 green; a fresh world's own dawn sky stays near 0.37.
+      await expect.poll(() => skyGreen(page)).toBeGreaterThan(0.55)
+    }
+
+    await expect.poll(() => remotePlayer(bob.page, 'alice-e2e')).toBeDefined()
+    const before = (await remotePlayer(bob.page, 'alice-e2e'))!.feetPosition
+    await alice.page.bringToFront()
+    await alice.page.locator('#game-canvas').focus()
+    await alice.page.keyboard.down('KeyW')
+    try {
+      await expect.poll(async () => {
+        const seen = (await remotePlayer(bob.page, 'alice-e2e'))?.feetPosition
+        return seen === undefined ? 0 : Math.hypot(seen.x - before.x, seen.z - before.z)
+      }, { timeout: 30_000 }).toBeGreaterThan(1)
+    } finally {
+      await alice.page.keyboard.up('KeyW')
+    }
+  })
+})
+
+test('removes a departed player from the remaining client', { tag: ['@ledger:multiplayer/entity-authority'] }, async ({ browser }) => {
+  test.setTimeout(150_000)
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice, bob }) => {
+    await expect.poll(() => remotePlayer(alice.page, 'bob-e2e')).toBeDefined()
+    await annotatePair({ alice, bob })
+    await bob.page.close()
+    await expect(alice.page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-player-count', '1')
+    await expect.poll(() => remotePlayer(alice.page, 'bob-e2e')).toBeUndefined()
+  })
+})
+
+test('binds two same-named players back to their own state when they reconnect together', { tag: ['@ledger:multiplayer/reconnect-binding'] }, async ({ browser }) => {
+  test.setTimeout(180_000)
+  await withPlayerPair(browser, { alice: 'Sam', bob: 'Sam' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice, bob }) => {
+    await expect.poll(async () => (await ownState(alice.page)).slots[0]?.item).toBe('stone')
+    await expect.poll(async () => (await ownState(bob.page)).slots[0]?.item).toBe('dirt')
+
+    await annotatePair({ alice, bob })
+    await Promise.all([alice.page.close(), bob.page.close()])
+    const [aliceAgain, bobAgain] = await Promise.all([alice, bob].map(async (player) => {
+      const page = await player.context.newPage()
+      await connectPage(page, player.url, undefined, 30_000)
+      return page
+    }))
+
+    await expect(aliceAgain!.locator('#game-canvas')).toHaveAttribute('data-multiplayer-player-count', '2')
+    await expect.poll(async () => (await ownState(aliceAgain!)).slots[0]).toEqual(expect.objectContaining({ item: 'stone', count: 2 }))
+    await expect.poll(async () => (await ownState(bobAgain!)).slots[0]).toEqual(expect.objectContaining({ item: 'dirt', count: 5 }))
+    expect((await ownState(aliceAgain!)).x).toBeCloseTo(8.5, 0)
+    expect((await ownState(bobAgain!)).x).toBeCloseTo(12.5, 0)
+    expect((await remotePlayer(aliceAgain!, 'bob-e2e'))?.kind).toBe('player')
+    expect((await remotePlayer(bobAgain!, 'alice-e2e'))?.kind).toBe('player')
+  })
 })

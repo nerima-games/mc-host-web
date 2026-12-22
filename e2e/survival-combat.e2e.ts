@@ -141,7 +141,7 @@ const selectedSlotIndex = async (hotbar: Locator): Promise<number> =>
 const framesDrawn = async (page: Page): Promise<number> =>
   Number(await page.locator('body').getAttribute('data-frames'))
 
-test('shows a damage caption without requiring autoplay unlock', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('shows a damage caption without requiring autoplay unlock', { tag: CATALOG_TAGS.concat('@ledger:ux/captions') }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -159,7 +159,7 @@ test('shows a damage caption without requiring autoplay unlock', { tag: CATALOG_
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('reduces player damage with equipped iron armor', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('reduces player damage with equipped iron armor', { tag: CATALOG_TAGS.concat('@ledger:combat/armor') }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -916,7 +916,7 @@ test('mines only after continuous hold and exposes progress at the crosshair', {
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('kills a hostile with a left click and collects its dropped item', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('kills a hostile with a left click and collects its dropped item', { tag: CATALOG_TAGS.concat('@ledger:combat/melee') }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)

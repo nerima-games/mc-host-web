@@ -85,7 +85,7 @@ test.describe('brewing, effects, and experience', () => {
   // always reached the input queue; requestTargetedBlockUse's raycast simply
   // found nothing once eye height had drifted enough. Fixed in
   // seedBrewingEncounter.
-  test('brews through the normal UI and persists brewing and poison', { tag: CATALOG_TAGS.concat('@ledger:crafting/brewing') }, async ({ page }) => {
+  test('brews through the normal UI and persists brewing and poison', { tag: CATALOG_TAGS.concat('@ledger:crafting/brewing', '@ledger:combat/status-effects') }, async ({ page }) => {
     test.setTimeout(120_000)
     const sessionId = `brewing-${String(Date.now())}`
     await startGameSession(page, sessionId)

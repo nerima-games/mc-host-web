@@ -1,4 +1,4 @@
-import { test as base } from '@playwright/test'
+import { test as base, type BrowserContext } from '@playwright/test'
 
 import { loadCatalog } from './generate.ts'
 
@@ -61,6 +61,14 @@ export const annotateQaStateChanges = async (pages: readonly Counted[], annotati
 }
 
 /**
+ * Counts the QA state changes of every page a context opens. The `test` below
+ * does this for the default context; a spec that opens its own calls it too.
+ */
+export const watchQaStateChanges = async (context: BrowserContext): Promise<void> => {
+  await context.addInitScript(watchCounter, COUNTER_KEY)
+}
+
+/**
  * `test` for a spec the catalog names. Every test it declares reports the QA
  * state changes it caused, which the status converter requires from any tagged
  * test that passes; the tags themselves are passed at each declaration
@@ -68,7 +76,7 @@ export const annotateQaStateChanges = async (pages: readonly Counted[], annotati
  */
 export const test: typeof base = base.extend<{ catalogQaStateChanges: undefined }>({
   catalogQaStateChanges: [async ({ context }, use, testInfo) => {
-    await context.addInitScript(watchCounter, COUNTER_KEY)
+    await watchQaStateChanges(context)
     await use(undefined)
     await annotateQaStateChanges(context.pages(), testInfo.annotations)
   }, { auto: true }],

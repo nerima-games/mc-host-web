@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+
+import { test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
@@ -15,7 +17,7 @@ const setPointerLocked = (page: Page, locked: boolean): Promise<void> => page.ev
   document.dispatchEvent(new Event('pointerlockchange'))
 }, locked)
 
-test('first-run title controls stay dismissed after reload and reopen from Controls', async ({ page }) => {
+test('first-run title controls stay dismissed after reload and reopen from Controls', { tag: ['@ledger:ux/onboarding'] }, async ({ page }) => {
   await page.goto('/')
   const title = page.getByTestId('title-screen')
   const controls = title.getByRole('button', { name: 'Controls', exact: true })

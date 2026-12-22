@@ -89,14 +89,14 @@ const measureSustainedPerformance = async (page: Page): Promise<void> => {
 }
 
 test.describe('browser performance budget', () => {
-  test('desktop 1280x720 sustains an interactive frame rate', { tag: CATALOG_TAGS }, async ({ page }) => {
+  test('desktop 1280x720 sustains an interactive frame rate', { tag: CATALOG_TAGS.concat('@ledger:perf/fr-0.3') }, async ({ page }) => {
     await measureSustainedPerformance(page)
   })
 
   test.describe('touch mobile 390x844', () => {
     test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
-    test('sustains an interactive frame rate', { tag: CATALOG_TAGS }, async ({ page }) => {
+    test('sustains an interactive frame rate', { tag: CATALOG_TAGS.concat('@ledger:perf/fr-0.3') }, async ({ page }) => {
       await measureSustainedPerformance(page)
     })
   })

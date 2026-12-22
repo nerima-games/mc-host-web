@@ -66,7 +66,7 @@ const persistedTime = async (page: Page, sessionId: string): Promise<PersistedTi
   })
 }
 
-test('one player sleeps in a bed and advances to morning', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('one player sleeps in a bed and advances to morning', { tag: CATALOG_TAGS.concat('@ledger:worldgen/sleep') }, async ({ page }) => {
   const sessionId = 'sleep-single-player-e2e'
   await startGameSession(page, sessionId)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -107,7 +107,7 @@ test('one player sleeps in a bed and advances to morning', { tag: CATALOG_TAGS }
   expect(morning.ticks / morning.dayLengthTicks).toBeLessThan(0.3)
 })
 
-test('using a bed in the Nether explodes it and damages the player', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('using a bed in the Nether explodes it and damages the player', { tag: CATALOG_TAGS.concat('@ledger:worldgen/sleep') }, async ({ page }) => {
   await startGameSession(page, 'sleep-nether-explosion-e2e')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
