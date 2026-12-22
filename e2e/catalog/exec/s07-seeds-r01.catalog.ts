@@ -77,7 +77,8 @@ const inspectSeed = (modules: Modules, seed: number) => {
 
 for (let first = 1; first <= SEED_COUNT; first += SEEDS_PER_TEST) {
   const last = first + SEEDS_PER_TEST - 1
-  test(`R-01 generation, spawn and light, seeds ${String(first)}-${String(last)}`, TAG, async ({}, testInfo) => {
+  test(`R-01 generation, spawn and light, seeds ${String(first)}-${String(last)}`, TAG, async () => {
+    const testInfo = test.info()
     testInfo.annotations.push({ type: 'qa-state-changes', description: '0' })
     const modules = await load()
     const failures: string[] = []

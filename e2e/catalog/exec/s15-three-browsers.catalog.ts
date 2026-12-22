@@ -66,7 +66,8 @@ const distinctColours = async (page: Page): Promise<number> => {
 }
 
 for (const engine of ENGINES) {
-  test(`${engine.id} boots, renders, moves and reloads in ${engine.type.name()}`, { tag: `@catalog:t1/${engine.id}` }, async ({}, testInfo) => {
+  test(`${engine.id} boots, renders, moves and reloads in ${engine.type.name()}`, { tag: `@catalog:t1/${engine.id}` }, async () => {
+    const testInfo = test.info()
     test.skip(!existsSync(engine.type.executablePath()), `${engine.type.name()} is not installed`)
     const browser = await engine.type.launch(engine.options)
     try {
