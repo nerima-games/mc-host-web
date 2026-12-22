@@ -75,7 +75,6 @@ import {
   SESSION_FORMAT_VERSION,
   deleteSession,
   listSessionEntries,
-  listSessions,
   loadSession,
   openSession,
   makeSessionChunkSource,
@@ -1260,7 +1259,7 @@ describe('session persistence', () => {
         payload: {},
       })
 
-      const sessions = yield* listSessions()
+      const { sessions } = yield* listSessionEntries()
 
       expect(sessions.map(({ sessionId }) => sessionId)).toEqual([
         'alpha',
@@ -2245,7 +2244,6 @@ describe('session checkpoint and compatibility', () => {
         Option.some('The latest save could not be read. The previous save was opened instead.'),
       )
       expect(yield* listSessionEntries()).toEqual({ sessions: [opened.head], unavailable: [] })
-      expect(yield* listSessions()).toEqual([opened.head])
       expect(yield* loadSession('checkpointed')).toEqual(Option.some(opened.head))
     }).pipe(Effect.provide(storage.layer))
   })
@@ -2346,7 +2344,7 @@ describe('session checkpoint and compatibility', () => {
       const entries = yield* listSessionEntries()
       expect(entries.sessions).toEqual([])
       expect(entries.unavailable).toMatchObject([{ sessionId: 'future', failure: incompatible }])
-      expect(yield* listSessions()).toEqual([])
+      expect(entries.sessions).toEqual([])
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2498,7 +2496,7 @@ describe('session checkpoint and compatibility', () => {
       yield* saveRevision('deleted', 'r1', 1, [3])
       yield* saveRevision('deleted', 'r2', 2, [5])
 
-      expect((yield* listSessions()).map(({ sessionId, revision }) => [sessionId, revision])).toEqual([
+      expect((yield* listSessionEntries()).sessions.map(({ sessionId, revision }) => [sessionId, revision])).toEqual([
         ['deleted', 'r2'],
         ['kept', 'r2'],
       ])

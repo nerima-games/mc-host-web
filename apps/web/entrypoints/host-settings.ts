@@ -1,5 +1,5 @@
 import type { InputServiceApi } from '@nerima-games/mc-render'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 
 import type { PlatformAdapters, SettingsWriteQueue } from '../platform-adapters'
 import {
@@ -179,10 +179,20 @@ export const reportPlayerSettingsLoadFailure = (
   console.error('[mc-compose] player settings could not be read', failure)
 }
 
-export const reportHostSettingsLoadFailure = (
+// Both boot notices share the pause menu's one error line, so they are written together.
+export const reportHostBootNotices = (
   settingsView: Pick<SettingsView, 'reportLoadFailure'>,
   pauseMenu: Pick<SettingsPauseMenu, 'reportError'>,
-  failure: unknown | undefined,
+  settingsFailure: unknown | undefined,
+  sessionNotice: Option.Option<string>,
 ): void => {
-  if (failure !== undefined) reportPlayerSettingsLoadFailure(settingsView, pauseMenu, failure)
+  const notices: Array<string> = []
+  if (settingsFailure !== undefined) {
+    reportPlayerSettingsLoadFailure(settingsView, pauseMenu, settingsFailure)
+    notices.push(PLAYER_SETTINGS_LOAD_FAILURE_MESSAGE)
+  }
+  if (Option.isSome(sessionNotice)) {
+    document.body.setAttribute('data-session-source', 'checkpoint')
+    pauseMenu.reportError([...notices, sessionNotice.value].join(' '))
+  }
 }
