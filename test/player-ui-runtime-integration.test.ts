@@ -6,6 +6,7 @@ import { advanceTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-
 import {
   createPlayerUiRuntimeHarness,
   FakeElement,
+  type PlayerUiRuntimeHarness,
 } from './helpers/player-ui-runtime-harness'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -501,5 +502,29 @@ describe('player damage armour mitigation', () => {
     expect(harness.context.applyVitalsDamage).not.toHaveBeenCalled()
     expect(damageAt).not.toHaveBeenCalled()
     expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('session persistence status', () => {
+  const flushWhile = async (duringSave: (runtime: PlayerUiRuntimeHarness['runtime']) => void) => {
+    const harness: PlayerUiRuntimeHarness = createPlayerUiRuntimeHarness({
+      // Like the save coordinator, publishes the generation it captured when the save began.
+      saveSession: async () => {
+        const captured = harness.state.dirtyGeneration
+        duringSave(harness.runtime)
+        harness.state.savedGeneration = captured
+      },
+    })
+    harness.runtime.markSessionDirty()
+    await harness.runtime.requestFlush()
+    return harness.elements.body.getAttribute('data-session-persistence')
+  }
+
+  it('reports saved once the flush has caught up with the session', async () => {
+    await expect(flushWhile(() => {})).resolves.toBe('saved')
+  })
+
+  it('stays dirty when the session changes while the flush is running', async () => {
+    await expect(flushWhile((runtime) => { runtime.markSessionDirty() })).resolves.toBe('dirty')
   })
 })
