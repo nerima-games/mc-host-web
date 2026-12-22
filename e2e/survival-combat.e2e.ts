@@ -1,7 +1,7 @@
-import { itemComponents, type ItemComponents } from '@nerima-games/mc-kernel'
+import { blockIdOf, itemComponents, type ItemComponents } from '@nerima-games/mc-kernel'
 import { expect, type ConsoleMessage, type Locator, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
-import { Result } from 'effect'
+import { Option, Result } from 'effect'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
@@ -82,10 +82,12 @@ type GameplaySnapshot = {
     readonly success: boolean
     readonly outcome: {
       readonly _tag: 'Fire' | 'Portal'
-      readonly outcome: { readonly _tag: string }
+      readonly outcome: { readonly _tag: string; readonly position?: Position }
     }
+    readonly ignitedBlock?: number | null
   } | null
   readonly ignitionTarget: {
+    readonly position: Position
     readonly reading: string
     readonly block: number | null
   }
@@ -693,14 +695,16 @@ test('consumes one fire charge only after successful ignition', { tag: CATALOG_T
       success: current.itemUse?.success,
       outcome: current.itemUse?.outcome.outcome._tag,
       charges: inventoryCount(current, 'fire_charge'),
-      ignitionLit: current.ignitionTarget.block !== 0,
+      litAt: current.itemUse?.outcome.outcome.position,
+      ignitedBlock: current.itemUse?.ignitedBlock,
     }
   }).toEqual({
     item: 'fire_charge',
     success: true,
     outcome: 'Lit',
     charges: chargesBefore - 1,
-    ignitionLit: true,
+    litAt: seeded.ignitionTarget.position,
+    ignitedBlock: Option.getOrThrow(blockIdOf('fire')),
   })
 
   await page.waitForTimeout(100)

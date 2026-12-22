@@ -1169,6 +1169,10 @@ export const runTickPostFrameGameplay = (
         if (anchor !== undefined) {
           registerPortal({ dimension: pending.dimension, position: anchor })
         }
+      } else if (result.outcome._tag === 'Fire' && result.outcome.outcome._tag === 'Lit') {
+        const lit = result.outcome.outcome.position
+        const reading = yield* currentChunkStore.getBlock(blockPosition(lit.x, lit.y, lit.z))
+        state.lastObservedItemUse.set({ ...result, ignitedBlock: reading._tag === 'Block' ? reading.block : null })
       }
     } else if (
       'action' in result
