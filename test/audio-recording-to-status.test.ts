@@ -63,10 +63,10 @@ describe('recording status conversion', () => {
   it('adds the recording QA count to the nightly report, including on job failure', () => {
     const base = { suites: [] }
     const prepared = prepareRecordingReport(base, 4, 'failure') as Parameters<typeof convert>[0][number]
-    expect(qaStateChanges([prepared])).toBe(4)
+    expect(qaStateChanges([prepared])).toMatchObject({ kind: 'counted', total: 4 })
     expect(convert([prepared], 'nightly', measuredAt).find((check) => check.id === id)).toMatchObject({ id, verdict: 'fail' })
     const unavailable = prepareRecordingReport({ suites: [] }, undefined, 'failure') as Parameters<typeof convert>[0][number]
-    expect(qaStateChanges([unavailable])).toBe(0)
+    expect(qaStateChanges([unavailable])).toMatchObject({ kind: 'counted', total: 0 })
     expect(convert([unavailable], 'nightly', measuredAt).find((check) => check.id === id)).toMatchObject({ id, verdict: 'fail' })
   })
 
