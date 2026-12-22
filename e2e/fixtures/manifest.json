@@ -26,9 +26,6 @@
       "bytes": 5400,
       "records": 1,
       "usedBy": [
-        "J1",
-        "J2",
-        "J3",
         "UX#1",
         "UX#2",
         "UX#3",
@@ -45,7 +42,6 @@
       "bytes": 545425,
       "records": 2,
       "usedBy": [
-        "J5",
         "W3",
         "UX#10"
       ]
@@ -85,6 +81,38 @@
         "sheep",
         "chicken",
         "villager"
+      ]
+    },
+    "J01": {
+      "file": "J01.json",
+      "sessionId": "fixture-j01",
+      "sha256": "349c206ec96ad76b208949df80415c4aedf6a04cb4db9cf9e59fb66d371504d8",
+      "bytes": 537722,
+      "records": 2,
+      "usedBy": [
+        "J1",
+        "J2",
+        "J3"
+      ]
+    },
+    "J04": {
+      "file": "J04.json",
+      "sessionId": "fixture-j04",
+      "sha256": "5088b941e73864b4d11d3a9cb96ca5f59ade76a09e0dc86d4bd58e03ddfb0745",
+      "bytes": 538061,
+      "records": 2,
+      "usedBy": [
+        "J4"
+      ]
+    },
+    "J05": {
+      "file": "J05.json",
+      "sessionId": "fixture-j05",
+      "sha256": "e527f6a445374173408e4f506f95c5048e3b5e658f4a7500e42449a031adcbb6",
+      "bytes": 539294,
+      "records": 2,
+      "usedBy": [
+        "J5"
       ]
     }
   },

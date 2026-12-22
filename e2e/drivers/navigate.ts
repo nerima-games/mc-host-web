@@ -1,0 +1,76 @@
+import type { Page } from '@playwright/test'
+
+import { lockPointer, lookAt } from './input'
+import { observe } from './observe'
+
+/** Height of the camera above the feet position the QA snapshot reports. */
+export const EYE_HEIGHT = 1.62
+
+export type Point = Readonly<{ x: number; y: number; z: number }>
+
+type PoseSnapshot = { pose: { feetPosition: Point; pitchRadians: number } }
+
+export const feet = async (page: Page): Promise<Point> =>
+  (await observe<PoseSnapshot>(page, 'gameplay.snapshot')).pose.feetPosition
+
+export const horizontalDistance = (from: Point, to: Point): number => Math.hypot(to.x - from.x, to.z - from.z)
+
+/** The host's forward axis at yaw 0 is -z, and a positive pitch looks up. */
+export const anglesTo = (from: Point, target: Point): { yaw: number; pitch: number } => {
+  const eyeY = from.y + EYE_HEIGHT
+  return {
+    yaw: Math.atan2(from.x - target.x, from.z - target.z),
+    pitch: Math.atan2(target.y - eyeY, horizontalDistance(from, target)),
+  }
+}
+
+export const ensurePointerLock = async (page: Page): Promise<void> => {
+  const locked = await page.evaluate(() => document.pointerLockElement === document.querySelector('#game-canvas'))
+  if (!locked) await lockPointer(page)
+}
+
+export const lookAtPoint = async (page: Page, target: Point): Promise<void> => {
+  const { yaw, pitch } = anglesTo(await feet(page), target)
+  await lookAt(page, yaw, pitch)
+}
+
+export type WalkOptions = Readonly<{
+  /** Horizontal distance from the destination that counts as arrived. */
+  within?: number
+  timeoutMs?: number
+  /** Ends the walk early, for example once a dropped item is in the inventory. */
+  until?: () => Promise<boolean>
+}>
+
+const STRIDE_MS = 200
+const WALK_METRES_PER_SECOND = 4.3
+const STALLED_METRES = 0.05
+
+/**
+ * Walks in a straight line, turning before each stride and jumping when a stride
+ * made no ground. It chooses no route: waypoints are the autopilot's decision.
+ */
+export const walkTo = async (page: Page, destination: Point, options: WalkOptions = {}): Promise<boolean> => {
+  const within = options.within ?? 0.35
+  const deadline = Date.now() + (options.timeoutMs ?? 15_000)
+  let previous: Point | undefined
+  while (Date.now() < deadline) {
+    if (await options.until?.()) return true
+    const here = await feet(page)
+    const distance = horizontalDistance(here, destination)
+    if (distance <= within) {
+      if (options.until === undefined) return true
+      // Standing on the spot: the condition can still take some frames to hold.
+      await page.waitForTimeout(STRIDE_MS)
+      continue
+    }
+    const stalled = previous !== undefined && horizontalDistance(previous, here) < STALLED_METRES
+    previous = here
+    await lookAt(page, anglesTo(here, destination).yaw, 0)
+    await page.keyboard.down('KeyW')
+    if (stalled) await page.keyboard.press('Space', { delay: 100 })
+    await page.waitForTimeout(Math.min(STRIDE_MS, (distance / WALK_METRES_PER_SECOND) * 1000))
+    await page.keyboard.up('KeyW')
+  }
+  return false
+}
