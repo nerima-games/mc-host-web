@@ -100,11 +100,7 @@ export const createHostScreenViews = (context: {
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
   })
-  const screenHost = (): HTMLElement => {
-    const host = document.createElement('div')
-    host.style.display = 'contents'
-    return host
-  }
+  const screenHost = (): HTMLElement => document.createElement('div')
   // The furnace view shares the player screen's host so the hidden player inventory stays in the DOM.
   const playerHost = screenHost()
   const screenHosts: Readonly<Record<InventoryMode, HTMLElement>> = {

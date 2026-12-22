@@ -352,7 +352,8 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     const status = document.createElement('p')
     status.className = 'brewing-status'
     status.setAttribute('role', 'status')
-    brewingParent.replaceChildren(host, status)
+    // The status precedes the screen so a failure reason is not below a screen taller than the window.
+    brewingParent.replaceChildren(status, host)
     Result.getOrThrow(applyUiLanguage(host, context.getLanguage()))
     return { host, screen, status }
   }

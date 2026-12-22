@@ -404,11 +404,6 @@
         box-shadow: 0 20px 70px rgba(0, 0, 0, 0.68);
       }
 
-      /* mx-ui places a slot's tooltip absolutely just below the slot, so it covers
-         the slot beneath while the slot is focused or pressed and swallows clicks
-         and drags meant for it. mx-ui sets no pointer-events inline, so a plain
-         stylesheet rule wins. Unscoped because slots also render in the HUD hotbar
-         and the container panels. */
       /* mx-ui's work screens describe drag, gather and swap gestures that this host does not
          implement, and offer no option to omit them. */
       [data-mx-ui="work.legend"],
@@ -418,6 +413,11 @@
         display: none;
       }
 
+      /* mx-ui places a slot's tooltip absolutely just below the slot, so it covers
+         the slot beneath while the slot is focused or pressed and swallows clicks
+         and drags meant for it. mx-ui sets no pointer-events inline, so a plain
+         stylesheet rule wins. Unscoped because slots also render in the HUD hotbar
+         and the container panels. */
       [data-mx-ui="slot-tooltip"] {
         pointer-events: none;
       }
@@ -442,10 +442,10 @@
         top: 50%;
         left: 50%;
         z-index: 31;
-        display: grid;
-        width: min(460px, calc(100vw - 40px));
+        display: flex;
+        flex-direction: column;
+        width: min(960px, calc(100vw - 24px));
         max-height: calc(100vh - 24px);
-        overflow: auto;
         box-sizing: border-box;
         gap: 9px;
         padding: 22px;
@@ -460,10 +460,25 @@
         display: none;
       }
 
-      #brewing-root h2 {
-        margin: 0;
-        color: #f2dfae;
-        font-size: 18px;
+      /* The screen takes the height the status leaves and scrolls inside it, with
+         mx-ui's close button, which it appends last, pinned to the top. */
+      #brewing-root > div,
+      #brewing-root [data-screen="S23"] {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      #brewing-root [data-screen="S23"] > * {
+        flex-shrink: 0;
+      }
+
+      #brewing-root [data-screen="S23"] > [data-mx-ui="work-close"] {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        order: -1;
+        align-self: flex-end;
       }
 
       #brewing-root button {
