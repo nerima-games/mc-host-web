@@ -7,6 +7,7 @@ import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainM
 
 import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
+import { inventoryGained, type CountedSlots } from '../mining-completion'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -193,6 +194,9 @@ export const runTickPostFrame = (
     // Missing ids are a dependency invariant violation, not an air fallback.
     const playerPosition = Effect.runSync(playerApi.pose).feetPosition
     const playerDimension = Effect.runSync(playerApi.dimension)
+    const slotsAfterGameplay: CountedSlots = pendingBlockBreakConfirmations.length === 0
+      ? []
+      : Effect.runSync(world.inventory.snapshot).slots
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
@@ -333,7 +337,7 @@ export const runTickPostFrame = (
           pending.blockId === Option.getOrThrow(blockIdOf('potato_crop'))
           && retryingHarvestPositions.has(blockPositionKeyOf(blockPosition(pending.position.x, pending.position.y, pending.position.z)))
         ) {
-          pendingBlockBreakConfirmations.push(pending)
+          pendingBlockBreakConfirmations.push({ ...pending, slotsBefore: Effect.runSync(world.inventory.snapshot).slots })
         }
         continue
       }
@@ -350,6 +354,8 @@ export const runTickPostFrame = (
           ),
         },
       )
+      // Gameplay puts mining loot straight into the inventory, so no dropped item announces it.
+      if (inventoryGained(pending.slotsBefore, slotsAfterGameplay)) playAudioEvent(audio, { kind: 'pickup' })
       if (
         pending.blockId === Option.getOrThrow(blockIdOf('chest')) ||
         pending.blockId === Option.getOrThrow(blockIdOf('shulker_box')) ||
@@ -1141,7 +1147,12 @@ export const runTickPostFrame = (
               Effect.runSync(
                 requestPotatoHarvest(gameplayState, requestId, target.position, Math.random()),
               )
-              pendingBlockBreakConfirmations.push({ dimension, position: target.position, blockId: target.blockId })
+              pendingBlockBreakConfirmations.push({
+                dimension,
+                position: target.position,
+                blockId: target.blockId,
+                slotsBefore: Effect.runSync(world.inventory.snapshot).slots,
+              })
               pendingItemUses.set(requestId, {
                 kind: 'harvest',
                 dimension,
@@ -1164,6 +1175,7 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
+                slotsBefore: Effect.runSync(world.inventory.snapshot).slots,
               })
               if (
                 !isCreativeMode && (

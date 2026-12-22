@@ -1320,7 +1320,7 @@ describe('tick post-frame processing', () => {
       ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
     }
-    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop })
+    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop, slotsBefore: [] })
     Effect.runSync(gameplay.requestPotatoHarvest(context.h5a.gameplayState, 'retry-harvest', at, 0.25))
     const frame = { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 }
 
@@ -1341,7 +1341,10 @@ describe('tick post-frame processing', () => {
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
   })
 
-  it('records and completes a fixed creative block-break request', async () => {
+  it.each([
+    ['records and completes a fixed creative block-break request', false, ['blockBreak']],
+    ['sounds a pickup when the loot of a confirmed break went straight into the inventory', true, ['blockBreak', 'itemPickup']],
+  ] as const)('%s', async (_name, looted, cues) => {
     const harness = await makeContext(cell(false))
     const position = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
     await Effect.runPromise(harness.generated.worldgenChunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
@@ -1378,13 +1381,14 @@ describe('tick post-frame processing', () => {
 
     await Effect.runPromise(harness.generated.worldgenChunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
     await Effect.runPromise(harness.generated.chunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
+    if (looted) Effect.runSync(context.h5a.world.inventory.add('stone', 1))
     runTickPostFrame(context, {
       frame: { ...harness.input, attackTriggered: false, attackHeld: false },
       movement: inOverworldMovement(harness.movement),
       ticksTotal: 6,
     })
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
-    expect(harness.playedCues).toEqual(['blockBreak'])
+    expect(harness.playedCues).toEqual(cues)
   })
 
   it('applies a projectile impact with fixed entity damage and knockback', async () => {
