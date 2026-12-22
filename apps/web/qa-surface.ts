@@ -153,6 +153,7 @@ import {
   type StageOrderError,
 } from '@nerima-games/mc-compose'
 import { isReadOnlyQa } from './qa-read-only'
+import { observeLoadedChunks } from './qa-world-observation'
 import type { PlayerUiRuntime } from './player-ui-runtime'
 import {
   FARMLAND_BLOCK_ID,
@@ -1243,8 +1244,11 @@ export const makeQaSurface = (
       namespace: 'world',
       observe: {
         terrain: frameOperation('terrain', Schema.Null, () => observeTerrain()),
+        chunks: frameOperation('chunks', Schema.Null, () => observeChunksAroundPlayer()),
       },
-      command: {},
+      command: {
+        travel: frameOperation('travel', Schema.Struct({ x: Schema.Number, z: Schema.Number }), ({ x, z }) => travelTo(x, z)),
+      },
     },
     {
       namespace: 'persistence',
@@ -2367,6 +2371,24 @@ export const makeQaSurface = (
     markSessionDirty()
     renderPlayerUi()
     return gameplaySnapshot()
+  }
+
+  const observeChunksAroundPlayer = () =>
+    observeLoadedChunks(currentChunkStore, Effect.runSync(world.player.pose).feetPosition)
+
+  // Stands the player above the surface (or the sea) of an overworld column and streams its chunks.
+  const travelTo = (x: number, z: number) => {
+    Effect.runSync(streamAround(getCurrentChunkContext(), x, z))
+    const surfaceY = surfaceHeightAt(NoiseSeed(getActiveSeed()), BlockAxis(x), BlockAxis(z))
+    Effect.runSync(restorePlayer({
+      feetPosition: { x: x + 0.5, y: Math.max(surfaceY, DEFAULT_TERRAIN_LEVELS.seaLevel) + 2, z: z + 0.5 },
+      yawRadians: 0,
+      pitchRadians: 0,
+    }, 'overworld'))
+    alignActiveDimension('overworld')
+    resetSimState(true)
+    markSessionDirty()
+    return null
   }
 
   const seedBrewingEncounter = () => {
