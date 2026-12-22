@@ -10,6 +10,7 @@ import type { Vehicle } from '@nerima-games/mc-sim'
 import type { Dimension } from '@nerima-games/mc-worldgen'
 import {
   EntityRenderIdentifierSchema,
+  MOB_VISUAL_KINDS,
   MobAnimationInputSchema,
   type RenderEntity,
 } from '@nerima-games/mc-render'
@@ -35,8 +36,14 @@ const MOVEMENT_EPSILON_BLOCKS = 1e-4
 // Positions change once per simulation tick while entities sync once per frame,
 // so a mob keeps walking across this many unmoved syncs.
 const WALK_HOLD_SYNCS = 12
-// These catalog models face -Z; every other walking model faces +Z.
-const REVERSED_MODEL_KINDS: ReadonlySet<string> = new Set(['player', 'villager', 'wandering_trader'])
+// mc-render draws MOB_VISUAL_KINDS and the humanoid catalog models facing -Z,
+// and every other catalog model facing +Z.
+const REVERSED_MODEL_KINDS: ReadonlySet<string> = new Set([
+  ...MOB_VISUAL_KINDS,
+  'player',
+  'villager',
+  'wandering_trader',
+])
 
 type Gait = Readonly<{
   x: number

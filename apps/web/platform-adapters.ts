@@ -183,6 +183,7 @@ type RenderFrameInput = Readonly<{
 
 const RENDER_TICKS_PER_SEC = 20
 const DAY_LENGTH_TICKS = 24_000
+const ARM_RENDER_ORDER = 1_000
 
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
@@ -421,6 +422,17 @@ export const makePlatformAdapters = async (deps: {
     movementIntensity: 0,
     reducedMotion: false,
   }))))
+  // mc-render depth-tests the arm, so a wall closer than the arm would cut it off.
+  // Draw it over the world as the held tool is drawn.
+  if (firstPerson.cameraObject instanceof THREE.Object3D) {
+    firstPerson.cameraObject.children[0]?.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshBasicMaterial)) return
+      object.material.depthTest = false
+      object.material.depthWrite = false
+      object.material.transparent = true
+      object.renderOrder = ARM_RENDER_ORDER
+    })
+  }
   let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0 })
   const drawHeldTool = () => Effect.suspend(() => {
     const { clientWidth, clientHeight } = canvas
