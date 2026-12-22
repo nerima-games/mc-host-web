@@ -17,13 +17,14 @@ import { expect, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
+import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const CATALOG_TAGS = catalogTags('health-regeneration')
 
 type GameplaySnapshot = {
-  readonly vitals: {
+  readonly vitals: NutritionSnapshot & {
     readonly healthPoints: number
     readonly maxHealthPoints: number
     readonly hungerPoints: number
@@ -52,7 +53,7 @@ test('a fed, standing player regenerates health over time after taking damage', 
 
   await page.evaluate(() => {
     const observation: {
-      samples: Array<{ health: number; frames: number }>
+      samples: Array<{ vitals: GameplaySnapshot['vitals']; time: number }>
       error: string | null
     } = { samples: [], error: null }
     Object.assign(window, { healthObservation: observation })
@@ -66,8 +67,8 @@ test('a fed, standing player regenerates health over time after taking damage', 
         const value = result.value as GameplaySnapshot
         const health = value.vitals.healthPoints
         if (health < value.vitals.maxHealthPoints || observation.samples.length > 0) {
-          if (observation.samples.at(-1)?.health !== health) {
-            observation.samples.push({ health, frames: Number(document.body.getAttribute('data-frames')) })
+          if (observation.samples.at(-1)?.vitals.healthPoints !== health) {
+            observation.samples.push({ vitals: value.vitals, time: performance.now() })
           }
           if (health >= value.vitals.maxHealthPoints) return
         }
@@ -91,21 +92,26 @@ test('a fed, standing player regenerates health over time after taking damage', 
     () => page.evaluate(() => ({
       frames: Number(document.body.getAttribute('data-frames')),
       value: (window as unknown as {
-        healthObservation: { samples: Array<{ health: number; frames: number }>; error: string | null }
+        healthObservation: {
+          samples: Array<{ vitals: GameplaySnapshot['vitals']; time: number }>
+          error: string | null
+        }
       }).healthObservation,
     })),
-    (current) => current.error !== null || current.samples.at(-1)?.health === damaged.vitals.maxHealthPoints,
+    (current) => current.error !== null || current.samples.at(-1)?.vitals.healthPoints === damaged.vitals.maxHealthPoints,
     { description: 'passive regeneration reaches full health', backstopMs: 30_000 },
   )
   expect(observation.error).toBeNull()
-  const start = observation.samples.findIndex(({ health }) => health === damaged.vitals.healthPoints + 2)
+  for (const { vitals } of observation.samples) {
+    expect(vitals.healthPoints - damaged.vitals.healthPoints).toBeCloseTo(regenerationHeals(damaged.vitals, vitals), 5)
+  }
+  const start = observation.samples.findIndex(({ vitals }) => vitals.healthPoints === damaged.vitals.healthPoints + 2)
   expect(start).toBeGreaterThanOrEqual(0)
   const lastHeals = observation.samples.slice(start, start + 3)
-  expect(lastHeals.map(({ health }) => health)).toEqual([
+  expect(lastHeals.map(({ vitals }) => vitals.healthPoints)).toEqual([
     damaged.vitals.healthPoints + 2,
     damaged.vitals.healthPoints + 3,
     damaged.vitals.maxHealthPoints,
   ])
-  expect(lastHeals[1]?.frames).toBeGreaterThan(lastHeals[0]?.frames ?? 0)
-  expect(lastHeals[2]?.frames).toBeGreaterThan(lastHeals[1]?.frames ?? 0)
+  expect((lastHeals[2]?.time ?? 0) - (lastHeals[0]?.time ?? 0)).toBeGreaterThanOrEqual(800)
 })
