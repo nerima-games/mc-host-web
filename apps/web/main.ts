@@ -165,6 +165,8 @@ import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } fr
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { hostHudPresentation } from './hud-presentation'
+import { secondsUntilHostileSpawns } from './spawn-window'
+import { readVisibleText } from './visible-text'
 import { createPointerStateController } from './pointer-state'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
@@ -1537,13 +1539,17 @@ const bootGame = async (
   const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } })
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
   const hostFrame = createHostFrameState()
+  // Read before the first frame, while the restored clock still shows the moment the world is ready.
+  const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))
   const qaInstalled = installPlayerQaSurface({
     render: {
       weather,
       getLightingSnapshot: () => currentChunkContext.lightingSnapshot(),
     },
     makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug, ...debug, ...perf, ...perfDebug]),
+    ui: { visibleText: () => readVisibleText(document.body) },
     gameplay: {
+      spawnAllowedAtSecs,
       commit: gameplayCommit,
       targetingEntitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID,
       brewingService: gameplayBrewingService,

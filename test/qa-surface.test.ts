@@ -197,6 +197,7 @@ describe('C1 QA dispatch transport', () => {
       get render(): never { throw new Error('render accessed after composition failure') },
       get gameplay(): never { throw new Error('gameplay accessed after composition failure') },
       get persistence(): never { throw new Error('persistence accessed after composition failure') },
+      get ui(): never { throw new Error('ui accessed after composition failure') },
       get audio(): never { throw new Error('audio accessed after composition failure') },
       get lifecycle(): never { throw new Error('lifecycle accessed after composition failure') },
     }

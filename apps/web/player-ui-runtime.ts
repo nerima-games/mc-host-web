@@ -23,6 +23,7 @@ import {
   type Position,
   type WorldWriteBlockEdit,
   type WorldWritePort,
+  smeltingCookTimeForStation,
 } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import {
@@ -40,7 +41,7 @@ import {
   EntityHealthPoints,
   ExperienceLevel,
   STARTER_FUEL_RULES,
-  STARTER_SMELTING_RECIPES,
+  VANILLA_SMELTING_RECIPES,
   type FurnaceState,
   type ContainerTransferRequest,
   type ContainerTransferResult,
@@ -197,6 +198,13 @@ const uniqueEdits = (edits: ReadonlyArray<WorldWriteBlockEdit>): ReadonlyArray<W
 
 
 export type InventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+
+// The same table mc-sim's furnace advance cooks from, so the slot accepts exactly what will cook.
+const smeltingRecipeFor = (
+  item: ItemStack['item'] | undefined,
+  station: FurnaceState['station'],
+): (typeof VANILLA_SMELTING_RECIPES)[number] | undefined =>
+  VANILLA_SMELTING_RECIPES.find((recipe) => recipe.input === item && recipe.stations.includes(station))
 
 type InventoryPresentation = {
   readonly label: string
@@ -759,10 +767,7 @@ export const createPlayerUiRuntime = (
       const furnace = context.getActiveFurnaceState()
       // emptyFurnaceState() with no argument builds a constant default furnace.
       const state = furnace ?? Result.getOrThrow(emptyFurnaceState())
-      // STARTER_SMELTING_RECIPES is a package constant built from static recipe data.
-      const recipe = Result.getOrThrow(STARTER_SMELTING_RECIPES).find(
-        (candidate) => candidate.input === state.input?.item,
-      )
+      const recipe = smeltingRecipeFor(state.input?.item, state.station)
       const fuelRule = STARTER_FUEL_RULES.find(
         (candidate) => candidate.item === state.fuel?.item,
       ) ?? STARTER_FUEL_RULES[0]
@@ -777,7 +782,7 @@ export const createPlayerUiRuntime = (
         fuel: slot(state.fuel),
         output: slot(state.output),
         cookProgress: canCook && recipe !== undefined
-          ? state.cookProgressSecs / recipe.cookDurationSecs
+          ? state.cookProgressSecs / Result.getOrThrow(smeltingCookTimeForStation(recipe, state.station))
           : 0,
         burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
           ? state.fuelTimeRemainingSecs / fuelRule.burnDurationSecs
@@ -1260,10 +1265,12 @@ export const createPlayerUiRuntime = (
     }
 
     const selected = Effect.runSync(context.inventoryService.snapshot).slots[context.getSelectedHotbarIndex()]
-    const expected = slot === 'input' ? 'raw_iron' : 'coal'
     const current = furnace[slot]
-    if (selected?.item !== expected) {
-      context.setFurnaceStatus(slot === 'input' ? 'Requires raw iron' : 'Requires coal')
+    const accepted = slot === 'input'
+      ? smeltingRecipeFor(selected?.item, furnace.station) !== undefined
+      : selected?.item === 'coal'
+    if (selected === undefined || !accepted) {
+      context.setFurnaceStatus(slot === 'input' ? 'Requires a smeltable item' : 'Requires coal')
       renderPlayerUi()
       return
     }

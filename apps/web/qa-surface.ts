@@ -327,7 +327,12 @@ type QaSurfaceDeps = {
     readonly getLightingSnapshot: () => RenderLightingSnapshot
   }
   readonly makeQaBridge: (namespaces: ReadonlyArray<ModuleQaNamespace>) => Result.Result<QaComposition, QaBridgeCompositionFailure>
+  readonly ui: {
+    readonly visibleText: () => ReadonlyArray<string>
+  }
   readonly gameplay: {
+    /** Seconds from world ready until hostile spawns are first allowed. */
+    readonly spawnAllowedAtSecs: number
     readonly commit: NonNullable<Parameters<typeof gameplayStages>[8]>
     readonly targetingEntitiesOwnerId: NonNullable<Parameters<typeof requestTargetedBlockBreak>[2]['entitiesOwnerId']>
     readonly brewingService: BrewingServiceApi
@@ -689,6 +694,7 @@ export const makeQaSurface = (
         redstoneFixturesSnapshot: frameOperation('redstoneFixturesSnapshot', Schema.Null, () => redstoneFixturesSnapshot()),
         railTrackSnapshot: frameOperation('railTrackSnapshot', Schema.Null, () => railTrackSnapshot()),
         boatWaterSnapshot: frameOperation('boatWaterSnapshot', Schema.Null, () => boatWaterSnapshot()),
+        'spawn.allowedAt': frameOperation('spawn.allowedAt', Schema.Null, () => gameplay.spawnAllowedAtSecs),
       },
       command: {
         seedChestTransferMetadata: frameOperation('seedChestTransferMetadata', Schema.Null, () => {
@@ -1187,6 +1193,11 @@ export const makeQaSurface = (
       namespace: 'persistence',
       observe: {},
       command: { flush: makeQaOperation('flush', Schema.Null, () => requestFlush()) },
+    },
+    {
+      namespace: 'ui',
+      observe: { visibleText: frameOperation('visibleText', Schema.Null, () => deps.ui.visibleText()) },
+      command: {},
     },
     {
       namespace: 'audio',
