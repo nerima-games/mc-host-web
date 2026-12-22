@@ -1,6 +1,6 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Cause, Effect, Exit, Option, Ref, Result } from 'effect'
-import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, blockTypeOfId, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'

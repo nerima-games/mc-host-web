@@ -103,6 +103,8 @@ export const createHostScreenViews = (context: {
   const enchantingView = createEnchantingTableView(document, inventoryParent)
   const crosshair = createCrosshairView(document, hudParent, motion)
   const captionView = createCaptionView(document, captionsParent, motion)
+  // role="status" is atomic by default, which would re-read every line for each new caption.
+  captionView.root.setAttribute('aria-atomic', 'false')
   const statusEffectsHud = document.createElement('div')
   statusEffectsHud.id = 'status-effects-hud'
   statusEffectsHud.dataset['testid'] = 'status-effects'
