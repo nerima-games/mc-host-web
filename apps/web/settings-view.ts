@@ -1,7 +1,7 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
 import { MAX_RENDER_DISTANCE, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
 import type { InputAction } from '@nerima-games/mc-render'
-import { applyUiLanguage, applyUiScale, createColorVisionFilterController, createSaveIndicator } from '@nerima-games/mx-ui'
+import { applyUiLanguage, applyUiScale, createColorVisionFilterController } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 
 import {
@@ -50,7 +50,6 @@ export type SettingsView = {
   // session back to its saved settings after a failed write.
   readonly replaceSettings: (settings: PlayerSettingsV1) => void
   readonly refreshPersistence: () => void
-  readonly reportPersistenceSaving: () => void
   readonly reportPersistenceSaved: () => void
   readonly reportPersistenceError: (message: string) => void
   readonly clearPersistenceError: () => void
@@ -181,18 +180,12 @@ export const createSettingsView = (
   const status = required<HTMLElement>('[data-settings-status]')
   const persistenceError = required<HTMLElement>('[data-settings-error]')
   const closeButton = required<HTMLButtonElement>('[data-settings-close]')
-  const saveIndicator = createSaveIndicator(document, required<HTMLElement>('.settings-dialog'))
   let current = DEFAULT_PLAYER_SETTINGS
   let returnFocus: HTMLElement | undefined
   let capturing: BindableAction | undefined
   let loadFailed = false
   let saveError: string | undefined
   let pendingSettingsRender = false
-  let indicatorState: Parameters<typeof saveIndicator.render>[0]
-  const renderIndicator = (state: Parameters<typeof saveIndicator.render>[0]): void => {
-    indicatorState = state
-    if (options.shouldRender?.() !== false) saveIndicator.render(state)
-  }
 
   // A save failure is the newer and more specific problem, so it takes the
   // alert while present; the load warning returns once it is cleared.
@@ -358,7 +351,6 @@ export const createSettingsView = (
       status.textContent = ''
       saveError = undefined
       renderPersistenceError()
-      renderIndicator(loadFailed ? 'failed' : undefined)
       render()
       root.hidden = false
       closeButton.focus()
@@ -374,21 +366,15 @@ export const createSettingsView = (
     refreshPersistence: () => {
       if (pendingSettingsRender) { pendingSettingsRender = false; render() }
       renderPersistenceError()
-      renderIndicator(indicatorState)
-    },
-    reportPersistenceSaving: () => {
-      renderIndicator('saving')
     },
     reportPersistenceSaved: () => {
       loadFailed = false
       saveError = undefined
       renderPersistenceError()
-      renderIndicator('saved')
     },
     reportPersistenceError: (message) => {
       saveError = message
       renderPersistenceError()
-      renderIndicator('failed')
     },
     clearPersistenceError: () => {
       saveError = undefined
@@ -401,7 +387,6 @@ export const createSettingsView = (
     reportLoadFailure: () => {
       loadFailed = true
       renderPersistenceError()
-      renderIndicator('failed')
     },
     dispose: () => {
       document.removeEventListener('keydown', handleDocumentKeydown, true)

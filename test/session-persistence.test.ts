@@ -1598,6 +1598,21 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
+  it.effect('reports the number of chunks sealed for the revision', () => {
+    const storage = controlledStorage()
+    const progress: Array<readonly [number, number]> = []
+    return Effect.gen(function* () {
+      yield* saveSession({
+        sessionId: 'progress',
+        revision: 'r1',
+        state: sessionState(1),
+        chunks: [dimensionChunk('overworld', 0, 0, 4), dimensionChunk('overworld', 1, 0, 4)],
+        onProgress: (completed, total) => { progress.push([completed, total]) },
+      })
+      expect(progress).toEqual([[0, 2], [1, 2], [2, 2]])
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('rejects a manifest whose saved chunk key is missing', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {

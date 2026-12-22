@@ -12,10 +12,9 @@ type HostHudPresentationInput = {
 
 /**
  * mc-sim counts tick 0 as midnight and mx-ui counts it as sunrise. Shifting the clock back by this fraction of
- * the day starts the mx-ui sunset warning 30 s plus 1/80 of the day (45 s for the default 1200 s day) before
- * mc-sim's `isNight` begins at 0.75 of the day.
+ * the day aligns mx-ui's night start with mc-sim's `isNight` boundary.
  */
-const SUNSET_PHASE_SHIFT = 3 / 16
+const SUNSET_PHASE_SHIFT = 0.75 - 0.55
 
 const mxUiTicks = ({ ticks, dayLengthTicks }: HostHudPresentationInput['time']): number => {
   const shift = Math.round(dayLengthTicks * SUNSET_PHASE_SHIFT)

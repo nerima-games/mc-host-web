@@ -58,6 +58,8 @@ const lifecycleContext = () => {
     },
     autosaveIntervalMs: 1000,
     requestBackgroundFlush: vi.fn(),
+    requestAutomaticFlush: vi.fn(),
+    disposeSaveIndicator: vi.fn(),
     resetTouchInput: vi.fn(),
     getStopBrowserPreview: () => undefined,
     closeFrameBoundary: vi.fn(),

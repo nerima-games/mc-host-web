@@ -395,6 +395,7 @@ export type PlayerUiRuntimeContext = {
   readonly scheduleDebounce: (callback: () => void, delayMs: number) => number
   readonly clearDebounce: (timer: number) => void
   readonly saveSession: () => Promise<void>
+  readonly automaticSave: (flush: () => void) => void
   readonly saveDebounceMs: number
   readonly renderCrosshair: () => void
 }
@@ -2240,7 +2241,7 @@ export const createPlayerUiRuntime = (
     })
   }
   const flushDirty = (): void => {
-    if (context.getDirtyGeneration() !== context.getSavedGeneration()) requestBackgroundFlush()
+    if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(requestBackgroundFlush)
   }
   const markSessionDirty = (): void => {
     context.setDirtyGeneration(context.getDirtyGeneration() + 1)

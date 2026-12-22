@@ -54,6 +54,8 @@ export type PlayerLifecycleContext = {
   readonly window: Pick<Window, 'setInterval' | 'addEventListener'>
   readonly autosaveIntervalMs: number
   readonly requestBackgroundFlush: () => void
+  readonly requestAutomaticFlush: () => void
+  readonly disposeSaveIndicator: () => void
   readonly resetTouchInput: (reason: TouchLookResetReason) => void
   readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
   readonly closeFrameBoundary: () => void
@@ -198,7 +200,7 @@ export const installPlayerQaSurface = (
 }
 
 export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerLifecycleRuntime => {
-  context.window.setInterval(context.requestBackgroundFlush, context.autosaveIntervalMs)
+  context.window.setInterval(context.requestAutomaticFlush, context.autosaveIntervalMs)
   let multiplayerDisposeStarted = false
   const disposeMultiplayer = (): void => {
     if (!context.hasMultiplayer() || multiplayerDisposeStarted) return
@@ -209,6 +211,7 @@ export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerL
   const disposeRuntime = (): void => {
     if (runtimeDisposed) return
     runtimeDisposed = true
+    context.disposeSaveIndicator()
     context.disposeQaSurface()
     context.pauseMenu.destroy()
     context.settingsView.dispose()

@@ -13,7 +13,7 @@ const base = {
 describe('hostHudPresentation', () => {
   it('carries the shifted clock and the feet position', () => {
     expect(hostHudPresentation(base)).toMatchObject({
-      time: { ticks: 1500, dayLengthTicks: 24000 },
+      time: { ticks: 1200, dayLengthTicks: 24000 },
       position: { xCoordinate: 1.5, yCoordinate: 64, zCoordinate: -3.25 },
     })
   })
@@ -91,6 +91,16 @@ describe('hostHudPresentation', () => {
       expect(warned(0.75 * L - 45 * TICKS_PER_SECOND - 1)).toBe(false)
     })
 
+    it('maps the mx-ui cue boundaries with the night-start alignment', () => {
+      const L = 24000
+      expect(cue(0.65 * L - 1, L)?.timeLabel).toBe('hud.time.day')
+      expect(cue(0.65 * L, L)?.timeLabel).toBe('hud.time.dusk')
+      expect(cue(0.75 * L, L)?.timeLabel).toBe('hud.time.night')
+      expect(cue(0.15 * L - 1, L)?.timeLabel).toBe('hud.time.night')
+      expect(cue(0.15 * L, L)?.timeLabel).toBe('hud.time.day')
+      expect(isNight({ ...INITIAL_TIME_STATE, ticks: 0.15 * L, dayLengthTicks: L })).toBe(true)
+    })
+
     it('shows the night label while mc-sim reports night, away from the phase edges', () => {
       const L = 24000
       expect(cue(0, L)?.timeLabel).toBe('hud.time.night')
@@ -101,7 +111,7 @@ describe('hostHudPresentation', () => {
     })
 
     it('wraps a tick earlier than the shift into the previous day', () => {
-      expect(hostHudPresentation({ ...base, time: { ticks: 0, dayLengthTicks: 24000 } }).time?.ticks).toBe(19500)
+      expect(hostHudPresentation({ ...base, time: { ticks: 0, dayLengthTicks: 24000 } }).time?.ticks).toBe(19200)
     })
   })
 })

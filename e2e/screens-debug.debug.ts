@@ -37,7 +37,6 @@ test('settings persistence display catches up after freeze', async ({ page }) =>
     const view = createSettingsView(document, root, {
       onChange: () => {}, onClose: () => {}, shouldRender: () => !frozen,
     })
-    view.reportPersistenceSaving()
     const before = root.innerHTML
     frozen = true
     view.reportPersistenceError('Save failed')
@@ -47,11 +46,12 @@ test('settings persistence display catches up after freeze', async ({ page }) =>
     const after = root.innerHTML
     view.dispose()
     root.remove()
-    return { before, during, after }
+    return { before, during, after, hasSaveIndicator: root.querySelector('[data-mx-ui="save-indicator"]') !== null }
   })
   expect(result.during).toBe(result.before)
   expect(result.after).not.toBe(result.before)
   expect(result.after).toContain('Save failed')
+  expect(result.hasSaveIndicator).toBe(false)
 })
 
 for (const stage of ['generation-0.25', 'generation-0.5', 'render-preparation-0.75']) {
@@ -111,13 +111,13 @@ test('the HUD shows the Japanese time cue and, once dead, the death coordinates'
   const lines = async () => (await hud.innerText()).split('\n')
   await setTime(12000)
   await expect.poll(lines).toContain('昼')
-  expect((await lines()).some((line) => line.startsWith('夜まであと'))).toBe(false)
+  expect((await lines()).some((line) => line.startsWith('日没まで '))).toBe(false)
   await setTime(17520)
   await expect.poll(lines).toContain('夕暮れ')
-  expect((await lines()).some((line) => /^夜まであと\d+秒$/.test(line))).toBe(true)
+  expect((await lines()).some((line) => /^日没まで \d+:\d{2}$/.test(line))).toBe(true)
   await setTime(21600)
   await expect.poll(lines).toContain('夜')
-  expect((await lines()).some((line) => line.startsWith('夜まであと'))).toBe(false)
+  expect((await lines()).some((line) => line.startsWith('日没まで '))).toBe(false)
   expect(await screensDebug(page, 'setVitals', { health: 0, hunger: 20, oxygen: 10 })).toMatchObject({ _tag: 'Success' })
   await expect(hud).toContainText('死亡しました')
   await expect(hud).toContainText(/座標: .*\d/)
