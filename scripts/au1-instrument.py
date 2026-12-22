@@ -24,6 +24,7 @@ source = source.replace(needle, "    performance.mark('au1-simulation-start')\n"
 needle = '    if (halted || !context.presents()) return'
 assert source.count(needle) == 1
 source = source.replace(needle, "    performance.measure('au1-simulation', 'au1-simulation-start')\n" + needle)
+source = source.replace(needle, "    performance.measure(`au1-ticks:${stepped.ticks}:overloaded:${stepped.overloaded}`, { start: performance.now(), duration: 0 })\n" + needle)
 frame_path.write_text(source)
 
 host_path = pathlib.Path(sys.argv[1]) / 'apps/web/entrypoints/host-frame.ts'
@@ -44,6 +45,19 @@ else:
     music = '        yield* updateHostMusic(context.music, nowSecs)'
     assert source.count(music) == 1
     source = source.replace(music, "        performance.mark('au1-music-start')\n" + music + "\n        performance.measure('au1-music', 'au1-music-start')")
+host_path.write_text(source)
+
+source = host_path.read_text()
+for before, after, name in [
+    ('        const frame = runTickFrameInput(', '        if (frame === undefined)', 'input'),
+    ('        const movement = yield* runTickPlayerMovement(', '        if (movement === undefined)', 'movement'),
+    ('        const postFrame = yield* runTickPostFrame(', '        yield* runTickPostFrameGameplay(', 'post-frame'),
+    ('        yield* runTickPostFrameGameplay(', '        recordPressurePlateSample(', 'gameplay'),
+    ('        recordPressurePlateSample(', "        return 'continue' as const", 'pressure-plate'),
+]:
+    assert source.count(before) == 1 and source.count(after) == 1, name
+    source = source.replace(before, f"        performance.mark('au1-tick-{name}-start')\n" + before)
+    source = source.replace(after, f"        performance.measure('au1-tick-{name}', 'au1-tick-{name}-start')\n" + after)
 host_path.write_text(source)
 
 source = host_path.read_text()

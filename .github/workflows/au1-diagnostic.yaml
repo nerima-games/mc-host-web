@@ -1,7 +1,7 @@
 name: AU1 diagnostic
 on:
   push:
-    branches: [takeokunn-au1-diag]
+    branches: [takeokunn-smoke12-diag]
 permissions:
   contents: read
   packages: read
@@ -21,12 +21,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 7fc24a4b82563c2985c04ddf171409c5ea43ae73
+          ref: 085b845d8b
           path: main
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 7fc24a4b82563c2985c04ddf171409c5ea43ae73
+          ref: 085b845d8b
           path: main-aa
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -46,15 +46,15 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Prepare revisions
         run: |
-          for revision in before main main-aa head; do
+          for revision in main main-aa; do
             (cd "$revision" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium)
             python3 diagnostic/scripts/au1-instrument.py "$revision"
           done
       - name: Measure
         run: |
           mkdir -p "$GITHUB_WORKSPACE/results"
-          for round in 1 2 3 4 5; do
-            for revision in before main main-aa head; do
+          for round in 1 2 3; do
+            for revision in main main-aa; do
               (cd "$revision" && AU1_OUTPUT="$GITHUB_WORKSPACE/results/${round}-${revision}" pnpm exec playwright test e2e/smoke.e2e.ts --project=chromium-webgl --grep '#12 a sustained session') || true
             done
           done

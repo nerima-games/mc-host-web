@@ -5,8 +5,8 @@ import sys
 directory = pathlib.Path(sys.argv[1])
 rows = []
 missing = []
-for round_number in range(1, 6):
-    for revision in ('before', 'main', 'main-aa', 'head'):
+for round_number in range(1, 4):
+    for revision in ('main', 'main-aa'):
         path = directory / f'{round_number}-{revision}-0.json'
         if not path.exists():
             missing.append(path.name)
