@@ -40,7 +40,11 @@ import {
   type ThreeMaterial,
   type WorldRenderer,
 } from '@nerima-games/mc-render'
-import { createInteractionRenderer, InteractionFrameInputSchema } from '@nerima-games/mc-render/browser'
+import {
+  createInteractionRenderer,
+  InteractionFrameInputSchema,
+  type InteractionRendererError,
+} from '@nerima-games/mc-render/browser'
 import {
   RedstoneWorldRuntime,
   RedstoneWorldRuntimeLayer,
@@ -102,9 +106,9 @@ export class RequestedSessionUnavailableError extends Error {
  */
 export class PlatformAdapterBootFailure extends Error {
   readonly _tag: 'PlatformAdapterBootFailure' = 'PlatformAdapterBootFailure'
-  readonly failure: OriginalSampleBankFailure | AtlasCoordinateError
+  readonly failure: OriginalSampleBankFailure | AtlasCoordinateError | InteractionRendererError
 
-  constructor(failure: OriginalSampleBankFailure | AtlasCoordinateError) {
+  constructor(failure: OriginalSampleBankFailure | AtlasCoordinateError | InteractionRendererError) {
     super(`Platform adapter construction failed: ${failure._tag}`)
     this.failure = failure
   }
@@ -412,7 +416,7 @@ export const makePlatformAdapters = async (deps: {
     THREE.PointsMaterial
   >(THREE)
   // One idle frame puts the arm in its resting pose.
-  Effect.runSync(Effect.fromResult(firstPerson.update(Schema.decodeUnknownSync(InteractionFrameInputSchema)({
+  const armPose = firstPerson.update(Schema.decodeUnknownSync(InteractionFrameInputSchema)({
     action: 'idle',
     actionProgress: 0,
     damageDirection: { x: 0, y: 0 },
@@ -421,7 +425,10 @@ export const makePlatformAdapters = async (deps: {
     miningProgress: 0,
     movementIntensity: 0,
     reducedMotion: false,
-  }))))
+  }))
+  if (Result.isFailure(armPose)) {
+    throw new PlatformAdapterBootFailure(armPose.failure)
+  }
   // mc-render depth-tests the arm, so a wall closer than the arm would cut it off.
   // Draw it over the world as the held tool is drawn.
   if (firstPerson.cameraObject instanceof THREE.Object3D) {
