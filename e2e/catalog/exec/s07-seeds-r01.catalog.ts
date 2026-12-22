@@ -11,8 +11,9 @@ import { callQa } from '../../helpers/qa'
  * Six items (spawn safety, generation errors, biome count, structure presence,
  * no dark chunk, generation time) run in Node for every seed, with the same
  * generator and spawn rule the host uses. FPS and save/reload need the browser
- * and run for `S07_BROWSER_SEEDS` seeds. Below 1,000 that test ends as skipped,
- * so the case reads not-run instead of passing on a sample.
+ * and run for `S07_BROWSER_SEEDS` seeds. Biome count, structure presence and
+ * generation time have no agreed threshold, so they are recorded and the case
+ * reads not-run at best: it can fail, never pass.
  */
 
 const SEED_COUNT = 1_000
@@ -260,5 +261,5 @@ test('R-01 FPS and save/reload in the browser', TAG, async ({ browser }, testInf
     body: JSON.stringify({ seeds: BROWSER_SEEDS, fpsMin: Math.min(...frameRates), failures }),
   })
   expect(failures.length, failures.slice(0, 20).join('\n')).toBe(0)
-  test.skip(BROWSER_SEEDS < SEED_COUNT, `browser items ran for ${String(BROWSER_SEEDS)} of ${String(SEED_COUNT)} seeds`)
+  test.skip(true, `browser items ran for ${String(BROWSER_SEEDS)} of ${String(SEED_COUNT)} seeds; biome count, structure presence and generation time have no agreed threshold`)
 })

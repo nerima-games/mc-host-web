@@ -139,7 +139,9 @@ test.describe('touch device', () => {
     const measured: Array<{ screen: string; name: string; width: number; height: number }> = []
     const measure = async (screen: string): Promise<void> => {
       for (const control of await page.locator('button:visible, a[href]:visible, input:visible, select:visible, [role="button"]:visible').all()) {
-        const box = await control.boundingBox()
+        // A control wrapped in a label is touched through the label.
+        const label = control.locator('xpath=ancestor::label[1]')
+        const box = await (await label.count() > 0 ? label : control).boundingBox()
         if (box === null) continue
         const name = await control.evaluate((element) => element.getAttribute('aria-label') ?? element.textContent?.trim() ?? element.tagName)
         measured.push({ screen, name, width: box.width, height: box.height })
@@ -159,12 +161,12 @@ test.describe('touch device', () => {
   })
 })
 
-test.describe('first minute', () => {
-  test.use({ video: 'on' })
-
-  test('extra 15: recording of the first minute', { tag: '@catalog:extra/15' }, async ({ page }) => {
-    await page.goto('/')
-    await page.waitForTimeout(60_000)
-    test.skip(true, 'recorded from the title screen with no input; whether a newcomer is lost has no automatic verdict')
-  })
+test('extra 15: recording of the first minute', { tag: '@catalog:extra/15' }, async ({ browser }, testInfo) => {
+  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, recordVideo: { dir: testInfo.outputDir } })
+  const page = await context.newPage()
+  await page.goto('/')
+  await page.waitForTimeout(60_000)
+  await context.close()
+  await testInfo.attach('first-minute', { contentType: 'video/webm', path: await page.video()!.path() })
+  test.skip(true, 'recorded from the title screen with no input; whether a newcomer is lost has no automatic verdict')
 })

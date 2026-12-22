@@ -17,8 +17,9 @@ type Engine = { id: string; type: BrowserType; options: LaunchOptions }
 
 const ENGINES: ReadonlyArray<Engine> = [
   { id: 'Z-01', type: chromium, options: { args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
-  { id: 'Z-02', type: firefox, options: { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
-  { id: 'Z-03', type: webkit, options: {} },
+  // The project's Chromium channel and flags are merged into every launch unless overridden.
+  { id: 'Z-02', type: firefox, options: { channel: undefined as never, args: [], firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
+  { id: 'Z-03', type: webkit, options: { channel: undefined as never, args: [] } },
 ]
 
 /** Routes every connection to the speakers through a zero gain, in any engine. */
@@ -45,12 +46,31 @@ const booted = async (page: Page): Promise<void> => {
   await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 60_000 }).toBeGreaterThan(0)
 }
 
+const distinctColours = async (page: Page): Promise<number> => {
+  const image = (await page.locator('#game-canvas').screenshot()).toString('base64')
+  return page.evaluate(async (base64) => {
+    const picture = new Image()
+    picture.src = `data:image/png;base64,${base64}`
+    await picture.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = picture.width
+    canvas.height = picture.height
+    const context = canvas.getContext('2d')!
+    context.drawImage(picture, 0, 0)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    const colours = new Set<number>()
+    for (let i = 0; i < pixels.length; i += 4 * 97) colours.add((pixels[i]! << 16) | (pixels[i + 1]! << 8) | pixels[i + 2]!)
+    return colours.size
+  }, image)
+}
+
 for (const engine of ENGINES) {
   test(`${engine.id} boots, renders, moves and reloads in ${engine.type.name()}`, { tag: `@catalog:t1/${engine.id}` }, async ({}, testInfo) => {
     test.skip(!existsSync(engine.type.executablePath()), `${engine.type.name()} is not installed`)
     const browser = await engine.type.launch(engine.options)
     try {
-      const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL })
+      // `userAgent: undefined` drops the project's Desktop Chrome identity.
+      const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, userAgent: undefined as never })
       await context.addInitScript(muteAudio)
       const page = await context.newPage()
       const errors: string[] = []
@@ -61,6 +81,7 @@ for (const engine of ENGINES) {
       const frames = async () => Number(await page.locator('body').getAttribute('data-frames'))
       const before = await frames()
       await expect.poll(frames).toBeGreaterThan(before + 10)
+      expect(await distinctColours(page), 'the canvas is not a flat fill').toBeGreaterThan(16)
 
       const start = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
       await page.locator('#game-canvas').click()

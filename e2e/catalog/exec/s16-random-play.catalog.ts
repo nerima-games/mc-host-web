@@ -61,11 +61,11 @@ const held = (snapshot: Snapshot): Map<string, number> =>
     ({ item, count }) => ({ item, count }),
   )], new Map())
 
-/** An increase with no matching decrease: a craft or a trade always consumes something. */
-const appeared = (before: Map<string, number>, after: Map<string, number>): string | undefined => {
+/** An increase is allowed only where a craft can happen, and a craft always consumes something. */
+const appeared = (before: Map<string, number>, after: Map<string, number>, canCraft: boolean): string | undefined => {
   const gained = [...after].filter(([item, count]) => count > (before.get(item) ?? 0))
   const spent = [...before].some(([item, count]) => (after.get(item) ?? 0) < count)
-  return gained.length > 0 && !spent
+  return gained.length > 0 && !(canCraft && spent)
     ? gained.map(([item, count]) => `${item} ${String(before.get(item) ?? 0)} -> ${String(count)}`).join(', ')
     : undefined
 }
@@ -236,8 +236,10 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     )
     if (drift > 0.5) violations.push(`reload moved the player ${drift.toFixed(2)} blocks`)
     if (restored.dimension !== saved.dimension) violations.push(`reload changed dimension ${saved.dimension} -> ${restored.dimension}`)
-    const slots = (snapshot: Snapshot) => JSON.stringify(snapshot.inventory.slots)
-    if (slots(restored) !== slots(saved)) violations.push(`reload changed the inventory: ${slots(saved)} -> ${slots(restored)}`)
+    const fall = Math.abs(restored.pose.feetPosition.y - saved.pose.feetPosition.y)
+    if (fall > 0.5) violations.push(`reload moved the player ${fall.toFixed(2)} blocks vertically`)
+    const state = ({ inventory, containerStorage }: Snapshot) => JSON.stringify([inventory.slots, inventory.equipment, containerStorage])
+    if (state(restored) !== state(saved)) violations.push(`reload changed the inventory or containers: ${state(saved)} -> ${state(restored)}`)
     await resume(page)
   }
 
@@ -257,7 +259,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     const snapshot = await observe<Snapshot>(page, 'gameplay.snapshot')
     const current = held(snapshot)
     // Drops from a broken block or a killed mob can land one operation later.
-    const gained = operation.mines || minedSinceCheck ? undefined : appeared(previous, current)
+    const gained = operation.mines || minedSinceCheck ? undefined : appeared(previous, current, operation.name === 'inventory clicks')
     if (gained !== undefined) violations.push(`step ${String(step)} (${operation.name}): items appeared: ${gained}`)
     minedSinceCheck = operation.mines
     previous = current
@@ -276,4 +278,5 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
+  test.skip(totalSamples < totalFrames * 0.9, `the invariants were checked on ${String(totalSamples)} of ${String(totalFrames)} frames`)
 })
