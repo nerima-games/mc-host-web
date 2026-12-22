@@ -38,12 +38,14 @@ let pingNonce = 0
 
 class Client {
   private readonly inbox: Message[] = []
+  private readonly socket: WebSocket
   private waiter: (() => void) | undefined
   closeCode: number | undefined
   /** Where the server put this player at join. */
   spawn: Point = { x: 0, y: 0, z: 0 }
 
-  private constructor(private readonly socket: WebSocket) {
+  private constructor(socket: WebSocket) {
+    this.socket = socket
     socket.on('message', (data: Buffer) => {
       const frame = JSON.parse(data.toString()) as Message & { readonly message?: Message }
       this.inbox.push(frame.message ?? frame)

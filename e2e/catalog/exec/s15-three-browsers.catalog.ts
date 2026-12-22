@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs'
 
-import { chromium, expect, firefox, webkit, type BrowserType, type LaunchOptions, type Page } from '@playwright/test'
+import { chromium, devices, expect, firefox, webkit, type BrowserType, type LaunchOptions, type Page } from '@playwright/test'
 
 import { test } from '../cases/measured'
 import { observe } from '../../drivers/observe'
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
+import { E2E_BASE_URL } from '../../../playwright.config'
 
 /**
  * Catalog cases t1/Z-01 to Z-03: a new survival world boots, renders, takes
@@ -13,13 +14,13 @@ import { startGameSession } from '../../helpers/session'
  * machine without an engine installed reports that case as not-run.
  */
 
-type Engine = { id: string; type: BrowserType; options: LaunchOptions }
+type Engine = { id: string; type: BrowserType; device: string; options: LaunchOptions }
 
 const ENGINES: ReadonlyArray<Engine> = [
-  { id: 'Z-01', type: chromium, options: { args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
+  { id: 'Z-01', type: chromium, device: 'Desktop Chrome', options: { args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
   // The project's Chromium channel and flags are merged into every launch unless overridden.
-  { id: 'Z-02', type: firefox, options: { channel: undefined as never, args: [], firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
-  { id: 'Z-03', type: webkit, options: { channel: undefined as never, args: [] } },
+  { id: 'Z-02', type: firefox, device: 'Desktop Firefox', options: { channel: undefined as never, args: [], firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
+  { id: 'Z-03', type: webkit, device: 'Desktop Safari', options: { channel: undefined as never, args: [] } },
 ]
 
 /** Routes every connection to the speakers through a zero gain, in any engine. */
@@ -69,8 +70,8 @@ for (const engine of ENGINES) {
     test.skip(!existsSync(engine.type.executablePath()), `${engine.type.name()} is not installed`)
     const browser = await engine.type.launch(engine.options)
     try {
-      // `userAgent: undefined` drops the project's Desktop Chrome identity.
-      const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, userAgent: undefined as never })
+      // The engine's own descriptor replaces the project's Desktop Chrome identity.
+      const context = await browser.newContext({ ...devices[engine.device], baseURL: E2E_BASE_URL })
       await context.addInitScript(muteAudio)
       const page = await context.newPage()
       const errors: string[] = []

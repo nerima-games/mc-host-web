@@ -3,6 +3,7 @@ import { expect, type Page, type TestInfo } from '@playwright/test'
 import { test } from '../cases/measured'
 import { lockPointer } from '../../drivers/input'
 import { startGameSession } from '../../helpers/session'
+import { E2E_BASE_URL } from '../../../playwright.config'
 
 /**
  * Catalog stream S17: sensory proxies. A row without an agreed threshold has no
@@ -162,7 +163,7 @@ test.describe('touch device', () => {
 })
 
 test('extra 15: recording of the first minute', { tag: '@catalog:extra/15' }, async ({ browser }, testInfo) => {
-  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, recordVideo: { dir: testInfo.outputDir } })
+  const context = await browser.newContext({ baseURL: E2E_BASE_URL, recordVideo: { dir: testInfo.outputDir } })
   const page = await context.newPage()
   await page.goto('/')
   await page.waitForTimeout(60_000)
