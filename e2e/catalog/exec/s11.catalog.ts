@@ -52,21 +52,25 @@ const ITEMS: readonly (readonly [string, (state: Snapshot, seeded: readonly stri
   ['entities', (state, seeded) => state.entities.map(({ id }) => id).filter((id) => seeded.includes(id))],
 ]
 
-const seed = async (page: Page): Promise<readonly string[]> => {
+// Each inventory fixture resets the other's state, so equipment and item metadata take separate sessions.
+const VARIANTS = [
+  { name: 'armor', command: 'gameplay.seedIronArmor', item: 'equipment', marker: 'iron_helmet' },
+  { name: 'chest', command: 'gameplay.seedChestTransferMetadata', item: 'item metadata', marker: 'efficiency' },
+] as const
+type Variant = typeof VARIANTS[number]
+
+const seed = async (page: Page, variant: Variant): Promise<readonly string[]> => {
   const before = new Set((await snapshot(page)).entities.map(({ id }) => id))
   await callQa(page, 'gameplay.seedMeleeDropEncounter')
   const seeded = (await snapshot(page)).entities.map(({ id }) => id).filter((id) => !before.has(id))
-  // Both fixtures reset the inventory, so the metadata one runs last.
-  await callQa(page, 'gameplay.seedIronArmor')
-  await callQa(page, 'gameplay.seedChestTransferMetadata')
+  await callQa(page, variant.command)
   for (let hit = 0; hit < 3; hit += 1) await callQa(page, 'gameplay.damage')
   await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true', { timeout: 60_000 })
   // An empty seed would make every comparison below pass vacuously.
   const state = await snapshot(page)
   expect(seeded.length).toBeGreaterThan(0)
-  expect(JSON.stringify(state.inventory.equipment)).toContain('iron_helmet')
-  expect(JSON.stringify(state.itemMetadata)).toContain('efficiency')
+  expect(JSON.stringify([state.inventory.equipment, state.itemMetadata])).toContain(variant.marker)
   return seeded
 }
 
@@ -95,29 +99,36 @@ const TRIGGERS: readonly (readonly [string, (page: Page) => Promise<Page>])[] = 
 
 test('M-03 saved state survives every save trigger', { tag: ['@catalog:t2/M-03'] }, async ({ context }) => {
   const defects: string[] = []
-  for (const [trigger, apply] of TRIGGERS) {
-    const page = await context.newPage()
-    try {
-      await boot(page, `catalog-s11-m03-${trigger.replace(' ', '-')}`)
-      const seeded = await seed(page)
-      const before = await snapshot(page)
-      const after = await apply(page)
-      const restored = await snapshot(after)
-      for (const [item, read] of ITEMS) {
-        const want = JSON.stringify(read(before, seeded))
-        const got = JSON.stringify(read(restored, seeded))
-        if (want !== got) defects.push(`${item} lost on ${trigger}: ${want.slice(0, 80)} -> ${got.slice(0, 80)}`)
+  let checked = 0
+  for (const variant of VARIANTS) {
+    const skipped = VARIANTS.filter((other) => other !== variant).map((other): string => other.item)
+    const items = ITEMS.filter(([item]) => !skipped.includes(item))
+    for (const [trigger, apply] of TRIGGERS) {
+      const label = `${trigger} (${variant.name})`
+      const page = await context.newPage()
+      checked += items.length + 1
+      try {
+        await boot(page, `catalog-s11-m03-${trigger.replace(' ', '-')}-${variant.name}`)
+        const seeded = await seed(page, variant)
+        const before = await snapshot(page)
+        const after = await apply(page)
+        const restored = await snapshot(after)
+        for (const [item, read] of items) {
+          const want = JSON.stringify(read(before, seeded))
+          const got = JSON.stringify(read(restored, seeded))
+          if (want !== got) defects.push(`${item} lost on ${label}: ${want.slice(0, 80)} -> ${got.slice(0, 80)}`)
+        }
+        // Health may regenerate while the game runs; a lost value comes back full.
+        const [was, is] = [before.vitals.healthPoints, restored.vitals.healthPoints]
+        if (is < was || is > was + 4) defects.push(`health lost on ${label}: ${String(was)} -> ${String(is)}`)
+        await after.close()
+      } catch (error) {
+        defects.push(`${label} at ${context.pages().at(-1)?.url() ?? 'no page'}: ${stripVTControlCharacters(String(error)).replace(/\s+/g, ' ').slice(0, 300)}`)
+        if (!page.isClosed()) await page.close()
       }
-      // Health may regenerate while the game runs; a lost value comes back full.
-      const [was, is] = [before.vitals.healthPoints, restored.vitals.healthPoints]
-      if (is < was || is > was + 4) defects.push(`health lost on ${trigger}: ${String(was)} -> ${String(is)}`)
-      await after.close()
-    } catch (error) {
-      defects.push(`${trigger} at ${context.pages().at(-1)?.url() ?? 'no page'}: ${stripVTControlCharacters(String(error)).replace(/\s+/g, ' ').slice(0, 300)}`)
-      if (!page.isClosed()) await page.close()
     }
   }
-  conclude(TRIGGERS.length * (ITEMS.length + 1), defects, 'hunger, XP, time of day, furnace, crops')
+  conclude(checked, defects, 'hunger, XP, time of day, furnace, crops')
 })
 
 type Damage = 'truncated' | 'tampered'
@@ -161,7 +172,7 @@ test('X-09 damaged save data is reported instead of crashing the page', { tag: [
     page.on('pageerror', (error) => errors.push(error.message))
     try {
       await boot(page, `catalog-s11-x09-${damage}`)
-      await seed(page)
+      await seed(page, VARIANTS[1])
       await callQa(page, 'persistence.flush')
       await saved(page)
       const url = page.url()

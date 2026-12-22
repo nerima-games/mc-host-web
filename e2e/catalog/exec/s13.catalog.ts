@@ -163,7 +163,7 @@ test('G-17 settings apply, persist across reload, and stay in range', { tag: ['@
   const controls = [
     ['[data-render-distance]', 'max'], ['[data-sensitivity]', '175'], ['[data-master]', '42'], ['[data-sfx]', '23'],
     ['[data-audio-enabled]', false], ['[data-captions-enabled]', false], ['[data-show-fps]', true],
-    ['[data-ui-scale]', '1.25'], ['[data-color-vision]', 'protanopia'], ['[data-reduced-motion]', 'reduced'], ['[data-language]', 'en'],
+    ['[data-ui-scale]', '1.25'], ['select[data-color-vision]', 'protanopia'], ['[data-reduced-motion]', 'reduced'], ['[data-language]', 'en'],
   ] as const
   const wanted = new Map<string, string>()
   for (const [selector, value] of controls) {

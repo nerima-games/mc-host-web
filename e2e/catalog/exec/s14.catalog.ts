@@ -77,7 +77,17 @@ test('G-14 every sound cue rings with its caption', { tag: ['@catalog:t2/G-14'] 
   })
   await expectCues(['entityHit', 'mobDeath', 'itemPickup'], async () => {
     await callQa(page, 'gameplay.seedMeleeDropEncounter')
-    await click('left', () => page.waitForTimeout(3_000))
+    const entities = async (): Promise<readonly string[]> => (await callQa<{ readonly entities: readonly { readonly id: string; readonly kind: string }[] }>(page, 'gameplay.snapshot'))
+      .entities.flatMap(({ id, kind }) => kind === 'dropped_item' ? [] : [id])
+    const seeded = await entities()
+    // The swing must land before a silent cue means anything.
+    await click('left', () => expect.poll(async () => {
+      const alive = new Set(await entities())
+      return seeded.every((id) => alive.has(id))
+    }, { timeout: 30_000 }).toBe(false))
+    await page.keyboard.down('KeyW')
+    await page.waitForTimeout(3_000)
+    await page.keyboard.up('KeyW')
   })
 
   await boot(page, 'catalog-s14-g14-creative', 'creative')

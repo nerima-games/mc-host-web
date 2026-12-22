@@ -50,6 +50,8 @@ const writeCells = (page: Page, cells: readonly Cell[]): Promise<readonly string
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
 const advance = async (page: Page, secs: number): Promise<void> => {
+  // Portal travel can leave the QA transport absent for a moment.
+  await page.waitForFunction(() => Reflect.has(window, '__NERIMA_GAMES_QA__'), undefined, { timeout: 120_000 })
   const from = (await snapshot(page)).environmentalContact.simulationElapsedSecs
   await expect.poll(async () => (await snapshot(page)).environmentalContact.simulationElapsedSecs, { timeout: 300_000 })
     .toBeGreaterThan(from + secs)
@@ -115,7 +117,8 @@ test('G-20 redstone parts place, react to a torch, and survive reload and travel
     await advance(page, 2)
     defects.push(...await readBack(page, driven.map((cell) => ({ ...cell, label: `${cell.label} after far travel` }))))
   } catch (error) {
-    defects.push(`far travel: ${String(error).slice(0, 200)}; events: ${events.join(' | ').slice(0, 400)}`)
+    const state = await page.locator('body').getAttribute('data-mc-compose-boot')
+    defects.push(`far travel: ${String(error).slice(0, 200)}; boot ${String(state)} at ${page.url()}; events: ${events.join(' | ').slice(0, 400)}`)
   }
   defects.push(...errors.map((error) => `page error: ${error}`))
 
