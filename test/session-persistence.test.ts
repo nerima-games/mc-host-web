@@ -16,6 +16,7 @@ import {
   type SaveEnvelope,
   type StorageService,
 } from '@nerima-games/mc-save'
+import { savedTerrain } from './helpers/dimension-terrain'
 import {
   FLINT_AND_STEEL_MAX_DURABILITY,
   INVENTORY_SLOT_COUNT,
@@ -479,6 +480,10 @@ const controlledStorage = (): ControlledStorage => {
         const next = new Map(entries)
         for (const mutation of mutations) {
           const key = mutation.key
+          if (mutation.expected !== undefined
+            && JSON.stringify(Option.getOrUndefined(mutation.expected)) !== JSON.stringify(next.get(key))) {
+            return Effect.fail(new StorageError({ operation: 'commitBatch', key }))
+          }
           if (mutation._tag === 'Put') {
             if (String(key).includes('/chunk/')) state.chunkWriteCount += 1
             if (state.failChunkKey === String(key)) {
@@ -2748,3 +2753,152 @@ describe('session checkpoint and compatibility', () => {
   })
 })
 
+
+describe('dimension terrain migration', () => {
+  const SEED = 81
+  const SESSION = 'terrain'
+  const headKey = sessionHeadKey(SESSION)
+  const checkpointHeadKey = 'mc-compose/session/terrain/checkpoint/head'
+
+  const terrainState = (overrides: Partial<SessionState> = {}): SessionState => ({
+    ...sessionState(SEED),
+    redstone: { levers: [] },
+    portals: [],
+    ...overrides,
+  })
+
+  // A session as the previous format wrote it: the head has the same shape, under version 19.
+  const seedPrevious = (
+    storage: ControlledStorage,
+    chunks: ReadonlyArray<DimensionChunk>,
+    state: SessionState = terrainState(),
+  ) =>
+    Effect.gen(function* () {
+      yield* saveSession({ sessionId: SESSION, revision: 'r1', metadata: defaultMetadata, state, chunks })
+      const current = storage.envelope(headKey)
+      if (current === undefined) return assert.fail('the seeded head must exist')
+      storage.setEnvelope(headKey, { format: current.format, version: 19, payload: current.payload })
+    }).pipe(Effect.orDie)
+
+  const savedBlocks = (head: SessionHead) =>
+    makeSessionChunkSource(head, 'overworld', (coord) => Effect.succeed(chunk(coord.cx, coord.cz, 0))).pipe(
+      Effect.map((loaded) => loaded.chunks.map((entry) => entry.chunk.blocks)),
+    )
+
+  const snapshotOf = (storage: ControlledStorage) =>
+    storage.keys.map((key) => [key, JSON.stringify(storage.envelope(key))])
+
+  it.effect('rebuilds an unedited Nether chunk once, as format 20, keeping the old revision as checkpoint', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      const legacy = yield* savedTerrain(SEED, 'overworld')
+      yield* seedPrevious(storage, [{ dimension: 'overworld', chunk: legacy }, { dimension: 'nether', chunk: legacy }])
+      const previous = storage.envelope(headKey)
+
+      const migrated = Option.getOrThrow(yield* loadSession(SESSION))
+
+      expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks, (yield* savedTerrain(SEED, 'nether')).blocks])
+      expect(storage.envelope(headKey)?.version).toBe(20)
+      expect(storage.envelope(checkpointHeadKey)).toEqual(previous)
+      expect(storage.keys.filter((key) => key.includes('/revision/r1/') && !key.includes('/checkpoint/'))).toEqual([])
+
+      const writes = storage.chunkWriteCount
+      expect(Option.getOrThrow(yield* loadSession(SESSION))).toEqual(migrated)
+      expect(storage.chunkWriteCount).toBe(writes)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('leaves an edited Nether chunk and a correct End chunk as they were', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      const edited = yield* savedTerrain(SEED, 'overworld')
+      edited.blocks[edited.blocks.length - 1] = Option.getOrThrow(blockIdOf('stone'))
+      const end = yield* savedTerrain(SEED, 'end')
+      yield* seedPrevious(storage, [{ dimension: 'nether', chunk: edited }, { dimension: 'end', chunk: end }])
+
+      const migrated = Option.getOrThrow(yield* loadSession(SESSION))
+
+      expect(yield* savedBlocks(migrated)).toEqual([edited.blocks, end.blocks])
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('keeps an unedited chunk that holds a container', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      const legacy = yield* savedTerrain(SEED, 'overworld')
+      const base = terrainState()
+      const state = terrainState({
+        containerStorage: {
+          version: 3,
+          containers: [{ ...base.containerStorage.containers[0]!, id: 'nether:1,64,1' }],
+        },
+      })
+      yield* seedPrevious(storage, [{ dimension: 'nether', chunk: legacy }], state)
+
+      const migrated = Option.getOrThrow(yield* loadSession(SESSION))
+
+      expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks])
+      expect(migrated.state.containerStorage).toEqual(state.containerStorage)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('writes nothing when publication fails, and migrates on the next open', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      yield* seedPrevious(storage, [{ dimension: 'nether', chunk: yield* savedTerrain(SEED, 'overworld') }])
+      const before = snapshotOf(storage)
+      storage.failNextHeadWrite = true
+
+      const failed = yield* Effect.flip(openSession(SESSION))
+
+      expect(failed._tag).toBe('SessionTerrainMigrationError')
+      expect(sessionLoadErrorOf(failed)).toBe('terrain-migration-session')
+      expect(snapshotOf(storage)).toEqual(before)
+      expect(Option.getOrThrow(yield* loadSession(SESSION)).revision).toMatch(/^r1-terrain-/u)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('does not overwrite a head changed while migrating', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      yield* seedPrevious(storage, [{ dimension: 'nether', chunk: yield* savedTerrain(SEED, 'overworld') }])
+      const service = yield* StoragePort
+      const concurrent = Result.getOrThrow(sealSaveEnvelope({
+        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(20), payload: { concurrent: true },
+      }))
+
+      const failed = yield* Effect.flip(openSession(SESSION).pipe(Effect.provideService(StoragePort, {
+        ...service,
+        commitBatch: (mutations) => Effect.suspend(() => {
+          storage.setEnvelope(headKey, concurrent)
+          return service.commitBatch(mutations)
+        }),
+      })))
+
+      expect(failed._tag).toBe('SessionTerrainMigrationError')
+      expect(storage.envelope(headKey)).toEqual(concurrent)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('migrates the checkpoint it opened and leaves that checkpoint in place', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      yield* seedPrevious(storage, [{ dimension: 'nether', chunk: yield* savedTerrain(SEED, 'overworld') }])
+      const head = storage.envelope(headKey)!
+      const liveChunk = sessionChunkKey(SESSION, 'r1', 'nether', coordOf(0, 0))
+      storage.setEnvelope(checkpointHeadKey, head)
+      storage.setEnvelope(
+        'mc-compose/session/terrain/checkpoint/revision/r1/dimension/nether/chunk/0/0',
+        storage.envelope(liveChunk)!,
+      )
+      storage.removeEnvelope(liveChunk)
+
+      const opened = Option.getOrThrow(yield* openSession(SESSION))
+
+      expect(opened._tag).toBe('Checkpoint')
+      expect(yield* savedBlocks(opened.head)).toEqual([(yield* savedTerrain(SEED, 'nether')).blocks])
+      expect(storage.envelope(checkpointHeadKey)).toEqual(head)
+      expect(Option.getOrThrow(yield* openSession(SESSION))._tag).toBe('Live')
+    }).pipe(Effect.provide(storage.layer))
+  })
+})
