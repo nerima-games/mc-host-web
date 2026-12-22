@@ -82,6 +82,6 @@ test('draws torches, doors and stairs as their own shapes instead of cubes', { t
     ).not.toEqual([])
   }
 
-  const changes = await page.evaluate(() => (Reflect.get(window, '__NERIMA_GAMES_QA__') as { readonly stateChangingQaCommands: number }).stateChangingQaCommands)
+  const changes = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)
   testInfo.annotations.push({ type: 'qa-state-changes', description: String(changes) })
 })
