@@ -16,8 +16,9 @@ export const createInitialHostDimension = (
   dimension: Parameters<typeof makeDimensionChunkContext>[1],
   world: Parameters<typeof makeDimensionChunkContext>[2],
   failBoot: HostBootFailure,
+  observeUploads: boolean,
 ): { readonly dimensionContexts: Map<SessionState['dimension'], DimensionChunkContext>; readonly initialChunkContext: DimensionChunkContext } | undefined => {
-  const result = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, dimension, world))
+  const result = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, dimension, world, observeUploads))
   if (Exit.isFailure(result)) {
     failBoot('chunk renderer attachment failed', Cause.squash(result.cause))
     return undefined
@@ -81,6 +82,7 @@ export const createDimensionChunkContextResolver = (
   worldRenderer: Parameters<typeof makeDimensionChunkContext>[0],
   activeSeed: number,
   chunkSourceFor: (dimension: Dimension) => ChunkSource,
+  observeUploads: boolean,
 ): ((dimension: Dimension) => DimensionChunkContext) => {
   return (dimension) => {
     const existing = dimensionContexts.get(dimension)
@@ -93,7 +95,7 @@ export const createDimensionChunkContextResolver = (
         dimension,
       }),
     )
-    const created = Effect.runSync(makeDimensionChunkContext(worldRenderer, dimension, dimensionWorld))
+    const created = Effect.runSync(makeDimensionChunkContext(worldRenderer, dimension, dimensionWorld, observeUploads))
     dimensionContexts.set(dimension, created)
     return created
   }

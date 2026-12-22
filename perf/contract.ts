@@ -1,3 +1,4 @@
+import type { ChunkUploadState } from '@nerima-games/mc-render'
 import type { Environment } from './environment'
 
 const ZERO = 0
@@ -17,9 +18,7 @@ const R2_THRESHOLD = 41.7
 const R3_THRESHOLD = 50
 
 export type RenderObservation = {
-  readonly columns: Readonly<Record<string, 'pending' | 'uploaded' | 'empty'>>
-  readonly submittedFrames: number
-  readonly completedFrames: number
+  readonly columns: Readonly<Record<string, ChunkUploadState>>
 }
 
 export type PerfConditions = {

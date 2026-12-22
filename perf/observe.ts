@@ -1,0 +1,121 @@
+import type { CanvasObservation, ConditionEvidence, InputObservation, PlayerObservation, TeleportObservation } from './conditions'
+import type { ChunkUploadState } from '@nerima-games/mc-render'
+import type { Page } from '@playwright/test'
+import type { RenderObservation } from './contract'
+import { ringReady } from './readiness'
+
+const RECORDER_KEY = '__PERF_WINDOW_RECORDER__'
+const UPLOAD_STATES: ReadonlyArray<ChunkUploadState> = ['absent', 'empty', 'failed', 'pending', 'meshed', 'uploaded', 'unobservable']
+
+// The values below come from the page, so each is checked before use.
+const property = (value: unknown, key: string): unknown => {
+  if (typeof value !== 'object' || value === null) { return null }
+  return Reflect.get(value, key)
+}
+const isUploadState = (value: unknown): value is ChunkUploadState => UPLOAD_STATES.some(state => state === value)
+const isColumns = (value: unknown): value is RenderObservation['columns'] =>
+  typeof value === 'object' && value !== null && Object.values(value).every(isUploadState)
+
+const decodePlayer = (value: unknown): PlayerObservation | null => {
+  const pose = property(value, 'pose')
+  const feet = property(pose, 'feetPosition')
+  const dead = property(value, 'dead')
+  const dimension = property(value, 'dimension')
+  const numbers = [property(feet, 'x'), property(feet, 'y'), property(feet, 'z'), property(pose, 'yawRadians'), property(pose, 'pitchRadians'), property(property(value, 'vitals'), 'healthPoints')]
+  if (typeof dead !== 'boolean' || typeof dimension !== 'string' || !numbers.every(number => Number.isFinite(number))) { return null }
+  const [east, height, south, yaw, pitch, health] = numbers as [number, number, number, number, number, number]
+  return { dead, dimension, health, pitch, 'x': east, 'y': height, yaw, 'z': south }
+}
+
+/** The value of a successful QA operation, or `null`. */
+const dispatch = async (page: Page, { namespace, operation, input }: { namespace: string; operation: string; input: unknown }): Promise<unknown> =>
+  page.evaluate(async (request) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }> } | undefined
+    const result = await qa?.dispatch(request.namespace, request.operation, request.input)
+    if (result && Reflect.get(result, '_tag') === 'Success') { return result.value }
+    return null
+  }, { input, namespace, operation })
+
+export const readCatalog = async (page: Page): Promise<ReadonlyArray<string> | null> => {
+  const value = await dispatch(page, { input: null, namespace: 'runtime', operation: 'qaCatalog' })
+  if (!Array.isArray(value) || !value.every(entry => typeof entry === 'string')) { return null }
+  return value
+}
+
+export const readPlayer = async (page: Page): Promise<PlayerObservation | null> =>
+  decodePlayer(await dispatch(page, { input: null, namespace: 'gameplay', operation: 'snapshot' }))
+
+export const readStateChangingCommands = async (page: Page): Promise<number | null> => page.evaluate(() => {
+  const count = (Reflect.get(window, '__NERIMA_GAMES_QA__') as { stateChangingQaCommands?: unknown } | undefined)?.stateChangingQaCommands
+  if (typeof count === 'number') { return count }
+  return null
+})
+
+export const readStart = async (page: Page): Promise<ConditionEvidence['start']> => {
+  const canvas = await page.evaluate(() => {
+    const element = document.querySelector('#game-canvas')
+    return { worldSeed: element?.getAttribute('data-world-seed') ?? null, worldSource: element?.getAttribute('data-world-source') ?? null }
+  })
+  return { ...canvas, player: await readPlayer(page) }
+}
+
+/** Whether every column within `distance` of the player has been sent to the GPU. */
+export const isRingReady = async (page: Page, distance: number): Promise<boolean> => {
+  const value = await dispatch(page, { input: null, namespace: 'perf', operation: 'columns' })
+  const columns = property(value, 'columns')
+  const center = property(value, 'center')
+  const centerX = property(center, 'cx')
+  const centerZ = property(center, 'cz')
+  if (property(value, 'distance') !== distance || !isColumns(columns) || !Number.isInteger(centerX) || !Number.isInteger(centerZ)) { return false }
+  return ringReady({ columns }, { centerX: centerX as number, centerZ: centerZ as number }, distance)
+}
+
+const INPUT_TYPES = ['click', 'keydown', 'keyup', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointermove', 'pointerup', 'wheel']
+
+/**
+ * Records input events and canvas states in the page until `stopWindowRecording`.
+ * The page function holds no named inner function: `tsx` would wrap one in a
+ * helper that the page does not have.
+ */
+export const startWindowRecording = async (page: Page): Promise<void> => page.evaluate(({ key, types }) => {
+  const canvas = document.querySelector('#game-canvas')
+  const recorder = {
+    add() {
+      this.states.push({
+        height: canvas?.getAttribute('height') ?? null,
+        renderQuality: canvas?.getAttribute('data-render-quality') ?? null,
+        streamRadius: canvas?.getAttribute('data-stream-radius') ?? null,
+        width: canvas?.getAttribute('width') ?? null,
+      })
+    },
+    handleEvent(event: Event) {
+      this.input.events += 1
+      if (!event.isTrusted) { this.input.untrusted += 1 }
+    },
+    input: { events: 0, untrusted: 0 },
+    states: [] as Array<unknown>,
+  }
+  recorder.add()
+  const observer = new MutationObserver(() => { recorder.add() })
+  if (canvas) { observer.observe(canvas, { attributeFilter: ['data-render-quality', 'data-stream-radius', 'height', 'width'] }) }
+  for (const type of types) { window.addEventListener(type, recorder, true) }
+  Reflect.set(window, key, () => {
+    observer.disconnect()
+    for (const type of types) { window.removeEventListener(type, recorder, true) }
+    return { canvas: recorder.states, input: recorder.input }
+  })
+}, { key: RECORDER_KEY, types: INPUT_TYPES })
+
+export const stopWindowRecording = async (page: Page): Promise<{ canvas: ReadonlyArray<CanvasObservation>; input: InputObservation | null }> => page.evaluate((key) => {
+  const stop = Reflect.get(window, key) as (() => { canvas: Array<CanvasObservation>; input: InputObservation }) | undefined
+  return stop?.() ?? { canvas: [], input: null }
+}, RECORDER_KEY)
+
+/** Moves the player with the debug command and reads the pose on both sides; the command's own result is ignored. */
+export const observeTeleport = async (page: Page, { dx, dz }: { dx: number; dz: number }): Promise<TeleportObservation> => {
+  const before = await readPlayer(page)
+  const commandsBefore = await readStateChangingCommands(page)
+  await dispatch(page, { input: { dx, dz }, namespace: 'perf.debug', operation: 'teleport' })
+  const after = await readPlayer(page)
+  return { after, before, commandsAfter: await readStateChangingCommands(page), commandsBefore, dx, dz }
+}

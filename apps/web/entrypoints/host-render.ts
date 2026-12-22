@@ -30,6 +30,7 @@ export const makeDimensionChunkContext = (
   worldRenderer: WorldRenderer,
   dimension: Dimension,
   dimensionWorld: Pick<GeneratedWorld<MobBehaviour>, 'chunkStore' | 'worldgenChunkStore'>,
+  observeUploads: boolean,
 ): Effect.Effect<
   DimensionChunkContext,
   Effect.Error<ReturnType<typeof budgetedRendererStore>> | Effect.Error<ReturnType<typeof attachChunkStoreRenderer>>
@@ -42,7 +43,7 @@ export const makeDimensionChunkContext = (
     const renderAttachment = yield* attachChunkStoreRenderer(
       worldRenderer,
       budgeted.store,
-      { colorForChunk: lighting.colorForChunk },
+      { colorForChunk: lighting.colorForChunk, observeUploads },
     )
     const context: DimensionChunkContext = {
       dimension,

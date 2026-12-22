@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { measureHeap, measureMovement } from '../perf/scenarios'
+import { measureHeap, measureMovement, prepareRing } from '../perf/scenarios'
 
 it('measures four 200-block teleports through readiness', async () => {
   let clock = 0
@@ -20,4 +20,36 @@ it('samples the two prescribed windows while driving for two hours', async () =>
   expect(result.before).toEqual(Array(60).fill(10))
   expect(result.after).toEqual(Array(60).fill(15))
   expect(result.ratio).toBe(1.5)
+})
+
+const ring = async (readyAt: (sweeps: number, settles: number) => boolean) => {
+  let clock = 0
+  let settles = 0
+  const sweeps: Array<string> = []
+  const ready = await prepareRing({
+    now: () => clock,
+    ready: async () => readyAt(sweeps.length, settles),
+    settle: async () => { settles += 1 },
+    sweep: async (from) => { sweeps.push(from); clock += 1_000 },
+  })
+  return { ready, settles, sweeps }
+}
+
+it('looks around until the ring is ready and settles one turn from the center', async () => {
+  expect(await ring((sweeps) => sweeps >= 2)).toEqual({ ready: true, settles: 1, sweeps: ['center', 'turned', 'center'] })
+  expect(await ring(() => true)).toEqual({ ready: true, settles: 1, sweeps: ['center'] })
+})
+
+it('gives up after a minute of looking and leaves the view turned', async () => {
+  const result = await ring(() => false)
+  expect(result).toMatchObject({ ready: false, settles: 0 })
+  expect(result.sweeps).toHaveLength(61)
+  expect(result.sweeps.at(-1)).toBe('center')
+})
+
+it('looks again when settling loses a column, three times at most', async () => {
+  expect(await ring((sweeps, settles) => settles === 0 || sweeps > 1)).toMatchObject({ ready: true })
+  let checks = 0
+  const flapping = await ring(() => { checks += 1; return checks % 2 === 1 })
+  expect(flapping).toEqual({ ready: false, settles: 3, sweeps: ['center'] })
 })

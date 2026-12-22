@@ -583,7 +583,7 @@ const bootGame = async (
   })
   presentWeather(Effect.runSync(weather.snapshot))
 
-  const initialDimensionState = createInitialHostDimension(worldRenderer, initialDimension, world, failBoot)
+  const initialDimensionState = createInitialHostDimension(worldRenderer, initialDimension, world, failBoot, __PERF_DEBUG__)
   if (initialDimensionState === undefined) return
   const { dimensionContexts, initialChunkContext } = initialDimensionState
   let currentChunkContext = initialChunkContext
@@ -614,7 +614,7 @@ const bootGame = async (
   let activeChestId: string | undefined
 
   const getOrCreateDimensionChunkContext = createDimensionChunkContextResolver(
-    dimensionContexts, worldRenderer, activeSeed, chunkSourceFor,
+    dimensionContexts, worldRenderer, activeSeed, chunkSourceFor, __PERF_DEBUG__,
   )
 
   const currentChunkStore = createActiveChunkStore(world.chunkStore, () => currentChunkContext)
@@ -1554,7 +1554,11 @@ const bootGame = async (
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
-  const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } })
+  const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } }, {
+    pose: world.player.pose,
+    distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
+    attachment: () => currentChunkContext.renderAttachment,
+  })
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
   const hostFrame = createHostFrameState()
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
