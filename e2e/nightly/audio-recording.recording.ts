@@ -22,6 +22,11 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
         super(options)
         const destination = this.createMediaStreamDestination()
         Object.defineProperty(this, 'destination', { value: destination })
+        const silence = this.createConstantSource()
+        const silenceGain = this.createGain()
+        silenceGain.gain.value = 0
+        silence.connect(silenceGain).connect(destination)
+        silence.start()
         window.__audioRecording = { stream: destination.stream, chunks: [] }
       }
     }
@@ -46,7 +51,7 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
       const recorder = new MediaRecorder(capture.stream, { mimeType: 'audio/webm;codecs=opus' })
       recorder.addEventListener('dataavailable', (event) => { if (event.data.size > 0) capture.chunks.push(event.data) })
       capture.recorder = recorder
-      recorder.start()
+      recorder.start(1_000)
     })
     const started = performance.now()
     let previous = await callQa<string | null>(page, 'audio.scene')
