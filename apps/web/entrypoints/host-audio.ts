@@ -4,14 +4,17 @@ import { makeTimeService } from '@nerima-games/mc-sim'
 import {
   AudioBackendPort,
   AudioVolume,
-  decodeMusicScenePlaylistManifest,
   MinecraftSoundNamespace,
   parseMinecraftSoundsJson,
+  type MusicScene,
+  type WebAudioBackend,
 } from '@nerima-games/mc-audio'
 import { Effect, Result } from 'effect'
 
 import { horizontalListenerForward } from '../audio-runtime'
-import { makeMusicRuntime, type MusicFrameResult, type MusicRuntime } from '../music-runtime'
+import { decodeHostMusicPlaylists } from '../music-assets'
+import { reportMusicLoadFailure } from '../music-load-failure'
+import { makeMusicRuntime, makeMusicTrackLoader, type MusicFrameResult, type MusicRuntime } from '../music-runtime'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 
@@ -21,22 +24,29 @@ export type HostMusicSetup =
   | { readonly _tag: 'ready'; readonly music: MusicRuntime }
   | { readonly _tag: 'failed'; readonly failure: unknown }
 
-// mc-audio ships no production music playlist or ambient sound definition.
-// Until the host has those assets, the empty manifest and registry keep
-// music and ambient silent: mc-audio plays nothing for a scene without a
-// playlist and substitutes no default track.
+// The title page and the game session both assemble their music here, on a
+// backend whose sample manifest holds `musicSampleManifest`. mc-audio ships no
+// ambient sound definition, so the empty registry keeps ambient silent.
 //
-// Built on the same backend instance as `audio`, whose master gain already
-// applies masterVolume. MUSIC_VOLUME is the music-only level, which no
-// setting controls yet; passing masterVolume there would apply it twice.
-export const setUpHostMusic = (audioBackend: PlatformAdapters['audioBackend']): HostMusicSetup => {
+// The backend's master gain already applies masterVolume. MUSIC_VOLUME is the
+// music-only level, which no setting controls yet; passing masterVolume there
+// would apply it twice.
+export const setUpHostMusic = (
+  audioBackend: WebAudioBackend,
+  onLoadFailure: (scene: MusicScene, files: ReadonlyArray<string>) => void,
+): HostMusicSetup => {
   const musicAssets = Result.all({
-    scenePlaylists: decodeMusicScenePlaylistManifest({}),
+    scenePlaylists: decodeHostMusicPlaylists(),
     ambientRegistry: parseMinecraftSoundsJson({}, { namespace: MinecraftSoundNamespace('minecraft') }),
   })
   if (Result.isFailure(musicAssets)) return { _tag: 'failed', failure: musicAssets.failure }
+  const tracks = makeMusicTrackLoader({
+    backend: audioBackend,
+    scenePlaylists: musicAssets.success.scenePlaylists,
+    onFailure: onLoadFailure,
+  })
   const music = Effect.runSync(Effect.provideService(
-    makeMusicRuntime({ ...musicAssets.success, randomSource: Math.random }),
+    makeMusicRuntime({ ...musicAssets.success, randomSource: Math.random, tracks }),
     AudioBackendPort,
     audioBackend,
   ))
@@ -47,7 +57,7 @@ export const initializeHostMusic = (
   audioBackend: PlatformAdapters['audioBackend'],
   failBoot: HostBootFailure,
 ): MusicRuntime | undefined => {
-  const setup = setUpHostMusic(audioBackend)
+  const setup = setUpHostMusic(audioBackend, (scene, files) => reportMusicLoadFailure(document, scene, files))
   if (setup._tag === 'failed') {
     failBoot('music asset decoding failed', setup.failure)
     return undefined
@@ -55,7 +65,15 @@ export const initializeHostMusic = (
   return setup.music
 }
 
-const MUSIC_VOLUME = AudioVolume(1)
+export const MUSIC_VOLUME: AudioVolume = AudioVolume(1)
+
+/** Exposes the requested scene and the sounding track to the browser suite. */
+export const presentHostMusic = (body: Pick<HTMLElement, 'setAttribute'>, result: MusicFrameResult): void => {
+  const played = result.music.at(-1)
+  if (played === undefined) return
+  body.setAttribute('data-music-scene', result.scene)
+  body.setAttribute('data-music-track', played.soundId ?? '')
+}
 
 /**
  * Points the audio runtime's listener at the player. The listener reads the
@@ -97,7 +115,7 @@ export const updateHostMusic = (
   nowSecs: MonotonicTimeSecs,
 ): Effect.Effect<MusicFrameResult, HostMusicFrameError> =>
   Effect.gen(function* () {
-    return yield* context.music.update({
+    const result = yield* context.music.update({
       nowSecs,
       scene: {
         title: false,
@@ -113,6 +131,8 @@ export const updateHostMusic = (
       musicVolume: MUSIC_VOLUME,
       ambient: null,
     })
+    presentHostMusic(document.body, result)
+    return result
   })
 
 export const closeHostAudio = (music: MusicRuntime, audio: PlatformAdapters['audio']): void => {

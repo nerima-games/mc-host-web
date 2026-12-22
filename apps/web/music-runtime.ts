@@ -1,7 +1,9 @@
 import {
+  AudioSampleId,
   AudioTick,
   makeMinecraftAmbientSoundsPlayer,
   makeMinecraftMusicPlayer,
+  MINECRAFT_MUSIC_STARTING_DELAY_TICKS,
   musicScenePlaylistRegistry,
   resolveMusicEnvironment,
   type AudioBackendPort,
@@ -14,6 +16,7 @@ import {
   type MinecraftSoundResourceId,
   type MusicScene,
   type MusicScenePlaylistManifest,
+  type WebAudioBackend,
 } from '@nerima-games/mc-audio'
 import { type Dimension, type MonotonicTimeSecs, type Position } from '@nerima-games/mc-kernel'
 import { isNight, type TimeState } from '@nerima-games/mc-sim'
@@ -46,6 +49,53 @@ export const resolveMusicScene = (input: MusicSceneInput): MusicScene => {
   if (input.underwater) return 'underwater'
   if (input.creative) return 'creative'
   return resolveMusicEnvironment({ playerPosition: input.playerPosition, isNight: isNight(input.time) })
+}
+
+export type MusicTrackState = 'pending' | 'ready' | 'failed'
+
+export type MusicTrackLoader = {
+  /** Never waits for the network: the first call for a scene starts its load. */
+  readonly state: (scene: MusicScene) => Effect.Effect<MusicTrackState>
+}
+
+/**
+ * A frame awaits the music update, and mc-audio's `playMusic` waits for an
+ * uncached sample, so tracks are loaded beside the frame and played only once
+ * cached. Each scene is loaded at most once per page; a failure stays failed
+ * until reload and is reported once.
+ */
+export const makeMusicTrackLoader = (input: {
+  readonly backend: Pick<WebAudioBackend, 'availability' | 'preloadSamples'>
+  readonly scenePlaylists: MusicScenePlaylistManifest
+  readonly onFailure: (scene: MusicScene, files: ReadonlyArray<string>) => void
+}): MusicTrackLoader => {
+  const states = new Map<MusicScene, MusicTrackState>()
+  return {
+    state: (scene) =>
+      Effect.gen(function* () {
+        const known = states.get(scene)
+        if (known !== undefined) return known
+        const playlist = input.scenePlaylists[scene]
+        // mc-audio plays nothing for a scene without a playlist.
+        if (playlist === undefined) return 'ready'
+        // Before the first user gesture nothing can play, so nothing is fetched.
+        if ((yield* input.backend.availability) !== 'ready') return 'pending'
+        states.set(scene, 'pending')
+        const files = playlist.tracks.map((track) => track.file)
+        yield* Effect.forkDetach(Effect.map(
+          input.backend.preloadSamples(files.map((file) => AudioSampleId(file))),
+          (summary) => {
+            if (summary.failed === 0) {
+              states.set(scene, 'ready')
+              return
+            }
+            states.set(scene, 'failed')
+            input.onFailure(scene, files)
+          },
+        ))
+        return 'pending'
+      }),
+  }
 }
 
 export type MusicAmbientInput = {
@@ -102,6 +152,7 @@ export const makeMusicRuntime = (input: {
   readonly scenePlaylists: MusicScenePlaylistManifest
   readonly ambientRegistry: MinecraftSoundRegistry
   readonly randomSource: () => unknown
+  readonly tracks: MusicTrackLoader
 }): Effect.Effect<MusicRuntime, never, AudioBackendPort> =>
   Effect.gen(function* () {
     const music = yield* makeMinecraftMusicPlayer(
@@ -110,6 +161,9 @@ export const makeMusicRuntime = (input: {
     )
     const ambient = yield* makeMinecraftAmbientSoundsPlayer(input.ambientRegistry, input.randomSource)
     let lastTickIndex: number | null = null
+    // The scene whose track may sound. It trails the requested scene while that
+    // scene's track loads, so the previous track plays on and then crossfades.
+    let audible: MusicScene | null = null
 
     const update = (frame: MusicFrameInput): Effect.Effect<MusicFrameResult, MusicRuntimeError> =>
       Effect.gen(function* () {
@@ -122,6 +176,13 @@ export const makeMusicRuntime = (input: {
             nowSecs: frame.nowSecs,
             lastTickIndex,
           })
+        }
+        if (frame.musicEnabled) {
+          const state = yield* input.tracks.state(scene)
+          if (state === 'ready') audible = scene
+          else if (state === 'failed') audible = null
+        } else {
+          audible = null
         }
         const ticks = lastTickIndex === null ? 1 : Math.min(index - lastTickIndex, MAX_CATCH_UP_TICKS)
         const musicResults: Array<MinecraftMusicTickResult> = []
@@ -139,13 +200,27 @@ export const makeMusicRuntime = (input: {
           // The index is consumed before playback so a failed tick is not
           // replayed by the next update.
           lastTickIndex = tickIndex
-          musicResults.push(yield* music.tick({
-            scene,
-            scenePlaylists: input.scenePlaylists,
+          const musicTick = music.tick({
+            scene: audible ?? scene,
+            // An empty manifest makes the player stop instead of playing an
+            // uncached track.
+            scenePlaylists: audible === null ? {} : input.scenePlaylists,
             context: { creative: frame.scene.creative, underwater: frame.scene.underwater },
             enabled: frame.musicEnabled,
             musicVolume: frame.musicVolume,
-          }))
+          })
+          let result = yield* musicTick
+          // After every reset (first start, stop, disable, locked backend) the
+          // player idles for 5 s, which is audible silence. A wait longer than
+          // the playlist asks for is that idle, so it is spent at once.
+          const longestGap = audible === null ? undefined : input.scenePlaylists[audible]?.maximumSilenceTicks
+          for (
+            let skipped = 0;
+            longestGap !== undefined && result.soundId === null && result.plan.state.nextSongDelayTicks > longestGap
+            && skipped < MINECRAFT_MUSIC_STARTING_DELAY_TICKS;
+            skipped += 1
+          ) result = yield* musicTick
+          musicResults.push(result)
           const played = yield* frame.ambient === null
             ? ambient.tick({ tick: tick.success, enabled: false, listener: frame.scene.playerPosition })
             : ambient.tick({
@@ -163,6 +238,9 @@ export const makeMusicRuntime = (input: {
 
     return {
       update,
-      stop: Effect.asVoid(Effect.all([music.stop, ambient.stop])),
+      stop: Effect.suspend(() => {
+        audible = null
+        return Effect.asVoid(Effect.all([music.stop, ambient.stop]))
+      }),
     }
   })

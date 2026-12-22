@@ -52,6 +52,7 @@ import {
   type AudioRuntime,
   type PlacementAudioLatch,
 } from './audio-runtime'
+import { fetchMusicSample, musicSampleManifest, preloadOnUnlock } from './music-assets'
 import {
   loadPlayerSettingsForSession,
   type PlayerSettingsPersistenceError,
@@ -195,11 +196,12 @@ export const makePlatformAdapters = async (deps: {
   const audioBackend = Effect.runSync(makeWebAudioBackend({
     global: globalThis,
     initialMasterGain: playerSettings.audioEnabled ? playerSettings.masterVolume : AudioVolume(0),
-    sampleManifest,
+    sampleManifest: new Map([...sampleManifest, ...musicSampleManifest]),
+    loadSampleData: fetchMusicSample,
   }))
   canvas.setAttribute('data-audio-samples', String(sampleManifest.size))
   const audio = Effect.runSync(makeAudioRuntime({
-    backend: audioBackend,
+    backend: preloadOnUnlock(audioBackend, [...sampleManifest.keys()]),
     clockLayer: BrowserClockLayer,
     listener: () => readAudioListener(),
     listenerForward: () => readAudioListenerForward(),
