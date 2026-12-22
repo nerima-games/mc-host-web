@@ -36,6 +36,13 @@ jobs:
           current="$(node -p "require('./package.json').version")"
           printf 'current=%s\n' "${current}" >> "${GITHUB_OUTPUT}"
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            # A manual run accepts a release, so it must run on the published
+            # commit. The tag exists only after the publish succeeded.
+            tagged="$(git rev-parse --verify --quiet "refs/tags/v${current}^{commit}" || true)"
+            if [[ "${tagged}" != "${GITHUB_SHA}" ]]; then
+              printf '::error::Tag v%s does not point at %s, so there is no published release to accept\n' "${current}" "${GITHUB_SHA}"
+              exit 1
+            fi
             printf 'changed=true\n' >> "${GITHUB_OUTPUT}"
             exit 0
           fi
