@@ -77,7 +77,10 @@ export const catalogChecks = (reports: readonly Report[], measuredAt: string, ca
   const results = caseResults(reports, catalog, t0)
   const problems = oneVerdictEach(catalog.cases, results)
   if (problems.length > 0) throw new Error(`catalog verdicts are not one per case: ${problems.join('; ')}`)
+  const t0Results = t0 === undefined ? undefined : judgeT0(t0)
   return triage(results, CATALOG_STREAMS).map((row): CatalogCheck => {
+    // A stream is as old as its oldest T0 run, so that the site's 48-hour rule sees it.
+    const dated = results.flatMap((result) => (result.stream === row.stream ? t0Results?.get(result.id)?.measuredAt ?? [] : []))
     const check: CatalogCheck = {
       id: `catalog/${row.stream}`,
       title: `検証カタログ ${row.stream}`,
@@ -86,7 +89,7 @@ export const catalogChecks = (reports: readonly Report[], measuredAt: string, ca
       verdict: row.fail > 0 ? 'fail' : row.notRun > 0 ? 'missing' : row.unmeasurable > 0 ? 'unmeasurable' : 'pass',
       evidence: [],
       testRef: { file: 'e2e/catalog/cases/cases.json', line: 1 },
-      measuredAt,
+      measuredAt: [measuredAt, ...dated].sort((left, right) => Date.parse(left) - Date.parse(right))[0]!,
       value: row.pass,
       threshold: `全 ${String(row.cases)} ケース`,
       unit: 'ケース',
@@ -116,7 +119,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const records = options.get('--t0')
   const commit = options.get('--commit')
   if (files.length === 0 || (records === undefined) !== (commit === undefined)) throw new Error(usage)
-  const t0 = records === undefined || commit === undefined ? undefined : { commit, records: JSON.parse(readFileSync(records, 'utf8')) as unknown }
+  const now = new Date().toISOString()
+  const t0 = records === undefined || commit === undefined ? undefined : { commit, now, records: JSON.parse(readFileSync(records, 'utf8')) as unknown }
   const reports = files.map((file) => JSON.parse(readFileSync(file, 'utf8')) as Report)
   const catalog = loadCatalog()
   const results = caseResults(reports, catalog, t0)
@@ -125,6 +129,6 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     console.log(`# ${row.stream}: ${String(row.cases)} cases, pass ${String(row.pass)}, fail ${String(row.fail)}, not-run ${String(row.notRun)}, unmeasurable ${String(row.unmeasurable)}`)
   }
   const problems = oneVerdictEach(catalog.cases, results)
-  console.log(`# cases ${String(catalog.cases.length)}, verdicts ${String(results.length)}, checks ${String(catalogChecks(reports, new Date().toISOString(), catalog, t0).length)}, one verdict each: ${String(problems.length === 0)}`)
+  console.log(`# cases ${String(catalog.cases.length)}, verdicts ${String(results.length)}, checks ${String(catalogChecks(reports, now, catalog, t0).length)}, one verdict each: ${String(problems.length === 0)}`)
   if (problems.length > 0) process.exit(1)
 }
