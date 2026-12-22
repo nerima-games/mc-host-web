@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # status-publish skips a run that is no longer the head of main, and merges keep
+  # moving the head; the daily run publishes the head once it has finished.
+  schedule:
+    - cron: "41 17 * * *"
 
 # A shared group drops its pending run even without cancel-in-progress, so every
 # run other than a pull request gets a group of its own.
@@ -268,7 +272,7 @@ jobs:
 
   status:
     timeout-minutes: 10
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [conformance, ci, browser, ux-measured, screens]
     runs-on: ubuntu-latest
     permissions:
