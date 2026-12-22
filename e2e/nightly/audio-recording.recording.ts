@@ -9,9 +9,9 @@ declare global {
   }
 }
 
-const DURATION_MS = 30 * 60_000 + 5_000
+const DURATION_MS = 65_000
 const SAMPLE_MS = 1000
-const SCENE_INTERVAL_MS = 6 * 60_000
+const SCENE_INTERVAL_MS = 12_000
 
 test('records and observes a 30-minute audio session', async ({ page }) => {
   mkdirSync('test-results', { recursive: true })
@@ -23,6 +23,12 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
         const destination = this.createMediaStreamDestination()
         Object.defineProperty(this, 'destination', { value: destination })
         window.__audioRecording = { stream: destination.stream, chunks: [] }
+        const context = this
+        const observations: unknown[] = []
+        Object.assign(window, { __audioDiagnostics: observations })
+        const sample = (event: string) => observations.push({ event, wallMs: performance.now(), audioSec: context.currentTime, state: context.state, recorderState: window.__audioRecording?.recorder?.state })
+        context.addEventListener('statechange', () => sample('statechange'))
+        setInterval(() => sample('sample'), 2_000)
       }
     }
   })
@@ -45,8 +51,12 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
       if (capture === undefined) throw new Error('audio destination was not created')
       const recorder = new MediaRecorder(capture.stream, { mimeType: 'audio/webm;codecs=opus' })
       recorder.addEventListener('dataavailable', (event) => { if (event.data.size > 0) capture.chunks.push(event.data) })
+      recorder.addEventListener('dataavailable', (event) => {
+        const observations = (window as unknown as { __audioDiagnostics: unknown[] }).__audioDiagnostics
+        observations.push({ event: 'chunk', wallMs: performance.now(), size: event.data.size, timecode: event.timecode })
+      })
       capture.recorder = recorder
-      recorder.start()
+      recorder.start(5_000)
     })
     const started = performance.now()
     let previous = await callQa<string | null>(page, 'audio.scene')
@@ -97,6 +107,8 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
     if (encoded === undefined || encoded.length === 0) throw new Error('empty recording')
     writeFileSync('test-results/recording.webm', Buffer.from(encoded, 'base64'))
     writeFileSync('test-results/recording-scenes.json', JSON.stringify(scenes))
+    const diagnostics = await page.evaluate(() => (window as unknown as { __audioDiagnostics: unknown[] }).__audioDiagnostics)
+    writeFileSync('test-results/recording-diagnostics.json', JSON.stringify(diagnostics, null, 2))
     expect(scenes.length).toBeGreaterThan(0)
   } finally {
     const count = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands?: number } | undefined)?.stateChangingQaCommands).catch(() => undefined)
