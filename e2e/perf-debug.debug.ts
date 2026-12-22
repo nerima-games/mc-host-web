@@ -1,8 +1,14 @@
 import { expect, test } from '@playwright/test'
 import { CANVAS_CENTER_X, TURN_PIXELS, sweepView } from '../perf/browser'
 import { type ConditionEvidence, verifyConditions } from '../perf/conditions'
-import { observeTeleport, readCatalog, readPlayer, readReadiness, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording } from '../perf/observe'
-import { startGameSession } from './helpers/session'
+import { SAVE_STORE_NAME } from '@nerima-games/mc-save'
+import { STORAGE_NAMESPACE } from '../apps/web/storage-namespace'
+import { WAYPOINTS, makeDriver } from '../perf/driver'
+import { makeDriverIo } from '../perf/driver-io'
+import { observeTeleport, readCatalog, readPlayer, readReadiness, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording, readGameLoop } from '../perf/observe'
+import { inspectSavedWorld } from '../apps/web/entrypoints/inspect-saved-session'
+import { pauseAndReadExpectation, readStoredRecords, saveAndQuit } from '../perf/saved-world'
+import { E2E_SESSION_ID, startGameSession } from './helpers/session'
 import { E2E_PERF_DEBUG_BASE_URL } from '../playwright.config'
 
 // Pointer lock needs the full Chromium, as in the real-input project.
@@ -57,7 +63,7 @@ test.describe('performance observations', () => {
       catalog,
       start,
       teleports: [await observeTeleport(page, { dx: 0, dz: -200 })],
-      window: { ...recording, after, before, commandsAfter, commandsBefore, distance, scenario: 'verified' },
+      window: { ...recording, kind: 'frames', after, before, commandsAfter, commandsBefore, distance, scenario: 'verified' },
     }
     expect(verifyConditions(evidence), JSON.stringify(evidence)).toMatchObject({ realInput: 'set', teleport: 'set' })
 
@@ -66,5 +72,31 @@ test.describe('performance observations', () => {
     const synthetic = await stopWindowRecording(page)
     expect(synthetic.input).toEqual({ events: 1, untrusted: 1 })
     expect(verifyConditions({ ...evidence, window: { ...evidence.window!, ...synthetic } }).realInput).toBe('unset')
+  })
+
+  test('the soak driver walks towards its waypoint and its save inspection accepts a sound world', async ({ page }) => {
+    await startGameSession(page)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await expect(page.locator('#game-canvas')).toHaveAttribute('data-world-source', 'generated')
+    await page.locator('#game-canvas').click()
+    await page.waitForFunction(() => document.pointerLockElement?.id === 'game-canvas')
+    const goal = WAYPOINTS[0]
+    const remaining = async (): Promise<number> => {
+      const player = await readPlayer(page)
+      return player ? Math.hypot(goal.x - player.x, goal.z - player.z) : Number.NaN
+    }
+    const from = await remaining()
+    const driver = makeDriver(makeDriverIo(page))
+    await expect.poll(async () => {
+      await driver.step()
+      return from - await remaining()
+    }, { timeout: 30_000 }).toBeGreaterThan(3)
+    await driver.release()
+
+    const expected = await pauseAndReadExpectation(page)
+    expect(await readGameLoop(page)).toMatchObject({ paused: true })
+    await saveAndQuit(page)
+    const records = await readStoredRecords(page, { name: STORAGE_NAMESPACE, store: SAVE_STORE_NAME })
+    expect(await inspectSavedWorld({ expected, records, sessionId: E2E_SESSION_ID })).toEqual([])
   })
 })

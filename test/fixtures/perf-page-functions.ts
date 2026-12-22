@@ -1,7 +1,9 @@
 // Run with `tsx`, the loader of `pnpm perf:measure`: it wraps named inner functions in a `__name`
 // helper that does not exist in the page. Vitest and Playwright do not, so they cannot see it.
 import * as browser from '../../perf/browser'
+import * as frameCounter from '../../scripts/perf/frame-counter'
 import * as observe from '../../perf/observe'
+import * as savedWorld from '../../perf/saved-world'
 
 const reached = new Set<string>()
 const injected = new Set<string>()
@@ -21,7 +23,7 @@ const page = {
 }
 
 const run = async (): Promise<void> => {
-  for (const [name, exported] of [browser, observe].flatMap((module) => Object.entries(module))) {
+  for (const [name, exported] of [browser, frameCounter, observe, savedWorld].flatMap((module) => Object.entries(module))) {
     if (typeof exported !== 'function') continue
     current = name
     try {

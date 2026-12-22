@@ -8,7 +8,7 @@ describe('functions sent into the page', () => {
   it('carry no helper that only exists in Node when loaded with tsx', async () => {
     const { stdout } = await execute('node_modules/.bin/tsx', ['test/fixtures/perf-page-functions.ts'])
     const { injected, reached } = JSON.parse(stdout) as { injected: Array<string>; reached: Array<string> }
-    expect(reached).toContain('startWindowRecording')
+    expect(reached).toEqual(expect.arrayContaining(['startWindowRecording', 'startFrameCounter', 'readStoredRecords']))
     expect(injected).toEqual([])
   })
 })
