@@ -25,12 +25,15 @@ import {
   browserInputLayer,
   generateTerrainAtlas,
   InputService,
-  makeProductionWorldRenderer,
-  makeWorldRenderer,
+  makeProductionWorldRenderer as makeProductionRendererWithOptions,
+  makeWorldRenderer as makeRendererWithOptions,
   QUALITY_PRESETS,
   type AtlasCoordinateError,
   type GraphicsQuality,
   type TouchControlTarget,
+  type ThreeBufferGeometry,
+  type ThreeInstancedBufferGeometry,
+  type ThreeMaterial,
   type WorldRenderer,
 } from '@nerima-games/mc-render'
 import {
@@ -121,6 +124,7 @@ export type PlatformAdapters = {
   readonly playerSettingsLoadFailure: PlayerSettingsPersistenceError | undefined
   readonly settingsWrites: SettingsWriteQueue
   readonly setReadAudioListener: (listener: () => Vec3) => void
+  readonly setReadFovScale: (read: () => number) => void
   readonly setReadAudioListenerForward: (listener: () => Vec3) => void
   readonly getReadAudioListenerForward: () => Vec3
   readonly audio: AudioRuntime
@@ -175,6 +179,7 @@ export const makePlatformAdapters = async (deps: {
   )
   const settingsWrites = makeSettingsWriteQueue()
   let readAudioListener = (): Vec3 => ({ x: PositionAxis(0), y: PositionAxis(0), z: PositionAxis(0) })
+  let readFovScale = (): number => 1
   let readAudioListenerForward = (): Vec3 => horizontalListenerForward(AngleRadians(0))
   const sampleManifestResult = createOriginalSampleManifest()
   if (Result.isFailure(sampleManifestResult)) {
@@ -397,6 +402,12 @@ export const makePlatformAdapters = async (deps: {
   const softwareRenderer = isSoftwareRenderer(glContext)
   const renderQuality = softwareRenderer ? QUALITY_PRESETS.low : undefined
   canvas.setAttribute('data-render-quality', renderQuality === undefined ? 'high' : 'low')
+  const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
+    ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, M, I, S>>
+  ) => makeProductionRendererWithOptions<C, G, M, I, S>(args[0], args[1], args[2], args[3], { ...args[4], readFovScale: () => readFovScale() })
+  const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
+    ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
+  ) => makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale() })
   const worldRenderer = webGlAvailable
     ? await Effect.runPromise(makeProductionWorldRenderer<
       HTMLCanvasElement,
@@ -434,6 +445,7 @@ export const makePlatformAdapters = async (deps: {
     playerSettingsLoadFailure,
     settingsWrites,
     setReadAudioListener: (listener: () => Vec3): void => { readAudioListener = listener },
+    setReadFovScale: (read: () => number): void => { readFovScale = read },
     setReadAudioListenerForward: (listener: () => Vec3): void => { readAudioListenerForward = listener },
     getReadAudioListenerForward: (): Vec3 => readAudioListenerForward(),
     audio,

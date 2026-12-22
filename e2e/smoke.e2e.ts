@@ -229,7 +229,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
    * the transcript has already been wrong once, listing six stage ids that no
    * module registered, and staying green for it.
    *
-   * Eighteen stages across the composed modules. The exact ids are asserted
+   * Nineteen stages across the composed modules. The exact ids are asserted
    * rather than the count, because a count is satisfied by any set of stages.
    */
   test('#3b the resolved stage order is the one the loaded modules declare', async ({ page }) => {
@@ -260,6 +260,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'render:draw',
       'ui:hud-sync',
       'ui:overlay-sync',
+      'gameplay:goal-progress',
     ])
   })
 

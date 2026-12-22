@@ -1148,6 +1148,47 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each([
+    ['air', { _tag: 'Block', block: Option.getOrThrow(blockIdOf('air')) }, 'accepted'],
+    ['stone', { _tag: 'Block', block: Option.getOrThrow(blockIdOf('stone')) }, 'obstructed'],
+    ['unloaded', { _tag: 'ChunkNotLoaded' }, 'obstructed'],
+  ] as const)('uses the block above the bed when it is %s', async (_name, reading, expected) => {
+    await withHarness({ useTriggered: true }, (harness) => {
+      Effect.runSync(harness.context.services.time.setTimeOfDay(InterpolationFraction(0.75)))
+      const reads: Array<ReturnType<typeof blockPosition>> = []
+      const store = {
+        ...harness.world.chunkStore,
+        getBlock: (at: ReturnType<typeof blockPosition>) => Effect.sync(() => { reads.push(at); return reading }),
+      }
+      const bedStore = {
+        ...harness.world.chunkStore,
+        getBlock: () => Effect.succeed({ _tag: 'Block' as const, block: Option.getOrThrow(blockIdOf('bed')) }),
+      }
+      const context: H5cTickContext = {
+        ...harness.context,
+        h5a: {
+          ...harness.context.h5a,
+          currentChunkStore: bedStore,
+          getOrCreateDimensionChunkContext: () => ({
+            ...harness.context.h5a.getOrCreateDimensionChunkContext('overworld'), chunkStore: bedStore,
+          }),
+        },
+        h5b: { ...harness.context.h5b, isGameplayBlockSolid: gameplay.solidityFromStore(store) },
+      }
+      runTickPostFrameGameplay(context, {
+        frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(harness.attributes.get('data-sleep-result')).toBe(expected)
+      expect(reads).toHaveLength(1)
+      expect(harness.context.state.sleepRuntimeState.get().sleepers).toHaveLength(expected === 'accepted' ? 1 : 0)
+      if (expected === 'accepted') {
+        const bed = harness.context.state.respawnLocation.get()?.bedPosition
+        expect(bed).toBeDefined()
+        expect(reads[0]).toEqual({ x: bed?.x, y: (bed?.y ?? 0) + 1, z: bed?.z })
+      }
+    })
+  })
+
   it('reports a bed explosion failure before announcing its completion', async () => {
     await withHarness({ useTriggered: true, dimension: 'end' }, (harness) => {
       Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, -1)))

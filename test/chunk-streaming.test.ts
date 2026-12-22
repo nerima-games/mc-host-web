@@ -543,6 +543,7 @@ describe('chunk render attachment wiring', () => {
     drainFaults: Effect.sync(() => pendingFaults.splice(0)),
     detach: Effect.void,
     attached: Effect.succeed(true),
+    observeChunk: () => Effect.succeed({ state: 'unobservable', visible: false }),
   })
 
   it.effect('meshes a re-entered dimension\'s resident chunks again after the renderer was cleared', () =>
