@@ -131,6 +131,24 @@ describe('Playwright status conversion', () => {
     ])
   })
 
+  it('accepts the dotted performance IDs of the parity ledger', () => {
+    const ids = [
+      '0.1', '0.2', '0.3', '1.1', '1.2', '1.3', '1.4', '2.1', '2.2', '2.3', '2.4',
+      '3.1', '3.2', '3.3', '3.4', '3.5', '4.1', '4.2', '4.3', '4.4', '4.5', '4.6',
+    ].map((number) => `perf/fr-${number}`)
+    const checks = convert([report([passed], ids.map((id) => `ledger:${id}`))], 'ci', measuredAt)
+    expect(checks.map((check) => check.id)).toEqual(ids.map((id) => `ledger/${id}`))
+  })
+
+  it('ignores malformed IDs', () => {
+    const tags = [
+      'ledger:', 'ledger:.', 'ledger:.1', 'ledger:perf/.1', 'ledger:perf/fr-0.', 'ledger:perf/fr-0..1',
+      'ledger:perf/fr.1', 'ledger:perf/fr-0./1', 'ledger:../secret', 'ledger:/perf', 'ledger:perf/fr_0',
+      'ledger:perf/fr 0', 'unknown:perf/fr-0.1',
+    ]
+    expect(convert([report([passed], tags)], 'ci', measuredAt)).toEqual([])
+  })
+
   it('refuses output when a passed tagged test has no valid QA count', () => {
     const dir = mkdtempSync(join(tmpdir(), 'status-convert-'))
     try {

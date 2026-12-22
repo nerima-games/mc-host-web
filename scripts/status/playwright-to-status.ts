@@ -23,7 +23,7 @@ const collect = (suite: Suite): Spec[] => [
 ]
 
 const checkId = (tag: string): string | undefined => {
-  const match = /^(ux|journey|catalog|ledger|audit|audio):([A-Za-z0-9][A-Za-z0-9/-]*)$/.exec(tag)
+  const match = /^(ux|journey|catalog|ledger|audit|audio):([A-Za-z0-9](?:[A-Za-z0-9/-]|(?<=\d)\.(?=\d))*)$/.exec(tag)
   if (match === null) return undefined
   const group = match[1]!
   let id = match[2]!
