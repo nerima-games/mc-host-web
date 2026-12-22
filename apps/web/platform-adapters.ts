@@ -23,6 +23,8 @@ import { AngleRadians, PositionAxis, type Position as Vec3 } from '@nerima-games
 import { IndexedDbDatabaseName, indexedDbStorageLayer, StoragePort } from '@nerima-games/mc-save'
 import {
   browserInputLayer,
+  CAMERA_FOV_DEGREES,
+  createHeldToolRenderer,
   generateTerrainAtlas,
   InputService,
   makeProductionWorldRenderer as makeProductionRendererWithOptions,
@@ -30,6 +32,7 @@ import {
   QUALITY_PRESETS,
   type AtlasCoordinateError,
   type GraphicsQuality,
+  type HeldToolViewEncoded,
   type TouchControlTarget,
   type ThreeBufferGeometry,
   type ThreeInstancedBufferGeometry,
@@ -59,6 +62,8 @@ import type { PointerStateController } from './pointer-state'
 import { loadSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import type { SessionRoute } from './session-navigation'
 import { STORAGE_NAMESPACE } from './storage-namespace'
+
+type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number }>
 
 /**
  * The boot-level constants the browser host and the platform-adapters factory
@@ -125,6 +130,7 @@ export type PlatformAdapters = {
   readonly settingsWrites: SettingsWriteQueue
   readonly setReadAudioListener: (listener: () => Vec3) => void
   readonly setReadFovScale: (read: () => number) => void
+  readonly setReadHeldTool: (read: () => HeldToolDrawing) => void
   readonly setReadAudioListenerForward: (listener: () => Vec3) => void
   readonly getReadAudioListenerForward: () => Vec3
   readonly audio: AudioRuntime
@@ -402,12 +408,34 @@ export const makePlatformAdapters = async (deps: {
   const softwareRenderer = isSoftwareRenderer(glContext)
   const renderQuality = softwareRenderer ? QUALITY_PRESETS.low : undefined
   canvas.setAttribute('data-render-quality', renderQuality === undefined ? 'high' : 'low')
+  // Pinned for the reason the world renderer's type arguments are, above.
+  const heldTool = createHeldToolRenderer<
+    THREE.Texture,
+    THREE.BufferGeometry,
+    THREE.MeshBasicMaterial,
+    THREE.LineBasicMaterial,
+    THREE.PointsMaterial
+  >(THREE)
+  let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0 })
+  const drawHeldTool = () => Effect.suspend(() => {
+    const { clientWidth, clientHeight } = canvas
+    return Effect.fromResult(heldTool.update({
+      ...readHeldTool(),
+      effectiveFov: CAMERA_FOV_DEGREES * readFovScale(),
+      // The renderer keeps drawing a collapsed canvas with a square aspect, so the tool does too.
+      aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
+    }))
+  })
+  const withHeldTool = <R extends WorldRenderer, E>(build: Effect.Effect<R, E>) => build.pipe(
+    Effect.tap((renderer) => renderer.attachCameraObject(heldTool.object)),
+    Effect.map((renderer) => ({ ...renderer, dispose: renderer.dispose.pipe(Effect.andThen(Effect.sync(heldTool.dispose))) })),
+  )
   const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
     ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, M, I, S>>
-  ) => makeProductionRendererWithOptions<C, G, M, I, S>(args[0], args[1], args[2], args[3], { ...args[4], readFovScale: () => readFovScale() })
+  ) => withHeldTool(makeProductionRendererWithOptions<C, G, M, I, S>(args[0], args[1], args[2], args[3], { ...args[4], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
   const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
     ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
-  ) => makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale() })
+  ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
   const worldRenderer = webGlAvailable
     ? await Effect.runPromise(makeProductionWorldRenderer<
       HTMLCanvasElement,
@@ -446,6 +474,7 @@ export const makePlatformAdapters = async (deps: {
     settingsWrites,
     setReadAudioListener: (listener: () => Vec3): void => { readAudioListener = listener },
     setReadFovScale: (read: () => number): void => { readFovScale = read },
+    setReadHeldTool: (read: () => HeldToolDrawing): void => { readHeldTool = read },
     setReadAudioListenerForward: (listener: () => Vec3): void => { readAudioListenerForward = listener },
     getReadAudioListenerForward: (): Vec3 => readAudioListenerForward(),
     audio,

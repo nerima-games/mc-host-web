@@ -1,6 +1,6 @@
 import { AngleRadians, BlockAxis, InterpolationFraction, MapId, PositionAxis, position } from '@nerima-games/mc-kernel'
 import { heldToolHidesHud, HeldToolScreenInputSchema } from '@nerima-games/mx-ui'
-import { HeldToolViewSchema } from '@nerima-games/mc-render'
+import { HELD_TOOL_SIDE, heldToolPixels, HeldToolViewSchema } from '@nerima-games/mc-render'
 import { Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { heldToolPresentation } from '../apps/web/held-tool-presentation'
@@ -15,6 +15,23 @@ describe('held tool presentation', () => {
     expect(value.render).toEqual({ kind: 'compass', compass: { kind: 'target', bearingRadians: -Math.PI / 2 } })
     expect(Result.isSuccess(Schema.decodeUnknownResult(HeldToolScreenInputSchema)(value.screen))).toBe(true)
     expect(Result.isSuccess(Schema.decodeUnknownResult(HeldToolViewSchema)(value.render))).toBe(true)
+  })
+
+  it('paints the needle in the left half when the world spawn is on the left', () => {
+    const value = heldToolPresentation(Result.succeed({ kind: 'compass', compass: {
+      kind: 'target', bearingRadians: AngleRadians(Math.PI / 2),
+      target: position(PositionAxis(0), PositionAxis(0), PositionAxis(0)),
+    } }), 'overworld')
+    const pixels = Result.getOrThrow(heldToolPixels(value.render, 0))
+    const needle = { left: 0, right: 0 }
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      // Needle red; the dial face and rim have no channel pair this far apart.
+      if (pixels[offset] === 0xd2 && pixels[offset + 1] === 0x1e && pixels[offset + 2] === 0x1e) {
+        needle[(offset / 4) % HELD_TOOL_SIDE < HELD_TOOL_SIDE / 2 ? 'left' : 'right'] += 1
+      }
+    }
+    expect(needle.left).toBeGreaterThan(0)
+    expect(needle.right).toBe(0)
   })
 
   it('restores both scales and HUD on release', () => {
