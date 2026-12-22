@@ -1536,6 +1536,7 @@ const bootGame = async (
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
   const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } })
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
+  const hostFrame = createHostFrameState()
   const qaInstalled = installPlayerQaSurface({
     render: {
       weather,
@@ -1650,6 +1651,7 @@ const bootGame = async (
       audio,
       audioBackend: adapters.audioBackend,
       browserClock,
+      musicScene: hostFrame.musicScene,
     },
     lifecycle: {
       ...qaTeardown.lifecycle,
@@ -1701,7 +1703,6 @@ const bootGame = async (
   const fixedStep = Effect.runSync(makeFixedStepFrameLoop())
   // Fixed ticks run this session. Dropped items record the tick from which
   // they can be picked up (`eligibleFromFrame`, named before the split).
-  const hostFrame = createHostFrameState()
   markHostRunning(document.body)
 
   const tick = (() => {
@@ -2000,6 +2001,7 @@ const bootGame = async (
         isCreativeMode,
         isMusicEnabled: () => playerSettingsWrites.applied.audioEnabled,
       },
+      musicScene: hostFrame.musicScene,
     }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool)))
   })()
 

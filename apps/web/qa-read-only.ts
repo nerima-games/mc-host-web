@@ -9,6 +9,7 @@ export const READ_ONLY_QA = [
   'gameplay.boatWaterSnapshot',
   'audio.report',
   'audio.snapshot',
+  'audio.scene',
   'pointer.state',
   'world.terrain',
 ] as const

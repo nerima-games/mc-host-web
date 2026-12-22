@@ -226,6 +226,7 @@ import {
 import type { OwnerBackedWorld } from './owner-backed-services'
 import { type SessionSaveCoordinator } from './session-save-coordinator'
 import { type AudioRuntime } from './audio-runtime'
+import type { MusicFrameResult } from './music-runtime'
 import type { TerrainObservation } from './entrypoints/host-qa-terrain'
 
 /**
@@ -450,6 +451,7 @@ type QaSurfaceDeps = {
     readonly audio: AudioRuntime
     readonly audioBackend: WebAudioBackend
     readonly browserClock: ClockService
+    readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
   }
   readonly lifecycle: {
     readonly registerQaTeardown: (dispose: () => void) => void
@@ -1191,6 +1193,7 @@ export const makeQaSurface = (
       observe: {
         report: frameOperation('report', Schema.Null, () => Effect.runSync(audioBackend.report)),
         snapshot: frameOperation('snapshot', Schema.Null, () => audioRuntime.snapshot(Effect.runSync(browserClock.monotonicSecs))),
+        scene: frameOperation('scene', Schema.Null, () => audio.musicScene.get()),
       },
       command: {},
     },

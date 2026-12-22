@@ -23,7 +23,7 @@ const collect = (suite: Suite): Spec[] => [
 ]
 
 const checkId = (tag: string): string | undefined => {
-  const match = /^(ux|journey|catalog|ledger|audit):([A-Za-z0-9][A-Za-z0-9/-]*)$/.exec(tag)
+  const match = /^(ux|journey|catalog|ledger|audit|audio):([A-Za-z0-9][A-Za-z0-9/-]*)$/.exec(tag)
   if (match === null) return undefined
   const group = match[1]!
   let id = match[2]!
@@ -61,6 +61,7 @@ export const convert = (reports: Report[], workflow: 'ci' | 'nightly' | 'release
     for (const tag of new Set(spec.tags ?? [])) {
       const id = checkId(tag)
       if (id === undefined || id.startsWith('catalog/') ||
+          (id.startsWith('audio/') && (workflow !== 'nightly' || !id.startsWith('audio/recording/'))) ||
           (id.startsWith('audit/') && workflow !== 'ci') ||
           (id === 'journey/full' && workflow !== 'release')) continue
       const entries = grouped.get(id) ?? []
