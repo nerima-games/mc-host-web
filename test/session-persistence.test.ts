@@ -53,6 +53,7 @@ import {
   position,
   itemStackEqualsIgnoringCount,
   type ChunkCoord,
+  blockIdOf,
 } from '@nerima-games/mc-kernel'
 import {
   CHUNK_FORMAT,
@@ -786,7 +787,7 @@ describe('session persistence', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'unsupported-version',
           storedVersion: version,
-          currentVersion: 19,
+          currentVersion: 20,
         })
       }
     }).pipe(Effect.provide(storage.layer))
@@ -1037,8 +1038,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 20,
-        currentVersion: 19,
+        storedVersion: 21,
+        currentVersion: 20,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -2328,13 +2329,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 20,
-      currentVersion: 19,
+      storedVersion: 21,
+      currentVersion: 20,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 20))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 21))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2360,7 +2361,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 19,
+      currentVersion: 20,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sessionFormatVersion": 19,
+  "sessionFormatVersion": 20,
   "worldSeed": 20260728,
   "packages": {
     "@nerima-games/mc-host-web": "0.1.0",
@@ -22,7 +22,7 @@
     "F01": {
       "file": "F01.json",
       "sessionId": "fixture-f01",
-      "sha256": "f7d57ea25345af6294208b60916ee944f25fc48f7456a4a9fb30640ecce7bdf0",
+      "sha256": "241eefa922d4ef7f652d3f8c9a81f5a809316c190edb5075604fd0aa2adbb214",
       "bytes": 5400,
       "records": 1,
       "usedBy": [
@@ -38,7 +38,7 @@
     "F02": {
       "file": "F02.json",
       "sessionId": "fixture-f02",
-      "sha256": "1e2937e2ef39c38ebd8f1bb2d6593cb710ec9c43052151a43f7254fad3256d9b",
+      "sha256": "2910db15d6045619bac1a9c76cacce1d4a82b548d512114a224ecf41dc16a29a",
       "bytes": 545425,
       "records": 2,
       "usedBy": [
@@ -49,7 +49,7 @@
     "F03": {
       "file": "F03.json",
       "sessionId": "fixture-f03",
-      "sha256": "6317059340a98c03ba50bac7fa687a6fb9b29c9ef8bb3c4539a0d27bb04e43c7",
+      "sha256": "1cfaa028a1a4b557aa713dac5714acf6effbae8bd9d1c35f00b712ecba8b4272",
       "bytes": 538645,
       "records": 2,
       "usedBy": [
@@ -60,7 +60,7 @@
     "F12": {
       "file": "F12.json",
       "sessionId": "fixture-f12",
-      "sha256": "54049dc48731bd28082d164de6535dbeca43fc560ad34799e32c0ff51c7e4185",
+      "sha256": "021a78a6fa6f520fd05df86faccf4a9b6cddac25984fe1f16d4fefdcf719e805",
       "bytes": 548140,
       "records": 2,
       "usedBy": [

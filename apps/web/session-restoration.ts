@@ -145,11 +145,13 @@ export const makeSessionTerrainSources = (seed: NoiseSeed): SessionTerrainSource
 })
 
 type TerrainPosition = SessionState['player']['feetPosition']
+type TerrainError = ChunkStoreError | Schema.SchemaError | Effect.Error<ReturnType<ChunkSource>>
 
 const coordKey = (dimension: Dimension, coord: ChunkCoord): string =>
   `${dimension}:${String(coord.cx)},${String(coord.cz)}`
 
-const positionKey = (dimension: Dimension, at: { readonly x: number; readonly z: number }): string =>
+// The wither snapshot types its dimension as a string.
+const positionKey = (dimension: string, at: { readonly x: number; readonly z: number }): string =>
   `${dimension}:${String(Math.floor(at.x / CHUNK_SIZE_XZ))},${String(Math.floor(at.z / CHUNK_SIZE_XZ))}`
 
 const containerLocationOf = (id: string) => {
@@ -232,7 +234,8 @@ export const restoreDimensionTerrain = (
   sources: SessionTerrainSources,
   savedChunks: ReadonlyArray<DimensionChunk>,
   protectedChunks: ReadonlySet<string>,
-) => Effect.gen(function* () {
+): Effect.Effect<{ chunks: ReadonlyArray<DimensionChunk>; rebuiltKeys: ReadonlySet<string> }, TerrainError> =>
+  Effect.gen(function* () {
   const chunks: Array<DimensionChunk> = []
   const rebuiltKeys = new Set<string>()
   for (const saved of savedChunks) {
@@ -323,8 +326,11 @@ export const reconcileTerrainMigrationState = (
   state: SessionState,
   terrain: { readonly chunks: ReadonlyArray<DimensionChunk>; readonly rebuiltKeys: ReadonlySet<string> },
   sources: SessionTerrainSources,
-) => Effect.gen(function* () {
-  const affected = (dimension: Dimension, at: { readonly x: number; readonly z: number }): boolean =>
+): Effect.Effect<
+  { state: SessionState; chunks: ReadonlyArray<DimensionChunk> },
+  TerrainError | InstanceType<typeof SessionTerrainMigrationUnsafePosition>
+> => Effect.gen(function* () {
+  const affected = (dimension: string, at: { readonly x: number; readonly z: number }): boolean =>
     terrain.rebuiltKeys.has(positionKey(dimension, at))
   const relocation = affected(state.dimension, state.player.feetPosition)
     ? yield* relocatePlayer(sources, terrain.chunks, state.dimension, state.player.feetPosition)
