@@ -495,14 +495,16 @@ test('isolates and restores entity rosters across dimensions and reload', { tag:
   )
   expect(seededRestoredNether[0]?.feetPosition).toEqual(seededNether[0]?.feetPosition)
 
-  await callQa(page, 'gameplay.enterOverworld')
+  // The player is still dead from the Nether death: respawning after the reload returns to the overworld.
+  await callQa(page, 'gameplay.respawn')
+  await expect.poll(async () => (await snapshot(page)).dead).toBe(false)
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('overworld')
-  // Respawn and prepare both fixtures at one boundary so no intermediate frame can collect the retained drop.
+  // Enter the nether and prepare both fixtures at one boundary so no intermediate frame can collect the retained drop.
   await page.evaluate(async () => {
     const transport = window.__NERIMA_GAMES_QA__
     if (transport === undefined) throw new Error('missing QA transport')
     const results = await Promise.all([
-      transport.dispatch('gameplay', 'respawn', null),
+      transport.dispatch('gameplay', 'enterNether', null),
       transport.dispatch('gameplay', 'seedFoodUseEncounter', null),
       transport.dispatch('gameplay', 'seedSmokeGroundingEncounter', null),
     ])
@@ -510,8 +512,6 @@ test('isolates and restores entity rosters across dimensions and reload', { tag:
       if (result._tag === 'Failure') throw new Error(`QA command failed: ${JSON.stringify(result.error)}`)
     }
   })
-  await expect.poll(async () => (await snapshot(page)).dead).toBe(false)
-  await callQa(page, 'gameplay.enterNether')
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('nether')
   const retainedNetherDrop = seededNether[0]
   if (retainedNetherDrop === undefined) throw new Error('missing first nether death drop')
