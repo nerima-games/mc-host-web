@@ -36,6 +36,7 @@ jobs:
           ffprobe -v error -show_entries format=duration:stream=duration,start_time -of json original-recording/recording.webm > original-recording/probe.json
           ffprobe -v error -select_streams a:0 -show_entries packet=pts_time,duration_time -of json original-recording/recording.webm > original-recording/packets.json
           ffmpeg -v error -i original-recording/recording.webm -map 0:a:0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > original-recording/decoded-bytes.txt
+          ffmpeg -v error -i original-recording/recording.webm -map 0:a:0 -af aresample=async=1:first_pts=0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > original-recording/resampled-bytes.txt
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -43,7 +44,7 @@ jobs:
           points = [float(p['pts_time']) for p in packets if 'pts_time' in p]
           durations = [float(p['duration_time']) for p in packets if 'duration_time' in p]
           gaps = [b-a for a,b in zip(points, points[1:])]
-          result = {'count':len(packets), 'first':points[0], 'last':points[-1], 'duration_sum':sum(durations), 'max_pts_step':max(gaps), 'steps_over_100ms':sum(g > .1 for g in gaps), 'decoded_seconds':int(Path('original-recording/decoded-bytes.txt').read_text()) / 32000}
+          result = {'count':len(packets), 'first':points[0], 'last':points[-1], 'duration_sum':sum(durations), 'max_pts_step':max(gaps), 'steps_over_100ms':sum(g > .1 for g in gaps), 'decoded_seconds':int(Path('original-recording/decoded-bytes.txt').read_text()) / 32000, 'resampled_seconds':int(Path('original-recording/resampled-bytes.txt').read_text()) / 32000}
           Path('original-recording/packet-summary.json').write_text(json.dumps(result, indent=2))
           print(json.dumps(result))
           PY
@@ -56,6 +57,27 @@ jobs:
             ffprobe -v error -show_entries format=duration:stream=duration,start_time -of json test-results/recording.webm > test-results/probe.json
             ffprobe -v error -select_streams a:0 -show_entries packet=pts_time,duration_time -of json test-results/recording.webm > test-results/packets.json
             ffmpeg -v error -i test-results/recording.webm -map 0:a:0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > test-results/decoded-bytes.txt
+            ffmpeg -v error -i test-results/recording.webm -map 0:a:0 -af aresample=async=1:first_pts=0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > test-results/resampled-bytes.txt
+          fi
+      - name: Save chunked results and disable timeslice
+        run: |
+          cp -R test-results chunked-results
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('e2e/nightly/audio-recording.recording.ts')
+          source = path.read_text()
+          assert source.count('recorder.start(5_000)') == 1
+          path.write_text(source.replace('recorder.start(5_000)', 'recorder.start()'))
+          PY
+      - name: Record short diagnostic without timeslice
+        run: pnpm exec playwright test --config playwright.recording.config.ts --timeout=2400000 --workers=1
+      - name: Probe recording without timeslice
+        if: always()
+        run: |
+          if test -s test-results/recording.webm; then
+            ffprobe -v error -select_streams a:0 -show_entries packet=pts_time,duration_time -of json test-results/recording.webm > test-results/packets.json
+            ffmpeg -v error -i test-results/recording.webm -map 0:a:0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > test-results/decoded-bytes.txt
+            ffmpeg -v error -i test-results/recording.webm -map 0:a:0 -af aresample=async=1:first_pts=0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > test-results/resampled-bytes.txt
           fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
@@ -63,5 +85,6 @@ jobs:
           name: audio-clock-diagnostic
           path: |
             test-results/
+            chunked-results/
             original-recording/probe.json
             original-recording/packet-summary.json
