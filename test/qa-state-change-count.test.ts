@@ -11,6 +11,29 @@ import { createHostQaTeardown } from '../apps/web/entrypoints/host-qa'
 import { installQaDispatch, installQaSurfaceDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 describe('QA state change count', () => {
+  it('does not count audio.scene observations as state changes', async () => {
+    const namespaces = makeQaNamespaces([{
+      namespace: 'audio',
+      observe: { scene: makeQaOperation('scene', Schema.Null, () => 'day') },
+      command: {},
+    }])
+    const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({
+      name: qa.name, layers: Layer.empty, frameStages: [], qa,
+    })))).qaBridge
+    const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
+    const dispose = installQaDispatch(target, bridge)
+    const transport = target[QA_GLOBAL_KEY]
+    if (transport === undefined) throw new Error('missing transport')
+    const result = await transport.dispatch(
+      Schema.decodeUnknownSync(QaNamespaceNameSchema)('audio'),
+      Schema.decodeUnknownSync(QaOperationNameSchema)('scene'),
+      null,
+    )
+    expect(result).toEqual({ _tag: 'Success', value: 'day' })
+    expect(transport.stateChangingQaCommands).toBe(0)
+    dispose()
+  })
+
   it('matches the registered observe operations', () => {
     let registered: ReturnType<typeof makeQaNamespaces> = []
     const stop = new Error('captured QA registrations')

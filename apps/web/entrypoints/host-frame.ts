@@ -19,6 +19,7 @@ import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
 import { recordPressurePlateSample } from '../pressure-plate-observation'
+import type { MusicFrameResult } from '../music-runtime'
 
 export const createHostFrameBoundary = (): {
   readonly frameBoundary: FrameBoundary<never>
@@ -72,6 +73,7 @@ type HostFrameContext = {
   readonly updateDebugOverlay: Parameters<typeof runFramePresentation>[0]['updateDebugOverlay']
   readonly failBoot: HostBootFailure
   readonly music: HostMusicFrameContext
+  readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
 }
 
 export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<void, unknown> =>
@@ -133,7 +135,8 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
           // The overlay's frame rate reads the unclamped delta.
           { partialTick, simulationTick, raw: yield* Effect.fromResult(DeltaTimeSecs.result(timing.raw)), nowSecs },
         )
-        yield* updateHostMusic(context.music, nowSecs)
+        const musicResult = yield* updateHostMusic(context.music, nowSecs)
+        context.musicScene.set(musicResult.scene)
       }),
     }, nowSecs)
   }))
@@ -162,6 +165,7 @@ export const reportHostComposition = (
 }
 
 export type HostFrameState = {
+  readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
   readonly previousSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly framesTotal: MutableState<number>
@@ -170,6 +174,7 @@ export type HostFrameState = {
 }
 
 export const createHostFrameState = (): HostFrameState => ({
+  musicScene: createMutableState<MusicFrameResult['scene'] | null>(null),
   previousSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   previousFrameSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   framesTotal: createMutableState(0),
