@@ -107,7 +107,7 @@ const waitForLanding = async (
   return read
 }
 
-test('keeps a normal-physics fall within the safe distance harmless', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('keeps a normal-physics fall within the safe distance harmless', { tag: CATALOG_TAGS.concat('@ledger:survival/health-fall-regen') }, async ({ page }) => {
   const faults = await startRunningGame(page)
   const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedSafeFall')
   expect(seeded.pose.feetPosition.y - 65).toBeLessThanOrEqual(3)
@@ -119,7 +119,7 @@ test('keeps a normal-physics fall within the safe distance harmless', { tag: CAT
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('applies ceil(distance - 3) once for a damaging landing', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('applies ceil(distance - 3) once for a damaging landing', { tag: CATALOG_TAGS.concat('@ledger:survival/health-fall-regen') }, async ({ page }) => {
   const faults = await startRunningGame(page)
   const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
   expect(seeded.pose.feetPosition.y - 65).toBe(7)
@@ -131,7 +131,7 @@ test('applies ceil(distance - 3) once for a damaging landing', { tag: CATALOG_TA
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('uses the existing death and respawn flow for a lethal landing', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('uses the existing death and respawn flow for a lethal landing', { tag: CATALOG_TAGS.concat('@ledger:survival/health-fall-regen', '@ledger:survival/death-respawn') }, async ({ page }) => {
   const faults = await startRunningGame(page)
   await callQa<GameplaySnapshot>(page, 'gameplay.seedLethalFall')
 
@@ -154,7 +154,7 @@ test('uses the existing death and respawn flow for a lethal landing', { tag: CAT
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('does not replay a consumed landing after a dimension change', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('does not replay a consumed landing after a dimension change', { tag: CATALOG_TAGS.concat('@ledger:survival/health-fall-regen') }, async ({ page }) => {
   const faults = await startRunningGame(page)
   const { frames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDamagingFall')
   await waitForLanding(page, seeded, 16, frames)

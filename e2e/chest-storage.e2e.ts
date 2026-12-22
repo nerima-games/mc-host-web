@@ -110,7 +110,7 @@ const waitForGame = async (page: Page): Promise<void> => {
   await expect(page.locator('[data-mx-ui="hotbar"] [data-mx-ui="slot"]')).toHaveCount(9)
 }
 
-test('moves, persists, and spills chest contents', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('moves, persists, and spills chest contents', { tag: CATALOG_TAGS.concat('@ledger:crafting/chest') }, async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'chest-storage-e2e')
   await waitForGame(page)
@@ -181,7 +181,7 @@ test('moves, persists, and spills chest contents', { tag: CATALOG_TAGS }, async 
   expect(snapshot.inventory.durability[pickedUpSlot]).toBeNull()
 })
 
-test('moves chest item metadata without merging incompatible stacks', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('moves chest item metadata without merging incompatible stacks', { tag: CATALOG_TAGS.concat('@ledger:crafting/chest') }, async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'chest-item-metadata-e2e')
   await waitForGame(page)
@@ -244,7 +244,7 @@ test('moves chest item metadata without merging incompatible stacks', { tag: CAT
   })
 })
 
-test('retains chest item metadata through destruction, pickup, and reload', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('retains chest item metadata through destruction, pickup, and reload', { tag: CATALOG_TAGS.concat('@ledger:crafting/chest') }, async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'chest-dropped-item-metadata-e2e')
   await waitForGame(page)

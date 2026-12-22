@@ -72,7 +72,7 @@ const waitForGameFrames = (page: Page, count: number): Promise<void> => page.eva
   count,
 )
 
-test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG_TAGS.concat('@ledger:crafting/anvil', '@ledger:crafting/enchanting-table') }, async ({ page }) => {
   test.setTimeout(120_000)
   const sessionId = `item-upgrades-${String(Date.now())}`
   await startGameSession(page, sessionId)
