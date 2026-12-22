@@ -590,7 +590,7 @@ export const createPlayerUiRuntime = (
     const swimmingState = context.getSwimmingState()
     const oxygen = Math.max(0, Math.ceil(swimmingState.oxygenSecs))
     context.swimmingHud.hidden = !swimmingState.fullySubmerged
-    context.swimmingHud.textContent = `Oxygen ${String(oxygen)}/${String(MAX_SWIMMING_OXYGEN_SECS)}`
+    context.swimmingHud.textContent = `${String(oxygen)}/${String(MAX_SWIMMING_OXYGEN_SECS)}`
     context.documentBody.setAttribute('data-swimming', String(swimmingState.active))
     context.documentBody.setAttribute('data-swimming-pose', swimmingState.active ? 'swimming' : 'standing')
     context.documentBody.setAttribute('data-fully-submerged', String(swimmingState.fullySubmerged))

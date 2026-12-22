@@ -543,11 +543,21 @@
         margin-right: 6px;
       }
 
+      /* The label follows the document language, which the host sets with the
+         player settings. */
+      html[lang="ja"] #swimming-hud::before {
+        content: "酸素 ";
+      }
+
+      html[lang="en"] #swimming-hud::before {
+        content: "Oxygen ";
+      }
+
       /* Below the boot, multiplayer, and touch menu controls on the left edge,
-         clear of the HUD's top-centre bars and the bottom-left chat. */
+         below the HUD's stacked top rows and clear of the bottom-left chat. */
       #session-onboarding {
         position: fixed;
-        top: 96px;
+        top: 176px;
         left: max(18px, env(safe-area-inset-left));
         z-index: 27;
         display: grid;
