@@ -6,7 +6,7 @@ source = path.read_text()
 start = "    const framesAtStart = Number(await page.locator('body').getAttribute('data-frames'))"
 end = "    const framesAtEnd = Number(await page.locator('body').getAttribute('data-frames'))"
 assert source.count(start) == 1 and source.count(end) == 1
-source = source.replace(start, """    await page.evaluate(() => { performance.clearMarks(); performance.clearMeasures() })
+source = source.replace(start, """    await page.evaluate(() => { performance.clearMeasures() })
     const au1Start = Date.now()
 """ + start)
 source = source.replace(end, end + """
