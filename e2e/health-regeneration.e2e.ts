@@ -39,6 +39,7 @@ const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: Gamepl
   callQaWithFrames(page, 'gameplay.snapshot')
 
 test('a fed, standing player regenerates health over time after taking damage', { tag: CATALOG_TAGS }, async ({ page }) => {
+  page.on('console', (message) => { if (message.text().startsWith('health-tick')) console.log(message.text()) })
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
@@ -67,6 +68,7 @@ test('a fed, standing player regenerates health over time after taking damage', 
     (current) => current.vitals.healthPoints > damaged.vitals.healthPoints,
     { description: 'first passive regen tick heals 1 HP', backstopMs: 30_000 },
   )
+  console.log('health-poll', damaged.vitals.healthPoints, firstRegen.vitals.healthPoints)
   expect(firstRegen.vitals.healthPoints).toBe(damaged.vitals.healthPoints + 1)
 
   // A second tick confirms this is ongoing regeneration, not a one-off.

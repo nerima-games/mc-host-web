@@ -216,6 +216,9 @@ export const runTickPlayerMovement = (
   const vitalsBeforeFrame = Effect.runSync(context.world.vitals.snapshot)
   const outcome = yield* Effect.exit(context.runFrame(deltaSecs))
   const vitalsAfterFrame = Effect.runSync(context.world.vitals.snapshot)
+  if (vitalsBeforeFrame.healthPoints !== vitalsAfterFrame.healthPoints) {
+    console.log('health-tick', vitalsBeforeFrame.healthPoints, vitalsAfterFrame.healthPoints, vitalsBeforeFrame.foodTimerSecs, vitalsAfterFrame.foodTimerSecs)
+  }
   const pearlOutcomesAfterFrame = yield* Ref.get(context.gameplayState.enderPearlOutcomes)
   // The stage appends an outcome only after committing the teleport.
   // Post-frame gameplay drains it later; old outcomes do not suppress movement.
