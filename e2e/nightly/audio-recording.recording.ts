@@ -9,7 +9,8 @@ declare global {
   }
 }
 
-const DURATION_MS = 30 * 60_000 + 5_000
+const SCENE_CUTOFF_MS = 30 * 60_000
+const DURATION_MS = SCENE_CUTOFF_MS + 5_000
 const SAMPLE_MS = 1000
 const SCENE_INTERVAL_MS = 6 * 60_000
 
@@ -60,7 +61,7 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
     let nextNight = true
     while (performance.now() - started < DURATION_MS) {
       const elapsed = performance.now() - started
-      if (elapsed >= nextChange) {
+      if (nextChange < SCENE_CUTOFF_MS && elapsed < SCENE_CUTOFF_MS && elapsed >= nextChange) {
         const ticks = nextNight ? 18_000 : 6_000
         const response = await page.evaluate(async (value) => {
           const qa = window.__NERIMA_GAMES_QA__
