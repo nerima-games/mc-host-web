@@ -17,8 +17,9 @@ type GameplaySnapshot = {
   readonly dead: boolean
   readonly pose: { readonly feetPosition: Position }
   readonly target: { readonly position: Position; readonly block: number | null }
-  readonly vitals: NutritionSnapshot & { readonly healthPoints: number; readonly lastDamageCause: string | null }
+  readonly vitals: NutritionSnapshot & { readonly healthPoints: number }
   readonly fall: { readonly grounded: boolean }
+  readonly environmentalContact: { readonly simulationElapsedSecs: number }
 }
 
 const snapshot = (page: Page): Promise<GameplaySnapshot> => callQa(page, 'gameplay.snapshot')
@@ -112,9 +113,18 @@ test('an empty hunger bar starves the player', { tag: ['@ledger:survival/hunger'
   await startRunningGame(page, sessionId)
   const starving = await snapshot(page)
   expect(starving.vitals.hungerPoints).toBe(0)
-  const starved = await until(page, 'starvation damages health twice', (current) =>
-    current.vitals.healthPoints <= starving.vitals.healthPoints - 2)
-  expect(starved.vitals.lastDamageCause).toBe('starvation')
+  // A blow that does not kill records no cause, and normal difficulty stops starving at one
+  // health, so starvation is identified by its cadence: one health every four simulated seconds.
+  const first = await until(page, 'the first starvation tick', (current) =>
+    current.vitals.healthPoints < starving.vitals.healthPoints)
+  expect(first.vitals.healthPoints).toBe(starving.vitals.healthPoints - 1)
+  const second = await until(page, 'the second starvation tick', (current) =>
+    current.vitals.healthPoints < first.vitals.healthPoints)
+  expect(second.vitals.healthPoints).toBe(first.vitals.healthPoints - 1)
+  expect(second.vitals.hungerPoints).toBe(0)
+  expect(
+    second.environmentalContact.simulationElapsedSecs - first.environmentalContact.simulationElapsedSecs,
+  ).toBeGreaterThan(3)
 })
 
 test('jumping, sprinting, and mining each spend hunger exhaustion', { tag: ['@ledger:survival/hunger'] }, async ({ page }) => {
@@ -163,11 +173,12 @@ test('dying after sleeping in a bed respawns beside that bed', { tag: ['@ledger:
   await page.locator('#game-canvas').click({ button: 'right' })
   const body = page.locator('body')
   await expect(body).toHaveAttribute('data-sleep-result', 'accepted')
-  await until(page, 'sleep ends', () => true)
   await expect(body).toHaveAttribute('data-sleep-result', 'morning-skipped', { timeout: 30_000 })
 
   await callQa(page, 'gameplay.enterNether')
-  for (let hit = 0; hit < 5 && !(await snapshot(page)).dead; hit += 1) await callQa(page, 'gameplay.damage')
+  // A full hunger bar heals one health every half second between calls, so five four-point blows
+  // can fall short of twenty.
+  for (let hit = 0; hit < 10 && !(await snapshot(page)).dead; hit += 1) await callQa(page, 'gameplay.damage')
   await expect.poll(async () => (await snapshot(page)).dead).toBe(true)
   await page.locator('#hud-root').getByRole('button', { name: 'リスポーン' }).click()
 
