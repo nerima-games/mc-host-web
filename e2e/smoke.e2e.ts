@@ -350,6 +350,8 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'gameplay.seedFishingEncounter',
       'gameplay.seedSubmergedSwimmingEncounter',
       'gameplay.leaveSubmergedSwimmingEncounter',
+      'gameplay.enterCraftingRefuge',
+      'gameplay.leaveCraftingRefuge',
       'gameplay.seedVillageTradingEncounter',
       'gameplay.grantNearestVillagerTradeInput',
       'gameplay.seedVillagerRestockPersistence',
