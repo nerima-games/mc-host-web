@@ -6,7 +6,8 @@ import { Option, Result } from 'effect'
 import { lockPointer } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
-import { openSave, type SlotSpec } from './save-fixture'
+import type { SlotSpec } from '../../../test/fixtures/catalog-save'
+import { openSave } from './save-fixture'
 
 /** Vanilla tool speeds by material (Minecraft Wiki "Breaking"). `hand` holds a stick. */
 const TIERS = [
