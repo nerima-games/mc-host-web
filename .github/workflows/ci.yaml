@@ -148,6 +148,12 @@ jobs:
       - name: Run browser tests
         run: pnpm e2e:browser --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
 
+      # The status job would refuse to publish a run with an invalid QA count; this
+      # step fails the PR instead. A missing report fails it too.
+      - name: Check status QA counts
+        if: ${{ !cancelled() }}
+        run: node scripts/status/playwright-to-status.ts check test-results/e2e-browser.json
+
       # playwright.config.ts writes test-results/e2e-browser.json (JSON reporter)
       # next to the failure traces and screenshots; keep them per shard.
       - name: Upload browser test results
@@ -161,7 +167,8 @@ jobs:
 
   # Measurement-only UX specs (`@measured`). They put a measured value in the status
   # and may fail where the product lacks the behaviour, so the test step is allowed to
-  # fail (the job stays green) and the gating shards above skip them.
+  # fail. A missing or invalid QA count in their report still fails the job (see the
+  # check step), and the gating shards above skip them.
   ux-measured:
     name: ux measured
     runs-on: ubuntu-latest
@@ -195,6 +202,15 @@ jobs:
       - name: Run measured UX tests
         continue-on-error: true
         run: pnpm exec playwright test --config playwright.ux.config.ts
+
+      # The report is optional here: without one there is nothing to check.
+      - name: Check measured UX QA counts
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if test -s test-results/ux-measured.json; then
+            node scripts/status/playwright-to-status.ts check test-results/ux-measured.json
+          fi
 
       - name: Upload measured UX results
         if: always()
@@ -296,8 +312,8 @@ jobs:
           for shard in 1 2 3 4; do
             report="browser-results/e2e-browser-shard-${shard}-of-4/e2e-browser.json"
             if ! test -s "$report"; then
-              echo "::notice::Browser report missing for shard $shard; status was not published"
-              exit 0
+              echo "::error::Browser report missing for shard $shard; status was not published"
+              exit 1
             fi
             reports+=("$report")
           done

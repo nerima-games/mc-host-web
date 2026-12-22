@@ -41,7 +41,12 @@ describe('nightly catalog shards', () => {
     const accepted = (content: string): boolean => {
       const report = join(directory, 'catalog.json')
       writeFileSync(report, content)
-      return execFileSync('bash', ['-c', `reports=("$1")\n${loop}echo accepted`, 'bash', report]).toString().trim() === 'accepted'
+      try {
+        return execFileSync('bash', ['-c', `reports=("$1")\n${loop}echo accepted`, 'bash', report]).toString().trim() === 'accepted'
+      } catch {
+        // The loop exits 1 for a rejected report.
+        return false
+      }
     }
     try {
       expect(accepted('{"suites":[],"errors":[]}')).toBe(true)

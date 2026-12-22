@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,11 +63,12 @@ describe('Playwright status conversion', () => {
 
   it('sums supplied QA counts once per test and refuses missing counts', () => {
     const counted = (count: string) => ({ ...passed, annotations: [{ type: 'qa-state-changes', description: count }] })
-    expect(qaStateChanges([report([counted('2'), counted('3')], ['ux:4', 'audit:HW2/gamepad'])])).toBe(5)
-    expect(qaStateChanges([report([passed])])).toBeUndefined()
-    expect(qaStateChanges([report([counted('-1')])])).toBeUndefined()
-    expect(qaStateChanges([report([skipped])])).toBe(0)
-    expect(qaStateChanges([report([passed], [])])).toBeUndefined()
+    expect(qaStateChanges([report([counted('2'), counted('3')], ['ux:4', 'audit:HW2/gamepad'])])).toMatchObject({ kind: 'counted', total: 5 })
+    expect(qaStateChanges([report([passed])])).toMatchObject({ kind: 'invalid', failures: [{ id: 'ux/4', file: 'e2e/pause.e2e.ts', line: 5 }] })
+    expect(qaStateChanges([report([counted('-1')])])).toMatchObject({ kind: 'invalid' })
+    expect(qaStateChanges([report([counted('9007199254740993')])])).toMatchObject({ kind: 'invalid' })
+    expect(qaStateChanges([report([skipped])])).toMatchObject({ kind: 'counted', total: 0, unmeasured: ['ux/4'] })
+    expect(qaStateChanges([report([passed], [])])).toEqual({ kind: 'no-targets' })
   })
 
   it('publishes failed and skipped checks when their QA counts are missing', () => {
@@ -125,7 +126,7 @@ describe('Playwright status conversion', () => {
       { type: 'qa-state-changes', description: '4' },
     ] }
     const reports = [report([counted], ['ledger:survival/placement']), report([passed], [])]
-    expect(qaStateChanges(reports)).toBe(4)
+    expect(qaStateChanges(reports)).toMatchObject({ kind: 'counted', total: 4 })
     expect(convert(reports, 'ci', measuredAt)).toMatchObject([
       { id: 'ledger/survival/placement', group: 'ledger' },
     ])
@@ -149,23 +150,82 @@ describe('Playwright status conversion', () => {
     expect(convert([report([passed], tags)], 'ci', measuredAt)).toEqual([])
   })
 
-  it('refuses output when a passed tagged test has no valid QA count', () => {
+  it('refuses output and fails when a passed tagged test has no valid QA count', () => {
     const dir = mkdtempSync(join(tmpdir(), 'status-convert-'))
     try {
-      for (const counts of [['0', '2'], ['0', undefined], [undefined, '2'], ['0', '-1']] as const) {
+      for (const counts of [['0', '2'], ['0', undefined], [undefined, '2'], ['0', '-1'], ['0', '9007199254740993']] as const) {
         const input = join(dir, 'report.json')
         const output = join(dir, `checks-${counts.join('-')}.json`)
         const tests = counts.map((count) => count === undefined ? passed : {
           ...passed, annotations: [{ type: 'qa-state-changes', description: count }],
         })
         writeFileSync(input, JSON.stringify(report(tests)))
-        const notice = execFileSync(process.execPath, ['scripts/status/playwright-to-status.ts', 'ci', output, input], { encoding: 'utf8' })
-        const complete = counts.every((count) => count !== undefined && count !== '-1')
+        const run = spawnSync(process.execPath, ['scripts/status/playwright-to-status.ts', 'ci', output, input], { encoding: 'utf8' })
+        const complete = counts.every((count) => count !== undefined && count !== '-1' && count !== '9007199254740993')
+        expect(run.status).toBe(complete ? 0 : 1)
         expect(existsSync(output)).toBe(complete)
         expect(existsSync(`${output}.qa`)).toBe(complete)
         if (complete) expect(readFileSync(`${output}.qa`, 'utf8')).toBe('2')
-        else expect(notice).toContain('::notice::')
+        else expect(run.stdout).toContain('::error file=e2e/pause.e2e.ts,line=5::ux/4')
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails with the file and line of the test whose QA count was removed from a passing run', () => {
+    // The table in the design: one passed test's annotation removed, the others kept.
+    const dir = mkdtempSync(join(tmpdir(), 'status-removed-'))
+    try {
+      const input = join(dir, 'report.json')
+      const output = join(dir, 'checks.json')
+      const counted = { ...passed, annotations: [{ type: 'qa-state-changes', description: '3' }] }
+      writeFileSync(input, JSON.stringify(report([counted, passed])))
+      const run = spawnSync(process.execPath, ['scripts/status/playwright-to-status.ts', 'ci', output, input], { encoding: 'utf8' })
+      expect(run.status).toBe(1)
+      expect(run.stdout).toContain('::error file=e2e/pause.e2e.ts,line=5::ux/4 pause: qa-state-changes 注記が無い')
+      expect(existsSync(output)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails ci and release when no test is tagged, and writes an empty nightly run', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'status-empty-'))
+    try {
+      const input = join(dir, 'report.json')
+      writeFileSync(input, JSON.stringify(report([passed], [])))
+      for (const workflow of ['ci', 'release'] as const) {
+        const output = join(dir, `${workflow}.json`)
+        const run = spawnSync(process.execPath, ['scripts/status/playwright-to-status.ts', workflow, output, input], { encoding: 'utf8' })
+        expect(run.status).toBe(1)
+        expect(existsSync(output)).toBe(false)
+      }
+      const output = join(dir, 'nightly.json')
+      const run = spawnSync(process.execPath, ['scripts/status/playwright-to-status.ts', 'nightly', output, input], { encoding: 'utf8' })
+      expect(run.status).toBe(0)
+      expect(readFileSync(output, 'utf8')).toBe('[]')
+      expect(readFileSync(`${output}.qa`, 'utf8')).toBe('0')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('checks only the QA counts with the check command and passes a run with no tagged test', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'status-check-'))
+    try {
+      const good = join(dir, 'good.json')
+      const bad = join(dir, 'bad.json')
+      const untagged = join(dir, 'untagged.json')
+      writeFileSync(good, JSON.stringify(report([{ ...passed, annotations: [{ type: 'qa-state-changes', description: '1' }] }])))
+      writeFileSync(bad, JSON.stringify(report([passed])))
+      writeFileSync(untagged, JSON.stringify(report([passed], [])))
+      const check = (...files: string[]) => spawnSync(process.execPath, ['scripts/status/playwright-to-status.ts', 'check', ...files], { encoding: 'utf8' })
+      expect(check(good, untagged).status).toBe(0)
+      expect(check(good, untagged).stdout).toBe('')
+      expect(check(bad).status).toBe(1)
+      expect(check(bad).stdout).toContain('::error file=e2e/pause.e2e.ts,line=5::')
+      expect(check(join(dir, 'missing.json')).status).not.toBe(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -185,7 +245,7 @@ describe('Playwright status conversion', () => {
   it('converts an actual CI report and passes the receiving schema', () => {
     // CI run 49007918371, shard 4; the fixture contains the ux-04 spec.
     const actual = JSON.parse(readFileSync(new URL('./fixtures/status/playwright-report.json', import.meta.url), 'utf8')) as ReturnType<typeof report>
-    expect(qaStateChanges([actual])).toBe(0)
+    expect(qaStateChanges([actual])).toMatchObject({ kind: 'counted', total: 0 })
     const checks = convert([actual], 'ci', measuredAt)
     expect(checks).toHaveLength(1)
     expect(checks[0]).toMatchObject({ id: 'ux/4', verdict: 'pass', testRef: { file: 'e2e/ux/ux-04-pause-within-one-frame.e2e.ts', line: 6 } })

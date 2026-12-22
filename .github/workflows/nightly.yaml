@@ -295,24 +295,14 @@ jobs:
           for report in "${reports[@]}"; do
             # Playwright still writes a report, with no suites, when it could not run at all.
             if ! test -s "$report" || ! jq -e '.errors == []' "$report" > /dev/null; then
-              echo "::notice::Report $report is missing or has run errors; status was not published"
-              exit 0
+              echo "::error::Report $report is missing or has run errors; status was not published"
+              exit 1
             fi
           done
+          # Writes nothing and exits 1 when a QA count is invalid; a run with no tagged test publishes [] with 0.
           node scripts/status/playwright-to-status.ts nightly status-checks.json "${reports[@]}"
-          if test -s status-checks.json.qa; then
-            echo "qa=$(cat status-checks.json.qa)" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # The converter writes nothing when no spec carries a check tag. That is
-          # an empty run, not a failed conversion, so it publishes no checks.
-          tagged="$(jq -s '[.. | objects | select(has("tests")) | (.tags // [])[] | select(test("^(ux|journey|catalog|ledger|audit):"))] | length' "${reports[@]}")"
-          if test "$tagged" -eq 0; then
-            echo '[]' > status-checks.json
-            echo "qa=0" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+          echo "qa=$(cat status-checks.json.qa)" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
 
       - name: Include recording analysis
         if: steps.convert.outputs.publish == 'true'
