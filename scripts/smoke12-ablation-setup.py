@@ -25,7 +25,11 @@ assert spec.count(start) == 1 and spec.count(end) == 1
 spec = spec.replace(start, '''    const diagnosticMode = process.env['SMOKE_ABLATION'] ?? 'baseline'
     const browser = page.context().browser()
     if (!browser) throw new Error('browser missing')
-    if (process.env['SMOKE_TRACE'] === '1') await browser.startTracing(page, { path: process.env['SMOKE_TRACE_PATH'], categories: ['toplevel', 'gpu', 'devtools.timeline'] })
+    if (diagnosticMode === 'small') {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('resize')))
+      await page.waitForTimeout(500)
+    }
+    if (process.env['SMOKE_TRACE'] === '1') await browser.startTracing(page, { path: process.env['SMOKE_TRACE_PATH'], categories: ['toplevel', 'gpu'] })
     const before = await page.evaluate((mode) => {
       const canvas = document.querySelector('canvas')!
       const gl = canvas.getContext('webgl2')
