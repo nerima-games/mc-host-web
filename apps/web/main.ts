@@ -82,7 +82,7 @@
  * block edits and mc-render meshing all observe the same mc-worldgen store;
  * dirty chunk notifications are the only render synchronization path.
  */
-import { Context, Effect, Layer, Option, Result, Schema, Scope } from 'effect'
+import { Context, Effect, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import { QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import {
   BlockAxis,
@@ -139,6 +139,7 @@ import {
   getPlayerMovementSpeedMultiplier,
   getHeldToolView,
   getSpyglassUse,
+  setUseHeld,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
   makeGameplayFrameStateForOwner,
   isDroppedItemBehaviour,
@@ -180,7 +181,7 @@ import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, 
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { initializeBonusChest } from './bonus-chest'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
-import { projectHeldToolInventory } from './held-tool-inventory'
+import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
@@ -1119,6 +1120,7 @@ const bootGame = async (
   const heldToolScreen = createHeldToolScreenView(document, gameShell)
   let heldToolScale = 1
   let heldToolSensitivityScale = 1
+  let heldUsePressed = false
   adapters.setReadFovScale(() => {
     canvas.setAttribute('data-fov-scale', String(heldToolScale))
     return heldToolScale
@@ -1129,9 +1131,10 @@ const bootGame = async (
     const player = yield* world.player.snapshot
     const storage = yield* world.inventory.storageSnapshot
     const dimension = player.state.pose.feetPosition.dimension
-    const observation = yield* Effect.result(getHeldToolView({
+    const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
+    const observation = heldSlotIndex === undefined ? Result.succeed({ kind: 'none' } as const) : yield* Effect.result(getHeldToolView({
       snapshot: Effect.succeed({
-        ...projectHeldToolInventory(storage.inventory.slots, inventoryInteractionState.selectedHotbarIndex.get()),
+        inventorySlots: storage.inventory.slots, heldSlotIndex,
         player: { dimension, position: player.state.pose.feetPosition, yawRadians: player.state.pose.yawRadians },
         time: yield* time.snapshot,
         spyglass: yield* getSpyglassUse(gameplayState),
@@ -1977,6 +1980,15 @@ const bootGame = async (
       h5b: h5bTickContext,
       h5c: h5cTickContext,
       runFrameStages,
+      updateHeldToolInput: (frame) => Effect.gen(function* () {
+        const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
+        yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)
+        const pressed = heldSlotIndex !== undefined && (frame?.useHeld ?? false)
+        if (pressed !== heldUsePressed) {
+          heldUsePressed = pressed
+          yield* setUseHeld(gameplayState, pressed)
+        }
+      }),
       drainChunkRenderFaults: () => drainChunkRenderFaults([...dimensionContexts.values()]),
       updateDebugOverlay: debugOverlay.update,
       failBoot,

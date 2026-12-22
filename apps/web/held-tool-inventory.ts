@@ -1,12 +1,7 @@
-import { HOTBAR_SIZE, HOTBAR_START, isHotbarIndex } from '@nerima-games/mc-sim'
-import type { HeldToolSnapshot } from '@nerima-games/mx-gameplay'
+import { HeldInventorySlotIndexSchema, type HeldInventorySlotIndex } from '@nerima-games/mx-gameplay'
+import { Result, Schema } from 'effect'
 
-export const projectHeldToolInventory = (
-  slots: HeldToolSnapshot['inventorySlots'],
-  selectedSlot: number,
-): Pick<HeldToolSnapshot, 'inventorySlots' | 'selectedSlot'> => {
-  if (slots.length !== HOTBAR_START + HOTBAR_SIZE || !isHotbarIndex(selectedSlot)) {
-    throw new RangeError('Invalid host inventory or hotbar selection')
-  }
-  return { inventorySlots: [...slots.slice(HOTBAR_SIZE), ...slots.slice(0, HOTBAR_SIZE)], selectedSlot }
+export const hostHeldSlotIndex = (selection: number): HeldInventorySlotIndex | undefined => {
+  const result = Schema.decodeUnknownResult(HeldInventorySlotIndexSchema)(selection)
+  return Result.isSuccess(result) && selection >= 0 && selection < 9 ? result.success : undefined
 }

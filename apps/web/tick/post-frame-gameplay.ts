@@ -16,6 +16,7 @@ import {
   isBucketItem,
   requestBlockPlacementCommand,
   requestPotatoFoodUse,
+  requestUseEmptyMap,
   requestEnderPearlThrow,
   requestTargetedBlockPlacement,
   requestTargetedBlockUse,
@@ -35,6 +36,7 @@ import {
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { WorldId } from '@nerima-games/mx-multiplayer'
+import { hostHeldSlotIndex } from '../held-tool-inventory'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
@@ -333,7 +335,8 @@ export const runTickPostFrameGameplay = (
       }
     }
     const specialInventory = Effect.runSync(world.inventory.snapshot)
-    const specialSelected = specialInventory.slots[h5aState.selectedHotbarIndex.get()]
+    const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
+    const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
       if (multiplayer !== undefined) {
         sendEntityCommand({ _tag: 'EnderPearlCommand' })
@@ -608,7 +611,11 @@ export const runTickPostFrameGameplay = (
       let shouldAttemptPlacement = selected !== undefined
         && !isGameplayUseItemType(selected.item)
 
-      if (selected !== undefined && isGameplayUseItemType(selected.item)) {
+      if (selected?.item === 'map' && multiplayer === undefined && heldSlotIndex !== undefined) {
+        increment(h5aState.nextItemUseRequestId)
+        yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
+        shouldAttemptPlacement = false
+      } else if (selected !== undefined && isGameplayUseItemType(selected.item)) {
         increment(h5aState.nextItemUseRequestId)
         const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
         if (selected.item === 'potato') {
@@ -1081,6 +1088,15 @@ export const runTickPostFrameGameplay = (
 
   const itemUseResults = Effect.runSync(drainItemUseResults(gameplayState))
   for (const result of itemUseResults) {
+    if ('action' in result && result.action === 'UseEmptyMap') {
+      if (result.success) {
+        markSessionDirty()
+        renderPlayerUi()
+      } else {
+        console.warn('Unable to create map', result.outcome)
+      }
+      continue
+    }
     if ('action' in result && result.action === 'AdvanceFurnace') {
       if (!('plan' in result)) {
         console.warn('Unable to advance furnace', result.failure)
