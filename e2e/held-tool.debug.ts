@@ -59,6 +59,21 @@ test('spyglass input restores FOV and HUD on release, blur and selection change'
   }
 })
 
+test('opens a targeted chest without consuming the held empty map', async ({ page }) => {
+  await clearDatabase(page)
+  await startGameSession(page, 'held-map-chest')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'gameplay.setPose', 105)
+  await give(page, 'map')
+  await lockPointer(page)
+  const canvas = page.locator('#game-canvas')
+  await canvas.hover()
+  await canvas.click({ button: 'right' })
+  await expect(page.locator('[data-mx-ui="chest-storage"]')).toBeVisible()
+  const snapshot = await callQa<{ inventory: { slots: Array<{ item: string; count: number } | null> } }>(page, 'gameplay.snapshot')
+  expect(snapshot.inventory.slots[0]).toMatchObject({ item: 'map', count: 1 })
+})
+
 test('creates a map through input and restores its identity after walking and saving', async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page, 'held-tool-map')
@@ -86,6 +101,26 @@ test('creates a map through input and restores its identity after walking and sa
   }).toBeGreaterThan(0.1)
   await page.keyboard.up('KeyW')
   await callQa(page, 'persistence.flush')
+  const exploredPixels = await page.evaluate(async (mapId) => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('tsumiki-lands')
+      request.addEventListener('success', () => resolve(request.result), { once: true })
+      request.addEventListener('error', () => reject(request.error), { once: true })
+    })
+    try {
+      const record = await new Promise<unknown>((resolve, reject) => {
+        const request = database.transaction('saves').objectStore('saves').get('mc-compose/session/held-tool-map/head')
+        request.addEventListener('success', () => resolve(request.result), { once: true })
+        request.addEventListener('error', () => reject(request.error), { once: true })
+      }) as { envelope?: { payload?: { state?: { maps?: { maps: Array<{ id: number; pixels: string }> } } } } }
+      const pixels = record.envelope?.payload?.state?.maps?.maps.find((map) => map.id === mapId)?.pixels
+      if (pixels === undefined) throw new Error('Persisted map is missing')
+      return Array.from(atob(pixels)).filter((pixel) => pixel.charCodeAt(0) !== 0).length
+    } finally {
+      database.close()
+    }
+  }, id)
+  expect(exploredPixels).toBeGreaterThan(0)
   await page.reload()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const after = await callQa<Snapshot>(page, 'gameplay.snapshot')
