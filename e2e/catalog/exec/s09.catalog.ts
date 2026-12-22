@@ -82,6 +82,9 @@ const conclude = (checked: number, defects: readonly string[], uncovered: string
 test('G-20 redstone parts place, react to a torch, and survive reload and travel', { tag: ['@catalog:t2/G-20'] }, async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
+  const events: string[] = []
+  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) events.push(`navigated ${frame.url()}`) })
+  page.on('console', (message) => { if (message.text().includes('[vite]')) events.push(message.text()) })
   await boot(page, 'catalog-s09-g20')
   const base = await stand(page)
   const parts = PARTS.map((block, index) => ({ block, x: base.x - 14 + (index % 5) * 6, y: base.y + 8, z: base.z - 12 + Math.floor(index / 5) * 6 }))
@@ -104,11 +107,16 @@ test('G-20 redstone parts place, react to a torch, and survive reload and travel
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
   defects.push(...await readBack(page, driven.map((cell) => ({ ...cell, label: `${cell.label} after reload` }))))
 
-  await callQa(page, 'gameplay.seedPortalEncounter')
-  await advance(page, 2)
-  await stand(page)
-  await advance(page, 2)
-  defects.push(...await readBack(page, driven.map((cell) => ({ ...cell, label: `${cell.label} after far travel` }))))
+  events.length = 0
+  try {
+    await callQa(page, 'gameplay.seedPortalEncounter')
+    await advance(page, 2)
+    await stand(page)
+    await advance(page, 2)
+    defects.push(...await readBack(page, driven.map((cell) => ({ ...cell, label: `${cell.label} after far travel` }))))
+  } catch (error) {
+    defects.push(`far travel: ${String(error).slice(0, 200)}; events: ${events.join(' | ').slice(0, 400)}`)
+  }
   defects.push(...errors.map((error) => `page error: ${error}`))
 
   conclude(PARTS.length * 4 + 1, defects, 'lever, button and plate inputs, repeater and observer delays, dispenser, dropper, hopper, comparator outputs, multiplayer')
@@ -124,10 +132,11 @@ test('X-11 every redstone part beside every other part in six directions', { tag
   let excluded = 0
   DIRECTIONS.forEach(([dx, dy, dz], direction) => {
     PARTS.forEach((first, row) => {
+      // Pairs stay inside the 3x3 loaded chunks, x and z in [-16, 31].
       PARTS.forEach((second, column) => {
         // A powered piston moves what is in front of it, so no expected state holds here.
         if ((first === 'piston' && second === 'redstone_torch') || (first === 'redstone_torch' && second === 'piston')) { excluded += 1; return }
-        const origin = { x: base.x - 30 + column * 4, y: base.y + 8 + direction * 4, z: base.z - 30 + row * 4 }
+        const origin = { x: base.x - 23 + column * 3, y: base.y + 8 + direction * 4, z: base.z - 25 + row * 3 }
         const pair = [
           { block: first, ...origin, other: second, towardOther: dy },
           { block: second, x: origin.x + dx, y: origin.y + dy, z: origin.z + dz, other: first, towardOther: -dy },

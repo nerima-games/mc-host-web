@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util'
+
 import { expect, type Locator, type Page } from '@playwright/test'
 
 import { callQa } from '../../helpers/qa'
@@ -28,7 +30,7 @@ const checker = () => {
       try {
         await probe()
       } catch (error) {
-        defects.push(`${label}: ${String(error).split('\n')[0]!}`)
+        defects.push(`${label}: ${stripVTControlCharacters(String(error)).replace(/\s+/g, ' ').slice(0, 300)}`)
       }
     },
   }

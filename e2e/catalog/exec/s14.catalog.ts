@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util'
+
 import { expect, type Page } from '@playwright/test'
 
 import { callQa } from '../../helpers/qa'
@@ -8,14 +10,18 @@ type Audio = { readonly cueIds: readonly string[]; readonly captions: readonly {
 const running = (page: Page): Promise<void> =>
   expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
 
-const boot = async (page: Page, session: string, mode: 'survival' | 'creative'): Promise<void> => {
-  await page.goto(`/?session=${session}&create=1&name=${session}&mode=${mode}`)
-  await running(page)
+const lockPointer = async (page: Page): Promise<void> => {
   await page.locator('#game-canvas').hover()
   await page.evaluate(() => {
     Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => document.querySelector('#game-canvas') })
     document.dispatchEvent(new Event('pointerlockchange'))
   })
+}
+
+const boot = async (page: Page, session: string, mode: 'survival' | 'creative'): Promise<void> => {
+  await page.goto(`/?session=${session}&create=1&name=${session}&mode=${mode}`)
+  await running(page)
+  await lockPointer(page)
 }
 
 const audio = (page: Page): Promise<Audio> => callQa<Audio>(page, 'audio.snapshot')
@@ -30,21 +36,25 @@ test('G-14 every sound cue rings with its caption', { tag: ['@catalog:t2/G-14'] 
     checked += cues.length * 2
     try {
       await act()
+    } catch (error) {
+      defects.push(`${cues.join()}: action failed: ${stripVTControlCharacters(String(error)).replace(/\s+/g, ' ').slice(0, 300)}`)
+    }
+    try {
       await expect.poll(async () => {
         const state = await audio(page)
         rung = state.cueIds
         captioned = new Set([...captioned, ...state.captions.map((caption) => caption.cueId)])
         return cues.every((cue) => rung.includes(cue) && captioned.has(cue))
       }, { timeout: 20_000, intervals: [100] }).toBe(true)
-    } catch (error) {
+    } catch {
       for (const cue of cues) {
-        if (!rung.includes(cue)) defects.push(`${cue} never rang`)
-        else if (!captioned.has(cue)) defects.push(`${cue} rang without a caption`)
+        if (!rung.includes(cue)) defects.push(`${cue} never rang (rang: ${rung.join()})`)
+        else if (!captioned.has(cue)) defects.push(`${cue} rang without a caption (captioned: ${[...captioned].join()})`)
       }
-      if (cues.every((cue) => rung.includes(cue) && captioned.has(cue))) defects.push(`${cues.join()}: ${String(error).split('\n')[0]!}`)
     }
   }
   const click = async (button: 'left' | 'right', until: () => Promise<unknown>): Promise<void> => {
+    await lockPointer(page)
     await page.mouse.down({ button })
     try {
       await until()
@@ -58,8 +68,8 @@ test('G-14 every sound cue rings with its caption', { tag: ['@catalog:t2/G-14'] 
   await expectCues(['inventoryOpen'], () => page.keyboard.press('KeyE'))
   await expectCues(['inventoryClose'], () => page.keyboard.press('KeyE'))
   await expectCues(['playerHurt'], () => callQa(page, 'gameplay.damage'))
-  await expectCues(['rainAmbient'], () => callQa(page, 'gameplay.setWeather'))
-  await expectCues(['footstepGrass'], async () => {
+  // The smoke fixture lays a stone floor.
+  await expectCues(['footstepStone'], async () => {
     await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
     await page.keyboard.down('KeyW')
     await page.waitForTimeout(5_000)
@@ -84,5 +94,5 @@ test('G-14 every sound cue rings with its caption', { tag: ['@catalog:t2/G-14'] 
 
   test.info().annotations.push({ type: 'catalog-checked', description: `${String(checked)} checks, ${String(defects.length)} failed` })
   expect(defects, `${String(defects.length)} of ${String(checked)} checks failed`).toEqual([])
-  test.skip(true, `checked ${String(checked)}, none failed; not checked: mobHurt, enchant, levelUp, achievementUnlock, thunderClap, the other footsteps, volume and panning`)
+  test.skip(true, `checked ${String(checked)}, none failed; not checked: rainAmbient (the weather command only makes thunder), mobHurt, enchant, levelUp, achievementUnlock, thunderClap, the other footsteps, volume and panning`)
 })

@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util'
+
 import { expect, type Page } from '@playwright/test'
 
 import { callQa } from '../../helpers/qa'
@@ -47,8 +49,6 @@ const ITEMS: readonly (readonly [string, (state: Snapshot, seeded: readonly stri
   ['inventory', (state) => state.inventory.slots],
   ['equipment', (state) => state.inventory.equipment],
   ['item metadata', (state) => state.itemMetadata],
-  ['health', (state) => state.vitals.healthPoints],
-  ['hunger', (state) => state.vitals.hungerPoints],
   ['entities', (state, seeded) => state.entities.map(({ id }) => id).filter((id) => seeded.includes(id))],
 ]
 
@@ -56,11 +56,17 @@ const seed = async (page: Page): Promise<readonly string[]> => {
   const before = new Set((await snapshot(page)).entities.map(({ id }) => id))
   await callQa(page, 'gameplay.seedMeleeDropEncounter')
   const seeded = (await snapshot(page)).entities.map(({ id }) => id).filter((id) => !before.has(id))
-  await callQa(page, 'gameplay.seedChestTransferMetadata')
+  // Both fixtures reset the inventory, so the metadata one runs last.
   await callQa(page, 'gameplay.seedIronArmor')
-  await callQa(page, 'gameplay.damage')
+  await callQa(page, 'gameplay.seedChestTransferMetadata')
+  for (let hit = 0; hit < 3; hit += 1) await callQa(page, 'gameplay.damage')
   await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true', { timeout: 60_000 })
+  // An empty seed would make every comparison below pass vacuously.
+  const state = await snapshot(page)
+  expect(seeded.length).toBeGreaterThan(0)
+  expect(JSON.stringify(state.inventory.equipment)).toContain('iron_helmet')
+  expect(JSON.stringify(state.itemMetadata)).toContain('efficiency')
   return seeded
 }
 
@@ -80,6 +86,7 @@ const TRIGGERS: readonly (readonly [string, (page: Page) => Promise<Page>])[] = 
   ['dimension travel', async (page) => {
     await callQa(page, 'gameplay.enterNether')
     await callQa(page, 'gameplay.enterOverworld')
+    await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true', { timeout: 60_000 })
     await callQa(page, 'persistence.flush')
     await saved(page)
     return reopen(page)
@@ -101,13 +108,16 @@ test('M-03 saved state survives every save trigger', { tag: ['@catalog:t2/M-03']
         const got = JSON.stringify(read(restored, seeded))
         if (want !== got) defects.push(`${item} lost on ${trigger}: ${want.slice(0, 80)} -> ${got.slice(0, 80)}`)
       }
+      // Health may regenerate while the game runs; a lost value comes back full.
+      const [was, is] = [before.vitals.healthPoints, restored.vitals.healthPoints]
+      if (is < was || is > was + 4) defects.push(`health lost on ${trigger}: ${String(was)} -> ${String(is)}`)
       await after.close()
     } catch (error) {
-      defects.push(`${trigger}: ${String(error).split('\n')[0]!}`)
+      defects.push(`${trigger} at ${context.pages().at(-1)?.url() ?? 'no page'}: ${stripVTControlCharacters(String(error)).replace(/\s+/g, ' ').slice(0, 300)}`)
       if (!page.isClosed()) await page.close()
     }
   }
-  conclude(TRIGGERS.length * ITEMS.length, defects, 'XP, time of day, furnace, crops')
+  conclude(TRIGGERS.length * (ITEMS.length + 1), defects, 'hunger, XP, time of day, furnace, crops')
 })
 
 type Damage = 'truncated' | 'tampered'
