@@ -31,11 +31,17 @@ const memoryStorage = (entries: Map<string, SaveEnvelope>): StorageService => ({
   keys: Effect.sync(() => [...entries.keys()].map(SaveKey)),
 })
 
-/** Records of a survival world whose first inventory slots hold `slots`, written by the host's own save code. */
+export type CatalogSave = {
+  readonly records: ReadonlyArray<CatalogRecord>
+  /** Why the game refused a slot's enchantments, by slot index; such a slot holds the plain item. */
+  readonly refused: ReadonlyMap<number, string>
+}
+
+/** A survival world whose first inventory slots hold `slots`, written by the host's own save code. */
 export const catalogRecords = (
   fixture: FixtureFile,
   slots: ReadonlyArray<SlotSpec>,
-): ReadonlyArray<CatalogRecord> => {
+): CatalogSave => {
   const source = new Map(fixture.records.map((record) => [record.key, record.envelope]))
   const head = Option.getOrThrow(Effect.runSync(
     loadSession(fixture.sessionId).pipe(Effect.provide(Layer.succeed(StoragePort, memoryStorage(source)))),
@@ -45,6 +51,7 @@ export const catalogRecords = (
     slots: Array.from({ length: INVENTORY_SLOT_COUNT }, (_, index) => stacks[index]),
   })
   const enchantedItems: Record<string, string> = {}
+  const refused = new Map<number, string>()
   slots.forEach((slot, index) => {
     const wanted = Object.entries(slot.enchantments ?? {}).filter(([, level]) => level > 0)
     if (wanted.length === 0) return
@@ -53,8 +60,8 @@ export const catalogRecords = (
       durability: storage.inventoryDurability[index] ?? null,
       enchantments: wanted.map(([id, level]) => ({ id: id as EnchantmentId, level: Result.getOrThrow(EnchantmentLevel.result(level)) })),
     })
-    if (!encoded.ok) throw new Error(`cannot enchant ${slot.item}: ${JSON.stringify(encoded.issues)}`)
-    enchantedItems[String(index)] = encoded.encoded
+    if (encoded.ok) enchantedItems[String(index)] = encoded.encoded
+    else refused.set(index, encoded.issues.map((issue) => issue.reason).join(', '))
   })
   const written = new Map<string, SaveEnvelope>()
   Effect.runSync(saveSession({
@@ -68,5 +75,5 @@ export const catalogRecords = (
     },
     chunks: [],
   }).pipe(Effect.provide(Layer.succeed(StoragePort, memoryStorage(written)))))
-  return [...written].map(([key, envelope], seq) => ({ key, seq, envelope }))
+  return { records: [...written].map(([key, envelope], seq) => ({ key, seq, envelope })), refused }
 }

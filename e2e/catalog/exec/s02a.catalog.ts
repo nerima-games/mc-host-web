@@ -168,9 +168,10 @@ const noteWindow = (mined: Mined): void => {
   test.info().annotations.push({ type: 'mining-window-ticks', description: String(mined.atMost - mined.atLeast) })
 }
 
-const open = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<void> => {
-  await openSave(page, slots)
+const open = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<ReadonlyMap<number, string>> => {
+  const refused = await openSave(page, slots)
   await lockPointer(page)
+  return refused
 }
 
 /** Problems with one mining attempt's duration; empty when the expected time lies within what was observed. */
@@ -212,9 +213,14 @@ for (const block of MINEABLE) {
     const levelGroups = toolGroups(block, efficiency)
     for (const [index, group] of levelGroups.entries()) {
       test(`t3/X-01 efficiency ${String(efficiency)}: ${block}${part(index, levelGroups.length)}`, { tag: '@catalog:t3/X-01' }, async ({ page }) => {
-        await open(page, toolSlots(block, { efficiency }))
+        const refused = await open(page, toolSlots(block, { efficiency }))
         const problems: string[] = []
         for (const [slot, tier] of group) {
+          const reason = refused.get(slot)
+          if (reason !== undefined) {
+            problems.push(`${tier.name}: efficiency ${reason}`)
+            continue
+          }
           const expected = expectedTicks(block, tier, efficiency)
           const mined = await mine(page, block, slot, limitFor(expected))
           noteWindow(mined)
@@ -232,28 +238,34 @@ const FORTUNE_TRIES = 30
 for (const ore of ORES) {
   test(`t3/X-02 fortune and silk touch: ${ore}`, { tag: '@catalog:t3/X-02' }, async ({ page }) => {
     const problems: string[] = []
-    const limit = limitFor(expectedTicks(ore, TIERS[6], 0))
-    const plain = possibleDrops(ore, { heldTier: 'netherite' })
+    // Diamond harvests every ore.
+    const limit = limitFor(expectedTicks(ore, TIERS[5], 0))
+    const plain = possibleDrops(ore, { heldTier: 'diamond' })
     const base = Math.max(...[...plain.values()].flatMap((drops) => Object.values(drops)))
     for (let fortune = 0; fortune <= 3; fortune += 1) {
       for (const silk of [false, true]) {
         const label = `fortune ${String(fortune)}${silk ? ' with silk touch' : ''}`
+        const refused = await open(page, [{ item: 'diamond_pickaxe', enchantments: { fortune, silk_touch: silk ? 1 : 0 } }])
+        // The two exclude each other, so these rows are judged by the game refusing the pair.
+        if (silk && fortune > 0) {
+          if (!refused.has(0)) problems.push(`${label}: the game accepted both enchantments`)
+          continue
+        }
+        const reason = refused.get(0)
+        if (reason !== undefined) { problems.push(`${label}: ${reason}`); continue }
         const wanted = silk
           ? new Map([[dropKey({ [ore]: 1 }), { [ore]: 1 }]])
-          : possibleDrops(ore, { heldTier: 'netherite', fortuneLevel: fortune })
-        await open(page, [{ item: 'netherite_pickaxe', enchantments: { fortune, silk_touch: silk ? 1 : 0 } }])
+          : possibleDrops(ore, { heldTier: 'diamond', fortuneLevel: fortune })
         const tries = silk || fortune === 0 ? 1 : FORTUNE_TRIES
         let multiplied = false
-        for (let attempt = 0; attempt < tries && !multiplied; attempt += 1) {
+        let wrong = false
+        for (let attempt = 0; attempt < tries && !multiplied && !wrong; attempt += 1) {
           const mined = await mine(page, ore, 0, limit)
-          if (!mined.broke) { problems.push(`${label}: did not break`); break }
-          if (!wanted.has(dropKey(mined.drops))) {
-            problems.push(`${label}: drops ${JSON.stringify(mined.drops)}, expected one of ${JSON.stringify([...wanted.values()])}`)
-            break
-          }
+          wrong = !mined.broke || !wanted.has(dropKey(mined.drops))
+          if (wrong) problems.push(`${label}: ${mined.broke ? `drops ${JSON.stringify(mined.drops)}, expected one of ${JSON.stringify([...wanted.values()])}` : 'did not break'}`)
           multiplied = Object.values(mined.drops).some((count) => count > base)
         }
-        if (tries > 1 && !multiplied) problems.push(`${label}: no extra drop in ${String(tries)} breaks`)
+        if (tries > 1 && !multiplied && !wrong) problems.push(`${label}: no extra drop in ${String(tries)} breaks`)
       }
     }
     expect(problems).toEqual([])

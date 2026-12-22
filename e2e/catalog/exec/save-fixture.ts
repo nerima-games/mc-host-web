@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { STORAGE_NAMESPACE } from '../../../apps/web/storage-namespace'
-import { CATALOG_SESSION_ID, catalogRecords, type SlotSpec } from '../../../test/fixtures/catalog-save'
+import { CATALOG_SESSION_ID, catalogRecords, type CatalogSave, type SlotSpec } from '../../../test/fixtures/catalog-save'
 import { clearDatabase } from '../../helpers/database'
 import { readFixture } from '../../helpers/open-fixture'
 
@@ -9,8 +9,8 @@ import { readFixture } from '../../helpers/open-fixture'
  * Replaces the host's IndexedDB with a world carrying `slots` and opens it. Like
  * `openFixture`, it writes from outside the game, so no QA command runs.
  */
-export const openSave = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<void> => {
-  const records = catalogRecords(readFixture('F01'), slots)
+export const openSave = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<CatalogSave['refused']> => {
+  const { records, refused } = catalogRecords(readFixture('F01'), slots)
   await clearDatabase(page)
   await page.evaluate(({ databaseName, entries }) =>
     new Promise<void>((resolve, reject) => {
@@ -32,4 +32,5 @@ export const openSave = async (page: Page, slots: ReadonlyArray<SlotSpec>): Prom
   await page.waitForFunction(() =>
     document.body.getAttribute('data-mc-compose-route') === 'session'
     && Number(document.body.getAttribute('data-frames')) > 0)
+  return refused
 }
