@@ -920,83 +920,84 @@ test('kills a hostile with a left click and collects its dropped item', { tag: C
   const canvas = page.locator('#game-canvas')
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
 
-  await canvas.hover()
-  const { before, seeded: seededSnapshot } = await page.evaluate(async () => {
-    const transport = window.__NERIMA_GAMES_QA__
-    if (transport === undefined) throw new Error('missing QA transport')
-    const results = await Promise.all([
-      transport.dispatch('gameplay', 'snapshot', null),
-      transport.dispatch('gameplay', 'seedMeleeDropEncounter', null),
-    ])
-    const snapshots = results.map((result) => {
-      if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
-      return result.value as GameplaySnapshot
+  // A creeper drops zero to two gunpowder, so kill fresh ones until one drops: the pickup
+  // below then has a drop to observe on every run.
+  const killSeededCreeper = async () => {
+    await canvas.hover()
+    const { before, seeded: seededSnapshot } = await page.evaluate(async () => {
+      const transport = window.__NERIMA_GAMES_QA__
+      if (transport === undefined) throw new Error('missing QA transport')
+      const results = await Promise.all([
+        transport.dispatch('gameplay', 'snapshot', null),
+        transport.dispatch('gameplay', 'seedMeleeDropEncounter', null),
+      ])
+      const snapshots = results.map((result) => {
+        if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
+        return result.value as GameplaySnapshot
+      })
+      return { before: snapshots[0]!, seeded: snapshots[1]! }
     })
-    return { before: snapshots[0]!, seeded: snapshots[1]! }
-  })
-  const baselineIds = new Set(before.entities.map(({ id }) => id))
-  const added = seededSnapshot.entities.filter(({ id }) => !baselineIds.has(id))
-  expect(added.map(({ kind, healthPoints }) => ({ kind, healthPoints })))
-    .toEqual([{ kind: 'creeper', healthPoints: 1 }])
-  const creeperId = added[0]!.id
-  expect(seededSnapshot.inventory.slots[0]).toEqual({
-    item: 'wooden_sword',
-    count: 1,
-    components: Result.getOrThrow(itemComponents('wooden_sword')),
-  })
-  expect(seededSnapshot.inventory.durability[0]).toEqual({
-    current: 59,
-    max: 59,
-  })
-  const gunpowderBefore = inventoryCount(seededSnapshot, 'gunpowder')
-
-  // Headless Chromium's SwiftShader backend cannot grant pointer lock. Model
-  // the granted state, then use a real canvas click for the attack itself.
-  await page.evaluate(() => {
-    const gameCanvas = document.querySelector<HTMLCanvasElement>('#game-canvas')
-    if (gameCanvas === null) throw new Error('missing game canvas')
-    Object.defineProperty(document, 'pointerLockElement', {
-      configurable: true,
-      get: () => gameCanvas,
+    const baselineIds = new Set(before.entities.map(({ id }) => id))
+    const added = seededSnapshot.entities.filter(({ id }) => !baselineIds.has(id))
+    expect(added.map(({ kind, healthPoints }) => ({ kind, healthPoints })))
+      .toEqual([{ kind: 'creeper', healthPoints: 1 }])
+    const creeperId = added[0]!.id
+    expect(seededSnapshot.inventory.slots[0]).toEqual({
+      item: 'wooden_sword',
+      count: 1,
+      components: Result.getOrThrow(itemComponents('wooden_sword')),
     })
-    document.dispatchEvent(new Event('pointerlockchange'))
-  })
-  await page.mouse.down({ button: 'left' })
-  await page.waitForTimeout(250)
-  await page.mouse.up({ button: 'left' })
+    expect(seededSnapshot.inventory.durability[0]).toEqual({
+      current: 59,
+      max: 59,
+    })
+    const gunpowderBefore = inventoryCount(seededSnapshot, 'gunpowder')
 
-  await expect.poll(async () => {
-    const current = await snapshot(page)
-    return current.entities.filter((entity) => entity.id === creeperId)
-  }).toEqual([])
-  await expect
-    .poll(
-      async () =>
-        (await snapshot(page)).inventory.durability[0]?.current ?? null,
-    )
-    .toBe(58)
+    // Headless Chromium's SwiftShader backend cannot grant pointer lock. Model
+    // the granted state, then use a real canvas click for the attack itself.
+    await grantPointerLock(page)
+    await page.mouse.down({ button: 'left' })
+    await page.waitForTimeout(250)
+    await page.mouse.up({ button: 'left' })
 
-  const drops = (await snapshot(page)).mobDrops.filter((drop) => drop.source === creeperId)
-  expect(drops.length).toBeLessThanOrEqual(1)
-  if (drops.length > 0) {
-    const drop = drops[0]!
-    expect(drop.item).toBe('gunpowder')
-    expect(drop.count).toBeGreaterThan(0)
-    expect(drop.count).toBeLessThanOrEqual(2)
-    await page.keyboard.down('KeyW')
-    try {
-      await expect.poll(async () => {
-        const current = await snapshot(page)
-        return {
-          droppedItems: current.entities.filter((entity) =>
-            entity.kind === 'dropped_item' && !baselineIds.has(entity.id)
-          ).length,
-          gunpowder: inventoryCount(current, 'gunpowder'),
-        }
-      }).toEqual({ droppedItems: 0, gunpowder: gunpowderBefore + drop.count })
-    } finally {
-      await page.keyboard.up('KeyW')
-    }
+    await expect.poll(async () => {
+      const current = await snapshot(page)
+      return current.entities.filter((entity) => entity.id === creeperId)
+    }).toEqual([])
+    await expect
+      .poll(
+        async () =>
+          (await snapshot(page)).inventory.durability[0]?.current ?? null,
+      )
+      .toBe(58)
+
+    const drops = (await snapshot(page)).mobDrops.filter((drop) => drop.source === creeperId)
+    expect(drops.length).toBeLessThanOrEqual(1)
+    return { baselineIds, gunpowderBefore, drop: drops[0] }
+  }
+
+  let kill = await killSeededCreeper()
+  for (let attempt = 1; attempt < 12 && kill.drop === undefined; attempt += 1) {
+    kill = await killSeededCreeper()
+  }
+  const { baselineIds, gunpowderBefore, drop } = kill
+  expect(drop, 'one of twelve creepers drops gunpowder').toBeDefined()
+  expect(drop!.item).toBe('gunpowder')
+  expect(drop!.count).toBeGreaterThan(0)
+  expect(drop!.count).toBeLessThanOrEqual(2)
+  await page.keyboard.down('KeyW')
+  try {
+    await expect.poll(async () => {
+      const current = await snapshot(page)
+      return {
+        droppedItems: current.entities.filter((entity) =>
+          entity.kind === 'dropped_item' && !baselineIds.has(entity.id)
+        ).length,
+        gunpowder: inventoryCount(current, 'gunpowder'),
+      }
+    }).toEqual({ droppedItems: 0, gunpowder: gunpowderBefore + drop!.count })
+  } finally {
+    await page.keyboard.up('KeyW')
   }
 
   expect(faults.pageErrors).toEqual([])

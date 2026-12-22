@@ -1,4 +1,6 @@
 import { expect, type Page } from '@playwright/test'
+import { sealSaveEnvelope, type SaveEnvelope } from '@nerima-games/mc-save'
+import { Result } from 'effect'
 import { test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
@@ -15,7 +17,7 @@ type GameplaySnapshot = {
   readonly dead: boolean
   readonly pose: { readonly feetPosition: Position }
   readonly target: { readonly position: Position; readonly block: number | null }
-  readonly vitals: NutritionSnapshot
+  readonly vitals: NutritionSnapshot & { readonly healthPoints: number; readonly lastDamageCause: string | null }
   readonly fall: { readonly grounded: boolean }
 }
 
@@ -48,6 +50,72 @@ const startRunningGame = async (page: Page, sessionId: string): Promise<void> =>
   await startGameSession(page, sessionId)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 }
+
+// Reaching an empty hunger bar by play takes hundreds of jumps, so the saved session is
+// rewritten while no game document is open, and the host then loads it as any other save.
+const emptySavedHunger = async (page: Page, sessionId: string): Promise<void> => {
+  await callQa(page, 'persistence.flush')
+  const resetDocument = '/__e2e__/empty-hunger'
+  await page.route(`**${resetDocument}`, (route) => route.fulfill({
+    status: 200,
+    contentType: 'text/html',
+    body: '<!doctype html><title>Empty hunger</title>',
+  }), { times: 1 })
+  await page.goto(resetDocument)
+
+  const key = `mc-compose/session/${encodeURIComponent(sessionId)}/head`
+  const record = await page.evaluate((recordKey) => new Promise<unknown>((resolve, reject) => {
+    const open = indexedDB.open('tsumiki-lands')
+    open.addEventListener('error', () => reject(open.error), { once: true })
+    open.addEventListener('success', () => {
+      const request = open.result.transaction('saves').objectStore('saves').get(recordKey)
+      request.addEventListener('error', () => reject(request.error), { once: true })
+      request.addEventListener('success', () => {
+        open.result.close()
+        resolve(request.result)
+      }, { once: true })
+    }, { once: true })
+  }), key) as { readonly envelope: SaveEnvelope }
+  const { format, version, payload } = record.envelope
+  const saved = payload as { readonly state: { readonly vitals: object } }
+  const envelope = Result.getOrThrow(sealSaveEnvelope({
+    format,
+    version,
+    payload: {
+      ...saved,
+      state: { ...saved.state, vitals: { ...saved.state.vitals, hungerPoints: 0, saturation: 0 } },
+    },
+  }))
+
+  await page.evaluate((next) => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('tsumiki-lands')
+    open.addEventListener('error', () => reject(open.error), { once: true })
+    open.addEventListener('success', () => {
+      const transaction = open.result.transaction('saves', 'readwrite')
+      transaction.objectStore('saves').put(next)
+      transaction.addEventListener('error', () => reject(transaction.error), { once: true })
+      transaction.addEventListener('complete', () => {
+        open.result.close()
+        resolve()
+      }, { once: true })
+    }, { once: true })
+  }), { ...record, envelope })
+}
+
+test('an empty hunger bar starves the player', { tag: ['@ledger:survival/hunger'] }, async ({ page }) => {
+  const sessionId = 'hunger-starvation-e2e'
+  await startRunningGame(page, sessionId)
+  await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
+  await until(page, 'player settles on the flat QA floor', (current) => current.fall.grounded)
+  await emptySavedHunger(page, sessionId)
+
+  await startRunningGame(page, sessionId)
+  const starving = await snapshot(page)
+  expect(starving.vitals.hungerPoints).toBe(0)
+  const starved = await until(page, 'starvation damages health twice', (current) =>
+    current.vitals.healthPoints <= starving.vitals.healthPoints - 2)
+  expect(starved.vitals.lastDamageCause).toBe('starvation')
+})
 
 test('jumping, sprinting, and mining each spend hunger exhaustion', { tag: ['@ledger:survival/hunger'] }, async ({ page }) => {
   await startRunningGame(page, 'hunger-activity-e2e')
