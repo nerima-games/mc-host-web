@@ -244,6 +244,7 @@ import {
 import {
   EMPTY_BLOCK_BREAK_COUNTERS,
   type BlockBreakCounters,
+  type CountedSlots,
 } from './mining-completion'
 import {
   consumeNativeInput,
@@ -879,6 +880,7 @@ const bootGame = async (
     readonly dimension: Dimension
     readonly position: { readonly x: number; readonly y: number; readonly z: number }
     readonly blockId: number
+    readonly slotsBefore: CountedSlots
   }> = []
 
   const {
@@ -1116,8 +1118,8 @@ const bootGame = async (
   //
   // mx-ui exposes UiMount, but this host also owns specialized furnace, chest,
   // anvil, enchanting, and trade overlays, so it composes those screens here.
-  const { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, statusEffectsHud, swimmingHud, projectileHud, sleepHud } = createHostScreenViews({
-    hudParent, inventoryParent, tradeParent, brewingParent,
+  const { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud } = createHostScreenViews({
+    hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
   })
@@ -1474,7 +1476,7 @@ const bootGame = async (
     storageContext,
     audio,
     inputApi,
-    setMotion: (motion) => { hud.setMotion(motion); crosshair.setMotion(motion) },
+    setMotion: (motion) => { hud.setMotion(motion); crosshair.setMotion(motion); captionView.setMotion(motion) },
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
     renderOnboarding: () => renderHostOnboarding(onboarding),
@@ -1959,7 +1961,7 @@ const bootGame = async (
         adapters: { ...adapters, placementAudio },
         uiFrameState,
         fpsValue,
-        captionsParent,
+        captionView,
         observedMobDrops,
         pendingItemUses,
         pendingBlockUses,

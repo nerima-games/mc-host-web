@@ -149,7 +149,7 @@ test('shows a damage caption without requiring autoplay unlock', { tag: CATALOG_
 
   await callQa<unknown>(page, 'gameplay.damage')
 
-  await expect(page.getByTestId('sound-caption')).toHaveAttribute('data-cue-id', 'playerHurt')
+  await expect(page.getByTestId('sound-captions').locator('[data-mx-ui="caption-text"]').first()).toHaveText('You were hurt')
   const audio = await callQa<AudioSnapshot>(page, 'audio.snapshot')
   expect(audio.cueIds).toContain('playerHurt')
   expect(audio.captions).toContainEqual(expect.objectContaining({
@@ -974,6 +974,7 @@ test('kills a hostile with a left click and collects its dropped item', { tag: C
           (await snapshot(page)).inventory.durability[0]?.current ?? null,
       )
       .toBe(58)
+    expect((await callQa<AudioSnapshot>(page, 'audio.snapshot')).cueIds).toContain('entityHit')
 
     const drops = (await snapshot(page)).mobDrops.filter((drop) => drop.source === creeperId)
     expect(drops.length).toBeLessThanOrEqual(1)

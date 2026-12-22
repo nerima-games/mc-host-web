@@ -172,7 +172,6 @@ export type HostFrameState = {
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly framesTotal: MutableState<number>
   readonly ticksTotal: MutableState<number>
-  readonly renderedCaptionSignature: MutableState<string | undefined>
 }
 
 export const createHostFrameState = (): HostFrameState => ({
@@ -181,5 +180,4 @@ export const createHostFrameState = (): HostFrameState => ({
   previousFrameSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   framesTotal: createMutableState(0),
   ticksTotal: createMutableState(0),
-  renderedCaptionSignature: createMutableState<string | undefined>(undefined),
 })

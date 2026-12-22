@@ -104,6 +104,7 @@ export type H5bPostFrameContext = {
     readonly dimension: import('../session-persistence').SessionState['dimension']
     readonly position: import('../session-persistence').SessionPosition
     readonly blockId: number
+    readonly slotsBefore: import('../mining-completion').CountedSlots
   }>
   readonly pendingMiningToolDamage: Array<{
     readonly dimension: import('../session-persistence').SessionState['dimension']

@@ -523,19 +523,24 @@
         right: 18px;
         bottom: 52px;
         z-index: 25;
+        pointer-events: none;
+      }
+
+      #sound-captions [data-mx-ui='captions'] {
         display: grid;
         justify-items: end;
         gap: 5px;
         max-width: min(360px, calc(100vw - 36px));
-        pointer-events: none;
       }
 
-      .sound-caption {
+      #sound-captions [data-mx-ui='caption-line'] {
         padding: 5px 9px;
         border-right: 3px solid rgba(255, 255, 255, 0.75);
-        background: rgba(0, 0, 0, 0.68);
-        color: #f0f0f0;
         text-shadow: 0 1px 1px #000;
+      }
+
+      #sound-captions [data-mx-ui='caption-arrow']:not(:empty) {
+        margin-right: 6px;
       }
 
       /* Below the boot, multiplayer, and touch menu controls on the left edge,
@@ -825,13 +830,7 @@
       <div id="trade-root" hidden></div>
       <div id="brewing-root" hidden></div>
       <div id="session-onboarding" data-testid="session-onboarding"></div>
-      <div
-        id="sound-captions"
-        role="status"
-        aria-live="polite"
-        aria-atomic="false"
-        data-testid="sound-captions"
-      ></div>
+      <div id="sound-captions" data-testid="sound-captions"></div>
       <div id="fps-counter" hidden>FPS: <span id="fps-value">0</span></div>
       <output id="multiplayer-status" role="status" aria-live="polite" hidden></output>
       <section id="multiplayer-chat" aria-label="Multiplayer chat" hidden>

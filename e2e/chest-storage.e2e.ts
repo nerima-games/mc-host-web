@@ -179,6 +179,9 @@ test('moves, persists, and spills chest contents', { tag: CATALOG_TAGS.concat('@
     components: Result.getOrThrow(itemComponents('oak_log')),
   })
   expect(snapshot.inventory.durability[pickedUpSlot]).toBeNull()
+
+  const audio = await callQa<{ readonly cueIds: ReadonlyArray<string> }>(page, 'audio.snapshot')
+  expect(audio.cueIds).toEqual(expect.arrayContaining(['blockBreak', 'itemPickup']))
 })
 
 test('moves chest item metadata without merging incompatible stacks', { tag: CATALOG_TAGS.concat('@ledger:crafting/chest') }, async ({ page }) => {

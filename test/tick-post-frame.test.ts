@@ -60,6 +60,7 @@ import {
   advanceWitherRuntime,
   damageRuntimeWither,
   initialWitherRuntimeState,
+  summonRuntimeWither,
 } from '@nerima-games/mc-server/shared'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -103,6 +104,7 @@ const isLegacyGameplayItemType = (
 ): item is LegacyGameplayItemType => item !== 'arrow' && item !== 'bow'
 
 const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
+  const playedCues: string[] = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
@@ -302,7 +304,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     bowDamage: gameplay.bowDamage,
     bowDamageWithEnchantments: gameplay.bowDamageWithEnchantments,
     advanceFootstepRuntime,
-    audio: { play: () => undefined },
+    audio: { play: (cueId) => { playedCues.push(cueId) } },
     advanceWitherRuntime,
     damageRuntimeWither,
     advanceProjectileRuntime,
@@ -350,6 +352,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
 
   return {
     context,
+    playedCues,
     lastMeleeHitAtSecs,
     coordinator,
     generated,
@@ -516,6 +519,7 @@ describe('tick post-frame processing', () => {
     expect(result.deadAfterFrame).toBe(false)
     expect(appleCountAfter).toBe(appleCountBefore + 2)
     expect(harness.customNames.get(String(appleSlot))).toBe('Field apples')
+    expect(harness.playedCues).toEqual(['itemPickup'])
     expect(harness.droppedItemMetadata.has(metadataKey)).toBe(false)
     expect(remainingDropIds).toEqual([])
     expect(harness.sessionDirtyCount()).toBe(1)
@@ -889,6 +893,36 @@ describe('tick post-frame processing', () => {
     }
   })
 
+  it.each([
+    ['charging', []],
+    ['airborne', ['entityHit']],
+  ] as const)('sounds a melee hit on a %s wither only when it takes damage', async (phase, cues) => {
+    const harness = await makeContext(cell(false))
+    const pose = Effect.runSync(harness.context.h5a.world.player.pose)
+    const summoned = Result.getOrThrow(summonRuntimeWither(initialWitherRuntimeState(), 'overworld', {
+      ...pose.feetPosition,
+      z: PositionAxis(pose.feetPosition.z - 2),
+    }))
+    harness.context.state.witherRuntimeState.set({
+      ...summoned,
+      withers: summoned.withers.map((wither) => ({ ...wither, state: { ...wither.state, phase } })),
+    })
+    harness.context.state.projectileRuntimeState.set(initialProjectileRuntimeState())
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      advanceWitherRuntime: (state) => Result.succeed({ state, meleeDamage: 0, explosions: [] }),
+    }
+
+    runTickPostFrame(context, {
+      frame: { ...harness.input, attackTriggered: true },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(harness.primaryAttackConsumed.get()).toBe(true)
+    expect(harness.playedCues).toEqual(cues)
+  })
+
   it('persists advanced projectile state when targeting fails with a typed error', async () => {
     const harness = await makeContext(cell(false))
     const advanced = initialProjectileRuntimeState()
@@ -1143,12 +1177,14 @@ describe('tick post-frame processing', () => {
     ]))
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBeUndefined()
+    expect(harness.playedCues).toEqual([])
     Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
       ...results,
       { requestId: 'melee-attack-2', success: true as const, target: { id: EntityId('mx-gameplay:test-target'), distance: 2 } },
     ]))
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
+    expect(harness.playedCues).toEqual(['entityHit'])
   })
 
   it.each([['a miss before the hit', ['miss', 'hit']], ['a miss after the hit', ['hit', 'miss']]] as const)(
@@ -1284,7 +1320,7 @@ describe('tick post-frame processing', () => {
       ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
     }
-    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop })
+    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop, slotsBefore: [] })
     Effect.runSync(gameplay.requestPotatoHarvest(context.h5a.gameplayState, 'retry-harvest', at, 0.25))
     const frame = { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 }
 
@@ -1305,7 +1341,10 @@ describe('tick post-frame processing', () => {
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
   })
 
-  it('records and completes a fixed creative block-break request', async () => {
+  it.each([
+    ['records and completes a fixed creative block-break request', false, ['blockBreak']],
+    ['sounds a pickup when the loot of a confirmed break went straight into the inventory', true, ['blockBreak', 'itemPickup']],
+  ] as const)('%s', async (_name, looted, cues) => {
     const harness = await makeContext(cell(false))
     const position = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
     await Effect.runPromise(harness.generated.worldgenChunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
@@ -1338,15 +1377,18 @@ describe('tick post-frame processing', () => {
     expect(harness.canvasAttributes.get('data-breaks-requested')).toBe('1')
     expect(context.pendingBlockBreakConfirmations).toHaveLength(1)
     expect(context.h5a.state.redstoneDirty.get()).toBe(true)
+    expect(harness.playedCues).toEqual([])
 
     await Effect.runPromise(harness.generated.worldgenChunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
     await Effect.runPromise(harness.generated.chunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
+    if (looted) Effect.runSync(context.h5a.world.inventory.add('stone', 1))
     runTickPostFrame(context, {
       frame: { ...harness.input, attackTriggered: false, attackHeld: false },
       movement: inOverworldMovement(harness.movement),
       ticksTotal: 6,
     })
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
+    expect(harness.playedCues).toEqual(cues)
   })
 
   it('applies a projectile impact with fixed entity damage and knockback', async () => {

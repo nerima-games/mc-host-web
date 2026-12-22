@@ -11,7 +11,8 @@ import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import * as gameplay from '@nerima-games/mx-gameplay'
-import { makeUiFrameState } from '@nerima-games/mx-ui'
+import { makeUiFrameState, type CaptionLineView } from '@nerima-games/mx-ui'
+import { AudioCaptionText, SoundCueId, type CaptionEvent } from '@nerima-games/mc-audio'
 
 import { DEFAULT_PLAYER_SETTINGS } from '../apps/web/settings'
 import { IDLE_BOW_USE } from '../apps/web/bow-use'
@@ -223,7 +224,9 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   const crosshairCalls: Array<MonotonicTimeSecs> = []
   const syncRenderedEntitiesCalls = cell(0)
   const weatherPresentations: Array<{ readonly weather: string; readonly nowSecs: MonotonicTimeSecs }> = []
-  const captionRenders = cell(0)
+  const captionRenders: ReadonlyArray<string>[] = []
+  const playedCues: string[] = []
+  const visibleCaptionEvents: CaptionEvent[] = []
   const debugOverlayUpdates: Array<number | undefined> = []
   const fpsValue = { textContent: '' }
   const projectileHud = { textContent: '', hidden: true }
@@ -342,7 +345,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   } as unknown as H5cTickContext['h5b']
   const emptyEvents = Effect.succeed([])
   const adapters = {
-    audio: { visible: () => [] },
+    audio: { visible: () => visibleCaptionEvents, play: (cueId: string) => { playedCues.push(cueId) } },
     endAudio: { update: () => undefined },
     getReadAudioListenerForward: () => ({ x: 0, y: 0, z: -1 }),
     drainEndAudioEvents: () => [],
@@ -411,7 +414,12 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     adapters,
     uiFrameState,
     fpsValue,
-    captionsParent: { replaceChildren: () => captionRenders.state.set(captionRenders.get() + 1) },
+    captionView: {
+      render: (lines: ReadonlyArray<CaptionLineView>) => {
+        captionRenders.push(lines.map((line) => line.text))
+        return Result.void
+      },
+    },
     pendingItemUses: new Map(),
     pendingBlockUses: new Map(),
     pendingBlockPlacements: new Map(),
@@ -427,7 +435,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   } as unknown as H5cTickContext['services']
   const state: H5cTickContext['state'] = {
     framesTotal: cell(41).state,
-    renderedCaptionSignature: cell<string | undefined>(undefined).state,
     nextFishingRoll: cell(0).state,
     mountedVehicleId: cell<string | undefined>(undefined).state,
     activeBrewingStandAt: cell<SessionPosition | undefined>(undefined).state,
@@ -489,6 +496,8 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     syncRenderedEntitiesCalls,
     weatherPresentations,
     captionRenders,
+    playedCues,
+    visibleCaptionEvents,
     debugOverlayUpdates,
     fpsValue,
     projectileHud,
@@ -1435,6 +1444,33 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('sounds a non-lethal dragon hit and stays silent for damage the defeated dragon ignores', async () => {
+    await withHarness({ dimension: 'end' }, (harness) => {
+      for (const cx of [-1, 0]) {
+        for (const cz of [-1, 0]) Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(cx, cz)))
+      }
+      const encounter = harness.context.h5a.gameplayState.enderDragonEncounter
+      const damageAndRunFrame = (amount: number) => {
+        const damage = Effect.runSync(encounter.damageByPlayer(amount))
+        runTickPostFrameGameplay(harness.context, {
+          frame: harness.frame,
+          movement: harness.movement,
+          postFrame: harness.postFrame,
+          nowSecs: MonotonicTimeSecs(2),
+        })
+        return damage
+      }
+      const hits = () => harness.playedCues.filter((cue) => cue === 'entityHit')
+
+      expect(damageAndRunFrame(10)).toMatchObject({ _tag: 'Applied', state: { health: 190 } })
+      expect(hits()).toHaveLength(1)
+      expect(damageAndRunFrame(200)).toMatchObject({ _tag: 'Applied', state: { phase: 'dead' } })
+      expect(hits()).toHaveLength(2)
+      expect(damageAndRunFrame(10)).toMatchObject({ _tag: 'Rejected', reason: 'dragon-defeated' })
+      expect(hits()).toHaveLength(2)
+    })
+  })
+
   it('applies the dragon defeat events to the portal and reward state', async () => {
     await withHarness({ dimension: 'end' }, (harness) => {
       for (const cx of [-1, 0]) {
@@ -1451,6 +1487,7 @@ describe('tick post-frame gameplay processing', () => {
       })
 
       expect(harness.context.state.dragonEggRewarded.get()).toBe(true)
+      expect(harness.playedCues).toContain('entityHit')
       expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
       expect(harness.worldWriteBatches).toHaveLength(1)
       const edits = harness.worldWriteBatches[0]?.edits
@@ -1592,13 +1629,35 @@ describe('frame presentation split from the tick', () => {
       expect(harness.syncRenderedEntitiesCalls.get()).toBe(0)
       expect(harness.playerUiCalls.get()).toBe(0)
       expect(harness.crosshairCalls).toEqual([])
-      expect(harness.captionRenders.get()).toBe(0)
+      expect(harness.captionRenders).toEqual([])
       expect(harness.weatherPresentations).toEqual([])
       expect(harness.context.state.framesTotal.get()).toBe(41)
       expect(harness.attributes.has('data-frames')).toBe(false)
       expect(harness.fpsValue.textContent).toBe('')
       expect(harness.projectileHud).toEqual({ textContent: '', hidden: true })
       expect(harness.debugOverlayUpdates).toEqual([])
+    })
+  })
+
+  it('renders the visible captions through the caption view', async () => {
+    await withHarness({}, (harness) => {
+      harness.visibleCaptionEvents.push({
+        cueId: SoundCueId('blockBreak'),
+        text: AudioCaptionText('Block breaks'),
+        reason: 'audible',
+        atSecs: MonotonicTimeSecs(2),
+      })
+      Effect.runSync(runFramePresentation({
+        ...harness.presentationContext,
+        services: {
+          ...harness.presentationContext.services,
+          playerSettings: () => ({ ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: true }),
+        },
+      }, presentationFrame))
+      Effect.runSync(runFramePresentation(harness.presentationContext, presentationFrame))
+
+      // The second frame has captions disabled, which empties the view.
+      expect(harness.captionRenders).toEqual([['Block breaks'], []])
     })
   })
 
@@ -1609,7 +1668,7 @@ describe('frame presentation split from the tick', () => {
       expect(harness.syncRenderedEntitiesCalls.get()).toBe(1)
       expect(harness.playerUiCalls.get()).toBe(1)
       expect(harness.crosshairCalls).toEqual([MonotonicTimeSecs(2)])
-      expect(harness.captionRenders.get()).toBe(1)
+      expect(harness.captionRenders).toEqual([[]])
       expect(harness.weatherPresentations).toEqual([{
         weather: Effect.runSync(harness.context.services.weather.snapshot).weather,
         nowSecs: MonotonicTimeSecs(2),

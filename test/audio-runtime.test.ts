@@ -24,7 +24,6 @@ import { Effect, type Layer, Result } from 'effect'
 import {
   announceConfirmedPlacements,
   announceInventoryTransition,
-  captionRenderSignature,
   horizontalListenerForward,
   makeAudioRuntime,
   makePlacementAudioLatch,
@@ -238,21 +237,6 @@ describe('web audio runtime', () => {
     await Promise.resolve()
 
     expect(lifecycle.unlocks).toBe(2)
-  })
-
-  it('uses all rendered caption fields in a stable signature', () => {
-    const caption = {
-      cueId: SoundCueId('playerHurt'),
-      text: AudioCaptionText('Player hurt'),
-      reason: 'gate-blocked' as const,
-      atSecs: MonotonicTimeSecs(12),
-    }
-
-    expect(captionRenderSignature([caption])).toBe(captionRenderSignature([{ ...caption }]))
-    expect(captionRenderSignature([caption])).not.toBe(
-      captionRenderSignature([{ ...caption, atSecs: MonotonicTimeSecs(13) }]),
-    )
-    expect(captionRenderSignature([])).not.toBe(captionRenderSignature([caption]))
   })
 
   it('keeps the cue request when the audio backend defects', async () => {

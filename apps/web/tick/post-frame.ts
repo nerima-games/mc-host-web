@@ -1,11 +1,13 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Cause, Effect, Exit, Option, Ref, Result } from 'effect'
-import { AngleRadians, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
+import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
+import { inventoryGained, type CountedSlots } from '../mining-completion'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -192,6 +194,9 @@ export const runTickPostFrame = (
     // Missing ids are a dependency invariant violation, not an air fallback.
     const playerPosition = Effect.runSync(playerApi.pose).feetPosition
     const playerDimension = Effect.runSync(playerApi.dimension)
+    const slotsAfterGameplay: CountedSlots = pendingBlockBreakConfirmations.length === 0
+      ? []
+      : (yield* world.inventory.snapshot).slots
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
@@ -279,6 +284,7 @@ export const runTickPostFrame = (
           emit: undefined,
         })))
       }
+      playAudioEvent(audio, { kind: 'pickup' })
       markSessionDirty()
       renderPlayerUi()
     }
@@ -331,12 +337,25 @@ export const runTickPostFrame = (
           pending.blockId === Option.getOrThrow(blockIdOf('potato_crop'))
           && retryingHarvestPositions.has(blockPositionKeyOf(blockPosition(pending.position.x, pending.position.y, pending.position.z)))
         ) {
-          pendingBlockBreakConfirmations.push(pending)
+          pendingBlockBreakConfirmations.push({ ...pending, slotsBefore: (yield* world.inventory.snapshot).slots })
         }
         continue
       }
       blockBreakCounters = nextBlockBreakCounters
       canvas.setAttribute('data-breaks-completed', String(blockBreakCounters.completed))
+      playAudioEvent(
+        audio,
+        { kind: 'mining', blockType: Result.getOrThrow(blockTypeOfId(BlockId(pending.blockId))) },
+        {
+          position: position(
+            PositionAxis(pending.position.x + 0.5),
+            PositionAxis(pending.position.y + 0.5),
+            PositionAxis(pending.position.z + 0.5),
+          ),
+        },
+      )
+      // Gameplay puts mining loot straight into the inventory, so no dropped item announces it.
+      if (inventoryGained(pending.slotsBefore, slotsAfterGameplay)) playAudioEvent(audio, { kind: 'pickup' })
       if (
         pending.blockId === Option.getOrThrow(blockIdOf('chest')) ||
         pending.blockId === Option.getOrThrow(blockIdOf('shulker_box')) ||
@@ -492,7 +511,10 @@ export const runTickPostFrame = (
     // attack. Drain the results before dimension reset clears the outboxes. Gameplay wears the
     // weapon per swing; the host keeps only when the last swing landed, for the crosshair pulse.
     const meleeResults = yield* drainMeleeAttackResults(gameplayState)
-    if (meleeResults.some((result) => result.success)) state.lastMeleeHitAtSecs.set(nowSecs)
+    if (meleeResults.some((result) => result.success)) {
+      state.lastMeleeHitAtSecs.set(nowSecs)
+      playAudioEvent(audio, { kind: 'attack' })
+    }
 
     // mx-gameplay removes a broken tool from the inventory without reporting it, so metadata
     // left on a now-empty inventory slot would pass to the next item stored there. Only
@@ -977,6 +999,11 @@ export const runTickPostFrame = (
             'melee',
           ))
           witherRuntimeState = result.state
+          // A charging wither ignores damage; only a hit that lands is audible.
+          const survivor = result.state.withers.find((wither) => wither.id === target.wither.id)
+          if (result.death !== undefined || (survivor !== undefined && survivor.state.healthPoints < target.wither.state.healthPoints)) {
+            playAudioEvent(audio, { kind: 'attack' }, { position: target.wither.state.feetPosition })
+          }
           if (result.death !== undefined) {
             Effect.runSync(spawnDroppedItems(entityManager, [{
               item: result.death.drop.item,
@@ -1120,7 +1147,12 @@ export const runTickPostFrame = (
               Effect.runSync(
                 requestPotatoHarvest(gameplayState, requestId, target.position, Math.random()),
               )
-              pendingBlockBreakConfirmations.push({ dimension, position: target.position, blockId: target.blockId })
+              pendingBlockBreakConfirmations.push({
+                dimension,
+                position: target.position,
+                blockId: target.blockId,
+                slotsBefore: (yield* world.inventory.snapshot).slots,
+              })
               pendingItemUses.set(requestId, {
                 kind: 'harvest',
                 dimension,
@@ -1143,6 +1175,7 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
+                slotsBefore: (yield* world.inventory.snapshot).slots,
               })
               if (
                 !isCreativeMode && (

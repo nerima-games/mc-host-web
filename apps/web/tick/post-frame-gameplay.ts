@@ -33,6 +33,7 @@ import {
   type FishingRod,
   type FishingSession,
 } from '@nerima-games/mx-gameplay'
+import { captionLines } from '@nerima-games/mx-ui'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { WorldId } from '@nerima-games/mx-multiplayer'
@@ -57,7 +58,7 @@ import {
   type SleepCommand,
 } from '@nerima-games/mc-server/shared'
 import { REDSTONE_PLACEMENT_ITEMS } from '../qa-fixtures'
-import { captionRenderSignature } from '../audio-runtime'
+import { playAudioEvent } from '../audio-runtime'
 import type {
   H5cFramePresentationContext,
   H5cFramePresentationInput,
@@ -1284,6 +1285,7 @@ export const runTickPostFrameGameplay = (
         break
       case 'DragonDamagedByPlayer':
         queueEndAudio('dragonHurt', endDragonWorldPosition())
+        playAudioEvent(adapters.audio, { kind: 'attack' }, { position: endDragonWorldPosition() })
         break
     }
   }
@@ -1330,7 +1332,7 @@ export const runFramePresentation = <DebugOverlayFailure>(
     adapters: { audio },
     uiFrameState,
     fpsValue,
-    captionsParent,
+    captionView,
   } = services
   const pose = yield* playerApi.pose
   const dimension = yield* playerApi.dimension
@@ -1348,18 +1350,7 @@ export const runFramePresentation = <DebugOverlayFailure>(
   renderPlayerUi()
   renderCrosshair(nowSecs)
   const captions = playerSettings().captionsEnabled ? audio.visible(KernelMonotonicTimeSecs(nowSecs)) : []
-  const nextCaptionSignature = captionRenderSignature(captions)
-  if (nextCaptionSignature !== state.renderedCaptionSignature.get()) {
-    captionsParent.replaceChildren(...captions.map((caption) => {
-      const row = document.createElement('div')
-      row.className = 'sound-caption'
-      row.dataset['cueId'] = caption.cueId
-      row.setAttribute('data-testid', 'sound-caption')
-      row.textContent = caption.text
-      return row
-    }))
-    state.renderedCaptionSignature.set(nextCaptionSignature)
-  }
+  Result.getOrThrow(captionView.render(captionLines(captions, KernelMonotonicTimeSecs(nowSecs))))
 
   state.framesTotal.set(state.framesTotal.get() + 1)
   fpsValue.textContent = String(Math.round(Effect.runSync(Ref.get(uiFrameState.fpsCounter)).fps))

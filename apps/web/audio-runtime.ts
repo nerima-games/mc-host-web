@@ -17,7 +17,6 @@ import { type ClockPort, type MonotonicTimeSecs, type Position } from '@nerima-g
 import { Effect, type Layer, Result } from 'effect'
 
 export {
-  captionRenderSignature,
   horizontalListenerForward,
   pruneExpiredCaptionEvents,
   type AudioEvent,
