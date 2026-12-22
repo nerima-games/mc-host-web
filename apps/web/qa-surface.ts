@@ -1,4 +1,6 @@
 import { type MutableState } from './mutable-state'
+import { encodeAutopilotObservation } from './autopilot-observation-wire'
+import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
 import { beginPressurePlateObservation } from './pressure-plate-observation'
 /**
  * The QA surface, extracted out of `bootGame` so `main.ts` shrinks toward pure
@@ -42,6 +44,8 @@ import {
   type ClockService,
   type Position as Vec3,
   EnchantmentLevel,
+  SimulationTickSchema,
+  WorldPositionSchema,
 } from '@nerima-games/mc-kernel'
 import {
   biomeFor,
@@ -84,6 +88,8 @@ import {
   type BrewingServiceApi,
   type WorldCommitCoordinatorApi,
   type WorldCommitCoordinatorError,
+  type TimeServiceApi,
+  ReplicatedPlayerPoseSchema,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -124,6 +130,7 @@ import {
   type ItemUseResult,
   type MobDropEvent,
   type SurvivalHungerRuntimeApi,
+  observeForAutopilot,
 } from '@nerima-games/mx-gameplay'
 import {
   WorldId,
@@ -438,6 +445,7 @@ type QaSurfaceDeps = {
     readonly getWitherRuntimeState: () => WitherRuntimeState
     readonly getEnvironmentalContactDamageState: () => EnvironmentalContactDamageState
     readonly getSimulationElapsedSecs: () => number
+    readonly time: Pick<TimeServiceApi, 'snapshot'>
     readonly inventoryOpen: MutableState<boolean>
     readonly getInventoryMode: () => InventoryMode
     readonly tradeOpen: MutableState<boolean>
@@ -594,6 +602,39 @@ export const observeQaBrewing = (
 ): Effect.Effect<Effect.Success<BrewingServiceApi['snapshot']>, Effect.Error<BrewingServiceApi['snapshot']>> =>
   service.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, coordinator))
 
+/**
+ * The autopilot's view of the host, in the wire form `decodeAutopilotObservation` reads.
+ * The host has no source of goal signals, so `goals` reports none observed.
+ */
+export const observeHostAutopilot = (
+  input: Pick<Parameters<typeof observeForAutopilot>[0], 'storage' | 'vitals' | 'time' | 'getBlock'> & {
+    readonly simulationElapsedSecs: number
+    readonly dimension: string
+    readonly pose: { readonly feetPosition: Vec3; readonly yawRadians: number; readonly pitchRadians: number }
+    readonly entities: ReadonlyArray<Pick<Parameters<typeof observeForAutopilot>[0]['entities'][number], 'id' | 'kind'> & {
+      readonly feetPosition: Vec3
+    }>
+  },
+): Effect.Effect<unknown, Schema.SchemaError> => Effect.gen(function* () {
+  const { simulationElapsedSecs, dimension, pose, entities, ...observed } = input
+  const decodedPose = yield* Schema.decodeUnknownEffect(ReplicatedPlayerPoseSchema)({
+    ...pose,
+    feetPosition: { ...pose.feetPosition, dimension },
+  })
+  const decodedEntities = yield* Effect.forEach(entities, ({ id, kind, feetPosition }) => Effect.map(
+    Schema.decodeUnknownEffect(WorldPositionSchema)({ ...feetPosition, dimension }),
+    (position) => ({ id, kind, position }),
+  ))
+  const observation = yield* observeForAutopilot({
+    ...observed,
+    pose: decodedPose,
+    tick: SimulationTickSchema.make(Math.round(simulationElapsedSecs / FIXED_TICK_SECS)),
+    entities: decodedEntities,
+    goals: {},
+  })
+  return yield* encodeAutopilotObservation(observation)
+})
+
 /** Every fully qualified operation name in a composed namespace table. */
 export const qaCatalogOf = (namespaces: ReadonlyArray<ModuleQaNamespace>): ReadonlyArray<string> =>
   namespaces.flatMap(({ name, observe, command }) =>
@@ -690,6 +731,18 @@ export const makeQaSurface = (
       namespace: 'gameplay',
       observe: {
         snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
+        autopilotObservation: frameEffectOperation('autopilotObservation', () => Effect.gen(function* () {
+          return yield* observeHostAutopilot({
+            simulationElapsedSecs: getSimulationElapsedSecs(),
+            pose: yield* playerApi.pose,
+            dimension: yield* playerApi.dimension,
+            storage: yield* world.inventory.storageSnapshot,
+            vitals: yield* world.vitals.snapshot,
+            time: yield* time.snapshot,
+            entities: (yield* world.entities.snapshot).entities,
+            getBlock: currentChunkStore.getBlock,
+          })
+        })),
         stickyPistonSnapshot: frameOperation('stickyPistonSnapshot', Schema.Null, () => stickyPistonSnapshot()),
         redstoneFixturesSnapshot: frameOperation('redstoneFixturesSnapshot', Schema.Null, () => redstoneFixturesSnapshot()),
         railTrackSnapshot: frameOperation('railTrackSnapshot', Schema.Null, () => railTrackSnapshot()),
@@ -1313,6 +1366,7 @@ export const makeQaSurface = (
     getWitherRuntimeState,
     getEnvironmentalContactDamageState,
     getSimulationElapsedSecs,
+    time,
     inventoryOpen,
     getInventoryMode,
     tradeOpen,

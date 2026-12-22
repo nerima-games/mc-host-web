@@ -314,6 +314,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
     expect([...catalog].sort()).toEqual([
       'render.snapshotLighting',
       'gameplay.snapshot',
+      'gameplay.autopilotObservation',
       'gameplay.stickyPistonSnapshot',
       'gameplay.redstoneFixturesSnapshot',
       'gameplay.railTrackSnapshot',

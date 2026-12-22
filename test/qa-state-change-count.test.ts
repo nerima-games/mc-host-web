@@ -1,14 +1,47 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('../apps/web/session-persistence', () => ({ SESSION_FORMAT_VERSION: 3 }))
+vi.mock('../apps/web/session-persistence', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../apps/web/session-persistence')>(),
+  SESSION_FORMAT_VERSION: 3,
+}))
 
-import { Effect, Layer, Schema } from 'effect'
-import { QaNamespaceNameSchema, QaOperationNameSchema } from '@nerima-games/mc-kernel'
+import { Effect, Layer, Result, Schema } from 'effect'
+import { BlockId, EntityIdSchema, position, PositionAxis, QaNamespaceNameSchema, QaOperationNameSchema } from '@nerima-games/mc-kernel'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
+import { SPAWN_PLAYER_VITALS } from '@nerima-games/mx-gameplay'
+import { itemStack } from '@nerima-games/mc-sim'
+import { decodeAutopilotObservation } from '../apps/web/autopilot-observation-wire'
 import { READ_ONLY_QA } from '../apps/web/qa-read-only'
 import { makePerfNamespace } from '../apps/web/qa-perf'
 import { createHostQaTeardown } from '../apps/web/entrypoints/host-qa'
-import { installQaDispatch, installQaSurfaceDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, type QaDispatchTransport } from '../apps/web/qa-surface'
+import { installQaDispatch, installQaSurfaceDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, observeHostAutopilot, type QaDispatchTransport } from '../apps/web/qa-surface'
+
+describe('autopilot observation', () => {
+  it('survives the JSON transport with empty slots, visible blocks and entities', async () => {
+    const storage = {
+      inventory: {
+        slots: Array.from({ length: 36 }, (_, index) =>
+          index === 1 ? Result.getOrThrow(itemStack('oak_log', 2)) : undefined),
+      },
+      inventoryDurability: Array.from({ length: 36 }, () => null),
+      equipment: { slots: { head: null, chest: null, legs: null, feet: null, offhand: null } },
+    }
+    const encoded = await Effect.runPromise(observeHostAutopilot({
+      simulationElapsedSecs: 1,
+      dimension: 'overworld',
+      pose: { feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)), yawRadians: 0, pitchRadians: 0 },
+      storage: storage as never,
+      vitals: SPAWN_PLAYER_VITALS,
+      time: { ticks: 0, dayLengthTicks: 24_000 } as never,
+      entities: [{ id: EntityIdSchema.make('cow-1'), kind: 'cow' as never, feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(2.5)) }],
+      getBlock: (at) => Effect.succeed({ _tag: 'Block', block: BlockId(at.x === 0 && at.y === 64 && at.z === 1 ? 1 : 0) }),
+    }))
+    const decoded = decodeAutopilotObservation(JSON.parse(JSON.stringify(encoded)))
+    expect(decoded.tick).toBe(20)
+    expect(decoded.storage.inventory.slots).toEqual(storage.inventory.slots)
+    expect(decoded.blocks.map(({ position }) => position)).toEqual([{ x: 0, y: 64, z: 1 }])
+  })
+})
 
 describe('QA state change count', () => {
   it('does not count audio.scene observations as state changes', async () => {

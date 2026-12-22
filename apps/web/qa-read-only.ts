@@ -3,6 +3,7 @@ export const READ_ONLY_QA = [
   'perf.memory',
   'render.snapshotLighting',
   'gameplay.snapshot',
+  'gameplay.autopilotObservation',
   'gameplay.stickyPistonSnapshot',
   'gameplay.redstoneFixturesSnapshot',
   'gameplay.railTrackSnapshot',

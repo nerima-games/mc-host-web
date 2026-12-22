@@ -1596,6 +1596,7 @@ const bootGame = async (
       observedMobDrops,
       inventoryInteraction,
       redstoneRuntime,
+      time,
       sessionMetadata,
       isCreativeMode,
       portalLandingSearchBlocks: PORTAL_LANDING_SEARCH_BLOCKS,
