@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { CANVAS_CENTER_X, TURN_PIXELS, sweepView } from '../perf/browser'
 import { type ConditionEvidence, verifyConditions } from '../perf/conditions'
-import { isRingReady, observeTeleport, readCatalog, readPlayer, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording } from '../perf/observe'
+import { observeTeleport, readCatalog, readPlayer, readReadiness, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording } from '../perf/observe'
 import { startGameSession } from './helpers/session'
 import { E2E_PERF_DEBUG_BASE_URL } from '../playwright.config'
 
@@ -43,7 +43,7 @@ test.describe('performance observations', () => {
     await expect.poll(async () => {
       await sweepView(page, CANVAS_CENTER_X, 1)
       await sweepView(page, CANVAS_CENTER_X + TURN_PIXELS, -1)
-      return isRingReady(page, distance)
+      return (await readReadiness(page, distance)).ready
     }, { timeout: 30_000 }).toBe(true)
 
     const before = await readPlayer(page)
@@ -56,7 +56,7 @@ test.describe('performance observations', () => {
     const evidence: ConditionEvidence = {
       catalog,
       start,
-      teleport: await observeTeleport(page, { dx: 0, dz: -200 }),
+      teleports: [await observeTeleport(page, { dx: 0, dz: -200 })],
       window: { ...recording, after, before, commandsAfter, commandsBefore, distance, scenario: 'verified' },
     }
     expect(verifyConditions(evidence), JSON.stringify(evidence)).toMatchObject({ realInput: 'set', teleport: 'set' })

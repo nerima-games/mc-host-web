@@ -1,3 +1,4 @@
+import { type Direction, movementVerdict } from './readiness'
 import type { ChunkUploadState } from '@nerima-games/mc-render'
 import type { Environment } from './environment'
 
@@ -35,6 +36,8 @@ export type Run = {
   readonly runId: string
   readonly measuredAt: number
   readonly value: number
+  /** Seconds per direction; only R4 has them, and `value` is the slowest. */
+  readonly movement?: Readonly<Record<Direction, number>>
   readonly gpu: 'unverified' | 'verified'
   readonly scenario: 'unverified' | 'verified'
   readonly servedBuildVerified: boolean
@@ -106,17 +109,29 @@ const definitions = [
   { id: 'R5', threshold: '≤ 1.5 倍', title: '2時間後のヒープ比', unit: '倍' },
 ] as const
 
+const distinctRuns = (group: ReadonlyArray<Run>): boolean =>
+  group.length === FIVE && group.every(run => run.runId) && new Set(group.map(run => run.runId)).size === FIVE
+
 const aggregate = (group: ReadonlyArray<Run>, limit: number, direction: 'min' | 'max'): Summary => {
-  if (group.length !== FIVE || group.some(run => !run.runId) || new Set(group.map(run => run.runId)).size !== FIVE) { return { verdict: 'unmeasurable' } }
+  if (!distinctRuns(group)) { return { verdict: 'unmeasurable' } }
   return summarize(group.map(run => run.value), limit, direction)
 }
 
-const summarizeR3 = (eligible: ReadonlyArray<Run>): Summary => {
-  const groups = [FIVE, EIGHT].map(distance => aggregate(eligible.filter(run => run.distance === distance), R3_THRESHOLD, 'max'))
+/** Both distances need their own five runs before either can decide. */
+const summarizeDistances = (eligible: ReadonlyArray<Run>, judge: (group: ReadonlyArray<Run>) => Summary): Summary => {
+  const groups = [FIVE, EIGHT].map(distance => judge(eligible.filter(run => run.distance === distance)))
   if (groups.some(group => group.verdict === 'unmeasurable')) { return { verdict: 'unmeasurable' } }
   const value = Math.max(...groups.map(group => group.value!))
   if (groups.some(group => group.verdict === 'fail')) { return { value, verdict: 'fail' } }
   return { value, verdict: 'pass' }
+}
+
+// Stricter than the median rule: every direction of all five runs has to be inside the limit.
+const judgeMovement = (group: ReadonlyArray<Run>): Summary => {
+  if (!distinctRuns(group)) { return { verdict: 'unmeasurable' } }
+  const verdict = movementVerdict(group.map(run => run.movement ?? {}))
+  if (verdict === 'unmeasurable') { return { verdict } }
+  return { value: Math.max(...group.map(run => run.value)), verdict }
 }
 
 const exclusionReason = (matches: ReadonlyArray<Run>, now: number, commit: string): string => {
@@ -131,12 +146,13 @@ const exclusionReason = (matches: ReadonlyArray<Run>, now: number, commit: strin
 const summaryFor = (id: string, eligible: ReadonlyArray<Run>): Summary => {
   if (id === 'R1') { return aggregate(eligible, R1_THRESHOLD, 'min') }
   if (id === 'R2') { return aggregate(eligible, R2_THRESHOLD, 'min') }
-  if (id === 'R3') { return summarizeR3(eligible) }
+  if (id === 'R3') { return summarizeDistances(eligible, group => aggregate(group, R3_THRESHOLD, 'max')) }
+  if (id === 'R4') { return summarizeDistances(eligible, judgeMovement) }
   return { verdict: 'unmeasurable' }
 }
 
 const reasonFor = (id: string, matches: ReadonlyArray<Run>, { summary, exclusions }: { summary: Summary; exclusions: string }): string => {
-  if (id === 'R4' || id === 'R5') { return '操作経路なし。未実施。' }
+  if (id === 'R5') { return '操作経路なし。未実施。' }
   if (!matches.length) { return '測定結果がありません。' }
   if (summary.verdict === 'unmeasurable') { return `件数不足。条件を満たす5回がありません。${exclusions}` }
   if (summary.verdict === 'fail') { return '基準を超えた。' }

@@ -7,14 +7,14 @@ const evidence = {
   catalog: ['gameplay.snapshot', 'perf.debug.teleport'],
   start: { worldSource: 'generated', worldSeed: '20260728', player },
   window: { distance: 5, before: player, after: player, canvas: [canvas, canvas], input: { events: 100, untrusted: 0 }, commandsBefore: 0, commandsAfter: 0, scenario: 'verified' },
-  teleport: { dx: 0, dz: -200, before: player, after: { ...player, z: -168 }, commandsBefore: 0, commandsAfter: 1 },
+  teleports: [{ dx: 0, dz: -200, before: player, after: { ...player, z: -168 }, commandsBefore: 0, commandsAfter: 1 }],
 } as const satisfies ConditionEvidence
 const all = { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' }
 
 type Condition = keyof typeof all
 const window = (change: Partial<NonNullable<ConditionEvidence['window']>>): ConditionEvidence => ({ ...evidence, window: { ...evidence.window, ...change } })
 const start = (change: Partial<NonNullable<ConditionEvidence['start']>>): ConditionEvidence => ({ ...evidence, start: { ...evidence.start, ...change } })
-const teleport = (change: Partial<NonNullable<ConditionEvidence['teleport']>>): ConditionEvidence => ({ ...evidence, teleport: { ...evidence.teleport, ...change } })
+const teleport = (change: Partial<ConditionEvidence['teleports'][number]>): ConditionEvidence => ({ ...evidence, teleports: [{ ...evidence.teleports[0], ...change }] })
 
 const broken: ReadonlyArray<readonly [string, ConditionEvidence, ReadonlyArray<Condition>]> = [
   ['catalog unread', { ...evidence, catalog: null }, ['fixedPose', 'freezeAdaptive', 'teleport']],
@@ -46,7 +46,8 @@ const broken: ReadonlyArray<readonly [string, ConditionEvidence, ReadonlyArray<C
   ['command count unread', window({ commandsBefore: null, commandsAfter: null }), ['realInput']],
   ['view did not turn', window({ scenario: 'unverified' }), ['realInput']],
   ['window missing', { ...evidence, window: null }, ['fixedPose', 'freezeAdaptive', 'realInput']],
-  ['teleport missing', { ...evidence, teleport: null }, ['teleport']],
+  ['teleport missing', { ...evidence, teleports: [] }, ['teleport']],
+  ['a later move failed', { ...evidence, teleports: [evidence.teleports[0], { ...evidence.teleports[0], after: null }] }, ['teleport']],
   ['short move', teleport({ after: { ...player, z: -167.9 } }), ['teleport']],
   ['other axis moved', teleport({ after: { ...player, x: 9, z: -168 } }), ['teleport']],
   ['wrong distance', teleport({ dz: -100, after: { ...player, z: -68 } }), ['teleport']],

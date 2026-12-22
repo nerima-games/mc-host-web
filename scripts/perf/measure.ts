@@ -7,17 +7,17 @@ import { promisify } from 'node:util'
 import { chromium, errors } from '@playwright/test'
 import { CANVAS_CENTER_X, TURN_PIXELS, measureFrameWindow, readGraphicsEnvironment, rotateView, sweepView } from '../../perf/browser'
 import { classifyRun, frameMetrics, type Run } from '../../perf/contract'
-import { verifyConditions, type ConditionEvidence } from '../../perf/conditions'
-import { isRingReady, observeTeleport, readCatalog, readPlayer, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording } from '../../perf/observe'
+import { verifyConditions, type ConditionEvidence, type TeleportObservation } from '../../perf/conditions'
+import { observeTeleport, readReadiness, readCatalog, readPlayer, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording } from '../../perf/observe'
 import { outputDirectory, writeResults } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
-import { prepareRing } from '../../perf/scenarios'
+import { lookUntilReady, makeViewTurner, measureMovement, offsetOf, prepareRing, type ViewSide } from '../../perf/scenarios'
 import { verifyGpu, verifyRotation, verifyServedBuild } from '../../perf/verify'
 
 const execute = promisify(execFile)
 const chromeArguments = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-angle=metal', '--mute-audio']
-// The teleport after the window, north by the distance of perf/R4.
-const teleportOffset = { dx: 0, dz: -200 }
+// Short enough that the reading of a move's duration is not quantized by a whole turn.
+const READINESS_POLL_MS = 100
 let outputArgs: Array<string> = []
 let baseUrl = 'http://127.0.0.1:4173/mc-host-web/'
 let smoke = false
@@ -77,11 +77,12 @@ try {
         await page.waitForFunction(() => document.pointerLockElement?.id === 'game-canvas')
         const before = await snapshot()
         const started = new Date()
+        const sweep = (from: ViewSide) => from === 'center' ? sweepView(page, CANVAS_CENTER_X, 1) : sweepView(page, CANVAS_CENTER_X + TURN_PIXELS, -1)
         const ready = await prepareRing({
           now: () => performance.now(),
-          ready: () => isRingReady(page, distance),
+          ready: async () => (await readReadiness(page, distance)).ready,
           settle: async () => { if (!smoke) await page.waitForTimeout(10_000) },
-          sweep: (from) => from === 'center' ? sweepView(page, CANVAS_CENTER_X, 1) : sweepView(page, CANVAS_CENTER_X + TURN_PIXELS, -1),
+          sweep,
         })
         const playerBefore = await readPlayer(page)
         const commandsBefore = await readStateChangingCommands(page)
@@ -104,24 +105,51 @@ try {
         const metrics = frameMetrics(window.timestamps)
         const gpu = verifyGpu(environment)
         const scenario = verifyRotation(rotation, window.timestamps)
-        // After the window, so that the chunks it adds cannot weigh on the measured frames or the pose.
-        const teleport = await observeTeleport(page, teleportOffset)
+        // After the window, so that the chunks the moves add cannot weigh on the measured frames or the pose.
+        const view = makeViewTurner(sweep)
+        const teleports: Array<TeleportObservation> = []
+        // Recorded only: seconds until the nine columns around each destination were ready.
+        const nearSeconds: Array<number | null> = []
+        let sentAt = 0
+        const movement = await measureMovement(
+          async (direction, blocks) => {
+            const teleport = await observeTeleport(page, offsetOf(direction, blocks))
+            teleports.push(teleport)
+            nearSeconds.push(null)
+            sentAt = teleport.sentAt
+            return sentAt
+          },
+          (deadline) => lookUntilReady({
+            now: () => performance.now(),
+            pause: () => page.waitForTimeout(READINESS_POLL_MS),
+            ready: async () => {
+              const readiness = await readReadiness(page, distance)
+              if (readiness.near) nearSeconds[nearSeconds.length - 1] ??= (performance.now() - sentAt) / 1_000
+              return readiness.ready
+            },
+            turn: view.turn,
+          }, deadline),
+        )
+        const moved = { at: new Date(), movement, nearSeconds, player: await readPlayer(page), power: await readPowerLog(started, new Date()), teleports }
         const evidence: ConditionEvidence = {
           catalog,
           start,
-          teleport,
+          // R1 to R3 rest on the first move alone: dying during a later wait says nothing about the window.
+          teleports: teleports.slice(0, 1),
           window: { ...recording, after: playerAfter, before: playerBefore, commandsAfter, commandsBefore, distance, scenario },
         }
         const conditions = verifyConditions(evidence)
+        const movementConditions = verifyConditions({ ...evidence, teleports })
         const common = { commit, runId: id, measuredAt: finished.getTime(), gpu, scenario, servedBuildVerified: build.servedBuildVerified, valid: power.valid && metrics !== undefined && ready, environment, conditions }
         const run: Run = { ...common, id: resultId, value: metrics?.fps ?? 0 }
-        record = { id: resultId, verdict: classifyRun(run), smoke, gpu, scenario, rotation, build, conditions, evidence, ringReady: ready, stateChangingQaCommands: teleport.commandsAfter, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : ready ? null : 'render ring not ready' }
+        record = { id: resultId, verdict: classifyRun(run), smoke, gpu, scenario, rotation, build, conditions, evidence, moved, movementConditions, ringReady: ready, stateChangingQaCommands: teleports.at(-1)?.commandsAfter ?? null, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : ready ? null : 'render ring not ready' }
         runs.push(run)
         runs.push({ ...common, id: 'R3', distance: distance as 5 | 8, value: metrics?.p99 ?? 0 })
+        runs.push({ ...common, id: 'R4', distance: distance as 5 | 8, value: Math.max(...Object.values(movement)), movement, conditions: movementConditions, measuredAt: moved.at.getTime(), valid: moved.power.valid && ready })
       } catch (error) {
         if (!(error instanceof errors.TimeoutError)) throw error
         const run: Run = { id: resultId, commit, runId: id, measuredAt: Date.now(), value: 0, gpu: 'unverified', scenario: 'unverified', servedBuildVerified: false, valid: false, environment: unknownEnvironment, conditions: unsetConditions }
-        runs.push(run, { ...run, id: 'R3', distance: distance as 5 | 8 })
+        runs.push(run, { ...run, id: 'R3', distance: distance as 5 | 8 }, { ...run, id: 'R4', distance: distance as 5 | 8 })
         record = { id: resultId, verdict: classifyRun(run), smoke, build: { commit, servedBuildVerified: false }, conditions: unsetConditions, environment: unknownEnvironment, error: String(error) }
       } finally {
         await context.close()
@@ -137,7 +165,7 @@ try {
 await mkdir(directory, { recursive: true })
 await writeFile(join(directory, 'raw.json'), `${JSON.stringify(raw, null, 2)}\n`, { flag: 'wx' })
 for (const id of ['R1', 'R2', 'R3', 'R4', 'R5'] as const) {
-  const samples = id === 'R3' ? raw : id === 'R1' || id === 'R2' ? raw.filter(run => run.id === id) : []
+  const samples = id === 'R3' || id === 'R4' ? raw : id === 'R1' || id === 'R2' ? raw.filter(run => run.id === id) : []
   await writeFile(join(directory, `${id}.raw.json`), `${JSON.stringify(samples, null, 2)}\n`, { flag: 'wx' })
 }
 await writeResults(directory, { commit, now: Date.now(), runs })
