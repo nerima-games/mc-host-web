@@ -18,7 +18,7 @@ declare global {
 
 const HOTBAR_OAK_LOG = 'Digit2'
 const BREAK_DEADLINE_MS = 15_000
-const PICKUP_DEADLINE_MS = 10_000
+const LOG_RETURN_DEADLINE_MS = 10_000
 
 // docs/ux/50 section 2, UX#6: holding the dig button on a log gives crack
 // progress, two sound events and two caption lines. F03 carries 16 oak logs in
@@ -67,15 +67,13 @@ test('digging a log shows cracks, two sounds and two captions', { tag: ['@ux:6',
     broke = recording.maxProgress > 0 && recording.currentProgress === null
   }
   await page.mouse.up({ button: 'left' })
-  // The pickup sound and caption come frames after the break, so keep recording
-  // until the log is back in the hotbar.
-  let pickedUp = false
+  let logReturned = false
   const brokeAt = Date.now()
-  while (broke && !pickedUp && Date.now() - brokeAt < PICKUP_DEADLINE_MS) {
+  while (broke && !logReturned && Date.now() - brokeAt < LOG_RETURN_DEADLINE_MS) {
     await page.waitForTimeout(200)
-    pickedUp = (await observe<{ inventory: { slots: Array<{ count: number } | null> } }>(page, 'gameplay.snapshot')).inventory.slots[1]?.count === logsBefore
+    logReturned = (await observe<{ inventory: { slots: Array<{ count: number } | null> } }>(page, 'gameplay.snapshot')).inventory.slots[1]?.count === logsBefore
   }
-  if (pickedUp) {
+  if (logReturned) {
     const { samples } = await page.evaluate(() => window.__ux06 as Recording)
     await page.waitForFunction((since) => (window.__ux06 as Recording).samples >= since + 2, samples)
   }
@@ -92,7 +90,7 @@ test('digging a log shows cracks, two sounds and two captions', { tag: ['@ux:6',
   })
   testInfo.annotations.push({ type: 'status-threshold', description: 'ひび 10% 以上（段階 1）・字幕 2 行・音 2 件' })
   testInfo.annotations.push({ type: 'status-unit', description: '件' })
-  testInfo.annotations.push({ type: 'pickup-observed', description: String(pickedUp) })
+  testInfo.annotations.push({ type: 'log-returned', description: String(logReturned) })
   testInfo.annotations.push({ type: 'qa-state-changes', description: String(qaCommands) })
   expect(broke).toBe(true)
   expect(crackPercent).toBeGreaterThanOrEqual(10)
