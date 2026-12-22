@@ -50,7 +50,7 @@ test.afterEach(async ({ page }, testInfo) => {
   })
 })
 
-test('redstone components place, activate, tick, and emit host transitions', { tag: CATALOG_TAGS }, async ({ page }, testInfo) => {
+test('redstone components place, activate, tick, and emit host transitions', { tag: CATALOG_TAGS.concat('@ledger:redstone/basic-components') }, async ({ page }, testInfo) => {
   await startGameSession(page, 'redstone-components-e2e')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const initial = await callQa<RedstoneSnapshot>(page, 'gameplay.seedRedstoneFixtures')

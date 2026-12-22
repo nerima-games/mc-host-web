@@ -546,7 +546,7 @@ test('isolates and restores entity rosters across dimensions and reload', { tag:
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('publishes a mined world, inventory, and exact pose across reload', { tag: CATALOG_TAGS.concat('@ledger:survival/save-load') }, async ({ page }) => {
+test('publishes a mined world, inventory, and exact pose across reload', { tag: CATALOG_TAGS.concat('@ledger:survival/save-load', '@ledger:perf/fr-2.3') }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 
@@ -802,7 +802,7 @@ test('materializes, persists, and reuses a portal round trip without duplicates'
   expect(faults.consoleErrors).toEqual([])
 })
 
-test('reaches saved after an autosave, even while the player keeps drifting', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('reaches saved after an autosave, even while the player keeps drifting', { tag: CATALOG_TAGS.concat('@ledger:perf/fr-1.4') }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
 

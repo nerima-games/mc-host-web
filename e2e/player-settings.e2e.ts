@@ -55,7 +55,7 @@ const expectSettingsWriteFaultConsumed = async (
   })
 }
 
-test('player settings persist and preserve Escape priority from title and pause', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('player settings persist and preserve Escape priority from title and pause', { tag: CATALOG_TAGS.concat('@ledger:ux/pause-settings-savequit') }, async ({ page }) => {
   await page.goto('/')
   const settingsRoot = page.getByTestId('settings-root')
   const titleSettings = page.locator('[data-menu-entry="settings"]')

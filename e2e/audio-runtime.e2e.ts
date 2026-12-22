@@ -36,7 +36,7 @@ const watchForFaults = (page: Page): PageFaults => {
   return { consoleErrors, pageErrors }
 }
 
-test('unlocks Web Audio and schedules a player-hurt node from a game event', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('unlocks Web Audio and schedules a player-hurt node from a game event', { tag: CATALOG_TAGS.concat('@ledger:gap/audio-live') }, async ({ page }) => {
   const faults = watchForFaults(page)
   await startGameSession(page)
 

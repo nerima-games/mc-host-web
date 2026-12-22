@@ -79,7 +79,7 @@ const distance = (
  * production play uses, so what it observes afterward is the real game, not
  * a QA-only substitute for any part of it.
  */
-test('a boat placed on open water is driven by the real vehicle service and frame stage', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('a boat placed on open water is driven by the real vehicle service and frame stage', { tag: CATALOG_TAGS.concat('@ledger:gap/boats') }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message) => {
