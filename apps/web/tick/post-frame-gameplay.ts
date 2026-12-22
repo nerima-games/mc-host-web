@@ -1171,7 +1171,7 @@ export const runTickPostFrameGameplay = (
         }
       } else if (result.outcome._tag === 'Fire' && result.outcome.outcome._tag === 'Lit') {
         const lit = result.outcome.outcome.position
-        const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(lit.x, lit.y, lit.z)))
+        const reading = yield* currentChunkStore.getBlock(blockPosition(lit.x, lit.y, lit.z))
         state.lastObservedItemUse.set({ ...result, ignitedBlock: reading._tag === 'Block' ? reading.block : null })
       }
     } else if (
