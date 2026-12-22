@@ -459,18 +459,6 @@
     "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(makeAudioRuntime({ backend: audioBackend, clockLayer: BrowserClockLayer, listener: () => readAudioListener(), listenerForward: () => readAudioListenerForward(), settings: playerSettings, }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(makeWebAudioBackend({ global: globalThis, initialMasterGain: playerSettings.audioEnabled ? playerSettings.masterVolume : AudioVolume(0), sampleManifest, }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight))"
   },
   {

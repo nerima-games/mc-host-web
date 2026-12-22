@@ -1,5 +1,6 @@
 import {
   AudioBackendPort,
+  AudioCount,
   AudioVolume,
   decodeMusicScenePlaylistManifest,
   makeRecordingBackend,
@@ -25,6 +26,8 @@ import {
   type MusicAmbientInput,
   type MusicFrameInput,
   type MusicSceneInput,
+  type MusicTrackState,
+  makeMusicTrackLoader,
 } from '../apps/web/music-runtime'
 
 const at = (x: number, y: number, z: number): Position =>
@@ -215,6 +218,7 @@ type Harness = {
 const harness = async (input: {
   readonly scenes: ReadonlyArray<MusicScene>
   readonly randomSource: () => unknown
+  readonly trackState?: (scene: MusicScene) => MusicTrackState
 }): Promise<Harness> => {
   const recording = await Effect.runPromise(makeRecordingBackend('ready'))
   const stops: Array<StopRecord> = []
@@ -232,6 +236,7 @@ const harness = async (input: {
       scenePlaylists: manifestFor(input.scenes),
       ambientRegistry,
       randomSource: input.randomSource,
+      tracks: { state: (scene) => Effect.sync(() => input.trackState?.(scene) ?? 'ready') },
     }).pipe(Effect.provide(Layer.succeed(AudioBackendPort, backend))),
   )
   return { recording, stops, runtime }
@@ -522,5 +527,126 @@ describe('music runtime: ambient', () => {
     await Effect.runPromise(h.runtime.stop)
 
     expect(h.stops).toEqual([{ id: 1, fadeOutSecs: undefined }])
+  })
+})
+
+const playedFiles = async (h: Harness): Promise<ReadonlyArray<string | undefined>> =>
+  (await Effect.runPromise(h.recording.musicPlayed)).map((request) => request.soundId)
+
+describe('music runtime: track loading', () => {
+  const combat = { scene: sceneInput({ combat: true }) }
+
+  it('plays the previous track while the new one loads, then crossfades', async () => {
+    let combatState: MusicTrackState = 'pending'
+    const h = await harness({
+      scenes: ['day', 'combat'],
+      randomSource: () => 0,
+      trackState: (scene) => (scene === 'combat' ? combatState : 'ready'),
+    })
+    await driveUntilMusicStarts(h)
+
+    const loading = await Effect.runPromise(h.runtime.update(frame(START_AT_SECS + 1, combat)))
+    expect(loading.scene).toBe('combat')
+    expect(loading.music.at(-1)?.soundId).toBe('mc-audio:music/day')
+    expect(h.stops).toEqual([])
+
+    combatState = 'ready'
+    const loaded = await Effect.runPromise(h.runtime.update(frame(START_AT_SECS + 2, combat)))
+    expect(loaded.music.at(-1)?.soundId).toBe('mc-audio:music/combat')
+    expect(h.stops).toEqual([{ id: 1, fadeOutSecs: CROSSFADE_TICKS / 20 }])
+  })
+
+  it('requests nothing from the backend while the first track loads', async () => {
+    const h = await harness({ scenes: ['day'], randomSource: () => 0, trackState: () => 'pending' })
+
+    for (let secs = 0; secs <= START_AT_SECS + 2; secs += 1) await Effect.runPromise(h.runtime.update(frame(secs)))
+
+    expect(await playedFiles(h)).toEqual([])
+  })
+
+  it('stops the previous track when the new scene cannot be loaded', async () => {
+    const h = await harness({
+      scenes: ['day', 'combat'],
+      randomSource: () => 0,
+      trackState: (scene) => (scene === 'combat' ? 'failed' : 'ready'),
+    })
+    await driveUntilMusicStarts(h)
+
+    const failed = await Effect.runPromise(h.runtime.update(frame(START_AT_SECS + 1, combat)))
+
+    expect(failed.music.at(-1)?.soundId).toBeNull()
+    expect(h.stops).toEqual([{ id: 1, fadeOutSecs: undefined }])
+    expect(await playedFiles(h)).toEqual(['audio/music/day.ogg'])
+  })
+
+  it('stops on pause and starts the scene again after resuming', async () => {
+    const h = await harness({ scenes: ['day'], randomSource: () => 0 })
+    await driveUntilMusicStarts(h)
+
+    await Effect.runPromise(h.runtime.stop)
+    expect(h.stops).toEqual([{ id: 1, fadeOutSecs: undefined }])
+
+    for (let secs = START_AT_SECS + 1; secs <= START_AT_SECS + 6; secs += 1) {
+      await Effect.runPromise(h.runtime.update(frame(secs)))
+    }
+    expect(await playedFiles(h)).toEqual(['audio/music/day.ogg', 'audio/music/day.ogg'])
+  })
+})
+
+describe('music track loader', () => {
+  const load = (input: { readonly availability: 'ready' | 'locked'; readonly failed: number }) => {
+    const requests: Array<ReadonlyArray<string>> = []
+    const failures: Array<readonly [MusicScene, ReadonlyArray<string>]> = []
+    const loader = makeMusicTrackLoader({
+      backend: {
+        availability: Effect.succeed(input.availability),
+        preloadSamples: (ids) =>
+          Effect.sync(() => {
+            requests.push([...(ids ?? [])])
+            return {
+              cached: AudioCount(0),
+              failed: AudioCount(input.failed),
+              loaded: AudioCount(1 - input.failed),
+              requested: AudioCount(1),
+            }
+          }),
+      },
+      scenePlaylists: manifestFor(['day']),
+      onFailure: (scene, files) => void failures.push([scene, files]),
+    })
+    const state = (scene: MusicScene) => Effect.runPromise(Effect.tap(loader.state(scene), () => Effect.yieldNow))
+    return { requests, failures, state }
+  }
+
+  it('fetches nothing before audio is unlocked', async () => {
+    const h = load({ availability: 'locked', failed: 0 })
+
+    expect(await h.state('day')).toBe('pending')
+    expect(h.requests).toEqual([])
+  })
+
+  it('loads a scene once, and only the scene asked for', async () => {
+    const h = load({ availability: 'ready', failed: 0 })
+
+    expect(await h.state('day')).toBe('pending')
+    expect(await h.state('day')).toBe('ready')
+    expect(h.requests).toEqual([['audio/music/day.ogg']])
+  })
+
+  it('reports a failed load once and does not retry it', async () => {
+    const h = load({ availability: 'ready', failed: 1 })
+
+    await h.state('day')
+    expect(await h.state('day')).toBe('failed')
+    expect(await h.state('day')).toBe('failed')
+    expect(h.requests).toHaveLength(1)
+    expect(h.failures).toEqual([['day', ['audio/music/day.ogg']]])
+  })
+
+  it('leaves a scene without a playlist to the player', async () => {
+    const h = load({ availability: 'ready', failed: 0 })
+
+    expect(await h.state('night')).toBe('ready')
+    expect(h.requests).toEqual([])
   })
 })

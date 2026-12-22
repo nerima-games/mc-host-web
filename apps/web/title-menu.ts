@@ -133,6 +133,10 @@ export type TitleMenuContext = {
     player: string,
   ) => string
   readonly hot: { readonly dispose: (handler: () => void) => void } | undefined
+  readonly startMusic: (
+    parent: HTMLElement,
+    readSettings: () => PlayerSettingsV1,
+  ) => () => void
 }
 
 export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> => {
@@ -146,6 +150,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     drainSettingsWrites,
     multiplayerRegistrationTokenKey,
     hot,
+    startMusic,
   } = context
   const titleScreen = requireElement('title-screen')
   const menuParent = requireElement('main-menu-root')
@@ -383,7 +388,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     if (!event.persisted) settingsView.dispose()
   }
   window.addEventListener('pagehide', handleTitlePageHide)
+  const stopMusic = startMusic(titleScreen, () => playerSettingsWrites.applied)
   hot?.dispose(() => {
+    stopMusic()
     window.removeEventListener('pagehide', handleTitlePageHide)
     settingsView.dispose()
   })
