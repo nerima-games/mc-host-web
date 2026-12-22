@@ -4,16 +4,14 @@
  * survival-combat.e2e.ts) but nothing exercises recovery over time.
  *
  * The mechanic, read from @nerima-games/mc-sim's
- * dist/domain/vitals-hunger.js: every FOOD_TICK_SECS (4s) of simulated time,
- * `advanceFoodTimer` heals 1 HP when `healthPoints < maxHealthPoints` and
+ * dist/domain/vitals-hunger.js: `advanceFoodTimer` heals 1 HP when
+ * `healthPoints < maxHealthPoints` and
  * `hungerPoints >= REGEN_HUNGER_THRESHOLD` (18, spawn is 20/20), and each
  * regen tick adds EXHAUSTION_PER_REGEN (6) exhaustion, which only converts to
  * lost hunger once accumulated exhaustion crosses EXHAUSTION_PER_POINT (4)
  * AND spawn saturation (5) is exhausted first — so a player who spawns,
  * takes damage, and stands still stays above the regen threshold for several
  * ticks before hunger itself starts falling.
- * `apps/web/main.ts` calls `survivalHunger.tick(deltaSecs)` every frame
- * (confirmed at the call site), so this is wired if it works at all.
  */
 import { expect, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
@@ -52,6 +50,15 @@ test('a fed, standing player regenerates health over time after taking damage', 
   expect(seeded.vitals.healthPoints).toBe(seeded.vitals.maxHealthPoints)
   expect(seeded.vitals.hungerPoints).toBe(20)
 
+  await page.evaluate(() => {
+    const transitions: Array<{ before: number; after: number }> = []
+    Object.assign(window, { healthTickTransitions: transitions })
+    window.addEventListener('mc-health-tick', (event) => {
+      const { before, after } = (event as CustomEvent<{ before: number; after: number }>).detail
+      transitions.push({ before, after })
+    })
+  })
+
   // gameplay.damage applies a fixed 4-point generic hit.
   const damaged = await callQa<GameplaySnapshot>(page, 'gameplay.damage')
   expect(damaged.vitals.healthPoints).toBe(seeded.vitals.healthPoints - 4)
@@ -59,23 +66,16 @@ test('a fed, standing player regenerates health over time after taking damage', 
   // exhaustion has accumulated from activity, only from the regen itself.
   expect(damaged.vitals.hungerPoints).toBeGreaterThanOrEqual(18)
 
-  // Backstopped generously: at 4 simulated seconds per regen tick, several
-  // ticks fit comfortably inside the default outer budget even under load.
-  const firstRegen = await waitForSimulationProgress(
+  const transitions = await waitForSimulationProgress(
     page,
-    () => snapshotWithFrames(page),
-    (current) => current.vitals.healthPoints > damaged.vitals.healthPoints,
-    { description: 'first passive regen tick heals 1 HP', backstopMs: 30_000 },
+    () => page.evaluate(() => ({
+      frames: Number(document.body.getAttribute('data-frames')),
+      value: (window as unknown as { healthTickTransitions: Array<{ before: number; after: number }> }).healthTickTransitions,
+    })),
+    (current) => current.length >= 2,
+    { description: 'two passive regen ticks heal 1 HP each', backstopMs: 30_000 },
   )
-  expect(firstRegen.vitals.healthPoints).toBe(damaged.vitals.healthPoints + 1)
-
-  // A second tick confirms this is ongoing regeneration, not a one-off.
-  const secondRegen = await waitForSimulationProgress(
-    page,
-    () => snapshotWithFrames(page),
-    (current) => current.vitals.healthPoints > firstRegen.vitals.healthPoints,
-    { description: 'second passive regen tick heals another HP', backstopMs: 30_000 },
-  )
-  expect(secondRegen.vitals.healthPoints).toBe(firstRegen.vitals.healthPoints + 1)
-  expect(secondRegen.vitals.healthPoints).toBeLessThanOrEqual(secondRegen.vitals.maxHealthPoints)
+  expect(transitions[0]).toEqual({ before: damaged.vitals.healthPoints, after: damaged.vitals.healthPoints + 1 })
+  expect(transitions[1]).toEqual({ before: damaged.vitals.healthPoints + 1, after: damaged.vitals.healthPoints + 2 })
+  expect(transitions[1]?.after).toBeLessThanOrEqual(damaged.vitals.maxHealthPoints)
 })
