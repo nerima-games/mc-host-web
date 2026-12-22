@@ -56,7 +56,7 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
         observations.push({ event: 'chunk', wallMs: performance.now(), size: event.data.size, timecode: event.timecode })
       })
       capture.recorder = recorder
-      recorder.start(5_000)
+      recorder.start(250)
     })
     const started = performance.now()
     let previous = await callQa<string | null>(page, 'audio.scene')

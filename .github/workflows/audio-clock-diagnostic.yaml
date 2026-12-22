@@ -59,19 +59,19 @@ jobs:
             ffmpeg -v error -i test-results/recording.webm -map 0:a:0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > test-results/decoded-bytes.txt
             ffmpeg -v error -i test-results/recording.webm -map 0:a:0 -af aresample=async=1:first_pts=0 -f f32le -ac 1 -ar 8000 pipe:1 | wc -c > test-results/resampled-bytes.txt
           fi
-      - name: Save chunked results and disable timeslice
+      - name: Save 250ms chunked results and select 1000ms timeslice
         run: |
           cp -R test-results chunked-results
           python3 - <<'PY'
           from pathlib import Path
           path = Path('e2e/nightly/audio-recording.recording.ts')
           source = path.read_text()
-          assert source.count('recorder.start(5_000)') == 1
-          path.write_text(source.replace('recorder.start(5_000)', 'recorder.start()'))
+          assert source.count('recorder.start(250)') == 1
+          path.write_text(source.replace('recorder.start(250)', 'recorder.start(1_000)'))
           PY
-      - name: Record short diagnostic without timeslice
+      - name: Record short diagnostic with 1000ms timeslice
         run: pnpm exec playwright test --config playwright.recording.config.ts --timeout=2400000 --workers=1
-      - name: Probe recording without timeslice
+      - name: Probe recording with 1000ms timeslice
         if: always()
         run: |
           if test -s test-results/recording.webm; then
