@@ -522,9 +522,12 @@ export const runTickPostFrameGameplay = (
         const hostilePositions = Effect.runSync(world.entities.snapshot).entities
           .filter((entity) => entity.kind !== 'dropped_item')
           .map((entity) => entity.feetPosition)
+        const aboveBed = h5b.isGameplayBlockSolid({ x: bedPosition.x, y: bedPosition.y + 1, z: bedPosition.z })
         // The time service supplies a finite time-of-day value.
         const decision = Result.getOrThrow(resolveBedSleep({
           bedPosition,
+          withinReach: true,
+          obstructed: Result.isFailure(aboveBed) || aboveBed.success,
           dangerNearby: isDangerNearby(bedPosition, hostilePositions),
           dimension: currentDimension,
           timeOfDay: yield* time.timeOfDay,

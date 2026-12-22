@@ -110,6 +110,7 @@ const SMOKE_STAGE_ORDER = [
   'render:draw',
   'ui:hud-sync',
   'ui:overlay-sync',
+  'gameplay:goal-progress',
 ]
 
 // InputService and RedstoneWorldRuntime are built once into a Context, as
@@ -415,6 +416,7 @@ describe('host modules', () => {
         'redstone:power',
         'redstone:effects',
         'gameplay:time-weather',
+        'gameplay:goal-progress',
       ])
       expect(split.frameStages.map((stage) => stage.id)).toStrictEqual([
         'render:camera-mirror',

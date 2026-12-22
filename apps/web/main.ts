@@ -94,6 +94,8 @@ import {
   containerIdAt,
   emptyPlayerStorage,
   makeBrewingService,
+  makeMapService,
+  WorldCommitCoordinator,
   DomainEventBus,
   DomainEventBusLayer,
   EventSubscriberCapacitySchema,
@@ -115,6 +117,8 @@ import {
 } from './player-swimming-runtime'
 import {
   createSaveIndicator,
+  createHeldToolScreenView,
+  heldToolHidesHud,
   makeUiFrameState,
 } from '@nerima-games/mx-ui'
 import {
@@ -125,12 +129,15 @@ import {
   GAMEPLAY_CROPS_OWNER_ID,
   GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_ENTITIES_OWNER_ID,
+  GAMEPLAY_MAPS_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
   getPlayerMovementSpeedMultiplier,
+  getHeldToolView,
+  getSpyglassUse,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
   makeGameplayFrameStateForOwner,
   isDroppedItemBehaviour,
@@ -171,6 +178,9 @@ import { alignHostDimension, createActiveChunkStore, createDimensionChunkContext
 import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { initializeBonusChest } from './bonus-chest'
+import { makeMapSurface, mapColorForBlock } from './map-surface'
+import { projectHeldToolInventory } from './held-tool-inventory'
+import { heldToolPresentation } from './held-tool-presentation'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
@@ -505,6 +515,7 @@ const bootGame = async (
   if (dimensionIds === undefined) return
   const writeBlocksThroughPort = createHostBlockWriter(hostWorldWrite, dimensionIds)
   const gameplayBrewingService = await Effect.runPromise(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
+  const mapService = await Effect.runPromise(makeMapService(GAMEPLAY_MAPS_OWNER_ID, makeMapSurface(hostChunkStores), mapColorForBlock))
   const gameplayEventContext = await Effect.runPromise(Layer.buildWithScope(
     DomainEventBusLayer(Schema.decodeUnknownSync(EventSubscriberCapacitySchema)(256)),
     gameplayScope,
@@ -522,6 +533,13 @@ const bootGame = async (
     villagerTradesOwnerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
     brewingOwnerId: GAMEPLAY_BREWING_OWNER_ID,
     brewingService: gameplayBrewingService,
+    mapsOwnerId: GAMEPLAY_MAPS_OWNER_ID,
+    mapService: {
+      ...mapService,
+      planExplore: (snapshot, id, location) => mapService.planExplore(snapshot, id, location).pipe(
+        Effect.tap((plan) => plan.changes.length === 0 ? Effect.void : Effect.sync(() => markSessionDirty())),
+      ),
+    },
     eventBus: Context.get(gameplayEventContext, DomainEventBus),
   }
   // State reads and stateful edits (doors, stairs, crop ages, saplings) for
@@ -1096,6 +1114,33 @@ const bootGame = async (
     hudParent, inventoryParent, tradeParent, brewingParent,
     motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
+  })
+  const heldToolScreen = createHeldToolScreenView(document, gameShell)
+  let heldToolScale = 1
+  let heldToolSensitivityScale = 1
+  adapters.setReadFovScale(() => {
+    canvas.setAttribute('data-fov-scale', String(heldToolScale))
+    return heldToolScale
+  })
+  const refreshHeldTool = Effect.gen(function* () {
+    const player = yield* world.player.snapshot
+    const storage = yield* world.inventory.storageSnapshot
+    const dimension = player.state.pose.feetPosition.dimension
+    const observation = yield* Effect.result(getHeldToolView({
+      snapshot: Effect.succeed({
+        ...projectHeldToolInventory(storage.inventory.slots, inventoryInteractionState.selectedHotbarIndex.get()),
+        player: { dimension, position: player.state.pose.feetPosition, yawRadians: player.state.pose.yawRadians },
+        time: yield* time.snapshot,
+        spyglass: yield* getSpyglassUse(gameplayState),
+      }),
+      getMap: (id) => mapService.get(id).pipe(Effect.provideService(WorldCommitCoordinator, hostWorldWrite.coordinator)),
+      getWorldSpawn: worldSpawn.getWorldSpawn,
+    }))
+    const presentation = heldToolPresentation(observation, dimension)
+    heldToolScale = presentation.fovScale
+    heldToolSensitivityScale = presentation.sensitivityScale
+    Result.getOrThrow(heldToolScreen.render(presentation.screen, playerSettingsWrites.applied.language))
+    hudParent.hidden = heldToolHidesHud(presentation.screen)
   })
 
   const { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen } = createHostWorkstations({
@@ -1701,7 +1746,7 @@ const bootGame = async (
       resetPrimaryAttackGesture,
       sendVitalsCommand,
       consumeNativeInput,
-      playerSettings: () => playerSettingsWrites.applied,
+      playerSettings: () => ({ ...playerSettingsWrites.applied, sensitivity: playerSettingsWrites.applied.sensitivity * heldToolSensitivityScale }),
       lookSensitivity: LOOK_SENSITIVITY,
       playerApi,
       simState,
@@ -1941,7 +1986,7 @@ const bootGame = async (
         isMusicEnabled: () => playerSettingsWrites.applied.audioEnabled,
       },
       musicScene: hostFrame.musicScene,
-    })
+    }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool)))
   })()
 
   Effect.runSync(multiplayerClientApi.applyServerMessages(worldHandshake.pending))
