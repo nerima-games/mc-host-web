@@ -10,7 +10,7 @@ declare global {
 }
 
 const DURATION_MS = 125_000
-const SAMPLE_MS = 1000
+const SAMPLE_MS = 5000
 const SCENE_INTERVAL_MS = 12_000
 
 test('records and observes a 30-minute audio session', async ({ page }) => {
@@ -56,7 +56,7 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
         observations.push({ event: 'chunk', wallMs: performance.now(), size: event.data.size, timecode: event.timecode })
       })
       capture.recorder = recorder
-      recorder.start(250)
+      recorder.start(1_000)
     })
     const started = performance.now()
     let previous = await callQa<string | null>(page, 'audio.scene')
