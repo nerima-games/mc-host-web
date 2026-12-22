@@ -1,0 +1,59 @@
+name: Smoke12 CPU profile diagnostic
+on:
+  push:
+    branches: [takeokunn-smoke12-diag]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: diagnostic
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 085b845d8b42e0acc2d7f4f88f1c276b2a73fb91
+          persist-credentials: false
+          path: target
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with:
+          package_json_file: target/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+      - name: Configure packages
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare
+        working-directory: target
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          cp ../diagnostic/e2e/smoke-profile.e2e.ts e2e/smoke-profile.e2e.ts
+          cp ../diagnostic/smoke-profile.config.ts smoke-profile.config.ts
+          mkdir -p .reinloom/plan "$GITHUB_WORKSPACE/results"
+          pnpm exec vite build --minify false
+      - name: Measure
+        working-directory: target
+        run: |
+          for trial in 1 2 3; do
+            export SMOKE_PROFILE_RATE=1.5
+            export SMOKE_PROFILE_OUTPUT="$GITHUB_WORKSPACE/results/profile-$trial.json"
+            if pnpm exec playwright test --config smoke-profile.config.ts --project chromium-webgl --grep '#12 a sustained session'; then
+              printf 'trial %s passed\n' "$trial"
+            else
+              printf 'trial %s failed\n' "$trial"
+            fi
+            test -s "$SMOKE_PROFILE_OUTPUT" || exit 1
+          done
+          cp dist/web/assets/*.map "$GITHUB_WORKSPACE/results/"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: smoke12-cpu-profiles
+          path: results/
+          if-no-files-found: error
