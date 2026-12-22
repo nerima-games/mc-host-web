@@ -22,7 +22,9 @@ const noop = (): void => {}
 
 class Element {
   readonly nodeType = 1
-  textContent: string | null = ''
+  private text = ''
+  get textContent(): string { return this.text + this.children.map((child) => child instanceof Element ? child.textContent : '').join('') }
+  set textContent(value: string | null) { this.text = value ?? ''; this.children.length = 0 }
   readonly attributes = new Map<string, string>()
   readonly children: Array<DomNode> = []
   readonly style = { setProperty: (): void => {}, removeProperty: (): void => {} }
@@ -35,12 +37,7 @@ class Element {
   readonly focus = noop
 }
 
-const created: Array<Element> = []
-const factory = { createElement: (): Element => {
-  const element = new Element()
-  created.push(element)
-  return element
-} }
+const factory = { createElement: (): Element => new Element() }
 const unavailable: DebugOverlayRuntimeState = {
   cameraPose: undefined,
   dimension: undefined,
@@ -86,7 +83,7 @@ describe('debug overlay runtime', () => {
     const parent = new Element()
     const runtime = createDebugOverlayRuntime(factory, parent, readState)
     expect(parent.children).toEqual([runtime.root])
-    const root = created.at(-1)
+    const root = parent.children[0] as Element
     expect(root?.attributes.has('hidden')).toBe(true)
     expect(runtime.toggle()).toBe(true)
     expect(root?.attributes.has('hidden')).toBe(false)
@@ -152,9 +149,10 @@ describe('debug overlay runtime', () => {
     const failure = { _tag: 'OwnerUnavailable' }
     const runtime = createDebugOverlayRuntime(factory, new Element(), Effect.fail(failure))
     runtime.setVisible(true)
+    const previous = runtime.root.textContent
     const result = await Effect.runPromise(Effect.result(runtime.update(0.01)))
     expect(result).toEqual(Result.fail(failure))
-    expect(runtime.root.textContent).toBe('')
+    expect(runtime.root.textContent).toBe(previous)
   })
 
   it.each([NaN, Infinity, -0.01])('rejects invalid frame time %s without rendering a substitute', async (delta) => {
@@ -174,9 +172,10 @@ describe('debug overlay runtime', () => {
   ])('rejects invalid diagnostics through the published schemas', async (state) => {
     const runtime = createDebugOverlayRuntime(factory, new Element(), Effect.succeed(state))
     runtime.setVisible(true)
+    const previous = runtime.root.textContent
     const result = await Effect.runPromise(Effect.result(runtime.update(0.01)))
     expect(result).toMatchObject({ _tag: 'Failure', failure: { _tag: 'SchemaError' } })
-    expect(runtime.root.textContent).toBe('')
+    expect(runtime.root.textContent).toBe(previous)
   })
 
   it('shows zero frame time with unavailable FPS rather than inventing a rate', async () => {

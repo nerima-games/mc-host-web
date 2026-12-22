@@ -13,7 +13,9 @@ const noop = (): void => {}
 
 class Element {
   readonly nodeType = 1
-  textContent: string | null = ''
+  private text = ''
+  get textContent(): string { return this.text + this.children.map((child) => child instanceof Element ? child.textContent : '').join('') }
+  set textContent(value: string | null) { this.text = value ?? ''; this.children.length = 0 }
   readonly attributes = new Map<string, string>()
   readonly children: Array<DomNode> = []
   readonly style = { setProperty: (): void => {}, removeProperty: (): void => {} }

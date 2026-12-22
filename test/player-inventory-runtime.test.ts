@@ -242,6 +242,7 @@ describe('player inventory runtime', () => {
       scheduleDebounce: vi.fn(() => 1),
       clearDebounce: vi.fn(),
       saveSession: async () => {},
+      automaticSave: (flush) => flush(),
       saveDebounceMs: 1,
       renderCrosshair,
     }

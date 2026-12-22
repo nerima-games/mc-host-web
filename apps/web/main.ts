@@ -115,10 +115,7 @@ import {
 } from './player-swimming-runtime'
 import {
   createSaveIndicator,
-  IDLE_SAVE_STATUS,
   makeUiFrameState,
-  saveStatusMessage,
-  type SaveStatus,
 } from '@nerima-games/mx-ui'
 import {
   advanceFishing,
@@ -165,7 +162,7 @@ import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from '.
 import { makeDebugNamespaces } from './qa-debug'
 import { makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
-import { createHostSaveIndicator, reportHostPersistenceFailure, requestHostSave } from './entrypoints/host-save-indicator'
+import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
@@ -334,8 +331,7 @@ const bootGame = async (
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
-  const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'))
-  let saveIndicatorStatus: SaveStatus = IDLE_SAVE_STATUS
+  const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'), { retry: () => requestBackgroundFlush() })
   // Input and settings exist later in this boot; the freeze reads them only when it runs.
   const captureFreeze = createHostCaptureFreeze({
     clock: screensClock,
@@ -343,8 +339,14 @@ const bootGame = async (
     frozenInput: () => ({ input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook }),
     refreshSettingsPersistence: () => settingsView.refreshPersistence(),
   })
-  const enterSaveState = createHostSaveIndicator(saveIndicator, (status) => { saveIndicatorStatus = status },
-    captureFreeze.shouldRender)
+  const hostSaveIndicator = createHostSaveIndicator({
+    render: saveIndicator.render,
+    language: () => playerSettingsWrites.applied.language,
+    retry: () => requestBackgroundFlush(),
+    schedule: (callback, delay) => window.setTimeout(callback, delay),
+    cancel: (timer) => window.clearTimeout(timer),
+    shouldRender: captureFreeze.shouldRender,
+  })
   const captionsParent = requireElement('sound-captions')
   const inventoryParent = requireElement('inventory-root')
   const tradeParent = requireElement('trade-root')
@@ -604,6 +606,7 @@ const bootGame = async (
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
   const saveCoordinator = createHostSessionSave({
     initialKnownChunks,
+    onProgress: hostSaveIndicator.progress,
     onRetainedChunk: rememberRetainedChunk,
     onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
@@ -1298,14 +1301,8 @@ const bootGame = async (
     setDebounceTimer: hostSave.debounceTimer.set,
     scheduleDebounce: (callback, delayMs) => window.setTimeout(callback, delayMs),
     clearDebounce: (timer) => window.clearTimeout(timer),
-    saveSession: () => requestHostSave({
-      dirtyGeneration: hostSave.dirtyGeneration.get,
-      savedGeneration: hostSave.savedGeneration.get,
-      saveStatus: () => saveIndicatorStatus,
-      enterSaveState,
-      requestSave: () => saveCoordinator.requestSave(),
-      suspended: savingSuspended,
-    }),
+    saveSession: () => hostSaveIndicator.request(() => saveCoordinator.requestSave(), savingSuspended),
+    automaticSave: hostSaveIndicator.automatic,
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
   })
@@ -1615,6 +1612,8 @@ const bootGame = async (
     window,
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
+    requestAutomaticFlush: () => hostSaveIndicator.automatic(requestBackgroundFlush),
+    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
     closeFrameBoundary: frameBoundary.close,
@@ -1915,7 +1914,7 @@ const bootGame = async (
       readNow,
       isFrozen: captureFreeze.isFrozen,
       renderLoading,
-      renderSaveIndicator: (nowSecs) => saveIndicator.render(saveStatusMessage(saveIndicatorStatus, nowSecs)),
+      renderSaveIndicator: hostSaveIndicator.render,
       pollGamepad: hostGamepad.poll,
       input: inputApi,
       fixedStep,

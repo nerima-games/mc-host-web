@@ -219,8 +219,8 @@ importers:
         specifier: 0.7.1
         version: 0.7.1
       '@nerima-games/mx-ui':
-        specifier: 0.11.1
-        version: 0.11.1
+        specifier: 0.14.0
+        version: 0.14.0
       effect:
         specifier: 4.0.5
         version: 4.0.5
@@ -634,6 +634,10 @@ packages:
 
   '@nerima-games/mx-ui@0.11.1':
     resolution: {integrity: sha512-yp3pSDXdHJPDuxEsA1X256PxetcSMUF7/bnDynB8aQWtOwSQAee2N6b+uy0NV3v+cFt6Ngh32NfAJbG6dIlAhQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-ui/0.11.1/fd8cc29d17169c5359d5f14d3421b8274fea1b5e}
+    engines: {node: '>=24.0.0', pnpm: '>=12.14.0'}
+
+  '@nerima-games/mx-ui@0.14.0':
+    resolution: {integrity: sha512-+fraGnyPB0MP4A195tZiQjnstFrObFk6+KiqXpOgU5ttkHo1x+Et4EyQzyfmSGa4pAp5mxn3KBrWwVn6UV+SCQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-ui/0.14.0/2301b3dd1d6b06022e000bdd1b6638a4191e7454}
     engines: {node: '>=24.0.0', pnpm: '>=12.14.0'}
 
   '@oxc-project/types@0.156.0':
@@ -1687,6 +1691,14 @@ snapshots:
       effect: 4.0.5
 
   '@nerima-games/mx-ui@0.11.1':
+    dependencies:
+      '@nerima-games/mc-audio': 0.7.0
+      '@nerima-games/mc-kernel': 0.19.0
+      '@nerima-games/mc-render': 0.15.1
+      '@nerima-games/mc-sim': 0.18.0
+      effect: 4.0.5
+
+  '@nerima-games/mx-ui@0.14.0':
     dependencies:
       '@nerima-games/mc-audio': 0.7.0
       '@nerima-games/mc-kernel': 0.19.0

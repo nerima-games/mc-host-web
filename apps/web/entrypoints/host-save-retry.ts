@@ -6,6 +6,7 @@ export const createHostSaveRetry = (context: {
 }) => {
   let timer: number | undefined
   let blocked = false
+  let disposed = false
   const clear = (): void => {
     if (timer !== undefined) context.cancel(timer)
     timer = undefined
@@ -13,6 +14,7 @@ export const createHostSaveRetry = (context: {
   return {
     automatic: (flush: () => void): void => { if (!blocked) flush() },
     failed: (nextRetryAt: number): void => {
+      if (disposed) return
       clear()
       blocked = true
       timer = context.schedule(() => {
@@ -22,6 +24,6 @@ export const createHostSaveRetry = (context: {
     },
     started: (): void => { clear() },
     succeeded: (): void => { clear(); blocked = false },
-    dispose: clear,
+    dispose: (): void => { disposed = true; clear() },
   }
 }

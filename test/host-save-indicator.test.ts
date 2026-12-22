@@ -1,54 +1,40 @@
-import { describe, expect, it, vi } from 'vitest'
-import { createHostSaveIndicator, requestHostSave } from '../apps/web/entrypoints/host-save-indicator'
+import { expect, it, vi } from 'vitest'
+import { createHostSaveIndicator } from '../apps/web/entrypoints/host-save-indicator'
 
-describe('save indicator presentation', () => {
-  it('records save transitions while presentation is frozen', () => {
-    const render = vi.fn()
-    const setStatus = vi.fn()
-    let frozen = true
-    const indicator = { render } as unknown as Parameters<typeof createHostSaveIndicator>[0]
-    const enter = createHostSaveIndicator(indicator, setStatus, () => !frozen)
-    for (const state of ['saving', 'saved', 'failed'] as const) {
-      enter(state)
-      expect(setStatus).toHaveBeenLastCalledWith(expect.objectContaining({ state }))
-      expect(render).not.toHaveBeenCalled()
-    }
-    frozen = false
-    enter('saved')
-    expect(render).toHaveBeenCalledTimes(1)
-    expect(setStatus).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'saved' }))
-  })
+it('keeps failed and recovered status references until their content changes', async () => {
+  const render = vi.fn()
+  let frozen = true
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: () => !frozen })
+  await expect(controller.request(() => Promise.reject(new Error('failed')), false)).rejects.toThrow('failed')
+  controller.render(10)
+  expect(render).not.toHaveBeenCalled()
+  frozen = false
+  controller.render(10)
+  const failed = render.mock.calls.at(-1)![0]
+  controller.render(10)
+  expect(render.mock.calls.at(-1)![0]).toBe(failed)
+  expect(failed).toMatchObject({ state: 'failed', reason: 'other' })
+  await controller.request(async () => {}, false)
+  controller.render(11)
+  const recovered = render.mock.calls.at(-1)![0]
+  controller.render(12)
+  expect(recovered).toMatchObject({ state: 'recovered' })
+  expect(render.mock.calls.at(-1)![0]).toBe(recovered)
 })
 
-describe('requestHostSave', () => {
-  const saveContext = (suspended: boolean) => {
-    const requestSave = vi.fn(() => Promise.resolve())
-    const enterSaveState = vi.fn()
-    return {
-      requestSave,
-      enterSaveState,
-      context: {
-        dirtyGeneration: () => 2,
-        savedGeneration: () => 1,
-        saveStatus: () => ({ state: 'saved' as const, sinceSecs: 0 }),
-        enterSaveState,
-        requestSave,
-        suspended,
-      },
-    }
-  }
+it('does not start or show a suspended save', async () => {
+  const render = vi.fn()
+  const save = vi.fn(async () => {})
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: () => true })
+  await expect(controller.request(save, true)).rejects.toThrow('saving is suspended')
+  expect(save).not.toHaveBeenCalled()
+  controller.render(0)
+  expect(render.mock.calls[0]![0]).toEqual({ state: 'idle' })
+})
 
-  it('writes and shows the save states for a dirty world', async () => {
-    const { context, requestSave, enterSaveState } = saveContext(false)
-    await requestHostSave(context)
-    expect(requestSave).toHaveBeenCalledTimes(1)
-    expect(enterSaveState.mock.calls).toEqual([['saving'], ['saved']])
-  })
-
-  it('fails without writing or showing a save state while suspended', async () => {
-    const { context, requestSave, enterSaveState } = saveContext(true)
-    await expect(requestHostSave(context)).rejects.toThrow('saving is suspended')
-    expect(requestSave).not.toHaveBeenCalled()
-    expect(enterSaveState).not.toHaveBeenCalled()
-  })
+it('renders when capture freeze is unavailable', () => {
+  const render = vi.fn()
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: undefined })
+  controller.render(0)
+  expect(render).toHaveBeenCalledOnce()
 })

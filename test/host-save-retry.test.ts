@@ -20,4 +20,7 @@ it('blocks automatic saves during failure while scheduling one retry', () => {
   gate.succeeded()
   gate.automatic(flush)
   expect(flush).toHaveBeenCalledTimes(2)
+  gate.dispose()
+  gate.failed(100)
+  expect(schedule).toHaveBeenCalledTimes(2)
 })
