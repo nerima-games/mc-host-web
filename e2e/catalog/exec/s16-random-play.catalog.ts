@@ -8,8 +8,12 @@ import { startGameSession } from '../../helpers/session'
 /**
  * Catalog case t4/R-02: random real input for `S16_DURATION_MS`, with
  * invariants checked on every animation frame (no exception, finite pose) and
- * after every operation (no item appears outside mining), plus a save and
- * reload comparison at a fixed interval. The seed of the operation sequence is
+ * after every operation (no item appears outside mining, and no carried item
+ * vanishes without an operation that can consume it), plus a save and reload
+ * comparison of a non-empty inventory at a fixed interval. The comparison
+ * covers pose, vitals, carried and stored items, and the top block of the few
+ * columns `world.terrain` reads; no QA operation reads other blocks, so a lost
+ * edit elsewhere is not detected. The seed of the operation sequence is
  * `S16_SEED`, so a failing run can be repeated.
  */
 
@@ -25,10 +29,18 @@ type Snapshot = {
   readonly pose: { readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number } }
   readonly dimension: string
   readonly dead: boolean
+  readonly vitals: { readonly healthPoints: number; readonly hunger: number; readonly totalExperience: number }
   readonly inventory: { readonly slots: ReadonlyArray<unknown>; readonly equipment: unknown }
   readonly containerStorage: unknown
   readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number }>
 }
+
+type Terrain = {
+  readonly columns: ReadonlyArray<{ readonly x: number; readonly z: number; readonly top: number; readonly block: number }>
+}
+
+const columnsOf = async (page: Page): Promise<string[]> =>
+  (await observe<Terrain>(page, 'world.terrain')).columns.map(({ x, z, top, block }) => `${String(x)},${String(z)}:${String(top)}:${String(block)}`)
 
 type Monitor = { frames: number; samples: number; violations: string[] }
 type MonitorWindow = Window & { __s16?: Monitor }
@@ -60,6 +72,23 @@ const held = (snapshot: Snapshot): Map<string, number> =>
   countItems([snapshot.inventory.slots, snapshot.inventory.equipment, snapshot.containerStorage, snapshot.entities.map(
     ({ item, count }) => ({ item, count }),
   )], new Map())
+
+const carried = (snapshot: Snapshot): Map<string, number> =>
+  countItems([snapshot.inventory.slots, snapshot.inventory.equipment], new Map())
+
+/**
+ * Carried items may only drop by what the last two operations can consume, since
+ * an effect can land one operation late. A craft trades items, so any loss that
+ * comes with a gain is one there.
+ */
+const vanished = (before: Map<string, number>, after: Map<string, number>, allowance: number, canCraft: boolean): string | undefined => {
+  const lost = [...before].filter(([item, count]) => (after.get(item) ?? 0) < count)
+  const total = lost.reduce((sum, [item, count]) => sum + count - (after.get(item) ?? 0), 0)
+  const gained = [...after].some(([item, count]) => count > (before.get(item) ?? 0))
+  return total > allowance && !(canCraft && gained)
+    ? lost.map(([item, count]) => `${item} ${String(count)} -> ${String(after.get(item) ?? 0)}`).join(', ')
+    : undefined
+}
 
 /** An increase is allowed only where a craft can happen, and a craft always consumes something. */
 const appeared = (before: Map<string, number>, after: Map<string, number>, canCraft: boolean): string | undefined => {
@@ -102,16 +131,20 @@ const installMonitor = (): void => {
   requestAnimationFrame(tick)
 }
 
-/** Returns the page to a state that accepts game input: alive, no screen, pointer locked. */
-const resume = async (page: Page): Promise<void> => {
+/**
+ * Returns the page to a state that accepts game input: alive, no screen, pointer
+ * locked. Reports whether the player had to respawn.
+ */
+const resume = async (page: Page): Promise<boolean> => {
   const respawn = page.getByRole('button', { name: 'リスポーン' })
-  if (await respawn.isVisible()) await respawn.click()
+  const died = await respawn.isVisible()
+  if (died) await respawn.click()
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    if (await page.evaluate(() => document.pointerLockElement !== null)) return
+    if (await page.evaluate(() => document.pointerLockElement !== null)) return died
     try {
       await page.locator('#game-canvas').click({ timeout: 2_000 })
       await page.waitForFunction(() => document.pointerLockElement !== null, undefined, { timeout: 2_000 })
-      return
+      return died
     } catch {
       await page.keyboard.press('Escape')
     }
@@ -119,11 +152,32 @@ const resume = async (page: Page): Promise<void> => {
   throw new Error('the game no longer accepts input: pointer lock could not be taken back')
 }
 
-type Operation = { readonly name: string; readonly mines: boolean; readonly run: (page: Page, next: () => number) => Promise<void> }
+/**
+ * Digs straight down with real input until something is carried. The button is
+ * held for as long as that takes: digging by hand under water is several times
+ * slower than on land.
+ */
+const gather = async (page: Page): Promise<boolean> => {
+  const holding = async (): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (await holding()) return true
+    await resume(page)
+    // Down by more than a right angle from any pitch: the view ends at the floor.
+    await page.mouse.move(640, 0, { steps: 8 })
+    await page.mouse.move(640, 720, { steps: 8 })
+    await page.mouse.down()
+    for (let held = 0; held < 30 && !(await holding()); held += 1) await page.waitForTimeout(1_000)
+    await page.mouse.up()
+  }
+  return holding()
+}
+
+type Operation = { readonly name: string; readonly mines: boolean; readonly consumes: number; readonly run: (page: Page, next: () => number) => Promise<void> }
 
 const holdKey = (name: string, ...keys: string[]): Operation => ({
   name,
   mines: false,
+  consumes: 0,
   run: async (page, next) => {
     for (const key of keys) await page.keyboard.down(key)
     await page.waitForTimeout(200 + Math.floor(next() * 1_300))
@@ -141,6 +195,7 @@ const OPERATIONS: ReadonlyArray<Operation> = [
   {
     name: 'look',
     mines: false,
+    consumes: 0,
     run: async (page, next) => {
       await page.mouse.move(640 + (next() - 0.5) * 900, 360 + (next() - 0.5) * 500, { steps: 8 })
     },
@@ -148,6 +203,8 @@ const OPERATIONS: ReadonlyArray<Operation> = [
   {
     name: 'mine or attack',
     mines: true,
+    // A tool can break.
+    consumes: 1,
     run: async (page, next) => {
       await page.mouse.down()
       await page.waitForTimeout(200 + Math.floor(next() * 3_000))
@@ -157,6 +214,7 @@ const OPERATIONS: ReadonlyArray<Operation> = [
   {
     name: 'use or place',
     mines: false,
+    consumes: 1,
     run: async (page) => {
       await page.mouse.down({ button: 'right' })
       await page.waitForTimeout(100)
@@ -166,6 +224,7 @@ const OPERATIONS: ReadonlyArray<Operation> = [
   {
     name: 'select hotbar slot',
     mines: false,
+    consumes: 0,
     run: async (page, next) => {
       await page.keyboard.press(`Digit${String(1 + Math.floor(next() * 9))}`)
     },
@@ -173,6 +232,7 @@ const OPERATIONS: ReadonlyArray<Operation> = [
   {
     name: 'drop',
     mines: false,
+    consumes: 1,
     run: async (page) => {
       await page.keyboard.press('KeyQ')
     },
@@ -180,14 +240,19 @@ const OPERATIONS: ReadonlyArray<Operation> = [
   {
     name: 'inventory clicks',
     mines: false,
+    consumes: 0,
     run: async (page, next) => {
       await page.keyboard.press('KeyE')
-      const slots = page.locator('[data-slot-index]:visible')
+      // The HUD hotbar has slots too, under the canvas: click only the open screen.
+      const inventory = page.locator('#inventory-root')
+      await expect(inventory).toBeVisible()
+      const slots = inventory.locator('[data-slot-index]:visible')
       const total = await slots.count()
       for (let click = 0; click < 4 && total > 0; click += 1) {
         await slots.nth(Math.floor(next() * total)).click({ button: next() < 0.3 ? 'right' : 'left', timeout: 2_000 })
       }
       await page.keyboard.press('KeyE')
+      await expect(inventory).toBeHidden()
     },
   },
 ]
@@ -217,19 +282,38 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   }
   let totalFrames = 0
   let totalSamples = 0
+  let heldReloads = 0
+  let emptyReloads = 0
+  let uneditedReloads = 0
+  let generated: string[] = []
 
   const saveAndReload = async (): Promise<void> => {
     await resume(page)
+    // Comparing two empty inventories would show nothing about saving.
+    await gather(page)
     await page.waitForTimeout(2_000)
+    // Paused, so nothing moves on between the flush and the reading it is compared with.
+    await page.keyboard.press('Escape')
+    await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
     await callQa(page, 'persistence.flush')
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
     const saved = await observe<Snapshot>(page, 'gameplay.snapshot')
+    const savedColumns = await columnsOf(page)
+    if (savedColumns.every((column, index) => column === generated[index])) uneditedReloads += 1
+    if (carried(saved).size > 0) heldReloads += 1
+    else emptyReloads += 1
     await collect()
     totalFrames += frames
     totalSamples += samples
     await page.reload()
     await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 30_000 }).toBeGreaterThan(0)
     const restored = await observe<Snapshot>(page, 'gameplay.snapshot')
+    const restoredColumns = await columnsOf(page)
+    if (restoredColumns.join(' ') !== savedColumns.join(' ')) {
+      violations.push(`reload changed the terrain: ${savedColumns.join(' ')} -> ${restoredColumns.join(' ')}`)
+    }
+    const vitals = ({ vitals: { healthPoints, hunger, totalExperience } }: Snapshot) => JSON.stringify({ healthPoints, hunger, totalExperience })
+    if (vitals(restored) !== vitals(saved)) violations.push(`reload changed the vitals: ${vitals(saved)} -> ${vitals(restored)}`)
     const drift = Math.hypot(
       restored.pose.feetPosition.x - saved.pose.feetPosition.x,
       restored.pose.feetPosition.z - saved.pose.feetPosition.z,
@@ -245,28 +329,39 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
 
   const next = random(SEED)
   await resume(page)
+  generated = await columnsOf(page)
+  expect(await gather(page), 'nothing could be gathered to hold').toBe(true)
   const endsAt = Date.now() + DURATION_MS
   let reloadAt = Date.now() + RELOAD_EVERY_MS
   let step = 0
-  let previous = held(await observe<Snapshot>(page, 'gameplay.snapshot'))
-  let minedSinceCheck = false
+  let previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+  // The gathering above can still deliver drops during the first operation.
+  let minedSinceCheck = true
+  let consumedSinceCheck = 1
   while (Date.now() < endsAt && violations.length < 20) {
     const operation = OPERATIONS[Math.floor(next() * OPERATIONS.length)]!
     step += 1
     operationsRun[operation.name] = (operationsRun[operation.name] ?? 0) + 1
-    await resume(page)
+    // Death scatters the inventory: compare from the respawned state.
+    if (await resume(page)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
     await operation.run(page, next)
-    const snapshot = await observe<Snapshot>(page, 'gameplay.snapshot')
-    const current = held(snapshot)
+    const current = await observe<Snapshot>(page, 'gameplay.snapshot')
+    const crafts = operation.name === 'inventory clicks'
     // Drops from a broken block or a killed mob can land one operation later.
-    const gained = operation.mines || minedSinceCheck ? undefined : appeared(previous, current, operation.name === 'inventory clicks')
+    const gained = operation.mines || minedSinceCheck ? undefined : appeared(held(previous), held(current), crafts)
     if (gained !== undefined) violations.push(`step ${String(step)} (${operation.name}): items appeared: ${gained}`)
+    const lost = current.dead
+      ? undefined
+      : vanished(carried(previous), carried(current), operation.consumes + consumedSinceCheck, crafts)
+    if (lost !== undefined) violations.push(`step ${String(step)} (${operation.name}): items vanished: ${lost}`)
     minedSinceCheck = operation.mines
+    consumedSinceCheck = operation.consumes
     previous = current
     await collect()
     if (Date.now() >= reloadAt) {
       await saveAndReload()
-      previous = held(await observe<Snapshot>(page, 'gameplay.snapshot'))
+      previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+      minedSinceCheck = true
       reloadAt = Date.now() + RELOAD_EVERY_MS
     }
   }
@@ -278,5 +373,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
+  test.skip(heldReloads === 0 || emptyReloads > 0, `the inventory was empty at ${String(emptyReloads)} of ${String(heldReloads + emptyReloads)} reload comparisons`)
+  test.skip(uneditedReloads > 0, `the sampled terrain held no edit at ${String(uneditedReloads)} reload comparisons`)
   test.skip(totalSamples < totalFrames * 0.9, `the invariants were checked on ${String(totalSamples)} of ${String(totalFrames)} frames`)
 })

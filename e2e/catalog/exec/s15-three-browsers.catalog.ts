@@ -17,8 +17,9 @@ import { E2E_BASE_URL } from '../../../playwright.config'
 type Engine = { id: string; type: BrowserType; device: string; options: LaunchOptions }
 
 const ENGINES: ReadonlyArray<Engine> = [
-  { id: 'Z-01', type: chromium, device: 'Desktop Chrome', options: { args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
-  // The project's Chromium channel and flags are merged into every launch unless overridden.
+  // The project's Chromium channel and flags are merged into every launch unless
+  // overridden: Chromium keeps them, the other engines replace them.
+  { id: 'Z-01', type: chromium, device: 'Desktop Chrome', options: {} },
   { id: 'Z-02', type: firefox, device: 'Desktop Firefox', options: { channel: undefined as never, args: [], firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
   { id: 'Z-03', type: webkit, device: 'Desktop Safari', options: { channel: undefined as never, args: [] } },
 ]

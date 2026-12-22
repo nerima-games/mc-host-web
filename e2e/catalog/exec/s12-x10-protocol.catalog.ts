@@ -234,6 +234,11 @@ const isAccepted = (message: Message): boolean =>
   || message['accepted'] === true
   || (message['result'] as Record<string, unknown> | undefined)?.['accepted'] === true
 
+const reasonOf = (message: Message): unknown =>
+  message['reason'] ?? (message['result'] as Record<string, unknown> | undefined)?.['reason']
+
+const reasonsOf = (messages: readonly Message[]): unknown[] => messages.map((message) => isAccepted(message) ? 'accepted' : reasonOf(message))
+
 const repliesTo = (messages: readonly Message[], id: string): Message[] => messages.filter((message) => replyId(message) === id)
 
 /** Replaces every `expectedRevision` in the frame with a value no schema admits. */
@@ -255,6 +260,16 @@ type CommandKind = {
   readonly revisionOf?: (client: Client) => Promise<number>
   /** Moves that revision forward through another player. */
   readonly advance?: (stage: Stage) => Promise<void>
+  /**
+   * Why a fresh world refuses the well-formed command. Absent when the server
+   * accepts it. A command with a refusal has no accepted form here, so its case
+   * reads not-run.
+   */
+  readonly refusal?: string
+  /** What a second copy is answered with, when it is not the first result again. */
+  readonly duplicateReason?: string
+  /** The server drops a command naming another actor without any reply. */
+  readonly silentOnSpoof?: boolean
   /** Variants the server cannot be made to answer; the case then reads not-run. */
   readonly unverified?: string
 }
@@ -262,27 +277,29 @@ type CommandKind = {
 const advanceWorld = async ({ bob }: Stage): Promise<void> => {
   const before = await bob.revision()
   bob.send(wire({
-    _tag: 'WorldTimeWeatherCommand', commandId: 'advance', expectedRevision: before, player: 'bob', world: WORLD,
-    action: { _tag: 'set-time', timeOfDay: 1_234 },
+    _tag: 'PlayerInventoryCommand', commandId: 'advance', expectedRevision: before, player: 'bob', world: WORLD,
+    action: { _tag: 'select-slot', slot: 2 },
   }))
   await bob.barrier()
   expect(await bob.revision(), 'another player moved the world revision').toBeGreaterThan(before)
 }
 
-const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision(), advance = advanceWorld, unverified }: CommandKind): void => {
+const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision(), advance = advanceWorld, refusal, duplicateReason, silentOnSpoof = false, unverified }: CommandKind): void => {
+  const outcome = refusal ?? 'accepted'
+  const stale = unverified === undefined ? 'stale-revision' : outcome
   declare(tag, {
     normal: async (stage) => {
       const revision = await revisionOf(stage.alice)
       stage.alice.send(frame({ id: 'c1', revision, player: 'alice' }))
       const replies = repliesTo(await stage.alice.barrier(), 'c1')
       expect.soft(stage.alice.closeCode, `${tag}: a well-formed frame keeps the connection`).toBeUndefined()
-      if (unverified === undefined) expect.soft(replies, `${tag}: exactly one result`).toHaveLength(1)
+      if (unverified === undefined || refusal !== undefined) expect.soft(reasonsOf(replies), `${tag}: one result, ${outcome}`).toEqual([outcome])
     },
     invalid: async (stage) => {
       const before = await stage.bob.authoritative()
       stage.alice.send(corrupt(frame({ id: 'c1', revision: Number(before['revision']), player: 'alice' })))
-      const replies = stage.alice.closeCode === undefined ? repliesTo(await stage.alice.barrier(), 'c1') : []
-      expect.soft(replies.filter(isAccepted), `${tag}: a malformed command is not accepted`).toEqual([])
+      await stage.alice.until(() => false)
+      expect.soft(stage.alice.closeCode, `${tag}: a malformed frame closes the connection`).toBe(1008)
       expect.soft(stable(await stage.bob.authoritative()), `${tag}: a malformed command changes nothing`).toEqual(stable(before))
     },
     duplicate: async (stage) => {
@@ -291,8 +308,13 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const once = frame({ id: 'c1', revision, player: 'alice' })
       stage.alice.send(once)
       stage.alice.send(once)
-      const accepted = repliesTo(await stage.alice.barrier(), 'c1').filter(isAccepted)
-      expect.soft(new Set(accepted.map((reply) => JSON.stringify(reply))).size, `${tag}: one distinct acceptance`).toBeLessThanOrEqual(1)
+      const replies = repliesTo(await stage.alice.barrier(), 'c1')
+      if (unverified === undefined || refusal !== undefined) {
+        expect.soft(reasonsOf(replies), `${tag}: one answer per copy`).toEqual([outcome, duplicateReason ?? outcome])
+        if (duplicateReason === undefined) {
+          expect.soft(new Set(replies.map((reply) => JSON.stringify(reply))).size, `${tag}: one distinct result`).toBe(1)
+        }
+      }
       expect.soft(await stage.bob.revision(), `${tag}: applied at most once`).toBeLessThanOrEqual(world + 1)
     },
     reordered: async (stage) => {
@@ -300,7 +322,9 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       stage.alice.send(frame({ id: 'later', revision: revision + 1, player: 'alice' }))
       stage.alice.send(frame({ id: 'earlier', revision, player: 'alice' }))
       const messages = await stage.alice.barrier()
-      expect.soft(repliesTo(messages, 'later').filter(isAccepted), `${tag}: a command from the future is refused`).toEqual([])
+      if (unverified === undefined || refusal !== undefined) {
+        expect.soft(reasonsOf(repliesTo(messages, 'later')), `${tag}: a command from the future is stale`).toEqual(['stale-revision'])
+      }
       expect.soft(stage.alice.closeCode, `${tag}: overtaking keeps the connection`).toBeUndefined()
     },
     delayed: async (stage) => {
@@ -309,7 +333,8 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       await stage.alice.barrier()
       const before = await stage.bob.authoritative()
       stage.alice.send(frame({ id: 'c1', revision, player: 'alice' }))
-      expect.soft(repliesTo(await stage.alice.barrier(), 'c1').filter(isAccepted), `${tag}: a stale command is refused`).toEqual([])
+      const replies = repliesTo(await stage.alice.barrier(), 'c1')
+      if (unverified === undefined || refusal !== undefined) expect.soft(reasonsOf(replies), `${tag}: a stale command is refused`).toEqual([stale])
       expect.soft(stable(await stage.bob.authoritative()), `${tag}: a stale command changes nothing`).toEqual(stable(before))
     },
     spoofed: async (stage) => {
@@ -317,59 +342,63 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const before = await stage.alice.authoritative()
       stage.bob.send(frame({ id: 'c1', revision, player: 'alice' }))
       const replies = stage.bob.closeCode === undefined ? repliesTo(await stage.bob.barrier(), 'c1') : []
-      expect.soft(replies.filter(isAccepted), `${tag}: another client cannot act as alice`).toEqual([])
+      if (unverified === undefined || refusal !== undefined) {
+        expect.soft(reasonsOf(replies), `${tag}: another client cannot act as alice`).toEqual(silentOnSpoof ? [] : ['unauthorized-player'])
+      }
       expect.soft(stable(await stage.alice.authoritative()), `${tag}: alice is unchanged`).toEqual(stable(before))
     },
-  }, unverified)
+  }, unverified ?? (refusal === undefined ? undefined : `no accepted form is set up: a fresh world refuses this command with ${refusal}`))
 }
 
 const AT = { x: 1, y: 64, z: 1 } as const
 
-const authoritativeCommands: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+const authoritativeCommands: ReadonlyArray<readonly [string, Record<string, unknown>, string?]> = [
   ['PlayerInventoryCommand', { action: { _tag: 'select-slot', slot: 1 } }],
   ['PlayerVitalsCommand', { action: { _tag: 'activity', activity: 'walk', amount: 1 } }],
-  ['WorldTimeWeatherCommand', { action: { _tag: 'set-time', timeOfDay: 6_000 } }],
-  ['ContainerCommand', { action: { _tag: 'open' }, containerId: 'probe' }],
+  ['WorldTimeWeatherCommand', { action: { _tag: 'set-time', timeOfDay: 6_000 } }, 'invalid-command'],
+  ['ContainerCommand', { action: { _tag: 'open' }, containerId: 'probe' }, 'invalid-command'],
   ['FurnaceCommand', {
     action: { _tag: 'move-item', count: 1, source: { _tag: 'player-slot', slot: 0 }, destination: { _tag: 'furnace-slot', slot: 'input' } },
     furnaceId: 'probe',
-  }],
-  ['VillagerTradeCommand', { action: 'execute-trade', offerId: 'probe', villagerId: 'probe' }],
-  ['EntityAttackCommand', { entityId: 'probe', heldSlot: 0 }],
-  ['EntityPickupCommand', { entityId: 'probe' }],
-  ['BowUseCommand', { action: 'start' }],
-  ['IgniteTntCommand', { at: AT }],
-  ['EndPortalUseCommand', { portal: AT }],
-  ['ThrowEyeOfEnderCommand', {}],
-  ['InsertEyeIntoEndPortalFrameCommand', { frame: AT }],
-  ['NetherPortalUseCommand', { portal: AT }],
-  ['ToggleLeverCommand', { lever: AT }],
-  ['EnderPearlCommand', {}],
-  ['BucketUseCommand', {}],
-  ['VehicleUseCommand', {}],
+  }, 'invalid-command'],
+  ['VillagerTradeCommand', { action: 'execute-trade', offerId: 'probe', villagerId: 'probe' }, 'resource-not-found'],
+  ['EntityAttackCommand', { entityId: 'probe', heldSlot: 0 }, 'resource-not-found'],
+  ['EntityPickupCommand', { entityId: 'probe' }, 'resource-not-found'],
+  ['BowUseCommand', { action: 'start' }, 'invalid-command'],
+  ['IgniteTntCommand', { at: AT }, 'out-of-range'],
+  ['EndPortalUseCommand', { portal: AT }, 'out-of-range'],
+  ['ThrowEyeOfEnderCommand', {}, 'insufficient-items'],
+  ['InsertEyeIntoEndPortalFrameCommand', { frame: AT }, 'out-of-range'],
+  ['NetherPortalUseCommand', { portal: AT }, 'out-of-range'],
+  ['ToggleLeverCommand', { lever: AT }, 'out-of-range'],
+  ['EnderPearlCommand', {}, 'invalid-command'],
+  ['BucketUseCommand', {}, 'invalid-command'],
+  ['VehicleUseCommand', {}, 'invalid-command'],
   ['FishingCommand', { action: 'cast' }],
-  ['VehicleCommand', { action: 'mount', entityId: 'probe' }],
+  ['VehicleCommand', { action: 'mount', entityId: 'probe' }, 'resource-not-found'],
 ]
 
-for (const [tag, payload] of authoritativeCommands) {
+for (const [tag, payload, refusal] of authoritativeCommands) {
   declareCommand({
     tag,
+    ...(refusal === undefined ? {} : { refusal }),
     frame: ({ id, revision, player }) => wire({ _tag: tag, commandId: id, expectedRevision: revision, player, world: WORLD, ...payload }),
   })
 }
 
 type Encoder = (command: never) => string
-const worldCommands: ReadonlyArray<readonly [string, Encoder, Record<string, unknown>]> = [
-  ['CraftingCommand', shared.encodeCraftingCommand as Encoder, { grid: { width: 2, height: 2, cells: [null, null, null, null] } }],
-  ['AnvilCommand', shared.encodeAnvilCommand as Encoder, { slot: 0, name: 'probe' }],
-  ['EnchantingCommand', shared.encodeEnchantingCommand as Encoder, { slot: 0, offer: 0 }],
-  ['BrewingCommand', shared.encodeBrewingCommand as Encoder, { action: { _tag: 'drink' }, at: AT }],
+const worldCommands: ReadonlyArray<readonly [string, Encoder, Record<string, unknown>, string?]> = [
+  ['CraftingCommand', shared.encodeCraftingCommand as Encoder, { grid: { width: 2, height: 2, cells: [null, null, null, null] } }, 'no-match'],
+  ['AnvilCommand', shared.encodeAnvilCommand as Encoder, { slot: 0, name: 'probe' }, 'no-item'],
+  ['EnchantingCommand', shared.encodeEnchantingCommand as Encoder, { slot: 0, offer: 0 }, 'no-item'],
+  ['BrewingCommand', shared.encodeBrewingCommand as Encoder, { action: { _tag: 'drink' }, at: AT }, 'invalid-command'],
   ['PlayerDamageCommand', shared.encodePlayerDamageCommand as Encoder, { amount: 1 }],
 ]
 
-for (const [tag, encode, payload] of worldCommands) {
+for (const [tag, encode, payload, refusal] of worldCommands) {
   declareCommand({
     tag,
+    ...(refusal === undefined ? {} : { refusal }),
     frame: ({ id, revision, player }) =>
       encode({ _tag: tag, commandId: id, expectedRevision: revision, player, world: WORLD, ...payload } as never),
   })
@@ -380,6 +409,8 @@ const WITHER_UNVERIFIED = 'the wither revision cannot be advanced from a fresh w
 declareCommand({
   tag: 'SummonWither',
   revisionOf: async () => 0,
+  refusal: 'invalid-command',
+  silentOnSpoof: true,
   unverified: WITHER_UNVERIFIED,
   frame: ({ id, revision, player }) => JSON.stringify({
     _tag: 'WitherCommand',
@@ -389,6 +420,8 @@ declareCommand({
 declareCommand({
   tag: 'DamageWither',
   revisionOf: async () => 0,
+  refusal: 'invalid-command',
+  silentOnSpoof: true,
   unverified: WITHER_UNVERIFIED,
   frame: ({ id, revision, player }) => JSON.stringify({
     _tag: 'WitherCommand',
@@ -416,9 +449,12 @@ const advanceSleep = async ({ url, alice }: Stage): Promise<void> => {
   sleepRevisions.set(alice, Number(events.at(-1)!['revision']))
 }
 
-for (const tag of ['EnterSleep', 'LeaveSleep'] as const) {
+for (const [tag, refusal] of [['EnterSleep', 'invalid-bed'], ['LeaveSleep', 'not-sleeping']] as const) {
   declareCommand({
     tag,
+    refusal,
+    duplicateReason: 'duplicate-request',
+    silentOnSpoof: true,
     revisionOf: sleepRevision,
     advance: advanceSleep,
     frame: ({ id, revision, player }) => JSON.stringify({
@@ -559,30 +595,42 @@ const corruptCell = (frame: string): string => {
 const groundAt = (client: Client, east = 0): Point =>
   ({ x: Math.floor(client.spawn.x) + east, y: Math.floor(client.spawn.y) - 1, z: Math.floor(client.spawn.z) })
 
-/** Breaks a ground block and picks its drop up, which is how a new player gets a block to place. */
-const obtain = async (client: Client, player: string, cell: Point): Promise<string> => {
-  client.send(breakBlock(player, cell))
-  const drop = (await client.barrier()).find((message) => message._tag === 'EntitySpawnDelta')?.['entity'] as
-    { entityId: string; stack: { item: string } } | undefined
-  if (drop === undefined) throw new Error(`breaking ${JSON.stringify(cell)} dropped nothing`)
-  const revision = await client.revision()
-  client.send(wire({ _tag: 'EntityPickupCommand', commandId: `pickup-${player}`, expectedRevision: revision, player, world: WORLD, entityId: drop.entityId }))
-  expect(repliesTo(await client.barrier(), `pickup-${player}`).filter(isAccepted), `${player} picks the drop up`).toHaveLength(1)
-  return drop.stack.item
+/**
+ * Breaks ground blocks around the spawn point until one drops an item, and picks
+ * it up. That is how a new player gets a block to place; many ground blocks drop
+ * nothing by hand, and some neighbouring cells are air.
+ */
+const obtain = async (client: Client, player: string): Promise<{ cell: Point; item: string }> => {
+  // Another player's drops are still queued on this connection.
+  await client.barrier()
+  for (const down of [0, 1]) {
+    for (const [east, south] of [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -2]] as const) {
+      const ground = groundAt(client, east)
+      const cell = { x: ground.x, y: ground.y - down, z: ground.z + south }
+      client.send(breakBlock(player, cell))
+      const drop = (await client.barrier()).find((message) => message._tag === 'EntitySpawnDelta')?.['entity'] as
+        { entityId: string; stack: { item: string } } | undefined
+      if (drop === undefined) continue
+      const revision = await client.revision()
+      const id = `pickup-${player}-${String(cell.x)}-${String(cell.y)}-${String(cell.z)}`
+      client.send(wire({ _tag: 'EntityPickupCommand', commandId: id, expectedRevision: revision, player, world: WORLD, entityId: drop.entityId }))
+      expect(repliesTo(await client.barrier(), id).filter(isAccepted), `${player} picks the drop up`).toHaveLength(1)
+      return { cell, item: drop.stack.item }
+    }
+  }
+  throw new Error('no block around the spawn point dropped an item')
 }
 
 declare('BlockPlace', {
   normal: async ({ alice, bob }) => {
-    const cell = groundAt(alice)
-    const item = await obtain(alice, 'alice', cell)
+    const { cell, item } = await obtain(alice, 'alice')
     await bob.barrier()
     alice.send(place('alice', cell, item))
     expect.soft(rejections(await alice.barrier())).toEqual([])
     expect.soft((await bob.barrier()).map((message) => message._tag)).toContain('BlockPlace')
   },
   invalid: async ({ alice, bob }) => {
-    const cell = groundAt(alice)
-    const item = await obtain(alice, 'alice', cell)
+    const { cell, item } = await obtain(alice, 'alice')
     const before = await bob.revision()
     alice.send(corruptCell(place('alice', cell, item)))
     await alice.until(() => false)
@@ -590,34 +638,31 @@ declare('BlockPlace', {
     expect.soft(await bob.revision(), 'the world did not change').toBe(before)
   },
   duplicate: async ({ alice }) => {
-    const cell = groundAt(alice)
-    const item = await obtain(alice, 'alice', cell)
+    const { cell, item } = await obtain(alice, 'alice')
     alice.send(place('alice', cell, item))
     alice.send(place('alice', cell, item))
     expect.soft(rejections(await alice.barrier()), 'the second copy is refused').toHaveLength(1)
   },
   // The break that would have to follow the placement arrives first.
   reordered: async ({ alice }) => {
-    const cell = groundAt(alice)
-    const item = await obtain(alice, 'alice', cell)
+    const { cell, item } = await obtain(alice, 'alice')
     alice.send(breakBlock('alice', cell))
     alice.send(place('alice', cell, item))
     expect.soft(rejections(await alice.barrier()), 'only the premature break is refused').toEqual(['missing-block'])
   },
   // Another player fills the cell first.
   delayed: async ({ alice, bob }) => {
-    const cell = groundAt(alice)
-    const item = await obtain(alice, 'alice', cell)
-    const other = await obtain(bob, 'bob', groundAt(alice, -1))
-    bob.send(place('bob', cell, other))
+    const { cell, item } = await obtain(alice, 'alice')
+    const other = await obtain(bob, 'bob')
+    await alice.barrier()
+    bob.send(place('bob', cell, other.item))
     expect.soft(rejections(await bob.barrier())).toEqual([])
     await alice.barrier()
     alice.send(place('alice', cell, item))
     expect.soft(rejections(await alice.barrier()), 'the late one is refused').toEqual(['occupied'])
   },
   spoofed: async ({ alice, bob }) => {
-    const cell = groundAt(alice)
-    const item = await obtain(alice, 'alice', cell)
+    const { cell, item } = await obtain(alice, 'alice')
     const before = await alice.revision()
     bob.send(place('alice', cell, item))
     await bob.until(() => false)
