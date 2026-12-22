@@ -199,10 +199,55 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # Photographs the states in e2e/screens/catalog.ts and compares them with the
+  # approved baselines. A state without an approval is reported as missing and
+  # does not fail the job. The status job publishes the checks: a second ci.json
+  # publisher would overwrite the first one.
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Capture and compare screens
+        run: pnpm e2e:screens
+
+      - name: Upload screen results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-screens
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
   status:
     timeout-minutes: 10
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [conformance, ci, browser, ux-measured]
+    needs: [conformance, ci, browser, ux-measured, screens]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -229,6 +274,13 @@ jobs:
         with:
           name: e2e-ux-measured
           path: ux-results
+
+      - name: Download screen results
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        continue-on-error: true
+        with:
+          name: e2e-screens
+          path: screens-results
 
       - name: Convert browser results
         id: convert
@@ -268,6 +320,28 @@ jobs:
           done
           node scripts/suite-count.ts append status-checks.json "${UNIT_CHECKS:-[]}" "${reports[@]}"
 
+      # A missing screen report leaves screen/* and ux/8 out of the status
+      # instead of blocking the other results.
+      - name: Append screen checks
+        id: screens
+        if: steps.convert.outputs.publish == 'true'
+        env:
+          BROWSER_QA: ${{ steps.convert.outputs.qa }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          checks=screens-results/s3-cap/screens/checks.json
+          qa="$BROWSER_QA"
+          if test -s "$checks"; then
+            screen_qa="$(cat "$checks.qa")"
+            qa=$((qa + screen_qa))
+            jq -s 'add' status-checks.json "$checks" > merged-checks.json
+            mv merged-checks.json status-checks.json
+          else
+            echo "::notice::screen report missing; screen/* and ux/8 not published"
+          fi
+          echo "qa=$qa" >> "$GITHUB_OUTPUT"
+
       - name: Publish status
         if: steps.convert.outputs.publish == 'true'
         uses: nerima-games/mc-compose/.github/actions/status-publish@0a6348f577619718b0ce142a918dde240db6dc1c
@@ -275,5 +349,5 @@ jobs:
           workflow: ci
           checks-file: status-checks.json
           browser: chromium
-          state-changing-qa-commands: ${{ steps.convert.outputs.qa }}
+          state-changing-qa-commands: ${{ steps.screens.outputs.qa }}
 
