@@ -18,6 +18,11 @@ jobs:
           ref: 085b845d8b42e0acc2d7f4f88f1c276b2a73fb91
           persist-credentials: false
           path: target
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 72593565139e84bee623dc654572d72c571b8ebe
+          persist-credentials: false
+          path: previous
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with:
           package_json_file: target/package.json
@@ -35,13 +40,20 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           python3 ../diagnostic/scripts/smoke12-ablation-setup.py
           cp ../diagnostic/smoke-ablation.config.ts smoke-ablation.config.ts
+          cp ../diagnostic/scripts/smoke12-webgl-counters.js scripts/smoke12-webgl-counters.js
           mkdir -p "$GITHUB_WORKSPACE/results"
+          pnpm exec vite build
+          cd ../previous
+          pnpm install --frozen-lockfile
+          python3 ../diagnostic/scripts/smoke12-ablation-setup.py
+          cp ../diagnostic/smoke-ablation.config.ts smoke-ablation.config.ts
+          cp ../diagnostic/scripts/smoke12-webgl-counters.js scripts/smoke12-webgl-counters.js
           pnpm exec vite build
       - name: Compare
         working-directory: target
         run: |
           for round in 1 2 3; do
-            for mode in baseline baseline-aa no-draw small no-physics; do
+            for mode in baseline no-post-fx no-scene-draw; do
               export SMOKE_ABLATION="$mode"
               export SMOKE_ABLATION_OUTPUT="$GITHUB_WORKSPACE/results/$round-$mode"
               if pnpm exec playwright test --config smoke-ablation.config.ts --project chromium-webgl --grep '#12 a sustained session'; then
@@ -52,11 +64,11 @@ jobs:
               test -s "$SMOKE_ABLATION_OUTPUT-0.json" || exit 1
             done
           done
-          export SMOKE_ABLATION=baseline SMOKE_TRACE=1
-          export SMOKE_TRACE_PATH="$GITHUB_WORKSPACE/results/trace.json"
-          export SMOKE_ABLATION_OUTPUT="$GITHUB_WORKSPACE/results/trace"
+          cd ../previous
+          export SMOKE_ABLATION=baseline
+          export SMOKE_ABLATION_OUTPUT="$GITHUB_WORKSPACE/results/previous"
           if pnpm exec playwright test --config smoke-ablation.config.ts --project chromium-webgl --grep '#12 a sustained session'; then :; else :; fi
-          test -s "$SMOKE_TRACE_PATH" && test -s "$SMOKE_ABLATION_OUTPUT-0.json"
+          test -s "$SMOKE_ABLATION_OUTPUT-0.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
