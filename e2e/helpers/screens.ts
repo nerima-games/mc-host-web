@@ -2,6 +2,12 @@ import { expect, type Page } from '@playwright/test'
 
 const HIDDEN_WORLD = '#game-canvas { visibility: hidden !important; } body { background: #202020 !important; }'
 
+export const dismissOnboarding = async (page: Page): Promise<void> => {
+  const guide = page.locator('#session-onboarding [data-mx-ui="onboarding"]')
+  await guide.locator('[data-onboarding-action="PersistQuickControlsDismissal"]').click()
+  await expect(guide).toBeHidden()
+}
+
 export const freezeScreen = async (page: Page): Promise<void> => {
   const result = await page.evaluate(async () => {
     const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import path from 'node:path'
 
 import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
@@ -57,3 +58,6 @@ export const approvedBaseline = (input: unknown, id: string, baseline: Buffer): 
   }
   return entry as Approval
 }
+
+export const approvalCaption = (approval: Approval): string =>
+  `承認: ${approval.reviewer} · PR #${path.posix.basename(new URL(approval.review).pathname)}`

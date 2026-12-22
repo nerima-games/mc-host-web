@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 import { startGameSession } from '../helpers/session'
-import { freezeScreen } from '../helpers/screens'
+import { dismissOnboarding, freezeScreen } from '../helpers/screens'
 
 export type ScreenEntry = {
   readonly screen: `S${string}`
@@ -28,6 +28,7 @@ export const SCREEN_CATALOG: readonly ScreenEntry[] = [{
   arrange: async (page) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await dismissOnboarding(page)
     await page.keyboard.press('e')
     await expect(page.locator('body')).toHaveAttribute('data-inventory-open', 'true')
     await freezeScreen(page)
