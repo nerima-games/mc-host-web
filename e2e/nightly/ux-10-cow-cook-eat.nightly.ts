@@ -34,14 +34,7 @@ test('cow, cooking and eating raise hunger within one frame', { tag: ['@ux:10', 
     const fuel = inventory.locator('[data-furnace-slot="fuel"]')
     const output = inventory.locator('[data-furnace-slot="output"]')
     await input.click()
-    try {
-      await expect.poll(async () => count(await snapshot(page), 'beef'), { message: 'beef must enter the furnace' }).toBe(7)
-    } catch (error) {
-      if (await inventory.getByRole('status').textContent() === 'Requires raw iron') {
-        throw new Error('観測点の欠落: 炉が生牛肉を受け付けず調理・満腹度を測定できない（担当: 未確定）', { cause: error })
-      }
-      throw error
-    }
+    await expect.poll(async () => count(await snapshot(page), 'beef'), { message: 'beef must enter the furnace' }).toBe(7)
     await page.keyboard.press('KeyE')
     await page.keyboard.press('Digit1')
     await lockPointer(page)

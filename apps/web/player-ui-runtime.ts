@@ -39,8 +39,8 @@ import {
   emptyFurnaceState,
   EntityHealthPoints,
   ExperienceLevel,
-  STARTER_FUEL_RULES,
-  STARTER_SMELTING_RECIPES,
+  VANILLA_FUEL_RULES,
+  matchSmeltingRecipe,
   type FurnaceState,
   type ContainerTransferRequest,
   type ContainerTransferResult,
@@ -759,28 +759,28 @@ export const createPlayerUiRuntime = (
       const furnace = context.getActiveFurnaceState()
       // emptyFurnaceState() with no argument builds a constant default furnace.
       const state = furnace ?? Result.getOrThrow(emptyFurnaceState())
-      // STARTER_SMELTING_RECIPES is a package constant built from static recipe data.
-      const recipe = Result.getOrThrow(STARTER_SMELTING_RECIPES).find(
-        (candidate) => candidate.input === state.input?.item,
-      )
-      const fuelRule = STARTER_FUEL_RULES.find(
-        (candidate) => candidate.item === state.fuel?.item,
-      ) ?? STARTER_FUEL_RULES[0]
-      const canCook = recipe !== undefined && (
-        state.fuelTimeRemainingSecs > 0
-        || STARTER_FUEL_RULES.some((candidate) => candidate.item === state.fuel?.item)
-      )
+      const recipe = Result.getOrUndefined(matchSmeltingRecipe(state.input, state.station))
+      const cookDurationSecs = recipe === undefined
+        ? undefined
+        : 'cookTimeSecs' in recipe
+          ? recipe.cookTimeSecsByStation[state.station] ?? recipe.cookTimeSecs
+          : recipe.cookDurationSecs
+      const fuelRule = VANILLA_FUEL_RULES.find(
+        (candidate) => candidate.fuel === state.fuel?.item,
+      ) ?? VANILLA_FUEL_RULES[0]
+      const canCook = state.fuelTimeRemainingSecs > 0
+        || VANILLA_FUEL_RULES.some((candidate) => candidate.fuel === state.fuel?.item)
       const slot = (stack: Slot): FurnaceSnapshot['input'] =>
         stack === undefined ? undefined : { itemId: stack.item, count: stack.count }
       context.furnaceView.render(furnaceViewModel({
         input: slot(state.input),
         fuel: slot(state.fuel),
         output: slot(state.output),
-        cookProgress: canCook && recipe !== undefined
-          ? state.cookProgressSecs / recipe.cookDurationSecs
+        cookProgress: canCook && cookDurationSecs !== undefined
+          ? state.cookProgressSecs / cookDurationSecs
           : 0,
         burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
-          ? state.fuelTimeRemainingSecs / fuelRule.burnDurationSecs
+          ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
           : 0,
       }), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
@@ -1260,10 +1260,12 @@ export const createPlayerUiRuntime = (
     }
 
     const selected = Effect.runSync(context.inventoryService.snapshot).slots[context.getSelectedHotbarIndex()]
-    const expected = slot === 'input' ? 'raw_iron' : 'coal'
     const current = furnace[slot]
-    if (selected?.item !== expected) {
-      context.setFurnaceStatus(slot === 'input' ? 'Requires raw iron' : 'Requires coal')
+    const accepted = slot === 'input'
+      ? Result.getOrUndefined(matchSmeltingRecipe(selected, furnace.station)) !== undefined
+      : VANILLA_FUEL_RULES.some((rule) => rule.fuel === selected?.item)
+    if (selected === undefined || !accepted) {
+      context.setFurnaceStatus(slot === 'input' ? 'Item cannot be smelted' : 'Item is not a fuel')
       renderPlayerUi()
       return
     }
