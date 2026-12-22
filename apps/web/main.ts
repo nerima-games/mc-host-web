@@ -104,6 +104,7 @@ import {
 import {
   InputService,
   wrapHotbarSelection,
+  type HeldToolViewEncoded,
 } from '@nerima-games/mc-render'
 import { makeHostRedstoneContainerRuntime } from './redstone-container-runtime'
 import {
@@ -1122,6 +1123,8 @@ const bootGame = async (
     canvas.setAttribute('data-fov-scale', String(heldToolScale))
     return heldToolScale
   })
+  let heldToolView: HeldToolViewEncoded = { kind: 'none' }
+  adapters.setReadHeldTool(() => ({ view: heldToolView, spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS }))
   const refreshHeldTool = Effect.gen(function* () {
     const player = yield* world.player.snapshot
     const storage = yield* world.inventory.storageSnapshot
@@ -1137,6 +1140,7 @@ const bootGame = async (
       getWorldSpawn: worldSpawn.getWorldSpawn,
     }))
     const presentation = heldToolPresentation(observation, dimension)
+    heldToolView = presentation.render
     heldToolScale = presentation.fovScale
     heldToolSensitivityScale = presentation.sensitivityScale
     Result.getOrThrow(heldToolScreen.render(presentation.screen, playerSettingsWrites.applied.language))
