@@ -9,7 +9,7 @@ declare global {
   }
 }
 
-const DURATION_MS = 30 * 60_000
+const DURATION_MS = 30 * 60_000 + 5_000
 const SAMPLE_MS = 1000
 const SCENE_INTERVAL_MS = 6 * 60_000
 

@@ -51,8 +51,8 @@ describe('recording status conversion', () => {
     const dir = mkdtempSync(join(tmpdir(), 'audio-status-'))
     try {
       const checksPath = join(dir, 'checks.json')
-      writeFileSync(checksPath, JSON.stringify([{ id: 'ux/4', verdict: 'pass' }]))
-      execFileSync(process.execPath, ['scripts/status/audio-recording-to-status.ts', checksPath, join(dir, 'missing.json'), id])
+      writeFileSync(checksPath, JSON.stringify([{ id: 'ux/4', verdict: 'pass' }, { id, verdict: 'pass' }]))
+      execFileSync(process.execPath, ['scripts/status/audio-recording-to-status.ts', 'merge', checksPath, join(dir, 'missing.json'), id])
       const checks: unknown = JSON.parse(readFileSync(checksPath, 'utf8'))
       expect(checks).toMatchObject([{ id: 'ux/4', verdict: 'pass' }, { id, verdict: 'missing' }])
     } finally {

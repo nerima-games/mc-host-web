@@ -2,6 +2,7 @@ name: Nightly
 
 # Picks specs up by file name, so a unit that adds a spec does not edit this file:
 #   e2e/nightly/*.nightly.ts       -> job `nightly`  (playwright.nightly.config.ts)
+#   e2e/nightly/*.recording.ts     -> job `recording` (playwright.recording.config.ts)
 #   e2e/catalog/exec/*.catalog.ts  -> job `catalog`  (playwright.catalog.config.ts)
 #   e2e/**/*.e2e.ts                -> job `rerun`    (playwright.config.ts, sharded)
 # Every job uploads its Playwright JSON report. Only the final `status` job
@@ -187,6 +188,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Record audio
         run: pnpm exec playwright test --config playwright.recording.config.ts --timeout=2400000 --workers=1
       - name: Analyze recording

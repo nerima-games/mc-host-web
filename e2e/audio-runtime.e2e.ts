@@ -73,4 +73,3 @@ test('unlocks Web Audio and schedules a player-hurt node from a game event', { t
   }))
   expect(faults).toEqual({ consoleErrors: [], pageErrors: [] })
 })
-

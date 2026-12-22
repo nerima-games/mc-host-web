@@ -125,17 +125,5 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
       ? { ...analysis, verdict: 'fail', reason: 'recording job failed' }
       : analysis
     writeFileSync(second, JSON.stringify(checks, null, 2))
-  } else {
-    const [checksPath, reportPath, id, extra] = [first, second, third, fourth]
-    if (checksPath === undefined || reportPath === undefined || id === undefined || extra !== undefined) {
-      throw new Error('usage: audio-recording-to-status.ts <checks.json> <analysis.json> <check-id>')
-    }
-    const checks: unknown = JSON.parse(readFileSync(checksPath, 'utf8'))
-    if (!Array.isArray(checks) || checks.some((check: unknown) => object(check)?.['id'] === id)) {
-      throw new Error('invalid status checks or duplicate recording check')
-    }
-    const report = readJson(reportPath)
-    checks.push(recordingCheck(id, report, new Date().toISOString()))
-    writeFileSync(checksPath, JSON.stringify(checks, null, 2))
-  }
+  } else throw new Error('usage: audio-recording-to-status.ts <prepare|merge> ...')
 }
