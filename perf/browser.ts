@@ -1,6 +1,6 @@
 import { type Environment, classifyBackend } from './environment'
-import type { Rotation } from './verify'
 import type { Page } from '@playwright/test'
+import type { Rotation } from './verify'
 
 const ZERO = 0
 const ONE = 1
@@ -44,10 +44,12 @@ export const readGraphicsEnvironment = async (page: Page, chromeArguments: Reado
 
 const readYaw = async (page: Page): Promise<number | null> => page.evaluate(async () => {
   await new Promise(resolve => { requestAnimationFrame(() => { requestAnimationFrame(resolve) }) })
-  const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: { pose?: { yawRadians?: unknown } } }> } | undefined
+  const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ value?: { pose?: { yawRadians?: unknown } } }> } | undefined
   const result = await qa?.dispatch('gameplay', 'snapshot', null)
-  const yaw = result?._tag === 'Success' ? result.value?.pose?.yawRadians : undefined
-  return typeof yaw === 'number' ? yaw : null
+  // A failed dispatch carries no value.
+  const yaw = result?.value?.pose?.yawRadians
+  if (typeof yaw === 'number') { return yaw }
+  return null
 })
 
 export const rotateView = async (page: Page): Promise<Rotation> => {
@@ -62,5 +64,5 @@ export const rotateView = async (page: Page): Promise<Rotation> => {
     await move(step + ONE)
   }
   await move(ONE)
-  return { yaws, finishedAt: await page.evaluate(() => performance.now()) }
+  return { finishedAt: await page.evaluate(() => performance.now()), yaws }
 }

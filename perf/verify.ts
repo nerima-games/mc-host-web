@@ -2,6 +2,7 @@ import type { Environment } from './environment'
 import type { Run } from './contract'
 
 const ZERO = 0
+const ONE = 1
 const TWO = 2
 const FULL_TURN = Math.PI * TWO
 // Absorbs floating point error only; mouse positions are whole pixels that add up to at least one turn.
@@ -22,12 +23,12 @@ export const verifyGpu = (environment: Environment): Run['gpu'] => {
 }
 
 /** Signed yaw travelled; consecutive reads must be less than half a turn apart. */
-export const turnedRadians = (yaws: Rotation['yaws']): number | undefined => {
+export const turnedRadians = (yaws: Rotation['yaws']): number | null => {
   let total = ZERO
-  let previous: number | undefined
+  let previous: number | null = null
   for (const yaw of yaws) {
-    if (yaw === null || !Number.isFinite(yaw)) { return }
-    if (previous !== undefined) { total += Math.atan2(Math.sin(yaw - previous), Math.cos(yaw - previous)) }
+    if (yaw === null || !Number.isFinite(yaw)) { return null }
+    if (previous !== null) { total += Math.atan2(Math.sin(yaw - previous), Math.cos(yaw - previous)) }
     previous = yaw
   }
   return total
@@ -35,11 +36,12 @@ export const turnedRadians = (yaws: Rotation['yaws']): number | undefined => {
 
 export const verifyRotation = (rotation: Rotation, timestamps: ReadonlyArray<number>): Run['scenario'] => {
   const turned = turnedRadians(rotation.yaws)
-  const windowEnd = timestamps.at(-1)
-  if (turned === undefined || windowEnd === undefined || !(rotation.finishedAt <= windowEnd) || Math.abs(turned) < FULL_TURN - TURN_EPSILON) { return 'unverified' }
+  // An empty window compares false, so it is rejected like a late finish.
+  const windowEnd = timestamps.at(-ONE) ?? Number.NaN
+  if (turned === null || !(rotation.finishedAt <= windowEnd) || Math.abs(turned) < FULL_TURN - TURN_EPSILON) { return 'unverified' }
   return 'verified'
 }
 
-/** `manifest` is the served version.json written by scripts/write-version-json.ts. */
+/** Compares the served version.json, written by scripts/write-version-json.ts, with the measured commit. */
 export const verifyServedBuild = (manifest: unknown, commit: string): boolean =>
   commit !== '' && typeof manifest === 'object' && manifest !== null && 'commit' in manifest && manifest.commit === commit
