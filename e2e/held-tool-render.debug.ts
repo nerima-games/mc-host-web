@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { clearDatabase } from './helpers/database'
 import { startGameSession } from './helpers/session'
+import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const CAPTURES = 5
 const MAX_DIFFERENT_PIXEL_RATIO = 0.001
@@ -13,7 +14,15 @@ const dispatch = async (page: Page, operation: string, input: unknown): Promise<
   expect(tag).toBe('Success')
 }
 
+const readFrames = async (page: Page): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
+
 const captureStable = async (page: Page): Promise<Buffer> => {
+  // The view is refreshed after a frame and drawn by the next one.
+  const before = await readFrames(page)
+  await waitForSimulationProgress(page, async () => {
+    const frames = await readFrames(page)
+    return { frames, value: frames }
+  }, (frames) => frames > before + 1, { description: 'a frame drawing the current tool' })
   await dispatch(page, 'freeze', null)
   const first = await page.screenshot()
   for (let capture = 1; capture < CAPTURES; capture += 1) {
@@ -41,28 +50,32 @@ const captureStable = async (page: Page): Promise<Buffer> => {
   return first
 }
 
-// The tool quad covers NDC x 0.08..0.92 and y -0.95..-0.11, so the dial is centred at
-// (0.75 width, 0.765 height). The band holds only the needle row of that dial.
-const countRedNeedlePixels = (page: Page, screenshot: Buffer): Promise<{ left: number; right: number }> =>
-  page.evaluate(async (base64) => {
+// Hand colours as they reach the screen, after the renderer's sRGB output conversion.
+const COMPASS_NEEDLE = { min: [200, 0, 0], max: [255, 140, 140] }
+const CLOCK_HAND = { min: [220, 180, 0], max: [255, 235, 120] }
+
+// The tool quad covers NDC x 0.08..0.92 and y -0.95..-0.11, so the dial is an ellipse centred at
+// (0.75 width, 0.765 height). Counting stays well inside it, away from the world behind.
+const countDialPixels = (page: Page, screenshot: Buffer, colour: typeof COMPASS_NEEDLE): Promise<{ left: number; right: number }> =>
+  page.evaluate(async ({ base64, min, max }) => {
     const picture = new Image()
     picture.src = `data:image/png;base64,${base64}`
     await picture.decode()
     const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d')
     if (context === null) throw new Error('Cannot inspect screenshot')
     context.drawImage(picture, 0, 0)
-    const centerX = Math.round(picture.width * 0.75)
-    const centerY = Math.round(picture.height * 0.765)
-    const reach = 200
-    const band = 8
-    const { data, width } = context.getImageData(centerX - reach, centerY - band, reach * 2, band * 2)
+    const radiusX = Math.round(picture.width * 0.15)
+    const radiusY = Math.round(picture.height * 0.15)
+    const { data, width } = context.getImageData(Math.round(picture.width * 0.75) - radiusX, Math.round(picture.height * 0.765) - radiusY, radiusX * 2, radiusY * 2)
     const counts = { left: 0, right: 0 }
     for (let offset = 0; offset < data.length; offset += 4) {
-      const [red, green, blue] = [data[offset]!, data[offset + 1]!, data[offset + 2]!]
-      if (red > 150 && green < red * 0.6 && blue < red * 0.6) counts[(offset / 4) % width < reach ? 'left' : 'right'] += 1
+      const x = (offset / 4) % width
+      const y = Math.floor(offset / 4 / width)
+      if (Math.hypot((x - radiusX) / radiusX, (y - radiusY) / radiusY) > 1) continue
+      if ([0, 1, 2].every((channel) => data[offset + channel]! >= min[channel]! && data[offset + channel]! <= max[channel]!)) counts[x < radiusX ? 'left' : 'right'] += 1
     }
     return counts
-  }, screenshot.toString('base64'))
+  }, { base64: screenshot.toString('base64'), ...colour })
 
 test('held compass and clock are drawn and hold still while frozen', async ({ page }) => {
   await clearDatabase(page)
@@ -76,15 +89,19 @@ test('held compass and clock are drawn and hold still while frozen', async ({ pa
 
   // Strafing right leaves the world spawn on the player's left.
   await page.keyboard.down('KeyD')
-  await expect(page.getByRole('img', { name: '初期地点は左' })).toBeAttached()
+  await waitForSimulationProgress(
+    page,
+    async () => ({ frames: await readFrames(page), value: await page.getByRole('img', { name: '初期地点は左' }).count() }),
+    (count) => count === 1,
+    { description: 'world spawn on the left of the player' },
+  )
   await page.keyboard.up('KeyD')
-  const framesAtRelease = Number(await page.locator('body').getAttribute('data-frames'))
-  await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(framesAtRelease + 10)
-  const needle = await countRedNeedlePixels(page, await captureStable(page))
+  const needle = await countDialPixels(page, await captureStable(page), COMPASS_NEEDLE)
   expect(needle.left).toBeGreaterThan(100)
   expect(needle.right).toBe(0)
 
   await page.keyboard.press('Digit2')
   await expect(screen).toHaveAttribute('data-screen-state', 'clock')
-  await captureStable(page)
+  const hand = await countDialPixels(page, await captureStable(page), CLOCK_HAND)
+  expect(hand.left + hand.right).toBeGreaterThan(100)
 })
