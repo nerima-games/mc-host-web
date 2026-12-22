@@ -651,7 +651,7 @@ const StoredSlotSchema = Schema.NullOr(StoredStackSchema)
 const isPersistablePlayerStorage = (value: unknown): value is PlayerStorage =>
   validatePlayerStorageSnapshot(value)._tag === 'Valid'
 
-const PlayerStorageSchema = Schema.Struct({
+export const PlayerStorageSchema: Schema.Codec<PlayerStorage, unknown> = Schema.Struct({
   inventory: Schema.Struct({ slots: Schema.Array(UndefinedSlotSchema) }),
   equipment: Schema.Struct({
     slots: Schema.Struct({
