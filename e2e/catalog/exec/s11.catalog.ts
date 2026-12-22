@@ -1,0 +1,172 @@
+import { expect, type Page } from '@playwright/test'
+
+import { callQa } from '../../helpers/qa'
+import { startGameSession } from '../../helpers/session'
+import { test } from '../cases/measured'
+
+type Snapshot = {
+  readonly dimension: string
+  readonly pose: { readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number } }
+  readonly vitals: { readonly healthPoints: number; readonly hungerPoints: number }
+  readonly inventory: { readonly slots: readonly unknown[]; readonly equipment: unknown }
+  readonly itemMetadata: unknown
+  readonly entities: readonly { readonly id: string; readonly kind: string }[]
+}
+
+const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
+const body = (page: Page) => page.locator('body')
+
+const running = (page: Page): Promise<void> =>
+  expect(body(page)).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
+
+const boot = async (page: Page, session: string): Promise<void> => {
+  await startGameSession(page, session)
+  await running(page)
+}
+
+const reopen = async (page: Page): Promise<Page> => {
+  await page.reload()
+  await running(page)
+  return page
+}
+
+const saved = (page: Page): Promise<void> =>
+  expect(body(page)).toHaveAttribute('data-session-persistence', 'saved', { timeout: 60_000 })
+
+/** A failed combination fails the case; an unchecked one keeps a clean run at not-run. */
+const conclude = (checked: number, defects: readonly string[], uncovered: string): void => {
+  test.info().annotations.push({ type: 'catalog-checked', description: `${String(checked)} checks, ${String(defects.length)} failed` })
+  expect(defects, `${String(defects.length)} of ${String(checked)} checks failed`).toEqual([])
+  test.skip(true, `checked ${String(checked)}, none failed; not checked: ${uncovered}`)
+}
+
+// The mobs a fixture adds are the only entities whose survival a reload must keep.
+const ITEMS: readonly (readonly [string, (state: Snapshot, seeded: readonly string[]) => unknown])[] = [
+  ['position', (state) => Object.values(state.pose.feetPosition).map((value) => Math.round(value))],
+  ['dimension', (state) => state.dimension],
+  ['inventory', (state) => state.inventory.slots],
+  ['equipment', (state) => state.inventory.equipment],
+  ['item metadata', (state) => state.itemMetadata],
+  ['health', (state) => state.vitals.healthPoints],
+  ['hunger', (state) => state.vitals.hungerPoints],
+  ['entities', (state, seeded) => state.entities.map(({ id }) => id).filter((id) => seeded.includes(id))],
+]
+
+const seed = async (page: Page): Promise<readonly string[]> => {
+  const before = new Set((await snapshot(page)).entities.map(({ id }) => id))
+  await callQa(page, 'gameplay.seedMeleeDropEncounter')
+  const seeded = (await snapshot(page)).entities.map(({ id }) => id).filter((id) => !before.has(id))
+  await callQa(page, 'gameplay.seedChestTransferMetadata')
+  await callQa(page, 'gameplay.seedIronArmor')
+  await callQa(page, 'gameplay.damage')
+  await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
+  await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true', { timeout: 60_000 })
+  return seeded
+}
+
+const TRIGGERS: readonly (readonly [string, (page: Page) => Promise<Page>])[] = [
+  ['manual save', async (page) => { await callQa(page, 'persistence.flush'); await saved(page); return reopen(page) }],
+  ['autosave', async (page) => { await saved(page); return reopen(page) }],
+  ['reload', reopen],
+  ['tab close', async (page) => {
+    const url = page.url()
+    const context = page.context()
+    await page.close({ runBeforeUnload: true })
+    const next = await context.newPage()
+    await next.goto(url)
+    await running(next)
+    return next
+  }],
+  ['dimension travel', async (page) => {
+    await callQa(page, 'gameplay.enterNether')
+    await callQa(page, 'gameplay.enterOverworld')
+    await callQa(page, 'persistence.flush')
+    await saved(page)
+    return reopen(page)
+  }],
+]
+
+test('M-03 saved state survives every save trigger', { tag: ['@catalog:t2/M-03'] }, async ({ context }) => {
+  const defects: string[] = []
+  for (const [trigger, apply] of TRIGGERS) {
+    const page = await context.newPage()
+    try {
+      await boot(page, `catalog-s11-m03-${trigger.replace(' ', '-')}`)
+      const seeded = await seed(page)
+      const before = await snapshot(page)
+      const after = await apply(page)
+      const restored = await snapshot(after)
+      for (const [item, read] of ITEMS) {
+        const want = JSON.stringify(read(before, seeded))
+        const got = JSON.stringify(read(restored, seeded))
+        if (want !== got) defects.push(`${item} lost on ${trigger}: ${want.slice(0, 80)} -> ${got.slice(0, 80)}`)
+      }
+      await after.close()
+    } catch (error) {
+      defects.push(`${trigger}: ${String(error).split('\n')[0]!}`)
+      if (!page.isClosed()) await page.close()
+    }
+  }
+  conclude(TRIGGERS.length * ITEMS.length, defects, 'XP, time of day, furnace, crops')
+})
+
+type Damage = 'truncated' | 'tampered'
+
+/** Rewrites every stored session record; returns how many were changed. */
+const damageSaves = (page: Page, damage: Damage): Promise<number> => page.evaluate((mode) => new Promise<number>((resolve, reject) => {
+  const open = indexedDB.open('tsumiki-lands')
+  open.onerror = () => reject(open.error)
+  open.onsuccess = () => {
+    const transaction = open.result.transaction('saves', 'readwrite')
+    const store = transaction.objectStore('saves')
+    let changed = 0
+    const spoil = (value: unknown): unknown => {
+      if (typeof value === 'string') return mode === 'truncated' ? value.slice(0, Math.floor(value.length / 2)) : value.replace(/\d/g, '9')
+      if (value instanceof Uint8Array) return mode === 'truncated' ? value.slice(0, Math.floor(value.length / 2)) : value.map((byte) => byte ^ 0x5a)
+      if (Array.isArray(value)) return mode === 'truncated' ? value.slice(0, Math.floor(value.length / 2)) : value.map(spoil)
+      if (typeof value === 'object' && value !== null) {
+        return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, key === 'key' ? entry : spoil(entry)]))
+      }
+      return typeof value === 'number' && mode === 'tampered' ? -1 : value
+    }
+    const cursor = store.openCursor()
+    cursor.onsuccess = () => {
+      const row = cursor.result
+      if (row === null) return
+      row.update(spoil(row.value))
+      changed += 1
+      row.continue()
+    }
+    transaction.oncomplete = () => { open.result.close(); resolve(changed) }
+    transaction.onerror = () => reject(transaction.error)
+  }
+}), damage)
+
+test('X-09 damaged save data is reported instead of crashing the page', { tag: ['@catalog:t3/X-09'] }, async ({ browser, baseURL }) => {
+  const defects: string[] = []
+  for (const damage of ['truncated', 'tampered'] as const) {
+    const context = await browser.newContext({ baseURL: baseURL! })
+    const page = await context.newPage()
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    try {
+      await boot(page, `catalog-s11-x09-${damage}`)
+      await seed(page)
+      await callQa(page, 'persistence.flush')
+      await saved(page)
+      const url = page.url()
+      // A static same-origin document, so no running game writes over the damage.
+      await page.route('**/__catalog__/blank', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>blank</title>' }))
+      await page.goto('/__catalog__/blank')
+      expect(await damageSaves(page, damage)).toBeGreaterThan(0)
+      await page.goto(url)
+      // Either a running session or a stated boot failure; a hang or an uncaught error is a defect.
+      await expect(body(page)).toHaveAttribute('data-mc-compose-boot', /^(running|failed)$/, { timeout: 120_000 })
+      if (errors.length > 0) defects.push(`${damage}: uncaught ${errors[0]!}`)
+    } catch (error) {
+      defects.push(`${damage}: ${String(error).split('\n')[0]!}`)
+    }
+    await context.close()
+  }
+  conclude(2, defects, 'old save versions, per-item and per-trigger damage')
+})
