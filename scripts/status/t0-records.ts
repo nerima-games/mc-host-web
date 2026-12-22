@@ -49,7 +49,9 @@ const steady = (columns: number): Scenario => ({
   },
 })
 
-const SCENARIOS = {
+type ScenarioId = 'P01' | 'P02' | 'P04' | 'P10' | 'save-quit'
+
+const SCENARIOS: Readonly<Record<ScenarioId, Scenario>> = {
   P01: steady(121),
   P02: steady(289),
   P04: {
@@ -91,9 +93,7 @@ const SCENARIOS = {
       return value === undefined || chunks === undefined || chunks < 500 ? undefined : { value, violated: false }
     },
   },
-} satisfies Record<string, Scenario>
-
-type ScenarioId = keyof typeof SCENARIOS
+}
 
 /**
  * The catalog cases judged on T0 and nowhere else: a shared CI runner's numbers
@@ -128,7 +128,7 @@ const conditionDefects = (run: Fields, commit: string): string[] => {
 }
 
 const judgeScenario = (id: ScenarioId, runs: readonly Fields[], commit: string): T0Result => {
-  const scenario: Scenario = SCENARIOS[id]
+  const scenario = SCENARIOS[id]
   const samples: Sample[] = []
   const runIds = new Set<unknown>()
   const excluded = new Set<string>()
