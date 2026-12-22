@@ -1,4 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
@@ -30,5 +33,23 @@ describe('nightly catalog shards', () => {
   it('requires the report of every shard before publishing', () => {
     const list = /for shard in (s02a-1[^;]*); do\n\s+reports\+=\("reports\/nightly-report-catalog-\$\{shard\}\/catalog\.json"\)/.exec(workflow)
     expect(list?.[1]?.split(' ')).toEqual(shards.map((shard) => shard.name))
+  })
+
+  it('treats a report with run errors like a missing one', () => {
+    const loop = /for report in "\$\{reports\[@\]\}"; do\n[\s\S]*?\n {10}done\n/.exec(workflow)![0]
+    const directory = mkdtempSync(join(tmpdir(), 'catalog-shards-'))
+    const accepted = (content: string): boolean => {
+      const report = join(directory, 'catalog.json')
+      writeFileSync(report, content)
+      return execFileSync('bash', ['-c', `reports=("$1")\n${loop}echo accepted`, 'bash', report]).toString().trim() === 'accepted'
+    }
+    try {
+      expect(accepted('{"suites":[],"errors":[]}')).toBe(true)
+      expect(accepted('{"suites":[],"errors":[{"message":"webServer failed"}]}')).toBe(false)
+      expect(accepted('{"suites":[]}')).toBe(false)
+      expect(accepted('not json')).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 })

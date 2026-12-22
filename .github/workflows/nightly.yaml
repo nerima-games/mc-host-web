@@ -293,8 +293,9 @@ jobs:
             reports+=("reports/nightly-report-rerun-${shard}-of-4/e2e-browser.json")
           done
           for report in "${reports[@]}"; do
-            if ! test -s "$report"; then
-              echo "::notice::Report $report is missing; status was not published"
+            # Playwright still writes a report, with no suites, when it could not run at all.
+            if ! test -s "$report" || ! jq -e '.errors == []' "$report" > /dev/null; then
+              echo "::notice::Report $report is missing or has run errors; status was not published"
               exit 0
             fi
           done

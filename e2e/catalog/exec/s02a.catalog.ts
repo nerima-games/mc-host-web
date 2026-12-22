@@ -142,6 +142,13 @@ const possibleDrops = (block: BlockType, context: object): ReadonlyMap<string, R
 /** Five simulated minutes of holding per test leaves room under the per-test timeout on a slow runner. */
 const HOLD_TICKS_PER_TEST = 5 * 60 * 20
 
+/**
+ * The longest one attempt can hold the button. A tool the game gives no speed takes the
+ * bare-handed time, however much sooner the formula says it should finish.
+ */
+const worstHold = (block: BlockType, tier: Tier, efficiency: number): number =>
+  Math.min(limitFor(expectedTicks(block, tier, efficiency)), expectedTicks(block, TIERS[0], 0))
+
 /** Splits the tools, in slot order, so that no test holds the button longer than the budget. */
 const toolGroups = (block: BlockType, efficiency: number): ReadonlyArray<ReadonlyArray<readonly [number, Tier]>> => {
   const groups: Array<Array<readonly [number, Tier]>> = []
@@ -149,8 +156,7 @@ const toolGroups = (block: BlockType, efficiency: number): ReadonlyArray<Readonl
   for (const [slot, tier] of TIERS.entries()) {
     // Efficiency cannot be put on the hand's stand-in, so hand is only measured at level 0.
     if (efficiency > 0 && tier.name === 'hand') continue
-    const expected = expectedTicks(block, tier, efficiency)
-    const ticks = Number.isFinite(expected) ? expected : limitFor(expected)
+    const ticks = worstHold(block, tier, efficiency)
     if (held + ticks > HOLD_TICKS_PER_TEST) {
       groups.push([])
       held = 0
