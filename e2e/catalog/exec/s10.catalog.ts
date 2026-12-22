@@ -74,19 +74,19 @@ test('G-21 each dimension can be entered, left, saved and died in', { tag: ['@ca
   await boot(page, 'catalog-s10-g21', 'survival')
   const results = checker()
   for (const dimension of DIMENSIONS) {
-    await results.check(`${dimension} enter`, () => enter(page, dimension))
+    // The QA command writes the dimension it reads back, so entering is setup, not a check.
     await results.check(`${dimension} save and reload`, async () => {
+      await enter(page, dimension)
       await saveAndReload(page)
       expect((await snapshot(page)).dimension).toBe(dimension)
     })
-    await results.check(`${dimension} leave`, () => enter(page, dimension === 'overworld' ? 'nether' : 'overworld'))
     await results.check(`${dimension} death respawns in the overworld`, async () => {
       await enter(page, dimension)
       await die(page)
     })
   }
   results.defects.push(...errors.map((error) => `page error: ${error}`))
-  conclude(results.count(), results.defects, 'sky, terrain, sleeping, portals')
+  conclude(results.count(), results.defects, 'entering and leaving through portals, sky, terrain, sleeping')
 })
 
 test('M-01 save and death work in every mode and dimension', { tag: ['@catalog:t2/M-01'] }, async ({ page }) => {

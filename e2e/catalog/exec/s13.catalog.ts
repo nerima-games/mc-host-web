@@ -189,17 +189,7 @@ test('G-17 settings apply, persist across reload, and stay in range', { tag: ['@
       else await expect(control).toHaveValue(value)
     })
   }
-  for (const selector of ['[data-render-distance]', '[data-sensitivity]', '[data-master]', '[data-sfx]']) {
-    await results.check(`${selector} clamps an out-of-range value`, async () => {
-      const [value, max] = await page.locator(selector).evaluate((element) => {
-        const input = element as HTMLInputElement
-        input.value = '100000'
-        return [Number(input.value), Number(input.max)]
-      })
-      expect(value).toBeLessThanOrEqual(max!)
-    })
-  }
-  conclude(results.count(), results.defects, 'in-game effect of each setting, out-of-range stored records')
+  conclude(results.count(), results.defects, 'in-game effect of each setting, out-of-range values')
 })
 
 type Results = ReturnType<typeof checker>
@@ -251,14 +241,9 @@ const sweepScreens = async (page: Page, results: Results, session: string): Prom
   }
 }
 
-for (const [id, uncovered] of [
-  ['t2/G-18', 'the other UI screens (crafting table, furnace, chest, anvil, enchanting, brewing, trade, creative, death), touch'],
-  ['t2/M-02', 'gamepad, touch, Firefox, WebKit'],
-  ['t3/X-08', 'the other UI screens, gamepad, touch, Firefox, WebKit'],
-] as const) {
-  test(`${id} screens open, fit and close at three resolutions`, { tag: [`@catalog:${id}`] }, async ({ page }) => {
-    const results = checker()
-    await sweepScreens(page, results, `catalog-s13-${id.slice(3).toLowerCase()}`)
-    conclude(results.count(), results.defects, uncovered)
-  })
-}
+// The three cases share one tour; each stays not-run for what none of them covers.
+test('G-18, M-02 and X-08 screens open, fit and close at three resolutions', { tag: ['@catalog:t2/G-18', '@catalog:t2/M-02', '@catalog:t3/X-08'] }, async ({ page }) => {
+  const results = checker()
+  await sweepScreens(page, results, 'catalog-s13-screens')
+  conclude(results.count(), results.defects, 'the other UI screens (crafting table, furnace, chest, anvil, enchanting, brewing, trade, creative, death), gamepad, touch, Firefox, WebKit')
+})

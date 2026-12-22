@@ -74,11 +74,19 @@ const seed = async (page: Page, variant: Variant): Promise<readonly string[]> =>
   return seeded
 }
 
-const TRIGGERS: readonly (readonly [string, (page: Page) => Promise<Page>])[] = [
-  ['manual save', async (page) => { await callQa(page, 'persistence.flush'); await saved(page); return reopen(page) }],
-  ['autosave', async (page) => { await saved(page); return reopen(page) }],
-  ['reload', reopen],
-  ['tab close', async (page) => {
+type Trigger = {
+  readonly name: string
+  /** Runs before the reference snapshot is taken. */
+  readonly move?: (page: Page) => Promise<void>
+  readonly apply: (page: Page) => Promise<Page>
+  readonly skipped: readonly string[]
+}
+
+const TRIGGERS: readonly Trigger[] = [
+  { name: 'manual save', skipped: [], apply: async (page) => { await callQa(page, 'persistence.flush'); await saved(page); return reopen(page) } },
+  { name: 'autosave', skipped: [], apply: async (page) => { await saved(page); return reopen(page) } },
+  { name: 'reload', skipped: [], apply: reopen },
+  { name: 'tab close', skipped: [], apply: async (page) => {
     const url = page.url()
     const context = page.context()
     await page.close({ runBeforeUnload: true })
@@ -86,30 +94,37 @@ const TRIGGERS: readonly (readonly [string, (page: Page) => Promise<Page>])[] = 
     await next.goto(url)
     await running(next)
     return next
-  }],
-  ['dimension travel', async (page) => {
-    await callQa(page, 'gameplay.enterNether')
-    await callQa(page, 'gameplay.enterOverworld')
-    await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true', { timeout: 60_000 })
-    await callQa(page, 'persistence.flush')
-    await saved(page)
-    return reopen(page)
-  }],
+  } },
+  {
+    name: 'dimension travel',
+    // The portal fixture respawns the player, and the seeded mobs stay in the overworld.
+    skipped: ['health', 'entities'],
+    // Save the seeded state first, so that only the crossing is left for the autosave to pick up.
+    move: async (page) => {
+      await callQa(page, 'persistence.flush')
+      await saved(page)
+      await callQa(page, 'gameplay.seedPortalEncounter')
+      await expect.poll(async () => (await snapshot(page)).dimension, { timeout: 120_000 }).toBe('nether')
+    },
+    apply: async (page) => { await saved(page); return reopen(page) },
+  },
 ]
 
 test('M-03 saved state survives every save trigger', { tag: ['@catalog:t2/M-03'] }, async ({ context }) => {
   const defects: string[] = []
   let checked = 0
   for (const variant of VARIANTS) {
-    const skipped = VARIANTS.filter((other) => other !== variant).map((other): string => other.item)
-    const items = ITEMS.filter(([item]) => !skipped.includes(item))
-    for (const [trigger, apply] of TRIGGERS) {
-      const label = `${trigger} (${variant.name})`
+    const otherItems = VARIANTS.filter((other) => other !== variant).map((other): string => other.item)
+    for (const { name, move, apply, skipped } of TRIGGERS) {
+      const label = `${name} (${variant.name})`
+      const items = ITEMS.filter(([item]) => !otherItems.includes(item) && !skipped.includes(item))
+      const health = !skipped.includes('health')
       const page = await context.newPage()
-      checked += items.length + 1
+      checked += items.length + (health ? 1 : 0)
       try {
-        await boot(page, `catalog-s11-m03-${trigger.replace(' ', '-')}-${variant.name}`)
+        await boot(page, `catalog-s11-m03-${name.replace(' ', '-')}-${variant.name}`)
         const seeded = await seed(page, variant)
+        await move?.(page)
         const before = await snapshot(page)
         const after = await apply(page)
         const restored = await snapshot(after)
@@ -120,7 +135,7 @@ test('M-03 saved state survives every save trigger', { tag: ['@catalog:t2/M-03']
         }
         // Health may regenerate while the game runs; a lost value comes back full.
         const [was, is] = [before.vitals.healthPoints, restored.vitals.healthPoints]
-        if (is < was || is > was + 4) defects.push(`health lost on ${label}: ${String(was)} -> ${String(is)}`)
+        if (health && (is < was || is > was + 4)) defects.push(`health lost on ${label}: ${String(was)} -> ${String(is)}`)
         await after.close()
       } catch (error) {
         defects.push(`${label} at ${context.pages().at(-1)?.url() ?? 'no page'}: ${stripVTControlCharacters(String(error)).replace(/\s+/g, ' ').slice(0, 300)}`)
@@ -163,7 +178,7 @@ const damageSaves = (page: Page, damage: Damage): Promise<number> => page.evalua
   }
 }), damage)
 
-test('X-09 damaged save data is reported instead of crashing the page', { tag: ['@catalog:t3/X-09'] }, async ({ browser, baseURL }) => {
+test('X-09 damaged save data does not crash the page', { tag: ['@catalog:t3/X-09'] }, async ({ browser, baseURL }) => {
   const defects: string[] = []
   for (const damage of ['truncated', 'tampered'] as const) {
     const context = await browser.newContext({ baseURL: baseURL! })
@@ -189,5 +204,5 @@ test('X-09 damaged save data is reported instead of crashing the page', { tag: [
     }
     await context.close()
   }
-  conclude(2, defects, 'old save versions, per-item and per-trigger damage')
+  conclude(2, defects, 'whether a damaged save that still loads is reported, old save versions, per-item and per-trigger damage')
 })
