@@ -61,6 +61,7 @@ test('a fed, standing player regenerates health over time after taking damage', 
 
   // gameplay.damage applies a fixed 4-point generic hit.
   const damaged = await callQa<GameplaySnapshot>(page, 'gameplay.damage')
+  await page.waitForTimeout(2_000)
   expect(damaged.vitals.healthPoints).toBe(seeded.vitals.healthPoints - 4)
   // Still well fed — no walking/jumping/attacking happened, so no
   // exhaustion has accumulated from activity, only from the regen itself.
