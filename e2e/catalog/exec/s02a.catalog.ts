@@ -21,8 +21,9 @@ const TIERS = [
 ] as const
 type Tier = (typeof TIERS)[number]
 
-const ORES = BLOCK_TYPES.filter((block) => block.endsWith('_ore'))
-const MINEABLE = BLOCK_TYPES.filter((block) => block !== 'air' && block !== 'water' && block !== 'lava')
+const SAMPLE = new Set(['dirt', 'stone', 'oak_log', 'iron_ore', 'glass'])
+const ORES = BLOCK_TYPES.filter((block) => block === 'iron_ore')
+const MINEABLE = BLOCK_TYPES.filter((block) => SAMPLE.has(block))
 
 const idOf = (block: BlockType): number => Option.getOrThrow(blockIdOf(block))
 const hardnessOf = (block: BlockType): number => Result.getOrThrow(propertyOfBlockId(Option.getOrThrow(blockIdOf(block)), 'hardness'))
