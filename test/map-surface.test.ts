@@ -29,7 +29,9 @@ describe('map surface', () => {
       kind: 'surface', y: 3, block: Option.getOrThrow(blockIdOf('oak_leaves')),
     })
     chunk.blocks[blockIndex(15, 3, 15)] = 0
-    expect((await Effect.runPromise(surface.readColumn('overworld', position.x, position.z))).kind).toBe('surface')
+    const water = await Effect.runPromise(surface.readColumn('overworld', position.x, position.z))
+    expect(water).toEqual({ kind: 'surface', y: 2, block: Option.getOrThrow(blockIdOf('water')) })
+    if (water.kind === 'surface') expect(mapColorForBlock(water.block)).toBe(12 * 4 + 1)
     const missing = { forDimension: () => ({ peek: () => Effect.succeed(undefined) }) } as unknown as ChunkStoreRegistryApi
     expect(await Effect.runPromise(makeMapSurface(missing).readColumn('overworld', position.x, position.z))).toEqual({ kind: 'unloaded' })
   })

@@ -1117,6 +1117,7 @@ const bootGame = async (
   })
   const heldToolScreen = createHeldToolScreenView(document, gameShell)
   let heldToolScale = 1
+  let heldToolSensitivityScale = 1
   adapters.setReadFovScale(() => {
     canvas.setAttribute('data-fov-scale', String(heldToolScale))
     return heldToolScale
@@ -1137,6 +1138,7 @@ const bootGame = async (
     }))
     const presentation = heldToolPresentation(observation, dimension)
     heldToolScale = presentation.fovScale
+    heldToolSensitivityScale = presentation.sensitivityScale
     Result.getOrThrow(heldToolScreen.render(presentation.screen, playerSettingsWrites.applied.language))
     hudParent.hidden = heldToolHidesHud(presentation.screen)
   })
@@ -1743,7 +1745,7 @@ const bootGame = async (
       resetPrimaryAttackGesture,
       sendVitalsCommand,
       consumeNativeInput,
-      playerSettings: () => ({ ...playerSettingsWrites.applied, sensitivity: playerSettingsWrites.applied.sensitivity * heldToolScale }),
+      playerSettings: () => ({ ...playerSettingsWrites.applied, sensitivity: playerSettingsWrites.applied.sensitivity * heldToolSensitivityScale }),
       lookSensitivity: LOOK_SENSITIVITY,
       playerApi,
       simState,
