@@ -397,6 +397,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'persistence.flush',
       'pointer.state',
       'audio.report',
+      'audio.scene',
       'audio.snapshot',
       'lifecycle.stop',
       'runtime.qaCatalog',
