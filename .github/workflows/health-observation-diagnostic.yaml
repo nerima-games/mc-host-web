@@ -1,0 +1,65 @@
+name: Health observation diagnostic
+on:
+  push:
+    branches: [takeokunn-health-mutation-diag]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Configure packages
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Normal observation, five runs
+        run: pnpm exec playwright test e2e/health-regeneration.e2e.ts --project=chromium-webgl --repeat-each=5
+      - name: Mutate heal to add two points
+        run: |
+          cp node_modules/@nerima-games/mc-sim/dist/domain/vitals-health.js /tmp/vitals-health-original.js
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('node_modules/@nerima-games/mc-sim/dist/domain/vitals-health.js')
+          text = path.read_text()
+          before = 'const healed = delta(amount);'
+          assert text.count(before) == 1
+          path.write_text(text.replace(before, 'const healed = 2 * delta(amount);'))
+          PY
+      - name: Two-point mutation must fail
+        run: |
+          if pnpm exec playwright test e2e/health-regeneration.e2e.ts --project=chromium-webgl > /tmp/health-mutation.log 2>&1; then cat /tmp/health-mutation.log; exit 1; fi
+          cat /tmp/health-mutation.log
+          grep -q 'toBeCloseTo' /tmp/health-mutation.log
+      - name: Restore and mutate regeneration interval
+        run: |
+          cp /tmp/vitals-health-original.js node_modules/@nerima-games/mc-sim/dist/domain/vitals-health.js
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('node_modules/@nerima-games/mc-sim/dist/domain/vitals-hunger.js')
+          text = path.read_text()
+          before = 'const regenInterval = fastRegenAvailable ? SATURATED_REGEN_TICK_SECS : FOOD_TICK_SECS;'
+          assert text.count(before) == 1
+          path.write_text(text.replace(before, 'const regenInterval = fastRegenAvailable ? 0.05 : FOOD_TICK_SECS;'))
+          PY
+      - name: Every-tick mutation must fail
+        run: |
+          if pnpm exec playwright test e2e/health-regeneration.e2e.ts --project=chromium-webgl > /tmp/interval-mutation.log 2>&1; then cat /tmp/interval-mutation.log; exit 1; fi
+          cat /tmp/interval-mutation.log
+          grep -q 'Error: expect' /tmp/interval-mutation.log
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: health-observation-results
+          path: test-results/
