@@ -117,9 +117,8 @@ for (let first = 1; first <= SEED_COUNT; first += SEEDS_PER_TEST) {
   })
 }
 
-// Both items need the browser to open a world of the given seed. That takes a
-// saved session built by running the host's `saveSession` Effect, which catalog
-// specs may not do (`no-effect-run-outside-entrypoints`).
+// Both items need the app to open a world of a chosen seed. The host's new
+// worlds always use one seed, and no UI or QA operation chooses another.
 test('R-01 FPS and save/reload', TAG, () => {
-  test.skip(true, 'not measured: no way to open a chosen seed from this spec; biome count, structure presence and generation time also have no agreed threshold')
+  test.skip(true, 'not measured: no UI or QA operation opens a world of a chosen seed; biome count, structure presence and generation time also have no agreed threshold')
 })
