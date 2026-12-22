@@ -155,20 +155,21 @@ for (const block of MINEABLE) {
     expect(problems).toEqual([])
   })
 
-  test(`t3/X-01 efficiency: ${block}`, { tag: '@catalog:t3/X-01' }, async ({ page }) => {
-    const problems: string[] = []
-    // Level 0 is measured by the G-01 test of the same block and repeated here so the case stands alone.
-    for (let efficiency = 0; efficiency <= 5; efficiency += 1) {
+  // One test per level: all six levels of a slow block together outlast the per-test timeout.
+  // Level 0 is measured by the G-01 test too and repeated here so the case stands alone.
+  for (let efficiency = 0; efficiency <= 5; efficiency += 1) {
+    test(`t3/X-01 efficiency ${String(efficiency)}: ${block}`, { tag: '@catalog:t3/X-01' }, async ({ page }) => {
       await open(page, toolSlots(block, { efficiency }))
+      const problems: string[] = []
       for (const [slot, tier] of TIERS.entries()) {
         if (efficiency > 0 && tier.name === 'hand') continue
         const expected = expectedTicks(block, tier, efficiency)
         const mined = await mine(page, block, slot, limitFor(expected))
-        problems.push(...timing(`${tier.name} efficiency ${String(efficiency)}`, expected, mined))
+        problems.push(...timing(tier.name, expected, mined))
       }
-    }
-    expect(problems).toEqual([])
-  })
+      expect(problems).toEqual([])
+    })
+  }
 }
 
 for (const ore of ORES) {
