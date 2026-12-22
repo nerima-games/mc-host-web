@@ -82,9 +82,16 @@ type Trigger = {
   readonly skipped: readonly string[]
 }
 
+// The persistence attribute can still read `saved` for a change made while a flush was
+// running, so wait out two of the host's 5 s autosave intervals before trusting it.
+const autosaved = async (page: Page): Promise<void> => {
+  await page.waitForTimeout(12_000)
+  await saved(page)
+}
+
 const TRIGGERS: readonly Trigger[] = [
   { name: 'manual save', skipped: [], apply: async (page) => { await callQa(page, 'persistence.flush'); await saved(page); return reopen(page) } },
-  { name: 'autosave', skipped: [], apply: async (page) => { await saved(page); return reopen(page) } },
+  { name: 'autosave', skipped: [], move: autosaved, apply: reopen },
   { name: 'reload', skipped: [], apply: reopen },
   { name: 'tab close', skipped: [], apply: async (page) => {
     const url = page.url()
@@ -105,8 +112,9 @@ const TRIGGERS: readonly Trigger[] = [
       await saved(page)
       await callQa(page, 'gameplay.seedPortalEncounter')
       await expect.poll(async () => (await snapshot(page)).dimension, { timeout: 120_000 }).toBe('nether')
+      await autosaved(page)
     },
-    apply: async (page) => { await saved(page); return reopen(page) },
+    apply: reopen,
   },
 ]
 
