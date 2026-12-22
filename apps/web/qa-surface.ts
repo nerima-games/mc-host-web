@@ -717,11 +717,16 @@ export const makeQaSurface = (
   ): QaOperation<Input, typeof Schema.Unknown, unknown> => makeQaOperation(name, input, (value) => lifecycle.atFrameBoundary(() => run(value)))
   // An operation whose body is an Effect run to completion at the frame boundary. The body
   // yields Effects (such as a spawn request) instead of running each with Effect.runSync.
-  const frameEffectOperation = (name: string, body: () => Effect.Effect<unknown, unknown>) => ({
+  const frameEffectOperation = <Input extends Schema.Codec<unknown>>(
+    name: string,
+    input: Input,
+    body: (value: Input['Type']) => Effect.Effect<unknown, unknown>,
+  ) => ({
     name: Schema.decodeUnknownSync(QaOperationNameSchema)(name),
-    input: Schema.Null,
+    input,
     output: Schema.Unknown,
-    run: () => lifecycle.atFrameBoundaryEffect(Effect.suspend(body)).pipe(Effect.map(jsonValue)),
+    run: (value: Input['Type']) =>
+      lifecycle.atFrameBoundaryEffect(Effect.suspend(() => body(value))).pipe(Effect.map(jsonValue)),
   })
   // Composition validates registrations without invoking handlers; acquire session state only on success.
   const moduleNamespaces = makeQaNamespaces([
@@ -734,7 +739,7 @@ export const makeQaSurface = (
       namespace: 'gameplay',
       observe: {
         snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
-        autopilotObservation: frameEffectOperation('autopilotObservation', () => Effect.gen(function* () {
+        autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           return yield* observeHostAutopilot({
             simulationElapsedSecs: getSimulationElapsedSecs(),
             pose: yield* playerApi.pose,
@@ -924,7 +929,7 @@ export const makeQaSurface = (
         seedCraftingTableEncounter: frameOperation('seedCraftingTableEncounter', Schema.Null, () => seedCraftingTableEncounter()),
         seedStickyPistonEncounter: frameOperation('seedStickyPistonEncounter', Schema.Null, () => seedStickyPistonEncounter()),
         seedRedstoneFixtures: frameOperation('seedRedstoneFixtures', Schema.Null, () => seedRedstoneFixtures()),
-        beginPressurePlateObservation: frameEffectOperation('beginPressurePlateObservation', () =>
+        beginPressurePlateObservation: frameEffectOperation('beginPressurePlateObservation', Schema.Null, () =>
           Effect.map(playerApi.dimension, (dimension) => {
             beginPressurePlateObservation(pressurePlateObservation, dimension)
             return null
@@ -1043,7 +1048,7 @@ export const makeQaSurface = (
           }))
           return gameplaySnapshot()
         }),
-        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', () => Effect.gen(function* () {
+        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', Schema.Null, () => Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
           Effect.runSync(currentChunkStore.setBlock(blockPosition(8, 65, 10), blockIdOf('air')))
@@ -1082,7 +1087,7 @@ export const makeQaSurface = (
           markSessionDirty()
           return gameplaySnapshot()
         })),
-        seedLethalZombieEncounter: frameEffectOperation('seedLethalZombieEncounter', () => Effect.gen(function* () {
+        seedLethalZombieEncounter: frameEffectOperation('seedLethalZombieEncounter', Schema.Null, () => Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(world.inventory.reset)
           Effect.runSync(world.inventory.add('stone_pickaxe', 1))
@@ -1244,10 +1249,10 @@ export const makeQaSurface = (
       namespace: 'world',
       observe: {
         terrain: frameOperation('terrain', Schema.Null, () => observeTerrain()),
-        chunks: frameOperation('chunks', Schema.Null, () => observeChunksAroundPlayer()),
+        chunks: frameEffectOperation('chunks', Schema.Null, () => observeChunksAroundPlayer()),
       },
       command: {
-        travel: frameOperation('travel', Schema.Struct({ x: Schema.Number, z: Schema.Number }), ({ x, z }) => travelTo(x, z)),
+        travel: frameEffectOperation('travel', Schema.Struct({ x: Schema.Number, z: Schema.Number }), ({ x, z }) => travelTo(x, z)),
       },
     },
     {
@@ -2373,23 +2378,25 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const observeChunksAroundPlayer = () =>
-    observeLoadedChunks(currentChunkStore, Effect.runSync(world.player.pose).feetPosition)
+  const observeChunksAroundPlayer = () => Effect.gen(function* () {
+    const { feetPosition } = yield* world.player.pose
+    return yield* observeLoadedChunks(currentChunkStore, feetPosition)
+  })
 
   // Stands the player above the surface (or the sea) of an overworld column and streams its chunks.
-  const travelTo = (x: number, z: number) => {
-    Effect.runSync(streamAround(getCurrentChunkContext(), x, z))
+  const travelTo = (x: number, z: number) => Effect.gen(function* () {
+    yield* streamAround(getCurrentChunkContext(), x, z)
     const surfaceY = surfaceHeightAt(NoiseSeed(getActiveSeed()), BlockAxis(x), BlockAxis(z))
-    Effect.runSync(restorePlayer({
+    yield* restorePlayer({
       feetPosition: { x: x + 0.5, y: Math.max(surfaceY, DEFAULT_TERRAIN_LEVELS.seaLevel) + 2, z: z + 0.5 },
       yawRadians: 0,
       pitchRadians: 0,
-    }, 'overworld'))
+    }, 'overworld')
     alignActiveDimension('overworld')
     resetSimState(true)
     markSessionDirty()
     return null
-  }
+  })
 
   const seedBrewingEncounter = () => {
     respawnPlayer()

@@ -3,7 +3,7 @@
  * position. It never calls the generator, so what a spec sees is evidence about
  * the world the host actually wired up.
  */
-import { ChunkAxis, LocalAxis, blockTypeOfId, chunkCoord } from '@nerima-games/mc-kernel'
+import { BlockId, ChunkAxis, LocalAxis, blockTypeOfId, chunkCoord } from '@nerima-games/mc-kernel'
 import {
   CHUNK_HEIGHT,
   CHUNK_SIZE_XZ,
@@ -40,20 +40,20 @@ const columnRuns = (chunk: ReadonlyChunk, lx: number, lz: number): ObservedColum
     if (run?.[0] === id) run[1] += 1
     else ids.push([id, 1])
   }
-  return ids.map(([id, height]) => [Result.getOrThrow(blockTypeOfId(id)), height])
+  return ids.map(([id, height]) => [Result.getOrThrow(blockTypeOfId(BlockId(id))), height])
 }
 
 export const observeLoadedChunks = (
   store: ChunkStoreApi,
   center: { readonly x: number; readonly z: number },
-): ChunkObservation => {
+): Effect.Effect<ChunkObservation> => Effect.gen(function* () {
   const centerX = Math.floor(center.x / CHUNK_SIZE_XZ)
   const centerZ = Math.floor(center.z / CHUNK_SIZE_XZ)
   const columns: ObservedColumn[] = []
   let chunks = 0
   for (let cx = centerX - OBSERVED_RADIUS_CHUNKS; cx <= centerX + OBSERVED_RADIUS_CHUNKS; cx += 1) {
     for (let cz = centerZ - OBSERVED_RADIUS_CHUNKS; cz <= centerZ + OBSERVED_RADIUS_CHUNKS; cz += 1) {
-      const chunk = Effect.runSync(store.peek(chunkCoord(ChunkAxis(cx), ChunkAxis(cz))))
+      const chunk = yield* store.peek(chunkCoord(ChunkAxis(cx), ChunkAxis(cz)))
       if (chunk === undefined) continue
       chunks += 1
       for (let lx = 0; lx < CHUNK_SIZE_XZ; lx += 1) {
@@ -69,4 +69,4 @@ export const observeLoadedChunks = (
     }
   }
   return { chunks, columns }
-}
+})
