@@ -51,12 +51,32 @@ test('a fed, standing player regenerates health over time after taking damage', 
   expect(seeded.vitals.hungerPoints).toBe(20)
 
   await page.evaluate(() => {
-    const transitions: Array<{ before: number; after: number }> = []
-    Object.assign(window, { healthTickTransitions: transitions })
-    window.addEventListener('mc-health-tick', (event) => {
-      const { before, after } = (event as CustomEvent<{ before: number; after: number }>).detail
-      transitions.push({ before, after })
-    })
+    const observation: {
+      samples: Array<{ health: number; frames: number }>
+      error: string | null
+    } = { samples: [], error: null }
+    Object.assign(window, { healthObservation: observation })
+    const observe = async (): Promise<void> => {
+      try {
+        await new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) })
+        const transport = window.__NERIMA_GAMES_QA__
+        if (transport === undefined) throw new Error('missing QA transport')
+        const result = await transport.dispatch('gameplay', 'snapshot', null)
+        if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
+        const value = result.value as GameplaySnapshot
+        const health = value.vitals.healthPoints
+        if (health < value.vitals.maxHealthPoints || observation.samples.length > 0) {
+          if (observation.samples.at(-1)?.health !== health) {
+            observation.samples.push({ health, frames: Number(document.body.getAttribute('data-frames')) })
+          }
+          if (health >= value.vitals.maxHealthPoints) return
+        }
+        void observe()
+      } catch (error) {
+        observation.error = String(error)
+      }
+    }
+    void observe()
   })
 
   // gameplay.damage applies a fixed 4-point generic hit.
@@ -66,16 +86,26 @@ test('a fed, standing player regenerates health over time after taking damage', 
   // exhaustion has accumulated from activity, only from the regen itself.
   expect(damaged.vitals.hungerPoints).toBeGreaterThanOrEqual(18)
 
-  const transitions = await waitForSimulationProgress(
+  const observation = await waitForSimulationProgress(
     page,
     () => page.evaluate(() => ({
       frames: Number(document.body.getAttribute('data-frames')),
-      value: (window as unknown as { healthTickTransitions: Array<{ before: number; after: number }> }).healthTickTransitions,
+      value: (window as unknown as {
+        healthObservation: { samples: Array<{ health: number; frames: number }>; error: string | null }
+      }).healthObservation,
     })),
-    (current) => current.length >= 2,
-    { description: 'two passive regen ticks heal 1 HP each', backstopMs: 30_000 },
+    (current) => current.error !== null || current.samples.at(-1)?.health === damaged.vitals.maxHealthPoints,
+    { description: 'passive regeneration reaches full health', backstopMs: 30_000 },
   )
-  expect(transitions[0]).toEqual({ before: damaged.vitals.healthPoints, after: damaged.vitals.healthPoints + 1 })
-  expect(transitions[1]).toEqual({ before: damaged.vitals.healthPoints + 1, after: damaged.vitals.healthPoints + 2 })
-  expect(transitions[1]?.after).toBeLessThanOrEqual(damaged.vitals.maxHealthPoints)
+  expect(observation.error).toBeNull()
+  const start = observation.samples.findIndex(({ health }) => health === damaged.vitals.healthPoints + 2)
+  expect(start).toBeGreaterThanOrEqual(0)
+  const lastHeals = observation.samples.slice(start, start + 3)
+  expect(lastHeals.map(({ health }) => health)).toEqual([
+    damaged.vitals.healthPoints + 2,
+    damaged.vitals.healthPoints + 3,
+    damaged.vitals.maxHealthPoints,
+  ])
+  expect(lastHeals[1]?.frames).toBeGreaterThan(lastHeals[0]?.frames ?? 0)
+  expect(lastHeals[2]?.frames).toBeGreaterThan(lastHeals[1]?.frames ?? 0)
 })
