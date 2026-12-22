@@ -11,7 +11,7 @@ type Suite = { specs?: Spec[]; suites?: Suite[] }
 type Report = { suites: Suite[] }
 type Step = { id: string; title: string; atMs: number; durationMs: number; verdict: 'pass' | 'fail' }
 type Check = {
-  id: string; title: string; group: string; owner: string; verdict: 'pass' | 'fail' | 'missing'
+  id: string; title: string; group: string; owner: string; verdict: 'pass' | 'fail' | 'missing' | 'unmeasurable'
   evidence: never[]; testRef: { file: string; line: number }; measuredAt: string
   reason?: string; value?: string | number; threshold?: string; unit?: string; steps?: Step[]
 }
