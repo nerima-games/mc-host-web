@@ -69,9 +69,47 @@ jobs:
           retention-days: 7
 
   catalog:
-    name: catalog
+    name: catalog (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    strategy:
+      # A failing shard must not cancel the others, or its results are lost.
+      fail-fast: false
+      # One shard per S group, and `other` for every remaining spec. S02a alone
+      # outlasts one job, so its tests are dealt across several.
+      # test/catalog-shards.test.ts checks that each spec is run exactly once.
+      matrix:
+        include:
+          - shard: s02a-1
+            specs: "catalog/exec/s02a"
+            options: "--fully-parallel --shard=1/6"
+          - shard: s02a-2
+            specs: "catalog/exec/s02a"
+            options: "--fully-parallel --shard=2/6"
+          - shard: s02a-3
+            specs: "catalog/exec/s02a"
+            options: "--fully-parallel --shard=3/6"
+          - shard: s02a-4
+            specs: "catalog/exec/s02a"
+            options: "--fully-parallel --shard=4/6"
+          - shard: s02a-5
+            specs: "catalog/exec/s02a"
+            options: "--fully-parallel --shard=5/6"
+          - shard: s02a-6
+            specs: "catalog/exec/s02a"
+            options: "--fully-parallel --shard=6/6"
+          - shard: s01-s08
+            specs: "catalog/exec/s0(?!2a)[1-8]"
+            options: ""
+          - shard: s09-s11
+            specs: "catalog/exec/s(09|10|11)"
+            options: ""
+          - shard: s12-s17
+            specs: "catalog/exec/s1[2-7]"
+            options: ""
+          - shard: other
+            specs: "catalog/exec/(?!s0[1-9]|s1[0-7])"
+            options: ""
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +138,13 @@ jobs:
 
       # A job with no spec yet is a valid, empty run.
       - name: Run catalog tests
-        run: pnpm exec playwright test --config playwright.catalog.config.ts --pass-with-no-tests
+        env:
+          SPECS: ${{ matrix.specs }}
+          OPTIONS: ${{ matrix.options }}
+        shell: bash
+        run: |
+          read -ra options <<< "$OPTIONS"
+          pnpm exec playwright test --config playwright.catalog.config.ts --pass-with-no-tests "${options[@]}" "$SPECS"
 
       # The config writes its JSON report next to the failure traces and
       # screenshots; the status job reads only the report.
@@ -108,7 +152,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: nightly-report-catalog
+          name: nightly-report-catalog-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: warn
           retention-days: 7
@@ -241,8 +285,10 @@ jobs:
         run: |
           reports=(
             reports/nightly-report-nightly/nightly.json
-            reports/nightly-report-catalog/catalog.json
           )
+          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s01-s08 s09-s11 s12-s17 other; do
+            reports+=("reports/nightly-report-catalog-${shard}/catalog.json")
+          done
           for shard in 1 2 3 4; do
             reports+=("reports/nightly-report-rerun-${shard}-of-4/e2e-browser.json")
           done

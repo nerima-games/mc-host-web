@@ -41,9 +41,10 @@ const expectedTicks = (block: BlockType, tier: Tier, efficiency: number): number
   if (hardness === 0) return 0
   const requirement = requirementOf(block)
   const held = tier.name === 'hand' ? 'none' : familyOf(block)
-  const suitable = requirement.category === held && satisfiesHarvestTier(requirement, tier.tier)
-  const canHarvest = requirement.minTier === 'none' || suitable
-  const speed = suitable ? tier.speed + (efficiency > 0 ? efficiency ** 2 + 1 : 0) : 1
+  // The right kind of tool mines at its speed even when its tier is too low to harvest.
+  const rightTool = requirement.category === held
+  const canHarvest = requirement.minTier === 'none' || (rightTool && satisfiesHarvestTier(requirement, tier.tier))
+  const speed = rightTool ? tier.speed + (efficiency > 0 ? efficiency ** 2 + 1 : 0) : 1
   return Math.ceil((hardness * (canHarvest ? 30 : 100)) / speed)
 }
 
@@ -120,6 +121,53 @@ const mine = async (page: Page, block: BlockType, slot: number, limitTicks: numb
   }
 }
 
+/** Values either side of every drop chance and fortune step the loot table uses. */
+const ROLLS = [0, 0.0199, 0.0999, 0.2, 0.45, 0.7, 0.999]
+
+const dropKey = (drops: Record<string, number>): string => JSON.stringify(Object.entries(drops).sort())
+
+/** Every result one break can have: the game rolls its own dice, so the oracle cannot name just one. */
+const possibleDrops = (block: BlockType, context: object): ReadonlyMap<string, Record<string, number>> => {
+  const outcomes = new Map<string, Record<string, number>>()
+  for (const a of ROLLS) for (const b of ROLLS) for (const c of ROLLS) for (const d of ROLLS) {
+    const drops: Record<string, number> = {}
+    for (const drop of Result.getOrThrow(blockLoot(idOf(block) as never, context as never, [a, b, c, d]))) {
+      drops[drop.item] = (drops[drop.item] ?? 0) + drop.count
+    }
+    outcomes.set(dropKey(drops), drops)
+  }
+  return outcomes
+}
+
+/** Five simulated minutes of holding per test leaves room under the per-test timeout on a slow runner. */
+const HOLD_TICKS_PER_TEST = 5 * 60 * 20
+
+/** Splits the tools, in slot order, so that no test holds the button longer than the budget. */
+const toolGroups = (block: BlockType, efficiency: number): ReadonlyArray<ReadonlyArray<readonly [number, Tier]>> => {
+  const groups: Array<Array<readonly [number, Tier]>> = []
+  let held = Number.POSITIVE_INFINITY
+  for (const [slot, tier] of TIERS.entries()) {
+    // Efficiency cannot be put on the hand's stand-in, so hand is only measured at level 0.
+    if (efficiency > 0 && tier.name === 'hand') continue
+    const expected = expectedTicks(block, tier, efficiency)
+    const ticks = Number.isFinite(expected) ? expected : limitFor(expected)
+    if (held + ticks > HOLD_TICKS_PER_TEST) {
+      groups.push([])
+      held = 0
+    }
+    groups[groups.length - 1]!.push([slot, tier])
+    held += ticks
+  }
+  return groups
+}
+
+const part = (index: number, total: number): string => total === 1 ? '' : ` part ${String(index + 1)}`
+
+/** Records how coarse the observation was: a wide window cannot tell neighbouring levels apart. */
+const noteWindow = (mined: Mined): void => {
+  test.info().annotations.push({ type: 'mining-window-ticks', description: String(mined.atMost - mined.atLeast) })
+}
+
 const open = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<void> => {
   await openSave(page, slots)
   await lockPointer(page)
@@ -137,61 +185,75 @@ const timing = (label: string, expected: number, mined: Mined): readonly string[
 const limitFor = (expected: number): number => Number.isFinite(expected) ? expected * 4 + 40 : 100
 
 for (const block of MINEABLE) {
-  test(`t2/G-01 mining: ${block}`, { tag: '@catalog:t2/G-01/S02a' }, async ({ page }) => {
-    await open(page, toolSlots(block, undefined))
-    const problems: string[] = []
-    for (const [slot, tier] of TIERS.entries()) {
-      const expected = expectedTicks(block, tier, 0)
-      const mined = await mine(page, block, slot, limitFor(expected))
-      problems.push(...timing(tier.name, expected, mined))
-      if (!mined.broke) continue
-      // Random drops (gravel flint, fortune-free ore rolls) are compared by item kind only.
-      const context = tier.name === 'hand' || familyOf(block) !== 'pickaxe' ? {} : { heldTier: tier.tier }
-      const loot = Result.getOrThrow(blockLoot(idOf(block) as never, context as never))
-      const wanted = [...new Set(loot.map((drop) => drop.item as string))].sort()
-      const got = Object.keys(mined.drops).sort()
-      if (wanted.join() !== got.join()) problems.push(`${tier.name}: drops [${got.join()}], expected [${wanted.join()}]`)
-    }
-    expect(problems).toEqual([])
-  })
-
-  // One test per level: all six levels of a slow block together outlast the per-test timeout.
-  // Level 0 is measured by the G-01 test too and repeated here so the case stands alone.
-  for (let efficiency = 0; efficiency <= 5; efficiency += 1) {
-    test(`t3/X-01 efficiency ${String(efficiency)}: ${block}`, { tag: '@catalog:t3/X-01' }, async ({ page }) => {
-      await open(page, toolSlots(block, { efficiency }))
+  const groups = toolGroups(block, 0)
+  for (const [index, group] of groups.entries()) {
+    test(`t2/G-01 mining: ${block}${part(index, groups.length)}`, { tag: '@catalog:t2/G-01/S02a' }, async ({ page }) => {
+      await open(page, toolSlots(block, undefined))
       const problems: string[] = []
-      for (const [slot, tier] of TIERS.entries()) {
-        if (efficiency > 0 && tier.name === 'hand') continue
-        const expected = expectedTicks(block, tier, efficiency)
+      for (const [slot, tier] of group) {
+        const expected = expectedTicks(block, tier, 0)
         const mined = await mine(page, block, slot, limitFor(expected))
+        noteWindow(mined)
         problems.push(...timing(tier.name, expected, mined))
+        if (!mined.broke) continue
+        const context = tier.name === 'hand' || familyOf(block) !== 'pickaxe' ? {} : { heldTier: tier.tier }
+        const wanted = possibleDrops(block, context)
+        if (!wanted.has(dropKey(mined.drops))) {
+          problems.push(`${tier.name}: drops ${JSON.stringify(mined.drops)}, expected one of ${JSON.stringify([...wanted.values()])}`)
+        }
       }
       expect(problems).toEqual([])
     })
   }
+
+  // One test per level: all six levels of a slow block together outlast the per-test timeout.
+  // Level 0 is measured by the G-01 test too and repeated here so the case stands alone.
+  for (let efficiency = 0; efficiency <= 5; efficiency += 1) {
+    const levelGroups = toolGroups(block, efficiency)
+    for (const [index, group] of levelGroups.entries()) {
+      test(`t3/X-01 efficiency ${String(efficiency)}: ${block}${part(index, levelGroups.length)}`, { tag: '@catalog:t3/X-01' }, async ({ page }) => {
+        await open(page, toolSlots(block, { efficiency }))
+        const problems: string[] = []
+        for (const [slot, tier] of group) {
+          const expected = expectedTicks(block, tier, efficiency)
+          const mined = await mine(page, block, slot, limitFor(expected))
+          noteWindow(mined)
+          problems.push(...timing(tier.name, expected, mined))
+        }
+        expect(problems).toEqual([])
+      })
+    }
+  }
 }
+
+/** Breaks allowed before fortune counts as doing nothing: level 1 misses this by chance about 5 times in a million. */
+const FORTUNE_TRIES = 30
 
 for (const ore of ORES) {
   test(`t3/X-02 fortune and silk touch: ${ore}`, { tag: '@catalog:t3/X-02' }, async ({ page }) => {
     const problems: string[] = []
-    const plain = Result.getOrThrow(blockLoot(idOf(ore) as never, { heldTier: 'netherite' } as never))
+    const limit = limitFor(expectedTicks(ore, TIERS[6], 0))
+    const plain = possibleDrops(ore, { heldTier: 'netherite' })
+    const base = Math.max(...[...plain.values()].flatMap((drops) => Object.values(drops)))
     for (let fortune = 0; fortune <= 3; fortune += 1) {
       for (const silk of [false, true]) {
         const label = `fortune ${String(fortune)}${silk ? ' with silk touch' : ''}`
+        const wanted = silk
+          ? new Map([[dropKey({ [ore]: 1 }), { [ore]: 1 }]])
+          : possibleDrops(ore, { heldTier: 'netherite', fortuneLevel: fortune })
         await open(page, [{ item: 'netherite_pickaxe', enchantments: { fortune, silk_touch: silk ? 1 : 0 } }])
-        const mined = await mine(page, ore, 0, limitFor(expectedTicks(ore, TIERS[6], 0)))
-        if (!mined.broke) { problems.push(`${label}: did not break`); continue }
-        const got = Object.entries(mined.drops)
-        if (silk) {
-          if (got.length !== 1 || got[0]![0] !== ore || got[0]![1] !== 1) problems.push(`${label}: drops ${JSON.stringify(mined.drops)}, expected one ${ore}`)
-          continue
+        const tries = silk || fortune === 0 ? 1 : FORTUNE_TRIES
+        let multiplied = false
+        for (let attempt = 0; attempt < tries && !multiplied; attempt += 1) {
+          const mined = await mine(page, ore, 0, limit)
+          if (!mined.broke) { problems.push(`${label}: did not break`); break }
+          if (!wanted.has(dropKey(mined.drops))) {
+            problems.push(`${label}: drops ${JSON.stringify(mined.drops)}, expected one of ${JSON.stringify([...wanted.values()])}`)
+            break
+          }
+          multiplied = Object.values(mined.drops).some((count) => count > base)
         }
-        for (const drop of plain) {
-          const count = mined.drops[drop.item] ?? 0
-          const max = drop.count * (fortune + 1)
-          if (count < 1 || count > max) problems.push(`${label}: ${String(count)} ${drop.item}, expected 1..${String(max)}`)
-        }
+        if (tries > 1 && !multiplied) problems.push(`${label}: no extra drop in ${String(tries)} breaks`)
       }
     }
     expect(problems).toEqual([])
