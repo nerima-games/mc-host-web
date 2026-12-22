@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Option, Result, Schema } from 'effect'
 import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldWriteConflict } from '@nerima-games/mc-kernel'
-import { emptyFurnaceState, itemStack, type InventoryServiceApi } from '@nerima-games/mc-sim'
+import { advanceFurnace, emptyFurnaceState, itemStack, type InventoryServiceApi } from '@nerima-games/mc-sim'
 import { advanceTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import {
   createPlayerUiRuntimeHarness,
@@ -225,6 +225,53 @@ describe('H4b player UI runtime input paths', () => {
 
     expect(harness.state.furnaceStatus).toBe('BrandError')
     expect(harness.state.furnaceState).toBe(furnace)
+  })
+
+  it.each([
+    ['beef', 'cooked_beef'],
+    ['porkchop', 'cooked_porkchop'],
+    ['mutton', 'cooked_mutton'],
+    ['chicken', 'cooked_chicken'],
+  ] as const)('cooks %s inserted through the furnace slots', (raw, cooked) => {
+    const harness = createPlayerUiRuntimeHarness({
+      removeInventoryAt: () => Effect.succeed({ _tag: 'Removed', removed: 1 }),
+    })
+    harness.state.multiplayer = false
+    harness.state.activeFurnaceKey = 'furnace-42'
+    harness.state.furnaceState = Result.getOrThrow(emptyFurnaceState())
+    harness.runtime.installInventoryListeners()
+    harness.runtime.setInventoryOpen(true, 'furnace')
+
+    harness.addPlayerStack(0, raw, 1)
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('input'))
+    harness.addPlayerStack(0, 'charcoal', 1)
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('fuel'))
+
+    const loaded = harness.state.furnaceState
+    if (loaded === undefined) throw new Error('furnace state was cleared')
+    const advanced = Result.getOrThrow(advanceFurnace(loaded, 10))
+    expect(advanced.state.output).toEqual(Result.getOrThrow(itemStack(cooked, 1)))
+  })
+
+  it.each([
+    ['input', 'dirt', 'Item cannot be smelted'],
+    ['fuel', 'beef', 'Item is not a fuel'],
+  ] as const)('rejects an unsupported furnace %s item', (slot, item, status) => {
+    const removeInventoryAt = vi.fn(() => Effect.succeed({ _tag: 'Removed', removed: 1 } as const))
+    const harness = createPlayerUiRuntimeHarness({ removeInventoryAt })
+    harness.state.multiplayer = false
+    harness.state.activeFurnaceKey = 'furnace-42'
+    const furnace = Result.getOrThrow(emptyFurnaceState())
+    harness.state.furnaceState = furnace
+    harness.addPlayerStack(0, item, 1)
+    harness.runtime.installInventoryListeners()
+    harness.runtime.setInventoryOpen(true, 'furnace')
+
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot(slot))
+
+    expect(harness.state.furnaceStatus).toBe(status)
+    expect(harness.state.furnaceState).toBe(furnace)
+    expect(removeInventoryAt).not.toHaveBeenCalled()
   })
 
   it('reports a failed anvil experience spend and leaves the item name unchanged', () => {
