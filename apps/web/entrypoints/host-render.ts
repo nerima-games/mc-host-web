@@ -63,28 +63,27 @@ export type HostScreenshots = {
   readonly dispose: () => void
 }
 
+// Starting the download is all the browser lets the page observe; it cannot
+// confirm the file reached the disk.
+export const downloadBlob = (blob: Blob, filename: string): void => {
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  link.hidden = true
+  document.body.append(link)
+  try {
+    link.click()
+  } finally {
+    link.remove()
+    // Revoking in the click's own task can cancel the download it started.
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
+  }
+}
+
 export const installHostScreenshots = (canvas: HTMLCanvasElement): HostScreenshots => {
-  // Starting the download is all the browser lets the page observe; it cannot
-  // confirm the file reached the disk. A throw here becomes the capture's
-  // ScreenshotSaveFailure.
-  const screenshots = makeScreenshotRuntime({
-    canvas,
-    save: (blob, filename) => {
-      const objectUrl = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = objectUrl
-      link.download = filename
-      link.hidden = true
-      document.body.append(link)
-      try {
-        link.click()
-      } finally {
-        link.remove()
-        // Revoking in the click's own task can cancel the download it started.
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
-      }
-    },
-  })
+  // A throw from the download becomes the capture's ScreenshotSaveFailure.
+  const screenshots = makeScreenshotRuntime({ canvas, save: downloadBlob })
   const handleScreenshotKey = (event: KeyboardEvent): void => {
     if (event.code !== 'F2' || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     event.preventDefault()
