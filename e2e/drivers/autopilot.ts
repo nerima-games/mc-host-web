@@ -8,6 +8,7 @@ import {
   type AutopilotOutcome,
 } from '@nerima-games/mx-gameplay'
 
+import { strikeDragon } from './exec/dragon'
 import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useBlock, useItem, wait, walk } from './exec/world'
@@ -20,7 +21,7 @@ const execute = (page: Page, intent: AutopilotIntent): Promise<AutopilotOutcome>
     case 'Place': return place(page, intent)
     case 'UseItem': return useItem(page)
     case 'UseBlock': return useBlock(page, intent)
-    case 'Attack': return attack(page, intent)
+    case 'Attack': return intent.target === 'ender-dragon' ? strikeDragon(page, intent.target) : attack(page, intent)
     case 'Craft': return craft(page, intent)
     case 'Smelt': return smelt(page, intent)
     case 'Select': return select(page, intent)

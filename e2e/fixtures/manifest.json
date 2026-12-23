@@ -132,6 +132,46 @@
       "usedBy": [
         "J5"
       ]
+    },
+    "J13": {
+      "file": "J13.json",
+      "sessionId": "fixture-j13",
+      "sha256": "431b7ea2482ae554e2eb432b120c17359e8eb7ed77f2ab041254155b19940e2d",
+      "bytes": 3201051,
+      "records": 7,
+      "usedBy": [
+        "J13"
+      ]
+    },
+    "J14": {
+      "file": "J14.json",
+      "sessionId": "fixture-j14",
+      "sha256": "e73d4d8f94cca9e3055c725233783c5e52b395b6a1b0b7e8e6e4d25e4bb6706c",
+      "bytes": 1075018,
+      "records": 3,
+      "usedBy": [
+        "J14"
+      ]
+    },
+    "J15": {
+      "file": "J15.json",
+      "sessionId": "fixture-j15",
+      "sha256": "8eae4f275483390242f01cb4c3b478e397aacec35dcc9c09859b0ca7eee95ac3",
+      "bytes": 2130650,
+      "records": 5,
+      "usedBy": [
+        "J15"
+      ]
+    },
+    "J16": {
+      "file": "J16.json",
+      "sessionId": "fixture-j16",
+      "sha256": "5d3dce566062366aacb220503c7ab00616ef96f0f3fdd92637bf2c1833027aa8",
+      "bytes": 2130430,
+      "records": 5,
+      "usedBy": [
+        "J16"
+      ]
     }
   },
   "f12UnsupportedKinds": [
