@@ -19,6 +19,14 @@ import {
   type CraftingIngredient,
   type ItemType,
 } from '@nerima-games/mc-kernel'
+import {
+  ExperienceLevel,
+  SUPPORTED_VANILLA_ENCHANTMENT_RULES,
+  TotalExperience,
+  VANILLA_ENCHANTMENT_TABLE_RULES,
+  totalExperienceAtLevel,
+} from '@nerima-games/mc-sim'
+import { enchantmentOffers } from '@nerima-games/mx-gameplay'
 import { Option, Result } from 'effect'
 
 import { centreOf } from '../../drivers/exec/screen.ts'
@@ -296,5 +304,47 @@ for (const recipe of VANILLA_BREWING_RECIPES) {
     await expect(collect).toBeEnabled({ timeout: BREWING_TIME_SECS * 3_000 })
     await collect.click()
     await expect.poll(() => inventoryCount(page, recipe.output)).toBe(1)
+  })
+}
+
+const SEEDS_SEARCHED = 20_000
+
+/** The first table seed, with 15 bookshelves as the host assumes, whose offers include `id`. */
+const offerOf = (id: string): { readonly seed: number; readonly slot: number } | undefined => {
+  for (let seed = 0; seed < SEEDS_SEARCHED; seed += 1) {
+    const slot = Result.getOrThrow(enchantmentOffers(seed, 15)).findIndex((offer) => offer.enchantment.id === id)
+    if (slot !== -1) return { seed, slot }
+  }
+  return undefined
+}
+
+for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
+  const id = String(rule.id)
+  test(`t2/G-07 enchants with ${id} at the table`, { tag: '@catalog:t2/G-07' }, async ({ page }) => {
+    const found = offerOf(id)
+    const tableRule = Object.entries(VANILLA_ENCHANTMENT_TABLE_RULES).find(([name]) => name === id)
+    test.skip(found === undefined && tableRule?.[1].treasureOnly === true, 'not checked: a treasure enchantment the table never offers')
+    expect(found, `the table never offers ${id}`).toBeDefined()
+    const item = rule.applicableItems[0]
+    expect(item, `the game has no item  goes on`).toBeDefined()
+    await openSave(page, [{ item: item!, count: 1 }, { item: 'lapis_lazuli', count: 3 }], {
+      blocks: [
+        [8, 199, 8, Option.getOrThrow(blockIdOf('stone'))],
+        [TABLE.x, TABLE.y, TABLE.z, Option.getOrThrow(blockIdOf('enchanting_table'))],
+      ],
+      feetPosition: FEET,
+      ticks: 6000,
+      enchantmentSeed: found!.seed,
+      totalExperience: TotalExperience(totalExperienceAtLevel(ExperienceLevel(30))),
+    })
+    await page.keyboard.press('Digit1')
+    await ensurePointerLock(page)
+    await lookAtPoint(page, centreOf(TABLE))
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.up({ button: 'right' })
+    const table = page.locator('[data-mx-ui="enchanting-table"]')
+    await expect(table).toBeVisible()
+    await table.locator(`[data-operation-target="offer-${String(found!.slot + 1)}"]`).click()
+    await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', `Applied ${id}`)
   })
 }
