@@ -42,6 +42,9 @@ type Terrain = {
 const columnsOf = async (page: Page): Promise<string[]> =>
   (await observe<Terrain>(page, 'world.terrain')).columns.map(({ x, z, top, block }) => `${String(x)},${String(z)}:${String(top)}:${String(block)}`)
 
+/** A column in an unloaded chunk reads as empty and says nothing about what was saved. */
+const unloaded = (column: string): boolean => column.endsWith(':-1:0')
+
 type Monitor = { frames: number; samples: number; violations: string[] }
 type MonitorWindow = Window & { __s16?: Monitor }
 
@@ -142,11 +145,15 @@ const resume = async (page: Page): Promise<boolean> => {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     if (await page.evaluate(() => document.pointerLockElement !== null)) return died
     try {
-      await page.locator('#game-canvas').click({ timeout: 2_000 })
+      // While paused the canvas is inert and only the menu's own button resumes.
+      const unpause = page.locator('[data-pause-action="resume"]')
+      await ((await unpause.isVisible()) ? unpause : page.locator('#game-canvas')).click({ timeout: 2_000 })
       await page.waitForFunction(() => document.pointerLockElement !== null, undefined, { timeout: 2_000 })
       return died
     } catch {
       await page.keyboard.press('Escape')
+      // The browser refuses a new pointer lock shortly after one was released.
+      await page.waitForTimeout(1_000)
     }
   }
   throw new Error('the game no longer accepts input: pointer lock could not be taken back')
@@ -305,7 +312,8 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
     const saved = await observe<Snapshot>(page, 'gameplay.snapshot')
     const savedColumns = await columnsOf(page)
-    if (savedColumns.every((column, index) => column === generated[index])) uneditedReloads += 1
+    const edited = savedColumns.some((column, index) => !unloaded(column) && !unloaded(generated[index]!) && column !== generated[index])
+    if (!edited) uneditedReloads += 1
     if (carried(saved).size > 0) heldReloads += 1
     else emptyReloads += 1
     await collect()
@@ -315,7 +323,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 30_000 }).toBeGreaterThan(0)
     const restored = await observe<Snapshot>(page, 'gameplay.snapshot')
     const restoredColumns = await columnsOf(page)
-    if (restoredColumns.join(' ') !== savedColumns.join(' ')) {
+    if (savedColumns.some((column, index) => !unloaded(column) && restoredColumns[index] !== column)) {
       violations.push(`reload changed the terrain: ${savedColumns.join(' ')} -> ${restoredColumns.join(' ')}`)
     }
     const vitals = ({ vitals: { healthPoints, hunger, totalExperience } }: Snapshot) => JSON.stringify({ healthPoints, hunger, totalExperience })
@@ -346,38 +354,41 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   // The gathering above can still deliver drops during the first operation.
   let minedSinceCheck = true
   let consumedSinceCheck = 1
-  while (Date.now() < endsAt) {
-    const operation = OPERATIONS[Math.floor(next() * OPERATIONS.length)]!
-    step += 1
-    operationsRun[operation.name] = (operationsRun[operation.name] ?? 0) + 1
-    // Death scatters the inventory: compare from the respawned state.
-    if (await resume(page)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
-    doing = `step ${String(step)} (${operation.name})`
-    // A stuck operation must not discard what the run had already found.
-    await operation.run(page, next).catch((cause: unknown) => {
-      throw new Error(`${doing} stopped the run after these violations:\n${violations.join('\n')}`, { cause })
-    })
-    const current = await observe<Snapshot>(page, 'gameplay.snapshot')
-    const crafts = operation.name === 'inventory clicks'
-    // Drops from a broken block or a killed mob can land one operation later.
-    const gained = operation.mines || minedSinceCheck ? undefined : appeared(held(previous), held(current), crafts)
-    if (gained !== undefined) violations.push(`step ${String(step)} (${operation.name}): items appeared: ${gained}`)
-    const lost = current.dead
-      ? undefined
-      : vanished(carried(previous), carried(current), operation.consumes + consumedSinceCheck, crafts)
-    if (lost !== undefined) violations.push(`step ${String(step)} (${operation.name}): items vanished: ${lost}`)
-    minedSinceCheck = operation.mines
-    consumedSinceCheck = operation.consumes
-    previous = current
-    await collect()
-    if (Date.now() >= reloadAt) {
-      await saveAndReload()
-      previous = await observe<Snapshot>(page, 'gameplay.snapshot')
-      minedSinceCheck = true
-      reloadAt = Date.now() + RELOAD_EVERY_MS
+  // A stuck run must not discard what it had already found.
+  const play = async (): Promise<void> => {
+    while (Date.now() < endsAt) {
+      const operation = OPERATIONS[Math.floor(next() * OPERATIONS.length)]!
+      step += 1
+      operationsRun[operation.name] = (operationsRun[operation.name] ?? 0) + 1
+      // Death scatters the inventory: compare from the respawned state.
+      if (await resume(page)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+      doing = `step ${String(step)} (${operation.name})`
+      await operation.run(page, next)
+      const current = await observe<Snapshot>(page, 'gameplay.snapshot')
+      const crafts = operation.name === 'inventory clicks'
+      // Drops from a broken block or a killed mob can land one operation later.
+      const gained = operation.mines || minedSinceCheck ? undefined : appeared(held(previous), held(current), crafts)
+      if (gained !== undefined) violations.push(`step ${String(step)} (${operation.name}): items appeared: ${gained}`)
+      const lost = current.dead
+        ? undefined
+        : vanished(carried(previous), carried(current), operation.consumes + consumedSinceCheck, crafts)
+      if (lost !== undefined) violations.push(`step ${String(step)} (${operation.name}): items vanished: ${lost}`)
+      minedSinceCheck = operation.mines
+      consumedSinceCheck = operation.consumes
+      previous = current
+      await collect()
+      if (Date.now() >= reloadAt) {
+        await saveAndReload()
+        previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+        minedSinceCheck = true
+        reloadAt = Date.now() + RELOAD_EVERY_MS
+      }
     }
+    await saveAndReload()
   }
-  await saveAndReload()
+  await play().catch((cause: unknown) => {
+    throw new Error(`${doing} stopped the run after these violations:\n${violations.join('\n')}`, { cause })
+  })
 
   await testInfo.attach('s16-run', {
     contentType: 'application/json',
