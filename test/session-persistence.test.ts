@@ -328,29 +328,18 @@ const controlledStorage = (): ControlledStorage => {
       Effect.suspend(() => {
         state.mutationCount += 1
         if (String(key).includes('/chunk/')) state.chunkWriteCount += 1
-        if (state.failChunkKey === String(key)) {
-          return Effect.fail(new StorageError({ operation: 'put', key }))
-        }
-        if (state.failNextHeadWrite && LIVE_HEAD_KEY_PATTERN.test(key)) {
-          state.failNextHeadWrite = false
-          // Model an adapter that reports failure after partially mutating its backing store.
-          entries.set(key, envelope)
-          return Effect.fail(new StorageError({ operation: 'put', key }))
-        }
         entries.set(key, envelope)
         return Effect.void
       }),
     remove: (key) =>
       Effect.suspend(() => {
         state.mutationCount += 1
-        if (state.failChunkRemoves && String(key).includes('/chunk/')) {
-          return Effect.fail(new StorageError({ operation: 'remove', key }))
-        }
         entries.delete(key)
         return Effect.void
       }),
     commitBatch: (mutations) =>
       Effect.suspend(() => {
+        state.mutationCount += mutations.length
         const next = new Map(entries)
         for (const mutation of mutations) {
           const key = mutation.key
@@ -435,6 +424,9 @@ const controlledStorage = (): ControlledStorage => {
       }))),
   }
 }
+
+const storedSnapshot = (storage: ControlledStorage): ReadonlyArray<readonly [string, string]> =>
+  storage.keys.map((key): readonly [string, string] => [key, JSON.stringify(storage.envelope(key))])
 
 describe('session persistence', () => {
   it.effect('preserves a map in host slot 3 with its ledger identity', () => {
@@ -1636,7 +1628,7 @@ describe('session persistence', () => {
       )
 
       const loaded = Option.getOrThrow(yield* loadSession('chunk-failure'))
-      expect(error).toMatchObject({ _tag: 'StorageError', operation: 'put', key: failedKey })
+      expect(error).toMatchObject({ _tag: 'StorageError', operation: 'commitBatch', key: failedKey })
       expect(loaded.revision).toBe('r1')
       expect(loaded.state.seed).toBe(1)
       expect(storage.keys.filter((key) => key.includes('/revision/r2/'))).toEqual([])
@@ -1665,7 +1657,7 @@ describe('session persistence', () => {
       const loaded = Option.getOrThrow(yield* loadSession('head-failure'))
       expect(error).toMatchObject({
         _tag: 'StorageError',
-        operation: 'put',
+        operation: 'commitBatch',
         key: sessionHeadKey('head-failure'),
       })
       expect(loaded.revision).toBe('r1')
@@ -1675,7 +1667,7 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
-  it.effect('restores overwritten chunk records when a same-revision save fails', () => {
+  it.effect('leaves every record as it was when a same-revision save fails', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       yield* saveSession({
@@ -1684,6 +1676,7 @@ describe('session persistence', () => {
         state: sessionState(1),
         chunks: [dimensionChunk('overworld', 0, 0, 1)],
       })
+      const before = storedSnapshot(storage)
       storage.failChunkKey = sessionChunkKey(
         'same-revision-failure',
         'r1',
@@ -1708,11 +1701,7 @@ describe('session persistence', () => {
       )
       expect(head.state.seed).toBe(1)
       expect(Effect.runSync(loaded.source(coordOf(0, 0))).blocks[0]).toBe(1)
-      // The first save of r1 was copied to the checkpoint before the failed publish.
-      expect(storage.keys.filter((key) => key.includes('/chunk/')).sort()).toEqual([
-        'mc-compose/session/same-revision-failure/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
-        'mc-compose/session/same-revision-failure/revision/r1/dimension/overworld/chunk/0/0',
-      ])
+      expect(storedSnapshot(storage)).toEqual(before)
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -1754,7 +1743,7 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
-  it.effect('does not fail a published save when old-revision cleanup fails', () => {
+  it.effect('changes nothing when removing a replaced record fails', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       yield* saveSession({
@@ -1763,21 +1752,22 @@ describe('session persistence', () => {
         state: sessionState(1),
         chunks: [dimensionChunk('overworld', 0, 0, 1)],
       })
+      const before = storedSnapshot(storage)
       storage.failChunkRemoves = true
-      const saved = yield* saveSession({
+      const error = yield* Effect.flip(saveSession({
         sessionId: 'cleanup-failure',
         revision: 'r2',
         state: sessionState(2),
         chunks: [dimensionChunk('overworld', 1, 0, 2)],
-      })
+      }))
 
-      expect(saved.revision).toBe('r2')
-      expect(Option.getOrThrow(yield* loadSession('cleanup-failure')).revision).toBe('r2')
-      expect(storage.keys.filter((key) => key.includes('/chunk/')).sort()).toEqual([
-        'mc-compose/session/cleanup-failure/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
-        'mc-compose/session/cleanup-failure/revision/r1/dimension/overworld/chunk/0/0',
-        'mc-compose/session/cleanup-failure/revision/r2/dimension/overworld/chunk/1/0',
-      ])
+      expect(error).toMatchObject({
+        _tag: 'StorageError',
+        operation: 'commitBatch',
+        key: sessionChunkKey('cleanup-failure', 'r1', 'overworld', coordOf(0, 0)),
+      })
+      expect(storedSnapshot(storage)).toEqual(before)
+      expect(Option.getOrThrow(yield* loadSession('cleanup-failure')).revision).toBe('r1')
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2064,9 +2054,6 @@ describe('session checkpoint and compatibility', () => {
     storage.setEnvelope(key, { ...envelope, payload: { tampered: true } })
   }
 
-  const storedSnapshot = (storage: ControlledStorage): ReadonlyArray<readonly [string, string]> =>
-    storage.keys.map((key): readonly [string, string] => [key, JSON.stringify(storage.envelope(key))])
-
   // One chunk source per head: each one decodes every chunk the manifest lists.
   const savedMarkers = (head: SessionHead) =>
     makeSessionChunkSource(head, 'overworld', (coord) => Effect.succeed(chunk(coord.cx, coord.cz, 99))).pipe(
@@ -2341,7 +2328,7 @@ describe('session checkpoint and compatibility', () => {
 
       expect(yield* Effect.flip(saveRevision('checkpoint-failure', 'r2', 2, [5]))).toMatchObject({
         _tag: 'StorageError',
-        operation: 'put',
+        operation: 'commitBatch',
         key: 'mc-compose/session/checkpoint-failure/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
       })
       expect(yield* openSession('checkpoint-failure')).toEqual(Option.some({ _tag: 'Live', head: saved }))
@@ -2353,29 +2340,26 @@ describe('session checkpoint and compatibility', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
-  it.effect('restores the previous live revision and keeps the checkpoint when publishing fails', () => {
+  it.effect('keeps the live revision and the checkpoint as they were when publishing fails', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
-      const saved = yield* saveRevision('publish-failure', 'r1', 1, [3])
-      storage.failChunkKey = 'mc-compose/session/publish-failure/revision/r2/dimension/overworld/chunk/1/0'
+      yield* saveRevision('publish-failure', 'r1', 1, [3])
+      const saved = yield* saveRevision('publish-failure', 'r2', 2, [4])
+      const before = storedSnapshot(storage)
+      storage.failChunkKey = 'mc-compose/session/publish-failure/revision/r3/dimension/overworld/chunk/1/0'
 
-      expect(yield* Effect.flip(saveRevision('publish-failure', 'r2', 2, [5, 6]))).toMatchObject({
+      expect(yield* Effect.flip(saveRevision('publish-failure', 'r3', 3, [5, 6]))).toMatchObject({
         _tag: 'StorageError',
-        key: 'mc-compose/session/publish-failure/revision/r2/dimension/overworld/chunk/1/0',
+        key: 'mc-compose/session/publish-failure/revision/r3/dimension/overworld/chunk/1/0',
       })
+      expect(storedSnapshot(storage)).toEqual(before)
       expect(yield* openSession('publish-failure')).toEqual(Option.some({ _tag: 'Live', head: saved }))
-      expect(yield* savedMarkers(saved)).toEqual([3])
-      // r2's first chunk was published before the second failed; it is gone again.
-      expect([...storage.keys].sort()).toEqual([
-        'mc-compose/session/publish-failure/checkpoint/head',
-        'mc-compose/session/publish-failure/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
-        'mc-compose/session/publish-failure/head',
-        'mc-compose/session/publish-failure/revision/r1/dimension/overworld/chunk/0/0',
-      ])
+      expect(yield* savedMarkers(saved)).toEqual([4])
       tamper(storage, 'mc-compose/session/publish-failure/head')
       const opened = Option.getOrThrow(yield* openSession('publish-failure'))
       assert(opened._tag === 'Checkpoint')
       expect(opened.head.revision).toBe('r1')
+      expect(yield* savedMarkers(opened.head)).toEqual([3])
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2404,21 +2388,20 @@ describe('session checkpoint and compatibility', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
-  it.effect('rejects a third save of one revision id before writing anything', () => {
+  it.effect('keeps the live revision and its checkpoint readable when one revision id is saved three times', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       yield* saveRevision('reused-revision', 'r1', 1, [3])
-      const saved = yield* saveRevision('reused-revision', 'r1', 2, [5])
-      const before = storedSnapshot(storage)
+      yield* saveRevision('reused-revision', 'r1', 2, [5])
+      const saved = yield* saveRevision('reused-revision', 'r1', 3, [7])
 
-      // The checkpoint already holds r1 under the same revision-specific keys.
-      expect(yield* Effect.flip(saveRevision('reused-revision', 'r1', 3, [7]))).toMatchObject({
-        _tag: 'SessionManifestError',
-        reason: 'duplicate-key',
-        key: 'mc-compose/session/reused-revision/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
-      })
-      expect(storedSnapshot(storage)).toEqual(before)
       expect(yield* openSession('reused-revision')).toEqual(Option.some({ _tag: 'Live', head: saved }))
+      expect(yield* savedMarkers(saved)).toEqual([7])
+      tamper(storage, 'mc-compose/session/reused-revision/head')
+      const opened = Option.getOrThrow(yield* openSession('reused-revision'))
+      assert(opened._tag === 'Checkpoint')
+      expect(opened.head.state.seed).toBe(2)
+      expect(yield* savedMarkers(opened.head)).toEqual([5])
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2566,19 +2549,28 @@ describe('session checkpoint and compatibility', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
+  // What an older build left when it copied the checkpoint and then failed to
+  // publish: both heads name r1, each with its own chunk record.
+  const checkpointLiveRevision = (storage: ControlledStorage, sessionId: string): void => {
+    const prefix = `mc-compose/session/${sessionId}/`
+    for (const key of ['head', 'revision/r1/dimension/overworld/chunk/0/0']) {
+      const envelope = storage.envelope(`${prefix}${key}`)
+      if (envelope === undefined) throw new Error(`no record at ${prefix}${key}`)
+      storage.setEnvelope(`${prefix}checkpoint/${key}`, envelope)
+    }
+  }
+
   const checkpointDamage = [
     { name: 'removed', damage: (storage: ControlledStorage, key: string) => storage.removeEnvelope(key) },
     { name: 'tampered', damage: tamper },
   ] as const
   for (const { name, damage } of checkpointDamage) {
-    it.effect(`a save after a failed publish restores a ${name} checkpoint chunk before moving the live head`, () => {
+    it.effect(`a save over an interrupted one restores a ${name} checkpoint chunk before moving the live head`, () => {
       const storage = controlledStorage()
       const sessionId = `retry-${name}-checkpoint`
       return Effect.gen(function* () {
         yield* saveRevision(sessionId, 'r1', 1, [3])
-        storage.failChunkKey = `mc-compose/session/${sessionId}/revision/r2/dimension/overworld/chunk/0/0`
-        yield* Effect.flip(saveRevision(sessionId, 'r2', 2, [5]))
-        storage.failChunkKey = undefined
+        checkpointLiveRevision(storage, sessionId)
         damage(storage, `mc-compose/session/${sessionId}/checkpoint/revision/r1/dimension/overworld/chunk/0/0`)
 
         yield* saveRevision(sessionId, 'r3', 3, [7])
@@ -2592,13 +2584,11 @@ describe('session checkpoint and compatibility', () => {
     })
   }
 
-  it.effect('a save after a failed publish keeps the checkpoint when the live revision is damaged', () => {
+  it.effect('a save over an interrupted one keeps the checkpoint when the live revision is damaged', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       yield* saveRevision('retry-damaged-live', 'r1', 1, [3])
-      storage.failChunkKey = 'mc-compose/session/retry-damaged-live/revision/r2/dimension/overworld/chunk/0/0'
-      yield* Effect.flip(saveRevision('retry-damaged-live', 'r2', 2, [5]))
-      storage.failChunkKey = undefined
+      checkpointLiveRevision(storage, 'retry-damaged-live')
       tamper(storage, 'mc-compose/session/retry-damaged-live/revision/r1/dimension/overworld/chunk/0/0')
 
       yield* saveRevision('retry-damaged-live', 'r3', 3, [7])
@@ -2680,7 +2670,7 @@ describe('dimension terrain migration', () => {
   const snapshotOf = (storage: ControlledStorage) =>
     storage.keys.map((key) => [key, JSON.stringify(storage.envelope(key))])
 
-  it.effect('rebuilds an unedited Nether chunk once, as format 20, keeping the old revision as checkpoint', () => {
+  it.effect('rebuilds an unedited Nether chunk once, as format 21, keeping the old revision as checkpoint', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       const legacy = yield* savedTerrain(SEED, 'overworld')
@@ -2774,7 +2764,7 @@ describe('dimension terrain migration', () => {
       yield* seedPrevious(storage, [{ dimension: 'nether', chunk: yield* savedTerrain(SEED, 'overworld') }])
       const service = yield* StoragePort
       const concurrent = Result.getOrThrow(sealSaveEnvelope({
-        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(20), payload: { concurrent: true },
+        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(21), payload: { concurrent: true },
       }))
 
       const failed = yield* Effect.flip(openSession(SESSION).pipe(Effect.provideService(StoragePort, {
