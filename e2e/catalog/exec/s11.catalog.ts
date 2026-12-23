@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { expect, type Page } from '@playwright/test'
 
 import { callQa } from '../../helpers/qa'
-import { startGameSession } from '../../helpers/session'
+import { autoStartSessions, startGameSession } from '../../helpers/session'
 import { test } from '../cases/measured'
 
 type Snapshot = {
@@ -111,6 +111,7 @@ const TRIGGERS: readonly Trigger[] = [
 ]
 
 test('M-03 saved state survives every save trigger', { tag: ['@catalog:t2/M-03'] }, async ({ context }) => {
+  await autoStartSessions(context)
   const defects: string[] = []
   let checked = 0
   for (const variant of VARIANTS) {

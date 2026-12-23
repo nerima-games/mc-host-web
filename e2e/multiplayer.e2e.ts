@@ -14,7 +14,7 @@ import { WebSocket } from 'ws'
 
 import { annotateQaStateChanges, watchQaStateChanges } from './catalog/cases/measured'
 import { callQa } from './helpers/qa'
-import { startGameSession } from './helpers/session'
+import { autoStartSessions, startGameSession } from './helpers/session'
 import { E2E_MULTIPLAYER_URL } from '../playwright.config'
 
 const LEGACY_SECRETS = {
@@ -86,6 +86,7 @@ const useTargetedBlock = async (page: Page): Promise<void> => {
 }
 
 const createCreativeWorld = async (page: Page, name: string, bootTimeout?: number): Promise<string> => {
+  await autoStartSessions(page)
   await page.goto('/')
   await page.locator('[data-menu-entry="single-player"]').click()
   await page.locator('[data-menu-action="new-world"]').click()
@@ -106,6 +107,7 @@ const createCreativeWorld = async (page: Page, name: string, bootTimeout?: numbe
 }
 
 const createSurvivalWorld = async (page: Page, name: string, bootTimeout?: number): Promise<string> => {
+  await autoStartSessions(page)
   await page.goto('/')
   await page.locator('[data-menu-entry="single-player"]').click()
   await page.locator('[data-menu-action="new-world"]').click()
@@ -326,6 +328,7 @@ const connectPage = async (
       window.sessionStorage.setItem(storageKey, token)
     }, { key, token: registrationToken })
   }
+  await autoStartSessions(page)
   await page.goto(url)
   const canvas = page.locator('#game-canvas')
   await expect(page.locator('body')).toHaveAttribute(
@@ -440,6 +443,7 @@ test('joins a saved world from the title screen multiplayer form', async ({ page
     page.getByTestId('save-quit-button').click(),
   ])
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')
+  await autoStartSessions(page)
   await page.goto('/?multiplayer-dev=1')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('#multiplayer-join')).toBeVisible()
@@ -676,6 +680,7 @@ test('generates the world from the server seed and replays the server block edit
     const reopened = await session.context.newPage()
     const savedUrl = new URL(session.url)
     for (const key of ['multiplayer', 'player', 'multiplayerName']) savedUrl.searchParams.delete(key)
+    await autoStartSessions(reopened)
     await reopened.goto(savedUrl.href)
     await expect(reopened.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 30_000 })
     expect((await callQa<TerrainObservation>(reopened, 'world.terrain')).seed).toBe(HOST_WORLD_SEED)
