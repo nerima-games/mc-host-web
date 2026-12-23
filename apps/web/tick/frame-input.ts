@@ -66,6 +66,7 @@ export const runTickFrameInput = (
     return undefined
   }
   if (context.paused() || context.travelling()) {
+    if (context.travelling()) context.syncTouchControls()
     context.renderCrosshair(nowSecs)
     state.previousSecs.set(nowSecs)
     return undefined
