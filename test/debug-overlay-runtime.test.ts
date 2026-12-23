@@ -186,3 +186,12 @@ describe('debug overlay runtime', () => {
     expect(runtime.root.textContent).toMatch(/Frame delta: 0(?:\n|$)/)
   })
 })
+
+describe('debug overlay host keys', () => {
+  it('keeps the F3+G and F3+B hints that the overlay has always shown', () => {
+    const parent = new Element()
+    createDebugOverlayRuntime(factory, parent, Effect.succeed(unavailable))
+    expect(parent.textContent).toContain('F3+G')
+    expect(parent.textContent).toContain('F3+B')
+  })
+})
