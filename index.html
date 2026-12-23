@@ -354,6 +354,71 @@
         pointer-events: auto;
       }
 
+      /* mx-ui pins the goal panel to the top left, over the HUD. In flow it starts below the
+         HUD however many rows that shows. */
+      #hud-root [data-mx-ui="goal-tracker"] {
+        position: static !important;
+        width: 300px !important;
+        margin: 8px 18px 0 auto;
+      }
+
+      @media (max-width: 699px), (max-height: 499px) {
+        #hud-root [data-mx-ui="goal-tracker"] {
+          padding: 6px !important;
+          font-size: 10px;
+          line-height: 1.2;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] h2 {
+          margin: 0;
+          font-size: 11px;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] ol {
+          margin: 0;
+          padding-left: 16px;
+        }
+      }
+
+      /* A narrow screen has the crosshair under the HUD, so the panel sits at the bottom. */
+      @media (max-width: 699px) {
+        #hud-root [data-mx-ui="goal-tracker"] {
+          position: fixed !important;
+          top: auto !important;
+          left: auto !important;
+          right: 18px;
+          bottom: 18px;
+          width: min(300px, calc(100% - 36px)) !important;
+          margin: 0;
+        }
+
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          bottom: 134px;
+        }
+      }
+
+      /* A short screen has no room below the crosshair, so the panel sits to its right,
+         clear of the touch buttons. */
+      @media (max-height: 499px) and (min-width: 600px) {
+        #hud-root [data-mx-ui="goal-tracker"] {
+          position: static !important;
+          width: min(300px, calc(50% - 36px)) !important;
+          margin: 8px 0 0 calc(50% + 18px);
+        }
+
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          width: min(300px, calc(50% - 188px)) !important;
+        }
+      }
+
+      /* Too narrow to show the control guide and the goal panel side by side; the panel
+         returns once the guide is dismissed. */
+      @media (max-width: 719px) {
+        body:has(#session-onboarding [data-mx-ui="onboarding"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          display: none;
+        }
+      }
+
       #save-indicator-root [data-mx-ui="save-indicator"] {
         position: fixed !important;
         right: 10px;
