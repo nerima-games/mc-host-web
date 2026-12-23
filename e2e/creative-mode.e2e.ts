@@ -181,21 +181,26 @@ test('takes off with a double jump, climbs, hovers, descends, and lands', { tag:
     const start = (await read()).value.environmentalContact.simulationElapsedSecs
     return waitFor(description, (current) => current.environmentalContact.simulationElapsedSecs - start >= 1)
   }
+  // The player reports grounded for a moment above the floor it then settles onto.
+  await waitFor('player first touches the terrain', (current) => current.fall.grounded)
+  await afterSimulatedSecond('let the player settle')
   const ground = (await waitFor('player settles onto flat terrain', (current) => current.fall.grounded)).pose.feetPosition.y
   await page.locator('#game-canvas').click()
 
   // The second press must land within seven simulation ticks of the first, and one
-  // slow frame runs up to ten, so the gesture is driven on a paused clock.
+  // slow frame runs up to ten, so the gesture is driven on a paused clock. Each step
+  // is two ticks long, so that every key state is seen by at least one tick.
   await expect(async () => {
     await page.keyboard.up('Space')
     await waitFor('player is back on the ground', (current) => current.fall.grounded)
     await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000)
+    await page.clock.runFor(100)
     await page.keyboard.down('Space')
-    await page.clock.runFor(50)
+    await page.clock.runFor(100)
     await page.keyboard.up('Space')
-    await page.clock.runFor(50)
+    await page.clock.runFor(100)
     await page.keyboard.down('Space')
-    await page.clock.runFor(50)
+    await page.clock.runFor(100)
     await page.clock.resume()
     const climbed = await afterSimulatedSecond('climb after the double jump')
     expect(climbed.pose.feetPosition.y).toBeGreaterThan(ground + 2)
