@@ -111,6 +111,7 @@ import type { MultiplayerInventorySelection, WithoutAuthority } from './multipla
 import { applyAnvilOperation, enchantedItemFromAnvilOutput, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
 import { announceInventoryTransition } from './audio-runtime'
 import { enchantedItemWithLevels, projectEnchantedItem } from './enchanted-item-state'
+import { furnaceExperience } from './furnace-runtime'
 import {
   resetTouchLook,
   touchControlsPresentation,
@@ -1267,6 +1268,9 @@ export const createPlayerUiRuntime = (
           context.setFurnaceStatus(remainder.failure._tag)
         } else if (accepted > 0) {
           updateActiveFurnace({ ...furnace, output: remainder.success })
+          Result.getOrThrow(context.restoreVitalsAtExperience(
+            context.getTotalExperience() + furnaceExperience(output.item, accepted, Math.random()),
+          ))
         } else {
           context.setFurnaceStatus('Inventory is full')
         }
