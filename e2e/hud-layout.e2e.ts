@@ -66,7 +66,28 @@ const faults = (page: Page): Promise<ReadonlyArray<string>> => page.evaluate(() 
   dialog.hidden = true
   const overlap = (one: DOMRect, other: DOMRect): boolean =>
     Math.min(one.right, other.right) - Math.max(one.left, other.left) > 0 && Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 0
-  if (overlap(rect('[data-mx-ui="sunset-warning"]'), rect('[data-mx-ui="goal-tracker"]'))) found.push('sunset warning covers the goal panel')
+  // mx-ui writes the warning's place inline on every render, so the measurement writes the same styles.
+  const warning = document.querySelector<HTMLElement>('[data-mx-ui="sunset-warning"]')
+  const label = warning?.querySelector<HTMLElement>('[data-mx-ui="sunset-warning-label"]')
+  if (warning === null || label === null || label === undefined) throw new Error('missing the sunset warning')
+  const before = { style: warning.style.cssText, state: warning.getAttribute('data-state'), label: label.textContent }
+  label.textContent = '日没まで 0:40'
+  const placements = {
+    expanded: { top: '88px', left: '50%', right: 'auto', transform: 'translateX(-50%)', width: 'min(512px, calc(100vw - 32px))' },
+    collapsed: { top: '24px', left: 'auto', right: '24px', transform: 'none', width: 'auto' },
+  }
+  for (const [state, placement] of Object.entries(placements)) {
+    warning.setAttribute('data-state', state)
+    Object.assign(warning.style, placement)
+    const box = warning.getBoundingClientRect()
+    if (overlap(box, rect('[data-mx-ui="goal-tracker"]'))) found.push(`${state} sunset warning covers the goal panel`)
+    const reopen = document.querySelector('#session-onboarding [data-session-action="show-controls"]')
+    if (reopen !== null && overlap(box, reopen.getBoundingClientRect())) found.push(`${state} sunset warning covers show-controls`)
+  }
+  warning.style.cssText = before.style
+  if (before.state === null) warning.removeAttribute('data-state')
+  else warning.setAttribute('data-state', before.state)
+  label.textContent = before.label
   if (overlap(rect('[data-screen="S19"] input'), rect('[data-mx-ui="hotbar"]'))) found.push('chat input covers the hotbar')
   dialog.hidden = dialogWasHidden
   for (const element of shown) element.hidden = true

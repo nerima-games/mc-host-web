@@ -426,36 +426,38 @@
         padding: 0;
       }
 
-      #hud-root [data-mx-ui="sunset-warning"] {
-        top: 88px;
-        left: 50%;
-        width: min(512px, 100%);
-        transform: translateX(-50%);
-      }
-
-      /* Centred, the warning would reach into the goal panel below this width. */
+      /* mx-ui writes the warning's place inline: centred when expanded, top right when
+         collapsed. Below 1200px the centred box would reach into the goal panel. */
       @media (max-width: 1199px) {
-        #hud-root [data-mx-ui="sunset-warning"] {
-          left: 332px;
-          width: min(512px, calc(100% - 348px));
-          transform: none;
+        #hud-root [data-mx-ui="sunset-warning"][data-state="expanded"] {
+          left: 332px !important;
+          width: min(512px, calc(100% - 348px)) !important;
+          transform: none !important;
         }
       }
 
       /* The panel is narrower on a short touch screen. */
       @media (max-width: 1199px) and (max-height: 499px) {
-        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="sunset-warning"] {
-          left: calc(min(324px, 50vw - 16px) + 8px);
-          width: min(512px, calc(100% - min(324px, 50vw - 16px) - 16px));
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="sunset-warning"][data-state="expanded"] {
+          left: calc(min(324px, 50vw - 16px) + 8px) !important;
+          width: min(512px, calc(100% - min(324px, 50vw - 16px) - 16px)) !important;
         }
+      }
+
+      /* Below the button that reopens the control guide. */
+      #hud-root [data-mx-ui="sunset-warning"][data-state="collapsed"] {
+        top: 96px !important;
       }
 
       /* A narrow upright screen has no room beside the panel, so it goes underneath. */
       @media (max-width: 599px) and (min-height: 500px) {
-        #hud-root [data-mx-ui="sunset-warning"] {
-          top: 240px;
-          left: 0;
-          width: 100%;
+        #hud-root [data-mx-ui="sunset-warning"][data-state] {
+          top: 240px !important;
+        }
+
+        #hud-root [data-mx-ui="sunset-warning"][data-state="expanded"] {
+          left: 0 !important;
+          width: 100% !important;
         }
       }
 
