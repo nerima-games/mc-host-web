@@ -66,7 +66,7 @@ type HostFrameContext = {
   readonly ticksTotal: MutableState<number>
   readonly firstFrameSecs: number
   readonly clampDelta: (raw: number) => DeltaTimeSecs
-  readonly markSessionDirty: (change?: 'pose') => void
+  readonly markSessionDirty: (change?: 'continuous') => void
   readonly paused: () => boolean
   readonly h5a: H5aTickContext
   readonly h5b: H5bPostFrameContext
@@ -102,7 +102,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       clampDelta: context.clampDelta,
       // The tick's own look result is always false; orientation saves rely on this.
       look: (frameInput, frameDeltaSecs) => {
-        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty('pose')
+        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty('continuous')
       },
       tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
         // Counted per tick: dropped-item pickup eligibility is in ticks.

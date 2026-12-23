@@ -967,7 +967,7 @@ export const runTickPostFrame = (
       footstepRuntimeState = initialFootstepRuntimeState()
     }
     if (dimensionChanged) markSessionDirty()
-    else if (looked || moved) markSessionDirty('pose')
+    else if (looked || moved) markSessionDirty('continuous')
     Effect.runSync(Ref.set(gameplayState.targetPosition, postFramePose.feetPosition))
 
     if (attackTriggered && !primaryAttackGestureConsumed) {

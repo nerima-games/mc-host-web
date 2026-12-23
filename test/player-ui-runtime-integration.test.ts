@@ -529,13 +529,13 @@ describe('session persistence status', () => {
   })
 
   it('reports saved when only the pose changed while the flush was running', async () => {
-    await expect(flushWhile((runtime) => { runtime.markSessionDirty('pose') })).resolves.toBe('saved')
+    await expect(flushWhile((runtime) => { runtime.markSessionDirty('continuous') })).resolves.toBe('saved')
   })
 
   it('stays dirty when the pose changes after another change during the flush', async () => {
     await expect(flushWhile((runtime) => {
       runtime.markSessionDirty()
-      runtime.markSessionDirty('pose')
+      runtime.markSessionDirty('continuous')
     })).resolves.toBe('dirty')
   })
 })

@@ -181,10 +181,10 @@ export const createHostFishingSnapshot = (
 })
 
 export const createHostDirtyMarker = (): {
-  readonly mark: (change?: 'pose') => void
-  readonly install: (next: (change?: 'pose') => void) => void
+  readonly mark: (change?: 'continuous') => void
+  readonly install: (next: (change?: 'continuous') => void) => void
 } => {
-  let current: (change?: 'pose') => void = () => {}
+  let current: (change?: 'continuous') => void = () => {}
   return {
     mark: (change) => { current(change) },
     install: (next) => { current = next },
