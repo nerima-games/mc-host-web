@@ -1,5 +1,6 @@
 import { type MutableState } from './mutable-state'
 import type { SessionModal } from './entrypoints/host-session-overlays'
+import type { HostQuit } from './entrypoints/host-quit'
 import { Result } from 'effect'
 import { type BlockRegistryResolutionFailure, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { addExperience as addVitalsExperience, EQUIPMENT_SLOTS, ExperienceDelta } from '@nerima-games/mc-sim'
@@ -254,6 +255,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly syncTouchControls: () => void
   readonly requestFlush: () => Promise<void>
   readonly drainSettingsWrites: () => Promise<void>
+  readonly quit: Pick<HostQuit, 'start' | 'sessionSaved' | 'abort'>
   readonly document: {
     createElement(tag: 'button'): Button
     createElement(tag: 'input'): DomInputElement
@@ -389,13 +391,15 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     clearError()
     // allSettled keeps one result per write: the message names each failed write,
     // and the button stays busy until both have settled.
-    void Promise.allSettled([context.requestFlush(), context.drainSettingsWrites()])
+    context.quit.start()
+    void Promise.allSettled([context.requestFlush().then(context.quit.sessionSaved), context.drainSettingsWrites()])
       .then(([session, settings]) => {
         if (disposed) return
         if (session.status === 'fulfilled' && settings.status === 'fulfilled') {
           context.window.location.assign('./')
           return
         }
+        context.quit.abort()
         reportError([
           ...(session.status === 'rejected' ? [sessionSaveFailureMessage(session.reason)] : []),
           ...(settings.status === 'rejected' ? [SAVE_AND_QUIT_SETTINGS_FAILURE_MESSAGE] : []),

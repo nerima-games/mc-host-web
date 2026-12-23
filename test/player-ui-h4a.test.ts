@@ -160,6 +160,7 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
   const requestFlush = vi.fn<() => Promise<void>>().mockResolvedValue()
   const drainSettingsWrites = vi.fn<() => Promise<void>>().mockResolvedValue()
   const assign = vi.fn()
+  const quit = { start: vi.fn(), sessionSaved: vi.fn(), abort: vi.fn() }
   // The real settings view's close() hides the dialog, calls its onClose, which
   // the host wires to closeSettings, and then restores focus.
   const closeSettings = (): void => {
@@ -192,11 +193,12 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
     syncTouchControls: () => order.push('touch'),
     requestFlush,
     drainSettingsWrites,
+    quit,
     onFailure,
   })
   return {
     menu, pointer, advance, document, parent, canvas, body, gameShell, order,
-    clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, assign,
+    clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, assign, quit,
     getPaused: () => paused,
     getFocused: () => focused,
     setCanPause: (next: boolean) => { canPause = next },
@@ -601,6 +603,9 @@ describe('pointer lock pause menu', () => {
     await vi.waitFor(() => expect(state.onFailure).toHaveBeenCalledExactlyOnceWith({ _tag: 'PauseSaveQuitFailure', cause: [cause] }))
     expect(state.errorText()).toBe('Save failed. Your world is still open; please try again.')
     expect(state.assign).not.toHaveBeenCalled()
+    expect(state.quit.start).toHaveBeenCalledOnce()
+    expect(state.quit.sessionSaved).toHaveBeenCalledOnce()
+    expect(state.quit.abort).toHaveBeenCalledOnce()
   })
 
   it('names both failed writes, the world save first, and passes both reasons on', async () => {
