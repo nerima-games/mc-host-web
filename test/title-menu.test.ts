@@ -279,7 +279,7 @@ describe('title menu boot', () => {
   })
 
   it('offers the player id of the last join again and keeps the one that was typed', async () => {
-    const state = setup()
+    const state = makeTitleMenuContext()
     state.window.localStorage.getItem.mockImplementation(((key: string) => key === 'tsumiki-lands:multiplayer-player' ? 'player-earlier' : null) as () => null)
 
     await bootTitleMenu(state.context)

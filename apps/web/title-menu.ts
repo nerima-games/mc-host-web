@@ -273,7 +273,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   }))
   // A server keeps a player's inventory and position under this id, so a join reuses the last one.
   const lastPlayer = Result.try(() => window.localStorage.getItem(MULTIPLAYER_PLAYER_KEY))
-  if (Result.isFailure(lastPlayer)) console.error('[mc-compose] the multiplayer player id could not be read', lastPlayer.failure)
+  if (Result.isFailure(lastPlayer)) console.warn('[mc-compose] the multiplayer player id could not be read', lastPlayer.failure)
   multiplayerPlayer.value = Result.getOrElse(lastPlayer, () => null)?.trim() || `player-${crypto.randomUUID().slice(0, 8)}`
   multiplayerJoinButton.disabled = savedWorlds.length === 0
   const existingIds = savedWorlds.map(({ sessionId }) => sessionId)
