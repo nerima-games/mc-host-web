@@ -220,8 +220,8 @@ export const createHostDebugOverlay = (context: {
 } => {
   const debugMount = document.createElement('div')
   // The shell is filled by the canvas, so a mount left in the flow would lie below the screen.
-  // index.html stacks #hud-root at 10; the debug text has to stay readable above it.
-  Object.assign(debugMount.style, { position: 'absolute', top: '0', left: '0', right: '0', zIndex: '15', pointerEvents: 'none' })
+  // index.html stacks #hud-root at 10 and #session-onboarding at 27; the debug text has to stay readable above both.
+  Object.assign(debugMount.style, { position: 'absolute', top: '0', left: '0', right: '0', zIndex: '28', pointerEvents: 'none' })
   context.gameShell.appendChild(debugMount)
   const debugOverlay = createDebugOverlayRuntime(document, debugMount, Effect.gen(function* () {
     return {
