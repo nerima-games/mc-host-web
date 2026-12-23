@@ -2,20 +2,22 @@ import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { loadavg } from 'node:os'
-import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { chromium, errors } from '@playwright/test'
-import { measureFrameWindow, readGraphicsEnvironment, rotateView } from '../../perf/browser'
+import { CANVAS_CENTER_X, TURN_PIXELS, measureFrameWindow, readGraphicsEnvironment, rotateView, sweepView } from '../../perf/browser'
 import { classifyRun, frameMetrics, type Run } from '../../perf/contract'
-import { prepareConditions, type PerfAdapter } from '../../perf/conditions'
+import { verifyConditions, type ConditionEvidence } from '../../perf/conditions'
+import { isRingReady, observeTeleport, readCatalog, readPlayer, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording } from '../../perf/observe'
 import { outputDirectory, writeResults } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
+import { prepareRing } from '../../perf/scenarios'
 import { verifyGpu, verifyRotation, verifyServedBuild } from '../../perf/verify'
 
 const execute = promisify(execFile)
-const chromeArguments = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-angle=metal']
-let adapterPath: string | undefined
+const chromeArguments = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-angle=metal', '--mute-audio']
+// The teleport after the window, north by the distance of perf/R4.
+const teleportOffset = { dx: 0, dz: -200 }
 let outputArgs: Array<string> = []
 let baseUrl = 'http://127.0.0.1:4173/mc-host-web/'
 let smoke = false
@@ -24,7 +26,6 @@ for (let i = 2; i < process.argv.length; i += 1) {
   if (arg === '--smoke') smoke = true
   else if (arg === '--out' && process.argv[i + 1]) outputArgs = ['--out', process.argv[++i]!]
   else if (arg === '--url' && process.argv[i + 1]) baseUrl = process.argv[++i]!
-  else if (arg === '--adapter' && process.argv[i + 1]) adapterPath = process.argv[++i]!
   else throw new Error(`unknown or incomplete argument: ${String(arg)}`)
 }
 
@@ -32,7 +33,6 @@ const directory = outputDirectory(outputArgs)
 await mkdir(directory, { recursive: true })
 const existing = await readdir(directory)
 if (existing.some(name => /^(?:raw|checks|R[1-5](?:-\d+)?(?:\.raw)?)\.json$/.test(name))) throw new Error('output directory already contains measurement files')
-const adapter: PerfAdapter = adapterPath === undefined ? {} : (await import(pathToFileURL(resolve(adapterPath)).href) as { default: PerfAdapter }).default
 
 const snapshot = async () => {
   const [uptime, processes] = await Promise.all([
@@ -70,31 +70,52 @@ try {
         await page.goto(url.toString())
         await page.locator('body[data-mc-compose-boot="running"]').waitFor({ state: 'attached' })
         await page.locator('#game-canvas[data-world-source="generated"]').waitFor()
-        const conditions = await prepareConditions(page, adapter)
+        const catalog = await readCatalog(page)
+        const start = await readStart(page)
         const environment = await readGraphicsEnvironment(page, chromeArguments)
         await page.locator('#game-canvas').click()
         await page.waitForFunction(() => document.pointerLockElement?.id === 'game-canvas')
         const before = await snapshot()
         const started = new Date()
-        if (!smoke) await page.waitForTimeout(10_000)
+        const ready = await prepareRing({
+          now: () => performance.now(),
+          ready: () => isRingReady(page, distance),
+          settle: async () => { if (!smoke) await page.waitForTimeout(10_000) },
+          sweep: (from) => from === 'center' ? sweepView(page, CANVAS_CENTER_X, 1) : sweepView(page, CANVAS_CENTER_X + TURN_PIXELS, -1),
+        })
+        const playerBefore = await readPlayer(page)
+        const commandsBefore = await readStateChangingCommands(page)
+        await startWindowRecording(page)
         const loads: Array<{ at: number; values: Array<number> }> = []
         const timer = setInterval(() => { loads.push({ at: Date.now(), values: loadavg() }) }, 1_000)
         let window
         let rotation
         try {
-          ;[window, rotation] = await Promise.all([measureFrameWindow(page, smoke ? 25_000 : 50_000), rotateView(page)])
+          ;[window, rotation] = await Promise.all([measureFrameWindow(page, smoke ? 25_000 : 50_000), rotateView(page, CANVAS_CENTER_X + TURN_PIXELS, -1)])
         } finally {
           clearInterval(timer)
         }
         const finished = new Date()
+        const recording = await stopWindowRecording(page)
+        const playerAfter = await readPlayer(page)
+        const commandsAfter = await readStateChangingCommands(page)
         const after = await snapshot()
         const power = await readPowerLog(started, finished)
         const metrics = frameMetrics(window.timestamps)
         const gpu = verifyGpu(environment)
         const scenario = verifyRotation(rotation, window.timestamps)
-        const common = { commit, runId: id, measuredAt: finished.getTime(), gpu, scenario, servedBuildVerified: build.servedBuildVerified, valid: power.valid && metrics !== undefined, environment, conditions }
+        // After the window, so that the chunks it adds cannot weigh on the measured frames or the pose.
+        const teleport = await observeTeleport(page, teleportOffset)
+        const evidence: ConditionEvidence = {
+          catalog,
+          start,
+          teleport,
+          window: { ...recording, after: playerAfter, before: playerBefore, commandsAfter, commandsBefore, distance, scenario },
+        }
+        const conditions = verifyConditions(evidence)
+        const common = { commit, runId: id, measuredAt: finished.getTime(), gpu, scenario, servedBuildVerified: build.servedBuildVerified, valid: power.valid && metrics !== undefined && ready, environment, conditions }
         const run: Run = { ...common, id: resultId, value: metrics?.fps ?? 0 }
-        record = { id: resultId, verdict: classifyRun(run), smoke, gpu, scenario, rotation, build, conditions, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : null }
+        record = { id: resultId, verdict: classifyRun(run), smoke, gpu, scenario, rotation, build, conditions, evidence, ringReady: ready, stateChangingQaCommands: teleport.commandsAfter, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : ready ? null : 'render ring not ready' }
         runs.push(run)
         runs.push({ ...common, id: 'R3', distance: distance as 5 | 8, value: metrics?.p99 ?? 0 })
       } catch (error) {

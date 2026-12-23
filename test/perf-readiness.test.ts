@@ -1,15 +1,18 @@
+import type { ChunkUploadState } from '@nerima-games/mc-render'
 import { describe, expect, it } from 'vitest'
 import { movementVerdict, ringReady } from '../perf/readiness'
 
 describe('render readiness', () => {
   it('requires every column in the ring, including off-axis columns', () => {
-    const columns: Record<string, 'uploaded' | 'empty' | 'pending'> = {}
+    const columns: Record<string, ChunkUploadState> = {}
     for (let x = -1; x <= 1; x += 1) for (let z = -1; z <= 1; z += 1) columns[`${x},${z}`] = 'uploaded'
-    const observation = { columns, submittedFrames: 1, completedFrames: 1 }
+    const observation = { columns }
     expect(ringReady(observation, { centerX: 0, centerZ: 0 }, 1)).toBe(true)
     for (const key of Object.keys(columns)) {
-      columns[key] = 'pending'
-      expect(ringReady(observation, { centerX: 0, centerZ: 0 }, 1), key).toBe(false)
+      for (const state of ['absent', 'failed', 'pending', 'meshed', 'unobservable'] as const) {
+        columns[key] = state
+        expect(ringReady(observation, { centerX: 0, centerZ: 0 }, 1), `${key} ${state}`).toBe(false)
+      }
       columns[key] = 'empty'
       expect(ringReady(observation, { centerX: 0, centerZ: 0 }, 1), key).toBe(true)
       columns[key] = 'uploaded'
