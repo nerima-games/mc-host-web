@@ -44,11 +44,16 @@ type Annotation = { type: string; description?: string }
 /**
  * Adds the `qa-state-changes` annotation for the pages still open. A page whose
  * counter cannot be read (it was never instrumented, or, like `about:blank`,
- * refuses `sessionStorage`) gets no count at all: the converter then treats the test as unmeasured, where
- * a 0 would claim that no state change happened.
+ * refuses `sessionStorage`), and a context with no open page left, gets no count at all:
+ * the converter then treats the test as unmeasured, where a 0 would claim that no state change happened.
+ * The first verdict wins, whichever kind it is, so a later call cannot replace an unreadable one.
  */
 export const annotateQaStateChanges = async (pages: readonly Counted[], annotations: Annotation[]): Promise<void> => {
-  if (annotations.some((note) => note.type === 'qa-state-changes')) return
+  if (annotations.some((note) => note.type === 'qa-state-changes' || note.type === 'qa-state-changes-unreadable')) return
+  if (pages.length === 0) {
+    annotations.push({ type: 'qa-state-changes-unreadable', description: 'no page is open to read the counter from' })
+    return
+  }
   let total = 0
   for (const page of pages) {
     try {
