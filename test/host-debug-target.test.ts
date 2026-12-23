@@ -1,9 +1,9 @@
 import { describe, expect, it } from '@effect/vitest'
 import { BlockId, blockIdOf, type BlockType } from '@nerima-games/mc-kernel'
 import { EnchantmentLevel } from '@nerima-games/mc-kernel/domain/quantities'
-import { Option, Result } from 'effect'
+import { Effect, Option, Result } from 'effect'
 
-import { debugTarget, type DebugTargetObservation } from '../apps/web/entrypoints/host-debug-target'
+import { countFramesInRoom, debugTarget, type DebugTargetObservation } from '../apps/web/entrypoints/host-debug-target'
 
 const idOf = (type: BlockType) => Option.getOrThrow(blockIdOf(type))
 
@@ -43,6 +43,27 @@ describe('F3 targeted block', () => {
   ] as const)('shows the state of %s', (type, overrides, line) => {
     expect(details({ block: idOf(type), ...overrides })).toContain(line)
   })
+
+  it.each([
+    ['repeater', '向き: 北'],
+    ['comparator', '向き: 北'],
+    ['piston', '向き: 北'],
+    ['observer', '向き: 南'],
+  ] as const)('shows the orientation the host simulates for %s', (type, line) => {
+    expect(details({ block: idOf(type) })).toContain(line)
+  })
+
+  it('shows the orientation of a registered portal frame', () => {
+    expect(details({ block: idOf('end_portal_frame'), endFrame: { facing: 'west', filledInRoom: 3 } })).toContain('向き: 西')
+  })
+
+  it.effect('counts the filled frames of the aimed room only', () => Effect.gen(function* () {
+    // The far ring belongs to another stronghold and sits at the same height.
+    const filled = new Set(['1,30,0', '2,30,0', '4,30,2', '900,30,0', '901,30,0', '1,31,0'])
+    const count = yield* countFramesInRoom({ x: 1, y: 30, z: 0 }, (position) =>
+      Effect.succeed(filled.has(`${position.x},${position.y},${position.z}`)))
+    expect(count).toBe(3)
+  }))
 
   it('says bedrock cannot be broken', () => {
     expect(details({ block: idOf('bedrock') })).toContain('壊せない')

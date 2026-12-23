@@ -232,7 +232,8 @@ import {
   updateHostFurnaceState,
 } from './entrypoints/host-workstations'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
-import { debugTarget, type DebugTargetObservation } from './entrypoints/host-debug-target'
+import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
+import { countFramesInRoom, debugTarget, type DebugTargetObservation } from './entrypoints/host-debug-target'
 import { projectEnchantedItem } from './enchanted-item-state'
 import { createHostDragonState, createHostEndPortalState, createHostGameEvents, createHostWitherState, createPortalStates, endPortalFrameKey, isHostBowInteractionLocked, portalKeyOf, queueHostPlayerDamage, resetHostBowUse, resolveHostExplosionEffects, snapshotHostEndState, type QueuedPlayerDamage } from './entrypoints/host-game-events'
 import {
@@ -592,6 +593,11 @@ const bootGame = async (
     const { state: cropState } = yield* gameplayCommit.coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)
     const cropKey = cropLocationKey({ dimension, position: cell })
     const frame = endPortalFrames.get(endPortalFrameKey(cell))
+    const framesInRoom = targeted.block === END_PORTAL_BLOCK.FRAME_EMPTY || targeted.block === END_PORTAL_BLOCK.FRAME_FILLED
+      ? yield* countFramesInRoom(cell, (position) => currentChunkStore.getBlock(asBlockPosition(position)).pipe(
+        Effect.map((reading) => reading._tag === 'Block' && reading.block === END_PORTAL_BLOCK.FRAME_FILLED),
+      ))
+      : undefined
     debugObservation = {
       language: playerSettingsWrites.applied.language,
       position: cell,
@@ -603,7 +609,7 @@ const bootGame = async (
       crop: cropState.crops.find((crop) => cropLocationKey(crop) === cropKey),
       endFrame: {
         facing: frame?.facing,
-        filledInRoom: frame === undefined ? undefined : [...endPortalFrames.values()].filter((entry) => entry.eye).length,
+        filledInRoom: framesInRoom,
       },
     }
     return debugTarget(debugObservation)
