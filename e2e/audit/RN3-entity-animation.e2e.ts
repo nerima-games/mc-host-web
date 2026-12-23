@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { callQa } from '../helpers/qa'
 import { startGameSession } from '../helpers/session'
+import { recordStateChanges, stateChangesOf } from '../helpers/world'
 
 type Point = { readonly x: number; readonly z: number }
 
@@ -28,7 +29,7 @@ const towardPlayer = ({ facingRadians, feetPosition, target }: NonNullable<Await
   return (-Math.sin(facingRadians) * dx - Math.cos(facingRadians) * dz) / Math.hypot(dx, dz)
 }
 
-test('a pursuing zombie faces its path and its walk phase progresses', { tag: '@audit:RN3/entity-animation' }, async ({ page }) => {
+test('a pursuing zombie faces its path and its walk phase progresses', { tag: '@audit:RN3/entity-animation' }, async ({ page }, testInfo) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await callQa(page, 'gameplay.seedZombiePursuitEncounter')
@@ -41,4 +42,6 @@ test('a pursuing zombie faces its path and its walk phase progresses', { tag: '@
   }).toBeGreaterThan(0.5)
   await expect.poll(async () => (await walkingZombie(page))?.animation?.phaseRadians ?? firstPhase)
     .not.toBe(firstPhase)
+
+  recordStateChanges(testInfo, await stateChangesOf(page))
 })
