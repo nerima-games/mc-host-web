@@ -10,7 +10,8 @@ import {
 
 import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
-import { attack, breakBlock, look, place, useBlock, useItem, wait, walk } from './exec/world'
+import { useBlockAndSettle } from './exec/use-block'
+import { attack, breakBlock, look, place, useItem, wait, walk } from './exec/world'
 
 const execute = (page: Page, intent: AutopilotIntent): Promise<AutopilotOutcome> => {
   switch (intent._tag) {
@@ -19,7 +20,7 @@ const execute = (page: Page, intent: AutopilotIntent): Promise<AutopilotOutcome>
     case 'Break': return breakBlock(page, intent)
     case 'Place': return place(page, intent)
     case 'UseItem': return useItem(page)
-    case 'UseBlock': return useBlock(page, intent)
+    case 'UseBlock': return useBlockAndSettle(page, intent)
     case 'Attack': return attack(page, intent)
     case 'Craft': return craft(page, intent)
     case 'Smelt': return smelt(page, intent)
