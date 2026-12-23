@@ -1433,7 +1433,10 @@ const bootGame = async (
     const language = playerSettingsWrites.applied.language
     const model = goalPanelModel(
       (goal) => views.find((view) => view.goal === goal)?.completed ?? [],
-      storage.inventory.slots.reduce((sum, slot) => sum + (slot?.item === 'oak_log' ? slot.count : 0), 0),
+      {
+        itemHeld: (item) => storage.inventory.slots.reduce((sum, slot) => sum + (slot?.item === item ? slot.count : 0), 0),
+        portalEyes: endPortalFrames.size === 0 ? undefined : [...endPortalFrames.values()].filter((frame) => frame.eye).length,
+      },
       language,
     )
     // The view rebuilds its DOM on every render, so render only when what it shows changes.

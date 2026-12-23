@@ -1,7 +1,33 @@
 import { GOAL_CATALOG, type GoalId, type GoalStageId } from '@nerima-games/mx-gameplay'
 import { SCREEN_STRINGS, type GoalTrackerModel, type UiLanguage, type UiMessageText } from '@nerima-games/mx-ui'
 
-const LOGS_WANTED = 3
+// The items mx-gameplay counts for the stages whose text shows a count.
+const COUNTED_ITEMS: Readonly<Record<string, string>> = {
+  logs: 'oak_log',
+  cobblestone: 'cobblestone',
+  diamonds: 'diamond',
+  obsidian: 'obsidian',
+  blazeRods: 'blaze_rod',
+  enderPearls: 'ender_pearl',
+  enderEyes: 'eye_of_ender',
+}
+
+/** What the host can count; a count it cannot observe is left out of the text. */
+export type GoalCounts = Readonly<{
+  itemHeld: (item: string) => number
+  /** Eyes in the End portal frame, or `undefined` while no frame has been read. */
+  portalEyes: number | undefined
+}>
+
+const countedText = (text: string, signal: string | undefined, done: boolean, counts: GoalCounts): string => {
+  const wanted = /\{n\}\/(\d+)/.exec(text)?.[1]
+  const item = signal === undefined ? undefined : COUNTED_ITEMS[signal]
+  const held = item === undefined
+    ? signal === 'enderEyeInserted' ? counts.portalEyes : undefined
+    : counts.itemHeld(item)
+  if (wanted === undefined || held === undefined) return text.replace(/ ?\{n\}\/(?:\d+|\{total\})/, '')
+  return text.replace('{n}', String(done ? Number(wanted) : Math.min(held, Number(wanted))))
+}
 
 const message = (key: string, language: UiLanguage): string | undefined => {
   const entry = (SCREEN_STRINGS as Record<string, Readonly<Record<UiLanguage, string>> | undefined>)[key]
@@ -14,7 +40,7 @@ const message = (key: string, language: UiLanguage): string | undefined => {
  */
 export const goalPanelModel = (
   completedStages: (goal: GoalId) => ReadonlyArray<GoalStageId>,
-  logsHeld: number,
+  counts: GoalCounts,
   language: UiLanguage,
 ): GoalTrackerModel | undefined => {
   for (const goal of GOAL_CATALOG) {
@@ -26,7 +52,8 @@ export const goalPanelModel = (
     return {
       title: (message(goal.textKey, language) ?? goal.textKey) as UiMessageText,
       stages: [...rows].map(([key, done]) => {
-        const text = (message(key, language) ?? key).replace('{n}', String(Math.min(logsHeld, LOGS_WANTED)))
+        const signal = goal.stages.find((stage) => stage.textKey === key)?.alternatives[0]?.[0]?.signal
+        const text = countedText(message(key, language) ?? key, signal, done, counts)
         const hint = message(key.replace(/^(goal\.\d+)\./, '$1.hint.'), language)
         return {
           text: text as UiMessageText,
