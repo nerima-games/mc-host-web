@@ -13,7 +13,7 @@ const createSession = async (seed: number, enabled: boolean, loaded = false, ser
   loadedSession: loaded ? Option.some({ state: { seed, entities: EMPTY_ENTITY_ROSTERS } }) : Option.none(),
   initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled, serverSeed,
   loadSavedChunks: async () => ({ chunks: [] }),
-  makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
+  makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension, spawnX: 0.5, spawnZ: 0.5 })),
   restoreEntities: () => {},
   snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
   droppedItemLifetime: createDroppedItemLifetimeTracker(),
@@ -85,7 +85,7 @@ describe('bonus chest', () => {
     const session = Result.getOrThrow(await initializeSessionWorld({
       loadedSession: Option.none(), initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: true,
       loadSavedChunks: async () => { throw new Error('unexpected save load') },
-      makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
+      makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension, spawnX: 0.5, spawnZ: 0.5 })),
       restoreEntities: () => {},
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
       droppedItemLifetime: createDroppedItemLifetimeTracker(),
