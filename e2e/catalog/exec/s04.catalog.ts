@@ -13,8 +13,9 @@ import {
 } from '@nerima-games/mc-kernel'
 import { Option, Result } from 'effect'
 
-import { craft } from '../../drivers/exec/screen.ts'
+import { centreOf } from '../../drivers/exec/screen.ts'
 import { countOf, autopilotObservation } from '../../drivers/exec/observation.ts'
+import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
 import { test } from '../cases/measured.ts'
 import { openSave } from './save-fixture'
 
@@ -49,9 +50,17 @@ const gridOf = (recipe: Recipe, side: 2 | 3): Grid => {
 
 const needsTable = (recipe: Recipe): boolean => recipe.tags.some((tag) => String(tag).endsWith('crafting_table'))
 
-const run = async (page: Page, recipe: Recipe, grid: Grid): Promise<number> => {
+const inventoryCount = async (page: Page, item: ItemType): Promise<number> =>
+  countOf(await autopilotObservation(page), item)
+
+/**
+ * Lays `grid` out on the screen the recipe needs. The shared craft driver is not used because it
+ * clicks the output whether or not it is enabled, and does not report whether an ingredient landed.
+ */
+const layOut = async (page: Page, recipe: Recipe, grid: Grid) => {
+  const side = needsTable(recipe) ? 3 : 2
   const held = new Map<ItemType, number>()
-  for (const cell of gridOf(recipe, needsTable(recipe) ? 3 : 2).cells) {
+  for (const cell of gridOf(recipe, side).cells) {
     if (cell !== undefined) held.set(cell.item, (held.get(cell.item) ?? 0) + 1)
   }
   const stone = Option.getOrThrow(blockIdOf('stone'))
@@ -61,8 +70,37 @@ const run = async (page: Page, recipe: Recipe, grid: Grid): Promise<number> => {
     feetPosition: FEET,
     ticks: 6000,
   })
-  await craft(page, { _tag: 'Craft', grid, ...(needsTable(recipe) ? { station: TABLE } : {}) })
-  return countOf(await autopilotObservation(page), recipe.output.item)
+
+  const inventory = page.locator('#inventory-root')
+  if (needsTable(recipe)) {
+    await ensurePointerLock(page)
+    await lookAtPoint(page, centreOf(TABLE))
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.up({ button: 'right' })
+  } else {
+    await page.keyboard.press('KeyE')
+  }
+  const cells = inventory.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')
+  await expect(cells).toHaveCount(side * side)
+
+  for (const [index, ingredient] of grid.cells.entries()) {
+    if (ingredient === undefined) continue
+    const source = (await autopilotObservation(page)).storage.inventory.slots
+      .findIndex((stack) => stack?.item === ingredient.item)
+    const cell = inventory.locator(`[data-region="crafting-grid"] [data-slot-index="${String(
+      Math.floor(index / grid.width) * side + (index % grid.width),
+    )}"]`)
+    const empty = await cell.getAttribute('aria-label')
+    await inventory.locator(`[data-region="hotbar"] [data-slot-index="${String(source)}"]`).click()
+    await cell.focus()
+    await page.keyboard.press('Enter')
+    await expect(cell).not.toHaveAttribute('aria-label', empty ?? '')
+  }
+
+  return {
+    state: inventory.locator('[data-crafting-state]'),
+    output: inventory.locator('[data-mx-ui="crafting-output"]'),
+  }
 }
 
 const tag = '@catalog:t2/G-03'
@@ -72,17 +110,29 @@ for (const recipe of VANILLA_CRAFTING_RECIPES) {
   const grid = gridOf(recipe, needsTable(recipe) ? 3 : 2)
 
   test(`t2/G-03 crafts: ${name}`, { tag }, async ({ page }) => {
-    expect(await run(page, recipe, grid)).toBe(recipe.output.count)
+    const screen = await layOut(page, recipe, grid)
+    await expect(screen.state).toHaveAttribute('data-crafting-state', 'match')
+    await screen.output.click()
+    await expect.poll(() => inventoryCount(page, recipe.output.item)).toBe(recipe.output.count)
   })
 
   test(`t2/G-03 refuses one ingredient short: ${name}`, { tag }, async ({ page }) => {
     const last = grid.cells.findLastIndex((cell) => cell !== undefined)
     const short = { ...grid, cells: grid.cells.map((cell, index) => index === last ? undefined : cell) }
-    expect(await run(page, recipe, short)).toBeLessThan(recipe.output.count)
+    const screen = await layOut(page, recipe, short)
+    // The last ingredient's cell and the recipe state are drawn together, so this read is current.
+    // A smaller grid may match another recipe: take its output and count what this one makes.
+    if (await screen.state.getAttribute('data-crafting-state') === 'match') {
+      const slots = async () => JSON.stringify((await autopilotObservation(page)).storage.inventory.slots)
+      const before = await slots()
+      await screen.output.click()
+      await expect.poll(slots).not.toBe(before)
+    }
+    expect(await inventoryCount(page, recipe.output.item)).toBeLessThan(recipe.output.count)
   })
 }
 
 // A skipped test keeps a case with no failing recipe at not-run: what is left has no judge yet.
 test('t2/G-03 not covered', { tag }, () => {
-  test.skip(true, 'not checked: crafting everything at once with a shift click, crafting in multiplayer')
+  test.skip(true, 'not checked: the other items an ingredient accepts, crafting everything at once with a shift click, crafting in multiplayer')
 })
