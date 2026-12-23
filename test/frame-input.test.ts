@@ -97,6 +97,9 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
       },
     },
     handlePauseRequest: () => { calls.push('pause') },
+    overlayOpen: () => false,
+    travelling: () => false,
+    openChatIfRequested: () => undefined,
     renderCrosshair: (nowSecs) => { calls.push(`crosshair:${nowSecs}`) },
     pointerLock: {
       isLockedToCanvas: () => options.pointerLocked ?? false,
@@ -415,6 +418,9 @@ describe('tick frame timing', () => {
         },
       },
       handlePauseRequest: () => { calls.push('pause') },
+      overlayOpen: () => false,
+      travelling: () => false,
+      openChatIfRequested: () => undefined,
       renderCrosshair: (nowSecs: ReturnType<typeof MonotonicTimeSecs>) => {
         calls.push(`crosshair:${nowSecs}`)
       },

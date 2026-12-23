@@ -3,6 +3,7 @@ import { createServer, type ViteDevServer } from 'vite'
 
 import { E2E_DEBUG_BASE_URL, E2E_DEBUG_PORT } from '../../../playwright.config'
 import { callQa } from '../../helpers/qa'
+import { autoStartSessions } from '../../helpers/session'
 import { test } from '../cases/measured'
 
 type Cell = { readonly block: string; readonly x: number; readonly y: number; readonly z: number }
@@ -30,6 +31,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server.close() })
 
 const boot = async (page: Page, session: string): Promise<void> => {
+  await autoStartSessions(page)
   await page.goto(`${E2E_DEBUG_BASE_URL}/?session=${session}&create=1&name=${session}&mode=creative`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
 }

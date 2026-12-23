@@ -74,12 +74,19 @@ export type ChunkStreamingDependencies = {
 // spawn lookup's InvalidNaturalStructureCoordinate.
 export type ChunkStreamingFailure = WorldCommitCoordinatorError | ChunkStoreError
 
+/** How many of the chunks wanted around a position are resident. */
+export type ChunkStreamingProgress = {
+  readonly done: number
+  readonly total: number
+}
+
 export type ChunkStreamingRuntime = {
   readonly streamAround: (
     context: ChunkStreamingContext,
     x: number,
     z: number,
-  ) => Effect.Effect<void, ChunkStreamingFailure>
+    loadLimit?: number,
+  ) => Effect.Effect<ChunkStreamingProgress, ChunkStreamingFailure>
   readonly retainDimensionResidents: (context: ChunkStreamingContext) => Effect.Effect<void>
 }
 
@@ -114,7 +121,8 @@ export const makeChunkStreaming = (
     context: ChunkStreamingContext,
     x: number,
     z: number,
-  ): Effect.Effect<void, ChunkStreamingFailure> =>
+    loadLimit = Number.POSITIVE_INFINITY,
+  ): Effect.Effect<ChunkStreamingProgress, ChunkStreamingFailure> =>
     Effect.suspend(() => {
       let streamed = 0
       let dropped = 0
@@ -130,7 +138,7 @@ export const makeChunkStreaming = (
             return chunkCoord(ChunkAxis(Number(cx)), ChunkAxis(Number(cz)))
           })
 
-        for (const chunk of changed) {
+        for (const chunk of changed.slice(0, loadLimit)) {
           yield* context.chunkStore.load(chunkCoord(chunk.cx, chunk.cz))
           let discovered = false
           if (context.dimension === 'overworld') {
@@ -203,6 +211,7 @@ export const makeChunkStreaming = (
           context.streamLoaded.delete(chunkKeyOf(chunk))
           dropped += 1
         }
+        return { done: wanted.length - changed.length + streamed, total: wanted.length }
       }).pipe(Effect.onExit((exit) => Effect.sync(() => {
         if (Exit.isFailure(exit) && streamed === 0 && dropped === 0) return
         // Earlier chunks remain published when a later load or owner update fails or is interrupted.

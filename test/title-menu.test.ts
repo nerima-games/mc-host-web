@@ -278,6 +278,22 @@ describe('title menu boot', () => {
     expect(state.dispose).toHaveBeenCalledOnce()
   })
 
+  it('offers the player id of the last join again and keeps the one that was typed', async () => {
+    const state = makeTitleMenuContext()
+    state.window.localStorage.getItem.mockImplementation(((key: string) => key === 'tsumiki-lands:multiplayer-player' ? 'player-earlier' : null) as () => null)
+
+    await bootTitleMenu(state.context)
+    expect(state.multiplayerPlayer.value).toBe('player-earlier')
+
+    state.multiplayerWorld.value = 'saved-world'
+    state.multiplayerPlayer.value = 'alice'
+    state.multiplayerName.value = 'Alice'
+    state.multiplayerUrl.value = 'wss://game.example/socket'
+    state.multiplayerJoin.submit()
+
+    expect(state.window.localStorage.setItem).toHaveBeenCalledWith('tsumiki-lands:multiplayer-player', 'alice')
+  })
+
   it('leaves a stored session with a blank id out of the saved worlds and reports it', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     mocks.sessions.push({ sessionId: '   ', metadata: { name: 'Blank Id World' } })

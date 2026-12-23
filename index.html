@@ -182,9 +182,7 @@
 
       #multiplayer-join input,
       #multiplayer-join select,
-      #multiplayer-join button,
-      #multiplayer-chat input,
-      #multiplayer-chat button {
+      #multiplayer-join button {
         min-height: 38px;
         box-sizing: border-box;
         border: 1px solid #aeb89e;
@@ -201,6 +199,30 @@
       #multiplayer-join button:disabled {
         cursor: not-allowed;
         opacity: 0.5;
+      }
+
+      /* Only an open dialog takes the pointer; toasts leave the world clickable. */
+      #session-overlay-root {
+        position: fixed;
+        inset: 0;
+        z-index: 32;
+        pointer-events: none;
+      }
+
+      #session-overlay-root [role='dialog'] {
+        pointer-events: auto;
+      }
+
+      /* Screens stack over one another: in normal flow, the loading screen would
+         push the ending out of the viewport. */
+      #session-overlay-root > [data-screen] {
+        position: absolute !important;
+        inset: 0;
+      }
+
+      /* The open chat draws its own history in the same corner. */
+      #game-shell:has([data-screen="S19"][data-screen-state="typing"]:not([hidden])) #multiplayer-chat {
+        display: none;
       }
 
       #multiplayer-status {
@@ -231,12 +253,6 @@
         list-style: none;
         background: rgba(0, 0, 0, 0.62);
         text-shadow: 0 1px 1px #000;
-      }
-
-      #multiplayer-chat-form {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        gap: 8px;
       }
 
       #game-shell {
@@ -887,16 +903,13 @@
       <div id="inventory-root" hidden></div>
       <div id="trade-root" hidden></div>
       <div id="brewing-root" hidden></div>
+      <div id="session-overlay-root"></div>
       <div id="session-onboarding" data-testid="session-onboarding"></div>
       <div id="sound-captions" data-testid="sound-captions"></div>
       <div id="fps-counter" hidden>FPS: <span id="fps-value">0</span></div>
       <output id="multiplayer-status" role="status" aria-live="polite" hidden></output>
       <section id="multiplayer-chat" aria-label="Multiplayer chat" hidden>
         <ol id="multiplayer-chat-log" aria-live="polite"></ol>
-        <form id="multiplayer-chat-form">
-          <input id="multiplayer-chat-input" maxlength="256" autocomplete="off" aria-label="Chat message" required />
-          <button type="submit">Send</button>
-        </form>
       </section>
     </div>
     <div id="save-indicator-root"></div>

@@ -93,6 +93,8 @@ export const createDimensionChunkContextResolver = (
         chunkSource: chunkSourceFor(dimension),
         chunkCapacity: MAX_STREAM_CHUNK_CAPACITY,
         dimension,
+        spawnX: 0.5,
+        spawnZ: 0.5,
       }),
     )
     const created = Effect.runSync(makeDimensionChunkContext(worldRenderer, dimension, dimensionWorld, observeUploads))

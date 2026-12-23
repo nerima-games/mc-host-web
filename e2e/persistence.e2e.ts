@@ -162,7 +162,7 @@ const testMadeEntities = (
 
 const SAVE_STORE_NAME = 'saves'
 // One above the session format this build writes (SESSION_FORMAT_VERSION).
-const NEWER_SESSION_FORMAT_VERSION = 20
+const NEWER_SESSION_FORMAT_VERSION = 21
 
 const sessionHeadKey = (sessionId: string): string =>
   `mc-compose/session/${encodeURIComponent(sessionId)}/head`
@@ -728,13 +728,17 @@ test('isolates and restores edits while travelling overworld to nether and back'
   const nether = await snapshot(page)
   expect(nether.dimension).toBe('nether')
   expect(nether.target.reading).toBe('Block')
-  expect(nether.target.block).not.toBe(AIR_BLOCK_ID)
+  await callQa(page, 'gameplay.setPose', OBSIDIAN_BLOCK_ID)
 
   await callQa(page, 'gameplay.enterOverworld')
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('overworld')
   const overworld = await snapshot(page)
   expect(overworld.dimension).toBe('overworld')
   expect(overworld.target.block).toBe(AIR_BLOCK_ID)
+
+  await callQa(page, 'gameplay.enterNether')
+  await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('nether')
+  expect((await snapshot(page)).target.block).toBe(OBSIDIAN_BLOCK_ID)
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])
 })

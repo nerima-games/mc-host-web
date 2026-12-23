@@ -1,4 +1,5 @@
 import { type MutableState } from './mutable-state'
+import type { SessionModal } from './entrypoints/host-session-overlays'
 import { Result } from 'effect'
 import { type BlockRegistryResolutionFailure, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { addExperience as addVitalsExperience, EQUIPMENT_SLOTS, ExperienceDelta } from '@nerima-games/mc-sim'
@@ -240,6 +241,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly pointer: Pick<PointerStateController, 'get' | 'send' | 'subscribe'>
   readonly getPaused: () => boolean
   readonly setPaused: (paused: boolean) => void
+  readonly overlay: SessionModal
   readonly brewingOpen: MutableState<boolean>
   readonly closeBrewing: () => void
   readonly tradeOpen: MutableState<boolean>
@@ -306,9 +308,11 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     context.parent.hidden = !context.getPaused()
     view.render(pauseMenuViewModel(context.getPaused() ? settingsOpen ? ['pause', 'settings'] : ['pause'] : []))
   }
-  const hasGameplayModal = (): boolean => context.brewingOpen.get() || context.tradeOpen.get() || context.inventoryOpen.get()
+  const hasGameplayModal = (): boolean => context.overlay.isOpen()
+    || context.brewingOpen.get() || context.tradeOpen.get() || context.inventoryOpen.get()
   const closeGameplayModal = (): void => {
-    if (context.brewingOpen.get()) context.closeBrewing()
+    if (context.overlay.isOpen()) context.overlay.dismiss()
+    else if (context.brewingOpen.get()) context.closeBrewing()
     else if (context.tradeOpen.get()) context.closeTrade()
     else if (context.inventoryOpen.get()) context.closeInventory()
   }
