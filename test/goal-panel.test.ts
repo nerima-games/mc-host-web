@@ -39,6 +39,16 @@ describe('goalPanelModel', () => {
     expect(unread?.stages.map((stage) => stage.text)).toContain('枠にアイをはめる')
   })
 
+  it('keeps the real eye count on the completed frame row', () => {
+    const model = goalPanelModel(
+      (goal) => goal === 'goal.10' ? [GoalStageId('insert-eye')] : reaching('goal.10')(goal),
+      holding({}, 1),
+      'ja',
+    )
+
+    expect(model?.stages).toContainEqual(expect.objectContaining({ text: '枠にアイをはめる 1/12', status: 'done' }))
+  })
+
   it('leaves out the crystal count, which the host cannot observe', () => {
     const model = goalPanelModel(reaching('goal.11'), holding(), 'ja')
 

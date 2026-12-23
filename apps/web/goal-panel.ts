@@ -26,7 +26,9 @@ const countedText = (text: string, signal: string | undefined, done: boolean, co
     ? signal === 'enderEyeInserted' ? counts.portalEyes : undefined
     : counts.itemHeld(item)
   if (wanted === undefined || held === undefined) return text.replace(/ ?\{n\}\/(?:\d+|\{total\})/, '')
-  return text.replace('{n}', String(done ? Number(wanted) : Math.min(held, Number(wanted))))
+  // A collected item may be spent later, so its finished row stays full. One inserted eye completes the
+  // frame stage while the frame is still short of its count, so that row keeps the real number.
+  return text.replace('{n}', String(done && item !== undefined ? Number(wanted) : Math.min(held, Number(wanted))))
 }
 
 const message = (key: string, language: UiLanguage): string | undefined => {
