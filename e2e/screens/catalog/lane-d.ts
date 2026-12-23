@@ -69,6 +69,8 @@ const debugEntry = (state: string, blockId: number, blockName: string): ScreenEn
     await startWorld(page)
     await callQa(page, 'gameplay.setPose', blockId)
     await lockOnCanvas(page)
+    // F3 is bound to the canvas, so it needs keyboard focus.
+    await page.locator('#game-canvas').focus()
     await page.keyboard.press('F3')
     await expect(page.locator(DEBUG_OVERLAY)).toContainText(`（${blockName}）`)
     await freezeScreen(page)
@@ -86,6 +88,8 @@ const heldEntry = (state: 'map' | 'compass' | 'clock' | 'spyglass', how: string,
   spec: 'docs/ux/20-screens-play.md#S32',
   how,
   world: 'shown',
+  // The S32 element is a zero-size wrapper around screen reader text; the held item is on the canvas.
+  root: '#game-canvas',
   arrange: async (page) => {
     await startWorld(page)
     await screensDebug(page, 'give', { item: state, count: 1 })
