@@ -57,8 +57,11 @@ type GameplaySnapshot = {
   }
 }
 
-const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
-  callQaWithFrames(page, 'gameplay.snapshot')
+const snapshotWithFrames = async (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> => {
+  const read = await callQaWithFrames(page, 'gameplay.snapshot')
+  console.log(`[jump-diag] wall=${String(Date.now())} frames=${String(read.frames)} sim=${read.value.environmentalContact.simulationElapsedSecs.toFixed(3)} y=${read.value.pose.feetPosition.y.toFixed(4)} grounded=${String(read.value.fall.grounded)}`)
+  return read
+}
 
 const settleOnFlatGround = async (page: Page): Promise<GameplaySnapshot> => {
   await callQa<GameplaySnapshot>(page, 'gameplay.seedSmokeGroundingEncounter')
