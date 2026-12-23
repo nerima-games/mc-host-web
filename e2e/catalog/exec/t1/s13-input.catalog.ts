@@ -9,7 +9,6 @@ import { test } from '../../cases/measured'
 import { openStage } from './s13-input-scene'
 
 // docs/ux and the verification catalog give the speeds; 0.01 b/s is the tolerance cat-t1-design fixes.
-const WALK = 4.317
 const SPRINT = 5.612
 const SNEAK = 1.295
 const SPEED_TOLERANCE = 0.01
@@ -219,14 +218,15 @@ test('B-06 one press of the left button hits a mob once', { tag: ['@catalog:t1/B
     Math.atan2(-(target.x - feet.x), -(target.z - feet.z)),
     Math.atan2(target.y + 0.6 - (feet.y + 1.62), distance(feet, target)),
   )
-  const health = async (): Promise<number> =>
-    (await snapshot(page)).entities.reduce((total, entity) => total + entity.healthPoints, 0)
-  const whole = await health()
+  const whole = (await snapshot(page)).entities
   await page.mouse.down()
   await advance(page, 1.5)
   await page.mouse.up()
   // A bare fist does one point; a second hit inside the same press would take another.
-  expect(whole - await health(), 'one press hit one mob once').toBe(1)
+  // Mobs that appear meanwhile are not counted: only damage to those already there is.
+  const after = new Map((await snapshot(page)).entities.map((entity) => [entity.id, entity.healthPoints]))
+  const damage = whole.reduce((total, entity) => total + entity.healthPoints - (after.get(entity.id) ?? entity.healthPoints), 0)
+  expect(damage, 'one press hit one mob once').toBe(1)
 })
 
 test('B-07 right click places, and holding it draws a bow and eats', { tag: ['@catalog:t1/B-07'] }, async ({ page }) => {
@@ -436,7 +436,7 @@ test('B-15 the gamepad sticks, every bound button and the dead zone', { tag: ['@
   // b is sneak, which the host applies while swimming: F01 starts under the sea.
   const depthAfter = async (state: Pad): Promise<number> => {
     await openFixture(page, 'F01')
-    await expect(canvas(page)).toHaveAttribute('data-swimming', 'true')
+    await expect(body(page)).toHaveAttribute('data-swimming', 'true')
     const { from, to } = await during(state)
     return from.pose.feetPosition.y - to.pose.feetPosition.y
   }
@@ -465,7 +465,8 @@ test('B-17 a held key is released when the tab loses focus', { tag: ['@catalog:t
   // The walk that was under way runs out first; a key still held would keep moving.
   const from = await advance(page, RAMP_SECS)
   const to = await advance(page, 0.4)
-  expect(to.pose.feetPosition).toEqual(from.pose.feetPosition)
+  // The slowdown leaves a fraction of a millimetre; a held key would cover more than a block.
+  expect(distance(from.pose.feetPosition, to.pose.feetPosition)).toBeLessThan(0.01)
   await other.close()
 })
 
