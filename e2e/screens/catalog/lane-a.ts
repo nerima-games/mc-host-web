@@ -19,29 +19,38 @@ const startupError = (state: string, how: string, arrange: ScreenEntry['arrange'
   arrange,
 })
 
-const saveAndQuit: ScreenEntry = {
-  screen: 'S13',
-  state: 'default',
-  title: 'S13 Save and quit · default',
-  board: { png: 'docs/ux/design/png/S13-Quit.png', tweaks: {} },
-  spec: 'docs/ux/30-screens-interrupt.md#S13',
-  how: 'Start a survival session, hold the save flush and press Save and Quit.',
-  world: 'hidden',
-  root: '[data-screen="S13"][data-screen-state="running"]',
-  arrange: async (page) => {
-    await startWorld(page)
-    await page.keyboard.press('Escape')
-    await expect(page.getByTestId('pause-overlay')).toBeVisible()
-    const held = await page.evaluate(async () => {
-      const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
-        dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown>
-      }
-      return qa.dispatch('screens.debug', 'holdFlush', 'arm')
-    })
-    expect(held).toMatchObject({ _tag: 'Success' })
-    await page.locator('[data-pause-action="save-and-quit"]').click()
-  },
+const holdSaveAndQuit = async (page: Page): Promise<void> => {
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('pause-overlay')).toBeVisible()
+  const held = await page.evaluate(async () => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown>
+    }
+    return qa.dispatch('screens.debug', 'holdFlush', 'arm')
+  })
+  expect(held).toMatchObject({ _tag: 'Success' })
+  await page.locator('[data-pause-action="save-and-quit"]').click()
 }
+
+const saveAndQuit = (
+  state: string,
+  how: string,
+  root: string,
+  tweaks: ScreenEntry['board']['tweaks'],
+  arrange: ScreenEntry['arrange'],
+): ScreenEntry => ({
+  screen: 'S13',
+  state,
+  title: `S13 Save and quit · ${state}`,
+  board: { png: 'docs/ux/design/png/S13-Quit.png', tweaks },
+  spec: 'docs/ux/30-screens-interrupt.md#S13',
+  how,
+  world: 'hidden',
+  root,
+  arrange,
+})
+
+const QUIT_FAILED = '[data-screen="S13"][data-screen-state="failed"]'
 
 // The framed state renders inside an iframe, which the capture harness cannot reach.
 export const LANE_A: readonly ScreenEntry[] = [
@@ -72,5 +81,28 @@ export const LANE_A: readonly ScreenEntry[] = [
     await page.route('**/version.json', (route) => route.fulfill({ json: { version: '0.0.0-capture' } }))
     await openTitle(page)
   }),
-  saveAndQuit,
+  saveAndQuit(
+    'default',
+    'Start a survival session, hold the save flush and press Save and Quit.',
+    '[data-screen="S13"][data-screen-state="running"]',
+    {},
+    async (page) => {
+      await startWorld(page)
+      await holdSaveAndQuit(page)
+    },
+  ),
+  saveAndQuit(
+    'saveFails',
+    'Start a survival session, hold the save flush, press Save and Quit and wait 10 seconds.',
+    QUIT_FAILED,
+    { saveFails: true },
+    async (page) => {
+      // The screen shows the time of the last save.
+      await page.addInitScript((now) => { Reflect.set(Date, 'now', () => now) }, new Date(2026, 0, 1, 12, 0).getTime())
+      await startWorld(page)
+      await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved', { timeout: 15_000 })
+      await holdSaveAndQuit(page)
+      await expect(page.locator(QUIT_FAILED)).toBeVisible({ timeout: 15_000 })
+    },
+  ),
 ]

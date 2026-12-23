@@ -25,7 +25,6 @@ import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
 import type { PointerStateController } from './pointer-state'
 import { type SessionState } from './session-persistence'
-import { sessionSaveFailureMessage } from './session-save-coordinator'
 import { type BedRespawnLocation } from './sleep-runtime'
 
 // docs/ux/90-strings.md `pause.relockFailed`.
@@ -220,20 +219,12 @@ export const respawnPlayer = (context: H4aRespawnContext): Result.Result<void, B
   return Result.void
 }
 
-const SAVE_AND_QUIT_SETTINGS_FAILURE_MESSAGE = 'Save failed. Your world is still open; please try again.'
-
 export type PointerLockPauseFailure = {
   readonly _tag: 'PointerLockPauseFailure'
   readonly cause: unknown
 }
 
-export type PauseSaveQuitFailure = {
-  readonly _tag: 'PauseSaveQuitFailure'
-  // One rejection reason per failed write, the world save first.
-  readonly cause: ReadonlyArray<unknown>
-}
-
-type PauseButton = DomInteractiveElement & Pick<HTMLElement, 'getAttribute' | 'hasAttribute'>
+type PauseButton = DomInteractiveElement & Pick<HTMLElement, 'getAttribute'>
 
 export type PlayerPauseContext<Button extends PauseButton> = {
   /** Runs `work` at the next frame boundary; resume, pointer-lock pause, and gameplay-modal close use it. */
@@ -253,9 +244,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly resetBowUse: () => void
   readonly renderCrosshair: () => void
   readonly syncTouchControls: () => void
-  readonly requestFlush: () => Promise<void>
-  readonly drainSettingsWrites: () => Promise<void>
-  readonly quit: Pick<HostQuit, 'start' | 'sessionSaved' | 'abort'>
+  readonly quit: Pick<HostQuit, 'start' | 'active' | 'dispose'>
   readonly document: {
     createElement(tag: 'button'): Button
     createElement(tag: 'input'): DomInputElement
@@ -267,7 +256,6 @@ export type PlayerPauseContext<Button extends PauseButton> = {
     removeEventListener(type: string, listener: EventListener): void
     exitPointerLock(): void
   }
-  readonly window: { readonly location: Pick<Location, 'assign'> }
   readonly parent: DomElement & Pick<HTMLElement, 'inert' | 'hidden'>
   readonly canvas: DomElement & { focus(): void; requestPointerLock(): void | Promise<void> }
   readonly gameShell: Pick<HTMLElement, 'inert'>
@@ -278,7 +266,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   }
   readonly canPause: () => boolean
   readonly clearGameplayInput: () => void
-  readonly onFailure: (failure: PointerLockPauseFailure | PauseSaveQuitFailure) => void
+  readonly onFailure: (failure: PointerLockPauseFailure) => void
 }
 
 export const installPlayerPauseMenu = <Button extends PauseButton>(context: PlayerPauseContext<Button>): {
@@ -389,30 +377,10 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     saveQuitButton.setAttribute('aria-busy', 'true')
     saveQuitButton.setAttribute('disabled', '')
     clearError()
-    // allSettled keeps one result per write: the message names each failed write,
-    // and the button stays busy until both have settled.
+    // The quit screen covers this menu from here on, so a pending resume must not unpause behind it.
+    resumePending = false
+    context.parent.inert = true
     context.quit.start()
-    void Promise.allSettled([context.requestFlush().then(context.quit.sessionSaved), context.drainSettingsWrites()])
-      .then(([session, settings]) => {
-        if (disposed) return
-        if (session.status === 'fulfilled' && settings.status === 'fulfilled') {
-          context.window.location.assign('./')
-          return
-        }
-        context.quit.abort()
-        reportError([
-          ...(session.status === 'rejected' ? [sessionSaveFailureMessage(session.reason)] : []),
-          ...(settings.status === 'rejected' ? [SAVE_AND_QUIT_SETTINGS_FAILURE_MESSAGE] : []),
-        ].join(' '))
-        context.onFailure({
-          _tag: 'PauseSaveQuitFailure',
-          cause: [session, settings].flatMap((result) => result.status === 'rejected' ? [result.reason] : []),
-        })
-      })
-      .finally(() => {
-        saveQuitButton.removeAttribute('aria-busy')
-        saveQuitButton.removeAttribute('disabled')
-      })
   }
   const view = createPauseMenuView({ createElement }, context.parent, {
     onModalStackChange: (stack) => {
@@ -484,9 +452,9 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     failResume(event)
   }
   const handleTab: EventListener = (event) => {
-    if (disposed || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
+    if (disposed || context.quit.active() || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
       || !('code' in event) || event.code !== 'Tab') return
-    const actions = [resumeButton, settingsButton, saveQuitButton].filter((button) => !button.hasAttribute('disabled'))
+    const actions = [resumeButton, settingsButton, saveQuitButton]
     const first = actions[0]
     const last = actions.at(-1)
     if (first === undefined || last === undefined) return
@@ -504,7 +472,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   render()
   return {
     handleEscape: () => {
-      if (disposed) return
+      if (disposed || context.quit.active()) return
       // Keyboard Escape never gets here while settings is open: the dialog's
       // capture listener stops it before the input service's window listener.
       // A gamepad Escape does, and closes the dialog; its onClose calls
@@ -533,6 +501,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     clearError,
     destroy: () => {
       disposed = true
+      context.quit.dispose()
       context.document.removeEventListener('pointerlockchange', pointerLockChanged)
       context.document.removeEventListener('pointerlockerror', pointerLockFailed)
       context.document.removeEventListener('keydown', handleTab)

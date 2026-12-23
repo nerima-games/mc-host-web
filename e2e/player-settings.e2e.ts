@@ -213,27 +213,17 @@ test('settings write failures block navigation until a later save succeeds', { t
 
   await page.getByTestId('save-quit-button').click()
   await expect(page).toHaveURL(/\?session=settings-write-failure$/u)
-  await expect(page.locator('[data-pause-error]')).toHaveText(
-    'Save failed. Your world is still open; please try again.',
-  )
-  await expect(page.locator('[data-pause-error]')).toHaveAttribute('role', 'alert')
-
-  await expect(page.getByTestId('save-quit-button')).toBeEnabled()
-  await expect(page.getByTestId('save-quit-button')).not.toHaveAttribute('aria-busy', 'true')
+  // The crash screen keeps its own hidden copy of the quit screen.
+  const failure = page.locator('[data-screen="S13"][data-screen-state="failed"]').filter({ visible: true })
+  await expect(failure.getByRole('alert')).toContainText('Save failed. Your world is still open; please try again.')
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
-  await expect(page.getByTestId('pause-overlay')).toBeVisible()
-  await expect(page.getByTestId('settings-root')).toBeHidden()
-  await page.getByTestId('options-button').click()
-  await expect(page.getByTestId('settings-root')).toBeVisible()
-  await expect(page.locator('[data-settings-close]')).toBeFocused()
-  await expect(page.locator('[data-audio-enabled]')).toBeChecked()
-  await page.locator('[data-audio-enabled]').uncheck()
-  await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
-  await page.locator('[data-settings-close]').click()
-  await page.getByTestId('save-quit-button').click()
+  await failure.getByTestId('btn-S13-retry').click()
   await expect(page).toHaveURL('/')
 
   await page.locator('[data-menu-entry="settings"]').click()
+  await expect(page.locator('[data-audio-enabled]')).toBeChecked()
+  await page.locator('[data-audio-enabled]').uncheck()
+  await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await page.locator('[data-audio-enabled]').check()
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await expect(page.locator('[data-audio-enabled]')).toBeChecked()

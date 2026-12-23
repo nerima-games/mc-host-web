@@ -31,6 +31,8 @@ export const createHostSaveIndicator = (context: {
   readonly automatic: (flush: () => void) => void
   readonly dispose: () => void
   readonly lastSavedAt: () => number | undefined
+  /** The error of the last save, until another save starts. */
+  readonly failure: () => { readonly error: unknown } | undefined
   readonly progress: (chunk: number, total: number) => void
   readonly request: (requestSave: () => Promise<void>, suspended: boolean) => Promise<void>
 } => {
@@ -43,6 +45,7 @@ export const createHostSaveIndicator = (context: {
     renderedAt = at
     context.render(status, language, at)
   }
+  let lastFailure: { readonly error: unknown } | undefined
   const now = (): number => Effect.runSync(browserClock.monotonicSecs)
   const gate = createHostSaveRetry({ schedule: context.schedule, cancel: context.cancel, retry: context.retry, now })
   const transition = (event: HostSaveEvent): void => { state = transitionHostSave(state, event) }
@@ -86,6 +89,7 @@ export const createHostSaveIndicator = (context: {
     automatic: gate.automatic,
     dispose: gate.dispose,
     lastSavedAt: () => state.lastSavedAt,
+    failure: () => state.phase === 'failed' ? lastFailure : undefined,
     progress: (chunk: number, total: number): void => { transition({ type: 'progress', chunk, total }) },
     request: (requestSave: () => Promise<void>, suspended: boolean): Promise<void> => {
       if (suspended) return Promise.reject(new Error('saving is suspended: the saved world was made from another seed'))
@@ -102,6 +106,7 @@ export const createHostSaveIndicator = (context: {
           status = recoveredStatus(at, context.language(), milliseconds(now() * 1000))
         }
       }, (error: unknown) => {
+        lastFailure = { error }
         transition({ type: 'failure', now: now(), reason: failureReason(error) })
         if (state.nextRetryAt !== undefined) gate.failed(state.nextRetryAt)
         throw error

@@ -289,6 +289,7 @@ import {
   drainSettingsWrites,
   installHostSettings,
   reportHostBootNotices,
+  retrySettingsWrites,
 } from './entrypoints/host-settings'
 import { browserGamepadSource, makeHostGamepadInput } from './gamepad-input'
 import {
@@ -424,6 +425,19 @@ const bootGame = async (
     worldName: () => sessionMetadata.name,
     multiplayer: () => multiplayer !== undefined,
     language: () => playerSettingsWrites.applied.language,
+    lastSavedAt: () => hostSaveIndicator.lastSavedAt(),
+    saveFailure: () => hostSaveIndicator.failure(),
+    saveSession: async () => {
+      await flushHold?.wait()
+      await requestFlush()
+    },
+    saveSettings: (again) => again
+      ? retrySettingsWrites({ settingsWrites, runStorage, storageContext, getPlayerSettingsWrites: () => playerSettingsWrites })
+      : drainSettingsWrites(settingsWrites),
+    exportWorld: () => exportWorld(),
+    leave: () => window.location.assign('./'),
+    schedule: (callback, delay) => window.setTimeout(callback, delay),
+    cancel: (timer) => window.clearTimeout(timer),
   })
   const hostSaveIndicator = createHostSaveIndicator({
     render: saveIndicator.render,
@@ -1706,7 +1720,6 @@ const bootGame = async (
     pointer,
     deferToFrameBoundary,
     document,
-    window,
     parent: pauseRoot,
     canvas,
     gameShell,
@@ -1725,8 +1738,6 @@ const bootGame = async (
     resetBowUse,
     renderCrosshair: () => renderCrosshair(),
     syncTouchControls,
-    requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
-    drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     quit: hostQuit,
     canPause: () => !playerIsDead(),
     clearGameplayInput: () => clearHostPauseInput(

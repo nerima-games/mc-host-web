@@ -3,6 +3,7 @@ import { createQuitView, createStartupErrorView, ScreenIndexSchema, UiMessageTex
 import type { HostStorage } from '../host-storage'
 import { ASSET_MISSING_EVENT } from '../music-assets'
 import { namespacedKey, STORAGE_NAMESPACE } from '../storage-namespace'
+import { SAVE_DEADLINE_MS, slowSaveReason } from './host-quit'
 
 const PLAY_WITHOUT_SAVING_KEY = namespacedKey('play-without-saving')
 const PROBE_DATABASE_NAME = `${STORAGE_NAMESPACE}-probe`
@@ -81,6 +82,8 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   /** Settles when the save the crash started has succeeded or failed. */
   let crashSave: Promise<boolean> | undefined
   let destination: 'reload' | 'title' = 'reload'
+  let exporting = false
+  let savedDuringExport = false
 
   const leave = (): void => {
     // A crashed session keeps running until nothing more has to be read from it.
@@ -110,27 +113,47 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     reload: () => {},
     toTitle: () => {},
   })
-  const saveThenReload = async (): Promise<void> => {
+  /** Past the deadline the failure choices appear; the save keeps running, and its success still leaves. */
+  const showFailureWhenSlow = async <Saved>(save: Promise<Saved>): Promise<Saved> => {
+    const deadline = window.setTimeout(() => {
+      showSaveFailure(new Error(slowSaveReason(document.documentElement.lang === 'en' ? 'en' : 'ja')))
+    }, SAVE_DEADLINE_MS)
     try {
-      await session?.save()
+      return await save
+    } finally {
+      window.clearTimeout(deadline)
+    }
+  }
+  const saveThenReload = async (): Promise<void> => {
+    // A retry hides the choices until this save has its own result.
+    if (saveFailed) renderQuit('running', '—')
+    try {
+      await showFailureWhenSlow(session?.save() ?? Promise.resolve())
     } catch (error: unknown) {
       console.error('[mc-compose] the session could not be saved, so the page was not reloaded', error)
       showSaveFailure(error)
       return
     }
-    leave()
+    if (exporting) savedDuringExport = true
+    else leave()
   }
   const exportThenReload = async (): Promise<void> => {
+    if (session === undefined) return
     const crashedBefore = crashed
-    const exported = await session?.exportWorld()
+    exporting = true
+    savedDuringExport = false
+    renderQuit('running', '—')
+    const exported = await session.exportWorld()
     // A crash that arrived during the export keeps its screen.
-    if (exported === undefined || crashed !== crashedBefore) return
-    if (Result.isFailure(exported)) {
+    if (crashed !== crashedBefore) return
+    exporting = false
+    if (Result.isFailure(exported) && !savedDuringExport) {
       showSaveFailure(new Error(exported.failure))
       return
     }
     leave()
   }
+  /** Only the failed phase shows its reason. */
   const renderQuit = (phase: 'running' | 'failed', reason: string): void => {
     view.render(undefined)
     parent.hidden = false
@@ -146,6 +169,8 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     })
   }
   const showSaveFailure = (error: unknown): void => {
+    // The export decides what comes next: it leaves, or shows its own failure.
+    if (exporting) return
     saveFailed = true
     renderQuit('failed', error instanceof Error ? error.message : String(error))
   }
@@ -158,15 +183,19 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
       showSaveFailure(error)
       return false
     }
-    session.stop()
+    // The export still reads the session; leaving stops it.
+    if (!exporting) session.stop()
     return true
   }
   const leaveForTitle = async (): Promise<void> => {
     destination = 'title'
     if (crashSave !== undefined) {
-      // The em dash is never shown: only the failed phase prints a reason.
       if (session !== undefined && !saveFailed) renderQuit('running', '—')
-      if (!await crashSave) return
+      if (!await showFailureWhenSlow(crashSave)) return
+    }
+    if (exporting) {
+      savedDuringExport = true
+      return
     }
     window.location.assign('./')
   }
@@ -226,6 +255,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     }
     show(model)
     crashed = true
+    exporting = false
     crashSave = saveAfterCrash()
   }
 
