@@ -9,9 +9,9 @@ const OUT = process.argv[2] ?? 'diag-out'
 const REPS = Number(process.argv[3] ?? 5)
 const BUDGET_MS = Number(process.argv[4] ?? 20) * 60_000
 const ONLY = process.argv[5]?.split(',')
-const ARMS = (ONLY ?? ['base', 'fix', 'noaa', 'noyield', 'base2', 'fixnoaa', 'frozen', 'hud', 'blank', 'trace']).filter((arm) => buildOf(arm) in BUILDS)
+const ARMS = (ONLY ?? ['base', 'deny', 'chan', 'base2', 'channoaa', 'chanfix']).filter((arm) => buildOf(arm) in BUILDS)
 const TWICE = new Set(['frozen', 'hud', 'blank', 'trace'])
-function buildOf(arm) { return arm.startsWith('fix') ? 'fix' : 'head' }
+function buildOf(arm) { return arm.includes('fix') ? 'fix' : 'head' }
 mkdirSync(OUT, { recursive: true })
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -62,7 +62,15 @@ const instrument = (arm) => {
     const start = performance.now()
     try { callback(time) } finally { log.raf.push([Math.round(start * 10) / 10, Math.round((performance.now() - start) * 10) / 10]) }
   })
-  if (arm === 'noaa' || arm === 'fixnoaa') {
+  log.moves = 0
+  document.addEventListener('mousemove', () => { log.moves += 1 }, { capture: true, passive: true })
+  if (arm === 'deny') {
+    Element.prototype.requestPointerLock = function () {
+      queueMicrotask(() => document.dispatchEvent(new Event('pointerlockerror')))
+      return Promise.reject(new DOMException('denied by the diagnostic', 'WrongDocumentError'))
+    }
+  }
+  if (arm.endsWith('noaa')) {
     const get = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (kind, attributes) {
       return get.call(this, kind, /^webgl/.test(kind) ? { ...attributes, antialias: false } : attributes)
@@ -90,7 +98,7 @@ const instrument = (arm) => {
 }
 
 const trial = async (arm, rep) => {
-  const browser = await chromium.launch({ args: [
+  const browser = await chromium.launch({ ...(arm.startsWith('chan') ? { channel: 'chromium' } : {}), args: [
     '--mute-audio', '--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--enable-webgl2', '--ignore-gpu-blocklist',
     '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding'] })
@@ -144,8 +152,9 @@ const trial = async (arm, rep) => {
       writeFileSync(`${OUT}/${arm}-${rep}.cpuprofile`, JSON.stringify(profile))
     }
     const raf = await page.evaluate(() => window.__diag.raf)
+    const lock = await page.evaluate(() => ({ held: document.pointerLockElement !== null, attr: document.querySelector('#game-canvas').getAttribute('data-pointer-lock'), moves: window.__diag.moves }))
     const aa = await page.evaluate(() => document.querySelector('#game-canvas').getContext('webgl2')?.getContextAttributes()?.antialias)
-    const row = { arm, rep, aa, startFrame: before.frames, df: after.frames - before.frames, winMs: Math.round(after.now - before.now), preMs: w0 - t0,
+    const row = { arm, rep, aa, lock, version: browser.version(), startFrame: before.frames, df: after.frames - before.frames, winMs: Math.round(after.now - before.now), preMs: w0 - t0,
       feet: [before.feet, after.feet], from: before.now, to: after.now, wallMs: w1 - w0, cpu: cpu1.map((v, i) => v - cpu0[i]), threads: usage(th0, th1), raf, errors,
       gl: prof ? Object.fromEntries(Object.entries(after.gl).map(([k, v]) => [k, [v[0] - (before.gl[k]?.[0] ?? 0), Math.round(v[1] - (before.gl[k]?.[1] ?? 0))]]).sort((x, y) => y[1][1] - x[1][1]).slice(0, 15)) : undefined }
     return row
@@ -167,7 +176,7 @@ try {
         const row = await trial(arm, rep)
         rows.push(row)
         const main = row.threads['renderer:chrome-headless'] ?? {}
-        console.log(`ROW ${arm} rep=${rep} df=${row.df} win=${row.winMs} fps=${(row.df / row.winMs * 1000).toFixed(2)} pre=${row.preMs} aa=${row.aa} mainRun=${main.runMs} mainWait=${main.waitMs} comp=${row.threads['renderer:Compositor']?.runMs} browser=${row.threads['browser:chrome-headless']?.runMs} err=${row.errors.length}`)
+        console.log(`ROW ${arm} rep=${rep} df=${row.df} win=${row.winMs} fps=${(row.df / row.winMs * 1000).toFixed(2)} pre=${row.preMs} aa=${row.aa} held=${row.lock.held} moves=${row.lock.moves} mainRun=${main.runMs} mainWait=${main.waitMs} comp=${row.threads['renderer:Compositor']?.runMs} browser=${row.threads['browser:chrome-headless']?.runMs} err=${row.errors.length}`)
       } catch (error) { console.log(`FAIL ${arm} rep=${rep} ${String(error).slice(0, 300)}`); rows.push({ arm, rep, failed: String(error) }) }
     }
   }

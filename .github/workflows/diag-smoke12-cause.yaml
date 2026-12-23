@@ -16,6 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [1, 2]
+        kind: [arms, e2e]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,8 +32,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm exec vite build --minify false
+      - if: matrix.kind == 'arms'
+        run: pnpm exec vite build --minify false
       - name: Build the prototype that keeps a frame in one task
+        if: matrix.kind == 'arms'
         run: |
           mv dist/web dist/web-head
           cp diag/smoke12/browser-preview.prototype.ts apps/web/browser-preview.ts
@@ -41,13 +44,21 @@ jobs:
           mv ../fix/dist-tmp/web-head dist/web && mv ../fix/dist-tmp/web ../fix/dist/web
           cp package.json vite.config.ts index.html ../fix/ && ln -s "$PWD/node_modules" ../fix/node_modules
           ! cmp -s dist/web/index.html ../fix/dist/web/index.html
-      - run: node diag/smoke12/run.mjs diag-out 6 16
+      - if: matrix.kind == 'arms'
+        run: node diag/smoke12/run.mjs diag-out 6 14
         env:
           DIAG_BUILDS: '{"head":".","fix":"../fix"}'
-      - run: gzip -9 diag-out/trace-*.json || true
+      - name: Unmodified specs on both browsers
+        if: matrix.kind == 'e2e'
+        run: |
+          mkdir -p diag-out; lscpu | grep -E "Model name" || true
+          for step in 1-shell 2-full 3-full 4-shell; do
+            DIAG_NAME="$step" pnpm exec playwright test --config diag/smoke12/e2e.config.ts --project "${step#*-}" --repeat-each 3 \
+              -g "#12 a sustained session|browser performance budget" 2>&1 | tee "diag-out/$step.txt" || true
+          done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: diag-smoke12-${{ matrix.runner }}
+          name: diag-smoke12-${{ matrix.kind }}-${{ matrix.runner }}
           path: diag-out/
           retention-days: 7

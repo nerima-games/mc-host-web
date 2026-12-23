@@ -53,3 +53,25 @@ the renderer compositor thread and the browser main thread each use about 0.75 c
 Predictions: fix and noyield both exceed pooled base with an interval above 0; if either interval contains 0 on
 Azure, splitting is not shown to matter there. Adoption needs fix or fixnoaa above 30 frames in at least 5 of 6
 Azure trials; otherwise neither is enough to make the test pass and the plan must name more work.
+
+# Third stage (registered after run 51239135995, before its own run)
+
+Stage two hit its time budget after two repetitions because each trace took four minutes, so its fix/noaa arms are
+exploratory only. Its frozen arm (no game frames at all) still spent one core each on the renderer compositor thread
+and the browser main thread, and both Azure traces show the browser process posting PostSynthesizeMouseMove 20,000 to
+28,000 times a second, starting when the canvas click acquires the pointer lock.
+
+| arm | change | question |
+|---|---|---|
+| base, base2 | none (chrome-headless-shell) | noise |
+| deny | requestPointerLock is refused | is the held lock what costs the frames |
+| chan | channel: 'chromium' (full Chromium, the chromium-real-input browser) | does the full browser avoid the loop |
+| channoaa, chanfix | chan plus antialias: false / plus PreventSchedulerYield | is anything else still needed |
+
+The e2e job runs the unmodified smoke #12 and performance-budget specs with retries 0, in the order
+shell, full, full, shell, three repeats each; the only difference is the project's channel.
+
+Predictions: deny and chan both exceed pooled base with an interval above 0, and their compositor thread uses less
+than 0.3 core. If deny does not, the lock is not the cause. If deny does and chan does not, the full browser loops too
+and changing the channel is refuted. The channel change is sufficient for #12 only if every full-browser #12 run on
+Azure passes (6 of 6 per machine) and the shell runs on the same machine do not.
