@@ -3,6 +3,7 @@ import { createServer, type ViteDevServer } from 'vite'
 
 import { E2E_DEBUG_BASE_URL, E2E_DEBUG_PORT } from '../../../playwright.config'
 import { callQa } from '../../helpers/qa'
+import { autoStartSessions } from '../../helpers/session'
 import { test } from '../cases/measured'
 
 type Cell = { readonly block: string; readonly x: number; readonly y: number; readonly z: number }
@@ -30,6 +31,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server.close() })
 
 const boot = async (page: Page, session: string): Promise<void> => {
+  await autoStartSessions(page)
   await page.goto(`${E2E_DEBUG_BASE_URL}/?session=${session}&create=1&name=${session}&mode=creative`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
 }
@@ -86,7 +88,7 @@ test('G-20 redstone parts place, react to a torch, and survive reload and travel
   page.on('pageerror', (error) => errors.push(error.message))
   const events: string[] = []
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) events.push(`navigated ${frame.url()}`) })
-  page.on('console', (message) => { if (message.text().includes('[vite]')) events.push(message.text()) })
+  page.on('console', (message) => { if (message.type() === 'error' || message.text().includes('[vite]')) events.push(message.text()) })
   await boot(page, 'catalog-s09-g20')
   const base = await stand(page)
   const parts = PARTS.map((block, index) => ({ block, x: base.x - 14 + (index % 5) * 6, y: base.y + 8, z: base.z - 12 + Math.floor(index / 5) * 6 }))

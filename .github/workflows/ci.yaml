@@ -91,7 +91,7 @@ jobs:
           fi
 
       - name: Check coverage
-        run: nix develop --command pnpm test:coverage --reporter=json --outputFile=vitest-report.json
+        run: nix develop --command pnpm test:coverage --reporter=default --reporter=json --outputFile.json=vitest-report.json
 
       - name: Count unit test suites
         id: suite-count

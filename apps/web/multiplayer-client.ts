@@ -76,6 +76,7 @@ import {
   initialSleepRuntimeState,
   enterSleep,
   sleepRatioFromPercentage,
+  type BedRespawnLocation,
 } from './sleep-runtime'
 import {
   applySleepCommandResult,
@@ -188,36 +189,11 @@ export const makeMultiplayerChatCommand = (
   }
 }
 
-export type MultiplayerChatInputContext = {
-  readonly multiplayer: Pick<MultiplayerRuntime, 'query' | 'host'> | undefined
-  readonly ui: Pick<MultiplayerClientContext['ui'], 'multiplayerChat' | 'multiplayerChatForm' | 'multiplayerChatInput'>
-  readonly state: Pick<MultiplayerClientContext['state'], 'multiplayerHandshakeComplete'>
-}
-
 export const setMultiplayerChatVisibility = (
   multiplayerChat: Pick<HTMLElement, 'hidden'>,
   multiplayer: Pick<MultiplayerRuntime, 'query' | 'host'> | undefined,
 ): void => {
   multiplayerChat.hidden = multiplayer === undefined
-}
-
-export const installMultiplayerChatInputListeners = (clientContext: MultiplayerChatInputContext): void => {
-  clientContext.ui.multiplayerChatForm.addEventListener('submit', (event) => {
-    event.preventDefault()
-    const currentMultiplayer = clientContext.multiplayer
-    const command = makeMultiplayerChatCommand(
-      currentMultiplayer,
-      clientContext.state.multiplayerHandshakeComplete,
-      clientContext.ui.multiplayerChatInput.value,
-    )
-    if (command === undefined || currentMultiplayer === undefined) return
-    Effect.runSync(currentMultiplayer.host.enqueueOutbound(command))
-    clientContext.ui.multiplayerChatInput.value = ''
-  })
-  clientContext.ui.multiplayerChatForm.addEventListener('mousedown', (event) => event.stopPropagation())
-  for (const eventName of ['keydown', 'keyup'] as const) {
-    clientContext.ui.multiplayerChatInput.addEventListener(eventName, (event) => event.stopPropagation())
-  }
 }
 
 type EffectValue<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never
@@ -259,8 +235,8 @@ export type MultiplayerClientContext = {
     readonly multiplayerStatus: Pick<HTMLOutputElement, 'hidden' | 'textContent'>
     readonly multiplayerChat: Pick<HTMLElement, 'hidden'>
     readonly multiplayerChatLog: Pick<HTMLOListElement, 'append' | 'childElementCount' | 'firstElementChild'>
-    readonly multiplayerChatForm: Pick<HTMLFormElement, 'addEventListener'>
-    readonly multiplayerChatInput: Pick<HTMLInputElement, 'value' | 'addEventListener'>
+    /** Feeds the chat overlay's history. */
+    readonly recordChat: (name: string, text: string) => void
   }
   readonly state: {
     readonly inventoryOpen: MutableState<boolean>
@@ -283,6 +259,7 @@ export type MultiplayerClientContext = {
     authoritativeEnderDragonSnapshot: EnderDragonSnapshot
     enderDragonRevision: number
     redstoneDirty: boolean
+    readonly respawnLocation: MutableState<BedRespawnLocation | null>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
     fishingResult: string
@@ -1524,10 +1501,21 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   type DecodedAuthoritativeSnapshot = Effect.Success<ReturnType<typeof decodeAuthoritativeSnapshot>>
 
+  // setBlock drops an edit to an unloaded chunk, so the respawn check would
+  // later read the bed a peer has already removed.
+  const clearRespawnLocationIfBedRemoved = ({ dimension, cell, id }: DecodedBlockEdit): void => {
+    const location = clientContext.state.respawnLocation.get()
+    if (location === null || location.dimension !== dimension) return
+    const { x, y, z } = location.bedPosition
+    if (cell.x !== x || cell.y !== y || cell.z !== z) return
+    if (!Option.contains(blockIdOf('bed'), id)) clientContext.state.respawnLocation.set(null)
+  }
+
   const applyNetworkBlockEdit = (edit: DecodedBlockEdit): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       const context = clientContext.services.getOrCreateDimensionChunkContext(edit.dimension)
       yield* appliedAs('block', context.chunkStore.setBlock(edit.cell, edit.id))
+      clearRespawnLocationIfBedRemoved(edit)
       if (edit.dimension === clientContext.services.currentChunkContext().dimension) clientContext.state.redstoneDirty = true
     })
 
@@ -1987,6 +1975,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             : multiplayer.players.get(message.player)?.name ?? message.player
           row.textContent = `<${String(sender)}> ${message.text}`
           clientContext.ui.multiplayerChatLog.append(row)
+          clientContext.ui.recordChat(String(sender), message.text)
           while (clientContext.ui.multiplayerChatLog.childElementCount > 50) {
             clientContext.ui.multiplayerChatLog.firstElementChild?.remove()
           }
@@ -2012,7 +2001,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       : Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })
   }
 
-  installMultiplayerChatInputListeners(clientContext)
   return {
     enqueueMultiplayerPlayerMove,
     drainMultiplayerInbound,

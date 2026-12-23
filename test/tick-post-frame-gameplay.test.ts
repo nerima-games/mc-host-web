@@ -102,9 +102,12 @@ type HarnessOptions = Readonly<{
 }>
 
 const makeHarness = async (options: HarnessOptions = {}) => {
+  const dirtyMarks: Array<'continuous' | undefined> = []
   const world = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: options.dimension ?? 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   if (options.fullInventory) {
     const slots = Effect.runSync(world.inventory.snapshot).slots.length
@@ -312,7 +315,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     setInventoryOpen: () => undefined,
     setBrewingOpen: () => undefined,
     setFishingResult: (result: string) => fishingResults.push(result),
-    markSessionDirty: () => undefined,
+    markSessionDirty: (change?: 'continuous') => { dirtyMarks.push(change) },
     sendVitalsCommand: () => undefined,
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
@@ -410,7 +413,9 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     syncRenderedEntities: () => Effect.sync(() => syncRenderedEntitiesCalls.state.set(syncRenderedEntitiesCalls.get() + 1)),
     registerPortal: () => false,
     requiredSleepRatio: 1,
-    sleepHud: { textContent: '', hidden: true },
+    overlays: { sleep: { update: () => undefined, refuse: () => undefined, confirmBedUse: () => true, takeWakeRequest: () => false }, travel: { portalWait: () => undefined, begin: () => undefined, pending: () => undefined, progress: () => undefined }, ending: { show: () => undefined, isOpen: () => false } },
+    recordPlayTick: () => undefined,
+    showFirstEnding: () => undefined,
     endDragonSnapshot: () => Effect.runSync(gameplayState.enderDragonEncounter.snapshot),
     adapters,
     uiFrameState,
@@ -476,6 +481,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   }
 
   return {
+    dirtyMarks,
     context,
     coordinator,
     worldWriteBatches,
@@ -587,6 +593,7 @@ describe('tick post-frame gameplay processing', () => {
       expect(brewing.brewProgressSecs).toBeCloseTo(5.05)
       expect(brewing.fuelCharges).toBe(2)
       expect(brewing.bottles[0]?.item).toBe('water_bottle')
+      expect(harness.dirtyMarks).toEqual(['continuous'])
     })
   })
 

@@ -53,7 +53,7 @@ import {
   type BrowserWebSocketLike,
 } from '../../apps/web/multiplayer-websocket'
 import { makeOwnerBackedWorld, type OwnerBackedWorld } from '../../apps/web/owner-backed-services'
-import { initialSleepRuntimeState } from '../../apps/web/sleep-runtime'
+import { createHostSleepState, initialSleepRuntimeState } from '../../apps/web/sleep-runtime'
 
 type Dimension = Parameters<MultiplayerClientContext['services']['alignActiveDimension']>[0]
 
@@ -186,8 +186,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       multiplayerStatus,
       multiplayerChat: { hidden: true },
       multiplayerChatLog: { append: () => undefined, childElementCount: 0, firstElementChild: null },
-      multiplayerChatForm: { addEventListener: () => undefined },
-      multiplayerChatInput: { value: '', addEventListener: () => undefined },
+      recordChat: () => undefined,
     },
     state: {
       inventoryOpen: createMutableState(false),
@@ -210,6 +209,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       authoritativeEnderDragonSnapshot: Effect.runSync(gameplayState.enderDragonEncounter.snapshot),
       enderDragonRevision: 0,
       redstoneDirty: false,
+      respawnLocation: createHostSleepState().respawnLocation,
       leverStates: new Map(),
       poweredRails: new Set(),
       fishingResult: '',

@@ -53,6 +53,7 @@ import {
   reconcileSleepers,
   requiredSleeperCount,
 } from '../sleep-runtime'
+import { SLEEP_SECS } from '../entrypoints/host-session-overlays'
 import {
   matchRuntimeWitherSummon,
   queueSleepCommand,
@@ -191,7 +192,9 @@ export const runTickPostFrameGameplay = (
     presentWeather,
     registerPortal,
     requiredSleepRatio,
-    sleepHud,
+    overlays,
+    recordPlayTick,
+    showFirstEnding,
     endDragonSnapshot,
     adapters,
     observedMobDrops,
@@ -516,7 +519,13 @@ export const runTickPostFrameGameplay = (
       )
       const currentDimension = Effect.runSync(playerApi.dimension)
       if (currentDimension !== 'overworld' && multiplayer !== undefined) {
+        overlays.sleep.refuse('wrong-dimension')
         document.body.setAttribute('data-sleep-result', 'unavailable')
+      } else if (currentDimension !== 'overworld' && !overlays.sleep.confirmBedUse(
+        `${currentDimension}:${bedPosition.x},${bedPosition.y},${bedPosition.z}`,
+      )) {
+        overlays.sleep.refuse('wrong-dimension')
+        document.body.setAttribute('data-sleep-result', 'wrong-dimension')
       } else if (currentDimension !== 'overworld') {
         state.sleepRuntimeState.set(leaveSleep(state.sleepRuntimeState.get(), multiplayer?.query.player ?? 'local'))
         yield* writeBlocks(asDimensionId(currentDimension), [{ position: bedPosition, block: Option.getOrThrow(blockIdOf('air')) }])
@@ -570,6 +579,16 @@ export const runTickPostFrameGameplay = (
           }
           markSessionDirty()
         } else {
+          // A bed sets the respawn point by day too; only the night skip is refused.
+          if (decision.reason === 'not-night-or-thunder' && Result.isSuccess(aboveBed) && !aboveBed.success) {
+            state.respawnLocation.set({
+              dimension: 'overworld',
+              position: position(PositionAxis(bedPosition.x), PositionAxis(bedPosition.y + 1), PositionAxis(bedPosition.z)),
+              bedPosition,
+            })
+            markSessionDirty()
+          }
+          overlays.sleep.refuse(decision.reason)
           document.body.setAttribute('data-sleep-result', decision.reason)
         }
       }
@@ -1019,11 +1038,22 @@ export const runTickPostFrameGameplay = (
   // Portal stages can replace both dimension and pose. Stream and present
   // only after the frame so the renderer never meshes the destination pose
   // against the source dimension's store.
-  yield* streamAround(
-    currentChunkContext(),
-    postFramePose.feetPosition.x,
-    postFramePose.feetPosition.z,
-  )
+  // End travel moves the player inside this stage, after `dimensionChanged` was read.
+  const arrivedDimension = currentChunkContext().dimension
+  if (multiplayer === undefined) recordPlayTick()
+  if (multiplayer === undefined && !deadAfterFrame && (dimensionChanged || arrivedDimension !== dimensionAfterFrame)) {
+    const { feetPosition } = yield* playerApi.pose
+    overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z })
+    if (dimensionAfterFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
+  } else {
+    yield* streamAround(
+      currentChunkContext(),
+      postFramePose.feetPosition.x,
+      postFramePose.feetPosition.z,
+    )
+  }
+  const portalDwell = yield* Ref.get(gameplayState.portalDwell)
+  overlays.travel.portalWait(portalDwell._tag === 'Standing' ? portalDwell.dwelledSecs : undefined)
   canvas.setAttribute(
     'data-player-feet',
     `${postFramePose.feetPosition.x.toFixed(2)},${postFramePose.feetPosition.y.toFixed(2)},${postFramePose.feetPosition.z.toFixed(2)}`,
@@ -1041,9 +1071,10 @@ export const runTickPostFrameGameplay = (
     localSleepPlayerId,
     ...[...(multiplayer?.players.keys() ?? [])].map(String),
   ])
-  if (multiplayer === undefined && (deadAfterFrame || dimensionChanged)) {
+  const leavesBed = overlays.sleep.takeWakeRequest() || deadAfterFrame || dimensionChanged
+  if (multiplayer === undefined && leavesBed) {
     state.sleepRuntimeState.set(leaveSleep(state.sleepRuntimeState.get(), localSleepPlayerId))
-  } else if (multiplayer !== undefined && (deadAfterFrame || dimensionChanged) && state.networkSleepState.get().sleepers.has(multiplayer.query.player)) {
+  } else if (multiplayer !== undefined && leavesBed && state.networkSleepState.get().sleepers.has(multiplayer.query.player)) {
     const command: SleepCommand = {
       _tag: 'LeaveSleep',
       actor: multiplayer.query.player,
@@ -1069,7 +1100,7 @@ export const runTickPostFrameGameplay = (
     deltaSecs,
     connectedSurvivalPlayers.size,
     requiredSleepRatio,
-    2,
+    SLEEP_SECS,
   ) : {
     state: state.sleepRuntimeState.get(),
     skipToMorning: state.networkSleepState.get().skippedRevision === state.networkSleepState.get().revision
@@ -1077,8 +1108,6 @@ export const runTickPostFrameGameplay = (
   }
   state.sleepRuntimeState.set(sleepAdvance.state)
   const requiredSleepers = requiredSleeperCount(connectedSurvivalPlayers.size, requiredSleepRatio)
-  sleepHud.textContent = `Sleeping ${String(state.sleepRuntimeState.get().sleepers.length)}/${String(requiredSleepers)}`
-  sleepHud.hidden = state.sleepRuntimeState.get().sleepers.length === 0
   document.body.setAttribute('data-sleeping-players', String(state.sleepRuntimeState.get().sleepers.length))
   document.body.setAttribute('data-sleep-required', String(requiredSleepers))
   if (sleepAdvance.skipToMorning) {
@@ -1091,9 +1120,16 @@ export const runTickPostFrameGameplay = (
       markSessionDirty()
     }
     state.sleepRuntimeState.set(initialSleepRuntimeState())
-    sleepHud.hidden = true
     document.body.setAttribute('data-sleep-result', 'morning-skipped')
   }
+  const sleepers = new Set(state.sleepRuntimeState.get().sleepers.map((sleeper) => sleeper.playerId))
+  overlays.sleep.update({
+    sleeping: sleepers.has(localSleepPlayerId),
+    asleep: sleepers.size,
+    required: requiredSleepers,
+    awake: [...(multiplayer?.players ?? [])].flatMap(([id, player]) => sleepers.has(String(id)) ? [] : [player.name]),
+    deltaSecs,
+  })
   // The public drain clears every kind. Remove only correlated brewing
   // refusals so the other host consumers retain their own unsupported records.
   const unsupportedBrewing = yield* Ref.modify(gameplayState.unsupportedOperations, (operations) => {
@@ -1149,7 +1185,7 @@ export const runTickPostFrameGameplay = (
         }
         if (applied.changed) {
           furnaceStates.set(key, { ...furnace, state: applied.state })
-          markSessionDirty()
+          markSessionDirty(result.plan.smeltedCount > 0 || result.plan.fuelConsumed > 0 ? undefined : 'continuous')
           if (h5aState.inventoryOpen.get() && inventoryMode() === 'furnace') renderPlayerUi()
         }
       }
@@ -1233,7 +1269,8 @@ export const runTickPostFrameGameplay = (
       const advanced = yield* brewingService.advance(deltaSecs).pipe(
         Effect.provideService(WorldCommitCoordinator, targeting.coordinator),
       )
-      if (advanced.brewed > 0 || advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty()
+      if (advanced.brewed > 0 || advanced.state.fuelCharges !== before.fuelCharges) markSessionDirty()
+      else if (advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty('continuous')
       renderBrewingUi()
     }
   }

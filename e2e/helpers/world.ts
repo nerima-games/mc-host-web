@@ -2,9 +2,11 @@ import { expect, type Page, type TestInfo } from '@playwright/test'
 
 import type { ChunkObservation, ObservedColumn } from '../../apps/web/qa-world-observation'
 import { callQa } from './qa'
+import { autoStartSessions } from './session'
 
 /** Creative mode, so that standing over a far column cannot hurt the player. */
 export const startWorld = async (page: Page, sessionId: string): Promise<void> => {
+  await autoStartSessions(page)
   await page.goto(`/?${new URLSearchParams({ session: sessionId, create: '1', name: sessionId, mode: 'creative' }).toString()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 }

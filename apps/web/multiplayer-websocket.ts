@@ -1,9 +1,11 @@
 import {
+  decodeFrame,
+  encodeFrame,
   TransportError,
   type TransportService,
   type WireText,
 } from '@nerima-games/mx-multiplayer'
-import { Effect, Queue } from 'effect'
+import { Effect, Queue, Result } from 'effect'
 import {
   decodeAnvilWireMessage,
   decodeBrewingWireMessage,
@@ -88,12 +90,22 @@ export interface BrowserWebSocketTransport extends TransportService {
   readonly sendEnchanting: (command: EnchantingCommand) => Effect.Effect<void, TransportError>
   readonly state: () => WebSocketTransportState
   readonly isAuthenticated: () => boolean
+  /**
+   * Call regularly: sends at most one `Ping` a second and returns the response
+   * time in milliseconds. A server silent for 15 seconds closes the transport.
+   */
+  readonly heartbeat: () => number | undefined
 }
+
+const PING_INTERVAL_MS = 1000
+const PING_TIMEOUT_MS = 15_000
 
 export type BrowserWebSocketTransportOptions = {
   readonly url: string
   readonly socketFactory?: (url: string) => BrowserWebSocketLike
   readonly inboundCapacity?: number
+  /** Milliseconds on a monotonic clock. */
+  readonly now?: () => number
   readonly reconnectAuth?: {
     readonly playerId: string
     readonly loadToken: () => string | undefined
@@ -182,6 +194,11 @@ export const makeBrowserWebSocketTransport = (
         }),
     })
 
+    const now = options.now ?? (() => performance.now())
+    let nextPingNonce = 0
+    let pendingPing: { readonly nonce: number; readonly sentAt: number } | undefined
+    let lastPingAt = Number.NEGATIVE_INFINITY
+    let roundTripMs: number | undefined
     let currentState: WebSocketTransportState = 'connecting'
     let listenersAttached = true
     let disposed = false
@@ -293,6 +310,16 @@ export const makeBrowserWebSocketTransport = (
           return
         }
       }
+      if (event.data.includes('"Pong"')) {
+        const decoded = decodeFrame(event.data)
+        if (Result.isSuccess(decoded) && decoded.success._tag === 'Pong') {
+          if (pendingPing?.nonce === decoded.success.nonce) {
+            roundTripMs = now() - pendingPing.sentAt
+            pendingPing = undefined
+          }
+          return
+        }
+      }
       const sleepMessage = decodeSleepWireMessage(event.data)
       if (sleepMessage !== undefined) {
         Queue.offerUnsafe(sleepInbound, sleepMessage)
@@ -355,32 +382,34 @@ export const makeBrowserWebSocketTransport = (
     socket.addEventListener('close', handleClose)
     socket.addEventListener('error', handleError)
 
+    /** The failure that kept the frame from being sent, if any. */
+    const transmit = (frame: WireText): TransportError | undefined => {
+      if (currentState === 'closed') return terminalError
+      if (currentState !== 'open' || socket.readyState !== 1 || awaitingResume) {
+        return new TransportError({
+          reason: 'not-connected',
+          detail: awaitingResume
+            ? 'send attempted before websocket resume authentication completed'
+            : 'send attempted while websocket was not open',
+        })
+      }
+      try {
+        socket.send(frame)
+        return undefined
+      } catch (cause) {
+        const error = new TransportError({
+          reason: 'send-failed',
+          detail: `websocket send failed: ${String(cause)}`,
+        })
+        terminate(error, false)
+        return error
+      }
+    }
+
     const send = (frame: WireText): Effect.Effect<void, TransportError> =>
       Effect.suspend(() => {
-        if (currentState === 'closed') {
-          return Effect.fail(terminalError)
-        }
-        if (currentState !== 'open' || socket.readyState !== 1 || awaitingResume) {
-          return Effect.fail(
-            new TransportError({
-              reason: 'not-connected',
-              detail: awaitingResume
-                ? 'send attempted before websocket resume authentication completed'
-                : 'send attempted while websocket was not open',
-            }),
-          )
-        }
-        return Effect.try({
-          try: () => socket.send(frame),
-          catch: (cause) => {
-            const error = new TransportError({
-              reason: 'send-failed',
-              detail: `websocket send failed: ${String(cause)}`,
-            })
-            terminate(error, false)
-            return error
-          },
-        })
+        const failure = transmit(frame)
+        return failure === undefined ? Effect.void : Effect.fail(failure)
       })
 
     const close = Effect.sync(() => {
@@ -404,6 +433,26 @@ export const makeBrowserWebSocketTransport = (
       if (shouldCloseSocket) socket.close(1000, 'transport disposed')
     })
 
+    const heartbeat = (): number | undefined => {
+      if (currentState !== 'open' || !authenticated) return undefined
+      const at = now()
+      if (pendingPing !== undefined && at - pendingPing.sentAt >= PING_TIMEOUT_MS) {
+        terminate(new TransportError({ reason: 'closed', detail: 'websocket server stopped responding' }), false)
+        socket.close(4000, 'no response')
+        return undefined
+      }
+      if (pendingPing === undefined && at - lastPingAt >= PING_INTERVAL_MS) {
+        const frame = encodeFrame({ _tag: 'Ping', nonce: nextPingNonce })
+        if (Result.isSuccess(frame)) {
+          pendingPing = { nonce: nextPingNonce, sentAt: at }
+          lastPingAt = at
+          nextPingNonce += 1
+          // A failed send has already terminated the transport.
+          transmit(frame.success)
+        }
+      }
+      return pendingPing === undefined ? roundTripMs : Math.max(roundTripMs ?? 0, at - pendingPing.sentAt)
+    }
     const sendSleep = (message: SleepWireMessage): Effect.Effect<void, TransportError> =>
       send(JSON.stringify(message))
     const sendWither = (command: WitherCommand): Effect.Effect<void, TransportError> =>
@@ -442,5 +491,6 @@ export const makeBrowserWebSocketTransport = (
       close,
       state: () => currentState,
       isAuthenticated: () => authenticated,
+      heartbeat,
     }
   })

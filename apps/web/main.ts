@@ -86,8 +86,12 @@ import { Context, Effect, Layer, Option, Ref, Result, Schema, Scope } from 'effe
 import { QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import {
   BlockAxis,
+  BlockId,
   blockPosition,
+  blockPositionKeyOf,
+  blockPositionOfPosition,
   blockTypeOfId,
+  EnchantmentLevel,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
 import {
@@ -100,7 +104,11 @@ import {
   DomainEventBusLayer,
   EventSubscriberCapacitySchema,
   makeSimFrameState,
+  makeStatisticsService,
+  cropLocationKey,
+  CropSnapshotSchema,
 } from '@nerima-games/mc-sim'
+import { MUSIC_CREDITS_URL } from './music-assets'
 import {
   InputService,
   wrapHotbarSelection,
@@ -139,7 +147,9 @@ import {
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
   getPlayerMovementSpeedMultiplier,
+  enchantmentLevel,
   getHeldToolView,
+  miningProgressFraction,
   getSpyglassUse,
   setUseHeld,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
@@ -161,6 +171,8 @@ import {
 import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
+import { bindPlayerListKey, createHostNetOverlay, probeMultiplayerServer } from './entrypoints/host-net-overlay'
+import { createHostSessionOverlays, type SessionModal } from './entrypoints/host-session-overlays'
 import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { applyDisplaySettings, resolveMotion } from './settings-view'
 import { observeHostTerrain } from './entrypoints/host-qa-terrain'
@@ -176,7 +188,7 @@ import { createPointerStateController } from './pointer-state'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
-import { makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
+import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
@@ -220,6 +232,9 @@ import {
   updateHostFurnaceState,
 } from './entrypoints/host-workstations'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
+import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
+import { countFramesInRoom, debugTarget, type DebugTargetObservation } from './entrypoints/host-debug-target'
+import { projectEnchantedItem } from './enchanted-item-state'
 import { createHostDragonState, createHostEndPortalState, createHostGameEvents, createHostWitherState, createPortalStates, endPortalFrameKey, isHostBowInteractionLocked, portalKeyOf, queueHostPlayerDamage, resetHostBowUse, resolveHostExplosionEffects, snapshotHostEndState, type QueuedPlayerDamage } from './entrypoints/host-game-events'
 import {
   IDLE_BOW_USE,
@@ -244,6 +259,7 @@ import {
 import { browserClock, screensClock } from './clock'
 import {
   createMultiplayerClient,
+  makeMultiplayerChatCommand,
   type MultiplayerClientContext,
 } from './multiplayer-client'
 import {
@@ -343,6 +359,7 @@ const bootGame = async (
   const settingsRoot = requireElement('settings-root')
   let earlyQa: QaDispatchTransport | undefined
   const loadingHold = __SCREENS_DEBUG__ ? createScreensLoadingHold(Reflect.get(globalThis, '__SCREENS_LOADING_HOLD__')) : undefined
+  const saveHold = __SCREENS_DEBUG__ ? createScreensFlushHold('holdSave') : undefined
   if (loadingHold !== undefined) {
     const bridge = createHostQaBridge([], makeQaNamespaces([{ namespace: 'screens.debug', observe: {}, command: { holdLoading: loadingHold.operation } }]))
     if (Result.isFailure(bridge)) throw bridge.failure
@@ -377,10 +394,11 @@ const bootGame = async (
   const inventoryParent = requireElement('inventory-root')
   const tradeParent = requireElement('trade-root')
   const brewingParent = requireElement('brewing-root')
+  const sessionOverlayParent = requireElement('session-overlay-root')
   const touchControlsParent = requireElement('touch-controls')
   const touchLookSurface = requireElement('touch-look-surface')
   const fpsValue = requireElement('fps-value')
-  const { multiplayerStatus, multiplayerChat, multiplayerChatLog, multiplayerChatForm, multiplayerChatInput } = initializeHostSessionControls(fpsValue)
+  const { multiplayerStatus, multiplayerChat, multiplayerChatLog } = initializeHostSessionControls(fpsValue)
   const stageReport = document.body
   const dialogs = createHostDialogState()
   const inputState = createHostInputState()
@@ -425,6 +443,43 @@ const bootGame = async (
     const handle = window.setTimeout(run, ms)
     return () => window.clearTimeout(handle)
   })
+  const releasePointerForOverlay = (): void => {
+    if (document.pointerLockElement !== canvas) return
+    pointer.send({ _tag: 'ReleaseForUi' })
+    document.exitPointerLock()
+  }
+  const sessionOverlays = createHostSessionOverlays({
+    factory: document,
+    parent: sessionOverlayParent,
+    language: () => playerSettingsWrites.applied.language,
+    motion: () => resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
+    openCredits: () => { window.open(MUSIC_CREDITS_URL, '_blank', 'noopener') },
+    releasePointer: releasePointerForOverlay,
+  })
+  const netOverlay = createHostNetOverlay({
+    factory: document,
+    parent: sessionOverlayParent,
+    releasePointer: releasePointerForOverlay,
+    sendChat: (message) => sendChat(message),
+    probeServer: () => probeMultiplayerServer(multiplayer?.query.url),
+    rejoin: () => window.location.reload(),
+    quitToTitle: () => window.location.assign('./'),
+  })
+  // Keeps typed text from reaching the game's own key handlers.
+  for (const eventName of ['keydown', 'keyup', 'mousedown'] as const) {
+    sessionOverlayParent.addEventListener(eventName, (event) => {
+      if (event.target instanceof HTMLInputElement) event.stopPropagation()
+    })
+  }
+  bindPlayerListKey({
+    on: (type, listener) => window.addEventListener(type, (event) => listener(event as KeyboardEvent)),
+    capturing: () => multiplayer !== undefined && document.pointerLockElement === canvas,
+    hold: netOverlay.holdPlayerList,
+  })
+  const gameplayOverlay: SessionModal = {
+    isOpen: () => sessionOverlays.modal.isOpen() || netOverlay.modal.isOpen(),
+    dismiss: () => { (netOverlay.modal.isOpen() ? netOverlay : sessionOverlays).modal.dismiss() },
+  }
   const adapters = await makePlatformAdapters({
     route,
     canvas,
@@ -520,6 +575,44 @@ const bootGame = async (
     time,
     worldRenderer,
     bindToggle: adapters.bindDebugOverlayToggle,
+    readTarget: Effect.suspend(() => readDebugTarget()),
+  })
+  let debugObservation: DebugTargetObservation | undefined
+  const readDebugTarget = () => Effect.gen(function* () {
+    const targeted = yield* targetedBlock()
+    if (targeted === undefined) {
+      debugObservation = undefined
+      return undefined
+    }
+    const cell = yield* Effect.fromResult(blockPositionOfPosition(targeted.position))
+    const { dimension } = (yield* world.player.snapshot).state.pose.feetPosition
+    const storage = yield* world.inventory.storageSnapshot
+    const slot = inventoryInteractionState.selectedHotbarIndex.get()
+    const enchanted = projectEnchantedItem(storage.inventory.slots[slot], storage.inventoryDurability[slot], enchantedItems.get(String(slot)))
+    const mining = inputState.miningProgress.get()
+    const { state: cropState } = yield* gameplayCommit.coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)
+    const cropKey = cropLocationKey({ dimension, position: cell })
+    const frame = endPortalFrames.get(endPortalFrameKey(cell))
+    const framesInRoom = targeted.block === END_PORTAL_BLOCK.FRAME_EMPTY || targeted.block === END_PORTAL_BLOCK.FRAME_FILLED
+      ? yield* countFramesInRoom(cell, (position) => currentChunkStore.getBlock(asBlockPosition(position)).pipe(
+        Effect.map((reading) => reading._tag === 'Block' && reading.block === END_PORTAL_BLOCK.FRAME_FILLED),
+      ))
+      : undefined
+    debugObservation = {
+      language: playerSettingsWrites.applied.language,
+      position: cell,
+      block: BlockId(targeted.block),
+      heldItem: storage.inventory.slots[slot]?.item ?? null,
+      efficiencyLevel: enchanted === null ? EnchantmentLevel(0) : enchantmentLevel(enchanted, 'efficiency'),
+      miningFraction: mining !== null && mining.blockKey === blockPositionKeyOf(cell) ? miningProgressFraction(mining) : undefined,
+      comparatorMode: comparatorModes.get(leverKeyOf({ dimension, position: cell })) ?? 'compare',
+      crop: cropState.crops.find((crop) => cropLocationKey(crop) === cropKey),
+      endFrame: {
+        facing: frame?.facing,
+        filledInRoom: framesInRoom,
+      },
+    }
+    return debugTarget(debugObservation)
   })
   // Containers are not owner state, so they are still restored locally.
   await restoreHostInitialWorld(loadedSessionState, isCreativeMode, world.inventory)
@@ -576,6 +669,8 @@ const bootGame = async (
   const villagerResidents = createHostVillagerResidents(loadedSession)
   await restoreHostWorldServices({ state: loadedSessionState, time, weather, gameplayState, gameplayCommit })
   const hostEnd = createHostEndPortalState(loadedSession)
+  const statistics = Effect.runSync(makeStatisticsService(loadedSessionState?.statistics))
+  let endingSeen = loadedSessionState?.endingSeen ?? false
   const hostWither = createHostWitherState(loadedSession)
   const hostDragon = createHostDragonState(gameplayState.enderDragonEncounter.snapshot, () => multiplayer !== undefined)
   const endPortalFrames = hostEnd.frames
@@ -666,6 +761,8 @@ const bootGame = async (
       vehicles: vehicleList,
       mountedVehicleId: hostVehicle.mountedVehicleId.get,
       end: () => snapshotHostEndState(hostEnd, endDragonSnapshot()),
+      statistics: statistics.snapshot,
+      endingSeen: () => endingSeen,
       enchantmentSeed: () => enchantmentSeed,
       customNames,
       enchantedItems,
@@ -945,8 +1042,7 @@ const bootGame = async (
       multiplayerStatus,
       multiplayerChat,
       multiplayerChatLog,
-      multiplayerChatForm,
-      multiplayerChatInput,
+      recordChat: netOverlay.recordChat,
     },
     state: {
       inventoryOpen: dialogs.inventoryOpen,
@@ -964,6 +1060,7 @@ const bootGame = async (
       set enchantmentSeed(value) { enchantmentSeed = value },
       get anvilName() { return anvilName },
       set anvilName(value) { anvilName = value },
+      respawnLocation: hostSleep.respawnLocation,
       get anvilStatus() { return anvilStatus },
       set anvilStatus(value) { anvilStatus = value },
       get enchantingStatus() { return enchantingStatus },
@@ -1060,6 +1157,26 @@ const bootGame = async (
     },
   }
   const multiplayerClientApi = createMultiplayerClient(multiplayerClientContext)
+  const sendChat = (message: string): void => {
+    // Single player has no server to echo the line back.
+    if (multiplayer === undefined) return netOverlay.recordChat('Player', message)
+    const command = makeMultiplayerChatCommand(multiplayer, multiplayerHandshakeComplete, message)
+    if (command !== undefined) Effect.runSync(multiplayer.host.enqueueOutbound(command))
+  }
+  // A connection that never authenticated was rejected, not lost; retrying cannot help it.
+  let multiplayerAuthenticated = false
+  const renderNetwork = (nowSecs: number): void => {
+    if (multiplayer === undefined) return netOverlay.update(nowSecs, undefined)
+    const { transport } = multiplayer
+    multiplayerAuthenticated ||= transport.isAuthenticated()
+    const latencyMs = transport.heartbeat()
+    netOverlay.update(nowSecs, {
+      closed: multiplayerAuthenticated && transport.state() === 'closed',
+      latencyMs,
+      server: new URL(multiplayer.query.url).host,
+      players: [String(multiplayer.query.name), ...[...multiplayer.players.values()].map((remote) => String(remote.name))],
+    })
+  }
   const {
     enqueueMultiplayerPlayerMove,
     drainMultiplayerInbound,
@@ -1139,7 +1256,7 @@ const bootGame = async (
   //
   // mx-ui exposes UiMount, but this host also owns specialized furnace, chest,
   // anvil, enchanting, and trade overlays, so it composes those screens here.
-  const { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud } = createHostScreenViews({
+  const { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
@@ -1231,6 +1348,7 @@ const bootGame = async (
     () => Effect.runSync(browserClock.monotonicSecs),
   )
   const storageFocusState = createHostStorageFocusState()
+  const automaticSave = automaticSaveOf(__PERF_DEBUG__, window.location.search, hostSaveIndicator.automatic)
   const inventoryRuntime = createPlayerUiRuntime({
     deferToFrameBoundary,
     document,
@@ -1241,6 +1359,7 @@ const bootGame = async (
     swimmingHud,
     documentBody: document.body,
     touchAvailable,
+    isOverlayOpen: gameplayOverlay.isOpen,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
     craftingTableView,
@@ -1385,8 +1504,11 @@ const bootGame = async (
     setDebounceTimer: hostSave.debounceTimer.set,
     scheduleDebounce: (callback, delayMs) => window.setTimeout(callback, delayMs),
     clearDebounce: (timer) => window.clearTimeout(timer),
-    saveSession: () => hostSaveIndicator.request(() => saveCoordinator.requestSave(), savingSuspended),
-    automaticSave: hostSaveIndicator.automatic,
+    saveSession: () => hostSaveIndicator.request(
+      saveHold === undefined ? () => saveCoordinator.requestSave() : async () => { await saveHold.wait(); await saveCoordinator.requestSave() },
+      savingSuspended,
+    ),
+    automaticSave,
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
   })
@@ -1446,26 +1568,29 @@ const bootGame = async (
     goalTrackerView.render(model, language)
   })
 
-  const handleLocalPlayerDeath = (): void => handleLocalPlayerDeathUi({
-    recordDeathSite: (site) => { deathSite = site },
-    getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
-    getStorageSnapshot: () => Effect.runSync(world.inventory.storageSnapshot),
-    customNames,
-    enchantedItems,
-    getFramesTotal: () => hostFrame.ticksTotal.get(),
-    spawnDroppedItems: (drops) => Effect.runSync(spawnDroppedItems(ownerBacked.entityManager, drops)),
-    getPlayerDimension: () => Effect.runSync(world.player.dimension),
-    droppedItemMetadataKey,
-    droppedItemMetadata,
-    equipmentMetadataKey,
-    restoreEmptyStorage: () => Effect.runSync(world.inventory.restoreStorage(emptyPlayerStorage())),
-    getVitalsSnapshot: () => Effect.runSync(world.vitals.snapshot),
-    restoreVitals: (vitals) => Effect.runSync(world.vitals.restore(vitals)),
-    setDeathDropDimension: (dimension) => {
-      deathDropDimension = dimension
-    },
-    markSessionDirty: () => markSessionDirty(),
-  })
+  const handleLocalPlayerDeath = (): void => {
+    if (multiplayer === undefined) Effect.runSync(statistics.recordDeath().pipe(Effect.orDie))
+    handleLocalPlayerDeathUi({
+      recordDeathSite: (site) => { deathSite = site },
+      getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
+      getStorageSnapshot: () => Effect.runSync(world.inventory.storageSnapshot),
+      customNames,
+      enchantedItems,
+      getFramesTotal: () => hostFrame.ticksTotal.get(),
+      spawnDroppedItems: (drops) => Effect.runSync(spawnDroppedItems(ownerBacked.entityManager, drops)),
+      getPlayerDimension: () => Effect.runSync(world.player.dimension),
+      droppedItemMetadataKey,
+      droppedItemMetadata,
+      equipmentMetadataKey,
+      restoreEmptyStorage: () => Effect.runSync(world.inventory.restoreStorage(emptyPlayerStorage())),
+      getVitalsSnapshot: () => Effect.runSync(world.vitals.snapshot),
+      restoreVitals: (vitals) => Effect.runSync(world.vitals.restore(vitals)),
+      setDeathDropDimension: (dimension) => {
+        deathDropDimension = dimension
+      },
+      markSessionDirty: () => markSessionDirty(),
+    })
+  }
 
   installInventoryListeners()
 
@@ -1543,6 +1668,7 @@ const bootGame = async (
     getPlayerSettings: () => playerSettingsWrites.applied,
     getPaused: () => paused,
     setPaused: (next) => setHostPaused(next, (value) => { paused = value }, music),
+    overlay: gameplayOverlay,
     brewingOpen: dialogs.brewingOpen,
     closeBrewing: () => setBrewingOpen(false),
     tradeOpen: dialogs.tradeOpen,
@@ -1590,9 +1716,9 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
-  // loadingHold and flushHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
-  const debugDeps = loadingHold === undefined || flushHold === undefined ? undefined : {
-    enabled: true, world, time, loadingHold, flushHold,
+  // loadingHold, flushHold and saveHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
+  const debugDeps = loadingHold === undefined || flushHold === undefined || saveHold === undefined ? undefined : {
+    enabled: true, world, time, loadingHold, flushHold, saveHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
     unfreeze: captureFreeze.unfreeze,
@@ -1600,7 +1726,14 @@ const bootGame = async (
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
-    setLanguage: (language: 'ja' | 'en') => applyDisplaySettings(document, { ...playerSettingsWrites.applied, language }),
+    setLanguage: (language: 'ja' | 'en') => {
+      // Applied, not saved: everything the host formats reads the applied language.
+      playerSettingsWrites = { ...playerSettingsWrites, applied: { ...playerSettingsWrites.applied, language } }
+      applyDisplaySettings(document, playerSettingsWrites.applied)
+      renderPlayerUi()
+      hostSaveIndicator.relabel(language)
+      debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
+    },
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
@@ -1609,7 +1742,7 @@ const bootGame = async (
     distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
     attachment: () => currentChunkContext.renderAttachment,
   })
-  const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
+  const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty(), saveCoordinator, dimensionContext: (dimension) => dimensionContexts.get(dimension) }) : []
   const hostFrame = createHostFrameState()
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
   const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))
@@ -1745,7 +1878,7 @@ const bootGame = async (
     window,
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
-    requestAutomaticFlush: () => hostSaveIndicator.automatic(requestBackgroundFlush),
+    requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
     disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
@@ -1804,6 +1937,11 @@ const bootGame = async (
       },
       touchLook: { consume: consumeTouchLook },
       handlePauseRequest: pauseMenu.handleEscape,
+      overlayOpen: gameplayOverlay.isOpen,
+      openChatIfRequested: (frameInput) => {
+        if (Effect.runSync(inputApi.wasActionJustTriggered('openChat', frameInput))) netOverlay.openChat()
+      },
+      travelling: () => sessionOverlays.travel.pending() !== undefined,
       renderCrosshair,
       pointerLock: {
         isLockedToCanvas: () => document.pointerLockElement === canvas,
@@ -1820,7 +1958,7 @@ const bootGame = async (
       survivalHunger: gameplayState.survivalHunger,
       playerIsDead,
       handleLocalPlayerDeath,
-      markSessionDirty: () => markSessionDirty(),
+      markSessionDirty: (change) => markSessionDirty(change),
       syncTouchControls,
       setInventoryOpen,
       setBrewingOpen,
@@ -1885,7 +2023,11 @@ const bootGame = async (
       h5a: { ...h5aTickContext, droppedItemMetadata },
       state: {
         ...createH5bOwnedState({ input: inputState, wither: hostWither, dragon: hostDragon, projectile: hostProjectile, eye: hostEye }),
-        blockBreakCounters: mutableState(() => blockBreakCounters, (value) => { blockBreakCounters = value }),
+        blockBreakCounters: mutableState(() => blockBreakCounters, (value) => {
+          const mined = value.completed - blockBreakCounters.completed
+          if (multiplayer === undefined && mined > 0) Effect.runSync(statistics.record('blocks.mined', mined).pipe(Effect.orDie))
+          blockBreakCounters = value
+        }),
         environmentalContactDamageState: mutableState(
           () => environmentalContactDamageState,
           (value) => { environmentalContactDamageState = value },
@@ -2009,7 +2151,14 @@ const bootGame = async (
         syncRenderedEntities,
         registerPortal,
         requiredSleepRatio,
-        sleepHud,
+        overlays: sessionOverlays,
+        recordPlayTick: () => Effect.runSync(statistics.recordTick().pipe(Effect.orDie)),
+        showFirstEnding: () => {
+          if (endingSeen) return
+          endingSeen = true
+          markSessionDirty()
+          sessionOverlays.ending.show(Effect.runSync(statistics.summary))
+        },
         endDragonSnapshot,
         adapters: { ...adapters, placementAudio },
         uiFrameState,
@@ -2048,6 +2197,7 @@ const bootGame = async (
       isFrozen: captureFreeze.isFrozen,
       renderLoading,
       renderSaveIndicator: hostSaveIndicator.render,
+      renderNetwork,
       pollGamepad: hostGamepad.poll,
       input: inputApi,
       fixedStep,
@@ -2055,7 +2205,7 @@ const bootGame = async (
       ticksTotal: hostFrame.ticksTotal,
       firstFrameSecs: FIRST_FRAME_SECS,
       clampDelta,
-      markSessionDirty: () => markSessionDirty(),
+      markSessionDirty: (change) => markSessionDirty(change),
       paused: () => paused,
       h5a: h5aTickContext,
       h5b: h5bTickContext,
