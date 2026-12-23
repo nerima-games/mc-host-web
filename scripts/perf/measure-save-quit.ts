@@ -15,7 +15,7 @@ import { readGraphicsEnvironment } from '../../perf/browser'
 import { outputDirectory } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
 import { verifyGpu, verifyServedBuild } from '../../perf/verify'
-import { changedWorldRecords, countChanged, headKeyOf, SAVE_QUIT_SESSION_ID, savedChunkKeys } from './save-quit-world'
+import { changedWorldRecords, countChanged, headKeyOf, SAVE_QUIT_SESSION_ID, savedChunkKeys } from '../../test/fixtures/save-quit-world'
 
 const RUNS = 5
 const DISTANCE = 5

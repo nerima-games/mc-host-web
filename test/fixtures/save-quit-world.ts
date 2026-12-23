@@ -3,8 +3,8 @@ import { blockIdOf } from '@nerima-games/mc-kernel'
 import { CHUNK_FORMAT, blockIndex } from '@nerima-games/mc-worldgen'
 import { Effect, Layer, Option } from 'effect'
 
-import { loadSession, saveSession } from '../../apps/web/session-persistence'
-import { makeWorld, type FixtureFile, type FixtureRecord } from '../../test/fixtures/build'
+import { loadSession, saveSession, SESSION_FORMAT } from '../../apps/web/session-persistence'
+import { makeWorld, type FixtureFile, type FixtureRecord } from './build'
 
 export const SAVE_QUIT_SESSION_ID = 'save-quit-perf'
 const INJECTED_REVISION = 'save-quit-perf-r1'
@@ -57,8 +57,10 @@ export const changedWorldRecords = (fixture: FixtureFile): ReadonlyArray<Fixture
 
 /** The chunk record keys of the saved head, or `null` while it is still the injected revision. */
 export const savedChunkKeys = (head: SaveEnvelope): ReadonlyArray<string> | null => {
+  // Not `loadSession`: it also reads every chunk the head lists.
+  const key = headKeyOf(SAVE_QUIT_SESSION_ID)
   const saved = Option.getOrThrow(Effect.runSync(
-    loadSession(SAVE_QUIT_SESSION_ID).pipe(inMemory(new Map([[headKeyOf(SAVE_QUIT_SESSION_ID), head]]))),
+    loadFrom(SESSION_FORMAT, SaveKey(key)).pipe(inMemory(new Map([[key, head]]))),
   ))
   return saved.revision === INJECTED_REVISION ? null : saved.chunks.map((entry) => entry.key)
 }
