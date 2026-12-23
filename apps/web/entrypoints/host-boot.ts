@@ -83,12 +83,14 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
   const failBoot = (reason: string, detail?: unknown): void => {
     // UiMessageTextSchema is an unchecked string brand, so decoding a string cannot fail.
     reportLoading({ kind: 'failed', reason: Result.getOrThrow(Schema.decodeUnknownResult(UiMessageTextSchema)(reason)) })
+    // A boot that never ran explains itself below; the crash screen would cover that reason.
+    const running = document.body.getAttribute('data-mc-compose-boot') === 'running'
     document.body.setAttribute('data-mc-compose-boot', 'failed')
     const banner = requireElement('boot-status')
     banner.textContent = `boot failed: ${reason}`
     banner.setAttribute('data-boot-error', reason)
     console.error(`[mc-compose] boot failed: ${reason}`, detail)
-    onFailure(detail)
+    if (running) onFailure(detail)
   }
 
   const startLoading = (): void => {

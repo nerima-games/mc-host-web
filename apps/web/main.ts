@@ -2241,6 +2241,7 @@ const bootGame = async (
     save: requestFlush,
     stop: () => { void stopBrowserPreview?.() },
     lastSavedAtMillis: hostSaveIndicator.lastSavedAt,
+    worldName: () => sessionMetadata.name,
   })
   } finally {
     disposeEarlyQa?.()

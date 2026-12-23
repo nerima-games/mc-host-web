@@ -1,5 +1,5 @@
 import { Brand, Result, Schema } from 'effect'
-import { createStartupErrorView, UiMessageTextSchema, type StartupErrorModel } from '@nerima-games/mx-ui'
+import { createQuitView, createStartupErrorView, ScreenIndexSchema, UiMessageTextSchema, type StartupErrorModel } from '@nerima-games/mx-ui'
 import type { HostStorage } from '../host-storage'
 import { ASSET_MISSING_EVENT } from '../music-assets'
 import { namespacedKey, STORAGE_NAMESPACE } from '../storage-namespace'
@@ -11,6 +11,7 @@ const VERSION_CHECK_INTERVAL_MS = 600_000
 const CONTEXT_RESTORE_DEADLINE_MS = 5_000
 
 const text = Schema.decodeUnknownSync(UiMessageTextSchema)
+const noChunks = Schema.decodeUnknownSync(ScreenIndexSchema)(0)
 // mx-ui exports the model but not the seed's schema; the world seed is a host constant.
 const worldSeed = Brand.nominal<Extract<StartupErrorModel, { readonly kind: 'crash' }>['details']['seed']>()
 
@@ -18,6 +19,7 @@ export type HostSessionHooks = {
   readonly save: () => Promise<void>
   readonly stop: () => void
   readonly lastSavedAtMillis: () => number | undefined
+  readonly worldName: () => string
 }
 
 export type HostStartupContext = {
@@ -73,6 +75,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   let session: HostSessionHooks | undefined
   let crashed = false
   let acceptPlayWithoutSaving: (() => void) | undefined
+  let saveFailed = false
 
   const saveSession = async (): Promise<void> => {
     if (session === undefined) return
@@ -93,12 +96,51 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     },
     update: () => window.location.reload(),
     later: () => show(undefined),
-    saveAndReload: () => { void saveSession().then(() => window.location.reload()) },
+    saveAndReload: () => { void saveThenReload() },
     openDirect: () => { window.open(window.location.href, '_blank', 'noopener') },
   })
+  const saveFailure = createQuitView(document, parent, {
+    retry: () => { void saveThenReload() },
+    // No world export is published yet, so its button is removed below.
+    exportThenQuit: () => {},
+    quitWithoutSaving: () => window.location.reload(),
+    // These belong to the cleanup and done phases, which this view never renders.
+    reload: () => {},
+    toTitle: () => {},
+  })
+  parent.querySelector('[data-testid="btn-S13-export"]')?.remove()
+  const saveThenReload = async (): Promise<void> => {
+    try {
+      await session?.save()
+    } catch (error: unknown) {
+      console.error('[mc-compose] the session could not be saved, so the page was not reloaded', error)
+      showSaveFailure(error)
+      return
+    }
+    window.location.reload()
+  }
+  const showSaveFailure = (error: unknown): void => {
+    // A crash is the last screen of the document.
+    if (crashed) return
+    saveFailed = true
+    view.render(undefined)
+    parent.hidden = false
+    saveFailure.render({
+      mode: 'single',
+      phase: 'failed',
+      step: 0,
+      worldName: text(session?.worldName() ?? ''),
+      reason: text(error instanceof Error ? error.message : String(error)),
+      lastSave: text(lastSave()),
+      chunksDone: noChunks,
+      chunksTotal: noChunks,
+    })
+  }
   const show = (model: StartupErrorModel | undefined): void => {
-    // A crash is the last screen of the document; a later notice must not replace it.
-    if (crashed && model?.kind !== 'crash') return
+    // A crash is the last screen of the document; a later notice must not replace it,
+    // nor cover the choices of a failed save.
+    if ((crashed || saveFailed) && model?.kind !== 'crash') return
+    if (saveFailed) saveFailure.render(undefined)
     parent.hidden = model === undefined
     view.render(model)
   }
@@ -204,5 +246,11 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     void checkVersion()
   }
 
-  return { check, crash, attachSession: (hooks) => { session = hooks }, watchUncaughtErrors, watchContextLoss, watchVersion }
+  const attachSession = (hooks: HostSessionHooks): void => {
+    session = hooks
+    // The page can crash while a session is still loading, before there is anything to stop.
+    if (crashed) hooks.stop()
+  }
+
+  return { check, crash, attachSession, watchUncaughtErrors, watchContextLoss, watchVersion }
 }
