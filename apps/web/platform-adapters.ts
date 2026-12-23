@@ -286,7 +286,7 @@ export const makePlatformAdapters = async (deps: {
     })
   }
   const placementAudio = makePlacementAudioLatch(audio)
-  // Read before the server is joined: opening can rewrite the saved terrain.
+  // Read from the URL because the session opens before the server is joined.
   const multiplayer = readMultiplayerQuery(window.location.search) !== undefined
   const opened = await runStorage(
     Effect.provide(openSession(sessionId, { multiplayer }).pipe(Effect.result), storageContext),

@@ -125,10 +125,12 @@ export const initializeSessionWorld = async <
   const bonusChest = context.bonusChestEnabled === true && Option.isNone(context.loadedSession) && context.serverSeed === undefined
     ? bonusChestPlan(activeSeed, { x: BlockAxis(0), z: BlockAxis(0) })
     : Option.none()
-  const terrain = makeSessionTerrainSources(NoiseSeed(activeSeed), context.serverSeed !== undefined)
+  const terrain = makeSessionTerrainSources(NoiseSeed(activeSeed))
   const sources = {
     overworld: Option.isSome(bonusChest) ? bonusChestChunkSource(activeSeed, bonusChest.value) : terrain.overworld,
-    nether: terrain.nether,
+    // A multiplayer server (mc-server 0.2.0) generates its Nether with the
+    // overworld generator, and the client must stand on the terrain it checks.
+    nether: context.serverSeed === undefined ? terrain.nether : terrain.overworld,
     end: terrain.end,
   }
   const restored = Option.isSome(context.loadedSession) && !savingSuspended

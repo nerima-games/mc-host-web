@@ -2815,17 +2815,20 @@ describe('dimension terrain migration', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
-  it.effect('leaves the Nether as the server generates it when a multiplayer session opens', () => {
+  it.effect('writes nothing on a multiplayer open, and migrates on the next single-player open', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       const legacy = yield* savedTerrain(SEED, 'overworld')
-      const state = terrainState({ dimension: 'nether' })
-      yield* seedPrevious(storage, [{ dimension: 'nether', chunk: legacy }, { dimension: 'end', chunk: legacy }], state)
+      yield* seedPrevious(storage, [{ dimension: 'nether', chunk: legacy }])
+      const before = snapshotOf(storage)
 
-      const migrated = Option.getOrThrow(yield* openSession(SESSION, { multiplayer: true })).head
+      yield* openSession(SESSION, { multiplayer: true })
 
-      expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks, (yield* savedTerrain(SEED, 'end')).blocks])
-      expect(migrated.state.player).toEqual(state.player)
+      expect(snapshotOf(storage)).toEqual(before)
+
+      const migrated = Option.getOrThrow(yield* loadSession(SESSION))
+
+      expect(yield* savedBlocks(migrated)).toEqual([(yield* savedTerrain(SEED, 'nether')).blocks])
       expect(storage.envelope(headKey)?.version).toBe(20)
     }).pipe(Effect.provide(storage.layer))
   })
