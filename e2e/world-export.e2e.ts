@@ -81,7 +81,8 @@ test('a save that fails before a reload offers the world as a zip and reloads af
 
   const download = page.waitForEvent('download')
   const reloaded = page.waitForEvent('load')
-  await page.getByTestId('btn-S13-export').click()
+  // The pause menu's quit screen keeps its own hidden copy of this button.
+  await page.getByTestId('btn-S13-export').filter({ visible: true }).click()
   const saved = await download
   await reloaded
 
