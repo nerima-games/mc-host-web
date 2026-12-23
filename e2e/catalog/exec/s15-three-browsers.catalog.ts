@@ -78,7 +78,7 @@ for (const engine of ENGINES) {
       const page = await context.newPage()
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(String(error)))
-      await startGameSession(page, `s15-${engine.id}`)
+      await startGameSession(page, `s15-${engine.id.toLowerCase()}`)
       await booted(page)
 
       const frames = async () => Number(await page.locator('body').getAttribute('data-frames'))

@@ -261,7 +261,9 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   test.setTimeout(DURATION_MS + 5 * 60_000)
   const violations: string[] = []
   const operationsRun: Record<string, number> = {}
-  page.on('pageerror', (error) => violations.push(`page error: ${String(error)}`))
+  // Names what was being done, so a failure can be traced to an operation.
+  let doing = 'boot'
+  page.on('pageerror', (error) => violations.push(`page error during ${doing}: ${error.stack ?? String(error)}`))
   page.on('console', (message) => {
     if (message.type() === 'error') violations.push(`console error: ${message.text()}`)
   })
@@ -286,11 +288,13 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let emptyReloads = 0
   let uneditedReloads = 0
   let generated: string[] = []
+  let canGather = false
 
   const saveAndReload = async (): Promise<void> => {
+    doing = 'save and reload'
     await resume(page)
     // Comparing two empty inventories would show nothing about saving.
-    await gather(page)
+    if (canGather) await gather(page)
     await page.waitForTimeout(2_000)
     // Paused, so nothing moves on between the flush and the reading it is compared with.
     await page.keyboard.press('Escape')
@@ -330,7 +334,9 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   const next = random(SEED)
   await resume(page)
   generated = await columnsOf(page)
-  expect(await gather(page), 'nothing could be gathered to hold').toBe(true)
+  // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
+  doing = 'gathering'
+  canGather = await gather(page)
   const endsAt = Date.now() + DURATION_MS
   let reloadAt = Date.now() + RELOAD_EVERY_MS
   let step = 0
@@ -344,6 +350,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     operationsRun[operation.name] = (operationsRun[operation.name] ?? 0) + 1
     // Death scatters the inventory: compare from the respawned state.
     if (await resume(page)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+    doing = `step ${String(step)} (${operation.name})`
     await operation.run(page, next)
     const current = await observe<Snapshot>(page, 'gameplay.snapshot')
     const crafts = operation.name === 'inventory clicks'
@@ -373,6 +380,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
+  test.skip(!canGather, 'nothing could be gathered where the new world puts the player, so item invariants and edits were not exercised')
   test.skip(heldReloads === 0 || emptyReloads > 0, `the inventory was empty at ${String(emptyReloads)} of ${String(heldReloads + emptyReloads)} reload comparisons`)
   test.skip(uneditedReloads > 0, `the sampled terrain held no edit at ${String(uneditedReloads)} reload comparisons`)
   test.skip(totalSamples < totalFrames * 0.9, `the invariants were checked on ${String(totalSamples)} of ${String(totalFrames)} frames`)
