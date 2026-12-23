@@ -46,7 +46,7 @@ export type H5aFrameInputResult = {
 }
 
 export type H5aMovementResult = {
-  readonly poseBeforeFrame: EffectValue<GeneratedWorld<MobBehaviour>['player']['continuous']>
+  readonly poseBeforeFrame: EffectValue<GeneratedWorld<MobBehaviour>['player']['pose']>
   readonly groundedBeforeFrame: boolean
   readonly dimensionBeforeFrame: Dimension
   readonly weatherBeforeFrame: WeatherState
@@ -258,7 +258,7 @@ export type H5aMovementContext = {
     | 'lastPlayerMoveSentAt'
     | 'nextItemUseRequestId'
   >
-  readonly playerApi: Pick<OwnerBackedWorld['player'], 'continuous' | 'dimension' | 'moveTo'>
+  readonly playerApi: Pick<OwnerBackedWorld['player'], 'pose' | 'dimension' | 'moveTo'>
   readonly simState: Pick<SimFrameState, 'isGrounded' | 'movementIntent' | 'jumpIntent' | 'physicsConfig' | 'velocity'>
   readonly currentChunkStore: Pick<GeneratedWorld<MobBehaviour>['chunkStore'], 'getBlock'>
   readonly blockPosition: H5aTickContext['blockPosition']
