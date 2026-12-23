@@ -312,7 +312,7 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 20,
         "payload": {
           "sessionId": "fixture-j05",
           "revision": "fixture-r1",
@@ -571,7 +571,7 @@
         "integrity": {
           "algorithm": "fnv1a32",
           "byteLength": 2543,
-          "checksum": "41ce2f5b"
+          "checksum": "fb09861b"
         }
       }
     }

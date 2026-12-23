@@ -86,7 +86,7 @@
     "J01": {
       "file": "J01.json",
       "sessionId": "fixture-j01",
-      "sha256": "349c206ec96ad76b208949df80415c4aedf6a04cb4db9cf9e59fb66d371504d8",
+      "sha256": "b7114202aaba45e2f118dd89b34cea05ab49b2ec24f83193b1fa65392633cb56",
       "bytes": 537722,
       "records": 2,
       "usedBy": [
@@ -98,7 +98,7 @@
     "J04": {
       "file": "J04.json",
       "sessionId": "fixture-j04",
-      "sha256": "5088b941e73864b4d11d3a9cb96ca5f59ade76a09e0dc86d4bd58e03ddfb0745",
+      "sha256": "fc46bb88b842557a49b4743e5866fbbd4c93de73a860cc35cbf7e125db471a34",
       "bytes": 538061,
       "records": 2,
       "usedBy": [
@@ -108,7 +108,7 @@
     "J05": {
       "file": "J05.json",
       "sessionId": "fixture-j05",
-      "sha256": "e527f6a445374173408e4f506f95c5048e3b5e658f4a7500e42449a031adcbb6",
+      "sha256": "63e09727db4088fa3803aef8e83f372c77ff72128c77871124934cc2ebd28164",
       "bytes": 539294,
       "records": 2,
       "usedBy": [
