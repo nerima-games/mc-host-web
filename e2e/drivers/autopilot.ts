@@ -9,7 +9,7 @@ import {
 } from '@nerima-games/mx-gameplay'
 
 import { strikeDragon } from './exec/dragon'
-import { useBlockOrFillFrame } from './exec/end-portal'
+import { useEndPortalBlock } from './exec/end-portal'
 import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useItem, wait, walk } from './exec/world'
@@ -21,7 +21,7 @@ const execute = (page: Page, intent: AutopilotIntent): Promise<AutopilotOutcome>
     case 'Break': return breakBlock(page, intent)
     case 'Place': return place(page, intent)
     case 'UseItem': return useItem(page)
-    case 'UseBlock': return useBlockOrFillFrame(page, intent)
+    case 'UseBlock': return useEndPortalBlock(page, intent)
     case 'Attack': return intent.target === 'ender-dragon' ? strikeDragon(page, intent.target) : attack(page, intent)
     case 'Craft': return craft(page, intent)
     case 'Smelt': return smelt(page, intent)
