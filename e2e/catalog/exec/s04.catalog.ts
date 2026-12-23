@@ -2,6 +2,9 @@ import { expect, type Page } from '@playwright/test'
 import type { AutopilotIntent } from '@nerima-games/mx-gameplay'
 import {
   BLOCK_TYPES,
+  BREWING_FUEL_ITEM,
+  BREWING_TIME_SECS,
+  VANILLA_BREWING_RECIPES,
   PositionAxis,
   RecipeGridDimension,
   VANILLA_CRAFTING_RECIPES,
@@ -261,5 +264,37 @@ for (const { fuel, burnTimeSecs } of VANILLA_FUEL_RULES) {
     await page.waitForTimeout(5_000)
     await output.click()
     await expect.poll(() => inventoryCount(page, 'stone')).toBe(cooked)
+  })
+}
+
+for (const recipe of VANILLA_BREWING_RECIPES) {
+  test(`t2/G-06 brews ${String(recipe.id)}`, { tag: '@catalog:t2/G-06' }, async ({ page }) => {
+    const items = [recipe.input, BREWING_FUEL_ITEM, recipe.ingredient]
+    await openSave(page, items.map((item) => ({ item, count: 1 })), {
+      blocks: [
+        [8, 199, 8, Option.getOrThrow(blockIdOf('stone'))],
+        [TABLE.x, TABLE.y, TABLE.z, Option.getOrThrow(blockIdOf('brewing_stand'))],
+      ],
+      feetPosition: FEET,
+      ticks: 6000,
+    })
+    await ensurePointerLock(page)
+    await lookAtPoint(page, centreOf(TABLE))
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.up({ button: 'right' })
+    const brewing = page.locator('#brewing-root')
+    await expect(brewing).toBeVisible()
+
+    for (const [hotbar, item] of items.entries()) {
+      await page.keyboard.press(`Digit${String(hotbar + 1)}`)
+      await brewing.locator('[data-brewing-operation="insert-selected-item"]').click()
+      await expect.poll(() => inventoryCount(page, item)).toBe(0)
+    }
+    // The bottle cannot be taken while it brews, so disabled then enabled marks a finished brew.
+    const collect = brewing.locator('[data-brewing-operation="collect-bottle"]')
+    await expect(collect).toBeDisabled()
+    await expect(collect).toBeEnabled({ timeout: BREWING_TIME_SECS * 3_000 })
+    await collect.click()
+    await expect.poll(() => inventoryCount(page, recipe.output)).toBe(1)
   })
 }
