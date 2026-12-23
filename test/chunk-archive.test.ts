@@ -90,14 +90,15 @@ describe('chunk archive', () => {
       naturalStructureIds: ['village'],
       naturalStructureMarkers: [{ kind: 'chest', x: 4, y: 5, z: 6 }],
     }
-    const original = { ...uniqueChunk(), ...metadata } as unknown as ChunkWithBlockStates
+    const original = { ...uniqueChunk(), ...metadata }
     const archive = createChunkArchive()
     archive.putSaved('end', original)
 
     expect(archive.restore('end', COORD)).toEqual(original)
     expect(viewArchivedChunk(archive.capture()[0]!.archived)).toEqual(original)
 
-    archive.put('end', { ...original, naturalStructureIds: [] })
+    const emptied = { ...original, naturalStructureIds: [] }
+    archive.put('end', emptied)
     expect(archive.capture()[0]!.unsaved).toBe(true)
   })
 
