@@ -135,12 +135,24 @@ export const sessionState = (seed: number): SessionState => ({
   },
 })
 
-export const chunk = (cx: number, cz: number, marker: number): ChunkWithBlockStates => ({
+// The fields a saved chunk carries beyond `ChunkWithBlockStates`; loading returns them.
+type StoredChunk = ChunkWithBlockStates & {
+  readonly endFeatureIds: ReadonlyArray<string>
+  readonly endFeatureMarkers: ReadonlyArray<never>
+  readonly naturalStructureIds: ReadonlyArray<string>
+  readonly naturalStructureMarkers: ReadonlyArray<never>
+}
+
+export const chunk = (cx: number, cz: number, marker: number): StoredChunk => ({
   coord: coordOf(cx, cz),
   blocks: new Uint16Array(CHUNK_VOLUME).fill(marker),
   // Code 0 is each block's default state; mc-worldgen's chunk format accepts it for every marker used here.
   blockStates: new Uint32Array(CHUNK_VOLUME),
   biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'PLAINS'),
+  endFeatureIds: [],
+  endFeatureMarkers: [],
+  naturalStructureIds: [],
+  naturalStructureMarkers: [],
 })
 
 export const dimensionChunk = (

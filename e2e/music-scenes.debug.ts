@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { autoStartSessions } from './helpers/session'
+
 const track = (scene: string): string => `mc-audio:music/${scene}`
 
 const dispatch = (page: Page, namespace: string, operation: string, input: unknown = null): Promise<unknown> =>
@@ -28,6 +30,7 @@ const watchTrackRequests = (page: Page): Array<string> => {
 }
 
 const startSession = async (page: Page, session: string, mode: 'survival' | 'creative'): Promise<void> => {
+  await autoStartSessions(page)
   await page.goto(`/?${new URLSearchParams({ session, create: '1', name: session, mode }).toString()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.locator('canvas').click({ position: { x: 8, y: 8 } })

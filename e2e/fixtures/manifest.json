@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "sessionFormatVersion": 19,
+  "sessionFormatVersion": 20,
   "worldSeed": 20260728,
   "packages": {
     "@nerima-games/mc-host-web": "0.1.0",
     "@nerima-games/mc-audio": "0.8.0",
     "@nerima-games/mc-compose": "0.4.0",
-    "@nerima-games/mc-kernel": "0.19.0",
+    "@nerima-games/mc-kernel": "0.20.0",
     "@nerima-games/mc-physics": "0.6.0",
     "@nerima-games/mc-render": "0.20.0",
     "@nerima-games/mc-save": "0.9.1",
     "@nerima-games/mc-server": "0.2.0",
     "@nerima-games/mc-sim": "0.18.0",
-    "@nerima-games/mc-worldgen": "0.10.0",
+    "@nerima-games/mc-worldgen": "0.13.0",
     "@nerima-games/mx-gameplay": "0.21.0",
     "@nerima-games/mx-multiplayer": "0.17.0",
     "@nerima-games/mx-redstone": "0.7.1",
@@ -22,7 +22,7 @@
     "F01": {
       "file": "F01.json",
       "sessionId": "fixture-f01",
-      "sha256": "e1052ea3613c3b273424799936ef316eb04aff2a226897497b6c96384497c57b",
+      "sha256": "cc38c67978abd7a861274d6b1b0e20c478084dae7c920752f4b103a48b4fffa4",
       "bytes": 5400,
       "records": 1,
       "usedBy": [
@@ -38,7 +38,7 @@
     "F02": {
       "file": "F02.json",
       "sessionId": "fixture-f02",
-      "sha256": "17dcb8d027e778efc8f294d8ca1afc26f3d0aeff66b4b701081ecb4ae27039ec",
+      "sha256": "776d070e31c749f2717ce680f4d2515addc7ebc08319585c7a9fcf7804cd3992",
       "bytes": 545425,
       "records": 2,
       "usedBy": [
@@ -48,7 +48,7 @@
     "F03": {
       "file": "F03.json",
       "sessionId": "fixture-f03",
-      "sha256": "62978fef8643db308623e34d36e738f4ddcff688f1cb18d76bab48f9afd43eaf",
+      "sha256": "7b05461afc6b3db4d6cea6db121fbdea653ea5e3091347c89a13b7e4eec3ea96",
       "bytes": 538645,
       "records": 2,
       "usedBy": [
@@ -58,7 +58,7 @@
     "F12": {
       "file": "F12.json",
       "sessionId": "fixture-f12",
-      "sha256": "54049dc48731bd28082d164de6535dbeca43fc560ad34799e32c0ff51c7e4185",
+      "sha256": "021a78a6fa6f520fd05df86faccf4a9b6cddac25984fe1f16d4fefdcf719e805",
       "bytes": 548140,
       "records": 2,
       "usedBy": [
@@ -84,7 +84,7 @@
     "F15": {
       "file": "F15.json",
       "sessionId": "fixture-f15",
-      "sha256": "a04e41c62170c9d88d8f8d761d571f08741da787c7461c3d2d098e5981b68979",
+      "sha256": "3b76f2c3ab1dc595a558a69980cab35a846951b77402d7e6bdcee53249143e6b",
       "bytes": 538223,
       "records": 2,
       "usedBy": [
@@ -94,7 +94,7 @@
     "F16": {
       "file": "F16.json",
       "sessionId": "fixture-f16",
-      "sha256": "0cc4b62077ab626064fd87f52726d0ddb8fa2ce8bc5a1136a7342e97b46c7e01",
+      "sha256": "6ec8d64acef2b16ae3af9625d4388d00cae313f05e4cfcfa7782b9c801c046b5",
       "bytes": 539443,
       "records": 2,
       "usedBy": [
@@ -104,7 +104,7 @@
     "J01": {
       "file": "J01.json",
       "sessionId": "fixture-j01",
-      "sha256": "e074a8bf556de535714e477a4356cca4868786e7161f3e4cba2a7a088a7106c8",
+      "sha256": "8391d418a96874478f1e7dbbb1074eda7e10a876fc29a4c4c669790d9be8fde4",
       "bytes": 537722,
       "records": 2,
       "usedBy": [
@@ -116,7 +116,7 @@
     "J04": {
       "file": "J04.json",
       "sessionId": "fixture-j04",
-      "sha256": "00c1f941efe2a5202ec8cad2b6dbc1b5b8147fc89f2bc7cf9c3196c2c4d1972a",
+      "sha256": "7a498a3baf6366ec9cc7bdfc60149f268f6821cf853a2713c6bea0520bc29298",
       "bytes": 538061,
       "records": 2,
       "usedBy": [
@@ -126,7 +126,7 @@
     "J05": {
       "file": "J05.json",
       "sessionId": "fixture-j05",
-      "sha256": "e0ca05412b62cfe4aea57189376f25f37c376a611a491207ba1555321bce7777",
+      "sha256": "1c4f60fb52bb93b7e583bcaba5431c8e6f820a7775b45e97c5f6d8ac469451bb",
       "bytes": 539294,
       "records": 2,
       "usedBy": [

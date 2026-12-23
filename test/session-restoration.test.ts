@@ -198,8 +198,10 @@ describe('session restoration', () => {
     const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
     const original = await Effect.runPromise(generatedChunkSource(NoiseSeed(42))(coord))
     const expectedEnd = await Effect.runPromise(generatedDimensionChunkSource(NoiseSeed(42), 'end')(coord))
+    const expectedNether = await Effect.runPromise(generatedDimensionChunkSource(NoiseSeed(42), 'nether')(coord))
     expect(await Effect.runPromise(world.chunkSourceFor('overworld')(coord))).toEqual(original)
-    expect(await Effect.runPromise(world.chunkSourceFor('nether')(coord))).toEqual(original)
+    expect(await Effect.runPromise(world.chunkSourceFor('nether')(coord))).toEqual(expectedNether)
+    expect(expectedNether.blocks).not.toEqual(original.blocks)
     expect(await Effect.runPromise(world.chunkSourceFor('end')(coord))).toEqual(expectedEnd)
     expect(expectedEnd.blocks).not.toEqual(original.blocks)
 
@@ -259,6 +261,13 @@ describe('session restoration', () => {
       expect(world.activeSeed).toBe(7)
       expect(world.savingSuspended).toBe(false)
       expect(loads).toBe(1)
+    })
+
+    it('generates the Nether as the multiplayer server does, with the overworld generator', async () => {
+      const world = Result.getOrThrow(await initializeWith(undefined, 99, async () => ({ chunks: [] })))
+      const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
+      expect(await Effect.runPromise(world.chunkSourceFor('nether')(coord)))
+        .toEqual(await Effect.runPromise(generatedChunkSource(NoiseSeed(99))(coord)))
     })
 
     it('uses the server seed for a new world without suspending saving', async () => {

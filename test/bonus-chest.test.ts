@@ -1,6 +1,6 @@
 import { BlockAddressSchema, BlockAxis, BlockId, WorldId, blockIdOf, blockPosition, capabilitiesOfBlockId, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
 import { bonusChestStructureId, containerStorageOwnerRegistration, EntitySerial, makeContainerStorageService, makeWorldCommitCoordinator, rollBonusChestSlots, WorldCommitCoordinator } from '@nerima-games/mc-sim'
-import { blockIndex, CHUNK_HEIGHT, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
+import { blockIndex, CHUNK_HEIGHT, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, generatedDimensionChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -65,7 +65,7 @@ describe('bonus chest', () => {
     const netherSource = session.chunkSourceFor('nether')
     const markerCoord = chunkCoordOfBlock(position)
     const nether = await Effect.runPromise(netherSource(markerCoord))
-    const base = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(markerCoord))
+    const base = await Effect.runPromise(generatedDimensionChunkSource(NoiseSeed(seed), 'nether')(markerCoord))
     expect(nether.blocks).toEqual(base.blocks)
     for (const placement of plan.blocks) {
       const coord = chunkCoordOfBlock(blockPosition(placement.x, placement.y, placement.z))
