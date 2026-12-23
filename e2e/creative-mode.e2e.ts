@@ -181,11 +181,12 @@ test('takes off with a double jump, climbs, hovers, descends, and lands', { tag:
     const start = (await read()).value.environmentalContact.simulationElapsedSecs
     return waitFor(description, (current) => current.environmentalContact.simulationElapsedSecs - start >= 1)
   }
-  // The player reports grounded for a moment above the floor it then settles onto.
-  await waitFor('player first touches the terrain', (current) => current.fall.grounded)
-  await afterSimulatedSecond('let the player settle')
-  const ground = (await waitFor('player settles onto flat terrain', (current) => current.fall.grounded)).pose.feetPosition.y
+  await waitFor('player touches the terrain', (current) => current.fall.grounded)
+  // The click that locks the pointer also breaks a Creative player's targeted block,
+  // so the floor is measured after it.
   await page.locator('#game-canvas').click()
+  await afterSimulatedSecond('let the player settle after the click')
+  const ground = (await waitFor('player settles onto flat terrain', (current) => current.fall.grounded)).pose.feetPosition.y
 
   // The second press must land within seven simulation ticks of the first, and one
   // slow frame runs up to ten, so the gesture is driven on a paused clock. Each step
