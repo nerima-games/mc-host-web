@@ -20,12 +20,13 @@ export const holdAutosave = async (page: Page, intervalMs: number): Promise<void
 
 /**
  * Holds the autosave and waits until no save is running, so that a Save and Quit
- * pressed next times a whole save. False when that cannot be established.
+ * pressed next times a whole save. False only when the world dirtied itself while
+ * waiting; a save that does not finish in time throws.
  */
 export const waitForIdleSave = (page: Page, limitMs: number): Promise<boolean> =>
   page.evaluate(async (limit) => {
     const hold = Reflect.get(window, '__PERF_AUTOSAVE__') as { armed: boolean; pass: number } | undefined
-    if (hold === undefined) return false
+    if (hold === undefined) throw new Error('自動保存を押さえられていない')
     const body = document.body
     const write = body.setAttribute.bind(body)
     let dirtied = false
@@ -39,12 +40,21 @@ export const waitForIdleSave = (page: Page, limitMs: number): Promise<boolean> =
     for (let round = 0; round < 2; round += 1) {
       hold.pass = 1
       while (hold.pass > 0 || body.getAttribute('data-session-persistence') !== 'saved') {
-        if (Date.now() >= deadline) return false
+        if (Date.now() >= deadline) throw new Error('保存が時間内に終わらない')
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
     }
     return !dirtied
   }, limitMs)
+
+/**
+ * What `read` finds in storage for the save a press would follow, or `undefined`
+ * when the world dirtied itself, which makes the run no sample.
+ */
+export const idleSave = async <Saved>(page: Page, limitMs: number, read: () => Promise<Saved>): Promise<Saved | undefined> =>
+  (await waitForIdleSave(page, limitMs)) ? read() : undefined
+
+const reasonOf = (error: unknown): string => String(error).split('\n')[0]!
 
 /** Runs what follows the press; anything that breaks there is the run's failure. */
 export const afterPress = async (steps: () => Promise<void>): Promise<string | null> => {
@@ -52,19 +62,20 @@ export const afterPress = async (steps: () => Promise<void>): Promise<string | n
     await steps()
     return null
   } catch (error) {
-    return `保存して終了を記録できない: ${String(error).split('\n')[0]!}`
+    return `保存して終了を記録できない: ${reasonOf(error)}`
   }
 }
 
-/** Writes after every run, so that a run that breaks cannot take the earlier ones with it. */
+/** Writes after every run. A run that breaks anywhere is written as a failed run. */
 export const recordRuns = async <Run>(
   count: number,
   measure: () => Promise<Run>,
+  failed: (failure: string) => Promise<Run>,
   write: (runs: ReadonlyArray<Run>) => Promise<void>,
 ): Promise<void> => {
   const runs: Run[] = []
   for (let run = 0; run < count; run += 1) {
-    runs.push(await measure())
+    runs.push(await measure().catch((error: unknown) => failed(`run を最後まで測れない: ${reasonOf(error)}`)))
     await write(runs)
   }
 }

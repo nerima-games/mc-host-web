@@ -16,7 +16,7 @@ import { outputDirectory } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
 import { verifyGpu, verifyServedBuild } from '../../perf/verify'
 import { changedWorldRecords, countChanged, headKeyOf, SAVE_QUIT_SESSION_ID, savedChunkKeys } from '../../test/fixtures/save-quit-world'
-import { afterPress, holdAutosave, recordRuns, waitForIdleSave } from './save-quit-run'
+import { afterPress, holdAutosave, idleSave, recordRuns } from './save-quit-run'
 
 const RUNS = 5
 const DISTANCE = 5
@@ -162,10 +162,8 @@ const measureRun = async () => {
     await page.getByTestId('save-quit-button').waitFor()
     const paused = await readPage(page)
 
-    // `undefined`: idle storage could not be established, so nothing is pressed and the run is no sample.
-    const previous = await waitForIdleSave(page, OPEN_LIMIT_MS)
-      .then((idle) => (idle ? savedKeys(page) : undefined))
-      .catch(() => undefined)
+    // `undefined`: the world dirtied itself, so nothing is pressed and the run is no sample.
+    const previous = await idleSave(page, OPEN_LIMIT_MS, () => savedKeys(page))
 
     const loads = [loadavg()[0]!]
     const before = loads[0]!
@@ -223,8 +221,26 @@ const output = join(directory, 'save-quit.json')
 const serialize = (runs: ReadonlyArray<unknown>): string => `${JSON.stringify({ schema: 't0/v1', runs }, null, 2)}\n`
 // Claimed first, so that an earlier measurement is never overwritten.
 await writeFile(output, serialize([]), { flag: 'wx' })
-await recordRuns(RUNS, async () => {
-  const run = await measureRun()
-  console.log(JSON.stringify(run))
-  return run
-}, (runs) => writeFile(output, serialize(runs)))
+let began = { at: new Date(), load: 0 }
+await recordRuns<object>(RUNS, () => {
+  began = { at: new Date(), load: loadavg()[0]! }
+  return measureRun()
+}, async (failure) => {
+  const finished = new Date()
+  const after = loadavg()[0]!
+  const power = await readPowerLog(began.at, finished).catch(() => ({ overlap: null }))
+  // Load and sleep are kept so that the aggregator can still set aside a run the machine spoiled.
+  return {
+    scenario: 'save-quit',
+    runId: `save-quit-${randomUUID()}`,
+    commit,
+    measuredAt: finished.toISOString(),
+    failure,
+    load1: { before: began.load, peak: Math.max(began.load, after), after },
+    power: { overlap: power.overlap },
+    metrics: {},
+  }
+}, (runs) => {
+  console.log(JSON.stringify(runs.at(-1)))
+  return writeFile(output, serialize(runs))
+})

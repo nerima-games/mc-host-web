@@ -2,13 +2,16 @@ import type { Page } from '@playwright/test'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createHostSaveIndicator } from '../apps/web/entrypoints/host-save-indicator'
-import { afterPress, holdAutosave, recordRuns, waitForIdleSave } from '../scripts/perf/save-quit-run'
+import { afterPress, holdAutosave, idleSave, recordRuns, waitForIdleSave } from '../scripts/perf/save-quit-run'
+import { judgeT0 } from '../scripts/status/t0-records'
 
 const INTERVAL_MS = 5_000
 const SAVE_MS = 4_000
 
 // The host's own in-flight sharing, with its autosave timer and `requestFlush`.
-const autosavingPage = async () => {
+const finishes = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, SAVE_MS))
+
+const autosavingPage = async (save: () => Promise<void> = finishes) => {
   vi.useFakeTimers({ now: 0 })
   const attributes = new Map<string, string>()
   const body = {
@@ -32,10 +35,10 @@ const autosavingPage = async () => {
     shouldRender: undefined,
   })
   const requestFlush = async (): Promise<void> => {
-    await indicator.request(() => new Promise((resolve) => setTimeout(resolve, SAVE_MS)), false)
+    await indicator.request(save, false)
     document.body.setAttribute('data-session-persistence', 'saved')
   }
-  window.setInterval(() => indicator.automatic(() => void requestFlush()), INTERVAL_MS)
+  window.setInterval(() => indicator.automatic(() => void requestFlush().catch(() => {})), INTERVAL_MS)
   return { page, requestFlush }
 }
 
@@ -57,11 +60,29 @@ describe('Save and Quit measurement run', () => {
     expect(await quit).toBe(SAVE_MS)
   })
 
-  it('reports a page that never finishes a save as not idle', async () => {
+  it.each([
+    ['never finishes', (): Promise<void> => new Promise(() => {})],
+    ['fails and never succeeds', (): Promise<void> => Promise.reject(new Error('quota'))],
+  ])('throws, so that the run fails, when a save %s', async (_, save) => {
+    const { page } = await autosavingPage(save)
+    const idle = expect(waitForIdleSave(page, 20_000)).rejects.toThrow('保存が時間内に終わらない')
+    await vi.advanceTimersByTimeAsync(21_000)
+    await idle
+  })
+
+  it('takes a world that dirtied itself while waiting as no sample', async () => {
     const { page } = await autosavingPage()
-    const idle = waitForIdleSave(page, 1_000)
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(await idle).toBe(false)
+    const saved = idleSave(page, 60_000, async () => 'keys')
+    document.body.setAttribute('data-session-persistence', 'dirty')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await saved).toBeUndefined()
+  })
+
+  it('throws when the storage cannot be read before the press', async () => {
+    const { page } = await autosavingPage()
+    const saved = expect(idleSave(page, 60_000, () => Promise.reject(new Error('read broke')))).rejects.toThrow('read broke')
+    await vi.advanceTimersByTimeAsync(30_000)
+    await saved
   })
 
   it('records what broke after the press', async () => {
@@ -69,14 +90,23 @@ describe('Save and Quit measurement run', () => {
       .resolves.toBe('保存して終了を記録できない: Error: Target page crashed')
   })
 
-  it('keeps the runs already measured when a later one breaks', async () => {
-    const written: number[][] = []
+  it('writes a run that breaks as a failed one and goes on', async () => {
+    const written: string[][] = []
     let measured = 0
-    const measure = async (): Promise<number> => {
-      if (measured === 2) throw new Error('broke')
-      return ++measured
+    const measure = async (): Promise<string> => {
+      measured += 1
+      if (measured === 2) throw new Error('Target crashed\nstack')
+      return `run ${String(measured)}`
     }
-    await expect(recordRuns(5, measure, async (runs) => { written.push([...runs]) })).rejects.toThrow('broke')
-    expect(written).toEqual([[1], [1, 2]])
+    await recordRuns(3, measure, async (failure) => failure, async (runs) => { written.push([...runs]) })
+    const failed = 'run を最後まで測れない: Error: Target crashed'
+    expect(written).toEqual([['run 1'], ['run 1', failed], ['run 1', failed, 'run 3']])
+  })
+
+  it('has the aggregator fail the case for a run that broke before it had conditions', () => {
+    const commit = 'a'.repeat(40)
+    const run = { scenario: 'save-quit', runId: 'broke', commit, failure: '保存が時間内に終わらない', metrics: {} }
+    const results = judgeT0({ commit, now: '2026-12-23T00:00:00Z', records: { schema: 't0/v1', runs: [run] } })
+    expect(results.get('t1/R-08')?.verdict).toBe('fail')
   })
 })
