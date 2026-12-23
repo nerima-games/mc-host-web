@@ -130,7 +130,7 @@ const floorDiv = (value: number, divisor: number): number => Math.floor(value / 
 const defaultStateCodes = new Map<number, number>()
 
 /** The kernel's default encoded state for a block id, which is what generated terrain carries. */
-const defaultStateCode = (block: number): number => {
+export const defaultStateCode = (block: number): number => {
   const known = defaultStateCodes.get(block)
   if (known !== undefined) return known
   const id = BlockId(block)
