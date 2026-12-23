@@ -11,7 +11,7 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
@@ -20,7 +20,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -33,15 +32,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec vite build --minify false
-      - name: Build the commits before and at 150
+      - name: Build the prototype that keeps a frame in one task
         run: |
-          for pair in before150:7259356513 at150:b194c6567b; do
-            git worktree add --detach "../${pair%%:*}" "${pair##*:}"
-            (cd "../${pair%%:*}" && pnpm install --frozen-lockfile && pnpm exec vite build --minify false)
-          done
-      - run: node diag/smoke12/run.mjs diag-out 6 22
+          mv dist/web dist/web-head
+          cp diag/smoke12/browser-preview.prototype.ts apps/web/browser-preview.ts
+          pnpm exec vite build --minify false
+          mkdir ../fix && mv dist ../fix/dist-tmp && mkdir -p dist ../fix/dist
+          mv ../fix/dist-tmp/web-head dist/web && mv ../fix/dist-tmp/web ../fix/dist/web
+          cp package.json vite.config.ts index.html ../fix/ && ln -s "$PWD/node_modules" ../fix/node_modules
+          ! cmp -s dist/web/index.html ../fix/dist/web/index.html
+      - run: node diag/smoke12/run.mjs diag-out 6 16
         env:
-          DIAG_BUILDS: '{"head":".","before150":"../before150","at150":"../at150"}'
+          DIAG_BUILDS: '{"head":".","fix":"../fix"}'
+      - run: gzip -9 diag-out/trace-*.json || true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

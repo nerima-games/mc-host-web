@@ -31,3 +31,25 @@ Predictions and falsifiers
 
 An arm differs from base when the 95% bootstrap interval of the mean difference against pooled
 base+base2 excludes 0.
+
+# Second stage (registered after run 51231919878, before its own run)
+
+Seen in stage one: the driver reproduces the failure (Azure base gains more than 30 frames in 1 of 12 trials);
+starting 20 s later does not help; the rAF callback is 4% of the Azure window because Effect yields the frame
+fiber through setTimeout(0) every 2048 operations and later rAF callbacks are skipped while it is unfinished;
+the renderer compositor thread and the browser main thread each use about 0.75 core in every arm.
+
+| arm | change | question |
+|---|---|---|
+| base, base2 | none | noise |
+| noyield | setImmediate shim on a microtask, so no Effect fiber yields a task | does splitting frames cost them |
+| fix | browser-preview.ts forks the frame with PreventSchedulerYield | same, limited to the frame fiber |
+| noaa, fixnoaa | antialias: false on head / on fix | size of the two together |
+| frozen (2 reps) | rAF callbacks dropped after grounding | does the compositor/browser load need game frames |
+| hud (2 reps) | every element except the canvas hidden | does it come from the DOM overlay |
+| blank (2 reps) | 1280x720 WebGL clear on an empty page | does it come from the page at all |
+| trace (2 reps) | Chrome trace of base | what those threads run |
+
+Predictions: fix and noyield both exceed pooled base with an interval above 0; if either interval contains 0 on
+Azure, splitting is not shown to matter there. Adoption needs fix or fixnoaa above 30 frames in at least 5 of 6
+Azure trials; otherwise neither is enough to make the test pass and the plan must name more work.

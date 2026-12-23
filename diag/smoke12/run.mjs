@@ -9,8 +9,9 @@ const OUT = process.argv[2] ?? 'diag-out'
 const REPS = Number(process.argv[3] ?? 5)
 const BUDGET_MS = Number(process.argv[4] ?? 20) * 60_000
 const ONLY = process.argv[5]?.split(',')
-const ARMS = (ONLY ?? ['base', 'before150', 'noaa', 'nodraw', 'settled', 'base2', 'at150', 'small', 'idle', 'prof', 'profbefore150']).filter((arm) => buildOf(arm) in BUILDS)
-function buildOf(arm) { return arm.endsWith('before150') ? 'before150' : arm === 'at150' ? 'at150' : 'head' }
+const ARMS = (ONLY ?? ['base', 'fix', 'noaa', 'noyield', 'base2', 'fixnoaa', 'frozen', 'hud', 'blank', 'trace']).filter((arm) => buildOf(arm) in BUILDS)
+const TWICE = new Set(['frozen', 'hud', 'blank', 'trace'])
+function buildOf(arm) { return arm.startsWith('fix') ? 'fix' : 'head' }
 mkdirSync(OUT, { recursive: true })
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -51,11 +52,17 @@ const instrument = (arm) => {
   const log = { raf: [], gl: {} }
   window.__diag = log
   const raf = window.requestAnimationFrame.bind(window)
+  if (arm === 'noyield') {
+    // effect picks globalThis.setImmediate when it exists; a microtask keeps a fiber inside its own task.
+    window.setImmediate = (callback) => { const task = { on: true }; queueMicrotask(() => { if (task.on) callback() }); return task }
+    window.clearImmediate = (task) => { task.on = false }
+  }
   window.requestAnimationFrame = (callback) => raf((time) => {
+    if (window.__freeze) return
     const start = performance.now()
     try { callback(time) } finally { log.raf.push([Math.round(start * 10) / 10, Math.round((performance.now() - start) * 10) / 10]) }
   })
-  if (arm === 'noaa') {
+  if (arm === 'noaa' || arm === 'fixnoaa') {
     const get = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (kind, attributes) {
       return get.call(this, kind, /^webgl/.test(kind) ? { ...attributes, antialias: false } : attributes)
@@ -96,10 +103,24 @@ const trial = async (arm, rep) => {
     await page.addInitScript(instrument, prof ? 'prof' : arm)
     const t0 = Date.now()
     await page.goto(`http://127.0.0.1:${PORT}/?session=e2e&create=1&name=e2e&mode=survival`)
+    if (arm === 'blank') {
+      await page.goto(`http://127.0.0.1:${PORT}/404.html`)
+      await page.evaluate(() => {
+        document.body.innerHTML = '<canvas id="game-canvas" width="1280" height="720" style="position:fixed;inset:0" data-player-feet="0"></canvas>'
+        const gl = document.querySelector('#game-canvas').getContext('webgl2')
+        let frames = 0
+        const draw = () => { frames += 1; gl.clearColor(frames % 2, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); document.body.setAttribute('data-frames', String(frames)); requestAnimationFrame(draw) }
+        requestAnimationFrame(draw)
+      })
+      await sleep(1000)
+    } else {
     await page.waitForFunction(() => typeof window.__NERIMA_GAMES_QA__?.dispatch === 'function', undefined, { timeout: 30_000 })
     await page.evaluate(() => window.__NERIMA_GAMES_QA__.dispatch('gameplay', 'seedSmokeGroundingEncounter', null))
     await page.waitForFunction(() => document.querySelector('#game-canvas')?.getAttribute('data-player-grounded') === 'true', undefined, { timeout: 45_000, polling: 50 })
-    if (arm === 'settled') await sleep(20_000)
+    }
+    if (arm === 'hud') await page.addStyleTag({ content: 'body *:not(:has(#game-canvas)):not(#game-canvas){display:none!important}' })
+    if (arm === 'frozen') { await page.evaluate(() => { window.__freeze = true }); await sleep(1500) }
+    if (arm === 'trace') await browser.startTracing(page, { path: `${OUT}/trace-${rep}.json`, categories: ['toplevel', 'cc', 'viz', 'gpu', 'blink', 'mojom', 'ipc', 'input', 'scheduler', '__metadata'] })
     const cdp = prof ? await page.context().newCDPSession(page) : undefined
     const read = () => page.evaluate(() => ({ frames: Number(document.body.getAttribute('data-frames')), now: performance.now(), gl: structuredClone(window.__diag.gl), feet: document.querySelector('#game-canvas').getAttribute('data-player-feet') }))
     if (cdp !== undefined) {
@@ -117,6 +138,7 @@ const trial = async (arm, rep) => {
     }
     const after = await read()
     const th1 = threads(); const cpu1 = cpu(); const w1 = Date.now()
+    if (arm === 'trace') await browser.stopTracing()
     if (cdp !== undefined) {
       const { profile } = await cdp.send('Profiler.stop')
       writeFileSync(`${OUT}/${arm}-${rep}.cpuprofile`, JSON.stringify(profile))
@@ -140,12 +162,12 @@ try {
     for (let i = 0; i < ARMS.length; i += 1) {
       if (Date.now() - started > BUDGET_MS) { console.log('time budget reached'); break outer }
       const arm = ARMS[(i + rep * 3) % ARMS.length]
-      if (arm.startsWith('prof') && rep > 1) continue
+      if (TWICE.has(arm) && rep > 1) continue
       try {
         const row = await trial(arm, rep)
         rows.push(row)
-        const main = row.threads['renderer:CrRendererMain'] ?? row.threads['renderer:headless_shell'] ?? {}
-        console.log(`ROW ${arm} rep=${rep} df=${row.df} win=${row.winMs} fps=${(row.df / row.winMs * 1000).toFixed(2)} pre=${row.preMs} aa=${row.aa} mainRun=${main.runMs} mainWait=${main.waitMs} err=${row.errors.length}`)
+        const main = row.threads['renderer:chrome-headless'] ?? {}
+        console.log(`ROW ${arm} rep=${rep} df=${row.df} win=${row.winMs} fps=${(row.df / row.winMs * 1000).toFixed(2)} pre=${row.preMs} aa=${row.aa} mainRun=${main.runMs} mainWait=${main.waitMs} comp=${row.threads['renderer:Compositor']?.runMs} browser=${row.threads['browser:chrome-headless']?.runMs} err=${row.errors.length}`)
       } catch (error) { console.log(`FAIL ${arm} rep=${rep} ${String(error).slice(0, 300)}`); rows.push({ arm, rep, failed: String(error) }) }
     }
   }
