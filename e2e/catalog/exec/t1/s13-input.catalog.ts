@@ -90,6 +90,10 @@ const selectedSlot = (page: Page): Promise<number> =>
 const countOf = async (page: Page, item: string): Promise<number> =>
   (await snapshot(page)).inventory.slots.reduce((total, slot) => total + (slot?.item === item ? slot.count : 0), 0)
 
+/** The stack in the selected hotbar slot: the one a click, Q or a held button acts on. */
+const heldStack = async (page: Page): Promise<{ readonly item: string; readonly count: number } | null | undefined> =>
+  (await snapshot(page)).inventory.slots[await selectedSlot(page)]
+
 const breaks = async (page: Page): Promise<number> => Number(await canvas(page).getAttribute('data-breaks-completed') ?? 0)
 
 /** Holds the left button until the host has confirmed `count` broken blocks. */
@@ -232,12 +236,15 @@ test('B-06 one press of the left button hits a mob once', { tag: ['@catalog:t1/B
 test('B-07 right click places, and holding it draws a bow and eats', { tag: ['@catalog:t1/B-07'] }, async ({ page }) => {
   await enter(page, () => openStage(page, { items: [['cobblestone', 4], ['bow', 1], ['arrow', 4], ['bread', 4]], hungerPoints: 10 }))
   await lookAt(page, 0, -0.9)
+  // Each right click acts on the selected stack, so each step first observes which item that is.
+  await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 4 })
   await page.mouse.down({ button: 'right' })
   await page.mouse.up({ button: 'right' })
   await expect.poll(() => countOf(page, 'cobblestone')).toBe(3)
 
   await lookAt(page, 0, 0)
   await page.keyboard.press('Digit2')
+  await expect.poll(() => heldStack(page)).toMatchObject({ item: 'bow', count: 1 })
   await page.mouse.down({ button: 'right' })
   await advance(page, 1.2)
   expect(await countOf(page, 'arrow'), 'the arrow stays while the bow is drawn').toBe(4)
@@ -245,6 +252,7 @@ test('B-07 right click places, and holding it draws a bow and eats', { tag: ['@c
   await expect.poll(() => countOf(page, 'arrow')).toBe(3)
 
   await page.keyboard.press('Digit4')
+  await expect.poll(() => heldStack(page)).toMatchObject({ item: 'bread', count: 4 })
   await page.mouse.down({ button: 'right' })
   await advance(page, 2.5)
   await page.mouse.up({ button: 'right' })
@@ -305,8 +313,11 @@ test('B-10 E opens and closes the inventory, which stops movement and look', { t
 
 test('B-14 Q drops an item', { tag: ['@catalog:t1/B-14'] }, async ({ page }) => {
   await enter(page, () => openStage(page, { items: [['cobblestone', 3]] }))
+  // Q drops from the selected stack, so the check first observes that stack is the cobblestone.
+  await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 3 })
   await page.keyboard.press('KeyQ')
   await advance(page, 0.5)
+  await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 2 })
   expect(await countOf(page, 'cobblestone')).toBe(2)
 })
 
@@ -419,6 +430,7 @@ test('B-15 the gamepad sticks, every bound button and the dead zone', { tag: ['@
     await expect(body(page)).toHaveAttribute('data-inventory-open', 'false')
   }
   await lookAt(page, 0, -0.9)
+  await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 4 })
   await tap(6)
   await expect.poll(() => countOf(page, 'cobblestone')).toBe(3)
   const broken = await breaks(page)
