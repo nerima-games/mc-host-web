@@ -165,6 +165,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       detach: Effect.void,
       attached: Effect.succeed(true),
       observeChunk: () => Effect.succeed({ state: 'unobservable', visible: false }),
+      chunkStatistics: () => Effect.succeed(undefined),
     },
     enqueueRenderUpdate: () => {},
     streamLoaded: new Set(),
