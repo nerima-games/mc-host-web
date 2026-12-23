@@ -1042,7 +1042,10 @@ describe('tick post-frame gameplay processing', () => {
       Effect.runSync(harness.syncPlayerOwner())
       Effect.runSync(harness.world.chunkStore.setBlock(tablePosition, Option.getOrThrow(blockIdOf('crafting_table'))))
 
-      runTickPostFrameGameplay(harness.context, {
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+
+      runTickPostFrameGameplay({ ...harness.context, services }, {
         frame: harness.frame,
         movement: harness.movement,
         // The use route reads the post-frame pose, which the harness captured before the restore.
@@ -1050,6 +1053,7 @@ describe('tick post-frame gameplay processing', () => {
         nowSecs: MonotonicTimeSecs(2),
       })
 
+      expect(opened).toEqual([[true, 'craftingTable']])
       expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingBlockUses))).toEqual([{
         requestId: 'block-use-1',
         positionKey: '0,65,-2',
