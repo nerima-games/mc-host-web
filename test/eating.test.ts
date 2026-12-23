@@ -24,7 +24,7 @@ describe('eating clock', () => {
 
   const run = (ticks: number, started: Eating | undefined = startEating(0, 'bread')) => {
     const consumed: Array<string> = []
-    let eating = started
+    let eating: Eating | undefined = started
     for (let index = 0; index < ticks; index += 1) {
       const next = advanceEating(eating, hungry)
       eating = next.eating
