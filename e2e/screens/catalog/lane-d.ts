@@ -6,6 +6,7 @@ import type { ScreenEntry } from '../catalog'
 
 const HUD_ROOT = '#hud-root [data-mx-ui="hud"]'
 const STONE_BLOCK_ID = 2
+const CROSSHAIR = '[data-mx-ui="crosshair"]'
 /** Inside the first 15 s of the sunset warning, which starts 45 s before tick 18000. */
 const SUNSET_WARNING_TICK = 17_200
 
@@ -91,6 +92,18 @@ const debugEntry = (state: string, blockId: number, blockName: string): ScreenEn
   },
 })
 
+// The hit mark lasts 150 ms, so the page freezes itself as soon as the mark is drawn.
+const freezeOnCrosshairHit = (page: Page): Promise<void> => page.evaluate((selector) => {
+  const crosshair = document.querySelector(selector)
+  if (crosshair === null) throw new Error('missing crosshair')
+  new MutationObserver((_, observer) => {
+    if (!crosshair.hasAttribute('data-crosshair-hit')) return
+    observer.disconnect()
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: null) => Promise<unknown> }
+    void qa.dispatch('screens.debug', 'freeze', null)
+  }).observe(crosshair, { attributeFilter: ['data-crosshair-hit'] })
+}, CROSSHAIR)
+
 const HELD_TOOL = '[data-screen="S32"]'
 
 // The held item is drawn by WebGL, so these captures keep the world visible.
@@ -132,6 +145,29 @@ export const LANE_D: readonly ScreenEntry[] = [{
     await page.mouse.down()
     await expect(page.locator('[data-mx-ui="crosshair-progress"]')).toBeVisible()
     await freezeScreen(page)
+  },
+}, {
+  screen: 'S06',
+  state: 'combat',
+  title: 'S06 HUD · combat',
+  board: { png: 'docs/ux/design/png/S06-HUD.png', tweaks: { scene: 'combat' } },
+  spec: 'docs/ux/20-screens-play.md#S06',
+  how: 'Start a survival session, face a hostile mob and attack it until the hit mark shows.',
+  world: 'hidden',
+  root: HUD_ROOT,
+  arrange: async (page) => {
+    await startWorld(page)
+    await callQa(page, 'gameplay.spawnFullHealthEnderman')
+    await lockOnCanvas(page)
+    await freezeOnCrosshairHit(page)
+    const crosshair = page.locator(CROSSHAIR)
+    for (let attempt = 0; attempt < 10 && await crosshair.getAttribute('data-crosshair-hit') === null; attempt += 1) {
+      await callQa(page, 'gameplay.targetNearestHostile')
+      await page.mouse.down()
+      await page.waitForTimeout(250)
+      await page.mouse.up()
+    }
+    await expect(crosshair).toHaveAttribute('data-crosshair-hit', '')
   },
 }, {
   screen: 'S06',
