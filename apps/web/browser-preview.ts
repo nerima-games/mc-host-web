@@ -1,5 +1,5 @@
 /* oxlint-disable curly, func-names, init-declarations, max-statements, no-magic-numbers, no-ternary, no-undefined, prefer-const, sort-keys -- Lifecycle orchestration is intentionally kept linear; splitting it obscures rollback order. */
-import { Cause, Effect, Fiber, Option, Ref, Semaphore } from 'effect'
+import { Cause, Effect, Fiber, Option, Ref, References, Semaphore } from 'effect'
 import { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { requestNextFrameIfActive } from './frame-scheduling.js'
 
@@ -191,6 +191,7 @@ export const makeBrowserPreview = (
             frameRunning = false
             activeFrame = undefined
           })),
+          Effect.provideService(References.PreventSchedulerYield, true),
         )
         const tick: FrameRequestCallback = (timestamp) => {
           if (stopped) return
