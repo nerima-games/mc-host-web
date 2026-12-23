@@ -23,7 +23,9 @@ const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave' | 'giv
 // A frozen capture draws no frames, so text the host formats must be redrawn by the language switch itself.
 const expectEnglishWhenSwitched = async (page: Page, selector: string): Promise<void> => {
   await screensDebug(page, 'setLanguage', 'en')
-  await expect(page.locator(selector)).not.toContainText(/[\u3040-\u30ff\u4e00-\u9fff]/u)
+  // Views keep the text of their hidden panels, so only the rendered text counts.
+  await expect(page.locator(selector)).toContainText(/[A-Za-z]/u, { useInnerText: true })
+  await expect(page.locator(selector)).not.toContainText(/[\u3040-\u30ff\u4e00-\u9fff]/u, { useInnerText: true })
   await screensDebug(page, 'setLanguage', 'ja')
 }
 
