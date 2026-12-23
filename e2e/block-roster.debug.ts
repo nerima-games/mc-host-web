@@ -5,7 +5,7 @@ import { test } from './catalog/cases/measured'
 import { startGameSession } from './helpers/session'
 
 type Transport = {
-  readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
+  readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown; error?: unknown }>
 }
 
 test('every registered block is written to and read back from the loaded world', { tag: ['@ledger:content/block-types'] }, async ({ page }) => {
@@ -20,6 +20,10 @@ test('every registered block is written to and read back from the loaded world',
   const observed = await page.evaluate(async (names) => {
     const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as Transport
     const write = (block: string) => qa.dispatch('world.debug', 'setBlock', { block, x: 8, y: 63, z: 8 })
+    // A failed dispatch is reported in its block's row, with the error it carried.
+    const describe = (error: unknown): string => error instanceof Error
+      ? `${error.name}: ${error.message}; ${describe(error.cause)}`
+      : JSON.stringify(error, (_, value: unknown) => value instanceof Error ? describe(value) : value) ?? ''
     const results: Array<{ name: string; write: unknown; read: unknown }> = []
     for (const name of names) {
       // Writing air over air is not a write, so another block goes there first.
@@ -28,8 +32,8 @@ test('every registered block is written to and read back from the loaded world',
       const snapshot = await qa.dispatch('gameplay', 'snapshot', null)
       results.push({
         name,
-        write: written._tag === 'Success' ? (written.value as { _tag: string })._tag : written,
-        read: (snapshot.value as { target: { block: unknown } }).target.block,
+        write: written._tag === 'Success' ? (written.value as { _tag: string })._tag : describe(written.error),
+        read: snapshot._tag === 'Success' ? (snapshot.value as { target: { block: unknown } }).target.block : describe(snapshot.error),
       })
     }
     return results
