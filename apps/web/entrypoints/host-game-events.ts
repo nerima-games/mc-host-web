@@ -5,7 +5,6 @@ import {
   BlockAxis,
   blockPosition,
   blockPositionKeyOf,
-  blockTypeOfId,
   chunkCoordOfBlock,
   isEmpty,
   PositionAxis,
@@ -221,27 +220,11 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
       // read a portal's own interior as solid ground and "corrected" a
       // player already standing safely inside a freshly built one, dropping
       // them out of it and stranding the return trip.
-      //
-      // ONE EXPLICIT EXEMPTION REMAINS EVEN AFTER SWITCHING TO
-      // collisionShape, and it also needed the live round-trip test to
-      // surface: nether_portal's registry row sets no collisionShape of its
-      // own either, so it defaults to kernel's ordinary "full solid cube"
-      // the same as any other undeclared block. Nothing in mc-physics ever
-      // pushes a body OUT of a cell it is already standing in when the body
-      // did not cross into it during a step — the identical fact this
-      // fix's whole header is about — so a player TELEPORTED into a portal
-      // interior (every arrival here, and every QA restore) simply
-      // coexists with that "solid" cell harmlessly, which is how dwelling
-      // has ever worked at all. Treating it as an obstruction this fix
-      // must correct fights that coexistence instead of relying on it, so
-      // nether_portal is read as clear here regardless of its shape — the
-      // same block-type test stepPortalTravel's own `inPortal` uses.
       const isObstructed = (y: number) =>
         Effect.gen(function* () {
           const block = yield* plannedOrStoredBlock(cellInColumn(destination, y))
           if (block === undefined) return true
           if (isEmpty(block)) return false
-          if ((yield* Effect.fromResult(blockTypeOfId(block))) === 'nether_portal') return false
           return aabbOfCollisionShape(yield* Effect.fromResult(propertyOfBlockId(block, 'collisionShape'))) !== null
         })
       const clearAt = (y: number) => Effect.map(isObstructed(y), (obstructed) => !obstructed)
