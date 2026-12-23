@@ -32,7 +32,13 @@ type GameplaySnapshot = {
   readonly fall: {
     readonly grounded: boolean
   }
+  readonly environmentalContact: {
+    readonly simulationElapsedSecs: number
+  }
 }
+
+// Saturated regeneration heals once per this much simulation time.
+const SATURATED_REGEN_SECS = 0.5
 
 const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
@@ -53,7 +59,7 @@ test('a fed, standing player regenerates health over time after taking damage', 
 
   await page.evaluate(() => {
     const observation: {
-      samples: Array<{ vitals: GameplaySnapshot['vitals']; time: number }>
+      samples: Array<{ vitals: GameplaySnapshot['vitals']; simulationElapsedSecs: number }>
       error: string | null
     } = { samples: [], error: null }
     Object.assign(window, { healthObservation: observation })
@@ -68,7 +74,8 @@ test('a fed, standing player regenerates health over time after taking damage', 
         const health = value.vitals.healthPoints
         if (health < value.vitals.maxHealthPoints || observation.samples.length > 0) {
           if (observation.samples.at(-1)?.vitals.healthPoints !== health) {
-            observation.samples.push({ vitals: value.vitals, time: performance.now() })
+            const { simulationElapsedSecs } = value.environmentalContact
+            observation.samples.push({ vitals: value.vitals, simulationElapsedSecs })
           }
           if (health >= value.vitals.maxHealthPoints) return
         }
@@ -93,7 +100,7 @@ test('a fed, standing player regenerates health over time after taking damage', 
       frames: Number(document.body.getAttribute('data-frames')),
       value: (window as unknown as {
         healthObservation: {
-          samples: Array<{ vitals: GameplaySnapshot['vitals']; time: number }>
+          samples: Array<{ vitals: GameplaySnapshot['vitals']; simulationElapsedSecs: number }>
           error: string | null
         }
       }).healthObservation,
@@ -113,5 +120,9 @@ test('a fed, standing player regenerates health over time after taking damage', 
     damaged.vitals.healthPoints + 3,
     damaged.vitals.maxHealthPoints,
   ])
-  expect((lastHeals[2]?.time ?? 0) - (lastHeals[0]?.time ?? 0)).toBeGreaterThanOrEqual(800)
+  // A frame runs several ticks, so observations do not fall on the heals.
+  // The food timer counts from the latest heal, which dates it exactly.
+  const [first, last] = [lastHeals[0], lastHeals[2]].map((sample) =>
+    (sample?.simulationElapsedSecs ?? Number.NaN) - (sample?.vitals.foodTimerSecs ?? Number.NaN))
+  expect((last ?? Number.NaN) - (first ?? Number.NaN)).toBeCloseTo(2 * SATURATED_REGEN_SECS, 6)
 })

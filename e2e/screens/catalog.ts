@@ -1,7 +1,9 @@
-import { expect, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
-import { startGameSession } from '../helpers/session'
-import { dismissOnboarding, freezeScreen } from '../helpers/screens'
+import { LANE_A } from './catalog/lane-a'
+import { LANE_B } from './catalog/lane-b'
+import { LANE_C } from './catalog/lane-c'
+import { LANE_D } from './catalog/lane-d'
 
 export type ScreenEntry = {
   readonly screen: `S${string}`
@@ -12,25 +14,11 @@ export type ScreenEntry = {
   readonly how: string
   readonly world: 'hidden' | 'shown'
   readonly touch?: true
+  /** CSS selector for the element to capture. Set it when the screen does not carry both data-screen attributes. */
+  readonly root?: string
   readonly arrange: (page: Page) => Promise<void>
 }
 
 export const SCREEN_CATALOG_COMPLETE = false
 
-export const SCREEN_CATALOG: readonly ScreenEntry[] = [{
-  screen: 'S08',
-  state: 'default',
-  title: 'S08 Inventory · default',
-  board: { png: 'docs/ux/design/png/S08-Inventory.png', tweaks: {} },
-  spec: 'docs/ux/20-screens-play.md#S08',
-  how: 'Start a survival session and open the inventory.',
-  world: 'hidden',
-  arrange: async (page) => {
-    await startGameSession(page)
-    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-    await dismissOnboarding(page)
-    await page.keyboard.press('e')
-    await expect(page.locator('body')).toHaveAttribute('data-inventory-open', 'true')
-    await freezeScreen(page)
-  },
-}]
+export const SCREEN_CATALOG: readonly ScreenEntry[] = [...LANE_A, ...LANE_B, ...LANE_C, ...LANE_D]

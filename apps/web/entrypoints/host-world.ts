@@ -70,7 +70,7 @@ export const initializeHostOwners = async (context: {
   const { generatedWorld, loadedSessionState, failBoot } = context
   const generatedSpawnPose = await Effect.runPromise(generatedWorld.player.pose)
   const initialSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
-  const initialSpawnDimension = await Effect.runPromise(generatedWorld.player.dimension)
+  const initialSpawnDimension = 'overworld'
   const time = await Effect.runPromise(makeTimeService())
   const worldSpawn = await Effect.runPromise(makeWorldSpawnService())
   if (loadedSessionState === undefined) {

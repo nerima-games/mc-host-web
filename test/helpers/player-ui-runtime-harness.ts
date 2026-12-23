@@ -72,7 +72,9 @@ type PlayerUiRuntimeHarness = {
   }
   readonly views: {
     readonly inventoryView: PlayerUiRuntimeContext['inventoryView']
+    readonly craftingTableView: PlayerUiRuntimeContext['craftingTableView']
     readonly furnaceView: PlayerUiRuntimeContext['furnaceView']
+    readonly mountScreen: Mock
     readonly chestView: PlayerUiRuntimeContext['chestView']
     readonly anvilView: PlayerUiRuntimeContext['anvilView']
     readonly enchantingView: PlayerUiRuntimeContext['enchantingView']
@@ -242,7 +244,9 @@ export const createPlayerUiRuntimeHarness = (
     render: vi.fn(),
   })
   const inventoryView = makeView() as unknown as HarnessContext['inventoryView']
+  const craftingTableView = makeView() as unknown as HarnessContext['craftingTableView']
   const furnaceView = makeView() as unknown as HarnessContext['furnaceView']
+  const mountScreen = vi.fn()
   const chestView = makeView() as unknown as HarnessContext['chestView']
   const anvilView = makeView() as unknown as HarnessContext['anvilView']
   const enchantingView = makeView() as unknown as HarnessContext['enchantingView']
@@ -281,7 +285,9 @@ export const createPlayerUiRuntimeHarness = (
       enchanting: { label: 'Enchanting', width: 3, height: 1 },
     },
     inventoryView,
+    craftingTableView,
     furnaceView,
+    mountScreen,
     chestView,
     anvilView,
     enchantingView,
@@ -467,7 +473,7 @@ export const createPlayerUiRuntimeHarness = (
     context,
     runtime,
     elements: { body, document, inventoryParent, touchControlsParent, swimmingHud, canvas, requestedFrames },
-    views: { inventoryView, furnaceView, chestView, anvilView, enchantingView, renderHud },
+    views: { inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, renderHud },
     calls: { sendFacilityCommand, sendInventoryCommand, requestCrafting, writeBlocks },
     addPlayerStack,
     makeSlot,

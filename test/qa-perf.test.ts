@@ -12,7 +12,12 @@ const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: bo
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: WorldId('perf-qa-test'), owners: gameplayOwnerRegistrations() }))
   const base = await Effect.runPromise(makeInMemoryWorld<MobBehaviour>())
   const world = await Effect.runPromise(makeOwnerBackedWorld({ coordinator, world: base, ownerIds: { player: GAMEPLAY_PLAYER_OWNER_ID, playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, vitals: GAMEPLAY_VITALS_OWNER_ID, entities: GAMEPLAY_ENTITIES_OWNER_ID } }))
-  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {} }) : [])]
+  const source = {
+    pose: world.player.pose,
+    distance: () => 1,
+    attachment: () => ({ observeChunk: (chunk: { cx: number; cz: number }) => Effect.succeed({ state: chunk.cx === 0 ? 'meshed' as const : 'uploaded' as const, visible: true }) }),
+  }
+  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {} }) : [])]
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
   const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
   installQaDispatch(target, bridge)
@@ -30,6 +35,16 @@ describe('performance QA', () => {
     expect(f.transport.stateChangingQaCommands).toBe(0)
     const unsupported = await fixture(undefined, false)
     expect(await unsupported.dispatch('perf', 'memory', null)).toMatchObject({ _tag: 'Success', value: { available: false, startBytes: null, nowBytes: null, ratio: null } })
+  })
+  it('reports the upload state of every column around the player without counting a command', async () => {
+    const f = await fixture(undefined, false)
+    const { feetPosition } = await Effect.runPromise(f.world.player.pose)
+    const center = { cx: Math.floor(feetPosition.x / 16), cz: Math.floor(feetPosition.z / 16) }
+    const result = await f.dispatch('perf', 'columns', null) as { value: { center: unknown; distance: number; columns: Record<string, string> } }
+    expect(result.value).toMatchObject({ center, distance: 1 })
+    expect(Object.keys(result.value.columns)).toHaveLength(9)
+    for (const [key, state] of Object.entries(result.value.columns)) expect(state, key).toBe(key.startsWith('0,') ? 'meshed' : 'uploaded')
+    expect(f.transport.stateChangingQaCommands).toBe(0)
   })
   it('moves relative to the current pose and counts every command', async () => {
     const f = await fixture(undefined, true)

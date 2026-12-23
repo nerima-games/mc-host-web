@@ -1980,6 +1980,24 @@ export type LoadedSessionChunks = {
   readonly chunks: ReadonlyArray<DimensionChunk>
 }
 
+/** Read and decode every chunk the manifest names, in manifest order. */
+export const loadSessionChunks = (
+  head: SessionHead,
+): Effect.Effect<ReadonlyArray<DimensionChunk>, SessionPersistenceError, StoragePort> =>
+  Effect.forEach(head.chunks, (entry) =>
+    Effect.gen(function* () {
+      const loaded = yield* loadFrom(CHUNK_FORMAT, SaveKey(entry.key))
+      if (Option.isNone(loaded)) {
+        return yield* new SessionManifestError({
+          reason: 'missing-chunk',
+          dimension: entry.dimension,
+          coord: entry.coord,
+          key: entry.key,
+        })
+      }
+      return { dimension: entry.dimension, chunk: chunkSnapshotOf(loaded.value) }
+    }))
+
 /** Validate and preload the manifest so streaming never reaches asynchronous storage. */
 export const makeSessionChunkSource = (
   head: SessionHead,
@@ -1997,22 +2015,9 @@ export const makeSessionChunkSource = (
       })
     }
 
-    const savedChunks = new Map<string, DimensionChunk>()
-    for (const entry of head.chunks) {
-      const loaded = yield* loadFrom(CHUNK_FORMAT, SaveKey(entry.key))
-      if (Option.isNone(loaded)) {
-        return yield* new SessionManifestError({
-          reason: 'missing-chunk',
-          dimension: entry.dimension,
-          coord: entry.coord,
-          key: entry.key,
-        })
-      }
-      savedChunks.set(coordId(entry.dimension, entry.coord), {
-        dimension: entry.dimension,
-        chunk: chunkSnapshotOf(loaded.value),
-      })
-    }
+    const savedChunks = new Map(
+      (yield* loadSessionChunks(head)).map((saved) => [coordId(saved.dimension, saved.chunk.coord), saved]),
+    )
 
     return {
       source: (coord) => {

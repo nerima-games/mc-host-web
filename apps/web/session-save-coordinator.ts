@@ -58,7 +58,9 @@ export type SessionSavePublication<State> = {
   readonly chunks: ReadonlyArray<DimensionChunk>
 }
 
-export type SessionSaveCoordinator = {
+export type SessionSaveCoordinator<State = unknown> = {
+  /** The consistent cut the next save would publish. Reading it saves nothing. */
+  readonly capture: () => Promise<SessionSavePublication<State>>
   readonly retainChunk: (chunk: DimensionChunk) => void
   readonly requestSave: () => Promise<void>
   readonly knownChunkCount: () => number
@@ -125,7 +127,7 @@ const dimensionChunkSnapshotOf = ({ dimension, chunk }: DimensionChunk): Dimensi
 
 export const createSessionSaveCoordinator = <State>(
   options: SessionSaveCoordinatorOptions<State>,
-): SessionSaveCoordinator => {
+): SessionSaveCoordinator<State> => {
   let knownChunks = new Map(
     [...options.initialKnownChunks].map((chunk) => [coordId(chunk), dimensionChunkSnapshotOf(chunk)]),
   )
@@ -146,7 +148,7 @@ export const createSessionSaveCoordinator = <State>(
     options.onRetainedChunk?.(chunk)
   }
 
-  const publishOnce = async (): Promise<void> => {
+  const captureSnapshot = async () => {
     type ValidatedSnapshot = {
       readonly retainedCapture: Array<
         [string, { readonly chunk: DimensionChunk; readonly version: number }]
@@ -183,7 +185,13 @@ export const createSessionSaveCoordinator = <State>(
     }
     for (const chunk of residents) merged.set(coordId(chunk), dimensionChunkSnapshotOf(chunk))
 
-    await options.publish({ state, chunks: [...merged.values()] })
+    const publication: SessionSavePublication<State> = { state, chunks: [...merged.values()] }
+    return { publication, merged, retainedCapture, stateGeneration }
+  }
+
+  const publishOnce = async (): Promise<void> => {
+    const { publication, merged, retainedCapture, stateGeneration } = await captureSnapshot()
+    await options.publish(publication)
 
     knownChunks = new Map(
       [...merged.entries()].map(([key, chunk]) => [key, dimensionChunkSnapshotOf(chunk)]),
@@ -224,6 +232,7 @@ export const createSessionSaveCoordinator = <State>(
     })
 
   return {
+    capture: async () => (await captureSnapshot()).publication,
     retainChunk,
     requestSave,
     knownChunkCount: () => knownChunks.size,

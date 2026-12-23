@@ -20,7 +20,7 @@ const setPointerLocked = (page: Page, locked: boolean): Promise<void> => page.ev
 test('first-run title controls stay dismissed after reload and reopen from Controls', { tag: ['@ledger:ux/onboarding'] }, async ({ page }) => {
   await page.goto('/')
   const title = page.getByTestId('title-screen')
-  const controls = title.getByRole('button', { name: 'Controls', exact: true })
+  const controls = title.getByRole('button', { name: '操作方法', exact: true })
   const onboarding = title.getByRole('region', { name: 'かんたん操作ガイド' })
 
   await expect(onboarding).toBeVisible()
@@ -45,7 +45,7 @@ test('a short title viewport scrolls to reachable Controls and dismissal buttons
   await page.setViewportSize({ width: 800, height: 320 })
   await page.goto('/')
   const title = page.getByTestId('title-screen')
-  const controls = title.getByRole('button', { name: 'Controls', exact: true })
+  const controls = title.getByRole('button', { name: '操作方法', exact: true })
   const onboarding = title.getByRole('region', { name: 'かんたん操作ガイド' })
 
   await expect(onboarding).toBeVisible()
