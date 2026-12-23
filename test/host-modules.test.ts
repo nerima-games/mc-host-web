@@ -125,7 +125,7 @@ const makeHostWithInitial = (initial: GameplayOwnerInitialState) => Effect.gen(f
     owners: yield* Effect.fromResult(gameplayOwnerRegistrations(initial)),
     chunkStores,
   })
-  const generated = yield* makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' })
+  const generated = yield* makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 })
   const owned = yield* makeOwnerBackedHost({
     coordinator: hostWorldWrite.coordinator,
     world: generated,
