@@ -40,7 +40,7 @@ const columnRuns = (chunk: ReadonlyChunk, lx: number, lz: number): ObservedColum
     if (run?.[0] === id) run[1] += 1
     else ids.push([id, 1])
   }
-  return ids.map(([id, height]) => [Result.getOrThrow(blockTypeOfId(BlockId(id))), height])
+  return ids.map(([id, height]) => [Result.getOrThrow(blockTypeOfId(BlockId(id)))!, height])
 }
 
 export const observeLoadedChunks = (
