@@ -313,7 +313,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     setInventoryOpen: () => undefined,
     setBrewingOpen: () => undefined,
     setFishingResult: (result: string) => fishingResults.push(result),
-    markSessionDirty: (change) => { dirtyMarks.push(change) },
+    markSessionDirty: (change?: 'continuous') => { dirtyMarks.push(change) },
     sendVitalsCommand: () => undefined,
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
