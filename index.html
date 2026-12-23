@@ -240,7 +240,7 @@
       #multiplayer-chat {
         position: fixed;
         left: 18px;
-        bottom: 18px;
+        bottom: 170px;
         z-index: 40;
         width: min(460px, calc(100vw - 36px));
       }
@@ -375,12 +375,98 @@
         pointer-events: auto;
       }
 
-      /* mx-ui pins the goal panel to the top left, over the HUD. In flow it starts below the
-         HUD however many rows that shows. */
-      #hud-root [data-mx-ui="goal-tracker"] {
-        position: static !important;
-        width: 300px !important;
-        margin: 8px 18px 0 auto;
+      /* mx-ui places nothing in the HUD. It stacks at the bottom centre
+         (docs/ux/20-screens-play.md S06), which leaves the top left to the goal panel. */
+      #hud-root {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        box-sizing: border-box;
+        padding-bottom: 8px;
+      }
+
+      #hud-root [data-mx-ui="hud"] {
+        display: flex;
+        flex-direction: column;
+        width: min(536px, 100%);
+      }
+
+      #hud-root [data-mx-ui="time-cue"],
+      #hud-root #swimming-hud {
+        order: -1;
+      }
+
+      #hud-root [data-mx-ui="vitals"] {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-areas:
+          "absorption ."
+          "armor oxygen"
+          "heart shank";
+      }
+
+      #hud-root [data-mx-ui="absorption-row"] { grid-area: absorption; }
+      #hud-root [data-mx-ui="armor-row"] { grid-area: armor; }
+      #hud-root [data-mx-ui="heart-row"] { grid-area: heart; }
+      #hud-root [data-mx-ui="oxygen-row"] { grid-area: oxygen; justify-self: end; }
+      #hud-root [data-mx-ui="shank-row"] { grid-area: shank; justify-self: end; }
+
+      #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
+        zoom: 0.5625;
+      }
+
+      #hud-root [data-mx-ui="hotbar-radio-group"] {
+        column-gap: 4px;
+      }
+
+      #hud-root [data-mx-ui="hotbar"] [data-mx-ui="slot"] {
+        min-width: 0 !important;
+        height: 56px;
+        padding: 0;
+      }
+
+      #hud-root [data-mx-ui="sunset-warning"] {
+        top: 88px;
+        left: 50%;
+        width: min(512px, 100%);
+        transform: translateX(-50%);
+      }
+
+      /* Touch buttons hold the bottom corners, and the pause button the top left. */
+      body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="hud"] {
+        width: min(340px, calc(100% - 440px));
+      }
+
+      /* Ten icons have to fit in half of the narrower touch HUD. */
+      @media (min-width: 700px) {
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
+          zoom: 0.5;
+        }
+      }
+
+      body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="hotbar"] [data-mx-ui="slot"] {
+        height: 36px;
+      }
+
+      body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+        top: 64px !important;
+      }
+
+      @media (max-width: 599px) {
+        body:has(#touch-controls:not([hidden])) #hud-root {
+          padding-bottom: 134px;
+        }
+
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="hud"] {
+          width: 100%;
+        }
+      }
+
+      @media (max-width: 699px) {
+        #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
+          zoom: 0.34375;
+        }
       }
 
       @media (max-width: 699px), (max-height: 499px) {
@@ -401,46 +487,33 @@
         }
       }
 
-      /* A narrow screen has the crosshair under the HUD, so the panel sits at the bottom. */
-      @media (max-width: 699px) {
-        #hud-root [data-mx-ui="goal-tracker"] {
-          position: fixed !important;
-          top: auto !important;
-          left: auto !important;
-          right: 18px;
-          bottom: 18px;
-          width: min(300px, calc(100% - 36px)) !important;
-          margin: 0;
-        }
-
+      /* On a short landscape touch screen the panel drops to the crosshair's height,
+         so it stops short of the centre. */
+      @media (max-height: 499px) {
         body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
-          bottom: 134px;
+          box-sizing: border-box;
+          width: min(300px, calc(50vw - 40px)) !important;
         }
       }
 
-      /* A short screen has no room below the crosshair, so the panel sits to its right,
-         clear of the touch buttons. */
-      @media (max-height: 499px) and (min-width: 600px) {
-        #hud-root [data-mx-ui="goal-tracker"] {
-          position: static !important;
-          width: min(300px, calc(50% - 36px)) !important;
-          margin: 8px 0 0 calc(50% + 18px);
-        }
-
+      /* Too narrow for the panel beside the button that reopens the guide. */
+      @media (max-width: 439px) {
+        #hud-root [data-mx-ui="goal-tracker"],
         body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
-          width: min(300px, calc(50% - 188px)) !important;
+          top: 96px !important;
         }
       }
 
       /* Narrow and short with touch: the only room below the crosshair is between the
          movement buttons and the action buttons. */
       @media (max-width: 599px) and (max-height: 499px) {
-        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
-          box-sizing: border-box;
-          left: calc(max(18px, env(safe-area-inset-left)) + 196px) !important;
-          right: calc(max(18px, env(safe-area-inset-right)) + 142px);
-          bottom: 4px;
-          width: auto !important;
+        body:has(#touch-controls:not([hidden])) #hud-root {
+          padding: 0 calc(max(18px, env(safe-area-inset-right)) + 130px) 4px
+            calc(max(18px, env(safe-area-inset-left)) + 176px);
+        }
+
+        #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
+          zoom: 0.25;
         }
       }
 
@@ -662,7 +735,7 @@
       #sound-captions {
         position: fixed;
         right: 18px;
-        bottom: 52px;
+        bottom: 170px;
         z-index: 25;
         pointer-events: none;
       }
@@ -699,24 +772,33 @@
         content: "Oxygen ";
       }
 
-      /* Below the boot, multiplayer, and touch menu controls on the left edge,
-         below the HUD's stacked top rows and clear of the bottom-left chat. */
+      /* At the top right: the goal panel has the top left and the HUD the bottom. */
       #session-onboarding {
         position: fixed;
-        top: 176px;
-        left: max(18px, env(safe-area-inset-left));
+        top: 24px;
+        right: max(18px, env(safe-area-inset-right));
         z-index: 27;
         display: grid;
-        justify-items: start;
+        justify-items: end;
         gap: 6px;
         width: min(360px, calc(100vw - 36px));
-        max-height: max(120px, calc(100vh - 300px));
+        max-height: max(120px, calc(100vh - 200px));
         overflow-y: auto;
         pointer-events: none;
       }
 
       #session-onboarding > * {
         pointer-events: auto;
+      }
+
+      /* The touch look surface covers the right of the screen, and the menu buttons
+         the top left. */
+      body:has(#touch-controls:not([hidden])) #session-onboarding {
+        z-index: 36;
+      }
+
+      body:has(#touch-controls:not([hidden])) #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) {
+        top: 64px;
       }
 
       #session-onboarding [data-mx-ui="onboarding"] {
