@@ -78,19 +78,20 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   let crashed = false
   let acceptPlayWithoutSaving: (() => void) | undefined
   let saveFailed = false
+  /** Settles when the save the crash started has succeeded or failed. */
+  let crashSave: Promise<boolean> | undefined
+  let destination: 'reload' | 'title' = 'reload'
 
-  const saveSession = async (): Promise<void> => {
-    if (session === undefined) return
-    try {
-      await session.save()
-    } catch (error: unknown) {
-      console.error('[mc-compose] the session could not be saved before leaving', error)
-    }
+  const leave = (): void => {
+    // A crashed session keeps running until nothing more has to be read from it.
+    if (crashed) session?.stop()
+    if (destination === 'title') window.location.assign('./')
+    else window.location.reload()
   }
   const view = createStartupErrorView(document, parent, {
     retry: () => window.location.reload(),
     playWithoutSaving: () => acceptPlayWithoutSaving?.(),
-    toTitle: () => window.location.assign('./'),
+    toTitle: () => { void leaveForTitle() },
     copyDetails: (details) => {
       window.navigator.clipboard.writeText(details).catch((error: unknown) => {
         console.error('[mc-compose] the error details could not be copied', error)
@@ -104,7 +105,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   const saveFailure = createQuitView(document, parent, {
     retry: () => { void saveThenReload() },
     exportThenQuit: () => { void exportThenReload() },
-    quitWithoutSaving: () => window.location.reload(),
+    quitWithoutSaving: () => leave(),
     // These belong to the cleanup and done phases, which this view never renders.
     reload: () => {},
     toTitle: () => {},
@@ -117,34 +118,57 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
       showSaveFailure(error)
       return
     }
-    window.location.reload()
+    leave()
   }
   const exportThenReload = async (): Promise<void> => {
+    const crashedBefore = crashed
     const exported = await session?.exportWorld()
     // A crash that arrived during the export keeps its screen.
-    if (exported === undefined || crashed) return
+    if (exported === undefined || crashed !== crashedBefore) return
     if (Result.isFailure(exported)) {
       showSaveFailure(new Error(exported.failure))
       return
     }
-    window.location.reload()
+    leave()
   }
-  const showSaveFailure = (error: unknown): void => {
-    // A crash is the last screen of the document.
-    if (crashed) return
-    saveFailed = true
+  const renderQuit = (phase: 'running' | 'failed', reason: string): void => {
     view.render(undefined)
     parent.hidden = false
     saveFailure.render({
       mode: 'single',
-      phase: 'failed',
+      phase,
       step: 0,
       worldName: text(session?.worldName() ?? ''),
-      reason: text(error instanceof Error ? error.message : String(error)),
+      reason: text(reason),
       lastSave: text(lastSave()),
       chunksDone: noChunks,
       chunksTotal: noChunks,
     })
+  }
+  const showSaveFailure = (error: unknown): void => {
+    saveFailed = true
+    renderQuit('failed', error instanceof Error ? error.message : String(error))
+  }
+  const saveAfterCrash = async (): Promise<boolean> => {
+    if (session === undefined) return true
+    try {
+      await session.save()
+    } catch (error: unknown) {
+      console.error('[mc-compose] the crashed session could not be saved', error)
+      showSaveFailure(error)
+      return false
+    }
+    session.stop()
+    return true
+  }
+  const leaveForTitle = async (): Promise<void> => {
+    destination = 'title'
+    if (crashSave !== undefined) {
+      // The em dash is never shown: only the failed phase prints a reason.
+      if (session !== undefined && !saveFailed) renderQuit('running', '—')
+      if (!await crashSave) return
+    }
+    window.location.assign('./')
   }
   const show = (model: StartupErrorModel | undefined): void => {
     // A crash is the last screen of the document; a later notice must not replace it,
@@ -202,7 +226,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     }
     show(model)
     crashed = true
-    void saveSession().then(() => session?.stop())
+    crashSave = saveAfterCrash()
   }
 
   const watchUncaughtErrors = (): void => {

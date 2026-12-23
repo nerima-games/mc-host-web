@@ -24,11 +24,12 @@ import { createHostStartup } from '../apps/web/entrypoints/host-startup-errors'
 
 const makeStartup = () => {
   const reload = vi.fn()
+  const assign = vi.fn()
   const document = { body: { getAttribute: () => 'session' } } as unknown as Document
-  const window = { addEventListener: () => {}, location: { reload } } as unknown as globalThis.Window & typeof globalThis
+  const window = { addEventListener: () => {}, location: { reload, assign } } as unknown as globalThis.Window & typeof globalThis
   const parent = { hidden: true } as unknown as HTMLElement
   const startup = createHostStartup({ document, window, parent, version: '1.0.0', worldSeed: 1 })
-  return { startup, reload, parent }
+  return { startup, reload, assign, parent }
 }
 
 const hooks = (save: () => Promise<void>, exportWorld = async (): Promise<Result.Result<void, string>> => Result.succeed(undefined)) =>
@@ -66,6 +67,52 @@ describe('host startup errors', () => {
 
     views.quit?.callbacks.exportThenQuit()
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps a crashed session alive for a retry when its save fails', async () => {
+    const { startup, reload } = makeStartup()
+    const save = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('quota')).mockResolvedValue()
+    const session = hooks(save)
+    startup.attachSession(session)
+
+    startup.crash('unexpected')
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed', reason: 'quota' })))
+    expect(session.stop).not.toHaveBeenCalled()
+
+    views.quit?.callbacks.retry()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(session.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves for the title after a crash only once the save has finished', async () => {
+    const { startup, assign } = makeStartup()
+    let finish = (): void => {}
+    startup.attachSession(hooks(() => new Promise<void>((resolve) => { finish = resolve })))
+    startup.crash('unexpected')
+
+    views.startup?.callbacks.toTitle()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(assign).not.toHaveBeenCalled()
+    expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'running', step: 0 }))
+
+    finish()
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith('./'))
+  })
+
+  it('stays on the failure when the crash save fails after the title was asked for', async () => {
+    const { startup, assign, reload } = makeStartup()
+    let fail = (_error: Error): void => {}
+    startup.attachSession(hooks(() => new Promise<void>((_resolve, reject) => { fail = reject })))
+    startup.crash('unexpected')
+    views.startup?.callbacks.toTitle()
+
+    fail(new Error('quota'))
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed' })))
+    expect(assign).not.toHaveBeenCalled()
+
+    views.quit?.callbacks.exportThenQuit()
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith('./'))
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('stops a session that is attached after the crash', () => {
