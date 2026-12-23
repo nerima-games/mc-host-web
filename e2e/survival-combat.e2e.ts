@@ -656,7 +656,7 @@ test('eats the selected potato through a right-click use action', { tag: CATALOG
   expect(potatoesBefore).toBe(2)
 
   await grantPointerLock(page)
-  await canvas.click({ button: 'right' })
+  await page.mouse.down({ button: 'right' })
 
   await expect.poll(async () => {
     const current = await snapshot(page)
@@ -668,6 +668,7 @@ test('eats the selected potato through a right-click use action', { tag: CATALOG
     potatoes: potatoesBefore - 1,
     hungerPoints: seeded.vitals.hungerPoints + 1,
   })
+  await page.mouse.up({ button: 'right' })
 
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])

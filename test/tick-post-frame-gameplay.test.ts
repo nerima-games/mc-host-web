@@ -1724,7 +1724,7 @@ describe('eating by holding the use button', () => {
   const queuedItemUses = (harness: Harness) =>
     Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))
 
-  const lookAt = (harness: Harness, block: 'stone' | 'farmland') => {
+  const lookAt = (harness: Harness, block: 'stone' | 'farmland' | 'door') => {
     const target = blockPosition(0, 65, -2)
     Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
     Effect.runSync(harness.world.player.restore({
@@ -1770,6 +1770,15 @@ describe('eating by holding the use button', () => {
       holdUse(harness, TICKS_TO_EAT)
 
       expect(queuedItemUses(harness)).toMatchObject([{ action: 'EatFood', heldItem: 'potato' }])
+    })
+  })
+
+  it('does not eat food used on a door', async () => {
+    await withHarness({ selectedItem: 'bread', hungry: true }, (harness) => {
+      lookAt(harness, 'door')
+      holdUse(harness, TICKS_TO_EAT)
+
+      expect(queuedItemUses(harness)).toEqual([])
     })
   })
 

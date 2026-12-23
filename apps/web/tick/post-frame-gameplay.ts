@@ -643,7 +643,7 @@ export const runTickPostFrameGameplay = (
               dimension: Effect.runSync(playerApi.dimension),
             })
           }
-        } else {
+        } else if (route?.kind !== 'door') {
           state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
         }
         shouldAttemptPlacement = false
