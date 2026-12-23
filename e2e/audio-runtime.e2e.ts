@@ -73,3 +73,34 @@ test('unlocks Web Audio and schedules a player-hurt node from a game event', { t
   }))
   expect(faults).toEqual({ consoleErrors: [], pageErrors: [] })
 })
+
+const cueCount = (audio: AudioSnapshot, cueId: string): number =>
+  audio.cueIds.filter((id) => id === cueId).length
+
+test('rings blockBreak once when a Creative break completes', { tag: CATALOG_TAGS }, async ({ page }) => {
+  const faults = watchForFaults(page)
+  await page.goto('/?session=audio-creative-break&create=1&name=audio-creative-break&mode=creative')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
+
+  const canvas = page.locator('#game-canvas')
+  await canvas.hover()
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => document.querySelector('#game-canvas') })
+    document.dispatchEvent(new Event('pointerlockchange'))
+  })
+
+  const before = await callQa<AudioSnapshot>(page, 'audio.snapshot')
+  await callQa(page, 'gameplay.seedCreativeBreakEncounter')
+  const completedBefore = Number(await canvas.getAttribute('data-breaks-completed'))
+  await page.mouse.down({ button: 'left' })
+  try {
+    await expect.poll(async () => Number(await canvas.getAttribute('data-breaks-completed')), { timeout: 60_000 })
+      .toBe(completedBefore + 1)
+  } finally {
+    await page.mouse.up({ button: 'left' })
+  }
+
+  const after = await callQa<AudioSnapshot>(page, 'audio.snapshot')
+  expect(cueCount(after, 'blockBreak') - cueCount(before, 'blockBreak')).toBe(1)
+  expect(faults).toEqual({ consoleErrors: [], pageErrors: [] })
+})

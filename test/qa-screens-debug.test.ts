@@ -29,11 +29,12 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   const freeze = vi.fn()
   const unfreeze = vi.fn()
   const flushHold = createScreensFlushHold()
+  const saveHold = createScreensFlushHold('holdSave')
   const setPointerState = vi.fn()
   const setLanguage = vi.fn()
   const markSessionDirty = vi.fn()
   const renderPlayerUi = vi.fn()
-  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold, setPointerState, setLanguage, freeze, unfreeze,
+  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold, saveHold, setPointerState, setLanguage, freeze, unfreeze,
     getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next },
     atFrameBoundaryEffect, markSessionDirty, renderPlayerUi,
   })

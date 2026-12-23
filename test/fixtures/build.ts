@@ -69,7 +69,7 @@ const STAGE_MIN_FLOOR_Y = 66
 const REVISION = 'fixture-r1'
 const WORLD_HEIGHT = 256
 
-export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05'
+export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05' | 'J06' | 'J07' | 'J08'
 
 /** One IndexedDB record of the `saves` store, exactly as mc-save's adapter writes it. */
 export type FixtureRecord = {
@@ -476,6 +476,54 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
       world.set(10, floorY + 1, 8, blockId('furnace'))
     },
   },
+  J06: {
+    sessionName: 'J06 Sheep And Coal',
+    player: { x: 8.5, z: 8.5, yawRadians: 0 },
+    items: [stack('wooden_pickaxe', 1), stack('stone_sword', 1), stack('oak_log', 2)],
+    entities: [
+      { kind: 'sheep', x: 6.5, z: 6.5, persistent: true },
+      { kind: 'sheep', x: 8.5, z: 6.5, persistent: true },
+      { kind: 'sheep', x: 10.5, z: 6.5, persistent: true },
+    ],
+    furnaces: [],
+    ticks: MORNING_TICKS,
+    villagers: false,
+    pad: true,
+    build: (world, floorY) => {
+      wall(world, floorY, [5, 4], [11, 11], 2, blockId('oak_planks'))
+      world.set(10, floorY + 1, 8, blockId('crafting_table'))
+      world.set(6, floorY + 1, 8, blockId('coal_ore'))
+    },
+  },
+  J07: {
+    sessionName: 'J07 Wool Before Night',
+    player: { x: 8.5, z: 8.5, yawRadians: 0 },
+    items: [stack('torch', 4), stack('wool', 3), stack('oak_planks', 3)],
+    entities: [],
+    furnaces: [],
+    // Twenty seconds before night (0.75 of the 24000-tick day), so the section waits and then sleeps.
+    ticks: 17_600,
+    villagers: false,
+    pad: true,
+    build: (world, floorY) => {
+      world.set(10, floorY + 1, 8, blockId('crafting_table'))
+    },
+  },
+  J08: {
+    sessionName: 'J08 Iron Vein',
+    player: { x: 8.5, z: 8.5, yawRadians: 0 },
+    items: [stack('stone_pickaxe', 1), stack('coal', 2), stack('oak_log', 2)],
+    entities: [],
+    furnaces: [{ x: 10, z: 8, state: Result.getOrThrow(emptyFurnaceState()) }],
+    ticks: MORNING_TICKS,
+    villagers: false,
+    pad: true,
+    build: (world, floorY) => {
+      world.fill([7, floorY + 1, 6], [9, floorY + 1, 6], blockId('iron_ore'))
+      world.set(10, floorY + 1, 8, blockId('furnace'))
+      world.set(6, floorY + 1, 8, blockId('crafting_table'))
+    },
+  },
 }
 
 const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
@@ -488,6 +536,9 @@ const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
   J01: ['J1', 'J2', 'J3'],
   J04: ['J4'],
   J05: ['J5'],
+  J06: ['J6'],
+  J07: ['J7'],
+  J08: ['J8'],
 }
 
 const sessionIdOf = (id: FixtureId): string => `fixture-${id.toLowerCase()}`
@@ -540,7 +591,7 @@ const render = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05']
+export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05', 'J06', 'J07', 'J08']
 
 const hostPackages = (): Readonly<Record<string, string>> => {
   const manifest = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {

@@ -3,7 +3,8 @@ import {
   furnaceAdvanceChanged,
   type FurnaceAdvancePlan,
 } from '@nerima-games/mx-gameplay'
-import type { FurnaceState } from '@nerima-games/mc-sim'
+import type { ItemType } from '@nerima-games/mc-kernel'
+import { VANILLA_SMELTING_RECIPES, type FurnaceState } from '@nerima-games/mc-sim'
 
 export type FurnaceRuntimeOutcome = {
   readonly _tag: 'Applied' | 'Stale'
@@ -28,4 +29,13 @@ export const advanceFurnaceRuntime = (
       ? plan.deferredSecs
       : plan.advancedSecs + plan.deferredSecs,
   }
+}
+
+// Recipes sharing an output carry the same experience, so the removed item alone determines it and
+// the furnace saves no counter. A fractional total is the chance of one more point, as in
+// https://minecraft.wiki/w/Smelting?oldid=3944313
+export const furnaceExperience = (output: ItemType, count: number, roll: number): number => {
+  const total = count * (VANILLA_SMELTING_RECIPES.find((recipe) => recipe.output.item === output)?.experience ?? 0)
+  const whole = Math.floor(total)
+  return roll < total - whole ? whole + 1 : whole
 }
