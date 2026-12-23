@@ -189,6 +189,7 @@ import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTr
 import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { makeRedstoneNamespace } from './qa-redstone'
+import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
@@ -327,6 +328,7 @@ import {
   installPlayerQaSurface,
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
+import { createHitFeedback } from './tick/hit-feedback'
 import { mutableState } from './mutable-state'
 import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations } from './entrypoints/host-tick-wiring'
 import type { H5aTickContext } from './tick/h5a-context'
@@ -711,6 +713,13 @@ const bootGame = async (
     DomainEventBusLayer(Schema.decodeUnknownSync(EventSubscriberCapacitySchema)(256)),
     gameplayScope,
   ))
+  const hitFeedback = createHitFeedback({
+    document,
+    parent: hudParent,
+    renderer: worldRenderer,
+    dimension: () => currentChunkContext.dimension,
+    language: () => playerSettingsWrites.applied.language,
+  })
   const gameplayCommit = await Effect.runPromise(makeHostGameplayCommit({
     coordinator: hostWorldWrite.coordinator,
     brewingService: gameplayBrewingService,
@@ -720,7 +729,7 @@ const bootGame = async (
         Effect.tap((plan) => plan.changes.length === 0 ? Effect.void : Effect.sync(() => markSessionDirty())),
       ),
     },
-    eventBus: Context.get(gameplayEventContext, DomainEventBus),
+    eventBus: hitFeedback.observeBus(Context.get(gameplayEventContext, DomainEventBus)),
   }))
   // State reads and stateful edits (doors, stairs, crop ages, saplings) for
   // the gameplay stages, committed through the same coordinator.
@@ -1315,7 +1324,7 @@ const bootGame = async (
   const composed = await composeHostStages({
         services,
         renderQuality: adapters.renderQuality,
-        draw: perspective.drawPort(screenshotDrawPort, cellSolidity(isGameplayBlockSolid)),
+        draw: perspective.drawPort(hitFeedback.drawPort(screenshotDrawPort), cellSolidity(isGameplayBlockSolid)),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
         simState,
@@ -1866,7 +1875,7 @@ const bootGame = async (
       redstoneRuntime,
       dimension: Effect.map(world.player.dimension, (dimension) => dimensionIds[dimension]),
       atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
-    })]),
+    }), ...makeHitFeedbackNamespace(hitFeedback.snapshot)]),
     ui: { visibleText: () => readVisibleText(document.body) },
     gameplay: {
       spawnAllowedAtSecs,
@@ -2008,7 +2017,10 @@ const bootGame = async (
     clearPendingThunder: adapters.clearPendingThunder,
     removeNativeMouseDown: () => window.removeEventListener('mousedown', handleNativeMouseDown, true),
     disposeQaSurface: qaTeardown.dispose,
-    disposeWorldRenderer: () => { Effect.runSync(worldRenderer.dispose) },
+    disposeWorldRenderer: () => {
+      hitFeedback.dispose()
+      Effect.runSync(worldRenderer.dispose)
+    },
     disposeAtlasTexture: () => { atlasTexture.dispose() },
     closeAudio: () => closeHostAudio(music, audio),
     registerHotDispose: createHostHotDispose((import.meta as ImportMeta & {
@@ -2197,6 +2209,7 @@ const bootGame = async (
       inventoryMeleeDamage,
       requestIdFor,
       audio,
+      hitFeedback,
       pendingItemUses: {
         set: (requestId, pending) => { pendingItemUses.set(requestId, pending) },
       },
@@ -2332,7 +2345,7 @@ const bootGame = async (
       h5a: h5aTickContext,
       h5b: h5bTickContext,
       h5c: h5cTickContext,
-      runFrameStages,
+      runFrameStages: (deltaSecs) => hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs))),
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)

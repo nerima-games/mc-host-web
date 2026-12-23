@@ -13,6 +13,7 @@ import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
 import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
+import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
 
@@ -82,6 +83,7 @@ export const runTickPostFrame = (
     bowDamageWithEnchantments,
     advanceFootstepRuntime,
     audio,
+    hitFeedback,
     advanceWitherRuntime,
     damageRuntimeWither,
     advanceProjectileRuntime,
@@ -349,6 +351,7 @@ export const runTickPostFrame = (
       }
       blockBreakCounters = nextBlockBreakCounters
       canvas.setAttribute('data-breaks-completed', String(blockBreakCounters.completed))
+      hitFeedback.observe(blockBrokenEvent(ticksTotal, pending.dimension, pending.position, pending.blockId))
       playAudioEvent(
         audio,
         { kind: 'mining', blockType: Result.getOrThrow(blockTypeOfId(BlockId(pending.blockId))) },
@@ -516,6 +519,9 @@ export const runTickPostFrame = (
     // Gameplay applies contact and explosion damage to vitals; status effects still
     // go through the host's own armour rules.
     for (const event of playerDamages) {
+      if ((event._tag === 'HostileContact' || event._tag === 'Explosion') && event.damage.amount > 0) {
+        hitFeedback.playerHurt(damageDirection(Effect.runSync(playerApi.pose), event.at))
+      }
       switch (event._tag) {
         case 'StatusEffect':
           applyPlayerDamage(event.damage, EntityHealthPoints(event.minimumHealthPoints))
@@ -796,7 +802,9 @@ export const runTickPostFrame = (
       if (Option.isSome(projectileSolidityFailure)) yield* Effect.fail(projectileSolidityFailure.value)
       projectileRuntimeState = advancedProjectiles.state
       for (const impact of advancedProjectiles.impacts) {
-        if (impact.hit.kind !== 'entity' || impact.hit.entityId === 'player') continue
+        if (impact.hit.kind === 'entity' && impact.hit.entityId === 'player') continue
+        hitFeedback.observe(projectileImpactedEvent(ticksTotal, dimensionAfterFrame, impact))
+        if (impact.hit.kind !== 'entity') continue
         const entityId = impact.hit.entityId
         const hitWither = witherRuntimeState.withers.find(({ id }) => id === entityId)
         if (hitWither !== undefined) {
@@ -952,6 +960,8 @@ export const runTickPostFrame = (
           knockback: 0.35 + 0.65 * charge,
           shooterId: EntityId('player'),
         })
+        const launched = projectileRuntimeState.projectiles.at(-1)
+        if (launched !== undefined) hitFeedback.observe(projectileLaunchedEvent(ticksTotal, launched))
         markSessionDirty()
       }
     }
