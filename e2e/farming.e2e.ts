@@ -108,7 +108,7 @@ test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_
   await page.reload()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const restored = await snapshot(page)
-  expect(restored.persistence.formatVersion).toBe(20)
+  expect(restored.persistence.formatVersion).toBe(21)
   expect(restored.farming.cropStage).toBe('mature')
   expect(restored.farming.crops[0]?.growthSecs).toBe(POTATO_MATURITY_SECS)
 

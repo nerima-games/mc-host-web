@@ -25,7 +25,7 @@ export const exerciseIndexedDb = async (): Promise<{ mapId: number | undefined; 
       statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE, maps,
       worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: position(PositionAxis(2), PositionAxis(70), PositionAxis(3)) },
     }
-    const metadata = { name: 'IndexedDB map', mode: 'survival' as const }
+    const metadata = { name: 'IndexedDB map', mode: 'survival' as const, difficulty: 'normal' as const }
     yield* saveSession({ sessionId: 'world-a', revision: 'r1', metadata, state, chunks: [] })
     yield* saveSession({ sessionId: 'world-b', revision: 'r1', metadata,
       state: { ...state, maps: Schema.decodeUnknownSync(MapSnapshotSchema)({ version: 1, nextId: 1, maps: [] }) }, chunks: [] })

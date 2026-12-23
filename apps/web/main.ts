@@ -190,6 +190,7 @@ import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHo
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
 import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, clearOnSaveStateChange, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
+import { createHostDifficulty } from './entrypoints/host-difficulty'
 import { initializeBonusChest } from './bonus-chest'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
 import { hostHeldSlotIndex } from './held-tool-inventory'
@@ -616,6 +617,11 @@ const bootGame = async (
     coordinator: hostWorldWrite.coordinator,
     vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID,
   }))
+  const hostDifficulty = createHostDifficulty({
+    metadata: sessionMetadata,
+    survivalHunger: gameplayState.survivalHunger,
+    markDirty: () => { markSessionDirty() },
+  })
   const villagerResidents = createHostVillagerResidents(loadedSession)
   await restoreHostWorldServices({ state: loadedSessionState, time, weather, gameplayState, gameplayCommit })
   const hostEnd = createHostEndPortalState(loadedSession)
@@ -720,7 +726,7 @@ const bootGame = async (
       respawn: hostSleep.respawnLocation.get,
     }),
     sessionId,
-    sessionMetadata,
+    sessionMetadata: hostDifficulty.sessionMetadata,
     runStorage,
     storageContext,
   })
@@ -1749,6 +1755,7 @@ const bootGame = async (
       vehicleList,
       nearestVillagerForTrade,
       survivalHunger: gameplayState.survivalHunger,
+      difficulty: hostDifficulty.difficulty,
       setTradeOpen,
       setBrewingOpen,
       setInventoryOpen,

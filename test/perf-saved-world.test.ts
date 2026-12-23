@@ -60,7 +60,7 @@ const chunk = (marker: number) => ({
 /** Saves twice, so that a checkpoint exists beside the live revision. */
 const storedRecords = (): Promise<ReadonlyArray<StoredRecord>> => Effect.runPromise(Effect.gen(function* () {
   const storage = yield* makeInMemoryStorage
-  const save = (revision: string) => saveSession({ sessionId: 's', revision, metadata: { name: 's', mode: 'survival' }, state, chunks: [{ dimension: 'overworld', chunk: chunk(1) }] })
+  const save = (revision: string) => saveSession({ sessionId: 's', revision, metadata: { name: 's', mode: 'survival', difficulty: 'normal' }, state, chunks: [{ dimension: 'overworld', chunk: chunk(1) }] })
   yield* save('r1').pipe(Effect.provideService(StoragePort, storage))
   yield* save('r2').pipe(Effect.provideService(StoragePort, storage))
   return yield* Effect.forEach(yield* storage.keys, (key) => storage.get(key).pipe(Effect.map((envelope) => ({ key: String(key), envelope: Option.getOrThrow(envelope) }))))
