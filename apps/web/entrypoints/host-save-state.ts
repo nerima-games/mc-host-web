@@ -1,9 +1,11 @@
+export type HostSaveFailureReason = 'quota' | 'permission' | 'other'
+
 export type HostSaveState = {
   readonly phase: 'idle' | 'failed' | 'retrying' | 'recovered'
   readonly failures: number
   readonly lastSavedAt: number | undefined
   readonly nextRetryAt: number | undefined
-  readonly reason: 'quota' | 'other'
+  readonly reason: HostSaveFailureReason
   readonly chunk: number
   readonly total: number
 }
@@ -12,7 +14,7 @@ export type HostSaveEvent =
   | { readonly type: 'start' }
   | { readonly type: 'progress'; readonly chunk: number; readonly total: number }
   | { readonly type: 'success'; readonly at: number }
-  | { readonly type: 'failure'; readonly now: number; readonly reason: 'quota' | 'other' }
+  | { readonly type: 'failure'; readonly now: number; readonly reason: HostSaveFailureReason }
 
 export const initialHostSaveState: HostSaveState = {
   phase: 'idle', failures: 0, lastSavedAt: undefined, nextRetryAt: undefined,
