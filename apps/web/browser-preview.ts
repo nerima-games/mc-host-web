@@ -1,7 +1,19 @@
 /* oxlint-disable curly, func-names, init-declarations, max-statements, no-magic-numbers, no-ternary, no-undefined, prefer-const, sort-keys -- Lifecycle orchestration is intentionally kept linear; splitting it obscures rollback order. */
-import { Cause, Effect, Fiber, Option, Ref, Semaphore } from 'effect'
+import { Cause, Effect, Fiber, Option, Ref, Scheduler, Semaphore } from 'effect'
 import { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { requestNextFrameIfActive } from './frame-scheduling.js'
+
+// Effect resumes a yielded fiber with `setTimeout(0)` in browsers, which clamps nested timers to 4 ms.
+const postMacrotask = (run: () => void): (() => void) => {
+  const { port1, port2 } = new MessageChannel()
+  port1.onmessage = () => {
+    port1.close()
+    run()
+  }
+  port2.postMessage(null)
+  return () => port1.close()
+}
+const frameScheduler = new Scheduler.MixedScheduler('async', postMacrotask)
 
 export type BrowserPreviewSurface = {
   readonly container: HTMLElement
@@ -191,6 +203,7 @@ export const makeBrowserPreview = (
             frameRunning = false
             activeFrame = undefined
           })),
+          Effect.provideService(Scheduler.Scheduler, frameScheduler),
         )
         const tick: FrameRequestCallback = (timestamp) => {
           if (stopped) return
