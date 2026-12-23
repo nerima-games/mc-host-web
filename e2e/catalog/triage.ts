@@ -1,13 +1,14 @@
 import type { CatalogCase } from './cases/generate.ts'
 
-export type CaseVerdict = 'pass' | 'fail' | 'not-run'
-export type CaseResult = { readonly id: string; readonly stream: string; readonly verdict: CaseVerdict }
+export type CaseVerdict = 'pass' | 'fail' | 'not-run' | 'unmeasurable'
+export type CaseResult = { readonly id: string; readonly stream: string; readonly verdict: CaseVerdict; readonly reason?: string }
 export type StreamTriage = {
   readonly stream: string
   readonly cases: number
   readonly pass: number
   readonly fail: number
   readonly notRun: number
+  readonly unmeasurable: number
   readonly failing: readonly string[]
 }
 
@@ -22,6 +23,7 @@ export const triage = (results: readonly CaseResult[], streams: readonly string[
       pass: count('pass'),
       fail: count('fail'),
       notRun: count('not-run'),
+      unmeasurable: count('unmeasurable'),
       failing: own.filter((result) => result.verdict === 'fail').map((result) => result.id),
     }
   })
