@@ -69,7 +69,7 @@ const STAGE_MIN_FLOOR_Y = 66
 const REVISION = 'fixture-r1'
 const WORLD_HEIGHT = 256
 
-export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05' | 'J06' | 'J07' | 'J08'
+export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05' | 'J06' | 'J07' | 'J08' | 'J09'
 
 /** One IndexedDB record of the `saves` store, exactly as mc-save's adapter writes it. */
 export type FixtureRecord = {
@@ -524,6 +524,24 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
       world.set(6, floorY + 1, 8, blockId('crafting_table'))
     },
   },
+  J09: {
+    sessionName: 'J09 Diamonds By The Lava',
+    player: { x: 8.5, z: 8.5, yawRadians: 0 },
+    items: [stack('iron_pickaxe', 1), stack('iron_ingot', 3), stack('oak_log', 2)],
+    entities: [],
+    furnaces: [],
+    ticks: MORNING_TICKS,
+    villagers: false,
+    pad: true,
+    build: (world, floorY) => {
+      world.fill([7, floorY + 1, 5], [9, floorY + 1, 5], blockId('diamond_ore'))
+      world.set(10, floorY + 1, 8, blockId('crafting_table'))
+      // Compact, so what is left stays within sight from wherever the obsidian was last picked up.
+      world.fill([7, floorY + 1, 11], [10, floorY + 1, 13], blockId('lava'))
+      // Clear of the lava: a click at this water from the ore vein must not cross a lava cell first.
+      world.set(6, floorY + 1, 9, blockId('water'))
+    },
+  },
 }
 
 const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
@@ -539,6 +557,7 @@ const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
   J06: ['J6'],
   J07: ['J7'],
   J08: ['J8'],
+  J09: ['J9'],
 }
 
 const sessionIdOf = (id: FixtureId): string => `fixture-${id.toLowerCase()}`
@@ -591,7 +610,7 @@ const render = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05', 'J06', 'J07', 'J08']
+export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05', 'J06', 'J07', 'J08', 'J09']
 
 const hostPackages = (): Readonly<Record<string, string>> => {
   const manifest = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {

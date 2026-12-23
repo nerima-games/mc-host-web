@@ -162,6 +162,16 @@
       "usedBy": [
         "J8"
       ]
+    },
+    "J09": {
+      "file": "J09.json",
+      "sessionId": "fixture-j09",
+      "sha256": "3da79aa3c4cdfde61f16dbbce3ec5f5bba27508fe5a11fb9b8741f81a184388c",
+      "bytes": 538196,
+      "records": 2,
+      "usedBy": [
+        "J9"
+      ]
     }
   },
   "f12UnsupportedKinds": [
