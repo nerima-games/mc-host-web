@@ -159,7 +159,7 @@ describe('world export', () => {
     const failure = await run(storage, exportSession('alpha', { exportedAt, maxBytes: SaveMaxBytes(1_000) }).pipe(Effect.flip))
 
     expect(worldExportFailureMessage(failure, 'ja')).toBe('この世界は大きすぎて書き出せません。')
-    expect(worldExportFailureMessage(new Error('boom'), 'ja')).toBe('ワールドを書き出せませんでした。')
+    expect(worldExportFailureMessage(new Error('boom'), 'ja')).toBe('この世界を書き出せませんでした。')
   })
 
   it.each(['a/b', '100%', 'ネザーの世界', 'my world'])('round-trips the session id %s', async (sessionId) => {
@@ -233,7 +233,7 @@ describe('in-game export action', () => {
 
     expect(capture).toHaveBeenCalledTimes(2)
     expect(download).not.toHaveBeenCalled()
-    expect(messages).toEqual(['', 'ワールドを書き出せませんでした。', '', 'ワールドを書き出せませんでした。'])
+    expect(messages).toEqual(['', 'この世界を書き出せませんでした。', '', 'この世界を書き出せませんでした。'])
     vi.restoreAllMocks()
   })
 

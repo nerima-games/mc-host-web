@@ -180,7 +180,7 @@ import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
-import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave } from './entrypoints/host-save-snapshot'
+import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { initializeBonusChest } from './bonus-chest'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
@@ -196,6 +196,7 @@ import {
   configureHostWorldCanvas,
   createHostDebugOverlay,
   createHostWeatherPresentation,
+  downloadBlob,
   installHostScreenshots,
   makeScreenshotDrawPort,
 } from './entrypoints/host-render'
@@ -348,7 +349,10 @@ const bootGame = async (
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
-  const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'), { retry: () => requestBackgroundFlush() })
+  const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'), {
+    retry: () => requestBackgroundFlush(),
+    exportFile: () => { void exportWorld() },
+  })
   // Input and settings exist later in this boot; the freeze reads them only when it runs.
   const captureFreeze = createHostCaptureFreeze({
     clock: screensClock,
@@ -667,6 +671,15 @@ const bootGame = async (
     sessionMetadata,
     runStorage,
     storageContext,
+  })
+  const exportWorld = createHostWorldExport({
+    capture: saveCoordinator.capture,
+    sessionId,
+    metadata: sessionMetadata,
+    language: () => playerSettingsWrites.applied.language,
+    exportedAt: () => Effect.runSync(browserClock.wallClockEpochMillis),
+    download: downloadBlob,
+    notify: createWorldExportNotice(document, saveIndicator.root),
   })
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   const spawnPose = await Effect.runPromise(world.player.pose)

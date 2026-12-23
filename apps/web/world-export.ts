@@ -125,7 +125,7 @@ export const exportSession = (
 
 const FAILURE_MESSAGES = {
   tooLarge: { en: 'This world is too large to export.', ja: 'この世界は大きすぎて書き出せません。' },
-  other: { en: 'The world could not be exported.', ja: 'ワールドを書き出せませんでした。' },
+  other: { en: 'The world could not be exported.', ja: 'この世界を書き出せませんでした。' },
 } as const
 
 export const worldExportFailureMessage = (error: unknown, language: UiLanguage): string => {
