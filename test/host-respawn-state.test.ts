@@ -159,7 +159,10 @@ describe('host respawn state', () => {
       ...host.context,
       initialSpawnPose: reopened.initialSpawnPose,
       initialSpawnDimension: reopened.initialSpawnDimension,
-      getDimension: () => ({ chunkStore: world.chunkStore }),
+      getDimension: (requested: string) => {
+        expect(requested).toBe('overworld')
+        return { chunkStore: world.chunkStore }
+      },
     } as unknown as Parameters<typeof createHostRespawn>[0])()
     expect(host.sleep.respawnLocation.get()).toEqual(host.bed)
     expect(host.restore).toHaveBeenCalledExactlyOnceWith({ ...reopened.initialSpawnPose, feetPosition: host.bed.position }, 'overworld')
