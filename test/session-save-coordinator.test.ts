@@ -451,7 +451,7 @@ describe('owner-backed save state', () => {
   })
 
   it('round-trips growing and mature crops across dimensions through owner saves and the session schema', async () => {
-    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const loaded: SessionState = {
       ...emptySessionFields,
       seed: 1,
@@ -521,7 +521,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(19)
+    expect(SESSION_FORMAT_VERSION).toBe(20)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -561,7 +561,7 @@ describe('owner-backed save state', () => {
   })
 
   it('publishes what the owners hold after view writes, with entities split per dimension', async () => {
-    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const owners = Result.getOrThrow(gameplayOwnerRegistrations({
       playerPose: await Effect.runPromise(generated.player.pose),
       dimension: 'overworld',
@@ -632,7 +632,7 @@ describe('owner-backed save state', () => {
 })
 
 const generatedSessionState = async (): Promise<SessionState> => {
-  const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+  const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
   return {
     ...emptySessionFields,
     seed: 1,
@@ -668,7 +668,7 @@ it('round-trips a map and its item through the owner and storage adapter in isol
   slots[27] = { ...filled, components: { ...filled.components, mapId: MapId(1) } }
   const state: SessionState = { ...base, maps, storage: { ...base.storage, inventory: { slots } },
     worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: position(PositionAxis(2), PositionAxis(70), PositionAxis(3)) } }
-  const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+  const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
   const generated = { pose: await Effect.runPromise(world.player.pose), dimension: state.dimension, storage: state.storage, vitals: state.vitals }
   const initial = Result.getOrThrow(gameplayOwnerInitialState(state, generated, { entities: [], nextSerial: EntitySerial(0) }))
   const owners = Result.getOrThrow(gameplayOwnerRegistrations(initial))
@@ -694,7 +694,7 @@ it('round-trips a map and its item through the owner and storage adapter in isol
 
 describe('bonus chest session save', () => {
   it('does not refill removed items after the session save and load', async () => {
-    const world = await Effect.runPromise(makeGeneratedWorld({ seed: 1 }))
+    const world = await Effect.runPromise(makeGeneratedWorld({ seed: 1, spawnX: 0.5, spawnZ: 0.5 }))
     const plan = Option.getOrThrow(bonusChestPlan(1, { x: BlockAxis(0), z: BlockAxis(0) }))
     await Effect.runPromise(initializeBonusChest(world.inventory, plan))
     const position = blockPosition(plan.origin.x, plan.origin.y, plan.origin.z)
@@ -708,7 +708,7 @@ describe('bonus chest session save', () => {
     const state = { ...await generatedSessionState(), containerStorage: savedContainers }
     await Effect.runPromise(Effect.provide(saveSession({ sessionId: 'bonus', revision: 'r1', metadata: { name: 'Bonus', mode: 'survival' }, state, chunks: [] }), layer))
     const head = Option.getOrThrow(await Effect.runPromise(Effect.provide(loadSession('bonus'), layer)))
-    const restored = await Effect.runPromise(makeGeneratedWorld({ seed: 1 }))
+    const restored = await Effect.runPromise(makeGeneratedWorld({ seed: 1, spawnX: 0.5, spawnZ: 0.5 }))
     await Effect.runPromise(restored.inventory.restoreContainerStorage(head.state.containerStorage))
     await Effect.runPromise(initializeBonusChest(restored.inventory, plan))
     expect(await Effect.runPromise(restored.inventory.containerStorageSnapshot)).toEqual(savedContainers)
@@ -755,7 +755,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(20),
+      version: SaveFormatVersion(21),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
@@ -769,7 +769,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 20, currentVersion: 19 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 21, currentVersion: 20 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )

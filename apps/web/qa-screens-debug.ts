@@ -53,12 +53,15 @@ type ScreensFlushHold = {
   readonly wait: () => Promise<void>
 }
 
-/** S13 stage 1 stop hook: once armed, the next save-and-quit flush waits until released. */
-export const createScreensFlushHold = (): ScreensFlushHold => {
+/**
+ * Save stop hook: once armed, the next save waits until released. `holdFlush` stops the
+ * save-and-quit flush (S13 stage 1), `holdSave` the background save (S14 retrying).
+ */
+export const createScreensFlushHold = (name: 'holdFlush' | 'holdSave' = 'holdFlush'): ScreensFlushHold => {
   let armed = false
   let release: (() => void) | undefined
   const operation = {
-    name: Schema.decodeUnknownSync(QaOperationNameSchema)('holdFlush'),
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)(name),
     input: flushHoldInput, output: Schema.Unknown,
     run: (action: 'arm' | 'status' | 'release') => Effect.sync(() => {
       if (action === 'arm') armed = true
@@ -79,6 +82,7 @@ type ScreensDebugDeps = {
   readonly enabled: boolean
   readonly loadingHold: ReturnType<typeof createScreensLoadingHold>
   readonly flushHold: ScreensFlushHold
+  readonly saveHold: ScreensFlushHold
   readonly setPointerState: (state: PointerState) => void
   readonly freeze: () => void
   readonly unfreeze: () => void
@@ -106,6 +110,7 @@ export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<t
     command: {
       holdLoading: deps.loadingHold.operation,
       holdFlush: deps.flushHold.operation,
+      holdSave: deps.saveHold.operation,
       setPointerState: frameOperation('setPointerState', Schema.Literals(POINTER_STATES), (state) => Effect.sync(() => { deps.setPointerState(state); return state })),
       setLanguage: frameOperation('setLanguage', Schema.Literals(['ja', 'en']), (language) => Effect.sync(() => { deps.setLanguage(language); return null })),
       freeze: frameOperation('freeze', Schema.Null, () => Effect.sync(() => { deps.freeze(); return null })),

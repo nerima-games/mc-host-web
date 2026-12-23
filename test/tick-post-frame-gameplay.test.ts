@@ -108,6 +108,8 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   const world = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: options.dimension ?? 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   if (options.fullInventory) {
     const slots = Effect.runSync(world.inventory.snapshot).slots.length
