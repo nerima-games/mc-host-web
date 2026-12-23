@@ -8,6 +8,8 @@ import {
   encodeSave,
   isFromFuture,
   loadFrom,
+  saveBatchEntry,
+  type StorageMutation,
   loadRetainedRevision,
   SaveDecodeError,
   SaveEnvelopeSchema,
@@ -59,9 +61,12 @@ import {
   type WeatherState,
   type Vehicle,
   validateVehicleSnapshot,
+  StatisticsSchema,
+  type Statistics,
 } from '@nerima-games/mc-sim'
 import {
   CHUNK_FORMAT,
+  NoiseSeed,
   chunkSnapshotOf,
   type ChunkSource,
   type ChunkStoreApi,
@@ -86,8 +91,17 @@ import {
   type VillagerTradeState,
 } from '@nerima-games/mx-gameplay'
 
+import {
+  makeSessionTerrainSources,
+  protectedTerrainChunks,
+  reconcileTerrainMigrationState,
+  restoreDimensionTerrain,
+} from './session-restoration'
+
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 19
+export const SESSION_FORMAT_VERSION = 20
+// The first version whose Nether and End terrain comes from their own generators.
+const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
 // Effect 4 runs a schema's checks on encode as well as decode, so a plain
 // `check` keeps the old "validate before encoding too" guarantee.
@@ -455,6 +469,8 @@ export type SessionState = {
   readonly wither?: WitherRuntimeSnapshot | undefined
   readonly vehicles?: ReadonlyArray<Vehicle> | undefined
   readonly mountedVehicleId?: string | null | undefined
+  readonly statistics?: Statistics | undefined
+  readonly endingSeen?: boolean | undefined
 }
 
 const FiniteNumberSchema = Schema.Finite
@@ -682,6 +698,9 @@ const ContainerStorageSchema = Schema.Struct({
 const isPersistableCropSnapshot = (value: unknown): value is CropSnapshot =>
   validateCropSnapshot(value)._tag === 'Valid'
 
+const PersistedStatisticsSchema = Schema.declare(Schema.is(StatisticsSchema), {
+  expected: 'Statistics with positive counters and unique achievements',
+})
 const CropSnapshotSchema = Schema.declare(isPersistableCropSnapshot, {
   expected: 'Crop snapshot that satisfies persistence invariants',
 })
@@ -840,6 +859,8 @@ const SessionStateSchema = Schema.Struct({
   wither: Schema.optionalKey(WitherRuntimeSnapshotSchema),
   vehicles: Schema.optionalKey(PersistedVehiclesSchema),
   mountedVehicleId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  statistics: Schema.optionalKey(PersistedStatisticsSchema),
+  endingSeen: Schema.optionalKey(Schema.Boolean),
 })
 
 /**
@@ -1123,13 +1144,19 @@ const SESSION_V18_MIGRATION: SaveFormatMigration = {
   ),
 }
 
+const SESSION_V19_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(19),
+  // The head's shape is unchanged; `openSession` rebuilds the terrain.
+  migrate: Result.succeed,
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION],
 }))
 
 type SessionManifestErrorFields =
@@ -1181,14 +1208,28 @@ export type SessionCorruptError = YieldableError &
 export const SessionCorruptError: new (fields: SessionCorruptErrorFields) => SessionCorruptError =
   Data.TaggedError('SessionCorruptError')
 
+type SessionTerrainMigrationErrorFields = { readonly cause: unknown }
+
+/** The terrain migration could not complete; nothing was written. */
+export type SessionTerrainMigrationError = YieldableError &
+  SessionTerrainMigrationErrorFields & { readonly _tag: 'SessionTerrainMigrationError' }
+
+export const SessionTerrainMigrationError: new (fields: SessionTerrainMigrationErrorFields) => SessionTerrainMigrationError =
+  Data.TaggedError('SessionTerrainMigrationError')
+
 export type SessionPersistenceError =
+  | SessionTerrainMigrationError
   | StorageError
   | SaveDecodeError
   | InstanceType<typeof SessionManifestError>
   | SessionIncompatibleError
   | SessionCorruptError
 
-export type SessionOpenError = StorageError | SessionIncompatibleError | SessionCorruptError
+export type SessionOpenError =
+  | StorageError
+  | SessionIncompatibleError
+  | SessionCorruptError
+  | SessionTerrainMigrationError
 
 const SESSION_KEY_PREFIX = 'mc-compose/session/'
 const SESSION_HEAD_KEY_PATTERN = /^mc-compose\/session\/([^/]+)\/head$/u
@@ -1579,7 +1620,7 @@ const withHealthyCheckpoint = (error: SaveDecodeError): SaveDecodeError =>
  * An incompatible live head or chunk fails without consulting the checkpoint,
  * because opening an older copy would hide that a newer build owns this session.
  */
-export const openSession = (
+const readOpenedSession = (
   sessionId: string,
 ): Effect.Effect<Option.Option<OpenedSession>, SessionOpenError, StoragePort> =>
   Effect.gen(function* () {
@@ -1602,6 +1643,42 @@ export const openSession = (
       head: checkpoint.value.success,
       liveFailure: withHealthyCheckpoint(liveFailure),
     })
+  })
+
+/**
+ * `readOpenedSession`, then the one-time terrain migration for a session saved
+ * before each dimension had its own generator. A multiplayer open does not
+ * migrate: it may never reach the server, and the server owns the world if it
+ * does, so the migration stays due for the next single-player open.
+ */
+export const openSession = (
+  sessionId: string,
+  { multiplayer = false }: { readonly multiplayer?: boolean } = {},
+): Effect.Effect<Option.Option<OpenedSession>, SessionOpenError, StoragePort> =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
+    // Every record the migration reads, as first read: what its batch expects to replace.
+    const originals = new Map<SaveKey, Option.Option<SaveEnvelope>>()
+    const recordingStorage: StorageService = {
+      ...storage,
+      get: (key) =>
+        Effect.suspend(() => {
+          const known = originals.get(key)
+          if (known !== undefined) return Effect.succeed(known)
+          return storage.get(key).pipe(Effect.tap((stored) => Effect.sync(() => { originals.set(key, stored) })))
+        }),
+    }
+    const opened = yield* readOpenedSession(sessionId).pipe(Effect.provideService(StoragePort, recordingStorage))
+    if (Option.isNone(opened)) return opened
+    const sourceKey = opened.value._tag === 'Live' ? sessionHeadKey(sessionId) : sessionCheckpointHeadKey(sessionId)
+    // The opened revision was decoded from this head, so it was read and is present.
+    const sourceHead = Option.getOrThrow(Option.getOrThrow(Option.fromUndefinedOr(originals.get(sourceKey))))
+    if (multiplayer || sourceHead.version >= DIMENSION_TERRAIN_FORMAT_VERSION) return opened
+    const head = yield* migrateTerrain(opened.value, sourceHead).pipe(
+      Effect.provideService(StoragePort, recordingStorage),
+      Effect.mapError((cause) => new SessionTerrainMigrationError({ cause })),
+    )
+    return Option.some<OpenedSession>({ ...opened.value, head })
   })
 
 /**
@@ -1963,6 +2040,60 @@ export const makeSessionChunkSource = (
         chunk: chunkSnapshotOf(chunk),
       })),
     }
+  })
+
+/**
+ * Publish the opened revision with rebuilt terrain in one batch: the new
+ * chunks and head, and a checkpoint holding the revision as it was. `storage`
+ * must answer a second read of a key with what the first one returned.
+ */
+const migrateTerrain = (opened: OpenedSession, sourceHead: SaveEnvelope) =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
+    const head = opened.head
+    const { sessionId } = head
+    const sources = makeSessionTerrainSources(NoiseSeed(head.state.seed))
+    const saved = yield* makeSessionChunkSource(head, head.state.dimension, sources[head.state.dimension])
+    const terrain = yield* restoreDimensionTerrain(sources, saved.chunks, protectedTerrainChunks(head.state, saved.chunks))
+    const reconciled = yield* reconcileTerrainMigrationState(head.state, terrain, sources)
+    // Unique, because a checkpoint can be recovered again after a later live revision is damaged.
+    const revision = `${head.revision}-terrain-${crypto.randomUUID()}`
+    const entries = reconciled.chunks.map(({ dimension, chunk }) => ({
+      entry: { dimension, coord: chunk.coord, key: sessionChunkKey(sessionId, revision, dimension, chunk.coord) },
+      chunk,
+    }))
+    const migrated: SessionHead = { ...head, revision, state: reconciled.state, chunks: entries.map(({ entry }) => entry) }
+    const mutations = new Map<SaveKey, StorageMutation>()
+    const put = (key: SaveKey, envelope: SaveEnvelope) =>
+      storage.get(key).pipe(Effect.map((expected) => {
+        mutations.set(key, { _tag: 'Put', key, envelope, expected })
+      }))
+    const remove = (key: SaveKey) =>
+      storage.get(key).pipe(Effect.map((expected) => {
+        mutations.set(key, { _tag: 'Remove', key, expected })
+      }))
+    const checkpointHeadKey = sessionCheckpointHeadKey(sessionId)
+    // A checkpoint that opened is already the copy to keep; only a live revision replaces it.
+    if (opened._tag === 'Live') {
+      const previous = yield* readSessionHead(storage, sessionId, checkpointHeadKey)
+      if (Option.isSome(previous) && Result.isSuccess(previous.value)) {
+        for (const { checkpoint } of previous.value.success.keys) yield* remove(checkpoint)
+      }
+      for (const { dimension, coord, key } of head.chunks) {
+        // `makeSessionChunkSource` loaded every manifest record.
+        const envelope = Option.getOrThrow(yield* storage.get(SaveKey(key)))
+        yield* put(sessionCheckpointChunkKey(sessionId, head.revision, dimension, coord), envelope)
+        yield* remove(SaveKey(key))
+      }
+    }
+    yield* put(checkpointHeadKey, sourceHead)
+    for (const { entry, chunk } of entries) {
+      yield* put(SaveKey(entry.key), yield* saveBatchEntry(CHUNK_FORMAT, SaveKey(entry.key), chunk).prepare)
+    }
+    const headKey = sessionHeadKey(sessionId)
+    yield* put(headKey, yield* saveBatchEntry(SESSION_FORMAT, headKey, migrated).prepare)
+    yield* storage.commitBatch([...mutations.values()])
+    return migrated
   })
 
 export const snapshotResidentChunks = (

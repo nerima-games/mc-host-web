@@ -4,6 +4,7 @@ import { STORAGE_NAMESPACE } from '../../../apps/web/storage-namespace'
 import { CATALOG_SESSION_ID, catalogRecords, type CatalogSave, type SlotSpec } from '../../../test/fixtures/catalog-save'
 import { clearDatabase } from '../../helpers/database'
 import { readFixture } from '../../helpers/open-fixture'
+import { autoStartSessions } from '../../helpers/session'
 
 /**
  * Replaces the host's IndexedDB with a world carrying `slots` and opens it. Like
@@ -28,6 +29,7 @@ export const openSave = async (page: Page, slots: ReadonlyArray<SlotSpec>): Prom
         transaction.addEventListener('abort', () => reject(transaction.error), { once: true })
       }, { once: true })
     }), { databaseName: STORAGE_NAMESPACE, entries: records })
+  await autoStartSessions(page)
   await page.goto(`/?${new URLSearchParams({ session: CATALOG_SESSION_ID }).toString()}`)
   await page.waitForFunction(() =>
     document.body.getAttribute('data-mc-compose-route') === 'session'

@@ -188,36 +188,11 @@ export const makeMultiplayerChatCommand = (
   }
 }
 
-export type MultiplayerChatInputContext = {
-  readonly multiplayer: Pick<MultiplayerRuntime, 'query' | 'host'> | undefined
-  readonly ui: Pick<MultiplayerClientContext['ui'], 'multiplayerChat' | 'multiplayerChatForm' | 'multiplayerChatInput'>
-  readonly state: Pick<MultiplayerClientContext['state'], 'multiplayerHandshakeComplete'>
-}
-
 export const setMultiplayerChatVisibility = (
   multiplayerChat: Pick<HTMLElement, 'hidden'>,
   multiplayer: Pick<MultiplayerRuntime, 'query' | 'host'> | undefined,
 ): void => {
   multiplayerChat.hidden = multiplayer === undefined
-}
-
-export const installMultiplayerChatInputListeners = (clientContext: MultiplayerChatInputContext): void => {
-  clientContext.ui.multiplayerChatForm.addEventListener('submit', (event) => {
-    event.preventDefault()
-    const currentMultiplayer = clientContext.multiplayer
-    const command = makeMultiplayerChatCommand(
-      currentMultiplayer,
-      clientContext.state.multiplayerHandshakeComplete,
-      clientContext.ui.multiplayerChatInput.value,
-    )
-    if (command === undefined || currentMultiplayer === undefined) return
-    Effect.runSync(currentMultiplayer.host.enqueueOutbound(command))
-    clientContext.ui.multiplayerChatInput.value = ''
-  })
-  clientContext.ui.multiplayerChatForm.addEventListener('mousedown', (event) => event.stopPropagation())
-  for (const eventName of ['keydown', 'keyup'] as const) {
-    clientContext.ui.multiplayerChatInput.addEventListener(eventName, (event) => event.stopPropagation())
-  }
 }
 
 type EffectValue<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never
@@ -259,8 +234,8 @@ export type MultiplayerClientContext = {
     readonly multiplayerStatus: Pick<HTMLOutputElement, 'hidden' | 'textContent'>
     readonly multiplayerChat: Pick<HTMLElement, 'hidden'>
     readonly multiplayerChatLog: Pick<HTMLOListElement, 'append' | 'childElementCount' | 'firstElementChild'>
-    readonly multiplayerChatForm: Pick<HTMLFormElement, 'addEventListener'>
-    readonly multiplayerChatInput: Pick<HTMLInputElement, 'value' | 'addEventListener'>
+    /** Feeds the chat overlay's history. */
+    readonly recordChat: (name: string, text: string) => void
   }
   readonly state: {
     readonly inventoryOpen: MutableState<boolean>
@@ -1987,6 +1962,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             : multiplayer.players.get(message.player)?.name ?? message.player
           row.textContent = `<${String(sender)}> ${message.text}`
           clientContext.ui.multiplayerChatLog.append(row)
+          clientContext.ui.recordChat(String(sender), message.text)
           while (clientContext.ui.multiplayerChatLog.childElementCount > 50) {
             clientContext.ui.multiplayerChatLog.firstElementChild?.remove()
           }
@@ -2012,7 +1988,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       : Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })
   }
 
-  installMultiplayerChatInputListeners(clientContext)
   return {
     enqueueMultiplayerPlayerMove,
     drainMultiplayerInbound,

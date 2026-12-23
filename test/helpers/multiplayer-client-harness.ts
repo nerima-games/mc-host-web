@@ -186,8 +186,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       multiplayerStatus,
       multiplayerChat: { hidden: true },
       multiplayerChatLog: { append: () => undefined, childElementCount: 0, firstElementChild: null },
-      multiplayerChatForm: { addEventListener: () => undefined },
-      multiplayerChatInput: { value: '', addEventListener: () => undefined },
+      recordChat: () => undefined,
     },
     state: {
       inventoryOpen: createMutableState(false),

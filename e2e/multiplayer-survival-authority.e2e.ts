@@ -8,6 +8,7 @@ import { itemComponents, type ItemComponents } from '@nerima-games/mc-kernel'
 import { Result } from 'effect'
 
 import { callQa } from './helpers/qa'
+import { autoStartSessions } from './helpers/session'
 
 const PLAYER_AT = { x: 8.5, y: 65, z: 10.5 } as const
 const ENVIRONMENT_PLAYER_AT = { x: 24.95, y: 65, z: 8.5 } as const
@@ -117,6 +118,7 @@ const revision = async (page: Page): Promise<number> =>
   Number(await page.locator('#game-canvas').getAttribute('data-multiplayer-revision'))
 
 const createSurvivalWorld = async (page: Page, name: string): Promise<string> => {
+  await autoStartSessions(page)
   await page.goto('/')
   await page.locator('[data-menu-entry="single-player"]').click()
   await page.locator('[data-menu-action="new-world"]').click()
@@ -447,6 +449,7 @@ test('keeps vehicle movement authoritative across reconnect', async ({ browser }
     const reconnectedBob = await bob.context.newPage()
     const bobUrl = new URL(bob.url)
     const bobRegistrationTokenKey = `tsumiki-lands:multiplayer-registration:${JSON.stringify([serverUrl, bob.sessionId, 'survival-bob'])}`
+    await autoStartSessions(reconnectedBob)
     await reconnectedBob.goto(bobUrl.origin)
     await reconnectedBob.evaluate(({ key, token }) => {
       window.sessionStorage.setItem(key, token)

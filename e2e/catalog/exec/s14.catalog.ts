@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { expect, type Page } from '@playwright/test'
 
 import { callQa } from '../../helpers/qa'
+import { autoStartSessions } from '../../helpers/session'
 import { test } from '../cases/measured'
 
 type Audio = { readonly cueIds: readonly string[]; readonly captions: readonly { readonly cueId: string }[] }
@@ -19,6 +20,7 @@ const lockPointer = async (page: Page): Promise<void> => {
 }
 
 const boot = async (page: Page, session: string, mode: 'survival' | 'creative'): Promise<void> => {
+  await autoStartSessions(page)
   await page.goto(`/?session=${session}&create=1&name=${session}&mode=${mode}`)
   await running(page)
   await lockPointer(page)

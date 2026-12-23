@@ -20,7 +20,10 @@
  *   P01, P02   { p99Ms, longTasks, renderedColumns }    render distance 5, 8
  *   P04        { teleports: [{ ringMs, nearMs, falls }] } (four of them), at 5 and at 8
  *   P10        { durationMinutes, startHeapBytes: [60 samples], endHeapBytes: [60 samples] }
- *   save-quit  not read: its 3 s limit is provisional (§4.4), so only a failure counts
+ *   save-quit  { saveAndQuitP95Ms, dirtyChunks }: from pressing Save and Quit to the title
+ *              screen, in a world of at least 500 changed chunks. One run is one press, so
+ *              the 95th percentile over the five runs is the slowest and every run has to
+ *              meet the 3 s limit
  */
 import { MAX_AGE, type Run, classifyRun, heapRatio, summarize } from '../../perf/contract.ts'
 
@@ -68,10 +71,13 @@ const steady = (distance: number): Scenario => ({
 })
 
 type ScenarioId = 'P01' | 'P02' | 'P04' | 'P10' | 'save-quit'
-type NoCriterion = { readonly noCriterion: string; readonly scenarios: readonly ScenarioId[] }
-const SCENARIO_IDS: readonly string[] = ['P01', 'P02', 'P04', 'P10', 'save-quit']
+type NoCriterion = { readonly noCriterion: string }
 
-const SCENARIOS: Readonly<Record<Exclude<ScenarioId, 'save-quit'>, Scenario>> = {
+// §4.4: the limit and the number of changed chunks it is stated for.
+const SAVE_QUIT_LIMIT_MS = 3000
+const SAVE_QUIT_CHUNKS = 500
+
+const SCENARIOS: Readonly<Record<ScenarioId, Scenario>> = {
   P01: steady(5),
   P02: steady(8),
   P04: {
@@ -106,6 +112,15 @@ const SCENARIOS: Readonly<Record<Exclude<ScenarioId, 'save-quit'>, Scenario>> = 
       return value === undefined ? undefined : { value, violated: false }
     },
   },
+  'save-quit': {
+    limit: SAVE_QUIT_LIMIT_MS,
+    read: (metrics) => {
+      const value = measure(metrics['saveAndQuitP95Ms'])
+      const chunks = measure(metrics['dirtyChunks'])
+      if (value === undefined || chunks === undefined || chunks < SAVE_QUIT_CHUNKS) return undefined
+      return { value, violated: value > SAVE_QUIT_LIMIT_MS }
+    },
+  },
 }
 
 /**
@@ -113,13 +128,13 @@ const SCENARIOS: Readonly<Record<Exclude<ScenarioId, 'save-quit'>, Scenario>> = 
  * decide nothing (§2). A case without a documented pass value is never a pass.
  */
 export const T0_CASES: Readonly<Record<string, readonly ScenarioId[] | NoCriterion>> = {
-  't1/R-08': { noCriterion: '保存して終了の 3 秒は新設の値で、release の合格値ではない', scenarios: ['save-quit'] },
+  't1/R-08': ['save-quit'],
   't1/W-02': ['P01', 'P02'],
   't1/W-03': ['P04'],
   't1/W-04': ['P10'],
-  't1/W-05': { noCriterion: 'レッドストーンが多数のときの合格値が仕様に無い', scenarios: [] },
-  't1/W-06': { noCriterion: 'CPU を 4 倍遅くしたときの合格値が仕様に無い', scenarios: [] },
-  't1/Z-04': { noCriterion: 'Metal と SwiftShader の合格値が仕様に無い', scenarios: [] },
+  't1/W-05': { noCriterion: 'レッドストーンが多数のときの合格値が仕様に無い' },
+  't1/W-06': { noCriterion: 'CPU を 4 倍遅くしたときの合格値が仕様に無い' },
+  't1/Z-04': { noCriterion: 'Metal と SwiftShader の合格値が仕様に無い' },
 }
 
 const loadsOf = (run: Fields): (number | undefined)[] => {
@@ -182,7 +197,7 @@ const failureResult = (id: ScenarioId, runs: readonly Fields[], commit: string):
   return { verdict: 'fail', reason: `${id}: 失敗した run ${String(failed.length)} 回（${failed.map(failureOf).join('、')}）` }
 }
 
-const judgeScenario = (id: Exclude<ScenarioId, 'save-quit'>, runs: readonly Fields[], { commit, now }: T0Input): T0Result => {
+const judgeScenario = (id: ScenarioId, runs: readonly Fields[], { commit, now }: T0Input): T0Result => {
   const failure = failureResult(id, runs, commit)
   if (failure !== undefined) return failure
   const scenario = SCENARIOS[id]
@@ -237,8 +252,8 @@ const runsOf = (records: unknown): Fields[] => {
     throw new Error('T0 records must be { "schema": "t0/v1", "runs": [...] }')
   }
   return (records['runs'] as unknown[]).map((run, index) => {
-    if (!isFields(run) || typeof run['scenario'] !== 'string' || !SCENARIO_IDS.includes(run['scenario'])) {
-      throw new Error(`T0 run ${String(index)} names no known scenario (${SCENARIO_IDS.join(', ')})`)
+    if (!isFields(run) || typeof run['scenario'] !== 'string' || !Object.hasOwn(SCENARIOS, run['scenario'])) {
+      throw new Error(`T0 run ${String(index)} names no known scenario (${Object.keys(SCENARIOS).join(', ')})`)
     }
     return run
   })
@@ -254,12 +269,11 @@ export const judgeT0 = (input: T0Input): ReadonlyMap<string, T0Result> => {
   const results = new Map<string, T0Result>()
   for (const [caseId, rule] of Object.entries(T0_CASES)) {
     if ('noCriterion' in rule) {
-      const failure = rule.scenarios.map((id) => failureResult(id, of(id), commit)).find((result) => result !== undefined)
-      results.set(caseId, failure ?? { verdict: 'unmeasurable', reason: rule.noCriterion })
+      results.set(caseId, { verdict: 'unmeasurable', reason: rule.noCriterion })
       continue
     }
     if (!runs.some((run) => rule.some((id) => run['scenario'] === id))) continue
-    const parts = rule.map((id) => judgeScenario(id as Exclude<ScenarioId, 'save-quit'>, of(id), input))
+    const parts = rule.map((id) => judgeScenario(id, of(id), input))
     // A scenario that failed on five conforming runs stays a failure whatever the others lack.
     const verdict = parts.some((part) => part.verdict === 'fail') ? 'fail'
       : parts.some((part) => part.verdict === 'unmeasurable') ? 'unmeasurable'

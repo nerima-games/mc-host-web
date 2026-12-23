@@ -410,7 +410,9 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     syncRenderedEntities: () => Effect.sync(() => syncRenderedEntitiesCalls.state.set(syncRenderedEntitiesCalls.get() + 1)),
     registerPortal: () => false,
     requiredSleepRatio: 1,
-    sleepHud: { textContent: '', hidden: true },
+    overlays: { sleep: { update: () => undefined, refuse: () => undefined, confirmBedUse: () => true, takeWakeRequest: () => false }, travel: { portalWait: () => undefined, begin: () => undefined, pending: () => undefined, progress: () => undefined }, ending: { show: () => undefined, isOpen: () => false } },
+    recordPlayTick: () => undefined,
+    showFirstEnding: () => undefined,
     endDragonSnapshot: () => Effect.runSync(gameplayState.enderDragonEncounter.snapshot),
     adapters,
     uiFrameState,
@@ -1030,6 +1032,37 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('opens the crafting table and requests its block use', async () => {
+    await withHarness({ useTriggered: true }, (harness) => {
+      const tablePosition = blockPosition(0, 65, -2)
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+      Effect.runSync(harness.world.player.restore({
+        feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+        yawRadians: AngleRadians(0),
+        pitchRadians: AngleRadians(0),
+      }, 'overworld'))
+      Effect.runSync(harness.syncPlayerOwner())
+      Effect.runSync(harness.world.chunkStore.setBlock(tablePosition, Option.getOrThrow(blockIdOf('crafting_table'))))
+
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+
+      runTickPostFrameGameplay({ ...harness.context, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        // The use route reads the post-frame pose, which the harness captured before the restore.
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(opened).toEqual([[true, 'craftingTable']])
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingBlockUses))).toEqual([{
+        requestId: 'block-use-1',
+        positionKey: '0,65,-2',
+      }])
+    })
+  })
+
   it('queues flint-and-steel use at the targeted block cell', async () => {
     await withHarness({ useTriggered: true, selectedItem: 'flint_and_steel' }, (harness) => {
       const supportPosition = blockPosition(0, 65, -2)
@@ -1165,7 +1198,7 @@ describe('tick post-frame gameplay processing', () => {
     ['unloaded', { _tag: 'ChunkNotLoaded' }, 'obstructed'],
   ] as const)('uses the block above the bed when it is %s', async (_name, reading, expected) => {
     await withHarness({ useTriggered: true }, (harness) => {
-      Effect.runSync(harness.context.services.time.setTimeOfDay(InterpolationFraction(0.75)))
+      Effect.runSync(harness.context.services.time.setTimeOfDay(InterpolationFraction(0.8)))
       const reads: Array<ReturnType<typeof blockPosition>> = []
       const store = {
         ...harness.world.chunkStore,

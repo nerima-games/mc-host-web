@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { clearDatabase } from '../helpers/database'
+import { autoStartSessions } from '../helpers/session'
 
 type Timing = { clickedAt: number | null; shownAt: number | null; firstFrameAt: number | null; interruptions: number }
 
@@ -47,6 +48,7 @@ test('loading overlay shows within 500 ms and stays until the first frame', { ta
     requestAnimationFrame(sample)
   })
   await clearDatabase(page)
+  await autoStartSessions(page)
   await page.goto('/')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.getByRole('button', { name: 'シングルプレイ' }).click()
