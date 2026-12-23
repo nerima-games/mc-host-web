@@ -1558,7 +1558,7 @@ const bootGame = async (
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
-    setLanguage: (language) => applyDisplaySettings(document, { ...playerSettingsWrites.applied, language }),
+    setLanguage: (language: 'ja' | 'en') => applyDisplaySettings(document, { ...playerSettingsWrites.applied, language }),
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
