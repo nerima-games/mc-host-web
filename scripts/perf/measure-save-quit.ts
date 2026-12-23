@@ -16,9 +16,12 @@ import { outputDirectory } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
 import { verifyGpu, verifyServedBuild } from '../../perf/verify'
 import { changedWorldRecords, countChanged, headKeyOf, SAVE_QUIT_SESSION_ID, savedChunkKeys } from '../../test/fixtures/save-quit-world'
+import { afterPress, holdAutosave, recordRuns, waitForIdleSave } from './save-quit-run'
 
 const RUNS = 5
 const DISTANCE = 5
+// `AUTOSAVE_INTERVAL_MS` of apps/web/main.ts; if they part, no run becomes a sample.
+const AUTOSAVE_INTERVAL_MS = 5_000
 const SEED = '20260728'
 const PROBE_BLOCKS = 200
 const BATCH = 25
@@ -106,15 +109,23 @@ const readRecords = (page: Page, keys: ReadonlyArray<string>): Promise<Array<{ k
     })
   }), { databaseName: STORAGE_NAMESPACE, wanted: [...keys] })
 
-/** Changed chunks in what the game saved, read back from storage; 0 when it saved no new revision. */
-const savedChanges = async (page: Page): Promise<number> => {
+const savedKeys = async (page: Page): Promise<ReadonlyArray<string> | null> => {
   const [head] = await readRecords(page, [headKeyOf(SAVE_QUIT_SESSION_ID)])
-  const keys = savedChunkKeys(head!.envelope)
-  if (keys === null) return 0
+  return savedChunkKeys(head!.envelope)
+}
+
+/** Changed chunks in what was saved after `previous`, read back from storage; 0 without a new revision. */
+const savedChanges = async (page: Page, previous: ReadonlyArray<string> | null): Promise<number> => {
+  const keys = await savedKeys(page)
+  // A chunk key names its revision, so equal keys are the save that was there before the press.
+  if (keys === null || JSON.stringify(keys) === JSON.stringify(previous)) return 0
   let changed = 0
   for (let start = 0; start < keys.length; start += BATCH) changed += countChanged(await readRecords(page, keys.slice(start, start + BATCH)))
   return changed
 }
+
+const isTrusted = (input: { events: number; untrusted: number } | null): boolean =>
+  input !== null && input.events > 0 && input.untrusted === 0
 
 const measureRun = async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chromium', args: chromeArguments })
@@ -129,6 +140,7 @@ const measureRun = async () => {
     await page.locator('[data-settings-close]').click()
     const teleport = await probeTeleport(page)
     await inject(page)
+    await holdAutosave(page, AUTOSAVE_INTERVAL_MS)
 
     await page.goto(`${baseUrl}?${new URLSearchParams({ session: SAVE_QUIT_SESSION_ID }).toString()}`)
     await page.locator('body[data-mc-compose-boot="running"]').waitFor({ state: 'attached', timeout: OPEN_LIMIT_MS })
@@ -150,27 +162,30 @@ const measureRun = async () => {
     await page.getByTestId('save-quit-button').waitFor()
     const paused = await readPage(page)
 
+    // `undefined`: idle storage could not be established, so nothing is pressed and the run is no sample.
+    const previous = await waitForIdleSave(page, OPEN_LIMIT_MS)
+      .then((idle) => (idle ? savedKeys(page) : undefined))
+      .catch(() => undefined)
+
     const loads = [loadavg()[0]!]
     const before = loads[0]!
     const timer = setInterval(() => { loads.push(loadavg()[0]!) }, 1_000)
     const started = new Date()
-    let failure: string | null = null
     let elapsedMs: number | undefined
-    try {
+    let dirtyChunks = 0
+    let input: { events: number; untrusted: number } | null = null
+    const failure = previous === undefined ? null : await afterPress(async () => {
       const pressed = performance.now()
       await page.getByTestId('save-quit-button').click()
       await page.getByTestId('title-screen').waitFor({ timeout: SAVE_LIMIT_MS })
       elapsedMs = performance.now() - pressed
-    } catch (error) {
-      failure = `保存して終了が完了しない: ${String(error).split('\n')[0]!}`
-    } finally {
-      clearInterval(timer)
-    }
+      dirtyChunks = await savedChanges(page, previous)
+      input = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? 'null') as { events: number; untrusted: number } | null, INPUT_KEY)
+    })
+    clearInterval(timer)
     const finished = new Date()
     const after = loadavg()[0]!
-    const power = await readPowerLog(started, finished)
-    const dirtyChunks = failure === null ? await savedChanges(page) : 0
-    const input = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? 'null') as { events: number; untrusted: number } | null, INPUT_KEY)
+    const power = await readPowerLog(started, finished).catch(() => ({ overlap: null }))
 
     const same = JSON.stringify(opened.pose) === JSON.stringify(paused.pose)
     const state = (met: boolean): 'set' | 'unset' => (met ? 'set' : 'unset')
@@ -190,7 +205,7 @@ const measureRun = async () => {
         fixedPose: state(opened.seed === SEED && same),
         freezeAdaptive: state(JSON.stringify(opened.canvas) === JSON.stringify(paused.canvas) && paused.canvas[2] === 'high' && paused.canvas[3] === String(DISTANCE)),
         teleport: state(teleport),
-        realInput: state(input !== null && input.events > 0 && input.untrusted === 0 && paused.commands === opened.commands),
+        realInput: state(isTrusted(input) && paused.commands === opened.commands),
       },
       gpu: verifyGpu(environment),
       scenarioCheck: dirtyChunks > 0 ? 'verified' : 'unverified',
@@ -198,14 +213,18 @@ const measureRun = async () => {
       metrics: elapsedMs === undefined ? {} : { saveAndQuitP95Ms: elapsedMs, dirtyChunks },
     }
   } finally {
-    await browser.close()
+    // A crashed browser must not take the run's record with it.
+    await browser.close().catch(() => undefined)
   }
 }
 
 await mkdir(directory, { recursive: true })
-const runs: Array<Awaited<ReturnType<typeof measureRun>>> = []
-for (let run = 0; run < RUNS; run += 1) {
-  runs.push(await measureRun())
-  console.log(JSON.stringify(runs.at(-1)))
-}
-await writeFile(join(directory, 'save-quit.json'), `${JSON.stringify({ schema: 't0/v1', runs }, null, 2)}\n`, { flag: 'wx' })
+const output = join(directory, 'save-quit.json')
+const serialize = (runs: ReadonlyArray<unknown>): string => `${JSON.stringify({ schema: 't0/v1', runs }, null, 2)}\n`
+// Claimed first, so that an earlier measurement is never overwritten.
+await writeFile(output, serialize([]), { flag: 'wx' })
+await recordRuns(RUNS, async () => {
+  const run = await measureRun()
+  console.log(JSON.stringify(run))
+  return run
+}, (runs) => writeFile(output, serialize(runs)))
