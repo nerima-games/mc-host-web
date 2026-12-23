@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { lockPointer, lookAt } from './input'
 import { observe } from './observe'
+import { autopilotObservation } from './exec/observation'
 
 /** Height of the camera above the feet position the QA snapshot reports. */
 export const EYE_HEIGHT = 1.62
@@ -78,7 +79,7 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
     await page.keyboard.up('KeyW')
   }
   const last = await feet(page)
-  const seen = await observe<{ blocks: ReadonlyArray<{ position: Point; block: unknown }> }>(page, 'gameplay.autopilotObservation')
+  const seen = await autopilotObservation(page)
   const near = seen.blocks.filter(({ position }) => Math.abs(position.x + 0.5 - last.x) <= 2 && Math.abs(position.z + 0.5 - last.z) <= 2
     && position.y >= Math.floor(last.y) - 1 && position.y <= Math.floor(last.y) + 1)
   console.log('PROBE', JSON.stringify({ destination, last, ms: Date.now() - started, strides, stalls, near }))
