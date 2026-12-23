@@ -96,10 +96,11 @@ export const useItem = async (page: Page): Promise<AutopilotOutcome> => {
   // Aim above the horizon so the click uses the item and not a block behind it.
   await lookAtPoint(page, { x: here.x, y: here.y + 10, z: here.z - 3 })
   const held = totalItems(await autopilotObservation(page))
-  await rightClick(page)
-  return await eventually(page, async () => totalItems(await autopilotObservation(page)) < held, EFFECT_TIMEOUT_MS)
-    ? { _tag: 'Completed' }
-    : { _tag: 'Failed', reason: 'Unavailable' }
+  // Food is consumed only while the button stays down.
+  await page.mouse.down({ button: 'right' })
+  const used = await eventually(page, async () => totalItems(await autopilotObservation(page)) < held, EFFECT_TIMEOUT_MS)
+  await page.mouse.up({ button: 'right' })
+  return used ? { _tag: 'Completed' } : { _tag: 'Failed', reason: 'Unavailable' }
 }
 
 /** `Completed` means one swing was made; the autopilot observes again to see what it hit. */

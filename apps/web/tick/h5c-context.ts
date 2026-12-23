@@ -83,6 +83,7 @@ export type H5cTickContext = {
     readonly exitPortalMaterialized: MutableState<boolean>
     readonly nextMobDropId: MutableState<number>
     readonly lastObservedItemUse: MutableState<ObservedItemUse | undefined>
+    readonly eating: MutableState<import('./eating').Eating | undefined>
   }
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined

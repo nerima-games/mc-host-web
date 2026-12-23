@@ -828,6 +828,7 @@ const bootGame = async (
   const observedMobDrops: Array<MobDropEvent & { readonly renderId: string }> = []
   let nextMobDropId = 0
   let lastObservedItemUse: ObservedItemUse | undefined
+  let eating: import('./tick/eating').Eating | undefined
   type PendingItemUse =
     | {
         readonly kind: 'ignition'
@@ -1923,6 +1924,7 @@ const bootGame = async (
         placementsRequested: mutableState(() => placementsRequested, (value) => { placementsRequested = value }),
         nextMobDropId: mutableState(() => nextMobDropId, (value) => { nextMobDropId = value }),
         lastObservedItemUse: mutableState(() => lastObservedItemUse, (value) => { lastObservedItemUse = value }),
+        eating: mutableState(() => eating, (value) => { eating = value }),
       },
       services: {
         nearestVillagerForTrade,
