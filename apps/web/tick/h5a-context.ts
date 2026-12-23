@@ -92,6 +92,11 @@ export type H5aTickContext = {
     readonly consume: (state: TouchLookControllerState) => ConsumedTouchLook
   }
   readonly handlePauseRequest: () => void
+  /** An in-session overlay holds input, as an open gameplay screen does. */
+  readonly overlayOpen: () => boolean
+  /** The simulation stands still while the destination of a portal loads. */
+  readonly travelling: () => boolean
+  readonly openChatIfRequested: (frameInput: InputSnapshot) => void
   readonly renderCrosshair: (nowSecs: MonotonicTimeSecs) => void
   readonly pointerLock: {
     readonly isLockedToCanvas: () => boolean
@@ -109,7 +114,7 @@ export type H5aTickContext = {
   readonly survivalHunger: SurvivalHungerRuntimeApi
   readonly playerIsDead: () => boolean
   readonly handleLocalPlayerDeath: () => void
-  readonly markSessionDirty: () => void
+  readonly markSessionDirty: (change?: 'continuous') => void
   readonly syncTouchControls: () => void
   readonly setInventoryOpen: (open: boolean, mode?: 'player') => void
   readonly setBrewingOpen: (open: boolean) => void
@@ -178,7 +183,7 @@ export type H5aTickContext = {
   readonly drainPlayerDamageInbound: () => void
   readonly runFrame: (deltaSecs: DeltaTimeSecs) => Effect.Effect<void>
   readonly drainChunkRenderFaults: () => Effect.Effect<void, ChunkRenderFailure>
-  readonly applyPlayerDamage: (damage: { readonly amount: number; readonly cause: 'generic' }) => void
+  readonly applyPlayerDamage: (damage: { readonly amount: number; readonly cause: 'drowning' | 'generic' }) => void
   readonly failBoot: (message: string, error: unknown) => void
   readonly droppedItemLifetime: {
     readonly advance: (
@@ -210,6 +215,9 @@ export type H5aFrameInputContext = {
   >
   readonly touchLook: H5aTickContext['touchLook']
   readonly handlePauseRequest: H5aTickContext['handlePauseRequest']
+  readonly overlayOpen: H5aTickContext['overlayOpen']
+  readonly travelling: H5aTickContext['travelling']
+  readonly openChatIfRequested: H5aTickContext['openChatIfRequested']
   readonly renderCrosshair: H5aTickContext['renderCrosshair']
   readonly pointerLock: {
     readonly isLockedToCanvas: () => boolean

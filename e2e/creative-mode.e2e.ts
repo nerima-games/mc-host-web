@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { callQa } from './helpers/qa'
+import { autoStartSessions } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 type GameplaySnapshot = {
@@ -86,6 +87,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
 }
 
 test('creates, plays, saves, and resumes a Creative world', async ({ page }) => {
+  await autoStartSessions(page)
   await page.goto('/')
   await page.locator('[data-menu-entry="single-player"]').click()
   await page.locator('[data-menu-action="new-world"]').click()

@@ -179,6 +179,7 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
     settingsView: { isOpen: () => settingsVisible, open: onOpenSettings, close: closeSettings },
     getPlayerSettings: () => playerSettings,
     pointer,
+    overlay: { isOpen: () => false, dismiss: () => order.push('close:overlay') },
     brewingOpen: mutableState(() => brewingOpen, (value) => { brewingOpen = value }),
     closeBrewing: () => { brewingOpen = false; order.push('close:brewing') },
     tradeOpen: mutableState(() => tradeOpen, (value) => { tradeOpen = value }),

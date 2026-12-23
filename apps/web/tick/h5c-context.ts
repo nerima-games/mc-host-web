@@ -19,6 +19,7 @@ import type { RedstoneContainerRuntime } from '../redstone-container-runtime'
 import type { PlayerSettingsV1 } from '../settings'
 import type { PressurePlateObservation } from '../pressure-plate-observation'
 import type { ObservedItemUse } from '../observed-item-use'
+import type { HostSessionOverlays } from '../entrypoints/host-session-overlays'
 
 type Dimension = SessionState['dimension']
 type EffectValue<T> = T extends Effect.Effect<infer A, infer _E, infer _R> ? A : never
@@ -122,7 +123,7 @@ export type H5cTickContext = {
     readonly worldWrite: import('@nerima-games/mc-kernel').WorldWritePort['Service']
     readonly streamAround: (
       ...args: Parameters<ReturnType<typeof import('../chunk-streaming').makeChunkStreaming>['streamAround']>
-    ) => Effect.Effect<void, import('../chunk-streaming').ChunkStreamingFailure>
+    ) => Effect.Effect<import('../chunk-streaming').ChunkStreamingProgress, import('../chunk-streaming').ChunkStreamingFailure>
     readonly presentWeather: (state: import('@nerima-games/mc-sim').WeatherState) => void
     readonly presentWeatherRuntime: (
       state: import('@nerima-games/mc-sim').WeatherState,
@@ -135,7 +136,11 @@ export type H5cTickContext = {
     >
     readonly registerPortal: (portal: PersistedPortalState) => boolean
     readonly requiredSleepRatio: number
-    readonly sleepHud: Pick<HTMLOutputElement, 'textContent' | 'hidden'>
+    readonly overlays: Pick<HostSessionOverlays, 'sleep' | 'travel' | 'ending'>
+    /** One simulated single-player tick, for the play-time statistic. */
+    readonly recordPlayTick: () => void
+    /** The player has just left the End through its exit portal. */
+    readonly showFirstEnding: () => void
     readonly endDragonSnapshot: () => EffectValue<GameplayFrameState['enderDragonEncounter']['snapshot']>
     readonly adapters: Pick<
       PlatformAdapters,

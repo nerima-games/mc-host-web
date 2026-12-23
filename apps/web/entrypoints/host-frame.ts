@@ -1,4 +1,5 @@
 import type { HostBootFailure } from './host-boot'
+import { TRAVEL_CHUNKS_PER_FRAME } from './host-session-overlays'
 import { DeltaTimeSecs, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Cause, Effect, Exit, Result } from 'effect'
@@ -53,6 +54,8 @@ export const composeHostStages = async (
 type HostFrameContext = {
   readonly frameBoundary: FrameBoundary<never>
   readonly readNow: () => MonotonicTimeSecs
+  /** Drawn while paused too: a lost connection does not wait for resume. */
+  readonly renderNetwork: (nowSecs: number) => void
   readonly isFrozen?: (() => boolean) | undefined
   readonly renderLoading: (now: MonotonicTimeSecs) => void
   readonly renderSaveIndicator: (now: MonotonicTimeSecs) => void
@@ -63,7 +66,7 @@ type HostFrameContext = {
   readonly ticksTotal: MutableState<number>
   readonly firstFrameSecs: number
   readonly clampDelta: (raw: number) => DeltaTimeSecs
-  readonly markSessionDirty: () => void
+  readonly markSessionDirty: (change?: 'continuous') => void
   readonly paused: () => boolean
   readonly h5a: H5aTickContext
   readonly h5b: H5bPostFrameContext
@@ -83,6 +86,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
     const nowSecs = context.readNow()
     context.renderLoading(nowSecs)
     context.renderSaveIndicator(nowSecs)
+    context.renderNetwork(nowSecs)
     // A rejected axis reading has already released the gamepad's held input;
     // the frame goes on without it rather than stopping the game loop.
     const gamepadPolled = yield* Effect.result(context.pollGamepad)
@@ -98,7 +102,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       clampDelta: context.clampDelta,
       // The tick's own look result is always false; orientation saves rely on this.
       look: (frameInput, frameDeltaSecs) => {
-        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty()
+        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty('continuous')
       },
       tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
         // Counted per tick: dropped-item pickup eligibility is in ticks.
@@ -132,6 +136,12 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
           return
         }
         yield* context.drainChunkRenderFaults()
+        const { overlays, streamAround } = context.h5c.services
+        const arrival = overlays.travel.pending()
+        if (arrival !== undefined && !overlays.ending.isOpen()) {
+          const { done, total } = yield* streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, TRAVEL_CHUNKS_PER_FRAME)
+          overlays.travel.progress(done, total)
+        }
         yield* runFramePresentation(
           { ...context.h5c, updateDebugOverlay: context.updateDebugOverlay },
           // The overlay's frame rate reads the unclamped delta.

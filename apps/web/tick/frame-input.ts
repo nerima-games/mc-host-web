@@ -31,8 +31,8 @@ export const applyFrameLook = (
   const consumedTouchLook = context.touchLook.consume(state.touchLookState.get())
   state.touchLookState.set(consumedTouchLook.state)
   if (
-    frameInput.justPressed.has(ESCAPE_KEY_CODE) || context.paused() || context.playerIsDead()
-    || state.inventoryOpen.get() || state.tradeOpen.get() || state.brewingOpen.get()
+    frameInput.justPressed.has(ESCAPE_KEY_CODE) || context.paused() || context.travelling() || context.playerIsDead()
+    || state.inventoryOpen.get() || state.tradeOpen.get() || state.brewingOpen.get() || context.overlayOpen()
   ) {
     return false
   }
@@ -65,7 +65,8 @@ export const runTickFrameInput = (
     state.previousSecs.set(nowSecs)
     return undefined
   }
-  if (context.paused()) {
+  if (context.paused() || context.travelling()) {
+    if (context.travelling()) context.syncTouchControls()
     context.renderCrosshair(nowSecs)
     state.previousSecs.set(nowSecs)
     return undefined
@@ -104,15 +105,20 @@ export const runTickFrameInput = (
     if (context.pointerLock.isLockedToCanvas()) context.pointerLock.exit()
   }
 
+  const overlayOpen = context.overlayOpen()
+  if (!dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()) {
+    context.openChatIfRequested(frameInput)
+  }
   if (
     !dead &&
+    !overlayOpen &&
     !context.bowInteractionLocked() &&
     Effect.runSync(inputApi.wasActionJustTriggered('openInventory', frameInput))
   ) {
     context.setInventoryOpen(!state.inventoryOpen.get(), 'player')
   }
 
-  if (!dead && !state.inventoryOpen.get() && !state.tradeOpen.get()) {
+  if (!dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get()) {
     const nextHotbarIndex = context.selectedHotbarAfterInput(
       state.selectedHotbarIndex.get(),
       walk.wheelSteps,
@@ -135,7 +141,7 @@ export const runTickFrameInput = (
   }
 
   const held = (action: InputAction): number =>
-    !dead && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
+    !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
       && Effect.runSync(inputApi.isActionActive(action, frameInput)) ? 1 : 0
   state.vehicleControls.set({
     throttle: held('moveForward') - held('moveBackward'),
@@ -145,7 +151,7 @@ export const runTickFrameInput = (
   const queuedNativeAttack = state.nativeInputQueue.get().attack > 0
   if (queuedNativeAttack) context.resetPrimaryAttackGesture()
   const attackTriggered =
-    !dead && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
+    !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
     && (Effect.runSync(inputApi.wasActionJustTriggered('attack', frameInput)) || queuedNativeAttack)
   if (attackTriggered && !context.isCreativeMode) {
     if (context.multiplayer === undefined) Effect.runSync(context.survivalHunger.submit({ _tag: 'attack', count: 1 }))
@@ -156,7 +162,7 @@ export const runTickFrameInput = (
     state.nativeInputQueue.set(context.consumeNativeInput(state.nativeInputQueue.get(), 'attack').state)
   }
   if (!attackHeld) context.resetPrimaryAttackGesture()
-  const canUse = !dead && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
+  const canUse = !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
   const nativeUse = canUse
     ? context.consumeNativeInput(state.nativeInputQueue.get(), 'use')
     : { triggered: false, state: state.nativeInputQueue.get() }

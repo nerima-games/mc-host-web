@@ -29,8 +29,8 @@ type GameplaySnapshot = {
 const snapshot = (page: Page): Promise<GameplaySnapshot> =>
   callQa(page, 'gameplay.snapshot')
 
-const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
-  callQaWithFrames(page, 'gameplay.snapshot')
+const snapshotWithFrames = (page: Page, afterFrames?: number): Promise<{ frames: number; value: GameplaySnapshot }> =>
+  callQaWithFrames(page, 'gameplay.snapshot', null, afterFrames)
 
 const startRunningGame = async (page: Page) => {
   const consoleErrors: Array<string> = []
@@ -58,11 +58,11 @@ const waitForLanding = async (
   initialFrames: number,
 ) => {
   let previous = initial
-  let previousFrames: number | undefined
+  let previousFrames = initialFrames
   const read = async () => {
-    const current = await snapshotWithFrames(page)
+    const current = await snapshotWithFrames(page, previousFrames)
     const value = current.value
-    const framesElapsed = current.frames - (previousFrames ?? initialFrames)
+    const framesElapsed = current.frames - previousFrames
     expect(value.pose.feetPosition.x).toBe(initial.pose.feetPosition.x)
     expect(value.pose.feetPosition.z).toBe(initial.pose.feetPosition.z)
     const elapsedSecs = value.environmentalContact.simulationElapsedSecs
@@ -78,7 +78,7 @@ const waitForLanding = async (
     expect(elapsedTicks).toBeLessThanOrEqual(HOST_MAX_CATCH_UP_TICKS * framesElapsed)
     expect(value.environmentalContact.simulationElapsedSecs)
       .toBeGreaterThanOrEqual(previous.environmentalContact.simulationElapsedSecs)
-    if (previousFrames !== undefined) expect(current.frames).toBeGreaterThan(previousFrames)
+    expect(current.frames).toBeGreaterThan(previousFrames)
     const heals = regenerationHeals(initial.vitals, value.vitals)
     const previousHeals = regenerationHeals(initial.vitals, previous.vitals)
     expect(heals).toBeGreaterThanOrEqual(previousHeals)

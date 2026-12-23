@@ -11,6 +11,9 @@ describe('eating clock', () => {
   beforeAll(async () => {
     const world = await Effect.runPromise(gameplay.makeGeneratedWorld({
       dimension: 'overworld',
+      // Without coordinates the world searches chunks for dry land.
+      spawnX: 0.5,
+      spawnZ: 0.5,
       chunkSource: () => Effect.die('the eating clock reads no chunk'),
     }))
     hungry = {
