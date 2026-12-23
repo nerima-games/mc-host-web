@@ -21,6 +21,11 @@ test('a failed save lets the player export the world as a zip', async ({ page })
   await expect(indicator).toHaveAttribute('data-screen-state', 'failed', { timeout: 20_000 })
   await page.keyboard.up('KeyW')
 
+  // The game canvas takes every pointer event while the pointer is locked, so the
+  // button is reachable only once the pause menu releases it (as ux-12 does).
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#pause-root').getByRole('dialog')).toBeVisible()
+
   const exportButton = indicator.getByRole('button', { name: 'ファイルに書き出す' })
   await expect(exportButton).toBeVisible()
   const download = page.waitForEvent('download')
