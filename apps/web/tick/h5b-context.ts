@@ -56,6 +56,7 @@ export type H5bPostFrameContext = {
     | 'droppedItemMetadataKey'
     | 'isDroppedItemBehaviour'
     | 'resetPrimaryAttackGesture'
+    | 'mountedVehicleId'
     | 'eyeLevelOffset'
     | 'furnaceStates'
     | 'pendingFurnaceAdvances'

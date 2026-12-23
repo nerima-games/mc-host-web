@@ -30,9 +30,10 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   const unfreeze = vi.fn()
   const flushHold = createScreensFlushHold()
   const setPointerState = vi.fn()
+  const setLanguage = vi.fn()
   const markSessionDirty = vi.fn()
   const renderPlayerUi = vi.fn()
-  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold, setPointerState, freeze, unfreeze,
+  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold, setPointerState, setLanguage, freeze, unfreeze,
     getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next },
     atFrameBoundaryEffect, markSessionDirty, renderPlayerUi,
   })
@@ -44,7 +45,7 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   const dispatch = (operation: string, input: unknown) => transport.dispatch(
     Schema.decodeUnknownSync(QaNamespaceNameSchema)('screens.debug'), Schema.decodeUnknownSync(QaOperationNameSchema)(operation), input,
   )
-  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi, freeze, unfreeze, flushHold, setPointerState }
+  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi, freeze, unfreeze, flushHold, setPointerState, setLanguage }
 }
 
 describe('screens.debug', () => {
@@ -69,6 +70,15 @@ describe('screens.debug', () => {
       expect(Effect.runSync(clock.clock.wallClockEpochMillis)).toBe(beforeWall + 2000)
     }
   })
+  it('passes the requested capture language through the frame boundary', async () => {
+    const f = await fixture(true)
+    expect(await f.dispatch('setLanguage', 'en')).toMatchObject({ _tag: 'Success' })
+    expect(f.setLanguage).toHaveBeenCalledWith('en')
+    expect(f.frameBoundary).toHaveBeenCalledTimes(1)
+    expect(await f.dispatch('setLanguage', 'fr')).toMatchObject({ _tag: 'Failure' })
+    expect(f.setLanguage).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects invalid freeze commands without changing state', async () => {
     const f = await fixture(true)
     for (const operation of ['freeze', 'unfreeze']) {

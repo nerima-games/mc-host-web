@@ -43,7 +43,7 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
   parent: DomElement & { removeChild(child: DomNode): unknown },
   readState: Effect.Effect<DebugOverlayRuntimeState, Error, Requirements>,
 ): DebugOverlayRuntime<Error, Requirements> => {
-  const view = createDebugOverlayView(factory, parent)
+  const view = createDebugOverlayView(factory, parent, { chunkBorders: true, hitboxes: true })
   let visible = false
 
   const setVisible = (next: boolean): void => {

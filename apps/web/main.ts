@@ -120,6 +120,7 @@ import {
   createSaveIndicator,
   createHeldToolScreenView,
   createDeathMarkerView,
+  createGoalTrackerView,
   heldToolHidesHud,
   makeUiFrameState,
 } from '@nerima-games/mx-ui'
@@ -150,6 +151,8 @@ import {
   type IgnitionItemType,
   type HoeItemType,
   type MobDropEvent,
+  GOAL_CATALOG,
+  getGoalProgressView,
 } from '@nerima-games/mx-gameplay'
 import {
   WorldId,
@@ -159,12 +162,13 @@ import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
-import { resolveMotion } from './settings-view'
+import { applyDisplaySettings, resolveMotion } from './settings-view'
 import { observeHostTerrain } from './entrypoints/host-qa-terrain'
 import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
 import { deathMarkerFor, type DeathSite } from './death-marker'
+import { goalPanelModel } from './goal-panel'
 import { hostHudPresentation } from './hud-presentation'
 import { secondsUntilHostileSpawns } from './spawn-window'
 import { readVisibleText } from './visible-text'
@@ -180,7 +184,7 @@ import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
-import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave } from './entrypoints/host-save-snapshot'
+import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, clearOnSaveStateChange, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { initializeBonusChest } from './bonus-chest'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
@@ -196,6 +200,7 @@ import {
   configureHostWorldCanvas,
   createHostDebugOverlay,
   createHostWeatherPresentation,
+  downloadBlob,
   installHostScreenshots,
   makeScreenshotDrawPort,
 } from './entrypoints/host-render'
@@ -348,7 +353,11 @@ const bootGame = async (
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
-  const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'), { retry: () => requestBackgroundFlush() })
+  const saveIndicatorContainer = requireElement('save-indicator-root')
+  const saveIndicator = createSaveIndicator(document, saveIndicatorContainer, {
+    retry: () => requestBackgroundFlush(),
+    exportFile: () => { void exportWorld() },
+  })
   // Input and settings exist later in this boot; the freeze reads them only when it runs.
   const captureFreeze = createHostCaptureFreeze({
     clock: screensClock,
@@ -584,7 +593,7 @@ const bootGame = async (
   })
   presentWeather(Effect.runSync(weather.snapshot))
 
-  const initialDimensionState = createInitialHostDimension(worldRenderer, initialDimension, world, failBoot)
+  const initialDimensionState = createInitialHostDimension(worldRenderer, initialDimension, world, failBoot, __PERF_DEBUG__)
   if (initialDimensionState === undefined) return
   const { dimensionContexts, initialChunkContext } = initialDimensionState
   let currentChunkContext = initialChunkContext
@@ -615,7 +624,7 @@ const bootGame = async (
   let activeChestId: string | undefined
 
   const getOrCreateDimensionChunkContext = createDimensionChunkContextResolver(
-    dimensionContexts, worldRenderer, activeSeed, chunkSourceFor,
+    dimensionContexts, worldRenderer, activeSeed, chunkSourceFor, __PERF_DEBUG__,
   )
 
   const currentChunkStore = createActiveChunkStore(world.chunkStore, () => currentChunkContext)
@@ -667,6 +676,17 @@ const bootGame = async (
     sessionMetadata,
     runStorage,
     storageContext,
+  })
+  const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
+  clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
+  const exportWorld = createHostWorldExport({
+    capture: saveCoordinator.capture,
+    sessionId,
+    metadata: sessionMetadata,
+    language: () => playerSettingsWrites.applied.language,
+    exportedAt: () => Effect.runSync(browserClock.wallClockEpochMillis),
+    download: downloadBlob,
+    notify: worldExportNotice,
   })
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   const spawnPose = await Effect.runPromise(world.player.pose)
@@ -828,6 +848,7 @@ const bootGame = async (
   const observedMobDrops: Array<MobDropEvent & { readonly renderId: string }> = []
   let nextMobDropId = 0
   let lastObservedItemUse: ObservedItemUse | undefined
+  let eating: import('./tick/eating').Eating | undefined
   type PendingItemUse =
     | {
         readonly kind: 'ignition'
@@ -1404,6 +1425,27 @@ const bootGame = async (
     }, new Set(entities.map((entity) => String(entity.id)))), playerSettingsWrites.applied.language)
   })
 
+  const goalTrackerView = createGoalTrackerView(document, hudParent)
+  let renderedGoal: string | undefined
+  const refreshGoalPanel = Effect.gen(function* () {
+    const storage = yield* world.inventory.storageSnapshot
+    const views = yield* Effect.forEach(GOAL_CATALOG, ({ id }) => getGoalProgressView(gameplayState, id))
+    const language = playerSettingsWrites.applied.language
+    const model = goalPanelModel(
+      (goal) => views.find((view) => view.goal === goal)?.completed ?? [],
+      {
+        itemHeld: (item) => storage.inventory.slots.reduce((sum, slot) => sum + (slot?.item === item ? slot.count : 0), 0),
+        portalEyes: endPortalFrames.size === 0 ? undefined : [...endPortalFrames.values()].filter((frame) => frame.eye).length,
+      },
+      language,
+    )
+    // The view rebuilds its DOM on every render, so render only when what it shows changes.
+    const next = JSON.stringify([language, model])
+    if (next === renderedGoal) return
+    renderedGoal = next
+    goalTrackerView.render(model, language)
+  })
+
   const handleLocalPlayerDeath = (): void => handleLocalPlayerDeathUi({
     recordDeathSite: (site) => { deathSite = site },
     getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
@@ -1558,10 +1600,15 @@ const bootGame = async (
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
+    setLanguage: (language: 'ja' | 'en') => applyDisplaySettings(document, { ...playerSettingsWrites.applied, language }),
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
-  const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } })
+  const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } }, {
+    pose: world.player.pose,
+    distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
+    attachment: () => currentChunkContext.renderAttachment,
+  })
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
   const hostFrame = createHostFrameState()
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
@@ -1918,6 +1965,7 @@ const bootGame = async (
         placementsRequested: mutableState(() => placementsRequested, (value) => { placementsRequested = value }),
         nextMobDropId: mutableState(() => nextMobDropId, (value) => { nextMobDropId = value }),
         lastObservedItemUse: mutableState(() => lastObservedItemUse, (value) => { lastObservedItemUse = value }),
+        eating: mutableState(() => eating, (value) => { eating = value }),
       },
       services: {
         nearestVillagerForTrade,
@@ -2034,7 +2082,7 @@ const bootGame = async (
         isMusicEnabled: () => playerSettingsWrites.applied.audioEnabled,
       },
       musicScene: hostFrame.musicScene,
-    }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool.pipe(Effect.andThen(refreshDeathMarker)))))
+    }).pipe(Effect.andThen(frameBoundary.outsideFrame(refreshHeldTool.pipe(Effect.andThen(refreshDeathMarker), Effect.andThen(refreshGoalPanel)))))
   })()
 
   Effect.runSync(multiplayerClientApi.applyServerMessages(worldHandshake.pending))

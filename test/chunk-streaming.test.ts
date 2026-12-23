@@ -544,6 +544,7 @@ describe('chunk render attachment wiring', () => {
     detach: Effect.void,
     attached: Effect.succeed(true),
     observeChunk: () => Effect.succeed({ state: 'unobservable', visible: false }),
+    chunkStatistics: () => Effect.succeed(undefined),
   })
 
   it.effect('meshes a re-entered dimension\'s resident chunks again after the renderer was cleared', () =>

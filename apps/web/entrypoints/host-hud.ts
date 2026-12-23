@@ -51,6 +51,8 @@ export const renderHostHud = (
       selectedHotbarSlot: context.getSelectedHotbarIndex(),
       itemDisplayNameOptions: { language: context.getLanguage(), resolver: defaultItemDisplayNameResolver },
       presentation: context.getPresentation(),
+      // Names the health and hunger rows with their current values.
+      showVitalValues: true,
     },
   ],
   getActiveEffects: context.getActiveEffects,

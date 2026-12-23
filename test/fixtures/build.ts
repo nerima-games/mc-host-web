@@ -69,7 +69,7 @@ const STAGE_MIN_FLOOR_Y = 66
 const REVISION = 'fixture-r1'
 const WORLD_HEIGHT = 256
 
-export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'J01' | 'J04' | 'J05'
+export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05'
 
 /** One IndexedDB record of the `saves` store, exactly as mc-save's adapter writes it. */
 export type FixtureRecord = {
@@ -235,7 +235,10 @@ const entityRoster = (floorY: number, origin: Origin, scene: ReadonlyArray<Scene
 
 type Scene = {
   readonly sessionName: string
-  readonly player: { readonly x: number; readonly z: number; readonly yawRadians: number }
+  /** `height` is how far above the floor the player stands. */
+  readonly player: { readonly x: number; readonly z: number; readonly yawRadians: number; readonly height?: number }
+  /** A bed the player has already slept in, so it is where they respawn. */
+  readonly bed?: { readonly x: number; readonly z: number }
   readonly items: ReadonlyArray<ItemStack>
   readonly entities: ReadonlyArray<SceneEntity>
   readonly furnaces: ReadonlyArray<{ readonly x: number; readonly z: number; readonly state: FurnaceState }>
@@ -256,7 +259,7 @@ const stateOf = (scene: Scene, floorY: number): SessionState => {
     seed: WORLD_SEED,
     dimension: 'overworld',
     player: {
-      feetPosition: { x: scene.player.x + origin.x, y: floorY + 1, z: scene.player.z + origin.z },
+      feetPosition: { x: scene.player.x + origin.x, y: floorY + 1 + (scene.player.height ?? 0), z: scene.player.z + origin.z },
       yawRadians: scene.player.yawRadians,
       pitchRadians: 0,
     },
@@ -290,6 +293,14 @@ const stateOf = (scene: Scene, floorY: number): SessionState => {
     brewing: Result.getOrThrow(emptyBrewingState()),
     statusEffects: emptyStatusEffectState(),
     end: EMPTY_END_STATE,
+    ...(scene.bed === undefined ? {} : {
+      workstations: {
+        enchantmentSeed: 0,
+        customNames: {},
+        enchantedItems: {},
+        respawn: { dimension: 'overworld' as const, position: { x: scene.bed.x + origin.x, y: floorY + 2, z: scene.bed.z + origin.z } },
+      },
+    }),
   }
 }
 
@@ -317,6 +328,11 @@ const MOB_EXHIBIT_TARGET_KINDS = [
 
 const F12_PLACED_KINDS: ReadonlyArray<string> = [...MOB_EXHIBIT_KINDS, 'villager']
 
+/** High enough that the fall deals more than a full health bar. */
+const CLIFF_HEIGHT = 30
+/** mc-sim counts tick 0 as midnight; this is well after dawn. */
+const MORNING_TICKS = 7_200
+
 const SCENES: Readonly<Record<FixtureId, Scene>> = {
   F01: {
     sessionName: 'F01 First Steps',
@@ -324,7 +340,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [],
     entities: [],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: false,
     build: () => undefined,
@@ -344,7 +360,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
       { kind: 'chicken', x: 7.5, z: 11.5 },
     ],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -359,7 +375,37 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [stack('coal', 16), stack('oak_log', 16), stack('beef', 8)],
     entities: [],
     furnaces: [{ x: 8, z: 9, state: Result.getOrThrow(emptyFurnaceState()) }],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
+    villagers: false,
+    pad: true,
+    build: (world, floorY) => {
+      world.set(8, floorY + 1, 9, blockId('furnace'))
+    },
+  },
+  F15: {
+    sessionName: 'F15 Above The Bed',
+    player: { x: 8.5, z: 8.5, yawRadians: 0, height: CLIFF_HEIGHT },
+    bed: { x: 12.5, z: 5.5 },
+    items: [stack('cobblestone', 64)],
+    entities: [],
+    furnaces: [],
+    ticks: MORNING_TICKS,
+    villagers: false,
+    pad: true,
+    build: (world, floorY) => {
+      world.fill([0, floorY + 13, 0], [15, floorY + CLIFF_HEIGHT + 3, 15], blockId('air'))
+      world.fill([8, floorY + 1, 8], [8, floorY + CLIFF_HEIGHT, 8], blockId('cobblestone'))
+      world.set(12, floorY + 1, 5, blockId('bed'))
+    },
+  },
+  F16: {
+    sessionName: 'F16 Cow By The Furnace',
+    player: { x: 8.5, z: 6.5, yawRadians: Math.PI },
+    items: [stack('coal', 16), stack('oak_log', 16)],
+    entities: [{ kind: 'cow', x: 8.5, z: 3.5, persistent: true }],
+    furnaces: [{ x: 8, z: 9, state: Result.getOrThrow(emptyFurnaceState()) }],
+    ticks: MORNING_TICKS,
+    hungerPoints: 14,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -394,7 +440,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [],
     entities: [],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -407,7 +453,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [stack('wooden_pickaxe', 1), stack('oak_log', 2)],
     entities: [],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -421,7 +467,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [stack('coal', 4)],
     entities: [{ kind: 'cow', x: 8.5, z: 6.5, persistent: true }],
     furnaces: [{ x: 10, z: 8, state: Result.getOrThrow(emptyFurnaceState()) }],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     hungerPoints: 14,
     villagers: false,
     pad: true,
@@ -434,9 +480,11 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
 
 const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
   F01: ['UX#1', 'UX#2', 'UX#3', 'UX#4', 'UX#5', 'UX#6', 'UX#7'],
-  F02: ['W3', 'UX#10'],
-  F03: ['C3', 'UX#10'],
+  F02: ['W3'],
+  F03: ['C3'],
   F12: ['3.9', 'DoD-2'],
+  F15: ['UX#9'],
+  F16: ['UX#10'],
   J01: ['J1', 'J2', 'J3'],
   J04: ['J4'],
   J05: ['J5'],
@@ -492,7 +540,7 @@ const render = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'J01', 'J04', 'J05']
+export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05']
 
 const hostPackages = (): Readonly<Record<string, string>> => {
   const manifest = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {

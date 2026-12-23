@@ -89,6 +89,7 @@ type ScreensDebugDeps = {
   readonly atFrameBoundaryEffect: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E>
   readonly markSessionDirty: () => void
   readonly renderPlayerUi: () => void
+  readonly setLanguage: (language: 'ja' | 'en') => void
 }
 
 export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<typeof makeQaNamespaces> => {
@@ -106,6 +107,7 @@ export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<t
       holdLoading: deps.loadingHold.operation,
       holdFlush: deps.flushHold.operation,
       setPointerState: frameOperation('setPointerState', Schema.Literals(POINTER_STATES), (state) => Effect.sync(() => { deps.setPointerState(state); return state })),
+      setLanguage: frameOperation('setLanguage', Schema.Literals(['ja', 'en']), (language) => Effect.sync(() => { deps.setLanguage(language); return null })),
       freeze: frameOperation('freeze', Schema.Null, () => Effect.sync(() => { deps.freeze(); return null })),
       unfreeze: frameOperation('unfreeze', Schema.Null, () => Effect.sync(() => { deps.unfreeze(); return null })),
       setTime: frameOperation('setTime', Schema.Number, (ticks) => Effect.gen(function* () {
