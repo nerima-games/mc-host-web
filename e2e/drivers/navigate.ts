@@ -54,6 +54,9 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
   const within = options.within ?? 0.35
   const deadline = Date.now() + (options.timeoutMs ?? 15_000)
   let previous: Point | undefined
+  const started = Date.now()
+  let strides = 0
+  let stalls = 0
   while (Date.now() < deadline) {
     if (await options.until?.()) return true
     const here = await feet(page)
@@ -66,11 +69,18 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
     }
     const stalled = previous !== undefined && horizontalDistance(previous, here) < STALLED_METRES
     previous = here
+    strides += 1
+    if (stalled) stalls += 1
     await lookAt(page, anglesTo(here, destination).yaw, 0)
     await page.keyboard.down('KeyW')
     if (stalled) await page.keyboard.press('Space', { delay: 100 })
     await page.waitForTimeout(Math.min(STRIDE_MS, (distance / WALK_METRES_PER_SECOND) * 1000))
     await page.keyboard.up('KeyW')
   }
+  const last = await feet(page)
+  const seen = await observe<{ blocks: ReadonlyArray<{ position: Point; block: unknown }> }>(page, 'gameplay.autopilotObservation')
+  const near = seen.blocks.filter(({ position }) => Math.abs(position.x + 0.5 - last.x) <= 2 && Math.abs(position.z + 0.5 - last.z) <= 2
+    && position.y >= Math.floor(last.y) - 1 && position.y <= Math.floor(last.y) + 1)
+  console.log('PROBE', JSON.stringify({ destination, last, ms: Date.now() - started, strides, stalls, near }))
   return false
 }
