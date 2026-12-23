@@ -433,6 +433,44 @@
         transform: translateX(-50%);
       }
 
+      /* Centred, the warning would reach into the goal panel below this width. */
+      @media (max-width: 1199px) {
+        #hud-root [data-mx-ui="sunset-warning"] {
+          left: 332px;
+          width: min(512px, calc(100% - 348px));
+          transform: none;
+        }
+      }
+
+      /* The panel is narrower on a short touch screen. */
+      @media (max-width: 1199px) and (max-height: 499px) {
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="sunset-warning"] {
+          left: calc(min(324px, 50vw - 16px) + 8px);
+          width: min(512px, calc(100% - min(324px, 50vw - 16px) - 16px));
+        }
+      }
+
+      /* A narrow upright screen has no room beside the panel, so it goes underneath. */
+      @media (max-width: 599px) and (min-height: 500px) {
+        #hud-root [data-mx-ui="sunset-warning"] {
+          top: 240px;
+          left: 0;
+          width: 100%;
+        }
+      }
+
+      /* mx-ui puts the chat input at the bottom left, where the HUD is. */
+      #session-overlay-root [data-screen="S19"][data-screen-state="typing"] > div {
+        box-sizing: border-box;
+        padding-bottom: 140px;
+      }
+
+      @media (max-width: 599px) and (min-height: 500px) {
+        body:has(#touch-controls:not([hidden])) #session-overlay-root [data-screen="S19"][data-screen-state="typing"] > div {
+          padding-bottom: 240px;
+        }
+      }
+
       /* Touch buttons hold the bottom corners, and the pause button the top left. */
       body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="hud"] {
         width: min(340px, calc(100% - 440px));
@@ -527,7 +565,8 @@
 
       #save-indicator-root [data-mx-ui="save-indicator"] {
         position: fixed !important;
-        right: 10px;
+        /* Left of the button that reopens the control guide. */
+        right: 100px;
         top: 10px;
         max-width: calc(50vw - 20px) !important;
         z-index: 60;

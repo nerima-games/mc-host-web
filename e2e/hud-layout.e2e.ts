@@ -51,6 +51,25 @@ const faults = (page: Page): Promise<ReadonlyArray<string>> => page.evaluate(() 
       }
     }
   }
+  // Both are hidden at boot, so they are shown for the measurement and hidden again in the same task.
+  const shown = [...document.querySelectorAll<HTMLElement>([
+    '[data-mx-ui="sunset-warning"]',
+    '[data-screen="S19"]',
+    '[data-screen="S19"] [role="log"]',
+    '[data-screen="S19"] input',
+  ].join(', '))].flatMap((element) => [element, element.parentElement?.parentElement].filter((node): node is HTMLElement => node?.hidden === true))
+  for (const element of shown) element.hidden = false
+  // The disconnect dialog shares the column with the chat and is never open while typing.
+  const dialog = document.querySelector<HTMLElement>('[data-screen="S19"] [role="alertdialog"]')
+  if (dialog === null) throw new Error('missing the S19 dialog')
+  const dialogWasHidden = dialog.hidden
+  dialog.hidden = true
+  const overlap = (one: DOMRect, other: DOMRect): boolean =>
+    Math.min(one.right, other.right) - Math.max(one.left, other.left) > 0 && Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 0
+  if (overlap(rect('[data-mx-ui="sunset-warning"]'), rect('[data-mx-ui="goal-tracker"]'))) found.push('sunset warning covers the goal panel')
+  if (overlap(rect('[data-screen="S19"] input'), rect('[data-mx-ui="hotbar"]'))) found.push('chat input covers the hotbar')
+  dialog.hidden = dialogWasHidden
+  for (const element of shown) element.hidden = true
   return [...new Set(found)]
 })
 
