@@ -242,7 +242,7 @@ test('holding the bound Sprint key increases movement speed over walking alone',
   expect(ratio).toBeLessThan(1.34)
 })
 
-test('holding the bound Sneak key slows the player below walking speed', { tag: ['@ledger:survival/movement'] }, async ({ page }) => {
+test('holding the bound Sneak key slows the player and keeps them on a ledge', { tag: ['@ledger:survival/movement'] }, async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.locator('#game-canvas').click()
@@ -252,4 +252,37 @@ test('holding the bound Sneak key slows the player below walking speed', { tag: 
 
   expect(sneak.speed).toBeGreaterThan(0)
   expect(sneak.speed / walk.speed).toBeLessThan(0.5)
+
+  // The Safe Fall platform stands one block above the flat floor laid above, and
+  // the player on it faces its z = 7 edge from 1.5 blocks away.
+  await callQa(page, 'gameplay.seedSafeFall')
+  const onLedge = await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.fall.grounded,
+    { description: 'player lands on the raised platform' },
+  )
+  const ledgeY = onLedge.pose.feetPosition.y
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.down('KeyW')
+  // Long enough to sneak about twice the distance to the edge.
+  const atEdge = await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.environmentalContact.simulationElapsedSecs
+      - onLedge.environmentalContact.simulationElapsedSecs >= 3,
+    { description: 'player sneaks forward for 3 simulated seconds' },
+  )
+  expect(atEdge.pose.feetPosition.y).toBeCloseTo(ledgeY, 2)
+  expect(atEdge.pose.feetPosition.z).toBeLessThan(7)
+  expect(atEdge.pose.feetPosition.z).toBeGreaterThan(6.6)
+
+  await page.keyboard.up('ShiftLeft')
+  await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.pose.feetPosition.y < ledgeY - 0.9,
+    { description: 'player walks off the edge once they stop sneaking' },
+  )
+  await page.keyboard.up('KeyW')
 })

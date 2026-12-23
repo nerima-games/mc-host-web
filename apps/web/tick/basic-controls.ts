@@ -2,7 +2,7 @@ import { position, PositionAxis, StackCount, type Position } from '@nerima-games
 import { createCreativeFlightState } from '@nerima-games/mc-physics'
 import type { InputAction, InputSnapshot } from '@nerima-games/mc-render'
 import { targetBlockFromPlayerPose, type PlayerStorage, type SimFrameState } from '@nerima-games/mc-sim'
-import type { Dimension } from '@nerima-games/mc-worldgen'
+import { CHUNK_HEIGHT, type Dimension } from '@nerima-games/mc-worldgen'
 import { EYE_LEVEL_OFFSET, type EnchantedItem } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Ref, Result } from 'effect'
 
@@ -66,6 +66,21 @@ export type ThrowContext = Readonly<{
   spawnDroppedItem: (drop: DeathDropSpawn) => Effect.Effect<Readonly<{ id: unknown }>>
 }>
 
+/** The top of the first solid cell at or below `fromY` in the column of (x, z). */
+const surfaceBelow = (
+  isSolid: ThrowContext['isSolid'],
+  x: number,
+  fromY: number,
+  z: number,
+): number | undefined => {
+  // Cells above the world read as solid, so the search starts inside it.
+  for (let y = Math.min(Math.floor(fromY), CHUNK_HEIGHT - 1); y >= 0; y -= 1) {
+    if (isSolid(Math.floor(x), y, Math.floor(z))) return y + 1
+  }
+  return undefined
+}
+
+// mx-gameplay never moves a dropped item, so it is placed where it would come to rest.
 const throwPosition = (context: ThrowContext): DeathDropSpawn['at'] => {
   const { feetPosition, yawRadians } = context.pose
   const height = feetPosition.y + THROW_HEIGHT
@@ -82,11 +97,12 @@ const throwPosition = (context: ThrowContext): DeathDropSpawn['at'] => {
     onNone: () => THROW_DISTANCE,
     onSome: (target) => Math.max(0, target.distance - THROW_WALL_MARGIN),
   })
-  return position(
-    PositionAxis(feetPosition.x - Math.sin(yawRadians) * distance),
-    feetPosition.y,
-    PositionAxis(feetPosition.z - Math.cos(yawRadians) * distance),
-  )
+  const x = PositionAxis(feetPosition.x - Math.sin(yawRadians) * distance)
+  const z = PositionAxis(feetPosition.z - Math.cos(yawRadians) * distance)
+  const ahead = surfaceBelow(context.isSolid, x, height, z)
+  if (ahead !== undefined) return position(x, PositionAxis(ahead), z)
+  const own = surfaceBelow(context.isSolid, feetPosition.x, height, feetPosition.z)
+  return position(feetPosition.x, own === undefined ? feetPosition.y : PositionAxis(own), feetPosition.z)
 }
 
 /** Moves the selected item, or its whole stack, from the inventory into the world. */

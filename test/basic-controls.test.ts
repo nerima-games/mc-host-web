@@ -13,6 +13,8 @@ import {
 } from '../apps/web/tick/basic-controls'
 
 const noWall = (): boolean => false
+/** Ground whose top face is at y = 64, where the test player stands. */
+const flatGround = (_x: number, y: number): boolean => y < 64
 
 describe('movement abilities', () => {
   const apply = (
@@ -82,14 +84,14 @@ describe('throwing the selected item', () => {
     return { ...storage, inventory: { slots } }
   }
 
-  const harness = (storage: PlayerStorage, isSolid: ThrowContext['isSolid'] = noWall) => {
+  const harness = (storage: PlayerStorage, isSolid: ThrowContext['isSolid'] = flatGround, feetY = 64) => {
     const restored: PlayerStorage[] = []
     const spawned: Array<Parameters<ThrowContext['spawnDroppedItem']>[0]> = []
     const context: ThrowContext = {
       slotIndex: 0,
       storage,
       restoreStorage: (next) => Effect.sync(() => { restored.push(next) }),
-      pose: { feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)), yawRadians: AngleRadians(0) },
+      pose: { feetPosition: position(PositionAxis(0.5), PositionAxis(feetY), PositionAxis(0.5)), yawRadians: AngleRadians(0) },
       dimension: 'overworld',
       currentTick: 100,
       isSolid,
@@ -129,12 +131,41 @@ describe('throwing the selected item', () => {
   })
 
   it('lands short of a wall', () => {
-    const { context, spawned } = harness(storageWith('dirt', 1), (_x, _y, z) => z === -1)
+    const { context, spawned } = harness(storageWith('dirt', 1), (x, y, z) => flatGround(x, y) || z === -1)
 
     expect(Effect.runSync(throwSelectedItem(context, 'one'))).toBe(true)
 
     expect(spawned[0]!.at.z).toBeGreaterThan(0)
     expect(spawned[0]!.at.z).toBeLessThan(0.5)
+  })
+
+  const thrownFrom = (isSolid: ThrowContext['isSolid'], feetY: number) => {
+    const { context, spawned } = harness(storageWith('dirt', 1), isSolid, feetY)
+    Effect.runSync(throwSelectedItem(context, 'one'))
+    return spawned[0]!.at
+  }
+
+  it('lands on the ground below a player in flight', () => {
+    expect(thrownFrom(flatGround, 90)).toMatchObject({ y: 64, z: -1.5 })
+  })
+
+  it('lands on the ground below a cliff edge', () => {
+    const cliff: ThrowContext['isSolid'] = (_x, y, z) => y < (z >= 0 ? 64 : 40)
+
+    expect(thrownFrom(cliff, 64)).toMatchObject({ y: 40, z: -1.5 })
+  })
+
+  it('lands in the column of the player when nothing is below the throw', () => {
+    const ledge: ThrowContext['isSolid'] = (_x, y, z) => z >= 0 && y < 60
+
+    expect(thrownFrom(ledge, 64)).toMatchObject({ x: 0.5, y: 60, z: 0.5 })
+    expect(thrownFrom(noWall, 64)).toMatchObject({ x: 0.5, y: 64, z: 0.5 })
+  })
+
+  it('lands on the ground from above the world, where every cell reads as solid', () => {
+    const outOfWorldIsSolid: ThrowContext['isSolid'] = (x, y) => y >= 256 || flatGround(x, y)
+
+    expect(thrownFrom(outOfWorldIsSolid, 300)).toMatchObject({ x: 0.5, y: 64 })
   })
 
   it('does nothing with an empty slot', () => {
