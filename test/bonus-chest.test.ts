@@ -23,7 +23,7 @@ const createSession = async (seed: number, enabled: boolean, loaded = false, ser
 }))
 
 describe('bonus chest', () => {
-  it.each([0, 1, 3])('places and preserves a bonus chest for seed %i', async (seed) => {
+  it.each([0, 1, 3, 20260728])('places and preserves a bonus chest for seed %i', async (seed) => {
     const session = await createSession(seed, true)
     const pose = await Effect.runPromise(session.world.player.pose)
     const spawn = { x: BlockAxis(Math.floor(pose.feetPosition.x)), z: BlockAxis(Math.floor(pose.feetPosition.z)) }
@@ -81,7 +81,7 @@ describe('bonus chest', () => {
     expect(bonusChestPlan(seed, spawn)).toEqual(Option.some(plan))
   })
 
-  it.each([20260728, 8675309])('creates a world without a bonus plan for seed %i', async (seed) => {
+  it.each([4, 8675309])('creates a world without a bonus plan for seed %i', async (seed) => {
     const session = Result.getOrThrow(await initializeSessionWorld({
       loadedSession: Option.none(), initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: true,
       loadSavedChunks: async () => { throw new Error('unexpected save load') },

@@ -94,7 +94,7 @@ describe('host startup', () => {
   it('keeps the origin column as the start of a saved world', async () => {
     const loaded = Option.some({ state: { seed: DEFAULT_SEED, entities: EMPTY_ENTITY_ROSTERS } })
     expect(await startingFeetPosition(loaded as Parameters<typeof initializeHostWorld>[0]['loadedSession']))
-      .toEqual({ x: 0.5, y: surfaceHeightAt(DEFAULT_SEED, BlockAxis(0), BlockAxis(0)) + 1, z: 0.5 })
+      .toEqual({ x: 0.5, y: surfaceHeightAt(NoiseSeed(DEFAULT_SEED), BlockAxis(0), BlockAxis(0)) + 1, z: 0.5 })
   })
   it('records the selected generated spawn when starting a new world', async () => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
