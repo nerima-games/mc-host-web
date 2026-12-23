@@ -83,7 +83,8 @@ const makeRespawn = (bedBlock: BlockId) => {
 }
 
 const reopenHost = async (dimension: SessionState['dimension']) => {
-  const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension }))
+  // Built like the host builds it, which pins a new world's spawn to the origin column.
+  const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension, spawnX: 0.5, spawnZ: 0.5 }))
   const loadedSessionState: SessionState = {
     ...emptySessionFields, seed: 8675309, dimension,
     player: await Effect.runPromise(generatedWorld.player.pose),
@@ -106,7 +107,6 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
 describe('host respawn state', () => {
   it.each(['overworld', 'nether', 'end'] as const)('respawns at the overworld spawn after reopening a save made in the %s', async (dimension) => {
     const reopened = await reopenHost(dimension)
-    // The host pins a new world's spawn to the origin column, so the expectation names the same column.
     const newWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const host = makeRespawn(Option.getOrThrow(blockIdOf('stone')))
     host.sleep.respawnLocation.set(null)
