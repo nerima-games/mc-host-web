@@ -27,7 +27,8 @@
  * settings-visible sprint key produces measurably more displacement than
  * walking alone.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
