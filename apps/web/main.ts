@@ -159,7 +159,7 @@ import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
-import { resolveMotion } from './settings-view'
+import { applyDisplaySettings, resolveMotion } from './settings-view'
 import { observeHostTerrain } from './entrypoints/host-qa-terrain'
 import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
@@ -1558,6 +1558,7 @@ const bootGame = async (
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
+    setLanguage: (language) => applyDisplaySettings(document, { ...playerSettingsWrites.applied, language }),
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
