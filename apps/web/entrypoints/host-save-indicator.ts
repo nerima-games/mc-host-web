@@ -34,11 +34,21 @@ export const createHostSaveIndicator = (context: {
   let state = initialHostSaveState
   let status: SaveStatus = IDLE_SAVE_STATUS
   let inFlight: Promise<void> | undefined
+  let rendered: Readonly<{ language: UiLanguage; at: UiQaMilliseconds }> | undefined
+  const present = (language: UiLanguage, at: UiQaMilliseconds): void => {
+    rendered = { language, at }
+    context.render(status, language, at)
+  }
   const now = (): number => Effect.runSync(browserClock.monotonicSecs)
   const gate = createHostSaveRetry({ schedule: context.schedule, cancel: context.cancel, retry: context.retry, now })
   const transition = (event: HostSaveEvent): void => { state = transitionHostSave(state, event) }
   const render = (nowSecs: number): void => {
-    if (context.shouldRender?.() === false) return
+    if (context.shouldRender?.() === false) {
+      // A held notice keeps its content but still follows a language change.
+      const language = context.language()
+      if (rendered !== undefined && rendered.language !== language) present(language, rendered.at)
+      return
+    }
     if (state.phase === 'failed') {
       const retryIn = text(formatRetryIn((state.nextRetryAt ?? nowSecs) - nowSecs))
       if (status.state !== 'failed' || status.reason !== state.reason || status.retryIn !== retryIn) {
@@ -57,7 +67,7 @@ export const createHostSaveIndicator = (context: {
         status = saveStatus({ state: 'retrying', chunk: number(state.chunk), total: number(state.total) }, milliseconds(nowSecs * 1000))
       }
     }
-    context.render(status, context.language(), milliseconds(nowSecs * 1000))
+    present(context.language(), milliseconds(nowSecs * 1000))
   }
   return {
     render,

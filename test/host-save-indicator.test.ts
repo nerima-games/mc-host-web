@@ -1,4 +1,4 @@
-import { StorageError } from '@nerima-games/mc-save'
+import { QUOTA_EXCEEDED_MARKER, StorageError } from '@nerima-games/mc-save'
 import { expect, it, vi } from 'vitest'
 import { createHostSaveIndicator } from '../apps/web/entrypoints/host-save-indicator'
 
@@ -24,7 +24,6 @@ it('keeps failed and recovered status references until their content changes', a
 })
 
 it.each([
-  ['QuotaExceededError', 'quota'],
   ['SecurityError', 'permission'],
   ['NotAllowedError', 'permission'],
   ['UnknownError', 'other'],
@@ -35,6 +34,31 @@ it.each([
   await expect(controller.request(() => Promise.reject(error), false)).rejects.toBe(error)
   controller.render(0)
   expect(render.mock.calls[0]![0]).toMatchObject({ state: 'failed', reason })
+})
+
+it('names a lack of space from the marker mc-save puts on the operation', async () => {
+  const render = vi.fn()
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: undefined })
+  const error = new StorageError({ operation: `put${QUOTA_EXCEEDED_MARKER}`, cause: new DOMException('refused', 'QuotaExceededError') })
+  await expect(controller.request(() => Promise.reject(error), false)).rejects.toBe(error)
+  controller.render(0)
+  expect(render.mock.calls[0]![0]).toMatchObject({ state: 'failed', reason: 'quota' })
+})
+
+it('follows a language change while the capture is frozen', async () => {
+  const render = vi.fn()
+  let frozen = false
+  let language: 'ja' | 'en' = 'ja'
+  const controller = createHostSaveIndicator({ render, language: () => language, retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: () => !frozen })
+  await expect(controller.request(() => Promise.reject(new Error('failed')), false)).rejects.toThrow('failed')
+  controller.render(10)
+  frozen = true
+  language = 'en'
+  controller.render(11)
+  controller.render(12)
+  expect(render.mock.calls.map((call) => call[1])).toEqual(['ja', 'en'])
+  expect(render.mock.calls[1]![0]).toBe(render.mock.calls[0]![0])
+  expect(render.mock.calls[1]![2]).toBe(render.mock.calls[0]![2])
 })
 
 it('names the last successful save once there is one', async () => {
