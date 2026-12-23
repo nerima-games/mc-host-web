@@ -1,6 +1,6 @@
 import { restoreWitherRuntime, snapshotWitherRuntime, summonRuntimeWither } from '@nerima-games/mc-server/shared'
 import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, position, PositionAxis } from '@nerima-games/mc-kernel'
-import { EntityId, type NetworkMessage, WorldId } from '@nerima-games/mx-multiplayer'
+import { CommandId, encodeFrame, EntityId, type NetworkMessage, WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Result } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -30,6 +30,55 @@ const spawn = (harness: MultiplayerClientHarness, entity: object): void => {
 
 const despawn = (harness: MultiplayerClientHarness, entityId: string): void => {
   harness.deliver({ _tag: 'EntityDespawnDelta', world: OVERWORLD, revision: 2, entityId: EntityId.make(entityId) })
+}
+
+const summoned = Result.getOrThrow(summonRuntimeWither(restoreWitherRuntime(undefined), 'overworld', at(3, 65, 4)))
+const witherWithHealth = (healthPoints: number) => ({
+  ...summoned,
+  withers: summoned.withers.map((wither) => ({
+    ...wither,
+    state: { ...wither.state, healthPoints: healthPoints as typeof wither.state.healthPoints },
+  })),
+})
+const witherFull = summoned.withers[0]!.state.healthPoints
+const noWithers = { ...summoned, withers: [] }
+
+const witherFrame = (revision: number, state: typeof summoned): string =>
+  JSON.stringify({ _tag: 'WitherSnapshot', revision, snapshot: snapshotWitherRuntime(state) })
+
+const dragonFrame = (harness: MultiplayerClientHarness, revision: number, health: number): string =>
+  JSON.stringify({
+    _tag: 'EnderDragonSnapshot',
+    revision,
+    snapshot: { ...harness.context.state.authoritativeEnderDragonSnapshot, health },
+  })
+
+const transferFrame = (harness: MultiplayerClientHarness, destination: 'nether' | 'end'): string => {
+  const world = WorldId.make(destination)
+  const frame = encodeFrame({
+    _tag: 'RealmTransferSnapshot',
+    commandId: CommandId.make('portal-1'),
+    player: harness.localPlayer,
+    fromWorld: OVERWORLD,
+    destinationWorld: world,
+    at: AT,
+    facing: { yawRadians: 0, pitchRadians: 0 },
+    worldSnapshot: { _tag: 'WorldSnapshot', revision: 1, seed: 1, world, blocks: [], levers: [], players: [], poweredRails: [] },
+    authoritativeSnapshot: {
+      _tag: 'AuthoritativeSnapshot',
+      revision: 1,
+      world,
+      inventories: [],
+      vitals: [],
+      timeWeather: { timeOfDay: 6_000, weather: 'clear' },
+      containers: [],
+      furnaces: [],
+      villagerTrades: [],
+      entities: [],
+    },
+  })
+  if (Result.isFailure(frame)) throw new Error(`the transfer does not encode: ${String(frame.failure)}`)
+  return frame.success
 }
 
 const zombie = { _tag: 'living', entityId: 'mob:1', entityType: 'zombie', health: 20, maxHealth: 20, at: AT }
@@ -95,20 +144,14 @@ describe('multiplayer effect sounds', () => {
   })
 
   describe('mob death', () => {
-    it('plays where a living entity despawns', async () => {
+    it('is silent for every despawn in multiplayer, which the protocol gives no reason for', async () => {
       const harness = await makeMultiplayerClientHarness()
       spawn(harness, zombie)
       despawn(harness, 'mob:1')
-
-      expect(harness.calls.playedCues).toEqual([{ cueId: 'mobDeath', position: at(3, 65, 4) }])
-    })
-
-    it('is silent when an item drop or an unknown entity despawns', async () => {
-      const harness = await makeMultiplayerClientHarness()
       spawn(harness, dropped)
       despawn(harness, 'drop:1')
-      despawn(harness, 'mob:unknown')
 
+      expect(harness.context.state.multiplayerEntities.size).toBe(0)
       expect(cues(harness)).toEqual([])
     })
 
@@ -128,32 +171,74 @@ describe('multiplayer effect sounds', () => {
   })
 
   describe('wither hits', () => {
-    const summoned = Result.getOrThrow(summonRuntimeWither(restoreWitherRuntime(undefined), 'overworld', at(3, 65, 4)))
-    const withHealth = (healthPoints: number) => ({
-      ...summoned,
-      withers: summoned.withers.map((wither) => ({
-        ...wither,
-        state: { ...wither.state, healthPoints: healthPoints as typeof wither.state.healthPoints },
-      })),
-    })
-    const full = summoned.withers[0]!.state.healthPoints
     const send = (harness: MultiplayerClientHarness, revision: number, state: typeof summoned): void => {
-      harness.receiveFrame(JSON.stringify({ _tag: 'WitherSnapshot', revision, snapshot: snapshotWitherRuntime(state) }))
+      harness.receiveFrames(witherFrame(revision, state))
     }
+
+    it('is silent for the first snapshot after joining, even against a wither restored from the save', async () => {
+      const harness = await makeMultiplayerClientHarness()
+      harness.context.state.witherRuntimeState = witherWithHealth(witherFull)
+
+      send(harness, 1, witherWithHealth(witherFull - 10))
+
+      expect(cues(harness)).toEqual([])
+    })
 
     it('plays when the server reports less health or a death, and not otherwise', async () => {
       const harness = await makeMultiplayerClientHarness()
-      send(harness, 1, withHealth(full - 10))
-      send(harness, 2, withHealth(full - 10))
-      send(harness, 3, withHealth(full))
+      send(harness, 1, witherWithHealth(witherFull - 10))
+      send(harness, 2, witherWithHealth(witherFull - 10))
+      send(harness, 3, witherWithHealth(witherFull))
       expect(cues(harness)).toEqual([])
 
-      send(harness, 4, withHealth(full - 10))
+      send(harness, 4, witherWithHealth(witherFull - 10))
       expect(cues(harness)).toEqual(['entityHit'])
 
-      send(harness, 5, { ...summoned, withers: [] })
+      send(harness, 5, noWithers)
       expect(cues(harness)).toEqual(['entityHit', 'entityHit'])
     })
+  })
+
+  describe('realm transfer', () => {
+    it.each(['one drain', 'separate drains'] as const)(
+      'is silent leaving a wither behind for the Nether in %s, after sounding the hit that preceded the move',
+      async (arrival) => {
+        const harness = await makeMultiplayerClientHarness()
+        harness.receiveFrames(witherFrame(1, witherWithHealth(witherFull)))
+        const before = [witherFrame(2, witherWithHealth(witherFull - 10)), transferFrame(harness, 'nether')]
+        const after = witherFrame(0, noWithers)
+
+        if (arrival === 'one drain') harness.receiveFrames(...before, after)
+        else {
+          harness.receiveFrames(...before)
+          harness.receiveFrames(after)
+        }
+
+        expect(cues(harness)).toEqual(['entityHit'])
+        expect(harness.context.state.witherRuntimeState.withers).toEqual([])
+      },
+    )
+
+    it.each(['one drain', 'separate drains'] as const)(
+      'is silent entering the End to a damaged dragon in %s, and sounds the next hit',
+      async (arrival) => {
+        const harness = await makeMultiplayerClientHarness()
+        const full = harness.context.state.authoritativeEnderDragonSnapshot.health
+        harness.receiveFrames(dragonFrame(harness, 0, full))
+        const transfer = transferFrame(harness, 'end')
+        const after = dragonFrame(harness, 5, full - 30)
+
+        if (arrival === 'one drain') harness.receiveFrames(transfer, after)
+        else {
+          harness.receiveFrames(transfer)
+          harness.receiveFrames(after)
+        }
+        expect(cues(harness)).toEqual([])
+
+        harness.receiveFrames(dragonFrame(harness, 6, full - 40))
+        expect(cues(harness)).toEqual(['entityHit'])
+      },
+    )
   })
 
   describe('ender dragon hits', () => {
@@ -162,7 +247,7 @@ describe('multiplayer effect sounds', () => {
       const base = harness.context.state.authoritativeEnderDragonSnapshot
       Object.assign(harness.context.services.currentChunkContext(), { dimension })
       const send = (revision: number, health: number): void => {
-        harness.receiveFrame(JSON.stringify({ _tag: 'EnderDragonSnapshot', revision, snapshot: { ...base, health } }))
+        harness.receiveFrames(dragonFrame(harness, revision, health))
       }
       return { harness, send, full: base.health }
     }

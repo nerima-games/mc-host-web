@@ -1,9 +1,10 @@
 import {
+  decodeFrame,
   TransportError,
   type TransportService,
   type WireText,
 } from '@nerima-games/mx-multiplayer'
-import { Effect, Queue } from 'effect'
+import { Effect, Queue, Result } from 'effect'
 import {
   decodeAnvilWireMessage,
   decodeBrewingWireMessage,
@@ -68,11 +69,14 @@ export interface BrowserWebSocketLike {
   ): void
 }
 
+/** Marks where a realm transfer arrived in a stream whose messages do not name their realm. */
+export type RealmBoundary = { readonly _tag: 'RealmBoundary' }
+
 export interface BrowserWebSocketTransport extends TransportService {
   readonly close: Effect.Effect<void>
   readonly sleepInbound: Queue.Dequeue<SleepWireMessage>
-  readonly witherInbound: Queue.Dequeue<WitherWireMessage>
-  readonly enderDragonInbound: Queue.Dequeue<EnderDragonWireMessage>
+  readonly witherInbound: Queue.Dequeue<WitherWireMessage | RealmBoundary>
+  readonly enderDragonInbound: Queue.Dequeue<EnderDragonWireMessage | RealmBoundary>
   readonly playerDamageInbound: Queue.Dequeue<PlayerDamageWireMessage>
   readonly craftingInbound: Queue.Dequeue<CraftingWireMessage>
   readonly brewingInbound: Queue.Dequeue<BrewingWireMessage>
@@ -111,6 +115,12 @@ type PlayerResumeAccepted = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isRealmTransfer = (frame: string): boolean => {
+  if (!frame.includes('"RealmTransferSnapshot"')) return false
+  const decoded = decodeFrame(frame)
+  return Result.isSuccess(decoded) && decoded.success._tag === 'RealmTransferSnapshot'
+}
 
 const decodePlayerResumeAccepted = (frame: string): PlayerResumeAccepted | undefined => {
   let value: unknown
@@ -166,8 +176,8 @@ export const makeBrowserWebSocketTransport = (
     // frame in arrival order until the consumer drains its inbound stream.
     const inbound = yield* Queue.unbounded<WireText>()
     const sleepInbound = yield* Queue.unbounded<SleepWireMessage>()
-    const witherInbound = yield* Queue.unbounded<WitherWireMessage>()
-    const enderDragonInbound = yield* Queue.unbounded<EnderDragonWireMessage>()
+    const witherInbound = yield* Queue.unbounded<WitherWireMessage | RealmBoundary>()
+    const enderDragonInbound = yield* Queue.unbounded<EnderDragonWireMessage | RealmBoundary>()
     const playerDamageInbound = yield* Queue.unbounded<PlayerDamageWireMessage>()
     const craftingInbound = yield* Queue.unbounded<CraftingWireMessage>()
     const brewingInbound = yield* Queue.unbounded<BrewingWireMessage>()
@@ -332,6 +342,10 @@ export const makeBrowserWebSocketTransport = (
       if (enchantingMessage !== undefined) {
         Queue.offerUnsafe(enchantingInbound, enchantingMessage)
         return
+      }
+      if (isRealmTransfer(event.data)) {
+        Queue.offerUnsafe(witherInbound, { _tag: 'RealmBoundary' })
+        Queue.offerUnsafe(enderDragonInbound, { _tag: 'RealmBoundary' })
       }
       Queue.offerUnsafe(inbound, event.data)
     }

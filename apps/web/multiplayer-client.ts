@@ -846,7 +846,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let pendingEnchantingCommand: {
     readonly commandId: string
   } | null = null
-  // The first snapshot after joining reports damage nobody here heard happen.
+  // The first snapshot of a realm reports damage nobody here heard happen.
   let witherSnapshotReceived = false
   let enderDragonSnapshotReceived = false
   let pendingFacilityCommand: {
@@ -932,7 +932,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
     }
     for (const message of Effect.runSync(Queue.clear(clientContext.multiplayer.transport.witherInbound))) {
-      if (message._tag === 'WitherSnapshot') {
+      if (message._tag === 'RealmBoundary') witherSnapshotReceived = false
+      else if (message._tag === 'WitherSnapshot') {
         const next = restoreWitherRuntime(message.snapshot)
         if (witherSnapshotReceived) playWitherHits(clientContext.state.witherRuntimeState, next)
         witherSnapshotReceived = true
@@ -941,7 +942,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
     }
     for (const message of Effect.runSync(Queue.clear(clientContext.multiplayer.transport.enderDragonInbound))) {
-      if (message._tag === 'EnderDragonSnapshot' && message.revision >= clientContext.state.enderDragonRevision) {
+      if (message._tag === 'RealmBoundary') enderDragonSnapshotReceived = false
+      else if (message._tag === 'EnderDragonSnapshot' && message.revision >= clientContext.state.enderDragonRevision) {
         const hit = enderDragonSnapshotReceived
           && message.snapshot.health < clientContext.state.authoritativeEnderDragonSnapshot.health
         enderDragonSnapshotReceived = true
@@ -1581,12 +1583,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
     })
 
-  const playMobDeath = (world: WorldId, entity: AuthoritativeEntityState | undefined): void => {
-    if (entity?._tag !== 'living' || dimensionFromWorld(world) !== clientContext.services.currentChunkContext().dimension) return
-    const at = networkPosition(entity.at)
-    if (Result.isSuccess(at)) playAudioEvent(clientContext.services.audio, { kind: 'mobDeath' }, { position: at.success })
-  }
-
   const applyWorldSnapshot = (
     multiplayer: MultiplayerRuntime,
     { message, blocks }: DecodedWorldSnapshot,
@@ -1800,7 +1796,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         case 'EntityDespawnDelta': {
           if (message.revision < multiplayerRevision) return
           multiplayerRevision = message.revision
-          playMobDeath(message.world, clientContext.state.multiplayerEntities.get(message.entityId))
           clientContext.state.multiplayerEntities.delete(message.entityId)
           const existingVehicle = clientContext.services.vehicleById(String(message.entityId))
           if (existingVehicle !== undefined) Effect.runSync(clientContext.services.vehicleService.despawn(existingVehicle.id))

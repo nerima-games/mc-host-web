@@ -115,8 +115,8 @@ export type MultiplayerClientHarness = Readonly<{
   weather: MultiplayerClientContext['services']['weather']
   commandIds: MultiplayerCommandIds<CommandId>
   deliver: (message: NetworkMessage) => void
-  /** Hands a frame outside `NetworkMessage` to the socket and drains it as one frame does. */
-  receiveFrame: (data: string) => void
+  /** Hands the frames to the socket in order, then drains all of them as one frame does. */
+  receiveFrames: (...data: ReadonlyArray<string>) => void
 }>
 
 /**
@@ -263,7 +263,10 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       vehicleById: () => undefined,
       vehicleService,
       applyAuthoritativeVehicle: (vehicle) => { calls.applyAuthoritativeVehicle.push(vehicle) },
-      alignActiveDimension: (dimension) => { calls.alignActiveDimension.push(dimension) },
+      alignActiveDimension: (dimension) => {
+        calls.alignActiveDimension.push(dimension)
+        Object.assign(chunkContext, { dimension })
+      },
       resetSimState: (reset) => { calls.resetSimState.push(reset) },
       presentWeather: (state) => { calls.presentWeather.push(state) },
       queueEndAudio: (cue, position) => { calls.queueEndAudio.push({ cue, position }) },
@@ -285,15 +288,18 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(HARNESS_SESSION_ID)
   const client: MultiplayerClientApi = createMultiplayerClient(context)
 
-  const deliver = (message: NetworkMessage): void => {
-    const frame = encodeFrame(message)
-    if (Result.isFailure(frame)) throw new Error(`the test message does not encode: ${String(frame.failure)}`)
-    socket.emit('message', { data: frame.success })
+  const receiveFrames = (...data: ReadonlyArray<string>): void => {
+    for (const frame of data) socket.emit('message', { data: frame })
     Effect.runSync(inboundStage.run(DeltaTimeSecs(0)).pipe(Effect.provide(FixedClockLayer({
       monotonicSecs: MonotonicTimeSecs(0),
       wallClockEpochMillis: EpochMillis(0),
     }))))
     client.drainMultiplayerInbound()
+  }
+  const deliver = (message: NetworkMessage): void => {
+    const frame = encodeFrame(message)
+    if (Result.isFailure(frame)) throw new Error(`the test message does not encode: ${String(frame.failure)}`)
+    receiveFrames(frame.success)
   }
 
   return {
@@ -308,9 +314,6 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     weather,
     commandIds: makeMultiplayerCommandIds(HARNESS_SESSION_ID, CommandId.make),
     deliver,
-    receiveFrame: (data) => {
-      socket.emit('message', { data })
-      client.drainMultiplayerInbound()
-    },
+    receiveFrames,
   }
 }
