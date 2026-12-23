@@ -247,6 +247,7 @@ export type PlayerUiRuntimeContext = {
   readonly swimmingHud: HTMLElement
   readonly documentBody: Pick<HTMLElement, 'setAttribute'>
   readonly touchAvailable: boolean
+  readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
@@ -574,6 +575,7 @@ export const createPlayerUiRuntime = (
       playing: true,
       dead: playerIsDead(),
       inventoryOpen: context.inventoryOpen.get() || context.tradeOpen.get() || context.brewingOpen.get(),
+      overlayOpen: context.isOverlayOpen(),
       paused: context.getPaused(),
     })
     const wasVisible = touchControlsVisible

@@ -88,8 +88,11 @@ export const joinThrough = async (page: Page, player: string, route: (socket: We
   await page.routeWebSocket(new RegExp(`:${String(E2E_MULTIPLAYER_PORT)}`), route)
   await startWorld(page)
   // Joining reloads the page, which needs the world on disk.
-  await callQa(page, 'persistence.flush')
-  await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved', WAIT)
+  // The world can change again after a flush, which leaves it dirty until the next one.
+  await expect(async () => {
+    await callQa(page, 'persistence.flush')
+    await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved', { timeout: 5_000 })
+  }).toPass(WAIT)
   const url = new URL(page.url())
   url.searchParams.set('multiplayer', E2E_MULTIPLAYER_URL)
   // A player id the server has seen needs that visit's resume token.
