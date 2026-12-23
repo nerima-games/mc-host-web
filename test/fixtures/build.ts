@@ -340,7 +340,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [],
     entities: [],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: false,
     build: () => undefined,
@@ -360,7 +360,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
       { kind: 'chicken', x: 7.5, z: 11.5 },
     ],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -375,7 +375,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [stack('coal', 16), stack('oak_log', 16), stack('beef', 8)],
     entities: [],
     furnaces: [{ x: 8, z: 9, state: Result.getOrThrow(emptyFurnaceState()) }],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -440,7 +440,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [],
     entities: [],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -453,7 +453,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [stack('wooden_pickaxe', 1), stack('oak_log', 2)],
     entities: [],
     furnaces: [],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
@@ -467,7 +467,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [stack('coal', 4)],
     entities: [{ kind: 'cow', x: 8.5, z: 6.5, persistent: true }],
     furnaces: [{ x: 10, z: 8, state: Result.getOrThrow(emptyFurnaceState()) }],
-    ticks: 1000,
+    ticks: MORNING_TICKS,
     hungerPoints: 14,
     villagers: false,
     pad: true,
@@ -480,8 +480,8 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
 
 const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
   F01: ['UX#1', 'UX#2', 'UX#3', 'UX#4', 'UX#5', 'UX#6', 'UX#7'],
-  F02: ['W3', 'UX#10'],
-  F03: ['C3', 'UX#10'],
+  F02: ['W3'],
+  F03: ['C3'],
   F12: ['3.9', 'DoD-2'],
   F15: ['UX#9'],
   F16: ['UX#10'],
