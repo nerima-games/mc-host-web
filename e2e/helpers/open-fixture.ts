@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import { STORAGE_NAMESPACE } from '../../apps/web/storage-namespace'
 import type { FixtureFile, FixtureId, FixtureManifest } from '../../test/fixtures/build'
 import { clearDatabase } from './database'
+import { autoStartSessions } from './session'
 
 // The IndexedDB layout mc-save's adapter creates (store `saves` keyed by `key`, index
 // `by-insertion` on `seq`, layout version 2). mc-save does not export these names.
@@ -68,6 +69,7 @@ export const openFixture = async (page: Page, id: FixtureId): Promise<FixtureFil
     version: STORE_LAYOUT_VERSION,
     records: fixture.records,
   })
+  await autoStartSessions(page)
   await page.goto(`/?${new URLSearchParams({ session: fixture.sessionId }).toString()}`)
   await page.waitForFunction(() =>
     document.body.getAttribute('data-mc-compose-route') === 'session'
