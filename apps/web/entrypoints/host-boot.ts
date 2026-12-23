@@ -152,7 +152,7 @@ export const startHost = (
       return
     }
     if (error instanceof RequestedSessionUnavailableError) {
-      console.error('[mc-compose] session unavailable', error.cause)
+      console.warn('[mc-compose] session unavailable', error.cause)
       window.location.replace(`./?loadError=${error.loadError}`)
       return
     }
