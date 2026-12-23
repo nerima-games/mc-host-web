@@ -59,6 +59,8 @@ import {
   type WeatherState,
   type Vehicle,
   validateVehicleSnapshot,
+  StatisticsSchema,
+  type Statistics,
 } from '@nerima-games/mc-sim'
 import {
   CHUNK_FORMAT,
@@ -455,6 +457,8 @@ export type SessionState = {
   readonly wither?: WitherRuntimeSnapshot | undefined
   readonly vehicles?: ReadonlyArray<Vehicle> | undefined
   readonly mountedVehicleId?: string | null | undefined
+  readonly statistics?: Statistics | undefined
+  readonly endingSeen?: boolean | undefined
 }
 
 const FiniteNumberSchema = Schema.Finite
@@ -682,6 +686,9 @@ const ContainerStorageSchema = Schema.Struct({
 const isPersistableCropSnapshot = (value: unknown): value is CropSnapshot =>
   validateCropSnapshot(value)._tag === 'Valid'
 
+const PersistedStatisticsSchema = Schema.declare(Schema.is(StatisticsSchema), {
+  expected: 'Statistics with positive counters and unique achievements',
+})
 const CropSnapshotSchema = Schema.declare(isPersistableCropSnapshot, {
   expected: 'Crop snapshot that satisfies persistence invariants',
 })
@@ -840,6 +847,8 @@ const SessionStateSchema = Schema.Struct({
   wither: Schema.optionalKey(WitherRuntimeSnapshotSchema),
   vehicles: Schema.optionalKey(PersistedVehiclesSchema),
   mountedVehicleId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  statistics: Schema.optionalKey(PersistedStatisticsSchema),
+  endingSeen: Schema.optionalKey(Schema.Boolean),
 })
 
 /**

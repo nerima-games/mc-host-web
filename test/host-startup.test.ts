@@ -143,6 +143,8 @@ describe('host save startup wiring', () => {
       mountedVehicleId: () => undefined,
       end: () => state.end,
       enchantmentSeed: () => enchantmentSeed,
+      statistics: Effect.succeed({ counters: {}, unlocked: [] }),
+      endingSeen: () => false,
       customNames: new Map<string, string>(),
       enchantedItems: new Map<string, unknown>(),
       deathDropDimension: () => undefined,

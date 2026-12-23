@@ -109,6 +109,31 @@ describe('chunk streaming', () => {
     expect(otherDimension.streamLoaded.size).toBe(9)
     expect(current.streamLoaded.size).toBe(1)
   })
+  it('loads at most the given number of chunks and reports how many are resident', async () => {
+    const context = chunkContext([])
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => 1,
+      activeSeed: 71,
+      canvas: { setAttribute: () => {} },
+      coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
+        world: WorldId('chunk-load-limit'), owners: gameplayOwnerRegistrations(),
+      })),
+      villagerResidents: new Map(),
+      saveCoordinator: { retainChunk: () => {} },
+      getMarkSessionDirty: () => () => {},
+      markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0,
+      setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0,
+      setChunksDropped: () => {},
+    })
+
+    expect(await Effect.runPromise(streaming.streamAround(context, 0, 0, 4))).toEqual({ done: 4, total: 9 })
+    expect(await Effect.runPromise(streaming.streamAround(context, 0, 0, 4))).toEqual({ done: 8, total: 9 })
+    expect(await Effect.runPromise(streaming.streamAround(context, 0, 0, 4))).toEqual({ done: 9, total: 9 })
+    expect(context.streamLoaded.size).toBe(9)
+  })
+
   it('counts and notifies partial publication once when a later chunk fails and is retried', async () => {
     const owner = await Effect.runPromise(makeWorldCommitCoordinator({
       world: WorldId('chunk-streaming-partial-retry'),
