@@ -1146,6 +1146,8 @@ const bootGame = async (
       resetSimState,
       presentWeather,
       queueEndAudio,
+      audio,
+      endDragonPosition,
       craftingStaleRetryLimit: CRAFTING_STALE_RETRY_LIMIT,
     },
     callbacks: {

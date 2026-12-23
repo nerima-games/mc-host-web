@@ -61,7 +61,7 @@ import {
   type SleepCommand,
 } from '@nerima-games/mc-server/shared'
 import { REDSTONE_PLACEMENT_ITEMS } from '../qa-fixtures'
-import { playAudioEvent } from '../audio-runtime'
+import { playAudioEvent, playMobDeaths } from '../audio-runtime'
 import type {
   H5cFramePresentationContext,
   H5cFramePresentationInput,
@@ -1289,6 +1289,7 @@ export const runTickPostFrameGameplay = (
   const mobExperience = multiplayer === undefined
     ? Effect.runSync(drainMobExperience(gameplayState))
     : []
+  playMobDeaths(adapters.audio, [...mobDrops, ...mobExperience])
   for (const event of mobExperience) {
     const currentVitals = Effect.runSync(world.vitals.snapshot)
     Effect.runSync(world.vitals.restore(addVitalsExperience(currentVitals, ExperienceDelta(event.amount))))
