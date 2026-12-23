@@ -162,6 +162,36 @@
       "usedBy": [
         "J8"
       ]
+    },
+    "J10": {
+      "file": "J10.json",
+      "sessionId": "fixture-j10",
+      "sha256": "c855ee28511f569ed5df4edc4d2d8b1ee88391caa33ab63d3327a313db0702a8",
+      "bytes": 538326,
+      "records": 2,
+      "usedBy": [
+        "J10"
+      ]
+    },
+    "J11": {
+      "file": "J11.json",
+      "sessionId": "fixture-j11",
+      "sha256": "f7afd8e8ac2f023c0154e6d9ea15b1e9b0aba4a8dd70ddb4fa7c393d7f4d6e8e",
+      "bytes": 545170,
+      "records": 2,
+      "usedBy": [
+        "J11"
+      ]
+    },
+    "J12": {
+      "file": "J12.json",
+      "sessionId": "fixture-j12",
+      "sha256": "5c8611428068de2640c3fae9bf92712d58ffdb62fa8715cf7e1cd71083564653",
+      "bytes": 543443,
+      "records": 2,
+      "usedBy": [
+        "J12"
+      ]
     }
   },
   "f12UnsupportedKinds": [
