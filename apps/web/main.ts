@@ -1118,10 +1118,12 @@ const bootGame = async (
   //
   // mx-ui exposes UiMount, but this host also owns specialized furnace, chest,
   // anvil, enchanting, and trade overlays, so it composes those screens here.
-  const { hud, inventoryView, furnaceView, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud } = createHostScreenViews({
+  const { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
+    onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
+    getLanguage: () => playerSettingsWrites.applied.language,
   })
   const heldToolScreen = createHeldToolScreenView(document, gameShell)
   let heldToolScale = 1
@@ -1159,6 +1161,7 @@ const bootGame = async (
   const { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen } = createHostWorkstations({
     tradeParent,
     brewingParent,
+    getLanguage: () => playerSettingsWrites.applied.language,
     canvas,
     state: {
       tradeOpen: dialogs.tradeOpen,
@@ -1219,7 +1222,9 @@ const bootGame = async (
     touchAvailable,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
+    craftingTableView,
     furnaceView,
+    mountScreen,
     chestView,
     anvilView,
     enchantingView,

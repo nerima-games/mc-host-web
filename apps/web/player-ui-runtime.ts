@@ -84,11 +84,13 @@ import {
   chestStorageViewModel,
   createAnvilView,
   createChestStorageView,
+  createCraftingTableView,
   createEnchantingTableView,
   createFurnaceView,
   createInventoryView,
   enchantingTableViewModel,
   furnaceViewModel,
+  recipeBookViewModel,
   focusTargetForElement,
   moveFocusTarget,
   inventoryViewModel,
@@ -247,7 +249,10 @@ export type PlayerUiRuntimeContext = {
   readonly touchAvailable: boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly craftingTableView: ReturnType<typeof createCraftingTableView>
   readonly furnaceView: ReturnType<typeof createFurnaceView>
+  /** Attaches the view of one screen to the inventory root and detaches every other one. */
+  readonly mountScreen: (mode: InventoryMode) => void
   readonly chestView: ReturnType<typeof createChestStorageView>
   readonly anvilView: ReturnType<typeof createAnvilView>
   readonly enchantingView: ReturnType<typeof createEnchantingTableView>
@@ -557,6 +562,7 @@ export const createPlayerUiRuntime = (
     }
   }
   let touchControlsVisible = false
+  let renderedCraftingSignature = ''
   const resetTouchInput = (reason: TouchLookResetReason): void => {
     context.resetPrimaryAttackGesture()
     context.touchLookState.set(resetTouchLook(context.touchLookState.get(), reason))
@@ -590,7 +596,7 @@ export const createPlayerUiRuntime = (
     const swimmingState = context.getSwimmingState()
     const oxygen = Math.max(0, Math.ceil(swimmingState.oxygenSecs))
     context.swimmingHud.hidden = !swimmingState.fullySubmerged
-    context.swimmingHud.textContent = `Oxygen ${String(oxygen)}/${String(MAX_SWIMMING_OXYGEN_SECS)}`
+    context.swimmingHud.textContent = `${String(oxygen)}/${String(MAX_SWIMMING_OXYGEN_SECS)}`
     context.documentBody.setAttribute('data-swimming', String(swimmingState.active))
     context.documentBody.setAttribute('data-swimming-pose', swimmingState.active ? 'swimming' : 'standing')
     context.documentBody.setAttribute('data-fully-submerged', String(swimmingState.fullySubmerged))
@@ -607,13 +613,9 @@ export const createPlayerUiRuntime = (
     const equipment = storage.equipment.slots
     const draft = inventoryInteraction.state()
     context.renderHud(storage, durabilityBySlot)
-    context.inventoryView.root.style.setProperty(
-      'display', ['furnace', 'chest', 'anvil', 'enchanting'].includes(context.getInventoryMode()) ? 'none' : '',
-    )
+    context.mountScreen(context.getInventoryMode())
+    context.inventoryView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? 'none' : '')
     context.furnaceView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? '' : 'none')
-    context.chestView.root.style.setProperty('display', context.getInventoryMode() === 'chest' ? '' : 'none')
-    context.anvilView.root.style.setProperty('display', context.getInventoryMode() === 'anvil' ? '' : 'none')
-    context.enchantingView.root.style.setProperty('display', context.getInventoryMode() === 'enchanting' ? '' : 'none')
     const selectedHotbarIndex = context.getSelectedHotbarIndex()
     const selectedStack = storage.inventory.slots[selectedHotbarIndex]
     const selectedSlotKey = String(selectedHotbarIndex)
@@ -785,7 +787,7 @@ export const createPlayerUiRuntime = (
       }), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
-    context.inventoryView.render(inventoryViewModel({
+    const inventoryModel = inventoryViewModel({
       inventory: storage.inventory,
       selectedHotbarIndex,
       durabilityBySlot,
@@ -803,10 +805,22 @@ export const createPlayerUiRuntime = (
         result: draft.preview,
       },
       mergeableSlotIndices: undefined,
-    }), {
+    })
+    const interaction = {
       focused: context.getInventoryFocus(),
       status: interactionStatus(),
-    })
+    }
+    // The furnace screen keeps this view in the DOM, so crafting table changes reach it too.
+    context.inventoryView.render(inventoryModel, interaction)
+    const craftingSignature = JSON.stringify([inventoryModel, interaction])
+    // mx-ui rewrites every recipe card on each render, so an unchanged table is not rendered again.
+    if (context.getInventoryMode() === 'craftingTable' && craftingSignature !== renderedCraftingSignature) {
+      renderedCraftingSignature = craftingSignature
+      context.craftingTableView.render({
+        inventory: inventoryModel,
+        recipes: Result.getOrThrow(recipeBookViewModel(storage.inventory)),
+      }, interaction)
+    }
     context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]')
       .forEach((slot) => slot.setAttribute('draggable', 'true'))
   }

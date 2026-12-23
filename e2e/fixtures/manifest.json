@@ -16,7 +16,7 @@
     "@nerima-games/mx-gameplay": "0.20.0",
     "@nerima-games/mx-multiplayer": "0.17.0",
     "@nerima-games/mx-redstone": "0.7.1",
-    "@nerima-games/mx-ui": "0.14.0"
+    "@nerima-games/mx-ui": "0.15.0"
   },
   "fixtures": {
     "F01": {

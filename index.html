@@ -387,6 +387,32 @@
         display: none;
       }
 
+      /* Without a width, `left: 50%` caps the shrink-to-fit panel at half the viewport. */
+      #inventory-root:has([data-screen="S09"]) {
+        width: min(960px, calc(100vw - 24px));
+      }
+
+      /* mx-ui's work screens declare no panel background of their own. */
+      #inventory-root [data-screen="S09"] {
+        box-sizing: border-box;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100vh - 24px);
+        overflow: auto;
+        padding: 22px;
+        border: 2px solid #8b7854;
+        background: #262116;
+        box-shadow: 0 20px 70px rgba(0, 0, 0, 0.68);
+      }
+
+      /* mx-ui's work screens describe drag, gather and swap gestures that this host does not
+         implement, and offer no option to omit them. */
+      [data-mx-ui="work.legend"],
+      [data-mx-ui="work.legendTouch"],
+      /* The host cannot place a recipe into the grid. */
+      [data-mx-ui="recipe-book-place"] {
+        display: none;
+      }
+
       /* mx-ui places a slot's tooltip absolutely just below the slot, so it covers
          the slot beneath while the slot is focused or pressed and swallows clicks
          and drags meant for it. mx-ui sets no pointer-events inline, so a plain
@@ -416,8 +442,10 @@
         top: 50%;
         left: 50%;
         z-index: 31;
-        display: grid;
-        width: min(460px, calc(100vw - 40px));
+        display: flex;
+        flex-direction: column;
+        width: min(960px, calc(100vw - 24px));
+        max-height: calc(100vh - 24px);
         box-sizing: border-box;
         gap: 9px;
         padding: 22px;
@@ -432,10 +460,25 @@
         display: none;
       }
 
-      #brewing-root h2 {
-        margin: 0;
-        color: #f2dfae;
-        font-size: 18px;
+      /* The screen takes the height the status leaves and scrolls inside it, with
+         mx-ui's close button, which it appends last, pinned to the top. */
+      #brewing-root > div,
+      #brewing-root [data-screen="S23"] {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      #brewing-root [data-screen="S23"] > * {
+        flex-shrink: 0;
+      }
+
+      #brewing-root [data-screen="S23"] > [data-mx-ui="work-close"] {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        order: -1;
+        align-self: flex-end;
       }
 
       #brewing-root button {
@@ -543,11 +586,26 @@
         margin-right: 6px;
       }
 
+      /* The label follows the document language, which the host sets with the
+         player settings. */
+      html[lang="ja"] [data-title-action="show-controls"]::before,
+      html[lang="ja"] [data-session-action="show-controls"]::before { content: "操作方法"; }
+      html[lang="en"] [data-title-action="show-controls"]::before,
+      html[lang="en"] [data-session-action="show-controls"]::before { content: "Controls"; }
+
+      html[lang="ja"] #swimming-hud::before {
+        content: "酸素 ";
+      }
+
+      html[lang="en"] #swimming-hud::before {
+        content: "Oxygen ";
+      }
+
       /* Below the boot, multiplayer, and touch menu controls on the left edge,
-         clear of the HUD's top-centre bars and the bottom-left chat. */
+         below the HUD's stacked top rows and clear of the bottom-left chat. */
       #session-onboarding {
         position: fixed;
-        top: 96px;
+        top: 176px;
         left: max(18px, env(safe-area-inset-left));
         z-index: 27;
         display: grid;
