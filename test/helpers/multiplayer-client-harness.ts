@@ -99,6 +99,8 @@ export type MultiplayerClientHarnessCalls = {
   readonly alignActiveDimension: Array<Dimension>
   readonly presentWeather: Array<WeatherState>
   readonly applyAuthoritativeVehicle: Array<DecodedVehicle>
+  readonly queueEndAudio: Array<Readonly<{ cue: string; position: unknown }>>
+  readonly playedCues: Array<Readonly<{ cueId: string; position: unknown }>>
 }
 
 export type MultiplayerClientHarness = Readonly<{
@@ -113,6 +115,8 @@ export type MultiplayerClientHarness = Readonly<{
   weather: MultiplayerClientContext['services']['weather']
   commandIds: MultiplayerCommandIds<CommandId>
   deliver: (message: NetworkMessage) => void
+  /** Hands a frame outside `NetworkMessage` to the socket and drains it as one frame does. */
+  receiveFrame: (data: string) => void
 }>
 
 /**
@@ -168,6 +172,8 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     alignActiveDimension: [],
     presentWeather: [],
     applyAuthoritativeVehicle: [],
+    queueEndAudio: [],
+    playedCues: [],
   }
   const chunkContext: ReturnType<MultiplayerClientContext['services']['currentChunkContext']> = {
     dimension: 'overworld',
@@ -260,7 +266,9 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       alignActiveDimension: (dimension) => { calls.alignActiveDimension.push(dimension) },
       resetSimState: (reset) => { calls.resetSimState.push(reset) },
       presentWeather: (state) => { calls.presentWeather.push(state) },
-      queueEndAudio: () => undefined,
+      queueEndAudio: (cue, position) => { calls.queueEndAudio.push({ cue, position }) },
+      audio: { play: (cueId, options) => { calls.playedCues.push({ cueId, position: options?.position }) } },
+      endDragonPosition: () => ({ x: 1, y: 80, z: 2 }),
       craftingStaleRetryLimit: 0,
     },
     callbacks: {
@@ -300,5 +308,9 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     weather,
     commandIds: makeMultiplayerCommandIds(HARNESS_SESSION_ID, CommandId.make),
     deliver,
+    receiveFrame: (data) => {
+      socket.emit('message', { data })
+      client.drainMultiplayerInbound()
+    },
   }
 }

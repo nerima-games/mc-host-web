@@ -354,6 +354,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     placementAudio: { request: () => undefined, confirm: () => undefined },
   }
   const services = {
+    observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,
     setTradeOpen: (open: boolean, villagerId?: string) => tradeOpenCalls.push({
       open,
@@ -1443,6 +1444,29 @@ describe('tick post-frame gameplay processing', () => {
         }
       }
       expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
+    })
+  })
+
+  it.each(['mobDrops', 'mobExperience'] as const)('sounds the death of a casualty reported by %s', async (outbox) => {
+    await withHarness({}, (harness) => {
+      const state = harness.context.h5a.gameplayState
+      const casualty = {
+        source: 'mob:1',
+        kind: EntityKind('zombie'),
+        at: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)),
+      }
+      Effect.runSync(outbox === 'mobDrops'
+        ? Ref.set(state.mobDrops, [{ ...casualty, item: 'rotten_flesh', count: 1 }] as never)
+        : Ref.set(state.mobExperience, [{ ...casualty, amount: 5 }] as never))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.playedCues.filter((cue) => cue === 'mobDeath')).toHaveLength(1)
     })
   })
 

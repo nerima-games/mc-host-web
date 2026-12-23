@@ -1,3 +1,4 @@
+import { playAudioEvent, type AudioRuntime } from './audio-runtime'
 import { type MutableState } from './mutable-state'
 import { browserClock } from './clock'
 import { Data, Effect, Option, Queue, Result, type Brand } from 'effect'
@@ -6,6 +7,7 @@ import {
   BlockAxis,
   blockIdOf,
   blockPosition,
+  blockTypeOfId,
   EntityHealthPoints,
   InterpolationFraction,
   isBlockType,
@@ -332,7 +334,9 @@ export type MultiplayerClientContext = {
     readonly alignActiveDimension: (dimension: Dimension) => void
     readonly resetSimState: (reset: boolean) => void
     readonly presentWeather: (state: WeatherState) => void
-    readonly queueEndAudio: (cue: 'eyeThrow', position: Vec3) => void
+    readonly queueEndAudio: (cue: 'eyeThrow' | 'dragonHurt', position: Vec3) => void
+    readonly audio: Pick<AudioRuntime, 'play'>
+    readonly endDragonPosition: () => MultiplayerPosition
     readonly craftingStaleRetryLimit: number
   }
   readonly callbacks: {
@@ -842,6 +846,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let pendingEnchantingCommand: {
     readonly commandId: string
   } | null = null
+  // The first snapshot after joining reports damage nobody here heard happen.
+  let witherSnapshotReceived = false
+  let enderDragonSnapshotReceived = false
   let pendingFacilityCommand: {
     readonly commandId: CommandId
     readonly facility: 'container' | 'furnace'
@@ -888,6 +895,27 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     clientContext.state.lastPlayerMoveSentAt = nowSecs
   }
 
+  const playWitherHits = (
+    before: MultiplayerClientContext['state']['witherRuntimeState'],
+    after: MultiplayerClientContext['state']['witherRuntimeState'],
+  ): void => {
+    const { dimension } = clientContext.services.currentChunkContext()
+    for (const wither of before.withers) {
+      if (wither.dimension !== dimension) continue
+      const survivor = after.withers.find(({ id }) => id === wither.id)
+      if (survivor !== undefined && survivor.state.healthPoints >= wither.state.healthPoints) continue
+      playAudioEvent(clientContext.services.audio, { kind: 'attack' }, { position: wither.state.feetPosition })
+    }
+  }
+
+  const playEnderDragonHit = (): void => {
+    if (clientContext.services.currentChunkContext().dimension !== 'end') return
+    const at = networkPosition(clientContext.services.endDragonPosition())
+    if (Result.isFailure(at)) return
+    clientContext.services.queueEndAudio('dragonHurt', at.success)
+    playAudioEvent(clientContext.services.audio, { kind: 'attack' }, { position: at.success })
+  }
+
   const drainMultiplayerInbound = (): void => {
     if (clientContext.multiplayer === undefined) return
     for (const message of Effect.runSync(Queue.clear(clientContext.multiplayer.transport.sleepInbound))) {
@@ -905,14 +933,21 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     }
     for (const message of Effect.runSync(Queue.clear(clientContext.multiplayer.transport.witherInbound))) {
       if (message._tag === 'WitherSnapshot') {
+        const next = restoreWitherRuntime(message.snapshot)
+        if (witherSnapshotReceived) playWitherHits(clientContext.state.witherRuntimeState, next)
+        witherSnapshotReceived = true
         clientContext.state.witherRevision = message.revision
-        clientContext.state.witherRuntimeState = restoreWitherRuntime(message.snapshot)
+        clientContext.state.witherRuntimeState = next
       }
     }
     for (const message of Effect.runSync(Queue.clear(clientContext.multiplayer.transport.enderDragonInbound))) {
       if (message._tag === 'EnderDragonSnapshot' && message.revision >= clientContext.state.enderDragonRevision) {
+        const hit = enderDragonSnapshotReceived
+          && message.snapshot.health < clientContext.state.authoritativeEnderDragonSnapshot.health
+        enderDragonSnapshotReceived = true
         clientContext.state.enderDragonRevision = message.revision
         clientContext.state.authoritativeEnderDragonSnapshot = message.snapshot
+        if (hit) playEnderDragonHit()
       }
     }
     const multiplayer = clientContext.multiplayer
@@ -1531,6 +1566,27 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       if (edit.dimension === clientContext.services.currentChunkContext().dimension) clientContext.state.redstoneDirty = true
     })
 
+  // Read before the edit lands. Scooping a fluid also arrives as BlockBreak and is not mining.
+  const playBlockBreak = (edit: DecodedBlockEdit, at: MultiplayerPosition): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const context = clientContext.services.currentChunkContext()
+      if (edit.dimension !== context.dimension) return
+      const reading = yield* context.chunkStore.getBlock(edit.cell)
+      if (reading._tag !== 'Block') return
+      const blockType = Result.getOrThrow(blockTypeOfId(reading.block))
+      if (blockType === 'air' || blockType === 'water' || blockType === 'lava') return
+      const center = networkPosition({ x: at.x + 0.5, y: at.y + 0.5, z: at.z + 0.5 })
+      if (Result.isSuccess(center)) {
+        playAudioEvent(clientContext.services.audio, { kind: 'mining', blockType }, { position: center.success })
+      }
+    })
+
+  const playMobDeath = (world: WorldId, entity: AuthoritativeEntityState | undefined): void => {
+    if (entity?._tag !== 'living' || dimensionFromWorld(world) !== clientContext.services.currentChunkContext().dimension) return
+    const at = networkPosition(entity.at)
+    if (Result.isSuccess(at)) playAudioEvent(clientContext.services.audio, { kind: 'mobDeath' }, { position: at.success })
+  }
+
   const applyWorldSnapshot = (
     multiplayer: MultiplayerRuntime,
     { message, blocks }: DecodedWorldSnapshot,
@@ -1744,6 +1800,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         case 'EntityDespawnDelta': {
           if (message.revision < multiplayerRevision) return
           multiplayerRevision = message.revision
+          playMobDeath(message.world, clientContext.state.multiplayerEntities.get(message.entityId))
           clientContext.state.multiplayerEntities.delete(message.entityId)
           const existingVehicle = clientContext.services.vehicleById(String(message.entityId))
           if (existingVehicle !== undefined) Effect.runSync(clientContext.services.vehicleService.despawn(existingVehicle.id))
@@ -1870,6 +1927,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             pendingInventoryCommand.acceptedRevision = message.revision
           }
           if (message.commandId === pendingEntityCommand?.commandId) {
+            if (pendingEntityCommand.command._tag === 'EntityPickupCommand') {
+              playAudioEvent(clientContext.services.audio, { kind: 'pickup' })
+            }
             pendingEntityCommand = null
             pumpEntityCommands()
           }
@@ -1968,6 +2028,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const worldId = message.world ?? WorldId.make(clientContext.services.currentChunkContext().dimension)
           const edit = yield* Effect.fromResult(decodeNetworkBlock(worldId, message.at, null))
           if (edit !== undefined) {
+            yield* playBlockBreak(edit, message.at)
             yield* applyNetworkBlockEdit(edit)
             clientContext.state.leverStates.delete(clientContext.services.leverKeyOf({ dimension: edit.dimension, position: message.at }))
           }
