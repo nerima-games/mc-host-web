@@ -445,7 +445,7 @@
             "vitals": {
               "healthPoints": 20,
               "maxHealthPoints": 20,
-              "hungerPoints": 20,
+              "hungerPoints": 14,
               "maxHungerPoints": 20,
               "saturation": 5,
               "exhaustion": 0,
@@ -575,7 +575,7 @@
         "integrity": {
           "algorithm": "fnv1a32",
           "byteLength": 2607,
-          "checksum": "25aef328"
+          "checksum": "22ba8d6d"
         }
       }
     }

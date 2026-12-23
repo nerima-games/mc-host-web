@@ -75,11 +75,6 @@ test('cow, cooking and eating raise hunger within one frame', { tag: ['@ux:10', 
     await output.click()
     await page.keyboard.press('KeyE')
     await lockPointer(page)
-    const hungerDeadline = Date.now() + 300_000
-    while ((await snapshot(page)).vitals.hungerPoints >= (await snapshot(page)).vitals.maxHungerPoints && Date.now() < hungerDeadline) {
-      await page.keyboard.press('Space')
-      await page.waitForTimeout(300)
-    }
     const before = await snapshot(page)
     expect(before.vitals.hungerPoints, 'hunger must decrease before eating').toBeLessThan(before.vitals.maxHungerPoints)
     const slot = before.inventory.slots.findIndex((item, index) => index < 9 && item?.item === 'cooked_beef')

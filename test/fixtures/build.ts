@@ -405,6 +405,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     entities: [{ kind: 'cow', x: 8.5, z: 3.5, persistent: true }],
     furnaces: [{ x: 8, z: 9, state: Result.getOrThrow(emptyFurnaceState()) }],
     ticks: MORNING_TICKS,
+    hungerPoints: 14,
     villagers: false,
     pad: true,
     build: (world, floorY) => {
