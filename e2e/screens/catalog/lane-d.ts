@@ -1,3 +1,103 @@
+import { expect, type Page } from '@playwright/test'
+
+import { callQa } from '../../helpers/qa'
+import { freezeScreen, lockOnCanvas, startWorld } from '../../helpers/screens'
 import type { ScreenEntry } from '../catalog'
 
-export const LANE_D: readonly ScreenEntry[] = []
+const HUD_ROOT = '#hud-root [data-mx-ui="hud"]'
+const STONE_BLOCK_ID = 2
+/** Inside the first 15 s of the sunset warning, which starts 45 s before tick 18000. */
+const SUNSET_WARNING_TICK = 17_200
+
+const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave', input: number | string): Promise<unknown> => {
+  const result = await page.evaluate(async (request) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
+    }
+    return qa.dispatch('screens.debug', request.operation, request.input)
+  }, { operation, input })
+  expect(result).toMatchObject({ _tag: 'Success' })
+  return result.value
+}
+
+const saveNotice = (state: 'failed' | 'retrying' | 'recovered'): string => `[data-screen="S14"][data-screen-state="${state}"]`
+
+// The failure is made in the browser: every IndexedDB write is refused for lack of space until restored.
+const failNextSave = async (page: Page): Promise<void> => {
+  await startWorld(page)
+  await page.evaluate(() => {
+    const { put, add } = IDBObjectStore.prototype
+    Reflect.set(window, '__restoreSaveWrites', () => { IDBObjectStore.prototype.put = put; IDBObjectStore.prototype.add = add })
+    const refuse = (): never => { throw new DOMException('quota exceeded', 'QuotaExceededError') }
+    IDBObjectStore.prototype.put = refuse
+    IDBObjectStore.prototype.add = refuse
+  })
+  await lockOnCanvas(page)
+  await page.keyboard.down('KeyW')
+  await expect(page.locator(saveNotice('failed'))).toBeVisible({ timeout: 20_000 })
+  await page.keyboard.up('KeyW')
+}
+
+const retrySave = async (page: Page): Promise<void> => {
+  await page.evaluate(() => { (Reflect.get(window, '__restoreSaveWrites') as () => void)() })
+  await page.locator(saveNotice('failed')).getByRole('button', { name: 'もう一度保存' }).click()
+}
+
+const saveEntry = (state: 'failed' | 'retrying' | 'recovered', how: string, arrange: (page: Page) => Promise<void>): ScreenEntry => ({
+  screen: 'S14',
+  state,
+  title: `S14 Save failure notice · ${state}`,
+  board: { png: 'docs/ux/design/png/S14-SaveError.png', tweaks: { state } },
+  spec: 'docs/ux/20-screens-play.md#S14',
+  how,
+  world: 'hidden',
+  arrange,
+})
+
+export const LANE_D: readonly ScreenEntry[] = [{
+  screen: 'S06',
+  state: 'mining',
+  title: 'S06 HUD · mining',
+  board: { png: 'docs/ux/design/png/S06-HUD.png', tweaks: { scene: 'mining' } },
+  spec: 'docs/ux/20-screens-play.md#S06',
+  how: 'Start a survival session, aim at stone and hold the attack button.',
+  world: 'hidden',
+  root: HUD_ROOT,
+  arrange: async (page) => {
+    await startWorld(page)
+    await callQa(page, 'gameplay.setPose', STONE_BLOCK_ID)
+    await lockOnCanvas(page)
+    await page.mouse.down()
+    await expect(page.locator('[data-mx-ui="crosshair-progress"]')).toBeVisible()
+    await freezeScreen(page)
+  },
+}, {
+  screen: 'S06',
+  state: 'dusk',
+  title: 'S06 HUD · dusk',
+  board: { png: 'docs/ux/design/png/S06-HUD.png', tweaks: { scene: 'dusk' } },
+  spec: 'docs/ux/20-screens-play.md#S06',
+  how: 'Start a survival session and move the clock into the sunset warning.',
+  world: 'hidden',
+  root: HUD_ROOT,
+  arrange: async (page) => {
+    await startWorld(page)
+    await screensDebug(page, 'setTime', SUNSET_WARNING_TICK)
+    await expect(page.locator('#hud-root [data-mx-ui="sunset-warning"]')).toBeVisible()
+    await freezeScreen(page)
+  },
+}, saveEntry('failed', 'Refuse IndexedDB writes and walk until the automatic save fails.', async (page) => {
+  await failNextSave(page)
+  await freezeScreen(page)
+}), saveEntry('retrying', 'Fail a save, hold the next one and press Save again.', async (page) => {
+  await failNextSave(page)
+  await screensDebug(page, 'holdSave', 'arm')
+  await retrySave(page)
+  await expect(page.locator(saveNotice('retrying'))).toBeVisible()
+  await freezeScreen(page)
+}), saveEntry('recovered', 'Fail a save, allow writes again and press Save again.', async (page) => {
+  await failNextSave(page)
+  await retrySave(page)
+  await expect(page.locator(saveNotice('recovered'))).toBeVisible()
+  await freezeScreen(page)
+})]

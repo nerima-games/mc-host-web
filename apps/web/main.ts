@@ -348,6 +348,7 @@ const bootGame = async (
   const settingsRoot = requireElement('settings-root')
   let earlyQa: QaDispatchTransport | undefined
   const loadingHold = __SCREENS_DEBUG__ ? createScreensLoadingHold(Reflect.get(globalThis, '__SCREENS_LOADING_HOLD__')) : undefined
+  const saveHold = __SCREENS_DEBUG__ ? createScreensFlushHold('holdSave') : undefined
   if (loadingHold !== undefined) {
     const bridge = createHostQaBridge([], makeQaNamespaces([{ namespace: 'screens.debug', observe: {}, command: { holdLoading: loadingHold.operation } }]))
     if (Result.isFailure(bridge)) throw bridge.failure
@@ -1451,7 +1452,10 @@ const bootGame = async (
     setDebounceTimer: hostSave.debounceTimer.set,
     scheduleDebounce: (callback, delayMs) => window.setTimeout(callback, delayMs),
     clearDebounce: (timer) => window.clearTimeout(timer),
-    saveSession: () => hostSaveIndicator.request(() => saveCoordinator.requestSave(), savingSuspended),
+    saveSession: () => hostSaveIndicator.request(
+      saveHold === undefined ? () => saveCoordinator.requestSave() : async () => { await saveHold.wait(); await saveCoordinator.requestSave() },
+      savingSuspended,
+    ),
     automaticSave: hostSaveIndicator.automatic,
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
@@ -1660,9 +1664,9 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
-  // loadingHold and flushHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
-  const debugDeps = loadingHold === undefined || flushHold === undefined ? undefined : {
-    enabled: true, world, time, loadingHold, flushHold,
+  // loadingHold, flushHold and saveHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
+  const debugDeps = loadingHold === undefined || flushHold === undefined || saveHold === undefined ? undefined : {
+    enabled: true, world, time, loadingHold, flushHold, saveHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
     unfreeze: captureFreeze.unfreeze,
