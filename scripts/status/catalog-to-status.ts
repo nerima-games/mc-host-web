@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 
 import { CATALOG_STREAMS, type CatalogFile, loadCatalog } from '../../e2e/catalog/cases/generate.ts'
 import { type CaseResult, type CaseVerdict, oneVerdictEach, triage } from '../../e2e/catalog/triage.ts'
+import { OUT_OF_YARDSTICK } from '../../e2e/catalog/yardstick.ts'
 import { type T0Input, T0_CASES, judgeT0 } from './t0-records.ts'
 
 type Annotation = { type: string; description?: string }
@@ -64,7 +65,8 @@ export const caseResults = (reports: readonly Report[], catalog: Pick<CatalogFil
       return { id: item.id, stream: item.stream, ...(measured?.get(item.id) ?? { verdict: 'not-run' }) }
     }
     const outcome = outcomes.get(item.id)
-    const verdict: CaseVerdict = outcome === undefined ? 'not-run'
+    const verdict: CaseVerdict = OUT_OF_YARDSTICK.includes(item.id) ? 'out-of-yardstick'
+      : outcome === undefined ? 'not-run'
       : outcome.failed > 0 ? 'fail'
       : outcome.notRun > 0 || outcome.passed === 0 ? 'not-run'
       : 'pass'
@@ -94,13 +96,19 @@ export const catalogChecks = (reports: readonly Report[], measuredAt: string, ca
       threshold: `全 ${String(row.cases)} ケース`,
       unit: 'ケース',
     }
+    const reasons: string[] = []
     if (row.pass !== row.cases) {
       const unmeasured = results.filter((result) => result.stream === row.stream && result.verdict === 'unmeasurable')
-      check.reason = `pass ${String(row.pass)} / fail ${String(row.fail)} / not-run ${String(row.notRun)}` +
+      reasons.push(`pass ${String(row.pass)} / fail ${String(row.fail)} / not-run ${String(row.notRun)}` +
         (row.unmeasurable > 0 ? ` / 測れない ${String(row.unmeasurable)}` : '') +
         (row.failing.length > 0 ? `。fail: ${row.failing.join(', ')}` : '') +
-        (unmeasured.length > 0 ? `。測れない: ${unmeasured.map((result) => `${result.id}（${result.reason!}）`).join(', ')}` : '')
+        (unmeasured.length > 0 ? `。測れない: ${unmeasured.map((result) => `${result.id}（${result.reason!}）`).join(', ')}` : ''))
     }
+    // Named even on a passing check: an excluded case is never silently part of a pass.
+    if (row.outOfYardstick.length > 0) {
+      reasons.push(`基準外 ${String(row.outOfYardstick.length)} 件（分母に含めない）: ${row.outOfYardstick.join(', ')}`)
+    }
+    if (reasons.length > 0) check.reason = reasons.join('。')
     return check
   })
 }
@@ -126,7 +134,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const results = caseResults(reports, catalog, t0)
   for (const result of results) console.log(`${result.stream}\t${result.id}\t${result.verdict}${result.reason === undefined ? '' : `\t${result.reason}`}`)
   for (const row of triage(results, CATALOG_STREAMS)) {
-    console.log(`# ${row.stream}: ${String(row.cases)} cases, pass ${String(row.pass)}, fail ${String(row.fail)}, not-run ${String(row.notRun)}, unmeasurable ${String(row.unmeasurable)}`)
+    console.log(`# ${row.stream}: ${String(row.cases)} cases, pass ${String(row.pass)}, fail ${String(row.fail)}, not-run ${String(row.notRun)}, unmeasurable ${String(row.unmeasurable)}, out-of-yardstick ${String(row.outOfYardstick.length)}${row.outOfYardstick.length > 0 ? ` (${row.outOfYardstick.join(', ')})` : ''}`)
   }
   const problems = oneVerdictEach(catalog.cases, results)
   console.log(`# cases ${String(catalog.cases.length)}, verdicts ${String(results.length)}, checks ${String(catalogChecks(reports, now, catalog, t0).length)}, one verdict each: ${String(problems.length === 0)}`)

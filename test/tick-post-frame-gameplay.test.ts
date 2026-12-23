@@ -20,6 +20,7 @@ import { enterSleep, initialSleepRuntimeState, type BedRespawnLocation, type Sle
 import { initialSleepClientState } from '@nerima-games/mc-server/shared'
 import type { PersistedVillager, SessionPosition } from '../apps/web/session-persistence'
 import { type H5aFrameInputResult, type H5aMovementResult, type H5aTickContext } from '../apps/web/tick/h5a-context'
+import type { Eating } from '../apps/web/tick/eating'
 import type { H5bPostFrameResult } from '../apps/web/tick/h5b-context'
 import type { H5cTickContext } from '../apps/web/tick/h5c-context'
 import { runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
@@ -78,7 +79,7 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword'
   /** Durability points already worn off the selected item before the frame. */
   selectedItemWear?: number
   /** A zombie one block and a half in front of the player, at full health. */
@@ -428,7 +429,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     comparatorModes: new Map(),
     poweredRails: new Set(),
     redstoneLampTransitionLog: new Map(),
-    isGameplayUseItemType: (item: string) => item === 'flint_and_steel',
+    isGameplayUseItemType: (item: string) => item === 'flint_and_steel' || item === 'potato' || item === 'bread',
     isGameplayHoeItem: () => false,
     isGameplayIgnitionItem: (item: string) => item === 'flint_and_steel',
     isPlaceableGameplayItem: (item: string) => item === 'stone',
@@ -452,6 +453,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     exitPortalMaterialized: cell(false).state,
     nextMobDropId: cell(0).state,
     lastObservedItemUse: cell<ItemUseResult | undefined>(undefined).state,
+    eating: cell<Eating | undefined>(undefined).state,
   }
   const context = { h5a, h5b, services, state } as H5cTickContext
   const presentationContext = {
@@ -832,7 +834,7 @@ describe('tick post-frame gameplay processing', () => {
         Effect.runSync(gameplay.requestPotatoPlanting(state, 'item-1', ground))
         harness.context.services.pendingItemUses.set('item-1', { kind: 'plant', slotIndex: 0, dimension: 'overworld' })
       } else if (action === 'eat') {
-        Effect.runSync(gameplay.requestPotatoFoodUse(state, 'item-1', Effect.runSync(harness.world.vitals.snapshot)))
+        Effect.runSync(gameplay.requestFoodUse(state, 'item-1', 'potato', Effect.runSync(harness.world.vitals.snapshot)))
         harness.context.services.pendingItemUses.set('item-1', { kind: 'eat', slotIndex: 0 })
       } else {
         for (const chunk of gameplay.chunkCoordsAround(above, MAX_PORTAL_WIDTH + 1)) {
@@ -1700,6 +1702,93 @@ describe('frame presentation split from the tick', () => {
       Effect.runSync(runFramePresentation(harness.presentationContext, presentationFrame))
 
       expect(simulationSnapshot(harness)).toEqual(before)
+    })
+  })
+})
+
+describe('eating by holding the use button', () => {
+  // 1.6 seconds of consumption at 0.05 seconds per tick.
+  const TICKS_TO_EAT = 32
+
+  const lookingPose = {
+    feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+    yawRadians: AngleRadians(0),
+    pitchRadians: AngleRadians(0),
+  }
+
+  const useTick = (harness: Harness, useTriggered: boolean) => {
+    runTickPostFrameGameplay(harness.context, {
+      frame: { ...harness.frame, canUse: true, useHeld: true, useTriggered },
+      movement: harness.movement,
+      postFrame: { ...harness.postFrame, postFramePose: lookingPose },
+      nowSecs: MonotonicTimeSecs(2),
+    })
+  }
+
+  const holdUse = (harness: Harness, ticks: number) => {
+    for (let tick = 0; tick < ticks; tick += 1) useTick(harness, tick === 0)
+  }
+
+  const queuedItemUses = (harness: Harness) =>
+    Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))
+
+  const lookAt = (harness: Harness, block: 'air' | 'stone' | 'farmland' | 'door') => {
+    const target = blockPosition(0, 65, -2)
+    Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+    Effect.runSync(harness.world.player.restore(lookingPose, 'overworld'))
+    Effect.runSync(harness.syncPlayerOwner())
+    Effect.runSync(harness.world.chunkStore.setBlock(target, Option.getOrThrow(blockIdOf(block))))
+  }
+
+  it('eats bread once the hold reaches the consume time', async () => {
+    await withHarness({ selectedItem: 'bread', hungry: true }, (harness) => {
+      lookAt(harness, 'air')
+      holdUse(harness, TICKS_TO_EAT - 1)
+      expect(queuedItemUses(harness)).toEqual([])
+
+      useTick(harness, false)
+      expect(queuedItemUses(harness)).toMatchObject([{ action: 'EatFood', heldItem: 'bread' }])
+
+      Effect.runSync(harness.runInteractions())
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots[0]).toBeUndefined()
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_VITALS_OWNER_ID, gameplay.ExperienceOrbVitalsOwnerSnapshotSchema)).state.vitals.hungerPoints).toBe(15)
+    })
+  })
+
+  it('does not start on a full stomach', async () => {
+    await withHarness({ selectedItem: 'bread' }, (harness) => {
+      lookAt(harness, 'air')
+      holdUse(harness, TICKS_TO_EAT)
+
+      expect(queuedItemUses(harness)).toEqual([])
+      expect(harness.context.state.eating.get()).toBeUndefined()
+    })
+  })
+
+  it('eats a potato when the targeted block is not farmland', async () => {
+    await withHarness({ selectedItem: 'potato', hungry: true }, (harness) => {
+      lookAt(harness, 'stone')
+      holdUse(harness, TICKS_TO_EAT)
+
+      expect(queuedItemUses(harness)).toMatchObject([{ action: 'EatFood', heldItem: 'potato' }])
+    })
+  })
+
+  it('does not eat food used on a door', async () => {
+    await withHarness({ selectedItem: 'bread', hungry: true }, (harness) => {
+      lookAt(harness, 'door')
+      holdUse(harness, TICKS_TO_EAT)
+
+      expect(queuedItemUses(harness)).toEqual([])
+    })
+  })
+
+  it('plants a potato on farmland instead of eating it', async () => {
+    await withHarness({ selectedItem: 'potato', hungry: true }, (harness) => {
+      lookAt(harness, 'farmland')
+      holdUse(harness, TICKS_TO_EAT)
+
+      expect(queuedItemUses(harness)).toMatchObject([{ action: 'PlantPotato' }])
     })
   })
 })

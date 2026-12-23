@@ -15,7 +15,7 @@ import {
   drainMobExperience,
   isBucketItem,
   requestBlockPlacementCommand,
-  requestPotatoFoodUse,
+  requestFoodUse,
   requestUseEmptyMap,
   requestEnderPearlThrow,
   requestTargetedBlockPlacement,
@@ -38,6 +38,7 @@ import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
+import { advanceEating, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
@@ -230,6 +231,9 @@ export const runTickPostFrameGameplay = (
     reference.set(current + 1)
     return current
   }
+
+  // A new press replaces the one being timed; only the item-use branch below starts a meal.
+  if (useTriggered) state.eating.set(undefined)
 
   let nearbyVillager: PersistedVillager | undefined
   try {
@@ -616,10 +620,16 @@ export const runTickPostFrameGameplay = (
         increment(h5aState.nextItemUseRequestId)
         yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
         shouldAttemptPlacement = false
-      } else if (selected !== undefined && isGameplayUseItemType(selected.item)) {
-        increment(h5aState.nextItemUseRequestId)
-        const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
-        if (selected.item === 'potato') {
+      } else if (selected !== undefined && isFoodItem(selected.item)) {
+        const blockTarget = selected.item === 'potato'
+          ? yield* resolveTargetedBlock(currentChunkStore, targeting)
+          : Option.none()
+        const soil = Option.isSome(blockTarget)
+          ? yield* currentChunkStore.getBlock(blockPosition(blockTarget.value.position.x, blockTarget.value.position.y, blockTarget.value.position.z))
+          : undefined
+        if (soil?._tag === 'Block' && typeOfBlock(soil.block) === 'farmland') {
+          increment(h5aState.nextItemUseRequestId)
+          const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
           const target = yield* requestTargetedPotatoPlanting(
             gameplayState,
             currentChunkStore,
@@ -632,17 +642,15 @@ export const runTickPostFrameGameplay = (
               slotIndex: h5aState.selectedHotbarIndex.get(),
               dimension: Effect.runSync(playerApi.dimension),
             })
-          } else {
-            Effect.runSync(
-              requestPotatoFoodUse(
-                gameplayState,
-                requestId,
-                Effect.runSync(world.vitals.snapshot),
-              ),
-            )
-            pendingItemUses.set(requestId, { kind: 'eat', slotIndex: h5aState.selectedHotbarIndex.get() })
           }
-        } else if (
+        } else if (route?.kind !== 'door') {
+          state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
+        }
+        shouldAttemptPlacement = false
+      } else if (selected !== undefined && isGameplayUseItemType(selected.item)) {
+        increment(h5aState.nextItemUseRequestId)
+        const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
+        if (
           isLegacyGameplayItemType(selected.item) &&
           isGameplayHoeItem(selected.item)
         ) {
@@ -785,6 +793,23 @@ export const runTickPostFrameGameplay = (
         }
       }
     }
+  }
+
+  // Simulation time of the held use button; the vitals are read after this tick's stages.
+  const eatingSlot = h5aState.selectedHotbarIndex.get()
+  const meal = advanceEating(state.eating.get(), {
+    holding: frame.useHeld && frame.canUse && !deadAfterFrame,
+    slotIndex: eatingSlot,
+    item: (yield* world.inventory.snapshot).slots[eatingSlot]?.item,
+    vitals: yield* world.vitals.snapshot,
+    deltaSecs,
+  })
+  state.eating.set(meal.eating)
+  if (meal.consumed !== undefined) {
+    increment(h5aState.nextItemUseRequestId)
+    const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
+    yield* requestFoodUse(gameplayState, requestId, meal.consumed, yield* world.vitals.snapshot)
+    pendingItemUses.set(requestId, { kind: 'eat', slotIndex: eatingSlot })
   }
   if (multiplayer === undefined) {
     const pearlOutcomes = yield* Ref.getAndSet(gameplayState.enderPearlOutcomes, [])
@@ -1177,12 +1202,12 @@ export const runTickPostFrameGameplay = (
       }
     } else if (
       'action' in result
-      && result.action === 'EatPotato'
+      && result.action === 'EatFood'
       && pending.kind === 'eat'
       && result.outcome._tag === 'consume'
       && multiplayer !== undefined
     ) {
-      multiplayerClient.sendVitalsCommand({ _tag: 'eat', item: 'potato' })
+      multiplayerClient.sendVitalsCommand({ _tag: 'eat', item: result.heldItem })
     }
     markSessionDirty()
   }
