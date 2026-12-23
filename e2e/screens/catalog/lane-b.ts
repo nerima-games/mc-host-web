@@ -22,13 +22,24 @@ const freezeOn = async (page: Page, selector: string): Promise<void> => {
   await freezeScreen(page)
 }
 
-// Loading lasts only a few frames, so watch every frame rather than on `expect`'s back-off.
-const freezeDuringTravel = async (page: Page, destination: string): Promise<void> => {
-  await page.waitForFunction(
-    (selector) => document.querySelector(selector)?.checkVisibility() === true,
+/**
+ * Loading lasts only a few frames. The watcher is armed before `start` and freezes from the same
+ * callback that sees the screen, so no frame runs in between.
+ */
+const freezeDuringTravel = async (page: Page, destination: string, start: () => Promise<unknown>): Promise<void> => {
+  const frozen = page.waitForFunction(
+    (selector) => {
+      const visible = (query: string): boolean => document.querySelector(query)?.checkVisibility() === true
+      // The ending covers a travel screen that is already drawn underneath it.
+      if (!visible(selector) || visible('[data-screen="S26"]')) return false
+      void window.__NERIMA_GAMES_QA__?.dispatch('screens.debug', 'freeze', null)
+      return true
+    },
     state('S25', destination),
     { ...WAIT, polling: 'raf' },
   )
+  await start()
+  await frozen
   await freezeScreen(page)
 }
 
@@ -40,6 +51,7 @@ const useBed = async (page: Page, weather: 'storm' | 'day'): Promise<void> => {
   await useTargetedBlock(page)
 }
 
+// Stops aimed at the completed portal; the next use enters it.
 const enterEnd = async (page: Page): Promise<void> => {
   await startWorld(page)
   await callQa(page, 'gameplay.seedEndPortalFinalFrame')
@@ -49,7 +61,6 @@ const enterEnd = async (page: Page): Promise<void> => {
   await useTargetedBlock(page)
   await expect.poll(async () => (await callQa<Snapshot>(page, 'gameplay.snapshot')).end.portalComplete, WAIT).toBe(true)
   await callQa(page, 'gameplay.targetCompletedEndPortal')
-  await useTargetedBlock(page)
 }
 
 const finishDragon = async (page: Page, departure?: { readonly x: number; readonly z: number }): Promise<void> => {
@@ -57,9 +68,12 @@ const finishDragon = async (page: Page, departure?: { readonly x: number; readon
   if (departure !== undefined) await observeAt(page, departure.x, departure.z)
   await callQa(page, 'gameplay.seedEndDragonFinalHit')
   await lockOnCanvas(page)
-  await callQa(page, 'gameplay.targetEndDragon')
-  await page.locator('#game-canvas').click()
-  await expect.poll(async () => (await callQa<Snapshot>(page, 'gameplay.snapshot')).end.exitPortalMaterialized, WAIT).toBe(true)
+  // The player falls while aiming, so a blow can miss: aim again until the dragon is down.
+  await expect(async () => {
+    await callQa(page, 'gameplay.targetEndDragon')
+    await page.locator('#game-canvas').click()
+    await expect.poll(async () => (await callQa<Snapshot>(page, 'gameplay.snapshot')).end.exitPortalMaterialized, { timeout: 2_000 }).toBe(true)
+  }).toPass(WAIT)
   await callQa(page, 'gameplay.targetEndExitPortal')
   await useTargetedBlock(page)
 }
@@ -148,17 +162,16 @@ export const LANE_B: readonly ScreenEntry[] = [
   }, state('S25', 'portalWait')),
   entry('S25', 'travelNether', 'S25-DimensionTravel', 'Stand in a nether portal until travel starts.', async (page) => {
     await startWorld(page)
-    await callQa(page, 'gameplay.seedPortalEncounter')
-    await freezeDuringTravel(page, 'nether')
+    await freezeDuringTravel(page, 'nether', () => callQa(page, 'gameplay.seedPortalEncounter'))
   }, state('S25', 'nether')),
   entry('S25', 'travelEnd', 'S25-DimensionTravel', 'Complete an End portal and use it.', async (page) => {
     await enterEnd(page)
-    await freezeDuringTravel(page, 'end')
+    await freezeDuringTravel(page, 'end', () => useTargetedBlock(page))
   }, state('S25', 'end')),
   entry('S25', 'travelOverworld', 'S25-DimensionTravel', 'Defeat the dragon, take the exit portal and close the ending.', async (page) => {
     await finishDragon(page, FAR_FROM_SPAWN)
-    await page.getByTestId('btn-S26-return').click(WAIT)
-    await freezeDuringTravel(page, 'overworld')
+    await expect(page.locator(state('S26', 'default'))).toBeVisible(WAIT)
+    await freezeDuringTravel(page, 'overworld', () => page.getByTestId('btn-S26-return').click(WAIT))
   }, state('S25', 'overworld')),
   entry('S26', 'default', 'S26-Ending', 'Defeat the dragon and take the exit portal.', async (page) => {
     await finishDragon(page)
