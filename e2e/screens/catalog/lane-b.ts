@@ -2,7 +2,7 @@ import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 
 import { E2E_MULTIPLAYER_PORT, E2E_MULTIPLAYER_URL } from '../../../playwright.config'
 import { callQa } from '../../helpers/qa'
-import { freezeScreen, lockOnCanvas, startWorld, useTargetedBlock } from '../../helpers/screens'
+import { freezeScreen, lockOnCanvas, startWorld, useTargetedBlock, type CanvasPoint } from '../../helpers/screens'
 import { observeAt } from '../../helpers/world'
 import type { ScreenEntry } from '../catalog'
 
@@ -63,23 +63,28 @@ const enterEnd = async (page: Page): Promise<void> => {
   await callQa(page, 'gameplay.targetCompletedEndPortal')
 }
 
-const finishDragon = async (page: Page, departure?: { readonly x: number; readonly z: number }): Promise<void> => {
+/** `aim` moves the pointer off anything drawn over the middle of the canvas. */
+export const finishDragon = async (
+  page: Page,
+  departure?: { readonly x: number; readonly z: number },
+  aim?: CanvasPoint,
+): Promise<void> => {
   await startWorld(page)
   if (departure !== undefined) await observeAt(page, departure.x, departure.z)
   await callQa(page, 'gameplay.seedEndDragonFinalHit')
-  await lockOnCanvas(page)
+  await lockOnCanvas(page, aim)
   // The player falls while aiming, so a blow can miss: aim again until the dragon is down.
   await expect(async () => {
     await callQa(page, 'gameplay.targetEndDragon')
-    await page.locator('#game-canvas').click()
+    await page.locator('#game-canvas').click(aim === undefined ? {} : { position: aim })
     await expect.poll(async () => (await callQa<Snapshot>(page, 'gameplay.snapshot')).end.exitPortalMaterialized, { timeout: 2_000 }).toBe(true)
   }).toPass(WAIT)
   await callQa(page, 'gameplay.targetEndExitPortal')
-  await useTargetedBlock(page)
+  await useTargetedBlock(page, aim)
 }
 
 /** Joins the world over a socket the capture can tamper with. */
-const joinThrough = async (page: Page, player: string, route: (socket: WebSocketRoute) => void): Promise<void> => {
+export const joinThrough = async (page: Page, player: string, route: (socket: WebSocketRoute) => void): Promise<void> => {
   await page.routeWebSocket(new RegExp(`:${String(E2E_MULTIPLAYER_PORT)}`), route)
   await startWorld(page)
   // Joining reloads the page, which needs the world on disk.

@@ -8,6 +8,8 @@ const HIDDEN_WORLD = '#game-canvas { visibility: hidden !important; } body { bac
 export const screenRootSelector = (screen: string, state: string, root?: string): string =>
   root ?? `[data-screen="${screen}"][data-screen-state="${state}"]`
 
+export type CanvasPoint = { readonly x: number; readonly y: number }
+
 export const dismissOnboarding = async (page: Page): Promise<void> => {
   const guide = page.locator('#session-onboarding [data-mx-ui="onboarding"]')
   await guide.locator('[data-onboarding-action="PersistQuickControlsDismissal"]').click()
@@ -30,12 +32,13 @@ const grantPointerLock = (page: Page): Promise<void> => page.evaluate(() => {
 })
 
 // The cursor moves before the synthetic lock: a move made afterwards is read as a look delta.
-export const lockOnCanvas = async (page: Page): Promise<void> => {
-  await page.locator('#game-canvas').hover()
+export const lockOnCanvas = async (page: Page, position?: CanvasPoint): Promise<void> => {
+  await page.locator('#game-canvas').hover(position === undefined ? {} : { position })
   await grantPointerLock(page)
 }
 
-export const useTargetedBlock = (page: Page): Promise<void> => page.locator('#game-canvas').click({ button: 'right' })
+export const useTargetedBlock = (page: Page, position?: CanvasPoint): Promise<void> =>
+  page.locator('#game-canvas').click({ button: 'right', ...(position === undefined ? {} : { position }) })
 
 export const freezeScreen = async (page: Page): Promise<void> => {
   const result = await page.evaluate(async () => {
