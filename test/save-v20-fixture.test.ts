@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from '@effect/vitest'
 import { blockIdOf } from '@nerima-games/mc-kernel'
 import { encodeSave, SaveKey, StoragePort, type SaveEnvelope, type StorageService } from '@nerima-games/mc-save'
-import { blockIndex, CHUNK_FORMAT, CHUNK_SIZE_XZ, type ChunkSource } from '@nerima-games/mc-worldgen'
+import { blockIndex, CHUNK_FORMAT, CHUNK_SIZE_XZ, type Chunk, type ChunkSource, type NaturalStructureChunk } from '@nerima-games/mc-worldgen'
 import { Effect, Layer, Option, Result } from 'effect'
 
 import {
@@ -78,7 +78,7 @@ describe('a world saved at session format v20', () => {
     for (const { coord, key } of head.chunks) {
       const stored = records.get(key)!
       expect(stored.version).toBe(3)
-      const loaded = yield* source(coord)
+      const loaded: Chunk & Partial<NaturalStructureChunk> = yield* source(coord)
       const reencoded = yield* encodeSave(CHUNK_FORMAT, loaded)
       expect(reencoded.payload).toMatchObject(stored.payload as object)
       if (loaded.naturalStructureIds?.includes('village:20260728:2:5') === true) {
