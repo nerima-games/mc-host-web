@@ -20,6 +20,7 @@ export const createHostSaveIndicator = (context: {
   readonly render: (nowSecs: number) => void
   readonly automatic: (flush: () => void) => void
   readonly dispose: () => void
+  readonly lastSavedAt: () => number | undefined
   readonly progress: (chunk: number, total: number) => void
   readonly request: (requestSave: () => Promise<void>, suspended: boolean) => Promise<void>
 } => {
@@ -47,6 +48,7 @@ export const createHostSaveIndicator = (context: {
     render,
     automatic: gate.automatic,
     dispose: gate.dispose,
+    lastSavedAt: () => state.lastSavedAt,
     progress: (chunk: number, total: number): void => { transition({ type: 'progress', chunk, total }) },
     request: (requestSave: () => Promise<void>, suspended: boolean): Promise<void> => {
       if (suspended) return Promise.reject(new Error('saving is suspended: the saved world was made from another seed'))

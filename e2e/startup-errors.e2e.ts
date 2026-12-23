@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test'
+
+import { startGameSession } from './helpers/session'
+
+const FRAME_HOST = '/__e2e__/frame-host'
+
+test('a browser without WebGL2 explains the failure and retries', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('e2e-webgl-blocked') !== null) return
+    sessionStorage.setItem('e2e-webgl-blocked', 'true')
+    const getContext = HTMLCanvasElement.prototype.getContext
+    Reflect.set(HTMLCanvasElement.prototype, 'getContext', function (this: HTMLCanvasElement, ...args: Parameters<typeof getContext>) {
+      return args[0] === 'webgl2' ? null : Reflect.apply(getContext, this, args)
+    })
+  })
+  await page.goto('/')
+
+  const failure = page.locator('[data-screen="S30"][data-screen-state="webgl"]')
+  await expect(failure).toBeVisible()
+  await expect(page.getByTestId('title-screen')).toBeHidden()
+
+  await failure.getByTestId('btn-S30-retry').click()
+  await expect(page.getByTestId('title-screen')).toBeVisible()
+  await expect(failure).toBeHidden()
+})
+
+test('blocked browser storage is announced before play and can be accepted', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => { throw new DOMException('blocked by the test', 'SecurityError') }
+  })
+  await startGameSession(page, 'storage-blocked-e2e')
+
+  const body = page.locator('body')
+  const failure = page.locator('[data-screen="S30"][data-screen-state="storage"]')
+  await expect(failure).toBeVisible()
+  await expect(body).not.toHaveAttribute('data-mc-compose-boot', 'running')
+
+  await failure.getByTestId('btn-S30-playWithoutSaving').click()
+  await expect(failure).toBeHidden()
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+})
+
+test('a framed page starts nothing and opens the game in its own tab', async ({ page, baseURL }) => {
+  await page.route(`**${FRAME_HOST}`, (route) => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><title>Frame host</title><iframe src="/" width="1200" height="680"></iframe>',
+  }))
+  await page.goto(FRAME_HOST)
+
+  const frame = page.frameLocator('iframe')
+  const failure = frame.locator('[data-screen="S30"][data-screen-state="framed"]')
+  await expect(failure).toBeVisible()
+  await expect(frame.getByTestId('title-screen')).toBeHidden()
+
+  const popup = page.waitForEvent('popup')
+  await failure.getByTestId('btn-S30-openDirect').click()
+  const direct = await popup
+  await expect(direct).toHaveURL(new URL('/', baseURL).toString())
+  await expect(direct.getByTestId('title-screen')).toBeVisible()
+})
