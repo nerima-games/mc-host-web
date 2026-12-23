@@ -18,10 +18,10 @@ import rainAmbientUrl from '../../../node_modules/@nerima-games/mc-audio/audio/e
 
 // Each literal satisfies its mc-audio brand's check, so the constructors cannot
 // throw here.
-export const AMBIENT_LOOP_DURATION_SECS = AudioDurationSecs(3600)
-export const CENTERED_PAN = AudioPan(0)
-const THUNDER_CLAP_DURATION_SECS: AudioDurationSecs = AudioDurationSecs(1.8)
-const THUNDER_CLAP_FREQUENCY: AudioFrequencyHz = AudioFrequencyHz(46)
+export const AMBIENT_LOOP_DURATION_SECS: AudioDurationSecs = AudioDurationSecs(3600)
+export const CENTERED_PAN: AudioPan = AudioPan(0)
+const THUNDER_CLAP_DURATION_SECS = AudioDurationSecs(1.8)
+const THUNDER_CLAP_FREQUENCY = AudioFrequencyHz(46)
 
 /** The procedural `rainAmbient` sample is a short one-shot; the loop needs the bundled recording. */
 export const withBundledRainSample = (
