@@ -449,7 +449,7 @@ export type PlayerUiRuntime = {
   readonly requestFlush: () => Promise<void>
   readonly requestBackgroundFlush: () => void
   readonly flushDirty: () => void
-  readonly markSessionDirty: () => void
+  readonly markSessionDirty: (change?: 'pose') => void
 }
 
 /**
@@ -2244,12 +2244,14 @@ export const createPlayerUiRuntime = (
       context.document.exitPointerLock()
     }
   }
+  // A moving player changes the pose on every frame, so no flush can cover the newest pose.
+  let lastChangeGeneration = 0
   const requestFlush = async (): Promise<void> => {
     const targetGeneration = context.getDirtyGeneration()
     do {
       await context.saveSession()
     } while (context.getSavedGeneration() < targetGeneration)
-    if (context.getSavedGeneration() >= context.getDirtyGeneration()) {
+    if (context.getSavedGeneration() >= lastChangeGeneration) {
       context.documentBody.setAttribute('data-session-persistence', 'saved')
     }
   }
@@ -2261,8 +2263,10 @@ export const createPlayerUiRuntime = (
   const flushDirty = (): void => {
     if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(requestBackgroundFlush)
   }
-  const markSessionDirty = (): void => {
-    context.setDirtyGeneration(context.getDirtyGeneration() + 1)
+  const markSessionDirty = (change?: 'pose'): void => {
+    const generation = context.getDirtyGeneration() + 1
+    context.setDirtyGeneration(generation)
+    if (change !== 'pose') lastChangeGeneration = generation
     context.documentBody.setAttribute('data-session-persistence', 'dirty')
     const previousTimer = context.getDebounceTimer()
     if (previousTimer !== undefined) context.clearDebounce(previousTimer)
