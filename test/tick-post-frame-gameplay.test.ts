@@ -1750,8 +1750,8 @@ describe('eating by holding the use button', () => {
       expect(queuedItemUses(harness)).toMatchObject([{ action: 'EatFood', heldItem: 'bread' }])
 
       Effect.runSync(harness.runInteractions())
-      expect(Effect.runSync(harness.world.inventory.snapshot).slots[0]).toBeUndefined()
-      expect(Effect.runSync(harness.world.vitals.snapshot).hungerPoints).toBe(15)
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots[0]).toBeUndefined()
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_VITALS_OWNER_ID, gameplay.ExperienceOrbVitalsOwnerSnapshotSchema)).state.vitals.hungerPoints).toBe(15)
     })
   })
 
