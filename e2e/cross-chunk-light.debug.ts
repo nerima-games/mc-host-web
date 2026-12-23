@@ -76,11 +76,12 @@ test('light from one chunk brightens and releases the mesh of the next', { tag: 
   const originX = Math.floor(pose.feetPosition.x / 16) * 16
   const originZ = Math.floor(pose.feetPosition.z / 16) * 16
   const z = originZ + 8
-  // The source sits at local x 15 of the chunk to the west of both stones.
-  const source = { x: originX - 1, z }
+  // The source sits three cells west of the chunk border, local x 13 of the chunk to the west,
+  // so changing it does not mark the stones' neighbouring chunk dirty.
+  const source = { x: originX - 3, z }
   // One cell of air lies between the source and the near stone.
   const near = { name: 'near', x: originX + 1, z }
-  // 16 cells from the source, so it is out of reach but in the same chunk mesh.
+  // 18 cells from the source, so it is out of reach but in the same chunk mesh.
   const far = { name: 'far', x: originX + 15, z }
 
   await captureChunkLight(page, [near, far])
