@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
+import { autoStartSessions } from './helpers/session'
 
 const CATALOG_TAGS = catalogTags('session-lifecycle')
 
@@ -17,6 +18,7 @@ test('returns to the title screen when the requested saved world is missing', { 
 })
 
 test('creates, saves, and reloads a session from the title screen', { tag: CATALOG_TAGS.concat('@ledger:survival/save-load', '@ledger:ux/pause-settings-savequit') }, async ({ page }) => {
+  await autoStartSessions(page)
   await page.goto('/')
   await expect(page.getByTestId('title-screen')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')

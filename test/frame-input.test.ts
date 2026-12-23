@@ -23,6 +23,7 @@ import { advanceTouchLook, consumeTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
 type FrameInputFixtureOptions = {
+  readonly travelling?: boolean
   readonly paused?: boolean
   readonly escapePressed?: boolean
   readonly previousSecs?: number
@@ -97,6 +98,9 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
       },
     },
     handlePauseRequest: () => { calls.push('pause') },
+    overlayOpen: () => false,
+    travelling: () => options.travelling ?? false,
+    openChatIfRequested: () => undefined,
     renderCrosshair: (nowSecs) => { calls.push(`crosshair:${nowSecs}`) },
     pointerLock: {
       isLockedToCanvas: () => options.pointerLocked ?? false,
@@ -415,6 +419,9 @@ describe('tick frame timing', () => {
         },
       },
       handlePauseRequest: () => { calls.push('pause') },
+      overlayOpen: () => false,
+      travelling: () => false,
+      openChatIfRequested: () => undefined,
       renderCrosshair: (nowSecs: ReturnType<typeof MonotonicTimeSecs>) => {
         calls.push(`crosshair:${nowSecs}`)
       },
@@ -531,6 +538,15 @@ describe('tick frame input branches', () => {
     expect(frame).toBeUndefined()
     expect(fixture.context.state.previousSecs.get()).toBe(MonotonicTimeSecs(10))
     expect(fixture.calls).toEqual(['crosshair:10', 'store:10'])
+  })
+
+  it('keeps touch controls in step while travel holds the simulation', () => {
+    const fixture = makeFrameInputFixture({ travelling: true, previousSecs: 4 })
+
+    const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(frame).toBeUndefined()
+    expect(fixture.calls).toEqual(['touch-sync', 'crosshair:10', 'store:10'])
   })
 
   // Hunger and its starvation death moved into the frame (the survival-hunger

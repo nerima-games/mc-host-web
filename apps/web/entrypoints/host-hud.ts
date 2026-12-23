@@ -51,6 +51,8 @@ export const renderHostHud = (
       selectedHotbarSlot: context.getSelectedHotbarIndex(),
       itemDisplayNameOptions: { language: context.getLanguage(), resolver: defaultItemDisplayNameResolver },
       presentation: context.getPresentation(),
+      // Names the health and hunger rows with their current values.
+      showVitalValues: true,
     },
   ],
   getActiveEffects: context.getActiveEffects,
@@ -93,7 +95,6 @@ export const createHostScreenViews = (context: {
   readonly statusEffectsHud: HTMLElement
   readonly swimmingHud: HTMLElement
   readonly projectileHud: HTMLElement
-  readonly sleepHud: HTMLElement
 } => {
   const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onCloseScreen, getLanguage, motion } = context
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
@@ -145,11 +146,6 @@ export const createHostScreenViews = (context: {
   projectileHud.id = 'projectile-hud'
   projectileHud.dataset['testid'] = 'projectiles'
   hudParent.append(projectileHud)
-  const sleepHud = document.createElement('div')
-  sleepHud.id = 'sleep-hud'
-  sleepHud.dataset['testid'] = 'sleep'
-  sleepHud.hidden = true
-  hudParent.append(sleepHud)
 
   inventoryParent.setAttribute('role', 'dialog')
   inventoryParent.setAttribute('aria-label', 'Inventory')
@@ -162,5 +158,5 @@ export const createHostScreenViews = (context: {
   brewingParent.setAttribute('aria-label', 'Brewing stand')
   setHostBrewingDialogAttributes(brewingParent, false)
 
-  return { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud, sleepHud }
+  return { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud }
 }

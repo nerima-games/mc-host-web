@@ -5,6 +5,7 @@ import { CATALOG_SESSION_ID, catalogRecords, type CatalogSave, type Scene } from
 import { clearDatabase } from '../../helpers/database'
 import type { FixtureId } from '../../../test/fixtures/build'
 import { readFixture } from '../../helpers/open-fixture'
+import { autoStartSessions } from '../../helpers/session'
 
 /**
  * Replaces the host's IndexedDB with `base` changed by `scene` and opens it. Like
@@ -29,6 +30,7 @@ export const openScene = async (page: Page, base: FixtureId, scene: Scene): Prom
         transaction.addEventListener('abort', () => reject(transaction.error), { once: true })
       }, { once: true })
     }), { databaseName: STORAGE_NAMESPACE, entries: records })
+  await autoStartSessions(page)
   await page.goto(`/?${new URLSearchParams({ session: CATALOG_SESSION_ID }).toString()}`)
   await page.waitForFunction(() =>
     document.body.getAttribute('data-mc-compose-route') === 'session'

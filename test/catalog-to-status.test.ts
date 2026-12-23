@@ -27,7 +27,8 @@ describe('catalog roll-up', () => {
   it('reports every case not-run, and every check missing, when no spec carries a case tag', () => {
     const results = caseResults([], catalog)
     expect(results).toHaveLength(catalog.cases.length)
-    expect(results.every((result) => result.verdict === 'not-run')).toBe(true)
+    expect(results.filter((result) => result.verdict !== 'not-run').map((result) => [result.id, result.verdict]))
+      .toEqual([['t1/G-10', 'out-of-yardstick'], ['t1/R-09', 'out-of-yardstick']])
     const checks = catalogChecks([], measuredAt, catalog)
     expect(checks.map((check) => check.id)).toEqual(CATALOG_STREAMS.map((stream) => `catalog/${stream}`))
     expect(checks.every((check) => check.verdict === 'missing' && check.value === 0)).toBe(true)

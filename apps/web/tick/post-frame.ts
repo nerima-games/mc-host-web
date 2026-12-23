@@ -1,12 +1,13 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
-import { Cause, Effect, Exit, Option, Ref, Result } from 'effect'
+import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
+import { addExperience as addVitalsExperience, changed, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
+import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
+import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 
@@ -432,6 +433,15 @@ export const runTickPostFrame = (
           .map((stack) => ({ ...stack, at }))
         if (contents.length > 0) {
           Effect.runSync(spawnDroppedItems(entityManager, contents))
+        }
+        // The server owns experience in multiplayer.
+        const { output } = furnace.state
+        if (multiplayer === undefined && output !== undefined) {
+          const vitals = yield* world.vitals.snapshot
+          yield* world.vitals.restore(addVitalsExperience(
+            vitals,
+            ExperienceDelta(furnaceExperience(output.item, output.count, Math.random())),
+          ))
         }
         furnaceStates.delete(key)
         markSessionDirty()
@@ -966,7 +976,8 @@ export const runTickPostFrame = (
     } else {
       footstepRuntimeState = initialFootstepRuntimeState()
     }
-    if (looked || moved) markSessionDirty()
+    if (dimensionChanged) markSessionDirty()
+    else if (looked || moved) markSessionDirty('continuous')
     Effect.runSync(Ref.set(gameplayState.targetPosition, postFramePose.feetPosition))
 
     if (attackTriggered && !primaryAttackGestureConsumed) {
@@ -1093,6 +1104,17 @@ export const runTickPostFrame = (
             yield* requestMeleeAttack(gameplayState, {
               ...resolution.request,
               requestId,
+              motion: {
+                onGround: groundedAfterFrame,
+                fallDistance: Schema.decodeUnknownSync(MeleeFallDistanceSchema)(
+                  yield* Ref.get(simState.accumulatedFallDistance),
+                ),
+                // mc-sim zeroes the fall distance on a ladder, so a climber never qualifies anyway.
+                onClimbable: false,
+                inWater: h5aState.swimmingState.get().active,
+                sprinting,
+                passenger: h5a.mountedVehicleId() !== undefined,
+              },
               // mx-gameplay derives damage and enchantments from this slot and wears the
               // weapon in the same commit as the hit, so the host must not wear it again.
               toolLocation: { _tag: 'Inventory', slotIndex: selectedSlotIndex },

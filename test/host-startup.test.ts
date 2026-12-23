@@ -27,7 +27,7 @@ describe('host startup', () => {
     ['unknown', { version: 1, kind: 'unknown' }],
     ['known', { version: 1, kind: 'known', dimension: 'overworld', position: { x: 123, y: 75, z: -45 } }],
   ])('restores a loaded world spawn as %s', async (_name, encodedSpawn) => {
-    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const worldSpawn = Schema.decodeUnknownSync(WorldSpawnSnapshotSchema)(encodedSpawn)
     const loadedSessionState: SessionState = {
       ...emptySessionFields, worldSpawn, seed: 1, dimension: 'overworld',
@@ -51,7 +51,7 @@ describe('host startup', () => {
     expect(failBoot).not.toHaveBeenCalled()
   })
   it('records the selected generated spawn when starting a new world', async () => {
-    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const failBoot = vi.fn()
     const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState: undefined,
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'spawn-test',
@@ -87,7 +87,7 @@ describe('host startup', () => {
 
 describe('host save startup wiring', () => {
   it('waits for the frame lock and publishes the latest state', async () => {
-    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const state: SessionState = {
       ...emptySessionFields,
       seed: 1,
@@ -143,6 +143,8 @@ describe('host save startup wiring', () => {
       mountedVehicleId: () => undefined,
       end: () => state.end,
       enchantmentSeed: () => enchantmentSeed,
+      statistics: Effect.succeed({ counters: {}, unlocked: [] }),
+      endingSeen: () => false,
       customNames: new Map<string, string>(),
       enchantedItems: new Map<string, unknown>(),
       deathDropDimension: () => undefined,

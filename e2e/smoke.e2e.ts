@@ -25,7 +25,7 @@ import { expect, type ConsoleMessage, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
-import { startGameSession } from './helpers/session'
+import { refusePointerLock, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const CATALOG_TAGS = catalogTags('smoke')
@@ -408,6 +408,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'lifecycle.stop',
       'runtime.qaCatalog',
       'perf.memory',
+      'perf.columns',
       'world.terrain',
       'world.chunks',
       'world.travel',
@@ -694,6 +695,7 @@ test.describe('sustained play', () => {
     })
     page.on('pageerror', (error) => fatal.push(String(error)))
 
+    await refusePointerLock(page)
     await startGameSession(page)
     await settleOnSmokeTerrain(page)
 
