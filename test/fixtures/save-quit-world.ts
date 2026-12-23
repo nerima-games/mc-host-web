@@ -72,7 +72,7 @@ export const savedChunkKeys = (head: SaveEnvelope, revision: string): ReadonlyAr
   ))
   if (saved.revision === revision) return null
   return saved.chunks
-    .filter((entry) => entry.key === sessionChunkKey(SAVE_QUIT_SESSION_ID, saved.revision, entry.dimension, entry.coord))
+    .filter((entry) => entry.key === sessionChunkKey(saved.sessionId, saved.revision, entry.dimension, entry.coord))
     .map((entry) => entry.key)
 }
 

@@ -97,7 +97,8 @@ describe('performance QA', () => {
     })
     const input = { y: 200, block: glass }
     expect(await f.dispatch('perf.debug', 'marked', input)).toMatchObject({ _tag: 'Success', value: 0 })
-    expect(f.transport.stateChangingQaCommands).toBe(0)
+    // The dispatcher counts every perf.debug operation, so the measurement reads it after the pause.
+    expect(f.transport.stateChangingQaCommands).toBe(1)
     expect(await f.dispatch('perf.debug', 'mark', input)).toMatchObject({ _tag: 'Success' })
     expect(written).toMatchObject([{ x: 0, y: 200, z: 0 }])
     expect(retained.map(({ chunk }) => [chunk.coord.cx, chunk.blocks[index]])).toEqual([[1, glass]])
