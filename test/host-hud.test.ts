@@ -29,6 +29,7 @@ const presentation = hostHudPresentation({
 type RenderedHud = {
   readonly hotbar: ReadonlyArray<unknown>
   readonly presentation?: { readonly timeLabel?: string; readonly coordinates?: string }
+  readonly vitals?: { readonly healthPoints: number; readonly hungerPoints: number }
 }
 
 const render = (language: UiLanguage): RenderedHud => {
@@ -58,6 +59,10 @@ describe('renderHostHud', () => {
     const view = render('ja').presentation
     expect(view?.timeLabel).toBe('hud.time.night')
     expect(view?.coordinates).toBe('1.0 / 64.0 / 2.0')
+  })
+
+  it('passes the health and hunger values the HUD rows are named with', () => {
+    expect(render('ja').vitals).toEqual({ healthPoints: 20, maxHealthPoints: 20, hungerPoints: 20, maxHungerPoints: 20 })
   })
 })
 
