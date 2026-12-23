@@ -74,9 +74,8 @@ import {
   sessionOpenFailureMessage,
   type GeneratedOwnerState,
 } from '../apps/web/session-restoration'
-import { selectInitialSpawnPose } from '../apps/web/entrypoints/host-world'
+import { locateNewWorldSpawn, selectInitialSpawnPose } from '../apps/web/entrypoints/host-world'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
-import { locateNewWorldSpawn } from '../apps/web/entrypoints/host-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
 import {

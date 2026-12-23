@@ -2806,6 +2806,14 @@ export const makeQaSurface = (
 
   const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => {
     respawnPlayer()
+    // The respawn point is natural terrain that can bury the target or block the attack ray.
+    Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
+    alignActiveDimension('overworld')
+    for (let x = 6; x <= 10; x += 1) {
+      for (let z = 5; z <= 11; z += 1) {
+        Effect.runSync(currentChunkStore.setBlock(blockPosition(x, QA_IGNITION_POSE.feetPosition.y - 1, z), blockIdOf('stone')))
+      }
+    }
     const inventory = Effect.runSync(world.inventory.snapshot)
     let swordSlot = inventory.slots.findIndex((slot) => slot?.item === 'diamond_sword')
     if (swordSlot < 0) {

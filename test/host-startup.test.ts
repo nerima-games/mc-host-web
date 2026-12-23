@@ -16,10 +16,13 @@ import { initializeHostOwners, initializeHostWorld, restoreHostPassiveSpawn } fr
 
 const DEFAULT_SEED = 20260728
 
-const startingFeetPosition = async (loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession']) => {
+// The origin column is water and dry land is three blocks away, which keeps the search short.
+const OCEAN_ORIGIN_SEED = 7
+
+const startingFeetPosition = async (loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession'], worldSeed: number) => {
   const failBoot = vi.fn()
   const initialized = await initializeHostWorld({
-    loadedSession, initialDimension: 'overworld', worldSeed: DEFAULT_SEED,
+    loadedSession, initialDimension: 'overworld', worldSeed,
     runStorage: (() => Promise.resolve({ chunks: [] })) as Parameters<typeof initializeHostWorld>[0]['runStorage'],
     storageContext: {} as Parameters<typeof initializeHostWorld>[0]['storageContext'],
     droppedItemLifetime: createDroppedItemLifetimeTracker(),
@@ -32,11 +35,11 @@ const startingFeetPosition = async (loadedSession: Parameters<typeof initializeH
   return (await Effect.runPromise(initialized.world.player.pose)).feetPosition
 }
 
-const blockReader = async (feet: { readonly x: number; readonly y: number; readonly z: number }) => {
+const blockReader = async (feet: { readonly x: number; readonly y: number; readonly z: number }, seed: number) => {
   const x = Math.floor(feet.x)
   const z = Math.floor(feet.z)
   const coord = chunkCoordOfBlock(blockPosition(BlockAxis(x), BlockAxis(0), BlockAxis(z)))
-  const chunk = await Effect.runPromise(generatedChunkSource(NoiseSeed(DEFAULT_SEED))(coord))
+  const chunk = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(coord))
   return (offset: number) => Result.getOrThrow(blockTypeOfId(BlockId(
     chunk.blocks[blockIndex(x - coord.cx * 16, Math.floor(feet.y) + offset, z - coord.cz * 16)] ?? 0)))
 }
@@ -84,8 +87,8 @@ describe('host startup', () => {
     expect(failBoot).not.toHaveBeenCalled()
   })
   it('spawns a new world on dry land, away from the ocean at the origin', async () => {
-    const feet = await startingFeetPosition(Option.none())
-    const blockAt = await blockReader(feet)
+    const feet = await startingFeetPosition(Option.none(), OCEAN_ORIGIN_SEED)
+    const blockAt = await blockReader(feet, OCEAN_ORIGIN_SEED)
     expect(feet.y).toBeGreaterThan(SEA_LEVEL)
     expect(blockAt(-1)).not.toBe('water')
     expect([blockAt(0), blockAt(1)]).not.toContain('water')
@@ -93,7 +96,7 @@ describe('host startup', () => {
   })
   it('keeps the origin column as the start of a saved world', async () => {
     const loaded = Option.some({ state: { seed: DEFAULT_SEED, entities: EMPTY_ENTITY_ROSTERS } })
-    expect(await startingFeetPosition(loaded as Parameters<typeof initializeHostWorld>[0]['loadedSession']))
+    expect(await startingFeetPosition(loaded as Parameters<typeof initializeHostWorld>[0]['loadedSession'], DEFAULT_SEED))
       .toEqual({ x: 0.5, y: surfaceHeightAt(NoiseSeed(DEFAULT_SEED), BlockAxis(0), BlockAxis(0)) + 1, z: 0.5 })
   })
   it('records the selected generated spawn when starting a new world', async () => {
