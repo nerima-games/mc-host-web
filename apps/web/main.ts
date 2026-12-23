@@ -232,7 +232,7 @@ import {
   updateHostFurnaceState,
 } from './entrypoints/host-workstations'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
-import { debugTarget } from './entrypoints/host-debug-target'
+import { debugTarget, type DebugTargetObservation } from './entrypoints/host-debug-target'
 import { projectEnchantedItem } from './enchanted-item-state'
 import { createHostDragonState, createHostEndPortalState, createHostGameEvents, createHostWitherState, createPortalStates, endPortalFrameKey, isHostBowInteractionLocked, portalKeyOf, queueHostPlayerDamage, resetHostBowUse, resolveHostExplosionEffects, snapshotHostEndState, type QueuedPlayerDamage } from './entrypoints/host-game-events'
 import {
@@ -576,9 +576,13 @@ const bootGame = async (
     bindToggle: adapters.bindDebugOverlayToggle,
     readTarget: Effect.suspend(() => readDebugTarget()),
   })
+  let debugObservation: DebugTargetObservation | undefined
   const readDebugTarget = () => Effect.gen(function* () {
     const targeted = yield* targetedBlock()
-    if (targeted === undefined) return undefined
+    if (targeted === undefined) {
+      debugObservation = undefined
+      return undefined
+    }
     const cell = yield* Effect.fromResult(blockPositionOfPosition(targeted.position))
     const { dimension } = (yield* world.player.snapshot).state.pose.feetPosition
     const storage = yield* world.inventory.storageSnapshot
@@ -588,7 +592,7 @@ const bootGame = async (
     const { state: cropState } = yield* gameplayCommit.coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)
     const cropKey = cropLocationKey({ dimension, position: cell })
     const frame = endPortalFrames.get(endPortalFrameKey(cell))
-    return debugTarget({
+    debugObservation = {
       language: playerSettingsWrites.applied.language,
       position: cell,
       block: BlockId(targeted.block),
@@ -601,7 +605,8 @@ const bootGame = async (
         facing: frame?.facing,
         filledInRoom: frame === undefined ? undefined : [...endPortalFrames.values()].filter((entry) => entry.eye).length,
       },
-    })
+    }
+    return debugTarget(debugObservation)
   })
   // Containers are not owner state, so they are still restored locally.
   await restoreHostInitialWorld(loadedSessionState, isCreativeMode, world.inventory)
@@ -1712,7 +1717,11 @@ const bootGame = async (
     setSwimmingState: hostSwimming.swimmingState.set,
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
-    setLanguage: (language: 'ja' | 'en') => applyDisplaySettings(document, { ...playerSettingsWrites.applied, language }),
+    setLanguage: (language: 'ja' | 'en') => {
+      applyDisplaySettings(document, { ...playerSettingsWrites.applied, language })
+      hostSaveIndicator.relabel(language)
+      debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
+    },
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })

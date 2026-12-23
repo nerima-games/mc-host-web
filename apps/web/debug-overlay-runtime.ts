@@ -23,6 +23,8 @@ export type DebugOverlayRuntime<Error, Requirements> = Readonly<{
   root: DomElement
   setVisible: (visible: boolean) => void
   toggle: () => boolean
+  /** Redraws the aimed block without a frame, for a capture whose frame loop is stopped. */
+  showTarget: (target: DebugTarget | undefined) => void
   update: (rawDeltaSecs: number | undefined) => Effect.Effect<
     void,
     Error | CoordinateConversionFailure | Brand.BrandError | Schema.SchemaError,
@@ -105,6 +107,7 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
   return {
     root: view.root,
     setVisible,
+    showTarget: (target) => { view.renderTarget(target) },
     toggle: (): boolean => {
       setVisible(!visible)
       return visible

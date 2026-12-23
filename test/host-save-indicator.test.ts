@@ -45,20 +45,22 @@ it('names a lack of space from the marker mc-save puts on the operation', async 
   expect(render.mock.calls[0]![0]).toMatchObject({ state: 'failed', reason: 'quota' })
 })
 
-it('follows a language change while the capture is frozen', async () => {
+it('relabels the notice on screen without a frame, including the last save', async () => {
   const render = vi.fn()
   let frozen = false
-  let language: 'ja' | 'en' = 'ja'
-  const controller = createHostSaveIndicator({ render, language: () => language, retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: () => !frozen })
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: () => !frozen })
+  controller.relabel('en')
+  expect(render).not.toHaveBeenCalled()
+  await controller.request(async () => {}, false)
   await expect(controller.request(() => Promise.reject(new Error('failed')), false)).rejects.toThrow('failed')
   controller.render(10)
   frozen = true
-  language = 'en'
-  controller.render(11)
-  controller.render(12)
-  expect(render.mock.calls.map((call) => call[1])).toEqual(['ja', 'en'])
-  expect(render.mock.calls[1]![0]).toBe(render.mock.calls[0]![0])
-  expect(render.mock.calls[1]![2]).toBe(render.mock.calls[0]![2])
+  controller.relabel('en')
+  const [japanese, english] = render.mock.calls
+  expect(english![1]).toBe('en')
+  expect(english![2]).toBe(japanese![2])
+  expect(english![0]).toMatchObject({ state: 'failed', reason: 'other', retryIn: japanese![0].retryIn })
+  expect(english![0].relative).not.toBe(japanese![0].relative)
 })
 
 it('names the last successful save once there is one', async () => {

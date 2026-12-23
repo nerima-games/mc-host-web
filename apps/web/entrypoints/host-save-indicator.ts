@@ -26,6 +26,8 @@ export const createHostSaveIndicator = (context: {
   readonly shouldRender: (() => boolean) | undefined
 }): {
   readonly render: (nowSecs: number) => void
+  /** Redraws the notice on screen in another language, for a capture whose frame loop is stopped. */
+  readonly relabel: (language: UiLanguage) => void
   readonly automatic: (flush: () => void) => void
   readonly dispose: () => void
   readonly progress: (chunk: number, total: number) => void
@@ -34,33 +36,37 @@ export const createHostSaveIndicator = (context: {
   let state = initialHostSaveState
   let status: SaveStatus = IDLE_SAVE_STATUS
   let inFlight: Promise<void> | undefined
-  let rendered: Readonly<{ language: UiLanguage; at: UiQaMilliseconds }> | undefined
+  let renderedAt: UiQaMilliseconds | undefined
   const present = (language: UiLanguage, at: UiQaMilliseconds): void => {
-    rendered = { language, at }
+    renderedAt = at
     context.render(status, language, at)
   }
   const now = (): number => Effect.runSync(browserClock.monotonicSecs)
   const gate = createHostSaveRetry({ schedule: context.schedule, cancel: context.cancel, retry: context.retry, now })
   const transition = (event: HostSaveEvent): void => { state = transitionHostSave(state, event) }
+  // Nothing has been saved since boot until the first success, so there is no last save to name.
+  const failedStatus = (
+    failed: Readonly<Pick<Extract<SaveStatus, { state: 'failed' }>, 'state' | 'reason' | 'retryIn'>>,
+    language: UiLanguage,
+    at: UiQaMilliseconds,
+  ): SaveStatus => {
+    const saved = state.lastSavedAt === undefined
+      ? undefined
+      : formatLastSaved(language, state.lastSavedAt, Effect.runSync(browserClock.wallClockEpochMillis))
+    return saveStatus(saved === undefined ? failed : { ...failed, time: text(saved.time), relative: text(saved.relative) }, at)
+  }
+  const relabel = (language: UiLanguage): void => {
+    if (renderedAt === undefined) return
+    if (status.state === 'failed') status = failedStatus({ state: 'failed', reason: status.reason, retryIn: status.retryIn }, language, renderedAt)
+    present(language, renderedAt)
+  }
   const render = (nowSecs: number): void => {
-    if (context.shouldRender?.() === false) {
-      // A held notice keeps its content but still follows a language change.
-      const language = context.language()
-      if (rendered !== undefined && rendered.language !== language) present(language, rendered.at)
-      return
-    }
+    if (context.shouldRender?.() === false) return
     if (state.phase === 'failed') {
       const retryIn = text(formatRetryIn((state.nextRetryAt ?? nowSecs) - nowSecs))
       if (status.state !== 'failed' || status.reason !== state.reason || status.retryIn !== retryIn) {
         const failed = { state: 'failed', reason: state.reason, retryIn } as const
-        // Nothing has been saved since boot until the first success, so there is no last save to name.
-        const saved = state.lastSavedAt === undefined
-          ? undefined
-          : formatLastSaved(context.language(), state.lastSavedAt, Effect.runSync(browserClock.wallClockEpochMillis))
-        status = saveStatus(
-          saved === undefined ? failed : { ...failed, time: text(saved.time), relative: text(saved.relative) },
-          milliseconds(nowSecs * 1000),
-        )
+        status = failedStatus(failed, context.language(), milliseconds(nowSecs * 1000))
       }
     } else if (state.phase === 'retrying') {
       if (status.state !== 'retrying' || status.chunk !== state.chunk || status.total !== state.total) {
@@ -71,6 +77,7 @@ export const createHostSaveIndicator = (context: {
   }
   return {
     render,
+    relabel,
     automatic: gate.automatic,
     dispose: gate.dispose,
     progress: (chunk: number, total: number): void => { transition({ type: 'progress', chunk, total }) },
