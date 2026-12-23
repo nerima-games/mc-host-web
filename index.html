@@ -797,8 +797,16 @@
         z-index: 36;
       }
 
+      /* The open guide ends above the middle of the screen, where look drags start. */
       body:has(#touch-controls:not([hidden])) #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) {
-        top: 64px;
+        top: 14px;
+        max-height: max(100px, calc(50vh - 100px));
+      }
+
+      @media (max-width: 599px) and (min-height: 500px) {
+        body:has(#touch-controls:not([hidden])) #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) {
+          top: 64px;
+        }
       }
 
       #session-onboarding [data-mx-ui="onboarding"] {
