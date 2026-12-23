@@ -349,7 +349,8 @@ const bootGame = async (
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
-  const saveIndicator = createSaveIndicator(document, requireElement('save-indicator-root'), {
+  const saveIndicatorContainer = requireElement('save-indicator-root')
+  const saveIndicator = createSaveIndicator(document, saveIndicatorContainer, {
     retry: () => requestBackgroundFlush(),
     exportFile: () => { void exportWorld() },
   })
@@ -673,7 +674,7 @@ const bootGame = async (
     storageContext,
   })
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
-  clearOnSaveStateChange(saveIndicator.root, () => worldExportNotice(''))
+  clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
   const exportWorld = createHostWorldExport({
     capture: saveCoordinator.capture,
     sessionId,

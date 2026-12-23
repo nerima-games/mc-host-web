@@ -244,8 +244,9 @@ export const createWorldExportNotice = (
  * export notice never outlives the failure it was written under. Setting the
  * same state again is not a change and keeps the notice.
  */
-export const clearOnSaveStateChange = (saveRoot: Element, clear: () => void): void => {
+export const clearOnSaveStateChange = (container: Node, clear: () => void): void => {
   new MutationObserver((records) => {
-    if (records.some((record) => record.oldValue !== saveRoot.getAttribute('data-screen-state'))) clear()
-  }).observe(saveRoot, { attributes: true, attributeFilter: ['data-screen-state'], attributeOldValue: true })
+    if (records.some((record) => record.target instanceof Element
+      && record.oldValue !== record.target.getAttribute('data-screen-state'))) clear()
+  }).observe(container, { attributes: true, attributeFilter: ['data-screen-state'], attributeOldValue: true, subtree: true })
 }
