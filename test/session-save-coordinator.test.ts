@@ -990,7 +990,7 @@ describe('session save yielding between chunks', () => {
       await timersPending()
       const second = coordinator.requestSave().then(() => { secondSettled = true; order.push('second') })
       // The edit lands while the first save yields, so only the second capture can hold it.
-      live[1]!.chunk.blocks.fill(9)
+      live[1] = dimensionChunk('overworld', 1, 0, 9)
       await runTimersUntil(() => secondSettled)
       await Promise.all([first, second])
       vi.useRealTimers()
