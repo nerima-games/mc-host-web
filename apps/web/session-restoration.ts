@@ -6,7 +6,6 @@ import {
   CHUNK_HEIGHT,
   CHUNK_SIZE_XZ,
   ChunkCapacity,
-  chunkSnapshotOf,
   generatedDimensionChunkSource,
   makeChunkStore,
   type Chunk,

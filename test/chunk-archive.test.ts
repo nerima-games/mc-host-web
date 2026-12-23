@@ -83,6 +83,24 @@ describe('chunk archive', () => {
     expect(view.blocks).not.toBe(view.blocks)
   })
 
+  it('keeps the generator metadata a saved chunk record holds', () => {
+    const metadata = {
+      endFeatureIds: ['end-spike'],
+      endFeatureMarkers: [{ kind: 'crystal', x: 1, y: 2, z: 3 }],
+      naturalStructureIds: ['village'],
+      naturalStructureMarkers: [{ kind: 'chest', x: 4, y: 5, z: 6 }],
+    }
+    const original = { ...uniqueChunk(), ...metadata } as unknown as ChunkWithBlockStates
+    const archive = createChunkArchive()
+    archive.putSaved('end', original)
+
+    expect(archive.restore('end', COORD)).toEqual(original)
+    expect(viewArchivedChunk(archive.capture()[0]!.archived)).toEqual(original)
+
+    archive.put('end', { ...original, naturalStructureIds: [] })
+    expect(archive.capture()[0]!.unsaved).toBe(true)
+  })
+
   it('keeps one chunk per dimension and coordinate', () => {
     const archive = createChunkArchive()
     archive.put('overworld', uniqueChunk())

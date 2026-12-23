@@ -1,4 +1,4 @@
-import { BlockAxis, blockPosition, PositionAxis, position as worldPosition, blockTypeOfId } from '@nerima-games/mc-kernel'
+import { BlockAxis, blockPosition, chunkCoordOfBlock, PositionAxis, position as worldPosition, blockTypeOfId } from '@nerima-games/mc-kernel'
 import { makeVehicleService, OccupantId, type Vehicle } from '@nerima-games/mc-sim'
 import { cancelFishing, type FishingSession, type GameplayFrameState } from '@nerima-games/mx-gameplay'
 import { Effect, Ref, Result, type Brand } from 'effect'
@@ -88,8 +88,17 @@ export const createHostRespawn = (context: HostRespawnContext): (() => void) => 
       context.observedMobDrops.splice(0)
     },
     validRespawnLocation: () => validRespawnLocation(context.respawnLocation.get(), (location) => {
-      const dimension = context.getDimension(location.dimension)
-      const reading = Effect.runSync(dimension.chunkStore.getBlock(location.bedPosition))
+      const { chunkStore } = context.getDimension(location.dimension)
+      const coord = chunkCoordOfBlock(location.bedPosition)
+      // An unloaded chunk says nothing about the bed, so load it to judge. It is
+      // unloaded again because chunk streaming only releases chunks it loaded.
+      const reading = Effect.runSync(Effect.gen(function* () {
+        const resident = yield* chunkStore.isLoaded(coord)
+        if (!resident) yield* chunkStore.load(coord)
+        const block = yield* chunkStore.getBlock(location.bedPosition)
+        if (!resident) yield* chunkStore.unload(coord)
+        return block
+      }))
       return reading._tag === 'Block'
         ? Result.map(blockTypeOfId(reading.block), (type) => type === 'bed')
         : Result.succeed(false)

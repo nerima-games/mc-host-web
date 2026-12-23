@@ -1058,6 +1058,7 @@ const bootGame = async (
       set enchantmentSeed(value) { enchantmentSeed = value },
       get anvilName() { return anvilName },
       set anvilName(value) { anvilName = value },
+      respawnLocation: hostSleep.respawnLocation,
       get anvilStatus() { return anvilStatus },
       set anvilStatus(value) { anvilStatus = value },
       get enchantingStatus() { return enchantingStatus },
