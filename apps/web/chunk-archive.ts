@@ -9,10 +9,14 @@ type Runs<Value> = {
 
 type Biome = ChunkWithBlockStates['biomes'][number]
 
+/** Every other field of a chunk, such as the generator's structure markers; replaced, never written into. */
+type ChunkMetadata = Omit<ChunkWithBlockStates, 'coord' | 'blocks' | 'blockStates' | 'biomes'>
+
 /** A chunk in its compressed form. Never mutated, so a save can hold on to it. */
 export type ArchivedChunk = {
   readonly dimension: Dimension
   readonly coord: ChunkCoord
+  readonly metadata: ChunkMetadata
   readonly blocks: Runs<Uint16Array>
   readonly blockStates: Runs<Uint32Array>
   readonly biomes: Runs<ReadonlyArray<Biome>>
@@ -77,19 +81,22 @@ const sameRuns = <Value>(left: Runs<ArrayLike<Value>>, right: Runs<ArrayLike<Val
   sameSequence(left.lengths, right.lengths) && sameSequence(left.values, right.values)
 
 const archiveChunk = (dimension: Dimension, chunk: ReadonlyChunkWithBlockStates): ArchivedChunk => {
-  const blocks = runsOf<number>(chunk.blocks)
-  const blockStates = runsOf<number>(chunk.blockStates)
+  const { coord, blocks: sourceBlocks, blockStates: sourceBlockStates, biomes, ...metadata } = chunk
+  const blocks = runsOf<number>(sourceBlocks)
+  const blockStates = runsOf<number>(sourceBlockStates)
   return {
     dimension,
-    coord: chunk.coord,
+    coord,
+    metadata,
     blocks: { values: Uint16Array.from(blocks.values), lengths: blocks.lengths },
     blockStates: { values: Uint32Array.from(blockStates.values), lengths: blockStates.lengths },
-    biomes: runsOf(chunk.biomes),
+    biomes: runsOf(biomes),
   }
 }
 
 /** A detached copy of the chunk; every call allocates new buffers. */
 export const restoreArchivedChunk = (archived: ArchivedChunk): ChunkWithBlockStates => ({
+  ...archived.metadata,
   coord: archived.coord,
   blocks: expandRuns(archived.blocks, (length) => new Uint16Array(length)),
   blockStates: expandRuns(archived.blockStates, (length) => new Uint32Array(length)),
@@ -101,6 +108,7 @@ export const restoreArchivedChunk = (archived: ArchivedChunk): ChunkWithBlockSta
  * the whole archive then holds one chunk's buffers at a time.
  */
 export const viewArchivedChunk = (archived: ArchivedChunk): ChunkWithBlockStates => ({
+  ...archived.metadata,
   coord: archived.coord,
   get blocks() {
     return expandRuns(archived.blocks, (length) => new Uint16Array(length))
@@ -140,6 +148,8 @@ export const createChunkArchive = (): ChunkArchive => {
       && sameRuns(slot.archived.blocks, next.blocks)
       && sameRuns(slot.archived.blockStates, next.blockStates)
       && sameRuns(slot.archived.biomes, next.biomes)
+      // Small and rarely present; a different key order only counts as a change.
+      && JSON.stringify(slot.archived.metadata) === JSON.stringify(next.metadata)
     ) {
       encodings.set(chunk, slot.archived)
       return slot.generation
