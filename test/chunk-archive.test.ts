@@ -31,12 +31,17 @@ const loaded = async (source: ChunkSource) => {
     if (chunk === undefined) throw new Error('chunk is not resident')
     return chunk
   }
+  const snapshot = async () => {
+    const chunk = await Effect.runPromise(store.snapshot(COORD))
+    if (chunk === undefined) throw new Error('chunk is not resident')
+    return chunk
+  }
   const place = (block: typeof STONE) => Effect.runPromise(store.setBlock(blockPosition(
     BlockAxis(COORD.cx * CHUNK_SIZE_XZ + 1),
     BlockAxis(200),
     BlockAxis(COORD.cz * CHUNK_SIZE_XZ + 1),
   ), block))
-  return { peek, place }
+  return { peek, snapshot, place }
 }
 
 const uniqueChunk = (): ChunkWithBlockStates => ({
@@ -49,7 +54,7 @@ const uniqueChunk = (): ChunkWithBlockStates => ({
 describe('chunk archive', () => {
   it.each(['overworld', 'nether', 'end'] as const)('restores a generated %s chunk unchanged', async (dimension) => {
     const source = dimension === 'overworld' ? generatedChunkSource(SEED) : generatedDimensionChunkSource(SEED, dimension)
-    const original = chunkSnapshotOf(await (await loaded(source)).peek())
+    const original = await (await loaded(source)).snapshot()
     const archive = createChunkArchive()
     archive.put(dimension, original)
 
@@ -102,9 +107,9 @@ describe('chunk archive', () => {
   })
 
   it('sees a block placed after a resident was archived', async () => {
-    const { peek, place } = await loaded(generatedChunkSource(SEED))
+    const { peek, snapshot, place } = await loaded(generatedChunkSource(SEED))
     const before = await peek()
-    const copy = chunkSnapshotOf(before)
+    const copy = await snapshot()
     const archive = createChunkArchive()
     archive.putSaved('overworld', before)
 
@@ -113,16 +118,16 @@ describe('chunk archive', () => {
     archive.put('overworld', after)
 
     expect(after).not.toBe(before)
-    expect(chunkSnapshotOf(before)).toEqual(copy)
+    expect(before).toEqual(copy)
     expect(archive.capture()[0]).toMatchObject({ generation: 2, unsaved: true })
-    expect(archive.restore('overworld', COORD)).toEqual(chunkSnapshotOf(after))
+    expect(archive.restore('overworld', COORD)).toEqual(await snapshot())
   })
 
   it('leaves a chunk changed during a save unsaved, and keeps what the save captured', async () => {
-    const { peek, place } = await loaded(generatedChunkSource(SEED))
+    const { peek, snapshot, place } = await loaded(generatedChunkSource(SEED))
     const archive = createChunkArchive()
     await place(STONE)
-    const captured = chunkSnapshotOf(await peek())
+    const captured = await snapshot()
     archive.put('overworld', captured)
     const save = archive.capture()
 
