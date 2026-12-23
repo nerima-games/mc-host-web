@@ -28,7 +28,10 @@ export type Stage = {
 }
 
 /** `fixture` with its own blocks, changed by `stage` and written by the host's save code. */
-export const stageRecords = (fixture: FixtureFile, stage: Stage) => {
+export const stageRecords = (
+  fixture: FixtureFile,
+  stage: Stage,
+): Array<{ readonly key: string; readonly seq: number; readonly envelope: SaveEnvelope }> => {
   const source = new Map(fixture.records.map((record) => [record.key, record.envelope]))
   const written = new Map<string, SaveEnvelope>()
   Effect.runSync(Effect.gen(function* () {
