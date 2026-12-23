@@ -83,6 +83,26 @@
         "villager"
       ]
     },
+    "F15": {
+      "file": "F15.json",
+      "sessionId": "fixture-f15",
+      "sha256": "a04e41c62170c9d88d8f8d761d571f08741da787c7461c3d2d098e5981b68979",
+      "bytes": 538223,
+      "records": 2,
+      "usedBy": [
+        "UX#9"
+      ]
+    },
+    "F16": {
+      "file": "F16.json",
+      "sessionId": "fixture-f16",
+      "sha256": "c76a6bd3674037d3e3e099a630f40a1f16db337fc6b92aa518398486973a6295",
+      "bytes": 539443,
+      "records": 2,
+      "usedBy": [
+        "UX#10"
+      ]
+    },
     "J01": {
       "file": "J01.json",
       "sessionId": "fixture-j01",
