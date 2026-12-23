@@ -199,8 +199,8 @@ importers:
         specifier: 0.18.1
         version: 0.18.1
       '@nerima-games/mc-save':
-        specifier: 0.8.0
-        version: 0.8.0
+        specifier: 0.9.1
+        version: 0.9.1
       '@nerima-games/mc-server':
         specifier: 0.2.0
         version: 0.2.0
@@ -619,6 +619,10 @@ packages:
 
   '@nerima-games/mc-save@0.8.0':
     resolution: {integrity: sha512-z15WOznf2T/kJnOiws7ANThVoJEv8Ps9L1M9dDahlk+PBRgAgY5JC7jKMwyApKPX9KOWuP8Jgflu5P7L+8owzg==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-save/0.8.0/e281e006eac7c117a4e06a33136629da958f2625}
+    engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
+
+  '@nerima-games/mc-save@0.9.1':
+    resolution: {integrity: sha512-wQWAYr0PasZMMdPGVDyeXEsSyLMZNbC7PMkRW95yNdCgiFmX3JNv6EbapXGIUXaSdN83dFJjVmU6EuZBjVHJew==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-save/0.9.1/74f428e76fd91638ecef2a0695671eaa299fbd5a}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mc-server@0.2.0':
@@ -1663,6 +1667,11 @@ snapshots:
       three: 0.186.1
 
   '@nerima-games/mc-save@0.8.0':
+    dependencies:
+      '@nerima-games/mc-kernel': 0.19.0
+      effect: 4.0.5
+
+  '@nerima-games/mc-save@0.9.1':
     dependencies:
       '@nerima-games/mc-kernel': 0.19.0
       effect: 4.0.5
