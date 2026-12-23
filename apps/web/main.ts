@@ -180,7 +180,7 @@ import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
-import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
+import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, clearOnSaveStateChange, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { initializeBonusChest } from './bonus-chest'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
@@ -672,6 +672,8 @@ const bootGame = async (
     runStorage,
     storageContext,
   })
+  const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
+  clearOnSaveStateChange(saveIndicator.root, () => worldExportNotice(''))
   const exportWorld = createHostWorldExport({
     capture: saveCoordinator.capture,
     sessionId,
@@ -679,7 +681,7 @@ const bootGame = async (
     language: () => playerSettingsWrites.applied.language,
     exportedAt: () => Effect.runSync(browserClock.wallClockEpochMillis),
     download: downloadBlob,
-    notify: createWorldExportNotice(document, saveIndicator.root),
+    notify: worldExportNotice,
   })
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   const spawnPose = await Effect.runPromise(world.player.pose)

@@ -238,3 +238,14 @@ export const createWorldExportNotice = (
     line.hidden = message === ''
   }
 }
+
+/**
+ * Calls `clear` whenever the save indicator moves to another save state, so an
+ * export notice never outlives the failure it was written under. Setting the
+ * same state again is not a change and keeps the notice.
+ */
+export const clearOnSaveStateChange = (saveRoot: Element, clear: () => void): void => {
+  new MutationObserver((records) => {
+    if (records.some((record) => record.oldValue !== saveRoot.getAttribute('data-screen-state'))) clear()
+  }).observe(saveRoot, { attributes: true, attributeFilter: ['data-screen-state'], attributeOldValue: true })
+}
