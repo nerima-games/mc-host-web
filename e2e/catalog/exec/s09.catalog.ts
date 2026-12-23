@@ -88,7 +88,7 @@ test('G-20 redstone parts place, react to a torch, and survive reload and travel
   page.on('pageerror', (error) => errors.push(error.message))
   const events: string[] = []
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) events.push(`navigated ${frame.url()}`) })
-  page.on('console', (message) => { if (message.text().includes('[vite]')) events.push(message.text()) })
+  page.on('console', (message) => { if (message.type() === 'error' || message.text().includes('[vite]')) events.push(message.text()) })
   await boot(page, 'catalog-s09-g20')
   const base = await stand(page)
   const parts = PARTS.map((block, index) => ({ block, x: base.x - 14 + (index % 5) * 6, y: base.y + 8, z: base.z - 12 + Math.floor(index / 5) * 6 }))

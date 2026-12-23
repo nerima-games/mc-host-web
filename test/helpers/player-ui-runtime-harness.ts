@@ -53,7 +53,7 @@ type PlayerUiRuntimeHarnessState = {
   inventoryClickFailure: HarnessInventoryClickFailure | undefined
 }
 
-type PlayerUiRuntimeHarness = {
+export type PlayerUiRuntimeHarness = {
   readonly state: PlayerUiRuntimeHarnessState
   readonly context: HarnessContext
   readonly runtime: HarnessRuntime

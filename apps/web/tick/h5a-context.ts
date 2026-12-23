@@ -114,7 +114,7 @@ export type H5aTickContext = {
   readonly survivalHunger: SurvivalHungerRuntimeApi
   readonly playerIsDead: () => boolean
   readonly handleLocalPlayerDeath: () => void
-  readonly markSessionDirty: () => void
+  readonly markSessionDirty: (change?: 'continuous') => void
   readonly syncTouchControls: () => void
   readonly setInventoryOpen: (open: boolean, mode?: 'player') => void
   readonly setBrewingOpen: (open: boolean) => void
