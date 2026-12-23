@@ -8,4 +8,6 @@ test('shows live debug information after F3', async ({ page }) => {
   const overlay = page.locator('[data-mx-ui="debug-overlay"]')
   await expect(overlay).toBeVisible()
   await expect(overlay).toContainText('FPS')
+  // Visibility alone holds for text laid out below the screen.
+  await expect(overlay.getByText('FPS').first()).toBeInViewport()
 })
