@@ -188,10 +188,11 @@ describe('debug overlay runtime', () => {
 })
 
 describe('debug overlay host keys', () => {
-  it('keeps the F3+G and F3+B hints that the overlay has always shown', () => {
-    const parent = new Element()
-    createDebugOverlayRuntime(factory, parent, Effect.succeed(unavailable))
-    expect(parent.textContent).toContain('F3+G')
-    expect(parent.textContent).toContain('F3+B')
+  it('keeps the F3+G and F3+B hints that the overlay has always shown', async () => {
+    const runtime = createDebugOverlayRuntime(factory, new Element(), Effect.succeed(unavailable))
+    runtime.setVisible(true)
+    await Effect.runPromise(runtime.update(0.02))
+    expect(runtime.root.textContent).toContain('F3+G')
+    expect(runtime.root.textContent).toContain('F3+B')
   })
 })
