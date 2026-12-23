@@ -58,8 +58,7 @@ const inventoryCount = async (page: Page, item: ItemType): Promise<number> =>
  * Lays `grid` out on the screen the recipe needs. The shared craft driver is not used because it
  * clicks the output whether or not it is enabled, and does not report whether an ingredient landed.
  */
-const layOut = async (page: Page, recipe: Recipe, grid: Grid) => {
-  const side = needsTable(recipe) ? 3 : 2
+const layOut = async (page: Page, recipe: Recipe, grid: Grid, side: 2 | 3 = needsTable(recipe) ? 3 : 2) => {
   const held = new Map<ItemType, number>()
   for (const cell of gridOf(recipe, side).cells) {
     if (cell !== undefined) held.set(cell.item, (held.get(cell.item) ?? 0) + 1)
@@ -73,7 +72,7 @@ const layOut = async (page: Page, recipe: Recipe, grid: Grid) => {
   })
 
   const inventory = page.locator('#inventory-root')
-  if (needsTable(recipe)) {
+  if (side === 3) {
     await ensurePointerLock(page)
     await lookAtPoint(page, centreOf(TABLE))
     await page.mouse.down({ button: 'right' })
@@ -131,6 +130,41 @@ for (const recipe of VANILLA_CRAFTING_RECIPES) {
     }
     expect(await inventoryCount(page, recipe.output.item)).toBeLessThan(recipe.output.count)
   })
+}
+
+/** `grid` shifted to (`left`, `top`) on the table's 3x3, optionally mirrored left to right. */
+const placed = (grid: Grid, left: number, top: number, mirrored: boolean): Grid => {
+  const items = Array.from({ length: 9 }, (_, index) => {
+    const x = (index % 3) - left
+    const y = Math.floor(index / 3) - top
+    if (x < 0 || x >= grid.width || y < 0 || y >= grid.height) return undefined
+    return grid.cells[y * grid.width + (mirrored ? grid.width - 1 - x : x)]
+  })
+  return Result.getOrThrow(craftGrid(RecipeGridDimension(3), RecipeGridDimension(3), items))
+}
+
+const layoutKey = (grid: Grid): string => grid.cells.map((cell) => cell?.item ?? '').join()
+
+for (const recipe of VANILLA_CRAFTING_RECIPES) {
+  if (recipe._tag !== 'Shaped') continue
+  const grid = gridOf(recipe, 3)
+  for (let top = 0; top <= 3 - grid.height; top += 1) {
+    for (let left = 0; left <= 3 - grid.width; left += 1) {
+      const straight = placed(grid, left, top, false)
+      // A symmetric pattern mirrors onto itself, so it is laid out once.
+      const mirrored = placed(grid, left, top, true)
+      const layouts = layoutKey(mirrored) === layoutKey(straight) ? [straight] : [straight, mirrored]
+      for (const [index, layout] of layouts.entries()) {
+        const where = `column ${String(left)} row ${String(top)}${index === 1 ? ' mirrored' : ''}`
+        test(`t3/X-03 crafts ${String(recipe.id)} at ${where}`, { tag: '@catalog:t3/X-03' }, async ({ page }) => {
+          const screen = await layOut(page, recipe, layout, 3)
+          await expect(screen.state).toHaveAttribute('data-crafting-state', 'match')
+          await screen.output.click()
+          await expect.poll(() => inventoryCount(page, recipe.output.item)).toBe(recipe.output.count)
+        })
+      }
+    }
+  }
 }
 
 // A skipped test keeps a case with no failing recipe at not-run: what is left has no judge yet.
