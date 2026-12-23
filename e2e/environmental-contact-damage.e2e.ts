@@ -1,6 +1,7 @@
 import { expect, type ConsoleMessage, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
+import { holdFrames } from './helpers/frame-step'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
@@ -181,7 +182,11 @@ test('resets lava cadence and preserves its half-second repeat interval', { tag:
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
-  const seeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedDuplicateLavaContact')
+  // One frame per read: a read that spanned two could hold two hits and skip the
+  // health value a wait below looks for.
+  const runNextFrame = await holdFrames(page)
+  await runNextFrame()
+  const { frames: seededFrames, value: seeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDuplicateLavaContact')
   expect(seeded.environmentalContact.cells).toHaveLength(2)
   expect(seeded.environmentalContact.cells).toEqual(
     expect.arrayContaining([
@@ -191,18 +196,20 @@ test('resets lava cadence and preserves its half-second repeat interval', { tag:
   )
   expectRealContacts(seeded)
 
-  const trackContact = (initial: GameplaySnapshot) => {
+  const trackContact = (initial: GameplaySnapshot, initialFrames: number) => {
     let previous = initial
-    let previousFrames: number | undefined
+    let previousFrames = initialFrames
     let hits = 0
     return async () => {
+      await runNextFrame()
       const current = await snapshotWithFrames(page)
       const value = current.value
       expect(value.pose.feetPosition.x).toBe(initial.pose.feetPosition.x)
       expect(value.pose.feetPosition.z).toBe(initial.pose.feetPosition.z)
+      expect(current.frames).toBe(previousFrames + 1)
       // The cadence fires at >= 10 ticks (0.5 s) after the previous hit, so a
-      // read that spans at most one frame's catch-up bound holds at most one
-      // hit, which is what the `hits` accounting below relies on.
+      // read that spans one frame holds at most one hit, which is what the
+      // `hits` accounting below relies on.
       const elapsedSecs = value.environmentalContact.simulationElapsedSecs
         - previous.environmentalContact.simulationElapsedSecs
       const elapsedTicks = ticksBetween(
@@ -212,7 +219,6 @@ test('resets lava cadence and preserves its half-second repeat interval', { tag:
       expect(elapsedSecs).toBeCloseTo(elapsedTicks * FIXED_TICK_SECS, 9)
       expect(elapsedTicks).toBeGreaterThanOrEqual(0)
       expect(elapsedTicks).toBeLessThanOrEqual(HOST_MAX_CATCH_UP_TICKS)
-      if (previousFrames !== undefined) expect(current.frames).toBeGreaterThan(previousFrames)
       if (value.environmentalContact.lastDamageElapsedSecs !== previous.environmentalContact.lastDamageElapsedSecs) {
         expect(value.environmentalContact.lastDamageElapsedSecs).not.toBeNull()
         hits += 1
@@ -238,14 +244,14 @@ test('resets lava cadence and preserves its half-second repeat interval', { tag:
   // waitForSimulationProgress.
   await waitForSimulationProgress(
     page,
-    trackContact(seeded),
+    trackContact(seeded, seededFrames),
     (current) => current.adjustedHealth === 16,
     { description: 'lava contact damage' },
   )
-  const reseeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedDuplicateLavaContact')
+  const { frames: reseededFrames, value: reseeded } = await callQaWithFrames<GameplaySnapshot>(page, 'gameplay.seedDuplicateLavaContact')
   expect(reseeded.vitals.healthPoints).toBe(20)
   expect(reseeded.environmentalContact.lastDamageElapsedSecs).toBeNull()
-  const readResetContact = trackContact(reseeded)
+  const readResetContact = trackContact(reseeded, reseededFrames)
 
   const resetContact = await waitForSimulationProgress(
     page,
