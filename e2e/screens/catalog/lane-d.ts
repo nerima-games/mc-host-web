@@ -9,7 +9,7 @@ const STONE_BLOCK_ID = 2
 /** Inside the first 15 s of the sunset warning, which starts 45 s before tick 18000. */
 const SUNSET_WARNING_TICK = 17_200
 
-const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave', input: number | string): Promise<unknown> => {
+const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave' | 'give', input: unknown): Promise<unknown> => {
   const result = await page.evaluate(async (request) => {
     const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
       dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
@@ -75,6 +75,27 @@ const debugEntry = (state: string, blockId: number, blockName: string): ScreenEn
   },
 })
 
+const HELD_TOOL = '[data-screen="S32"]'
+
+// The held item is drawn by WebGL, so these captures keep the world visible.
+const heldEntry = (state: 'map' | 'compass' | 'clock' | 'spyglass', how: string, use?: (page: Page) => Promise<void>): ScreenEntry => ({
+  screen: 'S32',
+  state,
+  title: `S32 Held tool · ${state}`,
+  board: { png: 'docs/ux/design/png/S32-HeldItems.png', tweaks: { item: state } },
+  spec: 'docs/ux/20-screens-play.md#S32',
+  how,
+  world: 'shown',
+  arrange: async (page) => {
+    await startWorld(page)
+    await screensDebug(page, 'give', { item: state, count: 1 })
+    await lockOnCanvas(page)
+    await use?.(page)
+    await expect(page.locator(HELD_TOOL)).toHaveAttribute('data-screen-state', state)
+    await freezeScreen(page)
+  },
+})
+
 export const LANE_D: readonly ScreenEntry[] = [{
   screen: 'S06',
   state: 'mining',
@@ -128,4 +149,8 @@ export const LANE_D: readonly ScreenEntry[] = [{
   debugEntry('comparator', 82, 'comparator'),
   debugEntry('wheat', 71, 'wheat_crop'),
   debugEntry('endFrame', 88, 'end_portal_frame_filled'),
+  heldEntry('map', 'Get an empty map and use it.', async (page) => { await page.locator('#game-canvas').click({ button: 'right' }) }),
+  heldEntry('compass', 'Get a compass and hold it.'),
+  heldEntry('clock', 'Get a clock and hold it.'),
+  heldEntry('spyglass', 'Get a spyglass and hold the use button.', async (page) => { await page.mouse.down({ button: 'right' }) }),
 ]
