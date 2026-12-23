@@ -4,6 +4,7 @@ import path from 'node:path'
 import { devices, expect, test, type Page } from '@playwright/test'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
+import { countInternalIds } from '../helpers/internal-ids'
 import { captureStableScreen, readVisibleText, screenRootSelector } from '../helpers/screens'
 import { SCREEN_CATALOG, SCREEN_CATALOG_COMPLETE, type ScreenEntry } from './catalog'
 import { approvalCaption, approvedBaseline, compareImages, ImageDimensionsMismatch } from './compare'
@@ -119,7 +120,7 @@ for (const entry of SCREEN_CATALOG) {
         result.checks.push({ ...screenCheck(entry, id, measuredAt), verdict, ...(reason === undefined ? {} : { reason }), ...(value === undefined ? {} : { value }), evidence })
         const text = await readVisibleText(page)
         if (text.kind === 'missing') result.textMissing = true
-        else result.internalIds += text.text.reduce((count, line) => count + [...line.matchAll(/(^|\s)[a-z0-9_]+:[a-z0-9_]+|\b[a-z]+_[a-z_]+\b/g)].length, 0)
+        else result.internalIds += countInternalIds(text.text)
         const structure = await page.locator(root).first().evaluate((root) => JSON.stringify(Array.from(root.querySelectorAll('*'), (node) => [node.tagName, node.getAttribute('role'), node.getAttribute('data-mx-ui')])))
         if (language === 'ja') japaneseStructures.set(viewport.width, structure)
         else if (structure !== japaneseStructures.get(viewport.width)) result.localizationFailures += 1

@@ -26,6 +26,7 @@ import {
 import {
   RedstoneWorldRuntime,
   RedstoneWorldRuntimeLayer,
+  makeRuntimeRedstoneStages,
   planPistonTransition,
   pistonPositionAt,
   PistonBlockOffsetSchema,
@@ -164,6 +165,34 @@ const readWorldBlock = (
   world: GeneratedWorld<MobBehaviour>,
   position: RedstoneBlockPosition,
 ) => Effect.runPromise(world.chunkStore.getBlock(blockPosition(position.x, position.y, position.z)))
+
+type Harness = Awaited<ReturnType<typeof makeRuntimeHarness>>
+
+const placeBlocks = async (harness: Harness, blocks: ReadonlyArray<readonly [RedstoneBlockPosition, BlockType]>) => {
+  for (const [{ x, y, z }, type] of blocks) {
+    await Effect.runPromise(harness.world.worldgenChunkStore.setBlock(blockPosition(x, y, z), blockIdOf(type)))
+    await Effect.runPromise(harness.world.chunkStore.setBlock(blockPosition(x, y, z), blockIdOf(type)))
+  }
+}
+
+/** Syncs the scanned world, runs enough game ticks to settle, and returns what the host would write. */
+const settleRedstone = async (harness: Harness) => {
+  const runtime = harness.runtimeContext.redstoneRuntime
+  const stages = await Effect.runPromise(makeRuntimeRedstoneStages.pipe(Effect.provideService(RedstoneWorldRuntime, runtime)))
+  harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
+  for (let tick = 0; tick < 8; tick += 1) {
+    for (const stage of stages) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
+  }
+  // A drain lists every change since the start, so only the last one per cell says how it settled.
+  const settledOn = (changes: ReadonlyArray<{ readonly position: RedstoneBlockPosition; readonly on: boolean }>) => {
+    const last = new Map(changes.map(({ position, on }) => [`${position.x},${position.y},${position.z}`, on]))
+    return [...last].filter(([, on]) => on).map(([cell]) => cell)
+  }
+  return {
+    lit: settledOn(Effect.runSync(runtime.drainLampTransitions).map(({ position, lit }) => ({ position, on: lit }))),
+    opened: settledOn(Effect.runSync(runtime.drainPoweredComponentTransitions).map(({ position, powered }) => ({ position, on: powered }))),
+  }
+}
 
 const pistonCell = (piston: BlockPosition, facing: PistonFacing, distance: number) =>
   pistonPositionAt(piston, facing, Schema.decodeUnknownSync(PistonBlockOffsetSchema)(distance))
@@ -996,6 +1025,68 @@ describe('redstone container runtime', () => {
       })
       expect(harness.redstoneDirty).toEqual([true])
       expect(harness.sessionDirtyCalls()).toBe(1)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  // A floor torch is attached to the block below it, which is the one face it does not power.
+  it.each([
+    { side: 'east', offset: [1, 0, 0], driven: true },
+    { side: 'west', offset: [-1, 0, 0], driven: true },
+    { side: 'south', offset: [0, 0, 1], driven: true },
+    { side: 'north', offset: [0, 0, -1], driven: true },
+    { side: 'below (the consumer is on the torch)', offset: [0, -1, 0], driven: true },
+    { side: 'above (the torch stands on the consumer)', offset: [0, 1, 0], driven: false },
+  ] as const)('a floor torch on the $side side of a lamp or door drives it: $driven', async ({ offset: [dx, dy, dz], driven }) => {
+    for (const consumer of ['redstone_lamp', 'door'] as const) {
+      const harness = await makeRuntimeHarness()
+      try {
+        await placeBlocks(harness, [
+          [{ x: 8, y: 64, z: 8 }, consumer],
+          [{ x: 8 + dx, y: 64 + dy, z: 8 + dz }, 'redstone_torch'],
+        ])
+
+        const settled = await settleRedstone(harness)
+
+        expect(consumer === 'door' ? settled.opened : settled.lit).toEqual(driven ? ['8,64,8'] : [])
+      } finally {
+        await harness.close()
+      }
+    }
+  })
+
+  it.each([
+    { support: 'powered', leverActive: true, lit: ['8,64,8'] },
+    { support: 'unpowered', leverActive: false, lit: ['9,65,8'] },
+  ])('a floor torch is inverted by its support lamp: $support', async ({ leverActive, lit }) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const lever = { x: 7, y: 64, z: 8 }
+      await placeBlocks(harness, [
+        [lever, 'lever'],
+        [{ x: 8, y: 64, z: 8 }, 'redstone_lamp'],
+        [{ x: 8, y: 65, z: 8 }, 'redstone_torch'],
+        [{ x: 9, y: 65, z: 8 }, 'redstone_lamp'],
+      ])
+      const { leverKeyOf, leverStates } = harness.runtimeContext
+      leverStates.set(leverKeyOf({ dimension: harness.dimension, position: lever }), { dimension: 'overworld', position: lever, active: leverActive })
+
+      expect((await settleRedstone(harness)).lit).toEqual(lit)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('accepts a torch in the bottom layer, whose support is outside the world', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeBlocks(harness, [
+        [{ x: 8, y: 0, z: 8 }, 'redstone_torch'],
+        [{ x: 9, y: 0, z: 8 }, 'redstone_lamp'],
+      ])
+
+      expect((await settleRedstone(harness)).lit).toEqual(['9,0,8'])
     } finally {
       await harness.close()
     }
