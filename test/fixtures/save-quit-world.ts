@@ -1,5 +1,5 @@
 import { StoragePort, SaveKey, loadFrom, type SaveEnvelope, type StorageService } from '@nerima-games/mc-save'
-import { blockIdOf } from '@nerima-games/mc-kernel'
+import { blockIdOf, type BlockId } from '@nerima-games/mc-kernel'
 import { CHUNK_FORMAT, blockIndex } from '@nerima-games/mc-worldgen'
 import { Effect, Layer, Option } from 'effect'
 
@@ -14,7 +14,7 @@ const ROWS = 20
 export const CHANGED_CHUNKS: number = COLUMNS * ROWS
 // Glass far above the terrain: no generated chunk has it there.
 export const MARK_Y = 200
-export const MARK_BLOCK = Option.getOrThrow(blockIdOf('glass'))
+export const MARK_BLOCK: BlockId = Option.getOrThrow(blockIdOf('glass'))
 const AIR = Option.getOrThrow(blockIdOf('air'))
 
 export const headKeyOf = (sessionId: string): string => `mc-compose/session/${encodeURIComponent(sessionId)}/head`

@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { Effect, Layer, Schema } from 'effect'
-import { QaNamespaceNameSchema, QaOperationNameSchema, WorldId } from '@nerima-games/mc-kernel'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, chunkCoordOfBlock, type BlockPosition } from '@nerima-games/mc-kernel'
+import { blockIndex } from '@nerima-games/mc-worldgen'
 import { makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { makePerfDebugNamespace, makePerfNamespace } from '../apps/web/qa-perf'
 import { installQaDispatch, type QaDispatchTransport } from '../apps/web/qa-surface'
+import type { DimensionChunk } from '../apps/web/session-persistence'
+import { makeWorld } from './fixtures/build'
 
-const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: boolean) => {
+type DebugDeps = Parameters<typeof makePerfDebugNamespace>[0]
+type ChunkDeps = Pick<DebugDeps, 'saveCoordinator' | 'dimensionContext'>
+const noChunks: ChunkDeps = { saveCoordinator: { capture: async () => ({ state: undefined, chunks: [] }), retainChunk: () => {} }, dimensionContext: () => undefined }
+
+const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: boolean, chunkDeps: ChunkDeps = noChunks) => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: WorldId('perf-qa-test'), owners: gameplayOwnerRegistrations() }))
   const base = await Effect.runPromise(makeInMemoryWorld<MobBehaviour>())
   const world = await Effect.runPromise(makeOwnerBackedWorld({ coordinator, world: base, ownerIds: { player: GAMEPLAY_PLAYER_OWNER_ID, playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, vitals: GAMEPLAY_VITALS_OWNER_ID, entities: GAMEPLAY_ENTITIES_OWNER_ID } }))
@@ -17,7 +24,7 @@ const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: bo
     distance: () => 1,
     attachment: () => ({ observeChunk: (chunk: { cx: number; cz: number }) => Effect.succeed({ state: chunk.cx === 0 ? 'meshed' as const : 'uploaded' as const, visible: true }) }),
   }
-  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {} }) : [])]
+  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {}, ...chunkDeps }) : [])]
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
   const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
   installQaDispatch(target, bridge)
@@ -58,5 +65,43 @@ describe('performance QA', () => {
     const disabled = await fixture(undefined, false)
     expect(await disabled.dispatch('perf.debug', 'teleport', { dx: 1, dz: 0 })).toMatchObject({ _tag: 'Failure' })
     expect(disabled.transport.stateChangingQaCommands).toBe(1)
+  })
+  it('marks resident chunks through their store and retains the changed copy of the others', async () => {
+    const source = makeWorld(0, 0)
+    source.set(0, 0, 0, 0)
+    source.set(16, 0, 0, 0)
+    const [resident, away] = source.chunks()
+    const glass = Option.getOrThrow(blockIdOf('glass'))
+    const index = blockIndex(0, 200, 0)
+    const known = new Map<number, DimensionChunk>([resident!, away!].map((chunk) => [chunk.coord.cx, { dimension: 'overworld', chunk }]))
+    const written: BlockPosition[] = []
+    const retained: DimensionChunk[] = []
+    const context = {
+      worldgenChunkStore: { isLoaded: (coord: { cx: number }) => Effect.succeed(coord.cx === 0) },
+      chunkStore: {
+        setBlock: (position: BlockPosition, block: number) => Effect.sync(() => {
+          written.push(position)
+          known.get(chunkCoordOfBlock(position).cx)!.chunk.blocks[index] = block
+        }),
+      },
+    } as unknown as NonNullable<ReturnType<DebugDeps['dimensionContext']>>
+    const f = await fixture(undefined, true, {
+      saveCoordinator: {
+        capture: async () => ({ state: undefined, chunks: [...known.values()] }),
+        retainChunk: (chunk) => {
+          retained.push(chunk)
+          known.set(chunk.chunk.coord.cx, chunk)
+        },
+      },
+      dimensionContext: () => context,
+    })
+    const input = { y: 200, block: glass }
+    expect(await f.dispatch('perf.debug', 'marked', input)).toMatchObject({ _tag: 'Success', value: 0 })
+    expect(f.transport.stateChangingQaCommands).toBe(0)
+    expect(await f.dispatch('perf.debug', 'mark', input)).toMatchObject({ _tag: 'Success' })
+    expect(written).toMatchObject([{ x: 0, y: 200, z: 0 }])
+    expect(retained.map(({ chunk }) => [chunk.coord.cx, chunk.blocks[index]])).toEqual([[1, glass]])
+    expect(away!.blocks[index]).not.toBe(glass)
+    expect(await f.dispatch('perf.debug', 'marked', input)).toMatchObject({ _tag: 'Success', value: 2 })
   })
 })
