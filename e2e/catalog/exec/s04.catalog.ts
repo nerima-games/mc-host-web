@@ -199,11 +199,13 @@ const openFurnace = async (page: Page): Promise<void> => {
  * A furnace slot takes one of the item in hand per click, so it is selected before the screen opens.
  * The screen is left open.
  */
-const feed = async (page: Page, hotbar: number, slot: 'input' | 'fuel', item: ItemType, count = 1): Promise<void> => {
+const feed = async (page: Page, hotbar: number, slot: 'input' | 'fuel', item: ItemType, count = 1): Promise<number> => {
   await page.keyboard.press(`Digit${String(hotbar + 1)}`)
   await openFurnace(page)
+  const clickedAt = Date.now()
   for (let inserted = 0; inserted < count; inserted += 1) await page.locator(`[data-furnace-slot="${slot}"]`).click()
   await expect.poll(() => inventoryCount(page, item)).toBe(0)
+  return clickedAt
 }
 
 const closeFurnace = async (page: Page): Promise<void> => {
@@ -253,8 +255,7 @@ for (const { fuel, burnTimeSecs } of VANILLA_FUEL_RULES) {
     await openFurnaceSave(page, 'furnace', 'cobblestone', inputs, fuel)
     await feed(page, 0, 'input', 'cobblestone', inputs)
     await closeFurnace(page)
-    const lit = Date.now()
-    await feed(page, 1, 'fuel', fuel)
+    const lit = await feed(page, 1, 'fuel', fuel)
     const burn = page.locator('[data-mx-ui="furnace-burn-progress"]')
     await expect(burn).not.toHaveAttribute('aria-valuenow', '0')
     const output = page.locator('[data-furnace-slot="output"]')
@@ -326,7 +327,7 @@ for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
     test.skip(found === undefined && tableRule?.[1].treasureOnly === true, 'not checked: a treasure enchantment the table never offers')
     expect(found, `the table never offers ${id}`).toBeDefined()
     const item = rule.applicableItems[0]
-    expect(item, `the game has no item  goes on`).toBeDefined()
+    expect(item, `the game has no item ${id} goes on`).toBeDefined()
     await openSave(page, [{ item: item!, count: 1 }, { item: 'lapis_lazuli', count: 3 }], {
       blocks: [
         [8, 199, 8, Option.getOrThrow(blockIdOf('stone'))],
@@ -344,7 +345,11 @@ for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
     await page.mouse.up({ button: 'right' })
     const table = page.locator('[data-mx-ui="enchanting-table"]')
     await expect(table).toBeVisible()
-    await table.locator(`[data-operation-target="offer-${String(found!.slot + 1)}"]`).click()
+    const offer = table.locator(`[data-operation-target="offer-${String(found!.slot + 1)}"]`)
+    await expect(offer).toBeEnabled()
+    await offer.click()
     await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', `Applied ${id}`)
+    // The offer in slot N costs N lapis lazuli.
+    await expect.poll(() => inventoryCount(page, 'lapis_lazuli')).toBe(3 - (found!.slot + 1))
   })
 }
