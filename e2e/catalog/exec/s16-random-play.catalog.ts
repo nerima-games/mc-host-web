@@ -246,9 +246,11 @@ const OPERATIONS: ReadonlyArray<Operation> = [
       // The HUD hotbar has slots too, under the canvas: click only the open screen.
       const inventory = page.locator('#inventory-root')
       await expect(inventory).toBeVisible()
-      const slots = inventory.locator('[data-slot-index]:visible')
-      const total = await slots.count()
-      for (let click = 0; click < 4 && total > 0; click += 1) {
+      // An empty crafting output is disabled, and a click can disable a slot: choose again each time.
+      const slots = inventory.locator('[data-slot-index]:visible:enabled')
+      for (let click = 0; click < 4; click += 1) {
+        const total = await slots.count()
+        if (total === 0) break
         await slots.nth(Math.floor(next() * total)).click({ button: next() < 0.3 ? 'right' : 'left', timeout: 2_000 })
       }
       await page.keyboard.press('KeyE')
@@ -344,14 +346,17 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   // The gathering above can still deliver drops during the first operation.
   let minedSinceCheck = true
   let consumedSinceCheck = 1
-  while (Date.now() < endsAt && violations.length < 20) {
+  while (Date.now() < endsAt) {
     const operation = OPERATIONS[Math.floor(next() * OPERATIONS.length)]!
     step += 1
     operationsRun[operation.name] = (operationsRun[operation.name] ?? 0) + 1
     // Death scatters the inventory: compare from the respawned state.
     if (await resume(page)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
     doing = `step ${String(step)} (${operation.name})`
-    await operation.run(page, next)
+    // A stuck operation must not discard what the run had already found.
+    await operation.run(page, next).catch((cause: unknown) => {
+      throw new Error(`${doing} stopped the run after these violations:\n${violations.join('\n')}`, { cause })
+    })
     const current = await observe<Snapshot>(page, 'gameplay.snapshot')
     const crafts = operation.name === 'inventory clicks'
     // Drops from a broken block or a killed mob can land one operation later.
