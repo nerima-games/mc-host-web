@@ -429,3 +429,44 @@ describe('early QA drain', () => {
     await Effect.runPromise(Fiber.join(frame))
   })
 })
+
+describe('inventory close from a DOM handler mid-frame', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('does not read the owner synchronously while a frame holds the coordinator permit', async () => {
+    const { coordinator, view } = await makeHarness()
+    const boundary = Effect.runSync(makeFrameBoundary<never>())
+    const ui = createPlayerUiRuntimeHarness({
+      deferToFrameBoundary: (work) => { boundary.enqueue(Effect.sync(work)) },
+      inventoryService: view.inventory,
+      worldInventory: view.inventory,
+      inventoryStorageSnapshot: view.inventory.storageSnapshot,
+      getInventorySnapshot: () => view.inventory.snapshot,
+      getMultiplayer: () => false,
+    })
+    ui.runtime.installInventoryListeners()
+    ui.runtime.setInventoryOpen(true, 'player')
+
+    // commitFromSnapshot holds the one coordinator permit across its builder.
+    const reached = Effect.runSync(Deferred.make<void>())
+    const resume = Effect.runSync(Deferred.make<void>())
+    const held = Effect.runFork(coordinator.commitFromSnapshot(
+      GAMEPLAY_PLAYER_OWNER_ID,
+      PlayerServiceSnapshotSchema,
+      () => Effect.andThen(
+        Deferred.succeed(reached, undefined),
+        Effect.andThen(Deferred.await(resume), Effect.fail('released')),
+      ),
+    ))
+    await Effect.runPromise(Deferred.await(reached))
+    let thrown: unknown
+    try {
+      ui.runtime.setInventoryOpen(false)
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeUndefined()
+    Effect.runSync(Deferred.succeed(resume, undefined))
+    await Effect.runPromise(Fiber.await(held))
+  })
+})
