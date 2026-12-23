@@ -499,13 +499,14 @@ test('isolates and restores entity rosters across dimensions and reload', { tag:
   await callQa(page, 'gameplay.respawn')
   await expect.poll(async () => (await snapshot(page)).dead).toBe(false)
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('overworld')
-  // Enter the nether and prepare both fixtures at one boundary so no intermediate frame can collect the retained drop.
+  // Prepare both fixtures at one boundary so no intermediate frame can collect the retained drop.
+  // seedFoodUseEncounter respawns the player, so it runs before entering the nether.
   await page.evaluate(async () => {
     const transport = window.__NERIMA_GAMES_QA__
     if (transport === undefined) throw new Error('missing QA transport')
     const results = await Promise.all([
-      transport.dispatch('gameplay', 'enterNether', null),
       transport.dispatch('gameplay', 'seedFoodUseEncounter', null),
+      transport.dispatch('gameplay', 'enterNether', null),
       transport.dispatch('gameplay', 'seedSmokeGroundingEncounter', null),
     ])
     for (const result of results) {
