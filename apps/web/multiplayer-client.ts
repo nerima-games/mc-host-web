@@ -76,6 +76,7 @@ import {
   initialSleepRuntimeState,
   enterSleep,
   sleepRatioFromPercentage,
+  type BedRespawnLocation,
 } from './sleep-runtime'
 import {
   applySleepCommandResult,
@@ -283,6 +284,7 @@ export type MultiplayerClientContext = {
     authoritativeEnderDragonSnapshot: EnderDragonSnapshot
     enderDragonRevision: number
     redstoneDirty: boolean
+    readonly respawnLocation: MutableState<BedRespawnLocation | null>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
     fishingResult: string
@@ -1524,10 +1526,21 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   type DecodedAuthoritativeSnapshot = Effect.Success<ReturnType<typeof decodeAuthoritativeSnapshot>>
 
+  // setBlock drops an edit to an unloaded chunk, so the respawn check would
+  // later read the bed a peer has already removed.
+  const clearRespawnLocationIfBedRemoved = ({ dimension, cell, id }: DecodedBlockEdit): void => {
+    const location = clientContext.state.respawnLocation.get()
+    if (location === null || location.dimension !== dimension) return
+    const { x, y, z } = location.bedPosition
+    if (cell.x !== x || cell.y !== y || cell.z !== z) return
+    if (!Option.contains(blockIdOf('bed'), id)) clientContext.state.respawnLocation.set(null)
+  }
+
   const applyNetworkBlockEdit = (edit: DecodedBlockEdit): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       const context = clientContext.services.getOrCreateDimensionChunkContext(edit.dimension)
       yield* appliedAs('block', context.chunkStore.setBlock(edit.cell, edit.id))
+      clearRespawnLocationIfBedRemoved(edit)
       if (edit.dimension === clientContext.services.currentChunkContext().dimension) clientContext.state.redstoneDirty = true
     })
 

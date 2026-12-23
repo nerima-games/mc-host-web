@@ -1,7 +1,8 @@
-import { StackCount, blockIdOf, chunkCoordOfBlock, itemStack, type BlockId } from '@nerima-games/mc-kernel'
+import { StackCount, blockIdOf, chunkCoordOfBlock, defaultBlockState, encodeBlockState, itemStack, type BlockId, type BlockType } from '@nerima-games/mc-kernel'
 import { CropSnapshotSchema, EntitySerial, emptyBrewingState } from '@nerima-games/mc-sim'
 import { castFishing, emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { NoiseSeed, chunkSnapshotOf, generatedChunkSource, type ChunkWithBlockStates } from '@nerima-games/mc-worldgen'
+import { PlayerId, WorldId, type NetworkMessage } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import { createHostRespawn, restoreHostRespawnLocation } from '../apps/web/entrypoints/host-respawn'
@@ -11,6 +12,7 @@ import { initializeHostOwners } from '../apps/web/entrypoints/host-world'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, type SessionState } from '../apps/web/session-persistence'
 import { makeSessionChunkSourceFor } from '../apps/web/session-restoration'
 import { emptySessionFields } from './fixtures/u9-session'
+import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
 import { createHostSwimmingState, initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
 import { createHostProjectileState, initialProjectileRuntimeState } from '../apps/web/projectile-runtime'
 import { createHostEyeOfEnderState, initialEyeOfEnderRuntimeState } from '../apps/web/eye-of-ender-runtime'
@@ -84,6 +86,8 @@ const makeRespawn = (bedBlock: BlockId) => {
   return { context, bed, projectile, eye, fishing, swimming, sleep, vehicle, presentSwimmingState, markSessionDirty, restore, dismount, getBlock }
 }
 
+type Cell = Readonly<{ x: number; y: number; z: number }>
+
 const reopenHost = async (dimension: SessionState['dimension']) => {
   const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension }))
   const loadedSessionState: SessionState = {
@@ -105,26 +109,31 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
   return host
 }
 
+const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>['bed']['bedPosition'], block: BlockId) => {
+  const savedChunks = new Map<string, ChunkWithBlockStates>()
+  const seed = 8675309
+  const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
+    seed, dimension: 'overworld',
+    chunkSource: makeSessionChunkSourceFor('overworld', savedChunks, generatedChunkSource(NoiseSeed(seed))),
+  }))
+  const store = world.worldgenChunkStore
+  const coord = chunkCoordOfBlock(bedPosition)
+  await Effect.runPromise(store.load(coord))
+  await Effect.runPromise(store.setBlock(bedPosition, block))
+  const snapshot = await Effect.runPromise(store.snapshot(coord))
+  if (snapshot === undefined) throw new Error('bed chunk was not resident')
+  savedChunks.set(`overworld:${coord.cx},${coord.cz}`, chunkSnapshotOf(snapshot))
+  await Effect.runPromise(store.unload(coord))
+  return { world, store, coord }
+}
+
 describe('host respawn state', () => {
   it.each([
     { block: 'bed', valid: true },
     { block: 'stone', valid: false },
   ] as const)('judges a bed in an unloaded chunk by its saved $block and leaves the chunk unloaded', async ({ block, valid }) => {
     const host = makeRespawn(Option.getOrThrow(blockIdOf(block)))
-    const savedChunks = new Map<string, ChunkWithBlockStates>()
-    const seed = 8675309
-    const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
-      seed, dimension: 'overworld',
-      chunkSource: makeSessionChunkSourceFor('overworld', savedChunks, generatedChunkSource(NoiseSeed(seed))),
-    }))
-    const store = world.worldgenChunkStore
-    const coord = chunkCoordOfBlock(host.bed.bedPosition)
-    await Effect.runPromise(store.load(coord))
-    await Effect.runPromise(store.setBlock(host.bed.bedPosition, Option.getOrThrow(blockIdOf(block))))
-    const snapshot = await Effect.runPromise(store.snapshot(coord))
-    if (snapshot === undefined) throw new Error('bed chunk was not resident')
-    savedChunks.set(`overworld:${coord.cx},${coord.cz}`, chunkSnapshotOf(snapshot))
-    await Effect.runPromise(store.unload(coord))
+    const { world, store, coord } = await saveUnloadedBedChunk(host.bed.bedPosition, Option.getOrThrow(blockIdOf(block)))
     createHostRespawn({ ...host.context, getDimension: () => ({ chunkStore: world.chunkStore }) } as unknown as Parameters<typeof createHostRespawn>[0])()
     expect(host.sleep.respawnLocation.get()).toEqual(valid ? host.bed : null)
     expect(host.restore).toHaveBeenCalledExactlyOnceWith(
@@ -139,6 +148,65 @@ describe('host respawn state', () => {
     host.sleep.respawnLocation.set(null)
     createHostRespawn({ ...host.context, initialSpawnPose: reopened.initialSpawnPose, initialSpawnDimension: reopened.initialSpawnDimension })()
     expect(host.restore).toHaveBeenCalledExactlyOnceWith(await Effect.runPromise(newWorld.player.pose), 'overworld')
+  })
+
+  it.each(['nether', 'end'] as const)('keeps the bed after reopening a save made in the %s', async (dimension) => {
+    const reopened = await reopenHost(dimension)
+    const host = makeRespawn(Option.getOrThrow(blockIdOf('bed')))
+    const { world } = await saveUnloadedBedChunk(host.bed.bedPosition, Option.getOrThrow(blockIdOf('bed')))
+    createHostRespawn({
+      ...host.context,
+      initialSpawnPose: reopened.initialSpawnPose,
+      initialSpawnDimension: reopened.initialSpawnDimension,
+      getDimension: () => ({ chunkStore: world.chunkStore }),
+    } as unknown as Parameters<typeof createHostRespawn>[0])()
+    expect(host.sleep.respawnLocation.get()).toEqual(host.bed)
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith({ ...reopened.initialSpawnPose, feetPosition: host.bed.position }, 'overworld')
+  })
+
+  const peerAir = { _tag: 'BlockBreak', player: PlayerId.make('peer'), world: WorldId.make('overworld') } as const
+  const peerPlace = (block: BlockType) => ({
+    _tag: 'BlockPlace', player: PlayerId.make('peer'), world: WorldId.make('overworld'), block,
+    state: Result.getOrThrow(encodeBlockState(
+      Option.getOrThrow(blockIdOf(block)),
+      Result.getOrThrow(defaultBlockState(Option.getOrThrow(blockIdOf(block)))),
+    )),
+  }) as const
+  const peerSnapshot = {
+    _tag: 'WorldSnapshot', revision: 1, seed: 8675309, world: WorldId.make('overworld'),
+    levers: [], players: [], poweredRails: [],
+  } as const
+  it.each([
+    { edit: 'break', message: (at: Cell) => ({ ...peerAir, at }), kept: false },
+    { edit: 'stone placement', message: (at: Cell) => ({ ...peerPlace('stone'), at }), kept: false },
+    { edit: 'world snapshot without the bed', message: (at: Cell) => ({ ...peerSnapshot, blocks: [{ at, block: null, world: WorldId.make('overworld') }] }), kept: false },
+    { edit: 'bed placement', message: (at: Cell) => ({ ...peerPlace('bed'), at }), kept: true },
+    { edit: 'break in the nether', message: (at: Cell) => ({ ...peerAir, world: WorldId.make('nether'), at }), kept: true },
+    { edit: 'break of the block above', message: (at: Cell) => ({ ...peerAir, at: { ...at, y: at.y + 1 } }), kept: true },
+  ])('after a peer $edit at an unloaded bed, keeps the respawn bed: $kept', async ({ message, kept }) => {
+    const multiplayer = await makeMultiplayerClientHarness()
+    const host = makeRespawn(Option.getOrThrow(blockIdOf('bed')))
+    const { world } = await saveUnloadedBedChunk(host.bed.bedPosition, Option.getOrThrow(blockIdOf('bed')))
+    Object.assign(multiplayer.context.services, {
+      getOrCreateDimensionChunkContext: (dimension: 'overworld') => ({ dimension, chunkStore: world.chunkStore }),
+    })
+    multiplayer.context.state.respawnLocation.set(host.bed)
+
+    multiplayer.deliver(message(host.bed.bedPosition) as NetworkMessage)
+    createHostRespawn({
+      ...host.context,
+      respawnLocation: multiplayer.context.state.respawnLocation,
+      getDimension: () => ({ chunkStore: world.chunkStore }),
+      isMultiplayer: () => true,
+      sendRespawn: () => {},
+    } as unknown as Parameters<typeof createHostRespawn>[0])()
+
+    expect(multiplayer.context.state.multiplayerRejection).toBe('')
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith(
+      { feetPosition: kept ? host.bed.position : { x: 0, y: 0, z: 0 } }, 'overworld',
+    )
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it.each([
