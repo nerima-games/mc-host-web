@@ -1710,43 +1710,43 @@ describe('eating by holding the use button', () => {
   // 1.6 seconds of consumption at 0.05 seconds per tick.
   const TICKS_TO_EAT = 32
 
+  const lookingPose = {
+    feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+    yawRadians: AngleRadians(0),
+    pitchRadians: AngleRadians(0),
+  }
+
+  const useTick = (harness: Harness, useTriggered: boolean) => {
+    runTickPostFrameGameplay(harness.context, {
+      frame: { ...harness.frame, canUse: true, useHeld: true, useTriggered },
+      movement: harness.movement,
+      postFrame: { ...harness.postFrame, postFramePose: lookingPose },
+      nowSecs: MonotonicTimeSecs(2),
+    })
+  }
+
   const holdUse = (harness: Harness, ticks: number) => {
-    for (let tick = 0; tick < ticks; tick += 1) {
-      runTickPostFrameGameplay(harness.context, {
-        frame: { ...harness.frame, canUse: true, useHeld: true, useTriggered: tick === 0 },
-        movement: harness.movement,
-        postFrame: harness.postFrame,
-        nowSecs: MonotonicTimeSecs(2),
-      })
-    }
+    for (let tick = 0; tick < ticks; tick += 1) useTick(harness, tick === 0)
   }
 
   const queuedItemUses = (harness: Harness) =>
     Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))
 
-  const lookAt = (harness: Harness, block: 'stone' | 'farmland' | 'door') => {
+  const lookAt = (harness: Harness, block: 'air' | 'stone' | 'farmland' | 'door') => {
     const target = blockPosition(0, 65, -2)
     Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
-    Effect.runSync(harness.world.player.restore({
-      feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
-      yawRadians: AngleRadians(0),
-      pitchRadians: AngleRadians(0),
-    }, 'overworld'))
+    Effect.runSync(harness.world.player.restore(lookingPose, 'overworld'))
     Effect.runSync(harness.syncPlayerOwner())
     Effect.runSync(harness.world.chunkStore.setBlock(target, Option.getOrThrow(blockIdOf(block))))
   }
 
   it('eats bread once the hold reaches the consume time', async () => {
     await withHarness({ selectedItem: 'bread', hungry: true }, (harness) => {
+      lookAt(harness, 'air')
       holdUse(harness, TICKS_TO_EAT - 1)
       expect(queuedItemUses(harness)).toEqual([])
 
-      runTickPostFrameGameplay(harness.context, {
-        frame: { ...harness.frame, canUse: true, useHeld: true },
-        movement: harness.movement,
-        postFrame: harness.postFrame,
-        nowSecs: MonotonicTimeSecs(2),
-      })
+      useTick(harness, false)
       expect(queuedItemUses(harness)).toMatchObject([{ action: 'EatFood', heldItem: 'bread' }])
 
       Effect.runSync(harness.runInteractions())
@@ -1757,6 +1757,7 @@ describe('eating by holding the use button', () => {
 
   it('does not start on a full stomach', async () => {
     await withHarness({ selectedItem: 'bread' }, (harness) => {
+      lookAt(harness, 'air')
       holdUse(harness, TICKS_TO_EAT)
 
       expect(queuedItemUses(harness)).toEqual([])
