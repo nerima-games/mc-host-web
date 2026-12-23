@@ -56,6 +56,7 @@ import {
 } from './settings'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
+import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
 import type { SessionRoute } from './session-navigation'
@@ -79,8 +80,8 @@ export class RequestedSessionNotFoundError extends Error {}
 export class RequestedSessionUnavailableError extends Error {
   readonly loadError: SessionLoadError
 
-  constructor(loadError: SessionLoadError) {
-    super(loadError)
+  constructor(loadError: SessionLoadError, cause: unknown) {
+    super(loadError, { cause })
     this.loadError = loadError
   }
 }
@@ -285,10 +286,14 @@ export const makePlatformAdapters = async (deps: {
     })
   }
   const placementAudio = makePlacementAudioLatch(audio)
+  // Read before the server is joined: opening can rewrite the saved terrain.
+  const multiplayer = readMultiplayerQuery(window.location.search) !== undefined
   const opened = await runStorage(
-    Effect.provide(openSession(sessionId).pipe(Effect.result), storageContext),
+    Effect.provide(openSession(sessionId, { multiplayer }).pipe(Effect.result), storageContext),
   )
-  if (Result.isFailure(opened)) throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure))
+  if (Result.isFailure(opened)) {
+    throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
+  }
   const loadedSession = Option.map(opened.success, ({ head }) => head)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
     throw new RequestedSessionNotFoundError(MISSING_SESSION_ERROR)

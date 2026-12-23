@@ -1638,10 +1638,12 @@ const readOpenedSession = (
 
 /**
  * `readOpenedSession`, then the one-time terrain migration for a session saved
- * before each dimension had its own generator.
+ * before each dimension had its own generator. A multiplayer open leaves the
+ * Nether as it is, because the server still generates it the old way.
  */
 export const openSession = (
   sessionId: string,
+  { multiplayer = false }: { readonly multiplayer?: boolean } = {},
 ): Effect.Effect<Option.Option<OpenedSession>, SessionOpenError, StoragePort> =>
   Effect.gen(function* () {
     const storage = yield* StoragePort
@@ -1662,7 +1664,7 @@ export const openSession = (
     // The opened revision was decoded from this head, so it was read and is present.
     const sourceHead = Option.getOrThrow(Option.getOrThrow(Option.fromUndefinedOr(originals.get(sourceKey))))
     if (sourceHead.version >= DIMENSION_TERRAIN_FORMAT_VERSION) return opened
-    const head = yield* migrateTerrain(opened.value, sourceHead).pipe(
+    const head = yield* migrateTerrain(opened.value, sourceHead, multiplayer).pipe(
       Effect.provideService(StoragePort, recordingStorage),
       Effect.mapError((cause) => new SessionTerrainMigrationError({ cause })),
     )
@@ -2030,12 +2032,12 @@ export const makeSessionChunkSource = (
  * chunks and head, and a checkpoint holding the revision as it was. `storage`
  * must answer a second read of a key with what the first one returned.
  */
-const migrateTerrain = (opened: OpenedSession, sourceHead: SaveEnvelope) =>
+const migrateTerrain = (opened: OpenedSession, sourceHead: SaveEnvelope, multiplayer: boolean) =>
   Effect.gen(function* () {
     const storage = yield* StoragePort
     const head = opened.head
     const { sessionId } = head
-    const sources = makeSessionTerrainSources(NoiseSeed(head.state.seed))
+    const sources = makeSessionTerrainSources(NoiseSeed(head.state.seed), multiplayer)
     const saved = yield* makeSessionChunkSource(head, head.state.dimension, sources[head.state.dimension])
     const terrain = yield* restoreDimensionTerrain(sources, saved.chunks, protectedTerrainChunks(head.state, saved.chunks))
     const reconciled = yield* reconcileTerrainMigrationState(head.state, terrain, sources)

@@ -138,11 +138,16 @@ export const makeSessionChunkSourceFor = (
 
 export type SessionTerrainSources = Readonly<Record<Dimension, ChunkSource>>
 
-export const makeSessionTerrainSources = (seed: NoiseSeed): SessionTerrainSources => ({
-  overworld: generatedDimensionChunkSource(seed, 'overworld'),
-  nether: generatedDimensionChunkSource(seed, 'nether'),
-  end: generatedDimensionChunkSource(seed, 'end'),
-})
+export const makeSessionTerrainSources = (seed: NoiseSeed, multiplayer: boolean): SessionTerrainSources => {
+  const overworld = generatedDimensionChunkSource(seed, 'overworld')
+  return {
+    overworld,
+    // A multiplayer server (mc-server 0.2.0) generates its Nether with the
+    // overworld generator, and the client must stand on the terrain it checks.
+    nether: multiplayer ? overworld : generatedDimensionChunkSource(seed, 'nether'),
+    end: generatedDimensionChunkSource(seed, 'end'),
+  }
+}
 
 type TerrainPosition = SessionState['player']['feetPosition']
 type TerrainError = ChunkStoreError | Schema.SchemaError | Effect.Error<ReturnType<ChunkSource>>
@@ -225,10 +230,10 @@ const encodeSavedTerrain = ({ coord, blocks, blockStates, biomes }: ChunkWithBlo
   )
 
 /**
- * Rebuild the Nether and End chunks that are still exactly what the overworld
- * generator made, which is how both dimensions were generated before they had
- * their own. A chunk that differs in any way was edited, or already has its
- * dimension's terrain, and is kept.
+ * Rebuild the chunks of a dimension with its own generator that are still
+ * exactly what the overworld generator made, which is how the Nether and the End
+ * were generated before they had their own. A chunk that differs in any way was
+ * edited, or already has its dimension's terrain, and is kept.
  */
 export const restoreDimensionTerrain = (
   sources: SessionTerrainSources,
@@ -241,7 +246,7 @@ export const restoreDimensionTerrain = (
   for (const saved of savedChunks) {
     const { dimension, chunk } = saved
     const key = coordKey(dimension, chunk.coord)
-    if (dimension === 'overworld' || protectedChunks.has(key)
+    if (sources[dimension] === sources.overworld || protectedChunks.has(key)
       || (yield* encodeSavedTerrain(chunk)) !== (yield* encodeSavedTerrain(yield* sources.overworld(chunk.coord)))) {
       chunks.push(saved)
       continue
