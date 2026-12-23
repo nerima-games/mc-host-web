@@ -1242,8 +1242,8 @@ export const makeQaSurface = (
           setNextEyeOfEnderBreaks(true)
           return gameplaySnapshot()
         }),
-        spawnFullHealthEnderman: frameOperation('spawnFullHealthEnderman', Schema.Null, () => spawnFullHealthHostile(ENDERMAN_KIND, 40)),
-        spawnFullHealthBlaze: frameOperation('spawnFullHealthBlaze', Schema.Null, () => spawnFullHealthHostile(BLAZE_KIND, 20)),
+        spawnFullHealthEnderman: frameEffectOperation('spawnFullHealthEnderman', Schema.Null, () => spawnFullHealthHostile(ENDERMAN_KIND, 40)),
+        spawnFullHealthBlaze: frameEffectOperation('spawnFullHealthBlaze', Schema.Null, () => spawnFullHealthHostile(BLAZE_KIND, 20)),
         enterCraftingRefuge: frameEffectOperation('enterCraftingRefuge', Schema.Null, () => enterCraftingRefuge()),
         leaveCraftingRefuge: frameEffectOperation('leaveCraftingRefuge', Schema.Null, () => leaveCraftingRefuge()),
         targetNearestHostile: frameOperation('targetNearestHostile', Schema.Null, () => targetNearestHostile()),
@@ -2804,14 +2804,14 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => {
+  const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => Effect.gen(function* () {
     respawnPlayer()
     // The respawn point is natural terrain that can bury the target or block the attack ray.
-    Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
+    yield* restorePlayer(QA_IGNITION_POSE, 'overworld')
     alignActiveDimension('overworld')
     for (let x = 6; x <= 10; x += 1) {
       for (let z = 5; z <= 11; z += 1) {
-        Effect.runSync(currentChunkStore.setBlock(blockPosition(x, QA_IGNITION_POSE.feetPosition.y - 1, z), blockIdOf('stone')))
+        yield* currentChunkStore.setBlock(blockPosition(x, QA_IGNITION_POSE.feetPosition.y - 1, z), blockIdOf('stone'))
       }
     }
     const inventory = Effect.runSync(world.inventory.snapshot)
@@ -2845,7 +2845,7 @@ export const makeQaSurface = (
     resetSimState(true)
     markSessionDirty()
     return gameplaySnapshot()
-  }
+  })
 
   const targetNearestHostile = () => {
     const pose = Effect.runSync(playerApi.pose)

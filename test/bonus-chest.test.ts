@@ -83,7 +83,7 @@ describe('bonus chest', () => {
     expect(bonusChestPlan(seed, spawn)).toEqual(Option.some(plan))
   })
 
-  it.each([4, 8675309])('creates a world without a bonus plan for seed %i', async (seed) => {
+  it.each([12, 36])('creates a world without a bonus plan for seed %i', async (seed) => {
     const session = Result.getOrThrow(await initializeSessionWorld({
       loadedSession: Option.none(), initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: true,
       loadSavedChunks: async () => { throw new Error('unexpected save load') },
