@@ -330,7 +330,9 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   const pause = (fromLockLoss: boolean): void => {
     if (disposed) return
     if (context.getPaused() || !context.canPause() || context.settingsView.isOpen() || hasGameplayModal()) {
-      if (!fromLockLoss && !context.getPaused()) closeGameplayModal()
+      if (!fromLockLoss && !context.getPaused()) {
+        context.deferToFrameBoundary(() => { if (!disposed) closeGameplayModal() })
+      }
       render()
       return
     }

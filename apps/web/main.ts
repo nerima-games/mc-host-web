@@ -1033,10 +1033,12 @@ const bootGame = async (
     },
     callbacks: {
       getInventoryInteraction: () => inventoryInteraction,
-      renderPlayerUi: () => renderPlayerUi(),
+      // Network handlers run outside a frame; renderPlayerUi and setInventoryOpen
+      // read the owner through runSync, which fails while a frame holds the permit.
+      renderPlayerUi: () => deferToFrameBoundary(() => renderPlayerUi()),
       renderTradeUi: () => renderTradeUi(),
       renderBrewingUi: () => renderBrewingUi(),
-      setInventoryOpen: (open) => setInventoryOpen(open),
+      setInventoryOpen: (open) => deferToFrameBoundary(() => setInventoryOpen(open)),
     },
   }
   const multiplayerClientApi = createMultiplayerClient(multiplayerClientContext)

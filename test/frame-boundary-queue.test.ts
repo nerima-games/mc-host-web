@@ -433,7 +433,7 @@ describe('early QA drain', () => {
 describe('inventory close from a DOM handler mid-frame', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('does not read the owner synchronously while a frame holds the coordinator permit', async () => {
+  it('closes a screen queued from a non-frame caller only after the frame releases the permit', async () => {
     const { coordinator, view } = await makeHarness()
     const boundary = Effect.runSync(makeFrameBoundary<never>())
     const ui = createPlayerUiRuntimeHarness({
@@ -459,14 +459,12 @@ describe('inventory close from a DOM handler mid-frame', () => {
       ),
     ))
     await Effect.runPromise(Deferred.await(reached))
-    let thrown: unknown
-    try {
-      ui.runtime.setInventoryOpen(false)
-    } catch (error) {
-      thrown = error
-    }
-    expect(thrown).toBeUndefined()
+    // The non-frame caller (network handler, pause menu) queues the close; it must not run now.
+    expect(() => boundary.enqueue(Effect.sync(() => ui.runtime.setInventoryOpen(false)))).not.toThrow()
+    expect(ui.elements.inventoryParent.hidden).toBe(false)
     Effect.runSync(Deferred.succeed(resume, undefined))
     await Effect.runPromise(Fiber.await(held))
+    await Effect.runPromise(boundary.drainOutsideFrame)
+    expect(ui.elements.inventoryParent.hidden).toBe(true)
   })
 })
