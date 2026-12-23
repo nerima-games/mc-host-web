@@ -2268,7 +2268,8 @@ export const makeQaSurface = (
 
   const qaArrivalPose = makeQaArrivalPose<Effect.Success<typeof playerApi.pose>>()
   const enterQaDimension = (dimension: Dimension) => {
-    const pose = qaArrivalPose(Effect.runSync(playerApi.dimension), dimension, Effect.runSync(playerApi.pose))
+    const departure = gameplaySnapshot()
+    const pose = qaArrivalPose(departure.dimension, dimension, Effect.runSync(playerApi.pose))
     Effect.runSync(restorePlayer(pose, dimension))
     alignActiveDimension(dimension)
     resetSimState(true)
