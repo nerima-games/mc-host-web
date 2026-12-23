@@ -5,6 +5,7 @@ import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewin
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
+import { savedArchive } from './helpers/chunk-archive'
 import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
 import { describe, expect, it, vi } from 'vitest'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
@@ -143,6 +144,8 @@ describe('host save startup wiring', () => {
       mountedVehicleId: () => undefined,
       end: () => state.end,
       enchantmentSeed: () => enchantmentSeed,
+      statistics: Effect.succeed({ counters: {}, unlocked: [] }),
+      endingSeen: () => false,
       customNames: new Map<string, string>(),
       enchantedItems: new Map<string, unknown>(),
       deathDropDimension: () => undefined,
@@ -150,8 +153,7 @@ describe('host save startup wiring', () => {
     }))
     const save = createHostSessionSave({
       onFailure,
-      initialKnownChunks: [],
-      onRetainedChunk: () => {},
+      archive: savedArchive(),
       dimensionContexts: () => [],
       currentGeneration: saveState.dirtyGeneration.get,
       savedGeneration: saveState.savedGeneration,

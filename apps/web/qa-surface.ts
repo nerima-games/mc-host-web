@@ -679,6 +679,22 @@ export const QaVillagerRestockNotFresh: new (fields: QaVillagerRestockNotFreshFi
  * QA_VILLAGER_RESTOCK_ELAPSED_SECS in one coordinator commit, so every other
  * owner and every villager offer keeps its state.
  */
+/**
+ * QA dimension travel keeps the coordinates, except that a return to the
+ * overworld goes back to where it was left: each dimension has its own terrain,
+ * so a fall in another one must not put the player underground on the way back.
+ */
+export const makeQaArrivalPose = <Pose>(): ((from: Dimension, to: Dimension, pose: Pose) => Pose) => {
+  let leftOverworld: Pose | undefined
+  return (from, to, pose) => {
+    if (from === 'overworld') {
+      leftOverworld = pose
+      return pose
+    }
+    return to === 'overworld' ? leftOverworld ?? pose : pose
+  }
+}
+
 export const seedQaVillagerRestock = <Snapshot>(context: {
   readonly coordinator: WorldCommitCoordinatorApi
   readonly markSessionDirty: () => void
@@ -2250,8 +2266,10 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   })
 
+  const qaArrivalPose = makeQaArrivalPose<Effect.Success<typeof playerApi.pose>>()
   const enterQaDimension = (dimension: Dimension) => {
-    const pose = Effect.runSync(playerApi.pose)
+    const departure = gameplaySnapshot()
+    const pose = qaArrivalPose(departure.dimension, dimension, Effect.runSync(playerApi.pose))
     Effect.runSync(restorePlayer(pose, dimension))
     alignActiveDimension(dimension)
     resetSimState(true)

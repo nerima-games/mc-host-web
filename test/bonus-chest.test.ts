@@ -1,6 +1,6 @@
 import { BlockAddressSchema, BlockAxis, BlockId, WorldId, blockIdOf, blockPosition, capabilitiesOfBlockId, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
 import { bonusChestStructureId, containerStorageOwnerRegistration, EntitySerial, makeContainerStorageService, makeWorldCommitCoordinator, rollBonusChestSlots, WorldCommitCoordinator } from '@nerima-games/mc-sim'
-import { blockIndex, CHUNK_HEIGHT, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
+import { blockIndex, CHUNK_HEIGHT, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, generatedDimensionChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -12,7 +12,7 @@ import { EMPTY_ENTITY_ROSTERS } from '../apps/web/session-persistence'
 const createSession = async (seed: number, enabled: boolean, loaded = false, serverSeed?: number) => Result.getOrThrow(await initializeSessionWorld({
   loadedSession: loaded ? Option.some({ state: { seed, entities: EMPTY_ENTITY_ROSTERS } }) : Option.none(),
   initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled, serverSeed,
-  loadSavedChunks: async () => ({ chunks: [] }),
+  loadSavedChunks: async () => {},
   makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
   restoreEntities: () => {},
   snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
@@ -65,7 +65,7 @@ describe('bonus chest', () => {
     const netherSource = session.chunkSourceFor('nether')
     const markerCoord = chunkCoordOfBlock(position)
     const nether = await Effect.runPromise(netherSource(markerCoord))
-    const base = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(markerCoord))
+    const base = await Effect.runPromise(generatedDimensionChunkSource(NoiseSeed(seed), 'nether')(markerCoord))
     expect(nether.blocks).toEqual(base.blocks)
     for (const placement of plan.blocks) {
       const coord = chunkCoordOfBlock(blockPosition(placement.x, placement.y, placement.z))

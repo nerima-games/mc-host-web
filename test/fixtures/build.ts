@@ -147,7 +147,7 @@ const generatedChunk = (cx: number, cz: number): ChunkWithBlockStates => {
   return { ...generated, blocks, blockStates: Uint32Array.from(blocks, defaultStateCode) }
 }
 
-const makeWorld = (originX: number, originZ: number): World => {
+export const makeWorld = (originX: number, originZ: number): World => {
   const edited = new Map<string, ChunkWithBlockStates>()
   const chunkAt = (cx: number, cz: number): ChunkWithBlockStates => {
     const key = `${String(cx)},${String(cz)}`

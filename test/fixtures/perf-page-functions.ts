@@ -4,6 +4,7 @@ import * as browser from '../../perf/browser'
 import * as frameCounter from '../../scripts/perf/frame-counter'
 import * as observe from '../../perf/observe'
 import * as savedWorld from '../../perf/saved-world'
+import * as saveQuitRun from '../../scripts/perf/save-quit-run'
 
 const reached = new Set<string>()
 const injected = new Set<string>()
@@ -11,6 +12,10 @@ let current = ''
 
 const locator = { click: async () => {}, count: async () => 0, isVisible: async () => true, waitFor: async () => {} }
 const page = {
+  addInitScript: async (source: unknown) => {
+    reached.add(current)
+    if (String(source).includes('__name(')) injected.add(current)
+  },
   evaluate: async (source: unknown) => {
     reached.add(current)
     if (String(source).includes('__name(')) injected.add(current)
@@ -23,7 +28,7 @@ const page = {
 }
 
 const run = async (): Promise<void> => {
-  for (const [name, exported] of [browser, frameCounter, observe, savedWorld].flatMap((module) => Object.entries(module))) {
+  for (const [name, exported] of [browser, frameCounter, observe, savedWorld, saveQuitRun].flatMap((module) => Object.entries(module))) {
     if (typeof exported !== 'function') continue
     current = name
     try {

@@ -4,7 +4,7 @@ import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerId
 import { AngleRadians, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
-import { makeSessionChunkSource, type SessionState } from '../session-persistence'
+import { forEachSessionChunk, type SessionState } from '../session-persistence'
 import { EYE_LEVEL_OFFSET, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, restoreStatusEffects, type GameplayFrameState, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { makeTimeService, makeWeatherService, makeWorldSpawnService } from '@nerima-games/mc-sim'
 import { gameplayOwnerInitialState, restoreInitialWorld, restoreLoadedSessionServices } from '../session-restoration'
@@ -24,8 +24,8 @@ export const initializeHostWorld = async (
 ): Promise<(Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>> & { readonly loadedSessionState: SessionState | undefined }) | undefined> => {
   const result = await initializeSessionWorld<HostWorld>({
     ...context,
-    loadSavedChunks: (session, dimension, fallback) => context.runStorage(
-      Effect.provide(makeSessionChunkSource(session, dimension, fallback), context.storageContext),
+    loadSavedChunks: (session, accept) => context.runStorage(
+      Effect.provide(forEachSessionChunk(session, accept), context.storageContext),
     ),
     makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
       // Explicit coordinates keep the spawn at the origin column; without them mx-gameplay searches for dry land.

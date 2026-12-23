@@ -3,9 +3,10 @@ import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
-import { saveSession, snapshotResidentChunks, type DimensionChunk, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
+import { peekResidentChunks, saveSession, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
+import type { ChunkArchive } from '../chunk-archive'
 import type { DimensionChunkContext } from '../chunk-streaming'
-import { createSessionSaveCoordinator, type SessionSaveCoordinator, type SessionSavePublication, type snapshotOwnedSessionState } from '../session-save-coordinator'
+import { createSessionSaveCoordinator, type SessionSaveCoordinator, type ResidentChunk, type SessionSavePublication, type snapshotOwnedSessionState } from '../session-save-coordinator'
 import { exportSessionSnapshot, worldExportFailureMessage } from '../world-export'
 import { SCREEN_STRINGS, type UiLanguage } from '@nerima-games/mx-ui'
 import type { FrameBoundary } from '../frame-boundary-queue'
@@ -31,6 +32,8 @@ type SnapshotContext = {
   readonly vehicles: () => ReadonlyArray<Vehicle>
   readonly mountedVehicleId: () => string | undefined
   readonly end: () => SessionState['end']
+  readonly statistics: Effect.Effect<NonNullable<SessionState['statistics']>>
+  readonly endingSeen: () => boolean
   readonly enchantmentSeed: () => number
   readonly customNames: ReadonlyMap<string, string>
   readonly enchantedItems: ReadonlyMap<string, unknown>
@@ -41,8 +44,7 @@ type SnapshotContext = {
 export const createHostSessionSave = (context: {
   readonly onFailure: (error: unknown) => void
   readonly onProgress?: (chunk: number, total: number) => void
-  readonly initialKnownChunks: Iterable<DimensionChunk>
-  readonly onRetainedChunk: (chunk: DimensionChunk) => void
+  readonly archive: ChunkArchive
   readonly dimensionContexts: () => ReadonlyArray<DimensionChunkContext>
   readonly currentGeneration: () => number
   readonly savedGeneration: MutableState<number>
@@ -53,9 +55,8 @@ export const createHostSessionSave = (context: {
   readonly storageContext: PlatformAdapters['storageContext']
   readonly runStorage: PlatformAdapters['runStorage']
 }): SessionSaveCoordinator<SessionState> => createSessionSaveCoordinator<SessionState>({
-  initialKnownChunks: context.initialKnownChunks,
-  onRetainedChunk: context.onRetainedChunk,
-  snapshotResidents: () => snapshotHostResidents(context.dimensionContexts()),
+  archive: context.archive,
+  snapshotResidents: () => peekHostResidents(context.dimensionContexts()),
   currentGeneration: context.currentGeneration,
   snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
   publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
@@ -86,6 +87,8 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     brewing: yield* context.brewing,
     statusEffects: yield* context.statusEffects(),
     wither: context.wither(),
+    statistics: yield* context.statistics,
+    endingSeen: context.endingSeen(),
     fishing: context.fishing(),
     // An unoccupied vehicle's `occupant` is `undefined` (see
     // vehicleById/boardVehicle call sites), not an absent
@@ -125,11 +128,11 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
   }
 })
 
-export const snapshotHostResidents = async (contexts: ReadonlyArray<DimensionChunkContext>): Promise<ReadonlyArray<DimensionChunk>> => {
+export const peekHostResidents = async (contexts: ReadonlyArray<DimensionChunkContext>): Promise<ReadonlyArray<ResidentChunk>> => {
   const residents = await Promise.all(
     contexts.map(async (context) =>
-      (await Effect.runPromise(snapshotResidentChunks(context.worldgenChunkStore))).map(
-        (chunk): DimensionChunk => ({ dimension: context.dimension, chunk }),
+      (await Effect.runPromise(peekResidentChunks(context.worldgenChunkStore))).map(
+        (chunk): ResidentChunk => ({ dimension: context.dimension, chunk }),
       ),
     ),
   )

@@ -14,7 +14,7 @@ import {
   type ChunkWithBlockStates,
 } from '@nerima-games/mc-worldgen'
 
-import { createChunkArchive, restoreArchivedChunk } from '../apps/web/chunk-archive'
+import { createChunkArchive, restoreArchivedChunk, viewArchivedChunk } from '../apps/web/chunk-archive'
 
 const COORD = chunkCoord(ChunkAxis(2), ChunkAxis(-3))
 const SEED = NoiseSeed(12_345)
@@ -71,6 +71,16 @@ describe('chunk archive', () => {
     first?.blocks.fill(0)
     first?.blockStates.fill(0)
     expect(archive.restore('overworld', COORD)).toEqual(original)
+  })
+
+  it('views an archived chunk without holding its buffers', () => {
+    const original = uniqueChunk()
+    const archive = createChunkArchive()
+    archive.put('overworld', original)
+    const view = viewArchivedChunk(archive.capture()[0]!.archived)
+
+    expect(view).toEqual(original)
+    expect(view.blocks).not.toBe(view.blocks)
   })
 
   it('keeps one chunk per dimension and coordinate', () => {

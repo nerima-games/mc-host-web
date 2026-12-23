@@ -96,7 +96,24 @@ export const restoreArchivedChunk = (archived: ArchivedChunk): ChunkWithBlockSta
   biomes: expandRuns(archived.biomes, (length) => new Array<Biome>(length)),
 })
 
-const coordKey = (dimension: Dimension, { cx, cz }: ChunkCoord): string =>
+/**
+ * The chunk without its buffers: every read of one expands it again. A save of
+ * the whole archive then holds one chunk's buffers at a time.
+ */
+export const viewArchivedChunk = (archived: ArchivedChunk): ChunkWithBlockStates => ({
+  coord: archived.coord,
+  get blocks() {
+    return expandRuns(archived.blocks, (length) => new Uint16Array(length))
+  },
+  get blockStates() {
+    return expandRuns(archived.blockStates, (length) => new Uint32Array(length))
+  },
+  get biomes() {
+    return expandRuns(archived.biomes, (length) => new Array<Biome>(length))
+  },
+})
+
+export const coordKey = (dimension: Dimension, { cx, cz }: ChunkCoord): string =>
   `${dimension}:${String(cx)},${String(cz)}`
 
 type Slot = {

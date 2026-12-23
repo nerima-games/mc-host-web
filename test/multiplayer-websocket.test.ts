@@ -1,5 +1,5 @@
-import { TransportError, type WireText } from '@nerima-games/mx-multiplayer'
-import { Effect, Queue } from 'effect'
+import { encodeFrame, TransportError, type WireText } from '@nerima-games/mx-multiplayer'
+import { Effect, Queue, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -515,5 +515,46 @@ describe('browser websocket transport', () => {
     expect(capacity._tag === 'Left').toBe(true)
     if (construction._tag === 'Left') expect(construction.left).toBeInstanceOf(TransportError)
     if (capacity._tag === 'Left') expect(capacity.left).toBeInstanceOf(TransportError)
+  })
+})
+
+describe('browser websocket heartbeat', () => {
+  const connect = async () => {
+    const socket = new SocketDouble()
+    let at = 0
+    const transport = await Effect.runPromise(
+      makeBrowserWebSocketTransport({ url: 'ws://example.test/world', socketFactory: () => socket, now: () => at }),
+    )
+    const advance = (to: number): number | undefined => {
+      at = to
+      return transport.heartbeat()
+    }
+    const pong = (nonce: number): void => socket.emit('message', { data: Result.getOrThrow(encodeFrame({ _tag: 'Pong', nonce })) })
+    socket.emit('open', undefined)
+    return { socket, transport, advance, pong }
+  }
+
+  it('measures the response time and keeps one ping in flight', async () => {
+    const { socket, advance, pong } = await connect()
+
+    advance(1000)
+    advance(1040)
+    expect(socket.sent).toHaveLength(1)
+    pong(0)
+
+    expect(advance(1500)).toBe(40)
+    expect(socket.sent).toHaveLength(1)
+  })
+
+  it('reports the growing wait and closes after fifteen silent seconds', async () => {
+    const { socket, transport, advance } = await connect()
+
+    advance(1000)
+    expect(advance(8000)).toBe(7000)
+    expect(transport.state()).toBe('open')
+    advance(16_000)
+
+    expect(transport.state()).toBe('closed')
+    expect(socket.closes).toEqual([[4000, 'no response']])
   })
 })
