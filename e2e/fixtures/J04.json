@@ -312,7 +312,7 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 20,
         "payload": {
           "sessionId": "fixture-j04",
           "revision": "fixture-r1",
@@ -457,7 +457,7 @@
               "lastDamageCause": null
             },
             "time": {
-              "ticks": 1000,
+              "ticks": 7200,
               "dayLengthTicks": 24000
             },
             "weather": {
@@ -534,7 +534,7 @@
         "integrity": {
           "algorithm": "fnv1a32",
           "byteLength": 2101,
-          "checksum": "23506a42"
+          "checksum": "fadc7d42"
         }
       }
     }

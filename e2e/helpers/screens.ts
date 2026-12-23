@@ -1,12 +1,41 @@
 import { expect, type Page } from '@playwright/test'
 
+import { startGameSession } from './session'
+
 const HIDDEN_WORLD = '#game-canvas { visibility: hidden !important; } body { background: #202020 !important; }'
+
+/** The element a capture waits for: the entry's own root when it has one, else the screen and state attributes. */
+export const screenRootSelector = (screen: string, state: string, root?: string): string =>
+  root ?? `[data-screen="${screen}"][data-screen-state="${state}"]`
 
 export const dismissOnboarding = async (page: Page): Promise<void> => {
   const guide = page.locator('#session-onboarding [data-mx-ui="onboarding"]')
   await guide.locator('[data-onboarding-action="PersistQuickControlsDismissal"]').click()
   await expect(guide).toBeHidden()
 }
+
+export const startWorld = async (page: Page): Promise<void> => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await dismissOnboarding(page)
+  // The loading screen stays up for a minimum time after boot and would cover the capture.
+  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+}
+
+const grantPointerLock = (page: Page): Promise<void> => page.evaluate(() => {
+  const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas')
+  if (canvas === null) throw new Error('missing game canvas')
+  Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => canvas })
+  document.dispatchEvent(new Event('pointerlockchange'))
+})
+
+// The cursor moves before the synthetic lock: a move made afterwards is read as a look delta.
+export const lockOnCanvas = async (page: Page): Promise<void> => {
+  await page.locator('#game-canvas').hover()
+  await grantPointerLock(page)
+}
+
+export const useTargetedBlock = (page: Page): Promise<void> => page.locator('#game-canvas').click({ button: 'right' })
 
 export const freezeScreen = async (page: Page): Promise<void> => {
   const result = await page.evaluate(async () => {
@@ -19,9 +48,9 @@ export const freezeScreen = async (page: Page): Promise<void> => {
 }
 
 export const captureStableScreen = async (
-  page: Page, screen: string, state: string, world: 'hidden' | 'shown',
+  page: Page, root: string, label: string, world: 'hidden' | 'shown',
 ): Promise<Buffer> => {
-  await expect(page.locator(`[data-screen="${screen}"][data-screen-state="${state}"]`).first()).toBeVisible()
+  await expect(page.locator(root).first()).toBeVisible()
   await page.evaluate(async () => { await document.fonts.ready })
   const capture = () => page.screenshot({ animations: 'disabled', caret: 'hide', style: world === 'hidden' ? HIDDEN_WORLD : '' })
   let previous = await capture()
@@ -30,7 +59,7 @@ export const captureStableScreen = async (
     if (current.equals(previous)) return current
     previous = current
   }
-  throw new Error(`Screenshot did not stabilize: ${screen}/${state}`)
+  throw new Error(`Screenshot did not stabilize: ${label}`)
 }
 
 export type VisibleText =

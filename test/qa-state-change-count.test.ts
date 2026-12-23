@@ -83,7 +83,11 @@ describe('QA state change count', () => {
       get lifecycle(): never { throw stop },
     }
     expect(() => makeQaSurface(context)).toThrow(stop)
-    const observations = [...registered, ...makePerfNamespace({})].flatMap(({ name, observe }) =>
+    const observations = [...registered, ...makePerfNamespace({}, {
+      get pose(): never { throw stop },
+      distance: () => 0,
+      attachment: (): never => { throw stop },
+    })].flatMap(({ name, observe }) =>
       Object.keys(observe).map((operation) => `${name}.${operation}`))
     expect(observations.length).toBeGreaterThan(0)
     expect([...READ_ONLY_QA].sort()).toEqual(observations.sort())

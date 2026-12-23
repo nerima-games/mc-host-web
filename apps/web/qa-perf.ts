@@ -1,13 +1,47 @@
 import { Effect, Schema } from 'effect'
-import { PositionAxis, QaOperationNameSchema, type QaOperation } from '@nerima-games/mc-kernel'
+import { PositionAxis, QaOperationNameSchema, type Position, type QaOperation } from '@nerima-games/mc-kernel'
+import type { ChunkUploadState, WorldRendererAttachment } from '@nerima-games/mc-render'
+import { desiredChunksAround } from './chunk-streaming'
 import type { OwnerBackedWorld } from './owner-backed-services'
 import { makeQaNamespaces, makeQaOperation } from './qa-surface'
 
 type HeapPerformance = { readonly memory?: { readonly usedJSHeapSize: number } }
 
-export const makePerfNamespace = (performance: HeapPerformance): ReturnType<typeof makeQaNamespaces> => {
+export type PerfColumns = {
+  readonly center: { readonly cx: number; readonly cz: number }
+  readonly distance: number
+  /** Keyed by `${cx},${cz}`. */
+  readonly columns: Readonly<Record<string, ChunkUploadState>>
+}
+
+type ColumnSource = {
+  readonly pose: Effect.Effect<{ readonly feetPosition: Position }, unknown>
+  readonly distance: () => number
+  readonly attachment: () => Pick<WorldRendererAttachment, 'observeChunk'>
+}
+
+const observeColumns = (source: ColumnSource): Effect.Effect<PerfColumns, unknown> => Effect.gen(function* () {
+  const { feetPosition } = yield* source.pose
+  const distance = source.distance()
+  const attachment = source.attachment()
+  const columns = yield* Effect.forEach(desiredChunksAround(distance, feetPosition.x, feetPosition.z), (chunk) =>
+    Effect.map(attachment.observeChunk(chunk), ({ state }) => [`${chunk.cx},${chunk.cz}`, state] as const))
+  return {
+    center: { cx: Math.floor(feetPosition.x / 16), cz: Math.floor(feetPosition.z / 16) },
+    distance,
+    columns: Object.fromEntries(columns),
+  }
+})
+
+export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSource): ReturnType<typeof makeQaNamespaces> => {
+  // Returned as an Effect so that only the dispatcher runs it.
+  const columns: QaOperation<typeof Schema.Null, typeof Schema.Unknown, unknown> = {
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)('columns'), input: Schema.Null, output: Schema.Unknown,
+    run: () => observeColumns(source),
+  }
   return makeQaNamespaces([{
     namespace: 'perf', command: {}, observe: {
+      columns,
       memory: makeQaOperation('memory', Schema.Null, () => {
         const nowBytes = performance.memory?.usedJSHeapSize ?? null
         return { available: nowBytes !== null, startBytes: null, nowBytes, ratio: null }

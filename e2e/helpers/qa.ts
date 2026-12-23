@@ -12,6 +12,7 @@ declare global {
         operation: string,
         input: null | number,
       ) => Promise<QaResult>
+      readonly stateChangingQaCommands: number
     }
   }
 }
