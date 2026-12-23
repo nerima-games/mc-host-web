@@ -183,7 +183,7 @@ export type H5aTickContext = {
   readonly drainPlayerDamageInbound: () => void
   readonly runFrame: (deltaSecs: DeltaTimeSecs) => Effect.Effect<void>
   readonly drainChunkRenderFaults: () => Effect.Effect<void, ChunkRenderFailure>
-  readonly applyPlayerDamage: (damage: { readonly amount: number; readonly cause: 'generic' }) => void
+  readonly applyPlayerDamage: (damage: { readonly amount: number; readonly cause: 'drowning' | 'generic' }) => void
   readonly failBoot: (message: string, error: unknown) => void
   readonly droppedItemLifetime: {
     readonly advance: (
