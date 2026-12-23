@@ -20,6 +20,8 @@ export type HostSessionHooks = {
   readonly stop: () => void
   readonly lastSavedAtMillis: () => number | undefined
   readonly worldName: () => string
+  /** Fails with the message to show the player. */
+  readonly exportWorld: () => Promise<Result.Result<void, string>>
 }
 
 export type HostStartupContext = {
@@ -101,20 +103,28 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   })
   const saveFailure = createQuitView(document, parent, {
     retry: () => { void saveThenReload() },
-    // No world export is published yet, so its button is removed below.
-    exportThenQuit: () => {},
+    exportThenQuit: () => { void exportThenReload() },
     quitWithoutSaving: () => window.location.reload(),
     // These belong to the cleanup and done phases, which this view never renders.
     reload: () => {},
     toTitle: () => {},
   })
-  parent.querySelector('[data-testid="btn-S13-export"]')?.remove()
   const saveThenReload = async (): Promise<void> => {
     try {
       await session?.save()
     } catch (error: unknown) {
       console.error('[mc-compose] the session could not be saved, so the page was not reloaded', error)
       showSaveFailure(error)
+      return
+    }
+    window.location.reload()
+  }
+  const exportThenReload = async (): Promise<void> => {
+    const exported = await session?.exportWorld()
+    // A crash that arrived during the export keeps its screen.
+    if (exported === undefined || crashed) return
+    if (Result.isFailure(exported)) {
+      showSaveFailure(new Error(exported.failure))
       return
     }
     window.location.reload()
