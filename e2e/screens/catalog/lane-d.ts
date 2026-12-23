@@ -85,6 +85,7 @@ const debugEntry = (state: string, blockId: number, blockName: string): ScreenEn
     await page.locator('#game-canvas').focus()
     await page.keyboard.press('F3')
     await expect(page.locator(DEBUG_OVERLAY)).toContainText(`（${blockName}）`)
+    await expect(page.locator(DEBUG_OVERLAY).getByText(`（${blockName}）`)).toBeInViewport()
     await freezeScreen(page)
     await expectEnglishWhenSwitched(page, DEBUG_OVERLAY)
   },
@@ -105,6 +106,8 @@ const heldEntry = (state: 'map' | 'compass' | 'clock' | 'spyglass', how: string,
   root: '#game-canvas',
   arrange: async (page) => {
     await startWorld(page)
+    // The QA pose builds a dry platform; the spawn point of this seed is under water.
+    await callQa(page, 'gameplay.setPose', STONE_BLOCK_ID)
     await screensDebug(page, 'give', { item: state, count: 1 })
     await lockOnCanvas(page)
     await use?.(page)
