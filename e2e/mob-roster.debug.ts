@@ -14,7 +14,8 @@ type Snapshot = {
   readonly renderedEntities: ReadonlyArray<{ readonly id: string }>
 }
 
-test('every registered mob spawns, ticks and is drawn', { tag: ['@ledger:content/mob-types'] }, async ({ page }) => {
+// Untagged: `content/mob-types` also asks for `ender_dragon` and `villager`, which `world.debug.spawn` cannot simulate.
+test('spawned mobs tick and are drawn', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(`${error.name}: ${error.message}`))
   page.on('console', (message) => {
