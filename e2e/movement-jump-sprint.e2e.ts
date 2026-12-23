@@ -79,7 +79,8 @@ const horizontalDistance = (
   b: GameplaySnapshot['pose']['feetPosition'],
 ): number => Math.hypot(b.x - a.x, b.z - a.z)
 
-test('jumping reaches the intended height and lands without fall damage', async ({ page }) => {
+for (const sample of [1, 2, 3]) {
+test(`jumping reaches the intended height and lands without fall damage (sample ${sample})`, async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const seeded = await settleOnFlatGround(page)
@@ -106,16 +107,19 @@ test('jumping reaches the intended height and lands without fall damage', async 
   // JUMP_SPEED_M_PER_S=8.4 would pass a damage-only check if gravity were
   // ever raised without the jump speed being re-validated against it).
   let peakY = airborne.pose.feetPosition.y
+  const reads: Array<number> = [Date.now()]
   const landed = await waitForSimulationProgress(
     page,
     async () => {
       const read = await snapshotWithFrames(page)
+      reads.push(Date.now())
       peakY = Math.max(peakY, read.value.pose.feetPosition.y)
       return read
     },
     (current) => current.fall.grounded,
     { description: 'jump lands back on the ground' },
   )
+  console.log(`PROBEJUMP sample=${sample} apex=${(peakY - spawnY).toFixed(2)} readGapsMs=${reads.slice(1).map((at, index) => at - (reads[index] ?? at)).join(',')}`)
   expect(landed.pose.feetPosition.y).toBeCloseTo(spawnY, 1)
   // A jump this short must not read as a damaging fall.
   expect(landed.vitals.healthPoints).toBe(seeded.vitals.healthPoints)
@@ -133,6 +137,7 @@ test('jumping reaches the intended height and lands without fall damage', async 
   expect(apexHeight).toBeGreaterThan(0.8)
   expect(apexHeight).toBeLessThan(1.6)
 })
+}
 
 // How much SIMULATED time each phase below holds its key for. Not a
 // wall-clock duration — see the helper.

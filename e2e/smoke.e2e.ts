@@ -681,7 +681,8 @@ test.describe('sustained play', () => {
     }
   })
 
-  test('#12 a sustained session stays healthy: frames advance, no defects, still standing', async ({
+  for (const sample of [1, 2, 3]) {
+  test(`#12 a sustained session stays healthy: frames advance, no defects, still standing (sample ${sample})`, async ({
     page,
   }) => {
     // Not "does it boot" but "does it keep going". A frame loop that throws on
@@ -726,6 +727,7 @@ test.describe('sustained play', () => {
     // 30 is below the 8 fps floor's own 5.5s allowance (8 * 5.5 ≈ 44 frames),
     // leaving margin, while still proving the loop advanced well past a
     // single tick.
+    console.log(`PROBE12 sample=${sample} advanced=${framesAtEnd - framesAtStart}`)
     expect(framesAtEnd).toBeGreaterThan(framesAtStart + 30)
     expect(await page.locator('body').getAttribute('data-mc-compose-boot')).toBe('running')
 
@@ -741,4 +743,5 @@ test.describe('sustained play', () => {
 
     await page.screenshot({ path: 'test-results/sustained.png' })
   })
+  }
 })
