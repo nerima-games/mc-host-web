@@ -47,6 +47,8 @@ test('keeps a solid floor under water and grades the lake shore', { tag: '@ledge
   const river = await observeAt(page, RIVER.x, RIVER.z)
   const lake = await observeAt(page, LAKE.x, LAKE.z)
 
+  expect(river.flatMap(cellsOf)).toContain('water')
+  expect(lake.flatMap(cellsOf)).toContain('water')
   // mc-worldgen's carvers leave three blocks under water.
   expect(thinnestWaterFloor(river)).toBeGreaterThanOrEqual(3)
   expect(thinnestWaterFloor(lake)).toBeGreaterThanOrEqual(3)
