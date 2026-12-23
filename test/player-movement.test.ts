@@ -6,7 +6,7 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockAxis, blockIdOf, blockPosition, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EpochMillis, FixedClockLayer, itemStack, InterpolationFraction, MonotonicTimeSecs, position, PositionAxis, StackCount, VehicleVelocityComponent } from '@nerima-games/mc-kernel'
 import { BlockLength, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import type { InputAction } from '@nerima-games/mc-render'
-import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, makeCropService, simStages, type FurnaceState, type SimPhysicsConfig, type Vehicle } from '@nerima-games/mc-sim'
+import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, makeCropService, simStages, HungerPoints, type FurnaceState, type SimPhysicsConfig, type Vehicle, type Vitals } from '@nerima-games/mc-sim'
 import { BIOMES, CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { advanceFishing, cancelFishing, castFishing, enderPearlDisplacement, EnderPearlOutcomeSchema, isDroppedItemBehaviour, makeGameplayFrameState, makeGeneratedWorld, spawnDroppedItems, type FishingSession, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { PlayerId, PlayerName, WorldId } from '@nerima-games/mx-multiplayer'
@@ -30,6 +30,7 @@ import {
   advancePlayerSwimmingRuntime,
   initialPlayerSwimmingRuntimeState,
 } from '../apps/web/player-swimming-runtime'
+import { createPlayerUiRuntimeHarness, type PlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
 
 const runTickPlayerMovement = (...args: Parameters<typeof runTickPlayerMovementEffect>) => Effect.runSync(runTickPlayerMovementEffect(...args))
 
@@ -352,6 +353,47 @@ describe('tick player movement hunger outcome', () => {
     expect(vitalsChangedByHunger(timerAdvanced, before)).toBe(true)
     expect(vitalsChangedByHunger(before, { ...before, exhaustion: ExhaustionAmount(before.exhaustion + 0.1) })).toBe(true)
     expect(vitalsChangedByHunger(before, { ...before, healthPoints: EntityHealthPoints(before.healthPoints - 1) })).toBe(true)
+  })
+})
+
+describe('save status while the hunger tick runs', () => {
+  // A flush spans several frames, and each frame of sprinting or swimming adds exhaustion.
+  const statusAfterFlushDuring = async (change: (vitals: Vitals) => Partial<Vitals>) => {
+    const harness = await makeHarness()
+    harness.setFrameRunner(() => Effect.gen(function* () {
+      const vitals = yield* harness.world.vitals.snapshot
+      yield* harness.world.vitals.restore({ ...vitals, ...change(vitals) })
+    }).pipe(Effect.orDie))
+    const ui: PlayerUiRuntimeHarness = createPlayerUiRuntimeHarness({
+      saveSession: async () => {
+        const captured = ui.state.dirtyGeneration
+        runTickPlayerMovement({ ...harness.context, markSessionDirty: ui.runtime.markSessionDirty }, makeFrame())
+        ui.state.savedGeneration = captured
+      },
+    })
+    ui.runtime.markSessionDirty()
+    await ui.runtime.requestFlush()
+    expect(ui.state.dirtyGeneration).toBeGreaterThan(ui.state.savedGeneration)
+    return ui.elements.body.getAttribute('data-session-persistence')
+  }
+
+  const exhausting = (perFrame: number) => (vitals: Vitals) => ({
+    exhaustion: ExhaustionAmount(vitals.exhaustion + perFrame),
+    foodTimerSecs: FoodTimerSecs(vitals.foodTimerSecs + 0.025),
+  })
+
+  it.each([
+    ['sprinting', 0.1 * 5.612 * 0.025],
+    ['swimming horizontally', 0.01 * 2 * 0.025],
+  ])('reports saved while the player keeps %s', async (_movement, perFrame) => {
+    await expect(statusAfterFlushDuring(exhausting(perFrame))).resolves.toBe('saved')
+  })
+
+  it.each([
+    ['health', (vitals: Vitals) => ({ healthPoints: EntityHealthPoints(vitals.healthPoints - 1) })],
+    ['hunger', (vitals: Vitals) => ({ hungerPoints: HungerPoints(vitals.hungerPoints - 1) })],
+  ])('stays dirty when %s changes during the flush', async (_value, change) => {
+    await expect(statusAfterFlushDuring(change)).resolves.toBe('dirty')
   })
 })
 
