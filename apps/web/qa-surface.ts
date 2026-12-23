@@ -29,6 +29,8 @@ import {
   position,
   AngleRadians,
   EntityHealthPoints,
+  EntityId,
+  EntityKind,
   DimensionIdSchema,
   encodeBlockState,
   type QaOperation,
@@ -219,7 +221,7 @@ import {
   type PlayerSwimmingRuntimeState,
 } from './player-swimming-runtime'
 import { projectileRuntimeSnapshot, type ProjectileRuntimeState } from './projectile-runtime'
-import { eyeOfEnderRuntimeSnapshot, type EyeOfEnderRuntimeState } from './eye-of-ender-runtime'
+import { eyeOfEnderRuntimeSnapshot, type EyeOfEnderRuntimeState, type RuntimeEyeOfEnder } from './eye-of-ender-runtime'
 import { snapshotWitherRuntime, type WitherRuntimeState } from '@nerima-games/mc-server/shared'
 import {
   SESSION_FORMAT_VERSION,
@@ -638,6 +640,24 @@ export const observeHostAutopilot = (
   return yield* encodeAutopilotObservation(observation)
 })
 
+const axisPosition = ({ x, y, z }: SessionPosition): Vec3 => position(PositionAxis(x), PositionAxis(y), PositionAxis(z))
+
+/** Adds what the player can see but the entity roster does not hold; line of sight stays with `observeForAutopilot`. */
+export const autopilotEntities = (
+  dimension: string,
+  roster: Parameters<typeof observeHostAutopilot>[0]['entities'],
+  eyes: ReadonlyArray<RuntimeEyeOfEnder>,
+  dragon: { readonly phase: EnderDragonEncounterSnapshot['phase']; readonly feetPosition: SessionPosition },
+): Parameters<typeof observeHostAutopilot>[0]['entities'] => [
+  ...roster,
+  ...eyes
+    .filter((eye) => eye.dimension === dimension)
+    .map((eye) => ({ id: EntityId(eye.id), kind: EntityKind('eye_of_ender'), feetPosition: axisPosition(eye.position) })),
+  ...(dimension === 'end' && dragon.phase !== 'dead'
+    ? [{ id: EntityId('ender-dragon'), kind: EntityKind('ender_dragon'), feetPosition: axisPosition(dragon.feetPosition) }]
+    : []),
+]
+
 /** Every fully qualified operation name in a composed namespace table. */
 export const qaCatalogOf = (namespaces: ReadonlyArray<ModuleQaNamespace>): ReadonlyArray<string> =>
   namespaces.flatMap(({ name, observe, command }) =>
@@ -740,14 +760,20 @@ export const makeQaSurface = (
       observe: {
         snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
+          const dimension = yield* playerApi.dimension
           return yield* observeHostAutopilot({
             simulationElapsedSecs: getSimulationElapsedSecs(),
             pose: yield* playerApi.pose,
-            dimension: yield* playerApi.dimension,
+            dimension,
             storage: yield* world.inventory.storageSnapshot,
             vitals: yield* world.vitals.snapshot,
             time: yield* time.snapshot,
-            entities: (yield* world.entities.snapshot).entities,
+            entities: autopilotEntities(
+              dimension,
+              (yield* world.entities.snapshot).entities,
+              eyeOfEnderRuntimeSnapshot(getEyeOfEnderRuntimeState()),
+              { phase: endDragonSnapshot().phase, feetPosition: endDragonPosition() },
+            ),
             getBlock: currentChunkStore.getBlock,
           })
         })),
