@@ -475,19 +475,19 @@ export const runTickPostFrame = (
 
     // After the pending mining wear, so a tool is worn before it leaves the inventory.
     if (frame.dropRequest !== undefined) {
-      const thrown = throwSelectedItem({
+      const thrown = yield* throwSelectedItem({
         slotIndex: h5aState.selectedHotbarIndex.get(),
-        storage: Effect.runSync(world.inventory.storageSnapshot),
-        restoreStorage: (storage) => Effect.runSync(world.inventory.restoreStorage(storage)),
-        pose: Effect.runSync(playerApi.pose),
-        dimension: Effect.runSync(playerApi.dimension),
+        storage: yield* world.inventory.storageSnapshot,
+        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+        pose: yield* playerApi.pose,
+        dimension: yield* playerApi.dimension,
         currentTick: ticksTotal,
         isSolid: cellSolidity(isGameplayBlockSolid),
         customNames,
         enchantedItems,
         droppedItemMetadata,
         droppedItemMetadataKey,
-        spawnDroppedItem: (drop) => Effect.runSync(spawnDroppedItems(entityManager, [drop]))[0]!,
+        spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
       }, frame.dropRequest)
       if (thrown) {
         markSessionDirty()

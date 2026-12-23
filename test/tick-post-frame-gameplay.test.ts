@@ -270,6 +270,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     canUse: false,
     useTriggered: options.useTriggered ?? false,
     useHeld: false,
+    dropRequest: undefined,
     looked: false,
   }
   const movement: H5aMovementResult = {

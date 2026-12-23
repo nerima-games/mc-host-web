@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { AngleRadians, itemStack, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
+import { AngleRadians, itemStack, MonotonicTimeSecs, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import type { DrawPort, InputAction, InputSnapshot } from '@nerima-games/mc-render'
 import { emptyPlayerStorage, makeSimFrameState, type PlayerStorage } from '@nerima-games/mc-sim'
 import { Effect, Ref, Result } from 'effect'
@@ -20,13 +20,13 @@ describe('movement abilities', () => {
   ) => {
     const simState = Effect.runSync(makeSimFrameState)
     Effect.runSync(Ref.update(simState.flight, (flight) => ({ ...flight, enabled: overrides.flying ?? false })))
-    const abilities = applyMovementAbilities(simState, {
+    const abilities = Effect.runSync(applyMovementAbilities(simState, {
       held: (action: InputAction) => (action === 'sneak' && overrides.sneak === true ? 1 : 0),
       dead: overrides.dead ?? false,
       mounted: overrides.mounted ?? false,
       creative: overrides.creative ?? false,
       multiplayer: overrides.multiplayer ?? false,
-    })
+    }))
     return {
       ...abilities,
       sneakIntent: Effect.runSync(Ref.get(simState.sneakIntent)),
@@ -88,7 +88,7 @@ describe('throwing the selected item', () => {
     const context: ThrowContext = {
       slotIndex: 0,
       storage,
-      restoreStorage: (next) => { restored.push(next) },
+      restoreStorage: (next) => Effect.sync(() => { restored.push(next) }),
       pose: { feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)), yawRadians: AngleRadians(0) },
       dimension: 'overworld',
       currentTick: 100,
@@ -97,10 +97,10 @@ describe('throwing the selected item', () => {
       enchantedItems: new Map(),
       droppedItemMetadata: new Map(),
       droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
-      spawnDroppedItem: (drop) => {
+      spawnDroppedItem: (drop) => Effect.sync(() => {
         spawned.push(drop)
         return { id: 'dropped' }
-      },
+      }),
     }
     return { context, restored, spawned }
   }
@@ -108,7 +108,7 @@ describe('throwing the selected item', () => {
   it('moves one item two blocks ahead and delays its pickup', () => {
     const { context, restored, spawned } = harness(storageWith('dirt', 5))
 
-    expect(throwSelectedItem(context, 'one')).toBe(true)
+    expect(Effect.runSync(throwSelectedItem(context, 'one'))).toBe(true)
 
     expect(spawned).toMatchObject([{ item: 'dirt', count: 1, eligibleFromFrame: 140, at: { x: 0.5, y: 64 } }])
     expect(spawned[0]!.at.z).toBeCloseTo(-1.5)
@@ -119,7 +119,7 @@ describe('throwing the selected item', () => {
     const { context, restored, spawned } = harness(storageWith('iron_sword', 1))
     context.customNames.set('0', 'Keeper')
 
-    expect(throwSelectedItem(context, 'stack')).toBe(true)
+    expect(Effect.runSync(throwSelectedItem(context, 'stack'))).toBe(true)
 
     expect(spawned).toHaveLength(1)
     expect(restored[0]!.inventory.slots[0]).toBeUndefined()
@@ -131,7 +131,7 @@ describe('throwing the selected item', () => {
   it('lands short of a wall', () => {
     const { context, spawned } = harness(storageWith('dirt', 1), (_x, _y, z) => z === -1)
 
-    expect(throwSelectedItem(context, 'one')).toBe(true)
+    expect(Effect.runSync(throwSelectedItem(context, 'one'))).toBe(true)
 
     expect(spawned[0]!.at.z).toBeGreaterThan(0)
     expect(spawned[0]!.at.z).toBeLessThan(0.5)
@@ -140,7 +140,7 @@ describe('throwing the selected item', () => {
   it('does nothing with an empty slot', () => {
     const { context, restored, spawned } = harness(emptyPlayerStorage())
 
-    expect(throwSelectedItem(context, 'stack')).toBe(false)
+    expect(Effect.runSync(throwSelectedItem(context, 'stack'))).toBe(false)
     expect(restored).toEqual([])
     expect(spawned).toEqual([])
   })
@@ -150,6 +150,7 @@ describe('perspective', () => {
   const eye: Parameters<DrawPort['draw']>[0] = {
     position: position(PositionAxis(0.5), PositionAxis(65.5), PositionAxis(0.5)),
     rotation: { x: 0, y: 0, z: 0, order: 'YXZ' },
+    sourceCapturedAtSecs: MonotonicTimeSecs(0),
   }
 
   it('moves behind the eye, then in front of it facing back', () => {

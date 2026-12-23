@@ -1290,8 +1290,13 @@ export const runTickPostFrameGameplay = (
         changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { items: [] } }],
       }).pipe(Effect.orDie)
       yield* spawnDroppedItems(entityManager, dropped.state.items.map(
-        ({ feetPosition, dimension, behaviour: { _tag, eligibleFromFrame, ...stack } }) => ({
-          ...stack,
+        ({ feetPosition, dimension, behaviour: { item, count, durability, customName, itemComponents, enchantments } }) => ({
+          item,
+          count,
+          durability,
+          ...(customName === undefined ? {} : { customName }),
+          ...(itemComponents === undefined ? {} : { itemComponents }),
+          ...(enchantments === undefined ? {} : { enchantments }),
           at: feetPosition,
           ...(dimension === undefined ? {} : { dimension }),
         }),

@@ -59,7 +59,7 @@ export const runTickPlayerMovement = (
     Math.floor(poseBeforeFrame.feetPosition.z),
   )))
   // Chunk-store block IDs belong to the registered block vocabulary.
-  const abilities = applyMovementAbilities(context.simState, {
+  const abilities = yield* applyMovementAbilities(context.simState, {
     held: frame.held,
     dead,
     mounted: mountedVehicle !== undefined,

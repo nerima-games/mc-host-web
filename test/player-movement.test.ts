@@ -271,7 +271,7 @@ describe('tick player movement abilities', () => {
     const sprintWith = (actions: ReadonlyArray<InputAction>) => runTickPlayerMovement(harness.context, {
       ...makeFrame(),
       held: (action) => actions.includes(action) ? 1 : 0,
-    }).sprinting
+    })?.sprinting
 
     expect(sprintWith(['moveForward', 'sprint'])).toBe(true)
     expect(sprintWith(['moveForward', 'sprint', 'sneak'])).toBe(false)

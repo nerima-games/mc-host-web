@@ -1,4 +1,4 @@
-import { position, PositionAxis, type Position } from '@nerima-games/mc-kernel'
+import { position, PositionAxis, StackCount, type Position } from '@nerima-games/mc-kernel'
 import { createCreativeFlightState } from '@nerima-games/mc-physics'
 import type { InputAction, InputSnapshot } from '@nerima-games/mc-render'
 import { targetBlockFromPlayerPose, type PlayerStorage, type SimFrameState } from '@nerima-games/mc-sim'
@@ -18,16 +18,16 @@ export const applyMovementAbilities = (
     creative: boolean
     multiplayer: boolean
   }>,
-): Readonly<{ sneaking: boolean; flying: boolean }> => {
+): Effect.Effect<Readonly<{ sneaking: boolean; flying: boolean }>> => Effect.gen(function* () {
   const flightAllowed = input.creative && !input.multiplayer
   const sneakHeld = !input.multiplayer && !input.dead && !input.mounted && input.held('sneak') > 0
-  Effect.runSync(Ref.set(simState.sneakIntent, sneakHeld))
-  Effect.runSync(Ref.set(simState.flightAllowed, flightAllowed))
+  yield* Ref.set(simState.sneakIntent, sneakHeld)
+  yield* Ref.set(simState.flightAllowed, flightAllowed)
   // mc-sim does not run its movement stage for a dead player, so it cannot end the flight itself.
-  if (input.dead) Effect.runSync(Ref.set(simState.flight, createCreativeFlightState()))
-  const flying = flightAllowed && Effect.runSync(Ref.get(simState.flight)).enabled
+  if (input.dead) yield* Ref.set(simState.flight, createCreativeFlightState())
+  const flying = flightAllowed && (yield* Ref.get(simState.flight)).enabled
   return { sneaking: sneakHeld && !flying, flying }
-}
+})
 
 /** The host's solidity reading in the shape the block raycast takes. */
 export const cellSolidity = <E>(isBlockSolid: (at: Position) => Result.Result<boolean, E>) =>
@@ -54,7 +54,7 @@ const THROW_PICKUP_DELAY_TICKS = 40
 export type ThrowContext = Readonly<{
   slotIndex: number
   storage: PlayerStorage
-  restoreStorage: (storage: PlayerStorage) => void
+  restoreStorage: (storage: PlayerStorage) => Effect.Effect<void>
   pose: Readonly<{ feetPosition: DeathDropSpawn['at']; yawRadians: number }>
   dimension: Dimension
   currentTick: number
@@ -63,7 +63,7 @@ export type ThrowContext = Readonly<{
   enchantedItems: Map<string, EnchantedItem>
   droppedItemMetadata: Map<string, DroppedItemMetadata>
   droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
-  spawnDroppedItem: (drop: DeathDropSpawn) => Readonly<{ id: unknown }>
+  spawnDroppedItem: (drop: DeathDropSpawn) => Effect.Effect<Readonly<{ id: unknown }>>
 }>
 
 const throwPosition = (context: ThrowContext): DeathDropSpawn['at'] => {
@@ -90,7 +90,7 @@ const throwPosition = (context: ThrowContext): DeathDropSpawn['at'] => {
 }
 
 /** Moves the selected item, or its whole stack, from the inventory into the world. */
-export const throwSelectedItem = (context: ThrowContext, request: DropRequest): boolean => {
+export const throwSelectedItem = (context: ThrowContext, request: DropRequest): Effect.Effect<boolean> => Effect.gen(function* () {
   const { slotIndex, storage } = context
   const stack = storage.inventory.slots[slotIndex]
   if (stack === undefined) return false
@@ -101,7 +101,7 @@ export const throwSelectedItem = (context: ThrowContext, request: DropRequest): 
   })
   if (drop === undefined) return false
   const { customName: _customName, enchantments: _enchantments, ...spawn } = drop
-  const entity = context.spawnDroppedItem({ ...spawn, eligibleFromFrame: context.currentTick + THROW_PICKUP_DELAY_TICKS })
+  const entity = yield* context.spawnDroppedItem({ ...spawn, eligibleFromFrame: context.currentTick + THROW_PICKUP_DELAY_TICKS })
   recordDroppedItemMetadata(
     context.droppedItemMetadata,
     context.droppedItemMetadataKey(context.dimension, String(entity.id)),
@@ -115,8 +115,8 @@ export const throwSelectedItem = (context: ThrowContext, request: DropRequest): 
     context.customNames.delete(String(slotIndex))
     context.enchantedItems.delete(String(slotIndex))
   } else {
-    slots[slotIndex] = { ...stack, count: stack.count - count }
+    slots[slotIndex] = { ...stack, count: StackCount(stack.count - count) }
   }
-  context.restoreStorage({ ...storage, inventory: { slots }, inventoryDurability: durability })
+  yield* context.restoreStorage({ ...storage, inventory: { slots }, inventoryDurability: durability })
   return true
-}
+})
