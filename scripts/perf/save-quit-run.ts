@@ -1,58 +1,20 @@
-import type { Page } from '@playwright/test'
-
-/** Lets `waitForIdleSave` stop the host's autosave timer. Call before the game's document loads. */
-export const holdAutosave = async (page: Page, intervalMs: number): Promise<void> => {
-  await page.addInitScript((interval) => {
-    const hold = { armed: false, pass: 0 }
-    Reflect.set(window, '__PERF_AUTOSAVE__', hold)
-    const native = window.setInterval.bind(window)
-    window.setInterval = ((handler: () => void, delay?: number) => native(delay !== interval ? handler : () => {
-      if (hold.armed) {
-        if (hold.pass === 0) return
-        hold.pass -= 1
-        // The host writes `saved` only once the save it started or joined has finished.
-        document.body.setAttribute('data-session-persistence', 'measuring')
-      }
-      handler()
-    }, delay)) as typeof window.setInterval
-  }, intervalMs)
+/** What was read just before the press, and what the press wrote. */
+export type SaveQuitEvidence = {
+  /** Chunks in the game that hold the change, none of which storage has. */
+  readonly unsavedChunks: number
+  readonly storedHeadIsInjected: boolean
+  readonly checkpointHead: boolean
+  readonly dirtyChunks: number
 }
 
 /**
- * Holds the autosave and waits until no save is running, so that a Save and Quit
- * pressed next times a whole save. False only when the world dirtied itself while
- * waiting; a save that does not finish in time throws.
+ * A press is a sample only if it had `chunks` unsaved changes to write and
+ * wrote them all. An earlier save would leave less work: the head would have
+ * moved, or the checkpoint copy would already be there.
  */
-export const waitForIdleSave = (page: Page, limitMs: number): Promise<boolean> =>
-  page.evaluate(async (limit) => {
-    const hold = Reflect.get(window, '__PERF_AUTOSAVE__') as { armed: boolean; pass: number } | undefined
-    if (hold === undefined) throw new Error('自動保存を押さえられていない')
-    const body = document.body
-    const write = body.setAttribute.bind(body)
-    let dirtied = false
-    body.setAttribute = (name: string, value: string) => {
-      if (name === 'data-session-persistence' && value === 'dirty') dirtied = true
-      write(name, value)
-    }
-    hold.armed = true
-    const deadline = Date.now() + limit
-    // Twice: the first save let through can leave a queued one behind it, which the second joins.
-    for (let round = 0; round < 2; round += 1) {
-      hold.pass = 1
-      while (hold.pass > 0 || body.getAttribute('data-session-persistence') !== 'saved') {
-        if (Date.now() >= deadline) throw new Error('保存が時間内に終わらない')
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-    }
-    return !dirtied
-  }, limitMs)
-
-/**
- * What `read` finds in storage for the save a press would follow, or `undefined`
- * when the world dirtied itself, which makes the run no sample.
- */
-export const idleSave = async <Saved>(page: Page, limitMs: number, read: () => Promise<Saved>): Promise<Saved | undefined> =>
-  (await waitForIdleSave(page, limitMs)) ? read() : undefined
+export const isSample = (evidence: SaveQuitEvidence, chunks: number): boolean =>
+  evidence.unsavedChunks === chunks && evidence.storedHeadIsInjected && !evidence.checkpointHead
+  && evidence.dirtyChunks >= chunks
 
 const reasonOf = (error: unknown): string => String(error).split('\n')[0]!
 

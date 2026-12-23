@@ -1,8 +1,10 @@
-import { Effect, Schema } from 'effect'
-import { PositionAxis, QaOperationNameSchema, type Position, type QaOperation } from '@nerima-games/mc-kernel'
+import { Effect, Result, Schema } from 'effect'
+import { BlockAxis, BlockId, PositionAxis, QaOperationNameSchema, blockPosition, defaultBlockState, encodeBlockState, type Position, type QaOperation } from '@nerima-games/mc-kernel'
 import type { ChunkUploadState, WorldRendererAttachment } from '@nerima-games/mc-render'
-import { desiredChunksAround } from './chunk-streaming'
+import { blockIndex, chunkSnapshotOf } from '@nerima-games/mc-worldgen'
+import { desiredChunksAround, type DimensionChunkContext } from './chunk-streaming'
 import type { OwnerBackedWorld } from './owner-backed-services'
+import type { SessionSaveCoordinator } from './session-save-coordinator'
 import { makeQaNamespaces, makeQaOperation } from './qa-surface'
 
 type HeapPerformance = { readonly memory?: { readonly usedJSHeapSize: number } }
@@ -50,11 +52,21 @@ export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSo
   }])
 }
 
+/** A perf-debug page opened with `holdAutosave` in its URL saves only when asked to. */
+export const automaticSaveOf = (
+  perfDebug: boolean,
+  search: string,
+  automatic: (flush: () => void) => void,
+): ((flush: () => void) => void) =>
+  perfDebug && new URLSearchParams(search).has('holdAutosave') ? () => {} : automatic
+
 export const makePerfDebugNamespace = (deps: {
   readonly world: OwnerBackedWorld
   readonly atFrameBoundaryEffect: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E>
   readonly resetSimState: (physicsEnabled: boolean) => void
   readonly markSessionDirty: () => void
+  readonly saveCoordinator: Pick<SessionSaveCoordinator, 'capture' | 'retainChunk'>
+  readonly dimensionContext: (dimension: DimensionChunkContext['dimension']) => Pick<DimensionChunkContext, 'chunkStore' | 'worldgenChunkStore'> | undefined
 }): ReturnType<typeof makeQaNamespaces> => {
   const input = Schema.Struct({ dx: Schema.Finite, dz: Schema.Finite })
   const teleport: QaOperation<typeof input, typeof Schema.Unknown, unknown> = {
@@ -69,5 +81,32 @@ export const makePerfDebugNamespace = (deps: {
       return yield* deps.world.player.pose
     })),
   }
-  return makeQaNamespaces([{ namespace: 'perf.debug', observe: {}, command: { teleport } }])
+  // One cell per chunk: local (0, y, 0).
+  const cell = Schema.Struct({ y: Schema.Int, block: Schema.Int })
+  const knownChunks = Effect.map(Effect.promise(() => deps.saveCoordinator.capture()), ({ chunks }) => chunks)
+  const mark: QaOperation<typeof cell, typeof Schema.Unknown, unknown> = {
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)('mark'), input: cell, output: Schema.Unknown,
+    run: ({ y, block }) => Effect.flatMap(knownChunks, (chunks) => deps.atFrameBoundaryEffect(Effect.gen(function* () {
+      const id = BlockId(block)
+      const code = Result.getOrThrow(Result.flatMap(defaultBlockState(id), (values) => encodeBlockState(id, values)))
+      yield* Effect.forEach(chunks, ({ dimension, chunk }) => Effect.gen(function* () {
+        const context = deps.dimensionContext(dimension)
+        if (context !== undefined && (yield* context.worldgenChunkStore.isLoaded(chunk.coord))) {
+          yield* context.chunkStore.setBlock(blockPosition(BlockAxis(chunk.coord.cx * 16), BlockAxis(y), BlockAxis(chunk.coord.cz * 16)), id)
+          return
+        }
+        const changed = chunkSnapshotOf(chunk)
+        changed.blocks[blockIndex(0, y, 0)] = id
+        changed.blockStates[blockIndex(0, y, 0)] = code
+        deps.saveCoordinator.retainChunk({ dimension, chunk: changed })
+      }), { discard: true })
+      deps.markSessionDirty()
+    }))),
+  }
+  const marked: QaOperation<typeof cell, typeof Schema.Unknown, unknown> = {
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)('marked'), input: cell, output: Schema.Unknown,
+    run: ({ y, block }) => Effect.map(knownChunks, (chunks) =>
+      chunks.filter(({ chunk }) => chunk.blocks[blockIndex(0, y, 0)] === block).length),
+  }
+  return makeQaNamespaces([{ namespace: 'perf.debug', observe: { marked }, command: { teleport, mark } }])
 }
