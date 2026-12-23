@@ -1045,7 +1045,8 @@ describe('tick post-frame gameplay processing', () => {
       runTickPostFrameGameplay(harness.context, {
         frame: harness.frame,
         movement: harness.movement,
-        postFrame: harness.postFrame,
+        // The use route reads the post-frame pose, which the harness captured before the restore.
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
         nowSecs: MonotonicTimeSecs(2),
       })
 
