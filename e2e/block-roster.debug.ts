@@ -29,6 +29,7 @@ test('every registered block is written to and read back from the loaded world',
       // Writing air over air is not a write, so another block goes there first.
       if (name === 'air') await write('stone')
       const written = await write(name)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       const snapshot = await qa.dispatch('gameplay', 'snapshot', null)
       results.push({
         name,
