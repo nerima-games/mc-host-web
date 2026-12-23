@@ -1030,6 +1030,32 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('opens the crafting table and requests its block use', async () => {
+    await withHarness({ useTriggered: true }, (harness) => {
+      const tablePosition = blockPosition(0, 65, -2)
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+      Effect.runSync(harness.world.player.restore({
+        feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+        yawRadians: AngleRadians(0),
+        pitchRadians: AngleRadians(0),
+      }, 'overworld'))
+      Effect.runSync(harness.syncPlayerOwner())
+      Effect.runSync(harness.world.chunkStore.setBlock(tablePosition, Option.getOrThrow(blockIdOf('crafting_table'))))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingBlockUses))).toEqual([{
+        requestId: 'block-use-1',
+        positionKey: '0,65,-2',
+      }])
+    })
+  })
+
   it('queues flint-and-steel use at the targeted block cell', async () => {
     await withHarness({ useTriggered: true, selectedItem: 'flint_and_steel' }, (harness) => {
       const supportPosition = blockPosition(0, 65, -2)
