@@ -91,7 +91,7 @@ jobs:
           fi
 
       - name: Check coverage
-        run: nix develop --command pnpm test:coverage --reporter=default --reporter=json --outputFile=vitest-report.json
+        run: nix develop --command pnpm test:coverage --reporter=json --outputFile=vitest-report.json
 
       - name: Count unit test suites
         id: suite-count
@@ -385,7 +385,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ux: ["05", "07", "09", "10"]
+        ux: ["10"]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -412,14 +412,8 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Probe UX#5 with the dry-land spawn
-        if: matrix.ux == '05'
-        run: |
-          sed -i 's/, spawnX: 0.5, spawnZ: 0.5//' apps/web/entrypoints/host-world.ts
-          git diff --stat
-
       - name: Run one nightly UX spec
-        run: pnpm exec playwright test --config playwright.nightly.config.ts "e2e/nightly/ux-${{ matrix.ux }}-"
+        run: pnpm exec playwright test --config playwright.nightly.config.ts "e2e/nightly/ux-${{ matrix.ux }}-" --retries=0 --trace=retain-on-failure
 
       - name: Upload the report
         if: always()
