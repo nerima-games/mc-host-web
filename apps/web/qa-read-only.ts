@@ -15,6 +15,7 @@ export const READ_ONLY_QA = [
   'pointer.state',
   'ui.visibleText',
   'world.terrain',
+  'world.chunks',
 ] as const
 
 export const isReadOnlyQa = (namespace: string, operation: string): boolean =>
