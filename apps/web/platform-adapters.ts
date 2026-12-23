@@ -70,6 +70,7 @@ import {
 } from './settings'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
+import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
 import type { SessionRoute } from './session-navigation'
@@ -93,8 +94,8 @@ export class RequestedSessionNotFoundError extends Error {}
 export class RequestedSessionUnavailableError extends Error {
   readonly loadError: SessionLoadError
 
-  constructor(loadError: SessionLoadError) {
-    super(loadError)
+  constructor(loadError: SessionLoadError, cause: unknown) {
+    super(loadError, { cause })
     this.loadError = loadError
   }
 }
@@ -261,10 +262,14 @@ export const makePlatformAdapters = async (deps: {
     })
   }
   const placementAudio = makePlacementAudioLatch(audio)
+  // Read from the URL because the session opens before the server is joined.
+  const multiplayer = readMultiplayerQuery(window.location.search) !== undefined
   const opened = await runStorage(
-    Effect.provide(openSession(sessionId).pipe(Effect.result), storageContext),
+    Effect.provide(openSession(sessionId, { multiplayer }).pipe(Effect.result), storageContext),
   )
-  if (Result.isFailure(opened)) throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure))
+  if (Result.isFailure(opened)) {
+    throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
+  }
   const loadedSession = Option.map(opened.success, ({ head }) => head)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
     throw new RequestedSessionNotFoundError(MISSING_SESSION_ERROR)
@@ -455,12 +460,20 @@ export const makePlatformAdapters = async (deps: {
       aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
     }))
   })
+  // Resizing clears the drawing buffer, and a frozen capture draws no next frame to fill it.
+  let redraw: ReturnType<WorldRenderer['draw']> = Effect.void
   const withHeldTool = <R extends WorldRenderer, E>(build: Effect.Effect<R, E>) => build.pipe(
     Effect.tap((renderer) => renderer.attachCameraObject(heldTool.object)),
     Effect.tap((renderer) => renderer.attachCameraObject(firstPerson.cameraObject)),
     Effect.map((renderer) => ({
       ...renderer,
-      dispose: renderer.dispose.pipe(Effect.andThen(Effect.sync(() => {
+      draw: (camera: Parameters<WorldRenderer['draw']>[0]): ReturnType<WorldRenderer['draw']> => renderer.draw(camera).pipe(
+        Effect.tap(() => Effect.sync(() => { redraw = renderer.draw(camera) })),
+      ),
+      resize: (width: number, height: number): ReturnType<WorldRenderer['resize']> => renderer.resize(width, height).pipe(
+        Effect.andThen(Effect.suspend(() => Effect.orDie(redraw))),
+      ),
+      dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(() => {
         heldTool.dispose()
         firstPerson.dispose()
       }))),

@@ -5,6 +5,7 @@ import { loadavg } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { chromium, errors } from '@playwright/test'
+import { autoStartSessions } from '../../e2e/helpers/session'
 import { CANVAS_CENTER_X, TURN_PIXELS, measureFrameWindow, readGraphicsEnvironment, rotateView, sweepView } from '../../perf/browser'
 import { classifyRun, frameMetrics, type Run } from '../../perf/contract'
 import { verifyConditions, type ConditionEvidence, type TeleportObservation } from '../../perf/conditions'
@@ -70,6 +71,7 @@ try {
         // A preview server answers a missing file with an HTML page, which is not a manifest.
         const manifest: unknown = response.ok() ? await response.json().catch(() => null) : null
         const build = { commit, servedBuildVerified: verifyServedBuild(manifest, commit), served: manifest }
+        await autoStartSessions(page)
         await page.goto(baseUrl)
         await page.locator('[data-menu-entry="settings"]').click()
         await page.locator('[data-render-distance]').fill(String(distance))

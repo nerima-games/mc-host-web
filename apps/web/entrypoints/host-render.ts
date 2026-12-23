@@ -1,5 +1,6 @@
 import { BrowserClockLayer } from '../clock'
 import { createDebugOverlayRuntime, type DebugOverlayRuntime } from '../debug-overlay-runtime'
+import type { DebugTarget } from './host-debug-target'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import { type MonotonicTimeSecs, type Position as Vec3, position as worldPosition, PositionAxis } from '@nerima-games/mc-kernel'
 import { makeTimeService, type WeatherState } from '@nerima-games/mc-sim'
@@ -215,11 +216,15 @@ export const createHostDebugOverlay = (context: {
   readonly time: Effect.Success<ReturnType<typeof makeTimeService>>
   readonly worldRenderer: Parameters<typeof makeDimensionChunkContext>[0]
   readonly bindToggle: PlatformAdapters['bindDebugOverlayToggle']
+  readonly readTarget: Effect.Effect<DebugTarget | undefined, unknown>
 }): {
   readonly debugOverlay: DebugOverlayRuntime<unknown, never>
   readonly dispose: () => void
 } => {
   const debugMount = document.createElement('div')
+  // The shell is filled by the canvas, so a mount left in the flow would lie below the screen.
+  // index.html stacks #hud-root at 10 and #session-onboarding at 27; the debug text has to stay readable above both.
+  Object.assign(debugMount.style, { position: 'absolute', top: '0', left: '0', right: '0', zIndex: '28', pointerEvents: 'none' })
   context.gameShell.appendChild(debugMount)
   const debugOverlay = createDebugOverlayRuntime(document, debugMount, Effect.gen(function* () {
     return {
@@ -232,6 +237,7 @@ export const createHostDebugOverlay = (context: {
       qualityPreset: undefined,
       biome: undefined,
       faultCount: undefined,
+      target: yield* context.readTarget,
     }
   }))
   const unbindDebugOverlayKey = context.bindToggle(() => { debugOverlay.toggle() })
