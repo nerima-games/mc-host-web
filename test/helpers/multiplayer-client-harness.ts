@@ -209,6 +209,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       authoritativeEnderDragonSnapshot: Effect.runSync(gameplayState.enderDragonEncounter.snapshot),
       enderDragonRevision: 0,
       redstoneDirty: false,
+      respawnLocation: createMutableState(null),
       leverStates: new Map(),
       poweredRails: new Set(),
       fishingResult: '',
