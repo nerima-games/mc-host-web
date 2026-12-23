@@ -1,4 +1,4 @@
-import { type Direction, movementVerdict } from './readiness'
+import { type Direction, movementVerdict } from './readiness.ts'
 import type { ChunkUploadState } from '@nerima-games/mc-render'
 import type { Environment } from './environment'
 
