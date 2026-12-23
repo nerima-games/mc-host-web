@@ -28,8 +28,9 @@ export const initializeHostWorld = async (
       Effect.provide(makeSessionChunkSource(session, dimension, fallback), context.storageContext),
     ),
     makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
-      // Explicit coordinates keep the spawn at the origin column; without them mx-gameplay searches for dry land.
-      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, spawnX: 0.5, spawnZ: 0.5 }),
+      // Saved worlds that recorded no spawn point were created at the origin column, so a loaded session keeps it.
+      // Without coordinates mx-gameplay searches for dry land.
+      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, ...(Option.isSome(context.loadedSession) ? { spawnX: 0.5, spawnZ: 0.5 } : {}) }),
     ),
     restoreEntities: (targetWorld, roster) => Effect.runSync(
       targetWorld.entities.restore(roster as Parameters<typeof targetWorld.entities.restore>[0]),
@@ -70,7 +71,9 @@ export const initializeHostOwners = async (context: {
 } | undefined> => {
   const { generatedWorld, loadedSessionState, failBoot } = context
   const generatedSpawnPose = await Effect.runPromise(generatedWorld.player.pose)
-  const initialSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
+  const selectedSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
+  const savedSpawn = loadedSessionState?.worldSpawn
+  const initialSpawnPose = savedSpawn?.kind === 'known' ? { ...selectedSpawnPose, feetPosition: savedSpawn.position } : selectedSpawnPose
   const initialSpawnDimension = 'overworld'
   const time = await Effect.runPromise(makeTimeService())
   const worldSpawn = await Effect.runPromise(makeWorldSpawnService())
