@@ -395,7 +395,7 @@ export const makePlatformAdapters = async (deps: {
       draw: (camera: Parameters<WorldRenderer['draw']>[0]): ReturnType<WorldRenderer['draw']> => renderer.draw(camera).pipe(
         Effect.tap(() => Effect.sync(() => { redraw = renderer.draw(camera) })),
       ),
-      resize: (width: number, height: number) => renderer.resize(width, height).pipe(
+      resize: (width: number, height: number): ReturnType<WorldRenderer['resize']> => renderer.resize(width, height).pipe(
         Effect.andThen(Effect.suspend(() => Effect.orDie(redraw))),
       ),
       dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(heldTool.dispose))),
