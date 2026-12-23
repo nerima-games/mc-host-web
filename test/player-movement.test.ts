@@ -106,7 +106,7 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
   const inventorySlots: Array<Readonly<{ item: string; count: number }> | undefined> = []
   const canvasAttributes = new Map<string, string>()
   const drainOrder: Array<string> = []
-  const damageEvents: Array<{ readonly amount: number; readonly cause: 'generic' }> = []
+  const damageEvents: Array<Parameters<H5aMovementContext['applyPlayerDamage']>[0]> = []
   const failureEvents: Array<{ readonly message: string; readonly error: unknown }> = []
   const moveToCalls: Array<{ readonly x: number; readonly y: number; readonly z: number }> = []
   const fishingResults: Array<string> = []
@@ -442,7 +442,7 @@ describe('tick player movement branches', () => {
       drowningElapsedSecs: 0.75,
     })
     expect(Effect.runSync(Ref.get(simState.movementIntent))).toEqual({ forward: 0, strafe: 0 })
-    expect(harness.damageEvents).toEqual([{ amount: 2, cause: 'generic' }])
+    expect(harness.damageEvents).toEqual([{ amount: 2, cause: 'drowning' }])
     expect(harness.dirtyCount()).toBe(1)
     expect(harness.presentedSwimmingStateCount()).toBe(1)
     expect(pose.feetPosition).toEqual({ x: 1.2, y: 64.3, z: -2.1 })

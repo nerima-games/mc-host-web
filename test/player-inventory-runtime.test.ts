@@ -108,6 +108,7 @@ describe('player inventory runtime', () => {
       swimmingHud: swimmingHud as unknown as HTMLElement,
       documentBody: body,
       touchAvailable: false,
+      isOverlayOpen: () => false,
       inventoryPresentations: {
         player: { label: 'Player inventory', width: 2, height: 2 },
         craftingTable: { label: 'Crafting', width: 3, height: 3 },

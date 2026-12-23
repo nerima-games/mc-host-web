@@ -255,6 +255,11 @@
         text-shadow: 0 1px 1px #000;
       }
 
+      /* Its padding and backdrop would otherwise draw a bar before anyone speaks. */
+      #multiplayer-chat-log:empty {
+        display: none;
+      }
+
       #game-shell {
         position: fixed;
         inset: 0;

@@ -60,6 +60,7 @@ export type TouchControlsUiState = {
   readonly playing: boolean
   readonly dead: boolean
   readonly inventoryOpen: boolean
+  readonly overlayOpen: boolean
   readonly paused: boolean
 }
 
@@ -76,6 +77,7 @@ export const touchControlsPresentation = (
     state.playing &&
     !state.dead &&
     !state.inventoryOpen &&
+    !state.overlayOpen &&
     !state.paused
   return { visible, inert: !visible }
 }

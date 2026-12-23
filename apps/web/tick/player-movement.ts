@@ -242,7 +242,7 @@ export const runTickPlayerMovement = (
     Effect.runSync(Ref.set(context.simState.velocity, { x: BlocksPerSecond(0), y: BlocksPerSecond(0), z: BlocksPerSecond(0) }))
   }
   if (swimmingTick.drowningDamagePoints > 0) {
-    context.applyPlayerDamage({ amount: swimmingTick.drowningDamagePoints, cause: 'generic' })
+    context.applyPlayerDamage({ amount: swimmingTick.drowningDamagePoints, cause: 'drowning' })
     context.markSessionDirty()
   }
   if (mountedVehicle !== undefined) {
