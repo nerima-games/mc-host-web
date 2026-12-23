@@ -24,7 +24,7 @@ describe('host redstone state', () => {
       { dimension: 'overworld', position: { x: 1, y: 64, z: -2 }, active: true },
       { dimension: 'nether', position: { x: 1, y: 64, z: -2 }, active: false },
     ] as const
-    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const head: SessionHead = {
       sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival' }, chunks: [],
       state: {

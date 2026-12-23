@@ -8,12 +8,15 @@ import { describe, expect, it } from 'vitest'
 const workflow = readFileSync(new URL('../.github/workflows/nightly.yaml', import.meta.url), 'utf8')
 const shards = [...workflow.matchAll(/- shard: (\S+)\n\s+specs: "([^"]*)"\n\s+options: "([^"]*)"/g)]
   .map(([, name, specs, options]) => ({ name: name!, specs: specs!, options: options! }))
-const specFiles = readdirSync(new URL('../e2e/catalog/exec', import.meta.url))
+const specFiles = readdirSync(new URL('../e2e/catalog/exec', import.meta.url), { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.catalog.ts'))
   .map((name) => `e2e/catalog/exec/${name}`)
 
 /** Spec names the catalog plan uses, so a later spec is covered before it exists. */
-const planned = Array.from({ length: 17 }, (_, index) => `e2e/catalog/exec/s${String(index + 1).padStart(2, '0')}.catalog.ts`)
+const planned = [
+  ...Array.from({ length: 17 }, (_, index) => `e2e/catalog/exec/s${String(index + 1).padStart(2, '0')}.catalog.ts`),
+  'e2e/catalog/exec/t1/s13-input.catalog.ts',
+]
 
 describe('nightly catalog shards', () => {
   it('runs every spec in one group, and a split group in every part of its split', () => {

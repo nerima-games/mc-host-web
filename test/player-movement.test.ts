@@ -80,6 +80,8 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   const simState = await Effect.runPromise(makeSimFrameState)
   const gameplayState = await Effect.runPromise(makeGameplayFrameState)
