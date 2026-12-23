@@ -2249,7 +2249,9 @@ export const createPlayerUiRuntime = (
     do {
       await context.saveSession()
     } while (context.getSavedGeneration() < targetGeneration)
-    context.documentBody.setAttribute('data-session-persistence', 'saved')
+    if (context.getSavedGeneration() >= context.getDirtyGeneration()) {
+      context.documentBody.setAttribute('data-session-persistence', 'saved')
+    }
   }
   const requestBackgroundFlush = (): void => {
     void requestFlush().catch(() => {
