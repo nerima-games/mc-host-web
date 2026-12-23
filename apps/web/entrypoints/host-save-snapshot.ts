@@ -5,7 +5,9 @@ import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
 import { saveSession, snapshotResidentChunks, type DimensionChunk, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { DimensionChunkContext } from '../chunk-streaming'
-import { createSessionSaveCoordinator, type SessionSaveCoordinator, type snapshotOwnedSessionState } from '../session-save-coordinator'
+import { createSessionSaveCoordinator, type SessionSaveCoordinator, type SessionSavePublication, type snapshotOwnedSessionState } from '../session-save-coordinator'
+import { exportSessionSnapshot, worldExportFailureMessage } from '../world-export'
+import { SCREEN_STRINGS, type UiLanguage } from '@nerima-games/mx-ui'
 import type { FrameBoundary } from '../frame-boundary-queue'
 import type { PlatformAdapters } from '../platform-adapters'
 
@@ -50,7 +52,7 @@ export const createHostSessionSave = (context: {
   readonly sessionMetadata: SessionMetadata
   readonly storageContext: PlatformAdapters['storageContext']
   readonly runStorage: PlatformAdapters['runStorage']
-}): SessionSaveCoordinator => createSessionSaveCoordinator<SessionState>({
+}): SessionSaveCoordinator<SessionState> => createSessionSaveCoordinator<SessionState>({
   initialKnownChunks: context.initialKnownChunks,
   onRetainedChunk: context.onRetainedChunk,
   snapshotResidents: () => snapshotHostResidents(context.dimensionContexts()),
@@ -183,4 +185,68 @@ export const createHostDirtyMarker = (): {
     mark: () => { current() },
     install: (next) => { current = next },
   }
+}
+
+/**
+ * The in-game export action: the current in-memory world as a file, whether or
+ * not the browser storage accepts writes. A second call while one is running
+ * joins it. It always resolves; the player learns the outcome from `notify`.
+ */
+export const createHostWorldExport = (context: {
+  readonly capture: () => Promise<SessionSavePublication<SessionState>>
+  readonly sessionId: string
+  readonly metadata: SessionMetadata
+  readonly language: () => UiLanguage
+  readonly exportedAt: () => number
+  readonly download: (blob: Blob, filename: string) => void
+  readonly notify: (message: string) => void
+}): (() => Promise<void>) => {
+  let inFlight: Promise<void> | undefined
+  const run = async (): Promise<void> => {
+    context.notify('')
+    try {
+      const { state, chunks } = await context.capture()
+      const { fileName, bytes } = await Effect.runPromise(exportSessionSnapshot(
+        { sessionId: context.sessionId, revision: crypto.randomUUID(), metadata: context.metadata, state, chunks },
+        { exportedAt: context.exportedAt() },
+      ))
+      context.download(new Blob([bytes.slice()], { type: 'application/zip' }), fileName)
+      context.notify(SCREEN_STRINGS['toast.exported'][context.language()].replace('{file}', () => fileName))
+    } catch (error: unknown) {
+      console.error('[mc-compose] world export failed', error)
+      context.notify(worldExportFailureMessage(error, context.language()))
+    }
+  }
+  return () => {
+    inFlight ??= run().finally(() => { inFlight = undefined })
+    return inFlight
+  }
+}
+
+/** One status line appended to `parent`; an empty message hides it. */
+export const createWorldExportNotice = (
+  document: Pick<Document, 'createElement'>,
+  parent: { readonly appendChild: (child: HTMLElement) => unknown },
+): ((message: string) => void) => {
+  const line = document.createElement('div')
+  line.setAttribute('role', 'status')
+  line.setAttribute('data-world-export', '')
+  line.hidden = true
+  parent.appendChild(line)
+  return (message) => {
+    line.textContent = message
+    line.hidden = message === ''
+  }
+}
+
+/**
+ * Calls `clear` whenever the save indicator moves to another save state, so an
+ * export notice never outlives the failure it was written under. Setting the
+ * same state again is not a change and keeps the notice.
+ */
+export const clearOnSaveStateChange = (container: Node, clear: () => void): void => {
+  new MutationObserver((records) => {
+    if (records.some((record) => record.target instanceof Element
+      && record.oldValue !== record.target.getAttribute('data-screen-state'))) clear()
+  }).observe(container, { attributes: true, attributeFilter: ['data-screen-state'], attributeOldValue: true, subtree: true })
 }

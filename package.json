@@ -76,7 +76,8 @@
     "@nerima-games/mx-multiplayer": "0.17.0",
     "@nerima-games/mx-redstone": "0.7.1",
     "@nerima-games/mx-ui": "0.16.0",
-    "effect": "4.0.5"
+    "effect": "4.0.5",
+    "fflate": "0.8.3"
   },
   "devDependencies": {
     "@changesets/changelog-github": "1.0.1",
