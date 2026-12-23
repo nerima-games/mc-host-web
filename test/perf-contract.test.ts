@@ -32,9 +32,9 @@ describe('performance contract', () => {
   })
   it('never turns missing, stale or unverified GPU evidence into a pass', () => {
     const result = checks({ commit: 'a', now: 100_000_000, runs: [] })
-    expect(result).toHaveLength(5)
+    expect(result).toHaveLength(6)
     expect(result.every(check => check.verdict === 'missing' && !('value' in check))).toBe(true)
-    expect(result.slice(3).map(check => check.reason)).toEqual(['測定結果がありません。', '操作経路なし。未実施。'])
+    expect(result.slice(3).map(check => check.reason)).toEqual(['測定結果がありません。', '測定結果がありません。', '測定結果がありません。'])
     const run = { id: 'R1' as const, commit: 'a', runId: 'one', measuredAt: 0, value: 100, gpu: 'unverified' as const, scenario: 'unverified' as const, servedBuildVerified: false, valid: true, conditions: { fixedPose: 'unset' as const, freezeAdaptive: 'unset' as const, teleport: 'unset' as const, realInput: 'unset' as const }, environment: { backend: 'metal' as const, chromeArguments: [], renderer: 'Metal', vendor: null, userAgent: '' } }
     expect(checks({ commit: 'a', now: 100_000_000, runs: Array(5).fill(run) })[0]?.verdict).toBe('unmeasurable')
   })
@@ -97,4 +97,28 @@ it('decides R4 only from five runs at both distances, each direction within five
   expect(r4(runs.map((run, index) => index === 9 ? { ...run, value: 5.01, movement: { north: 5, east: 5, south: 5, west: 5.01 } } : run))).toMatchObject({ verdict: 'fail', value: 5.01, reason: '基準を超えた。' })
   expect(r4(runs.map((run, index) => index === 0 ? { ...run, runId: '5-1' } : run))?.verdict).toBe('unmeasurable')
   expect(r4(runs.map(({ movement: _movement, ...run }) => run))?.verdict).toBe('unmeasurable')
+})
+
+describe('soak metrics', () => {
+  const run: Run = {
+    id: 'R6', commit: 'a', runId: 'one', measuredAt: 1, value: 0, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true,
+    environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] },
+    conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' },
+  }
+  const five = (id: 'R5' | 'R6', values: ReadonlyArray<number>): Array<Run> => values.map((value, index) => ({ ...run, id, value, runId: String(index) }))
+  const resultOf = (id: string, runs: ReadonlyArray<Run>) => checks({ commit: 'a', now: 2, runs }).find((check) => check.id === `perf/${id}`)
+
+  it('passes R6 on five runs without a failure and fails it on a single run with one', () => {
+    expect(resultOf('R6', five('R6', [0, 0, 0, 0, 0]))).toMatchObject({ value: 0, verdict: 'pass' })
+    expect(resultOf('R6', five('R6', [0, 0, 0, 0]))?.verdict).toBe('unmeasurable')
+    expect(resultOf('R6', five('R6', [1]))).toMatchObject({ value: 1, verdict: 'fail' })
+    expect(resultOf('R6', five('R6', [1]).map((entry) => ({ ...entry, scenario: 'unverified' as const })))?.verdict).toBe('unmeasurable')
+  })
+
+  it('holds R5 to the median and the worst run', () => {
+    expect(resultOf('R5', five('R5', [1.5, 1.5, 1.5, 1.5, 1.65]))).toMatchObject({ value: 1.5, verdict: 'pass' })
+    expect(resultOf('R5', five('R5', [1.5, 1.5, 1.5, 1.5, 1.66]))?.verdict).toBe('fail')
+    expect(resultOf('R5', five('R5', [1.51, 1.51, 1.51, 1, 1]))?.verdict).toBe('fail')
+    expect(resultOf('R5', five('R5', [1, 1, 1, 1, 0]))?.verdict).toBe('unmeasurable')
+  })
 })

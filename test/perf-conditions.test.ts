@@ -6,7 +6,7 @@ const canvas = { width: '1280', height: '720', renderQuality: 'high', streamRadi
 const evidence = {
   catalog: ['gameplay.snapshot', 'perf.debug.teleport'],
   start: { worldSource: 'generated', worldSeed: '20260728', player },
-  window: { distance: 5, before: player, after: player, canvas: [canvas, canvas], input: { events: 100, untrusted: 0 }, commandsBefore: 0, commandsAfter: 0, scenario: 'verified' },
+  window: { kind: 'frames', distance: 5, before: player, after: player, canvas: [canvas, canvas], input: { events: 100, untrusted: 0 }, commandsBefore: 0, commandsAfter: 0, scenario: 'verified' },
   teleports: [{ dx: 0, dz: -200, before: player, after: { ...player, z: -168 }, commandsBefore: 0, commandsAfter: 1 }],
 } as const satisfies ConditionEvidence
 const all = { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' }
@@ -69,4 +69,11 @@ describe('performance conditions', () => {
   it.each(broken)('unsets only what "%s" disproves', (_name, observed, unset) => {
     expect(verifyConditions(observed)).toEqual({ ...all, ...Object.fromEntries(unset.map(condition => [condition, 'unset'])) })
   })
+})
+
+it('holds a walking soak to the fixed pose only at its start', () => {
+  const walked: ConditionEvidence = { ...evidence, window: { ...evidence.window, kind: 'soak', before: null, after: null } }
+  expect(verifyConditions(walked).fixedPose).toBe('set')
+  expect(verifyConditions({ ...walked, start: { ...evidence.start, player: { ...player, x: 9 } } }).fixedPose).toBe('unset')
+  expect(verifyConditions({ ...evidence, window: { ...evidence.window, before: null, after: null } }).fixedPose).toBe('unset')
 })

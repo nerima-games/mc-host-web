@@ -50,6 +50,8 @@ export type ConditionEvidence = {
     readonly player: PlayerObservation | null
   } | null
   readonly window: {
+    /** `frames` holds the fixed pose around the measured frames; a `soak` walks, so only its start is fixed. */
+    readonly kind: 'frames' | 'soak'
     readonly distance: number
     readonly before: PlayerObservation | null
     readonly after: PlayerObservation | null
@@ -69,12 +71,14 @@ const atFixedPose = (player: PlayerObservation | null): player is PlayerObservat
   player !== null && near(player.x, FIXED_POSE.x) && near(player.z, FIXED_POSE.z) && near(player.pitch, FIXED_POSE.pitch)
     && near(Math.atan2(Math.sin(player.yaw), Math.cos(player.yaw)), ZERO)
 
+const heldPose = (before: PlayerObservation | null, after: PlayerObservation | null): boolean =>
+  atFixedPose(before) && atFixedPose(after) && Math.abs(after.y - before.y) <= HEIGHT_TOLERANCE
+    && !before.dead && !after.dead && before.health === after.health
+
 const fixedPose = ({ catalog, start, window }: ConditionEvidence): boolean => {
   if (!catalog?.includes(TELEPORT_OPERATION) || !start || !window) { return false }
-  const { before, after } = window
-  return start.worldSource === 'generated' && start.worldSeed === FIXED_SEED && atFixedPose(start.player)
-    && atFixedPose(before) && atFixedPose(after) && Math.abs(after.y - before.y) <= HEIGHT_TOLERANCE
-    && !before.dead && !after.dead && before.health === after.health
+  const started = start.worldSource === 'generated' && start.worldSeed === FIXED_SEED && atFixedPose(start.player)
+  return started && (window.kind === 'soak' || heldPose(window.before, window.after))
 }
 
 const freezeAdaptive = ({ catalog, window }: ConditionEvidence): boolean => {

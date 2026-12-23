@@ -75,6 +75,9 @@ export const readReadiness = async (page: Page, distance: number): Promise<{ rea
   return { near: ringReady({ columns }, around, NEIGHBOURS), ready: ringReady({ columns }, around, distance) }
 }
 
+type WindowRecording = { canvas: ReadonlyArray<CanvasObservation>; input: InputObservation | null }
+type PageRecorder = { read: () => { canvas: Array<CanvasObservation>; input: InputObservation }; stop: () => void }
+
 const INPUT_TYPES = ['click', 'keydown', 'keyup', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointermove', 'pointerup', 'wheel']
 
 /**
@@ -86,35 +89,52 @@ export const startWindowRecording = async (page: Page): Promise<void> => page.ev
   const canvas = document.querySelector('#game-canvas')
   const recorder = {
     add() {
-      this.states.push({
+      this.states.add(JSON.stringify({
         height: canvas?.getAttribute('height') ?? null,
         renderQuality: canvas?.getAttribute('data-render-quality') ?? null,
         streamRadius: canvas?.getAttribute('data-stream-radius') ?? null,
         width: canvas?.getAttribute('width') ?? null,
-      })
+      }))
     },
     handleEvent(event: Event) {
       this.input.events += 1
       if (!event.isTrusted) { this.input.untrusted += 1 }
     },
     input: { events: 0, untrusted: 0 },
-    states: [] as Array<unknown>,
+    // Only distinct states are kept, so a long recording does not grow the heap it is measured beside.
+    states: new Set<string>(),
   }
   recorder.add()
   const observer = new MutationObserver(() => { recorder.add() })
   if (canvas) { observer.observe(canvas, { attributeFilter: ['data-render-quality', 'data-stream-radius', 'height', 'width'] }) }
   for (const type of types) { window.addEventListener(type, recorder, true) }
-  Reflect.set(window, key, () => {
-    observer.disconnect()
-    for (const type of types) { window.removeEventListener(type, recorder, true) }
-    return { canvas: recorder.states, input: recorder.input }
+  Reflect.set(window, key, {
+    // Methods, not arrow properties: `tsx` wraps the latter too.
+    read() { return { canvas: [...recorder.states].map((state): unknown => JSON.parse(state)), input: { ...recorder.input } } },
+    stop() {
+      observer.disconnect()
+      for (const type of types) { window.removeEventListener(type, recorder, true) }
+    },
   })
 }, { key: RECORDER_KEY, types: INPUT_TYPES })
 
-export const stopWindowRecording = async (page: Page): Promise<{ canvas: ReadonlyArray<CanvasObservation>; input: InputObservation | null }> => page.evaluate((key) => {
-  const stop = Reflect.get(window, key) as (() => { canvas: Array<CanvasObservation>; input: InputObservation }) | undefined
-  return stop?.() ?? { canvas: [], input: null }
+/** What has been recorded so far; recording goes on. */
+export const readWindowRecording = async (page: Page): Promise<WindowRecording> => page.evaluate((key) => {
+  const recorder = Reflect.get(window, key) as PageRecorder | undefined
+  return recorder?.read() ?? { canvas: [], input: null }
 }, RECORDER_KEY)
+
+export const stopWindowRecording = async (page: Page): Promise<WindowRecording> => {
+  const recording = await readWindowRecording(page)
+  await page.evaluate((key) => { (Reflect.get(window, key) as PageRecorder | undefined)?.stop() }, RECORDER_KEY)
+  return recording
+}
+
+/** The game's own frame count, and whether the pause screen, which stops it, is up. */
+export const readGameLoop = async (page: Page): Promise<{ frames: number; paused: boolean }> => page.evaluate(() => ({
+  frames: Number(document.body.getAttribute('data-frames')),
+  paused: document.querySelector('[data-pause-action="resume"]')?.checkVisibility() ?? false,
+}))
 
 /** Moves the player with the debug command and reads the pose on both sides; the command's own result is ignored. */
 export const observeTeleport = async (page: Page, { dx, dz }: { dx: number; dz: number }): Promise<TeleportObservation & { readonly sentAt: number }> => {

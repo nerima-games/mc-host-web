@@ -10,6 +10,7 @@ import { classifyRun, frameMetrics, type Run } from '../../perf/contract'
 import { verifyConditions, type ConditionEvidence, type TeleportObservation } from '../../perf/conditions'
 import { observeTeleport, readReadiness, readCatalog, readPlayer, readStart, readStateChangingCommands, startWindowRecording, stopWindowRecording } from '../../perf/observe'
 import { outputDirectory, writeResults } from '../../perf/output'
+import { measureSoak } from './measure-soak'
 import { readPowerLog } from '../../perf/power'
 import { lookUntilReady, makeViewTurner, measureMovement, offsetOf, prepareRing, type ViewSide } from '../../perf/scenarios'
 import { verifyGpu, verifyRotation, verifyServedBuild } from '../../perf/verify'
@@ -21,10 +22,12 @@ const READINESS_POLL_MS = 100
 let outputArgs: Array<string> = []
 let baseUrl = 'http://127.0.0.1:4173/mc-host-web/'
 let smoke = false
+let soak = false
 for (let i = 2; i < process.argv.length; i += 1) {
   const arg = process.argv[i]
   if (arg === '--smoke') smoke = true
   else if (arg === '--out' && process.argv[i + 1]) outputArgs = ['--out', process.argv[++i]!]
+  else if (arg === '--scenario' && process.argv[i + 1] === 'soak') { soak = true; i += 1 }
   else if (arg === '--url' && process.argv[i + 1]) baseUrl = process.argv[++i]!
   else throw new Error(`unknown or incomplete argument: ${String(arg)}`)
 }
@@ -32,7 +35,15 @@ for (let i = 2; i < process.argv.length; i += 1) {
 const directory = outputDirectory(outputArgs)
 await mkdir(directory, { recursive: true })
 const existing = await readdir(directory)
-if (existing.some(name => /^(?:raw|checks|R[1-5](?:-\d+)?(?:\.raw)?)\.json$/.test(name))) throw new Error('output directory already contains measurement files')
+if (existing.some(name => /^(?:raw|checks|(?:R[1-6]|soak)(?:-\d+)?(?:\.raw)?)\.json$/.test(name))) throw new Error('output directory already contains measurement files')
+
+const { stdout: revision } = await execute('jj', ['--ignore-working-copy', 'log', '-r', '@-', '--no-graph', '-T', 'commit_id'])
+const commit = revision.trim()
+if (soak) {
+  if (smoke) throw new Error('--smoke does not apply to the soak scenario')
+  await measureSoak({ baseUrl, chromeArguments, commit, directory })
+  process.exit(0)
+}
 
 const snapshot = async () => {
   const [uptime, processes] = await Promise.all([
@@ -41,8 +52,6 @@ const snapshot = async () => {
   ])
   return { at: Date.now(), load: loadavg(), uptime: uptime.stdout, processes: processes.stdout.split('\n').slice(0, 21) }
 }
-const { stdout: revision } = await execute('jj', ['--ignore-working-copy', 'log', '-r', '@-', '--no-graph', '-T', 'commit_id'])
-const commit = revision.trim()
 const browser = await chromium.launch({ headless: true, channel: 'chromium', args: chromeArguments })
 const runs: Array<Run> = []
 const raw: Array<{ readonly id: 'R1' | 'R2'; readonly [key: string]: unknown }> = []
@@ -136,7 +145,7 @@ try {
           start,
           // R1 to R3 rest on the first move alone: dying during a later wait says nothing about the window.
           teleports: teleports.slice(0, 1),
-          window: { ...recording, after: playerAfter, before: playerBefore, commandsAfter, commandsBefore, distance, scenario },
+          window: { ...recording, kind: 'frames', after: playerAfter, before: playerBefore, commandsAfter, commandsBefore, distance, scenario },
         }
         const conditions = verifyConditions(evidence)
         const movementConditions = verifyConditions({ ...evidence, teleports })
