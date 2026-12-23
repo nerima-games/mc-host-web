@@ -70,7 +70,7 @@ describe('performance QA', () => {
     const source = makeWorld(0, 0)
     source.set(0, 0, 0, 0)
     source.set(16, 0, 0, 0)
-    const [resident, away] = source.chunks()
+    const [resident, away] = source.chunks().map(({ chunk }) => chunk)
     const glass = Option.getOrThrow(blockIdOf('glass'))
     const index = blockIndex(0, 200, 0)
     const known = new Map<number, DimensionChunk>([resident!, away!].map((chunk) => [chunk.coord.cx, { dimension: 'overworld', chunk }]))
