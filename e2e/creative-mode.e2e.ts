@@ -168,6 +168,7 @@ type FlightSnapshot = {
 }
 
 test('takes off with a double jump, climbs, hovers, descends, and lands', { tag: ['@ledger:survival/creative-flight'] }, async ({ page }) => {
+  await page.clock.install()
   await autoStartSessions(page)
   await page.goto('/?session=creative-flight&create=1&name=creative-flight&mode=creative')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -182,16 +183,19 @@ test('takes off with a double jump, climbs, hovers, descends, and lands', { tag:
   const ground = (await waitFor('player settles onto flat terrain', (current) => current.fall.grounded)).pose.feetPosition.y
   await page.locator('#game-canvas').click()
 
-  // The second press must land within seven simulation ticks of the first, which
-  // a loaded runner can miss, so the gesture is retried a bounded number of times.
+  // The second press must land within seven simulation ticks of the first, and one
+  // slow frame runs up to ten, so the gesture is driven on a paused clock.
   await expect(async () => {
     await page.keyboard.up('Space')
     await waitFor('player is back on the ground', (current) => current.fall.grounded)
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000)
     await page.keyboard.down('Space')
-    await page.waitForTimeout(100)
+    await page.clock.runFor(50)
     await page.keyboard.up('Space')
-    await page.waitForTimeout(100)
+    await page.clock.runFor(50)
     await page.keyboard.down('Space')
+    await page.clock.runFor(50)
+    await page.clock.resume()
     const climbed = await afterSimulatedSecond('climb after the double jump')
     expect(climbed.pose.feetPosition.y).toBeGreaterThan(ground + 2)
   }).toPass({ intervals: [500], timeout: 30_000 })
