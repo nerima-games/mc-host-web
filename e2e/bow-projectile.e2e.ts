@@ -247,50 +247,6 @@ const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<voi
 // `state === 'stuck'` — a longer, still-unresolved flight from a larger
 // overshoot under more contention. Both are downstream of correctly fixing
 // the clamp defect, not a sign it is unfixed).
-// PARKED, and NOT for a bow, physics or oracle defect — the aim is already
-// wrong before the shot is taken.
-//
-// Extracted from a CI run's trace: immediately after seeding, the pose is what
-// the fixture sets (yaw 0, pitch 0). The very next snapshot — after
-// grantPointerLock, hover() and the mouse press, before release — reads yaw
-// -1.408 and pitch -0.792, about -80.7 and -45.4 degrees, with the player
-// swimming. The arrow then lands at x 10.79, y 59, z 10.12: essentially
-// straight down beside the player's own feet, nowhere near the fixture's wall
-// at z 2. So the oracle's 'flying' prediction is correct reporting — replaying
-// the observed velocity for the observed time does not reach a wall the shot
-// was never travelling toward.
-//
-// Suspected mechanism, traced to source but NOT confirmed: grantPointerLock
-// fakes document.pointerLockElement, mc-render's input adapter flips its own
-// lock flag on that event and then accumulates every subsequent mousemove's
-// movementX/Y unconditionally (its own comment notes the automation framework
-// cannot grant real pointer lock), and hover() moves the real cursor
-// afterwards — delivering one large jump as a look delta. Five local runs of
-// that exact sequence produced yaw and pitch of exactly zero, so this does not
-// reproduce off the CI runner and the mechanism is a lead, not a conclusion.
-//
-// Candidate fix, behaviour-neutral where the bug is absent (20/20 runs, values
-// unchanged): move hover() BEFORE grantPointerLock so no real cursor movement
-// follows the fake lock. grantPointerLock is duplicated across ~16 e2e files,
-// so the fix belongs in a shared helper rather than here.
-//
-// RULED OUT, tested on CI so nobody repeats it: the missing floor block.
-// Nine QA fixtures, this one included, restored the player to a pose without
-// placing the block that pose stands on, so the player fell through unset
-// terrain and a raycast from a dropping eye height missed its target. That
-// defect was real and is fixed, it explained three other tests, and falling
-// into water would produce the 'swimming' flag this trace recorded — so it
-// was a good candidate. It is not the cause here. Un-parking this test with
-// the block in place and nothing else changed still fails on CI with the
-// identical signature: the replay predicts a still-flying arrow where the
-// browser reports it embedded. The aim defect has some other cause.
-//
-// Do NOT un-park this by widening the tolerance. A separate 171-run study
-// found the tolerance floor's stated derivation is itself wrong for this
-// fixture — the step-schedule term measures exactly zero here, because swept
-// collision computes the crossing analytically — and that the real error
-// scales with flight time. That correction is worth landing, but it is a
-// different problem from the aim, and it cannot un-park this test.
 test('charges, fires, and embeds an arrow while settling inventory wear', { tag: CATALOG_TAGS.concat('@ledger:combat/bow') }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
@@ -316,7 +272,7 @@ test('charges, fires, and embeds an arrow while settling inventory wear', { tag:
   // `isLocked` alone — verified by reading that gate — so it accepts the
   // jump as a real look delta. A genuine `requestPointerLock()` grant never
   // produces an analogous cursor teleport, so this ordering bug cannot
-  // reproduce during real play; see the fixme test below for the full trace.
+  // reproduce during real play.
   await page.locator('#game-canvas').hover()
   await grantPointerLock(page)
   await page.mouse.down({ button: 'right' })
@@ -412,7 +368,7 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   const initialArrowCount = itemCount(seeded, 'arrow')
   expect(initialArrowCount).toBeGreaterThan(0)
 
-  // Same reorder as the fixme test above, for consistency; this test does
+  // Same order as the test above, for consistency; this test does
   // not assert aim, so it was never sensitive to the bug.
   await page.locator('#game-canvas').hover()
   await grantPointerLock(page)
