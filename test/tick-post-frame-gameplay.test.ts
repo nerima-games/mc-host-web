@@ -1165,7 +1165,7 @@ describe('tick post-frame gameplay processing', () => {
     ['unloaded', { _tag: 'ChunkNotLoaded' }, 'obstructed'],
   ] as const)('uses the block above the bed when it is %s', async (_name, reading, expected) => {
     await withHarness({ useTriggered: true }, (harness) => {
-      Effect.runSync(harness.context.services.time.setTimeOfDay(InterpolationFraction(0.75)))
+      Effect.runSync(harness.context.services.time.setTimeOfDay(InterpolationFraction(0.8)))
       const reads: Array<ReturnType<typeof blockPosition>> = []
       const store = {
         ...harness.world.chunkStore,
