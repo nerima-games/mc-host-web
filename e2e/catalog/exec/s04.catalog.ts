@@ -1,5 +1,4 @@
 import { expect, type Page } from '@playwright/test'
-import type { AutopilotIntent } from '@nerima-games/mx-gameplay'
 import {
   BLOCK_TYPES,
   BREWING_FUEL_ITEM,
@@ -26,7 +25,7 @@ import {
   VANILLA_ENCHANTMENT_TABLE_RULES,
   totalExperienceAtLevel,
 } from '@nerima-games/mc-sim'
-import { enchantmentOffers } from '@nerima-games/mx-gameplay'
+import { enchantmentOffers, type AutopilotIntent } from '@nerima-games/mx-gameplay'
 import { Option, Result } from 'effect'
 
 import { centreOf } from '../../drivers/exec/screen.ts'
