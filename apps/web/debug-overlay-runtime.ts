@@ -16,6 +16,7 @@ import {
   type DomElementFactory,
   type DomNode,
 } from '@nerima-games/mx-ui'
+import type { DebugTarget } from './entrypoints/host-debug-target'
 import { type Brand, Effect, Schema } from 'effect'
 
 export type DebugOverlayRuntime<Error, Requirements> = Readonly<{
@@ -36,6 +37,7 @@ export type DebugOverlayRuntimeState = Omit<
 > & Readonly<{
   loadedChunkCount: number | undefined
   faultCount: number | undefined
+  target?: DebugTarget | undefined
 }>
 
 export const createDebugOverlayRuntime = <Error, Requirements>(
@@ -68,8 +70,9 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
     const latestGpuTimeMs = state.latestGpuTimeMs === undefined
       ? undefined
       : yield* Schema.decodeUnknownEffect(GpuTimeMillisecondsSchema)(state.latestGpuTimeMs)
+    const { target, ...observed } = state
     const snapshot: DebugOverlaySnapshot = {
-      ...state,
+      ...observed,
       loadedChunkCount,
       faultCount,
       latestGpuTimeMs,
@@ -83,6 +86,8 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
     const fps = deltaSecs === null || deltaSecs === 0
       ? null
       : yield* Schema.decodeUnknownEffect(FramesPerSecondSchema)(1 / deltaSecs)
+
+    view.renderTarget(target)
 
     // Frame timing remains readable when the player owner has no camera pose.
     view.render({

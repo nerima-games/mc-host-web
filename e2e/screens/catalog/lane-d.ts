@@ -54,6 +54,27 @@ const saveEntry = (state: 'failed' | 'retrying' | 'recovered', how: string, arra
   arrange,
 })
 
+const DEBUG_OVERLAY = '[data-screen="S20"]'
+
+const debugEntry = (state: string, blockId: number, blockName: string): ScreenEntry => ({
+  screen: 'S20',
+  state,
+  title: `S20 Debug information · ${state}`,
+  board: { png: 'docs/ux/design/png/S20-DebugF3.png', tweaks: { target: state } },
+  spec: 'docs/ux/30-screens-interrupt.md#S20',
+  how: `Start a survival session, aim at ${blockName} and press F3.`,
+  world: 'hidden',
+  root: DEBUG_OVERLAY,
+  arrange: async (page) => {
+    await startWorld(page)
+    await callQa(page, 'gameplay.setPose', blockId)
+    await lockOnCanvas(page)
+    await page.keyboard.press('F3')
+    await expect(page.locator(DEBUG_OVERLAY)).toContainText(`（${blockName}）`)
+    await freezeScreen(page)
+  },
+})
+
 export const LANE_D: readonly ScreenEntry[] = [{
   screen: 'S06',
   state: 'mining',
@@ -100,4 +121,11 @@ export const LANE_D: readonly ScreenEntry[] = [{
   await retrySave(page)
   await expect(page.locator(saveNotice('recovered'))).toBeVisible()
   await freezeScreen(page)
-})]
+}),
+  debugEntry('log', 9, 'oak_log'),
+  debugEntry('stone', 2, 'stone'),
+  debugEntry('repeater', 78, 'repeater'),
+  debugEntry('comparator', 82, 'comparator'),
+  debugEntry('wheat', 71, 'wheat_crop'),
+  debugEntry('endFrame', 88, 'end_portal_frame_filled'),
+]

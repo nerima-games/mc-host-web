@@ -1,5 +1,6 @@
 import { BrowserClockLayer } from '../clock'
 import { createDebugOverlayRuntime, type DebugOverlayRuntime } from '../debug-overlay-runtime'
+import type { DebugTarget } from './host-debug-target'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import { type MonotonicTimeSecs, type Position as Vec3, position as worldPosition, PositionAxis } from '@nerima-games/mc-kernel'
 import { makeTimeService, type WeatherState } from '@nerima-games/mc-sim'
@@ -212,6 +213,7 @@ export const createHostDebugOverlay = (context: {
   readonly time: Effect.Success<ReturnType<typeof makeTimeService>>
   readonly worldRenderer: Parameters<typeof makeDimensionChunkContext>[0]
   readonly bindToggle: PlatformAdapters['bindDebugOverlayToggle']
+  readonly readTarget: Effect.Effect<DebugTarget | undefined, unknown>
 }): {
   readonly debugOverlay: DebugOverlayRuntime<unknown, never>
   readonly dispose: () => void
@@ -229,6 +231,7 @@ export const createHostDebugOverlay = (context: {
       qualityPreset: undefined,
       biome: undefined,
       faultCount: undefined,
+      target: yield* context.readTarget,
     }
   }))
   const unbindDebugOverlayKey = context.bindToggle(() => { debugOverlay.toggle() })

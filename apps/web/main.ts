@@ -86,8 +86,12 @@ import { Context, Effect, Layer, Option, Ref, Result, Schema, Scope } from 'effe
 import { QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import {
   BlockAxis,
+  BlockId,
   blockPosition,
+  blockPositionKeyOf,
+  blockPositionOfPosition,
   blockTypeOfId,
+  EnchantmentLevel,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
 import {
@@ -101,6 +105,8 @@ import {
   EventSubscriberCapacitySchema,
   makeSimFrameState,
   makeStatisticsService,
+  cropLocationKey,
+  CropSnapshotSchema,
 } from '@nerima-games/mc-sim'
 import { MUSIC_CREDITS_URL } from './music-assets'
 import {
@@ -141,7 +147,9 @@ import {
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
   getPlayerMovementSpeedMultiplier,
+  enchantmentLevel,
   getHeldToolView,
+  miningProgressFraction,
   getSpyglassUse,
   setUseHeld,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
@@ -224,6 +232,8 @@ import {
   updateHostFurnaceState,
 } from './entrypoints/host-workstations'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
+import { debugTarget } from './entrypoints/host-debug-target'
+import { projectEnchantedItem } from './enchanted-item-state'
 import { createHostDragonState, createHostEndPortalState, createHostGameEvents, createHostWitherState, createPortalStates, endPortalFrameKey, isHostBowInteractionLocked, portalKeyOf, queueHostPlayerDamage, resetHostBowUse, resolveHostExplosionEffects, snapshotHostEndState, type QueuedPlayerDamage } from './entrypoints/host-game-events'
 import {
   IDLE_BOW_USE,
@@ -564,6 +574,34 @@ const bootGame = async (
     time,
     worldRenderer,
     bindToggle: adapters.bindDebugOverlayToggle,
+    readTarget: Effect.suspend(() => readDebugTarget()),
+  })
+  const readDebugTarget = () => Effect.gen(function* () {
+    const targeted = yield* targetedBlock()
+    if (targeted === undefined) return undefined
+    const cell = yield* Effect.fromResult(blockPositionOfPosition(targeted.position))
+    const { dimension } = (yield* world.player.snapshot).state.pose.feetPosition
+    const storage = yield* world.inventory.storageSnapshot
+    const slot = inventoryInteractionState.selectedHotbarIndex.get()
+    const enchanted = projectEnchantedItem(storage.inventory.slots[slot], storage.inventoryDurability[slot], enchantedItems.get(String(slot)))
+    const mining = inputState.miningProgress.get()
+    const { state: cropState } = yield* gameplayCommit.coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)
+    const cropKey = cropLocationKey({ dimension, position: cell })
+    const frame = endPortalFrames.get(endPortalFrameKey(cell))
+    return debugTarget({
+      language: playerSettingsWrites.applied.language,
+      position: cell,
+      block: BlockId(targeted.block),
+      heldItem: storage.inventory.slots[slot]?.item ?? null,
+      efficiencyLevel: enchanted === null ? EnchantmentLevel(0) : enchantmentLevel(enchanted, 'efficiency'),
+      miningFraction: mining !== null && mining.blockKey === blockPositionKeyOf(cell) ? miningProgressFraction(mining) : undefined,
+      comparatorMode: comparatorModes.get(leverKeyOf({ dimension, position: cell })) ?? 'compare',
+      crop: cropState.crops.find((crop) => cropLocationKey(crop) === cropKey),
+      endFrame: {
+        facing: frame?.facing,
+        filledInRoom: frame === undefined ? undefined : [...endPortalFrames.values()].filter((entry) => entry.eye).length,
+      },
+    })
   })
   // Containers are not owner state, so they are still restored locally.
   await restoreHostInitialWorld(loadedSessionState, isCreativeMode, world.inventory)
