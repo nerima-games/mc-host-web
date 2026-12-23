@@ -101,6 +101,7 @@ export const makePerfDebugNamespace = (deps: {
         deps.saveCoordinator.retainChunk({ dimension, chunk: changed })
       }), { discard: true })
       deps.markSessionDirty()
+      return null
     }))),
   }
   const marked: QaOperation<typeof cell, typeof Schema.Unknown, unknown> = {
