@@ -2,11 +2,12 @@ import { expect, type Page } from '@playwright/test'
 import type { AutopilotIntent } from '@nerima-games/mx-gameplay'
 import {
   PositionAxis,
-  StackCount,
+  RecipeGridDimension,
   VANILLA_CRAFTING_RECIPES,
   VANILLA_ITEM_TAG_MEMBERSHIPS,
   blockIdOf,
   blockPositionOfPosition,
+  craftGrid,
   position,
   type CraftingIngredient,
   type ItemType,
@@ -21,7 +22,6 @@ import { openSave } from './save-fixture'
 
 type Recipe = (typeof VANILLA_CRAFTING_RECIPES)[number]
 type Grid = Extract<AutopilotIntent, { _tag: 'Craft' }>['grid']
-type Cell = Grid['cells'][number]
 
 const FEET = { x: 8.5, y: 200, z: 8.5 }
 const TABLE = Result.getOrThrow(blockPositionOfPosition(
@@ -37,15 +37,16 @@ const pick = (ingredient: CraftingIngredient): ItemType => {
 
 /** Where the ingredients go; a shapeless recipe fills the grid from the top left. */
 const gridOf = (recipe: Recipe, side: 2 | 3): Grid => {
-  const cellOf = (ingredient: CraftingIngredient): Cell => ({ item: pick(ingredient), count: StackCount(1) })
   if (recipe._tag === 'Shaped') {
-    return {
-      width: recipe.pattern.width as Grid['width'],
-      height: recipe.pattern.height as Grid['height'],
-      cells: recipe.pattern.cells.map((cell) => cell === undefined ? undefined : cellOf(cell)),
-    }
+    const { width, height, cells } = recipe.pattern
+    const items = cells.map((cell) => cell === undefined ? undefined : pick(cell))
+    return Result.getOrThrow(craftGrid(width, height, items))
   }
-  return { width: side, height: side, cells: recipe.ingredients.map(cellOf) }
+  const items = Array.from({ length: side * side }, (_, index) => {
+    const ingredient = recipe.ingredients[index]
+    return ingredient === undefined ? undefined : pick(ingredient)
+  })
+  return Result.getOrThrow(craftGrid(RecipeGridDimension(side), RecipeGridDimension(side), items))
 }
 
 const needsTable = (recipe: Recipe): boolean => recipe.tags.some((tag) => String(tag).endsWith('crafting_table'))
