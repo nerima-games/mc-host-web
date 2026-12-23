@@ -42,7 +42,7 @@ describe('opening the routed session', () => {
       touchControls: [],
       allowsPointerLock: () => false,
       uiModalOpen: () => false,
-      pointer: { send: () => {} },
+      pointer: {} as unknown as Parameters<typeof makePlatformAdapters>[0]['pointer'],
     })).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
 
     expect(mocks.openSession).toHaveBeenLastCalledWith('world', { multiplayer })
