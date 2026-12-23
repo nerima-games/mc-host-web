@@ -117,6 +117,8 @@ const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>[
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
     seed, dimension: 'overworld',
     chunkSource: makeSessionChunkSourceFor('overworld', archive.restore, generatedChunkSource(NoiseSeed(seed))),
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   const store = world.worldgenChunkStore
   const coord = chunkCoordOfBlock(bedPosition)

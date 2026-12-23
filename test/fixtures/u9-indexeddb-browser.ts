@@ -8,7 +8,7 @@ import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSessio
 export const exerciseIndexedDb = async (): Promise<{ mapId: number | undefined; pixelsMatch: boolean; otherMaps: number; unchanged: boolean; failed: boolean }> => {
   const layer = indexedDbStorageLayer({ factory: indexedDB, databaseName: makeIdbDatabaseName(`u9-${crypto.randomUUID()}`) })
   return Effect.runPromise(Effect.gen(function* () {
-    const world = yield* makeGeneratedWorld({ dimension: 'overworld' })
+    const world = yield* makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 })
     const inventory = yield* world.inventory.storageSnapshot
     const slots = [...inventory.inventory.slots]
     const item = Result.getOrThrow(itemStack('filled_map', 1))
