@@ -1,6 +1,10 @@
+import { BlockId, ChunkAxis, blockTypeOfId, chunkCoord } from '@nerima-games/mc-kernel'
+import { NoiseSeed, blockIndex } from '@nerima-games/mc-worldgen'
+import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_PLAYER_SETTINGS, PLAYER_SETTINGS_KEY } from '../apps/web/settings'
+import { makeSessionTerrainSources } from '../apps/web/session-restoration'
 import { buildFixtureFiles, type FixtureFile, type FixtureId } from './fixtures/build'
 import { CATALOG_SESSION_ID, catalogRecords, savedWorld, type Scene } from './fixtures/catalog-save'
 
@@ -35,6 +39,24 @@ describe('catalog save', () => {
     expect(world.blockAt('overworld', { ...at, y: 101 })).toMatchObject({ block: 'air' })
     expect(world.blockAt('overworld', { x: 500, y: 100, z: 500 })).toBe('not-saved')
     expect(world.blockAt('nether', at)).toBe('not-saved')
+  })
+
+  it('fills an edited Nether chunk with the Nether terrain', () => {
+    const world = read('F01', { blocks: [{ dimension: 'nether', at: { x: 0, y: 40, z: 0 }, block: 'stone' }] })
+    const sources = makeSessionTerrainSources(NoiseSeed(world.state.seed))
+    const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
+    const generatedId = (dimension: 'nether' | 'overworld'): number =>
+      Effect.runSync(sources[dimension](coord)).blocks[blockIndex(1, 40, 1)]!
+    // The terrains differ at this block, so the check fails if the overworld generator fills the Nether.
+    expect(generatedId('nether')).not.toBe(generatedId('overworld'))
+
+    const expected = Result.getOrThrow(blockTypeOfId(BlockId(generatedId('nether'))))
+    expect(world.blockAt('nether', { x: 1, y: 40, z: 1 })).toMatchObject({ block: expected })
+  })
+
+  it('refuses a block coordinate that is not a whole number', () => {
+    expect(() => read('F01', { blocks: [{ dimension: 'overworld', at: { x: 1.5, y: 100, z: 20 }, block: 'stone' }] }))
+      .toThrow('x 1.5 is not a whole block coordinate')
   })
 
   it('keeps the chunks the fixture already holds', () => {

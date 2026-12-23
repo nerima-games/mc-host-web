@@ -16,8 +16,6 @@ import {
 import {
   NoiseSeed,
   blockIndex,
-  generatedChunkSource,
-  generatedDimensionChunkSource,
   type ChunkWithBlockStates,
   type Dimension,
 } from '@nerima-games/mc-worldgen'
@@ -32,6 +30,7 @@ import {
   type SessionHead,
   type SessionState,
 } from '../../apps/web/session-persistence'
+import { makeSessionTerrainSources } from '../../apps/web/session-restoration'
 import { loadPlayerSettings, savePlayerSettings, type PlayerSettingsV1 } from '../../apps/web/settings'
 import { defaultStateCode, type FixtureFile } from './build'
 
@@ -86,6 +85,9 @@ export type CatalogSave = {
 
 /** The chunk holding a block coordinate, and the coordinate inside that chunk. */
 const chunkAddress = (at: BlockAt): { readonly cx: number; readonly cz: number; readonly index: number } => {
+  for (const [axis, value] of [['x', at.x], ['y', at.y], ['z', at.z]] as const) {
+    if (!Number.isSafeInteger(value)) throw new Error(`catalog save: ${axis} ${String(value)} is not a whole block coordinate`)
+  }
   if (at.y < 0 || at.y >= 256) throw new Error(`catalog save: y ${String(at.y)} is outside the world`)
   const cx = Math.floor(at.x / 16)
   const cz = Math.floor(at.z / 16)
@@ -94,9 +96,7 @@ const chunkAddress = (at: BlockAt): { readonly cx: number; readonly cz: number; 
 
 /** The terrain the host generates for a chunk it has not saved (`apps/web/session-world.ts`). */
 const generatedChunk = (seed: number, dimension: Dimension, cx: number, cz: number): ChunkWithBlockStates => {
-  const source = dimension === 'end'
-    ? generatedDimensionChunkSource(NoiseSeed(seed), 'end')
-    : generatedChunkSource(NoiseSeed(seed))
+  const source = makeSessionTerrainSources(NoiseSeed(seed))[dimension]
   const generated = Effect.runSync(source(chunkCoord(ChunkAxis(cx), ChunkAxis(cz))))
   const blocks = Uint16Array.from(generated.blocks)
   return { ...generated, blocks, blockStates: Uint32Array.from(blocks, defaultStateCode) }
