@@ -219,6 +219,8 @@ export const createHostDebugOverlay = (context: {
   readonly dispose: () => void
 } => {
   const debugMount = document.createElement('div')
+  // The shell is filled by the canvas, so a mount left in the flow would lie below the screen.
+  Object.assign(debugMount.style, { position: 'absolute', top: '0', left: '0', right: '0', pointerEvents: 'none' })
   context.gameShell.appendChild(debugMount)
   const debugOverlay = createDebugOverlayRuntime(document, debugMount, Effect.gen(function* () {
     return {
