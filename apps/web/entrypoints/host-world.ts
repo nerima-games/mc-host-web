@@ -37,8 +37,8 @@ export const initializeHostWorld = async (
     ),
     makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
       // Saved worlds that recorded no spawn point were created at the origin column, so a loaded session keeps it.
-      // Without coordinates mx-gameplay searches for dry land.
-      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, ...(Option.isSome(context.loadedSession) ? { spawnX: 0.5, spawnZ: 0.5 } : {}) }),
+      // A server places its players on the origin column. Without coordinates mx-gameplay searches for dry land.
+      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, ...(Option.isSome(context.loadedSession) || context.serverSeed !== undefined ? { spawnX: 0.5, spawnZ: 0.5 } : {}) }),
     ),
     restoreEntities: (targetWorld, roster) => Effect.runSync(
       targetWorld.entities.restore(roster as Parameters<typeof targetWorld.entities.restore>[0]),
@@ -61,6 +61,7 @@ export const initializeHostOwners = async (context: {
   readonly generatedWorld: HostWorld
   readonly perfDebug: boolean
   readonly loadedSessionState: SessionState | undefined
+  readonly serverSeed?: number | undefined
   readonly initialEntities: Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>>['entities']
   readonly sessionId: string
   readonly getChunkStore: ChunkStoreRegistryApi['forDimension']
@@ -80,7 +81,7 @@ export const initializeHostOwners = async (context: {
   const { generatedWorld, loadedSessionState, failBoot } = context
   const generatedSpawnPose = await Effect.runPromise(generatedWorld.player.pose)
   const selectedSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
-  const savedSpawn = loadedSessionState?.worldSpawn
+  const savedSpawn = context.serverSeed === undefined ? loadedSessionState?.worldSpawn : undefined
   const initialSpawnPose = savedSpawn?.kind === 'known' ? { ...selectedSpawnPose, feetPosition: savedSpawn.position } : selectedSpawnPose
   const initialSpawnDimension = 'overworld'
   const time = await Effect.runPromise(makeTimeService())

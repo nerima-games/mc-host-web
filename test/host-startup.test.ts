@@ -19,10 +19,10 @@ const DEFAULT_SEED = 20260728
 // The origin column is water and dry land is three blocks away, which keeps the search short.
 const OCEAN_ORIGIN_SEED = 7
 
-const startingFeetPosition = async (loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession'], worldSeed: number) => {
+const startingFeetPosition = async (loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession'], worldSeed: number, serverSeed?: number) => {
   const failBoot = vi.fn()
   const initialized = await initializeHostWorld({
-    loadedSession, initialDimension: 'overworld', worldSeed,
+    loadedSession, initialDimension: 'overworld', worldSeed, serverSeed,
     runStorage: (() => Promise.resolve({ chunks: [] })) as Parameters<typeof initializeHostWorld>[0]['runStorage'],
     storageContext: {} as Parameters<typeof initializeHostWorld>[0]['storageContext'],
     droppedItemLifetime: createDroppedItemLifetimeTracker(),
@@ -78,6 +78,10 @@ describe('host startup', () => {
     const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState,
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'loaded-spawn-test',
       getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
+    const onServer = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState, serverSeed: 1,
+      initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'server-spawn-test',
+      getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
+    expect(onServer?.initialSpawnPose.feetPosition).toEqual((await Effect.runPromise(generatedWorld.player.pose)).feetPosition)
     expect(host).toBeDefined()
     if (host === undefined) return
     expect(await Effect.runPromise(host.worldSpawn.snapshot)).toEqual(worldSpawn)
@@ -93,6 +97,10 @@ describe('host startup', () => {
     expect(blockAt(-1)).not.toBe('water')
     expect([blockAt(0), blockAt(1)]).not.toContain('water')
     expect({ x: feet.x, z: feet.z }).not.toEqual({ x: 0.5, z: 0.5 })
+  })
+  it('starts at the origin column on a server, where the server places players', async () => {
+    const feet = await startingFeetPosition(Option.none(), OCEAN_ORIGIN_SEED, OCEAN_ORIGIN_SEED)
+    expect({ x: feet.x, z: feet.z }).toEqual({ x: 0.5, z: 0.5 })
   })
   it('keeps the origin column as the start of a saved world', async () => {
     const loaded = Option.some({ state: { seed: DEFAULT_SEED, entities: EMPTY_ENTITY_ROSTERS } })
