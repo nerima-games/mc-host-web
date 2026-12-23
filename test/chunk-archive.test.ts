@@ -109,7 +109,7 @@ describe('chunk archive', () => {
   it('sees a block placed after a resident was archived', async () => {
     const { peek, snapshot, place } = await loaded(generatedChunkSource(SEED))
     const before = await peek()
-    const copy = await snapshot()
+    const copy = structuredClone(before)
     const archive = createChunkArchive()
     archive.putSaved('overworld', before)
 
