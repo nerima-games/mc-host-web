@@ -28,7 +28,8 @@ export const initializeHostWorld = async (
       Effect.provide(makeSessionChunkSource(session, dimension, fallback), context.storageContext),
     ),
     makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
-      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY }),
+      // Explicit coordinates keep the spawn at the origin column; without them mx-gameplay searches for dry land.
+      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, spawnX: 0.5, spawnZ: 0.5 }),
     ),
     restoreEntities: (targetWorld, roster) => Effect.runSync(
       targetWorld.entities.restore(roster as Parameters<typeof targetWorld.entities.restore>[0]),

@@ -19,6 +19,7 @@ import {
   requestUseEmptyMap,
   requestEnderPearlThrow,
   requestTargetedBlockPlacement,
+  requestBlockUse,
   requestTargetedBlockUse,
   requestTargetedItemUse,
   requestTargetedPotatoPlanting,
@@ -497,6 +498,12 @@ export const runTickPostFrameGameplay = (
       console.warn('Unable to route use to an unavailable block', routeResult)
     } else if (route?.kind === 'craftingTable') {
       setInventoryOpen(true, 'craftingTable')
+      increment(state.nextBlockUseRequestId)
+      yield* requestBlockUse(
+        gameplayState,
+        `block-use-${String(state.nextBlockUseRequestId.get())}`,
+        blockPosition(Math.floor(route.at.x), Math.floor(route.at.y), Math.floor(route.at.z)),
+      )
     } else if (route?.kind === 'anvil') {
       setInventoryOpen(true, 'anvil')
     } else if (route?.kind === 'enchantingTable') {

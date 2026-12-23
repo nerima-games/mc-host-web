@@ -457,7 +457,7 @@
               "lastDamageCause": null
             },
             "time": {
-              "ticks": 1000,
+              "ticks": 7200,
               "dayLengthTicks": 24000
             },
             "weather": {
@@ -534,7 +534,7 @@
         "integrity": {
           "algorithm": "fnv1a32",
           "byteLength": 2101,
-          "checksum": "6a3c22f2"
+          "checksum": "fadc7d42"
         }
       }
     }
