@@ -625,7 +625,7 @@ export const runTickPostFrameGameplay = (
           ? yield* resolveTargetedBlock(currentChunkStore, targeting)
           : Option.none()
         const soil = Option.isSome(blockTarget)
-          ? Effect.runSync(currentChunkStore.getBlock(blockPosition(blockTarget.value.position.x, blockTarget.value.position.y, blockTarget.value.position.z)))
+          ? yield* currentChunkStore.getBlock(blockPosition(blockTarget.value.position.x, blockTarget.value.position.y, blockTarget.value.position.z))
           : undefined
         if (soil?._tag === 'Block' && typeOfBlock(soil.block) === 'farmland') {
           increment(h5aState.nextItemUseRequestId)
@@ -800,15 +800,15 @@ export const runTickPostFrameGameplay = (
   const meal = advanceEating(state.eating.get(), {
     holding: frame.useHeld && frame.canUse && !deadAfterFrame,
     slotIndex: eatingSlot,
-    item: Effect.runSync(world.inventory.snapshot).slots[eatingSlot]?.item,
-    vitals: Effect.runSync(world.vitals.snapshot),
+    item: (yield* world.inventory.snapshot).slots[eatingSlot]?.item,
+    vitals: yield* world.vitals.snapshot,
     deltaSecs,
   })
   state.eating.set(meal.eating)
   if (meal.consumed !== undefined) {
     increment(h5aState.nextItemUseRequestId)
     const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
-    yield* requestFoodUse(gameplayState, requestId, meal.consumed, Effect.runSync(world.vitals.snapshot))
+    yield* requestFoodUse(gameplayState, requestId, meal.consumed, yield* world.vitals.snapshot)
     pendingItemUses.set(requestId, { kind: 'eat', slotIndex: eatingSlot })
   }
   if (multiplayer === undefined) {

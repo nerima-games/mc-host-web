@@ -1096,7 +1096,7 @@ export const runTickPostFrame = (
               motion: {
                 onGround: groundedAfterFrame,
                 fallDistance: Schema.decodeUnknownSync(MeleeFallDistanceSchema)(
-                  Effect.runSync(Ref.get(simState.accumulatedFallDistance)),
+                  yield* Ref.get(simState.accumulatedFallDistance),
                 ),
                 // mc-sim zeroes the fall distance on a ladder, so a climber never qualifies anyway.
                 onClimbable: false,
