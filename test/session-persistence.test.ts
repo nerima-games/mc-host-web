@@ -67,6 +67,7 @@ import {
   sessionHeadKey,
   toStoredSessionState,
   type SaveSessionInput,
+  type DimensionChunk,
   type SessionHead,
   type SessionMetadata,
   type SessionState,
