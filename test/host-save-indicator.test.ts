@@ -1,3 +1,4 @@
+import { StorageError } from '@nerima-games/mc-save'
 import { expect, it, vi } from 'vitest'
 import { createHostSaveIndicator } from '../apps/web/entrypoints/host-save-indicator'
 
@@ -20,6 +21,32 @@ it('keeps failed and recovered status references until their content changes', a
   controller.render(12)
   expect(recovered).toMatchObject({ state: 'recovered' })
   expect(render.mock.calls.at(-1)![0]).toBe(recovered)
+})
+
+it.each([
+  ['QuotaExceededError', 'quota'],
+  ['SecurityError', 'permission'],
+  ['NotAllowedError', 'permission'],
+  ['UnknownError', 'other'],
+])('names the cause of a %s storage failure', async (name, reason) => {
+  const render = vi.fn()
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: undefined })
+  const error = new StorageError({ operation: 'put', cause: new DOMException('refused', name) })
+  await expect(controller.request(() => Promise.reject(error), false)).rejects.toBe(error)
+  controller.render(0)
+  expect(render.mock.calls[0]![0]).toMatchObject({ state: 'failed', reason })
+})
+
+it('names the last successful save once there is one', async () => {
+  const render = vi.fn()
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: undefined })
+  await expect(controller.request(() => Promise.reject(new Error('failed')), false)).rejects.toThrow('failed')
+  controller.render(0)
+  expect(render.mock.calls.at(-1)![0]).not.toHaveProperty('time')
+  await controller.request(async () => {}, false)
+  await expect(controller.request(() => Promise.reject(new Error('failed again')), false)).rejects.toThrow('failed again')
+  controller.render(1)
+  expect(render.mock.calls.at(-1)![0]).toMatchObject({ state: 'failed', time: expect.any(String), relative: expect.any(String) })
 })
 
 it('does not start or show a suspended save', async () => {

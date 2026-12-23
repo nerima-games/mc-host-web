@@ -3,11 +3,19 @@ import { IDLE_SAVE_STATUS, ScreenNumberSchema, UiMessageTextSchema, UiQaMillisec
 import { Effect, Schema } from 'effect'
 import { browserClock } from '../clock'
 import { createHostSaveRetry } from './host-save-retry'
-import { formatRetryIn, initialHostSaveState, transitionHostSave, type HostSaveEvent } from './host-save-state'
+import { formatLastSaved, formatRetryIn, initialHostSaveState, transitionHostSave, type HostSaveEvent, type HostSaveFailureReason } from './host-save-state'
 
 const text = Schema.decodeUnknownSync(UiMessageTextSchema)
 const number = Schema.decodeUnknownSync(ScreenNumberSchema)
 const milliseconds = Schema.decodeUnknownSync(UiQaMillisecondsSchema)
+
+const PERMISSION_ERROR_NAMES: ReadonlySet<string> = new Set(['SecurityError', 'NotAllowedError'])
+
+const failureReason = (error: unknown): HostSaveFailureReason => {
+  if (!(error instanceof StorageError)) return 'other'
+  if (isQuotaExceeded(error)) return 'quota'
+  return error.cause instanceof DOMException && PERMISSION_ERROR_NAMES.has(error.cause.name) ? 'permission' : 'other'
+}
 
 export const createHostSaveIndicator = (context: {
   readonly render: (status: SaveStatus, language: UiLanguage, now: UiQaMilliseconds) => void
@@ -34,7 +42,15 @@ export const createHostSaveIndicator = (context: {
     if (state.phase === 'failed') {
       const retryIn = text(formatRetryIn((state.nextRetryAt ?? nowSecs) - nowSecs))
       if (status.state !== 'failed' || status.reason !== state.reason || status.retryIn !== retryIn) {
-        status = saveStatus({ state: 'failed', reason: state.reason, retryIn }, milliseconds(nowSecs * 1000))
+        const failed = { state: 'failed', reason: state.reason, retryIn } as const
+        // Nothing has been saved since boot until the first success, so there is no last save to name.
+        const saved = state.lastSavedAt === undefined
+          ? undefined
+          : formatLastSaved(context.language(), state.lastSavedAt, Effect.runSync(browserClock.wallClockEpochMillis))
+        status = saveStatus(
+          saved === undefined ? failed : { ...failed, time: text(saved.time), relative: text(saved.relative) },
+          milliseconds(nowSecs * 1000),
+        )
       }
     } else if (state.phase === 'retrying') {
       if (status.state !== 'retrying' || status.chunk !== state.chunk || status.total !== state.total) {
@@ -63,7 +79,7 @@ export const createHostSaveIndicator = (context: {
           status = saveStatus({ state: 'recovered', time: text(time) }, milliseconds(now() * 1000))
         }
       }, (error: unknown) => {
-        transition({ type: 'failure', now: now(), reason: error instanceof StorageError && isQuotaExceeded(error) ? 'quota' : 'other' })
+        transition({ type: 'failure', now: now(), reason: failureReason(error) })
         if (state.nextRetryAt !== undefined) gate.failed(state.nextRetryAt)
         throw error
       }).finally(() => { inFlight = undefined })
