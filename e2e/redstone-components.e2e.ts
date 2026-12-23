@@ -5,6 +5,7 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { observedPressurePlateContact, type PressurePlateObservation } from '../apps/web/pressure-plate-observation'
+import { QA_REDSTONE_PLATE_WIRE } from '../apps/web/qa-fixtures'
 
 const CATALOG_TAGS = catalogTags('redstone-components')
 
@@ -69,6 +70,17 @@ test('redstone components place, activate, tick, and emit host transitions', { t
     pressurePlateLamp: 79,
   })
 
+  // The fixture blocks reach the circuit on the next frame; until then the wire reads as no component.
+  await waitForSimulationProgress(
+    page,
+    () => callQaWithFrames<number | null>(page, 'redstone.powerAt', QA_REDSTONE_PLATE_WIRE),
+    (level) => level !== null,
+    { description: 'redstone wire joins the circuit' },
+  )
+  expect(await callQa<number | null>(page, 'redstone.powerAt', QA_REDSTONE_PLATE_WIRE)).toBe(0)
+  const floorBelowWire = { ...QA_REDSTONE_PLATE_WIRE, y: QA_REDSTONE_PLATE_WIRE.y - 1 }
+  expect(await callQa<number | null>(page, 'redstone.powerAt', floorBelowWire)).toBeNull()
+
   const canvas = page.locator('#game-canvas')
   await canvas.hover()
   await page.evaluate(() => {
@@ -92,8 +104,9 @@ test('redstone components place, activate, tick, and emit host transitions', { t
   await waitForSimulationProgress(
     page,
     () => readRedstoneSnapshot(page),
-    (snapshot) => snapshot.door === 107 && snapshot.poweredRail,
-    { description: 'redstone branch button (door + powered rail)' },
+    // The dispenser fires two redstone ticks after the door opens.
+    (snapshot) => snapshot.door === 107 && snapshot.poweredRail && (snapshot.trigger?.includes('dispenser:') ?? false),
+    { description: 'redstone branch button (door + powered rail + dispenser)' },
   )
   expect((await callQa<RedstoneSnapshot>(page, 'gameplay.redstoneFixturesSnapshot')).trigger)
     .toContain('dispenser:')
