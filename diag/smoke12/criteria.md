@@ -92,3 +92,10 @@ O nothing changed; A e2e/helpers/session.ts refuses the lock; B is A plus antial
 Predictions: an arm matters when its interval against pooled deny+deny2 excludes 0. A candidate is sufficient when its
 real #12 passes 6 of 6 on every machine; one failure refutes it. If B fails, the plan must name main-thread work from
 the denyprof profile and the denynosave/denybefore150 sizes.
+
+# Fifth stage (registered after run 51256567171, before its own run)
+
+Candidate C is the plan's proposal: session.ts refuses the lock and browser-preview.ts forks the frame with
+PreventSchedulerYield; antialiasing is untouched. Order O C C O, three repeats, retries 0, on three runners, with the
+performance-budget specs included. C is refuted for #12 by a single #12 failure on any runner. performance-budget never
+clicks the canvas, so only the frame change can move it; its pass counts are reported without a sufficiency claim.
