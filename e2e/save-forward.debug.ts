@@ -4,6 +4,8 @@ import { startGameSession } from './helpers/session'
 import { E2E_PERF_DEBUG_BASE_URL } from '../playwright.config'
 
 test.use({ baseURL: E2E_PERF_DEBUG_BASE_URL })
+// A retry would take the CI shard past its job limit and lose every other result in it.
+test.describe.configure({ retries: 0 })
 
 const RENDER_DISTANCE = 5
 const RESIDENT_CHUNKS = (RENDER_DISTANCE * 2 + 1) ** 2
@@ -46,7 +48,7 @@ const teleport = (page: Page, dx: number): Promise<unknown> =>
   }, dx)
 
 test('moving into new chunks keeps the heap bounded and keeps edits', async ({ page }) => {
-  test.setTimeout(45 * 60_000)
+  test.setTimeout(12 * 60_000)
   const saveFailures: Array<string> = []
   page.on('console', (message) => {
     if (message.type() === 'error' && message.text().includes('session persistence failed')) saveFailures.push(message.text())
@@ -70,6 +72,8 @@ test('moving into new chunks keeps the heap bounded and keeps edits', async ({ p
     await teleport(page, CHUNK_BLOCKS)
     await expect.poll(() => canvasNumber(page, 'data-chunks-streamed-in'), { timeout: 120_000 })
       .toBeGreaterThanOrEqual(streamedIn + CHUNKS_PER_STEP)
+    // Leaves the growth in the log when a run times out before the final reading.
+    if ((step + 1) % 10 === 0) console.log(JSON.stringify({ step: step + 1, before, now: await retainedBytes(client) }))
   }
   await callQa(page, 'persistence.flush')
   const after = await retainedBytes(client)
