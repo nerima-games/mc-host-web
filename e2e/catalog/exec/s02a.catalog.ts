@@ -100,9 +100,11 @@ const mine = async (page: Page, block: BlockType, slot: number, limitTicks: numb
   await page.mouse.down({ button: 'left' })
   try {
     const started = await snapshot(page)
+    let previousFrame = started
     let present = started
     let current = started
     while (current.target.block === idOf(block) && ticks(current) - ticks(started) <= limitTicks) {
+      if (ticks(current) > ticks(present)) previousFrame = present
       present = current
       current = await snapshot(page)
     }
@@ -112,7 +114,9 @@ const mine = async (page: Page, block: BlockType, slot: number, limitTicks: numb
     while (broke && ticks(settled) - ticks(current) < 4) settled = await snapshot(page)
     return {
       broke,
-      atLeast: Math.max(0, ticks(present) - ticks(started)),
+      // The break request is applied on the frame after mining completes, so a block still seen
+      // on one frame only shows that mining had not completed by the frame before it.
+      atLeast: Math.max(0, ticks(previousFrame) - ticks(started)),
       atMost: ticks(current) - ticks(before),
       drops: gained(before, settled),
     }
