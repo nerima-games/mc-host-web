@@ -17,6 +17,7 @@ import type { InputAction, InputServiceApi, InputSnapshot } from '@nerima-games/
 import type { Effect } from 'effect'
 
 import type { ChunkRenderFailure, DimensionChunkContext } from '../chunk-streaming'
+import type { DropRequest } from './basic-controls'
 import type { MultiplayerRuntime } from '../multiplayer-client'
 import type { PlayerSettingsV1 } from '../settings'
 import type { OwnerBackedWorld } from '../owner-backed-services'
@@ -42,6 +43,7 @@ export type H5aFrameInputResult = {
   readonly canUse: boolean
   readonly useTriggered: boolean
   readonly useHeld: boolean
+  readonly dropRequest: DropRequest | undefined
   readonly looked: boolean
 }
 
@@ -259,7 +261,7 @@ export type H5aMovementContext = {
     | 'nextItemUseRequestId'
   >
   readonly playerApi: Pick<OwnerBackedWorld['player'], 'pose' | 'dimension' | 'moveTo'>
-  readonly simState: Pick<SimFrameState, 'isGrounded' | 'movementIntent' | 'jumpIntent' | 'physicsConfig' | 'velocity'>
+  readonly simState: Pick<SimFrameState, 'isGrounded' | 'movementIntent' | 'jumpIntent' | 'sneakIntent' | 'flightAllowed' | 'flight' | 'physicsConfig' | 'velocity'>
   readonly currentChunkStore: Pick<GeneratedWorld<MobBehaviour>['chunkStore'], 'getBlock'>
   readonly blockPosition: H5aTickContext['blockPosition']
   readonly eyeLevelOffset: H5aTickContext['eyeLevelOffset']
@@ -267,6 +269,7 @@ export type H5aMovementContext = {
   readonly mountedVehicleId: H5aTickContext['mountedVehicleId']
   readonly vehicleById: H5aTickContext['vehicleById']
   readonly advanceSwimming: H5aTickContext['advanceSwimming']
+  readonly isCreativeMode: H5aTickContext['isCreativeMode']
   readonly presentSwimmingState: H5aTickContext['presentSwimmingState']
   readonly simPhysicsConfig: H5aTickContext['simPhysicsConfig']
   readonly sprintSpeedMPerSec: H5aTickContext['sprintSpeedMPerSec']

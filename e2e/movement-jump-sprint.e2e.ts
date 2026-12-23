@@ -168,10 +168,11 @@ const SPEED_SAMPLE_SIMULATED_SECS = 1.0
  */
 const holdForwardForSimulatedSpan = async (
   page: Page,
-  sprinting: boolean,
+  gait: 'walk' | 'sprint' | 'sneak',
 ): Promise<{ readonly distance: number; readonly elapsedSecs: number; readonly speed: number }> => {
   const settled = await settleOnFlatGround(page)
-  if (sprinting) await page.keyboard.down('ControlLeft')
+  const modifier = { walk: undefined, sprint: 'ControlLeft', sneak: 'ShiftLeft' }[gait]
+  if (modifier !== undefined) await page.keyboard.down(modifier)
   await page.keyboard.down('KeyW')
 
   // Start the span once the player is demonstrably already moving, not at
@@ -191,17 +192,17 @@ const holdForwardForSimulatedSpan = async (
     page,
     () => snapshotWithFrames(page),
     (current) => horizontalDistance(settled.pose.feetPosition, current.pose.feetPosition) > 0.5,
-    { description: `${sprinting ? 'sprint' : 'walk'} phase reaches steady motion` },
+    { description: `${gait} phase reaches steady motion` },
   )
   const startElapsed = moving.environmentalContact.simulationElapsedSecs
   const after = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
     (current) => current.environmentalContact.simulationElapsedSecs - startElapsed >= SPEED_SAMPLE_SIMULATED_SECS,
-    { description: `${sprinting ? 'sprint' : 'walk'} phase accumulates ${String(SPEED_SAMPLE_SIMULATED_SECS)} simulated seconds` },
+    { description: `${gait} phase accumulates ${String(SPEED_SAMPLE_SIMULATED_SECS)} simulated seconds` },
   )
   await page.keyboard.up('KeyW')
-  if (sprinting) await page.keyboard.up('ControlLeft')
+  if (modifier !== undefined) await page.keyboard.up(modifier)
   const distance = horizontalDistance(moving.pose.feetPosition, after.pose.feetPosition)
   const elapsedSecs = after.environmentalContact.simulationElapsedSecs - startElapsed
   return { distance, elapsedSecs, speed: distance / elapsedSecs }
@@ -212,8 +213,8 @@ test('holding the bound Sprint key increases movement speed over walking alone',
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.locator('#game-canvas').click()
 
-  const walk = await holdForwardForSimulatedSpan(page, false)
-  const sprint = await holdForwardForSimulatedSpan(page, true)
+  const walk = await holdForwardForSimulatedSpan(page, 'walk')
+  const sprint = await holdForwardForSimulatedSpan(page, 'sprint')
 
   expect(walk.distance).toBeGreaterThan(0)
   expect(walk.elapsedSecs).toBeGreaterThanOrEqual(SPEED_SAMPLE_SIMULATED_SECS)
@@ -238,4 +239,16 @@ test('holding the bound Sprint key increases movement speed over walking alone',
   // differently-shaped single frame of overshoot on a much slower runner.
   expect(ratio).toBeGreaterThan(1.27)
   expect(ratio).toBeLessThan(1.34)
+})
+
+test('holding the bound Sneak key slows the player below walking speed', { tag: ['@ledger:survival/movement'] }, async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await page.locator('#game-canvas').click()
+
+  const walk = await holdForwardForSimulatedSpan(page, 'walk')
+  const sneak = await holdForwardForSimulatedSpan(page, 'sneak')
+
+  expect(sneak.speed).toBeGreaterThan(0)
+  expect(sneak.speed / walk.speed).toBeLessThan(0.5)
 })

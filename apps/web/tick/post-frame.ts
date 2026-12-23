@@ -8,6 +8,7 @@ import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainM
 import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
+import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -469,6 +470,28 @@ export const runTickPostFrame = (
       }
       if (damageResult._tag === 'Damaged' || damageResult._tag === 'Broken') {
         markSessionDirty()
+      }
+    }
+
+    // After the pending mining wear, so a tool is worn before it leaves the inventory.
+    if (frame.dropRequest !== undefined) {
+      const thrown = throwSelectedItem({
+        slotIndex: h5aState.selectedHotbarIndex.get(),
+        storage: Effect.runSync(world.inventory.storageSnapshot),
+        restoreStorage: (storage) => Effect.runSync(world.inventory.restoreStorage(storage)),
+        pose: Effect.runSync(playerApi.pose),
+        dimension: Effect.runSync(playerApi.dimension),
+        currentTick: ticksTotal,
+        isSolid: cellSolidity(isGameplayBlockSolid),
+        customNames,
+        enchantedItems,
+        droppedItemMetadata,
+        droppedItemMetadataKey,
+        spawnDroppedItem: (drop) => Effect.runSync(spawnDroppedItems(entityManager, [drop]))[0]!,
+      }, frame.dropRequest)
+      if (thrown) {
+        markSessionDirty()
+        renderPlayerUi()
       }
     }
 
