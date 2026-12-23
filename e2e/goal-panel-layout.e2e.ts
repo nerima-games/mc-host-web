@@ -69,6 +69,7 @@ test('the goal panel stays clear of the HUD and the control guide', async ({ pag
     { width: 1440, height: 900 },
     { width: 1280, height: 720 },
     { width: 800, height: 320 },
+    { width: 568, height: 320 },
     { width: 320, height: 568 },
   ])
 })
@@ -80,6 +81,7 @@ test.describe('with touch controls', () => {
     await expectPanelClear(page, [
       { width: 844, height: 390 },
       { width: 667, height: 375 },
+      { width: 568, height: 320 },
       { width: 390, height: 844 },
       { width: 320, height: 568 },
     ])

@@ -411,6 +411,18 @@
         }
       }
 
+      /* Narrow and short with touch: the only room below the crosshair is between the
+         movement buttons (190px wide) and the action buttons (136px wide). */
+      @media (max-width: 599px) and (max-height: 499px) {
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          box-sizing: border-box;
+          left: calc(max(18px, env(safe-area-inset-left)) + 196px) !important;
+          right: calc(max(18px, env(safe-area-inset-right)) + 142px);
+          bottom: 4px;
+          width: auto !important;
+        }
+      }
+
       /* Too narrow to show the control guide and the goal panel side by side; the panel
          returns once the guide is dismissed. */
       @media (max-width: 719px) {
