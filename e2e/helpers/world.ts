@@ -24,7 +24,11 @@ export const observeAt = async (page: Page, x: number, z: number): Promise<Reado
 }
 
 export const stateChangesOf = (page: Page): Promise<number> =>
-  page.evaluate(() => (Reflect.get(window, '__NERIMA_GAMES_QA__') as { readonly stateChangingQaCommands: number }).stateChangingQaCommands)
+  page.evaluate(() => {
+    const transport = window.__NERIMA_GAMES_QA__
+    if (transport === undefined) throw new Error('missing QA transport')
+    return transport.stateChangingQaCommands
+  })
 
 export const recordStateChanges = (testInfo: TestInfo, changes: number): void => {
   testInfo.annotations.push({ type: 'qa-state-changes', description: String(changes) })
