@@ -395,6 +395,9 @@ export const makePlatformAdapters = async (deps: {
       draw: (camera: Parameters<WorldRenderer['draw']>[0]): ReturnType<WorldRenderer['draw']> => renderer.draw(camera).pipe(
         Effect.tap(() => Effect.sync(() => { redraw = renderer.draw(camera) })),
       ),
+      resize: (width: number, height: number) => renderer.resize(width, height).pipe(
+        Effect.andThen(Effect.suspend(() => Effect.orDie(redraw))),
+      ),
       dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(heldTool.dispose))),
     })),
   )
@@ -431,7 +434,7 @@ export const makePlatformAdapters = async (deps: {
   // the resize listener is here rather than in mc-render — mc-render ships no
   // `lib.DOM` and could not add one.
   window.addEventListener('resize', () => {
-    Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight).pipe(Effect.andThen(Effect.suspend(() => redraw))))
+    Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight))
   })
 
   return {
