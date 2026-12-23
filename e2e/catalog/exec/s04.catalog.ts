@@ -5,12 +5,14 @@ import {
   PositionAxis,
   RecipeGridDimension,
   VANILLA_CRAFTING_RECIPES,
+  VANILLA_FUEL_RULES,
   VANILLA_ITEM_TAG_MEMBERSHIPS,
   VANILLA_SMELTING_RECIPES,
   blockIdOf,
   blockPositionOfPosition,
   craftGrid,
   position,
+  type BlockType,
   type CraftingIngredient,
   type ItemType,
 } from '@nerima-games/mc-kernel'
@@ -182,15 +184,32 @@ const openFurnace = async (page: Page): Promise<void> => {
   await expect(page.locator('[data-furnace-slot="input"]')).toBeVisible()
 }
 
-/** A furnace slot takes one of the item in hand per click, so it is selected before the screen opens. */
-const feed = async (page: Page, hotbar: number, slot: 'input' | 'fuel', item: ItemType): Promise<void> => {
+/**
+ * A furnace slot takes one of the item in hand per click, so it is selected before the screen opens.
+ * The screen is left open.
+ */
+const feed = async (page: Page, hotbar: number, slot: 'input' | 'fuel', item: ItemType, count = 1): Promise<void> => {
   await page.keyboard.press(`Digit${String(hotbar + 1)}`)
   await openFurnace(page)
-  await page.locator(`[data-furnace-slot="${slot}"]`).click()
+  for (let inserted = 0; inserted < count; inserted += 1) await page.locator(`[data-furnace-slot="${slot}"]`).click()
   await expect.poll(() => inventoryCount(page, item)).toBe(0)
+}
+
+const closeFurnace = async (page: Page): Promise<void> => {
   await page.keyboard.press('KeyE')
   await expect(page.locator('#inventory-root')).toBeHidden()
 }
+
+/** A furnace world holding `inputs` of an item in the first slot and one fuel in the second. */
+const openFurnaceSave = async (page: Page, block: BlockType, input: ItemType, inputs: number, fuel: ItemType) =>
+  openSave(page, [{ item: input, count: inputs }, { item: fuel, count: 1 }], {
+    blocks: [
+      [8, 199, 8, Option.getOrThrow(blockIdOf('stone'))],
+      [TABLE.x, TABLE.y, TABLE.z, Option.getOrThrow(blockIdOf(block))],
+    ],
+    feetPosition: FEET,
+    ticks: 6000,
+  })
 
 for (const recipe of VANILLA_SMELTING_RECIPES) {
   for (const station of recipe.stations) {
@@ -199,17 +218,10 @@ for (const recipe of VANILLA_SMELTING_RECIPES) {
       const type = BLOCK_TYPES.find((candidate) => candidate === station)
       expect(type, `the game has no ${station} block`).toBeDefined()
       const { input } = recipe
-      await openSave(page, [{ item: input, count: 1 }, { item: 'coal', count: 1 }], {
-        blocks: [
-          [8, 199, 8, Option.getOrThrow(blockIdOf('stone'))],
-          [TABLE.x, TABLE.y, TABLE.z, Option.getOrThrow(blockIdOf(type!))],
-        ],
-        feetPosition: FEET,
-        ticks: 6000,
-      })
+      await openFurnaceSave(page, type!, input, 1, 'coal')
       await feed(page, 0, 'input', input)
+      await closeFurnace(page)
       await feed(page, 1, 'fuel', 'coal')
-      await openFurnace(page)
       // An empty output slot ignores the click, so it is clicked until the item is cooked.
       await expect.poll(async () => {
         await page.locator('[data-furnace-slot="output"]').click()
@@ -217,4 +229,37 @@ for (const recipe of VANILLA_SMELTING_RECIPES) {
       }, { intervals: [2_000], timeout: recipe.cookTimeSecs * 3_000 }).toBe(recipe.output.count)
     })
   }
+}
+
+const COOK_SECS = 10
+const MAX_STACK = 64
+
+for (const { fuel, burnTimeSecs } of VANILLA_FUEL_RULES) {
+  test(`t2/G-05 burns ${fuel} for ${String(burnTimeSecs)} seconds`, { tag: '@catalog:t2/G-05' }, async ({ page }) => {
+    const cooked = Math.floor(burnTimeSecs / COOK_SECS)
+    // One input more than the fuel can cook, so running out of input does not end the count.
+    const inputs = Math.min(cooked + 1, MAX_STACK)
+    await openFurnaceSave(page, 'furnace', 'cobblestone', inputs, fuel)
+    await feed(page, 0, 'input', 'cobblestone', inputs)
+    await closeFurnace(page)
+    const lit = Date.now()
+    await feed(page, 1, 'fuel', fuel)
+    const burn = page.locator('[data-mx-ui="furnace-burn-progress"]')
+    await expect(burn).not.toHaveAttribute('aria-valuenow', '0')
+    const output = page.locator('[data-furnace-slot="output"]')
+    if (cooked >= MAX_STACK) {
+      await expect.poll(async () => {
+        await output.click()
+        return inventoryCount(page, 'stone')
+      }, { intervals: [2_000], timeout: COOK_SECS * 3_000 }).toBeGreaterThan(0)
+      test.skip(true, 'not checked: the full burn time, which outlasts a test and a stack of input')
+    }
+    await expect(burn).toHaveAttribute('aria-valuenow', '0', { timeout: (burnTimeSecs * 2 + 30) * 1_000 })
+    // The game cannot run faster than the clock, so an earlier end means a shorter burn.
+    expect(Date.now() - lit).toBeGreaterThanOrEqual(burnTimeSecs * 900)
+    // The gauge rounds to whole percents and reads 0 just before the flame is out.
+    await page.waitForTimeout(5_000)
+    await output.click()
+    await expect.poll(() => inventoryCount(page, 'stone')).toBe(cooked)
+  })
 }
