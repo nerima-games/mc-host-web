@@ -1,10 +1,12 @@
 import { expect, type Page } from '@playwright/test'
 import type { AutopilotIntent } from '@nerima-games/mx-gameplay'
 import {
+  BLOCK_TYPES,
   PositionAxis,
   RecipeGridDimension,
   VANILLA_CRAFTING_RECIPES,
   VANILLA_ITEM_TAG_MEMBERSHIPS,
+  VANILLA_SMELTING_RECIPES,
   blockIdOf,
   blockPositionOfPosition,
   craftGrid,
@@ -171,3 +173,48 @@ for (const recipe of VANILLA_CRAFTING_RECIPES) {
 test('t2/G-03 not covered', { tag }, () => {
   test.skip(true, 'not checked: the other items an ingredient accepts, crafting everything at once with a shift click, crafting in multiplayer')
 })
+
+const openFurnace = async (page: Page): Promise<void> => {
+  await ensurePointerLock(page)
+  await lookAtPoint(page, centreOf(TABLE))
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up({ button: 'right' })
+  await expect(page.locator('[data-furnace-slot="input"]')).toBeVisible()
+}
+
+/** A furnace slot takes one of the item in hand per click, so it is selected before the screen opens. */
+const feed = async (page: Page, hotbar: number, slot: 'input' | 'fuel', item: ItemType): Promise<void> => {
+  await page.keyboard.press(`Digit${String(hotbar + 1)}`)
+  await openFurnace(page)
+  await page.locator(`[data-furnace-slot="${slot}"]`).click()
+  await expect.poll(() => inventoryCount(page, item)).toBe(0)
+  await page.keyboard.press('KeyE')
+  await expect(page.locator('#inventory-root')).toBeHidden()
+}
+
+for (const recipe of VANILLA_SMELTING_RECIPES) {
+  for (const station of recipe.stations) {
+    test(`t2/G-04 smelts ${String(recipe.id)} in a ${station}`, { tag: '@catalog:t2/G-04' }, async ({ page }) => {
+      // A recipe may name a station the game has no block for.
+      const type = BLOCK_TYPES.find((candidate) => candidate === station)
+      expect(type, `the game has no ${station} block`).toBeDefined()
+      const { input } = recipe
+      await openSave(page, [{ item: input, count: 1 }, { item: 'coal', count: 1 }], {
+        blocks: [
+          [8, 199, 8, Option.getOrThrow(blockIdOf('stone'))],
+          [TABLE.x, TABLE.y, TABLE.z, Option.getOrThrow(blockIdOf(type!))],
+        ],
+        feetPosition: FEET,
+        ticks: 6000,
+      })
+      await feed(page, 0, 'input', input)
+      await feed(page, 1, 'fuel', 'coal')
+      await openFurnace(page)
+      // An empty output slot ignores the click, so it is clicked until the item is cooked.
+      await expect.poll(async () => {
+        await page.locator('[data-furnace-slot="output"]').click()
+        return inventoryCount(page, recipe.output.item)
+      }, { intervals: [2_000], timeout: recipe.cookTimeSecs * 3_000 }).toBe(recipe.output.count)
+    })
+  }
+}
