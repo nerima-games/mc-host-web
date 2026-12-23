@@ -4,7 +4,7 @@ import { annotateQaStateChanges } from '../e2e/catalog/cases/measured.ts'
 // The measuring fixture runs inside the browser through page.evaluate; here the
 // page's globals are stubbed so that its own counter code is what runs.
 
-type Stub = { seen: readonly { stateChangingQaCommands?: number }[]; stored?: string }
+type Stub = { seen?: readonly { stateChangingQaCommands?: number }[]; stored?: string }
 
 const page = (stub: Stub) => ({
   evaluate: async (read: (key: string) => number, key: string): Promise<number> => {
@@ -44,6 +44,13 @@ describe('annotateQaStateChanges', () => {
     await annotateQaStateChanges([page({ seen: [{ stateChangingQaCommands: 5 }] }), failing], annotations)
     expect(annotations.map((note) => note.type)).toEqual(['qa-state-changes-unreadable'])
     expect(annotations[0]!.description).toContain('SecurityError')
+  })
+
+  it('reports no count for a page that was never instrumented, instead of 0', async () => {
+    const annotations: { type: string; description?: string }[] = []
+    await annotateQaStateChanges([page({})], annotations)
+    expect(annotations.map((note) => note.type)).toEqual(['qa-state-changes-unreadable'])
+    expect(annotations[0]!.description).toContain('not instrumented')
   })
 
   it('keeps an annotation the test wrote itself', async () => {

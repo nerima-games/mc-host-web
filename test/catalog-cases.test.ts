@@ -158,6 +158,20 @@ describe('verification catalog cases', () => {
     }
   })
 
+  // One passing test without the fixture has no QA count, and the converter then publishes nothing.
+  it('has every tagged catalog executor take its test from the measuring fixture', () => {
+    const tagged = readdirSync('e2e/catalog/exec', { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => join('e2e/catalog/exec', name))
+      .filter((file) => /@catalog:|catalogTags\(/.test(readFileSync(file, 'utf8')))
+    expect(tagged.length).toBeGreaterThan(0)
+    for (const file of tagged) {
+      const text = readFileSync(file, 'utf8')
+      expect({ file, measured: /import \{[^}]*\btest\b(?! as)[^}]*\} from '(\.\.\/)+cases\/measured(\.ts)?'/.test(text) }).toEqual({ file, measured: true })
+      expect({ file, playwright: /import \{[^}]*\btest\b[^}]*\} from '@playwright\/test'/.test(text) }).toEqual({ file, playwright: false })
+    }
+  })
+
   it('refuses a source without a stream table instead of assigning nothing', () => {
     expect(() => buildCases('# Verification catalog\n')).toThrow('stream table has no row for')
   })
