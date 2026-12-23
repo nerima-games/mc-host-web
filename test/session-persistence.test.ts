@@ -75,7 +75,7 @@ import {
   sessionOpenFailureMessage,
   sessionOpenNotice,
 } from '../apps/web/session-restoration'
-import { coordOf, dimensionChunk, sessionState, stoneStack, validCrops } from './fixtures/session-state'
+import { chunk, coordOf, dimensionChunk, sessionState } from './fixtures/session-state'
 
 const fixtureEnvelopeText = (name: string): string =>
   readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
