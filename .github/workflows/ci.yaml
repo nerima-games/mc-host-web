@@ -412,5 +412,19 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Probe UX#5 with the dry-land spawn
+        if: matrix.ux == '05'
+        run: |
+          sed -i 's/, spawnX: 0.5, spawnZ: 0.5//' apps/web/entrypoints/host-world.ts
+          git diff --stat
+
       - name: Run one nightly UX spec
         run: pnpm exec playwright test --config playwright.nightly.config.ts "e2e/nightly/ux-${{ matrix.ux }}-"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tmp-nightly-ux-${{ matrix.ux }}
+          path: test-results/
+          retention-days: 3
