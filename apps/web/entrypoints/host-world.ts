@@ -1,7 +1,7 @@
 import type { HostBootFailure } from './host-boot'
 import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
-import { AngleRadians, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockAxis, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { makeSessionChunkSource, type SessionState } from '../session-persistence'
@@ -17,13 +17,21 @@ import { makeHostWorldWrite } from '../world-write-port'
 type HostWorld = GeneratedWorld<MobBehaviour>
 type HostWorldInitialization = Parameters<typeof initializeSessionWorld<HostWorld>>[0]
 
+export const locateNewWorldSpawn: HostWorldInitialization['locateNewWorldSpawn'] = ({ seed, chunkSource }) =>
+  Effect.runPromise(Effect.gen(function* () {
+    const world = yield* makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension: 'overworld' })
+    const { feetPosition } = yield* world.player.pose
+    return { x: BlockAxis(Math.floor(feetPosition.x)), z: BlockAxis(Math.floor(feetPosition.z)) }
+  }))
+
 export const initializeHostWorld = async (
-  context: Omit<HostWorldInitialization, 'loadSavedChunks' | 'makeWorld' | 'restoreEntities' | 'snapshotEntities'> &
+  context: Omit<HostWorldInitialization, 'loadSavedChunks' | 'locateNewWorldSpawn' | 'makeWorld' | 'restoreEntities' | 'snapshotEntities'> &
     Pick<PlatformAdapters, 'runStorage' | 'storageContext'>,
   failBoot: HostBootFailure,
 ): Promise<(Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>> & { readonly loadedSessionState: SessionState | undefined }) | undefined> => {
   const result = await initializeSessionWorld<HostWorld>({
     ...context,
+    locateNewWorldSpawn,
     loadSavedChunks: (session, dimension, fallback) => context.runStorage(
       Effect.provide(makeSessionChunkSource(session, dimension, fallback), context.storageContext),
     ),

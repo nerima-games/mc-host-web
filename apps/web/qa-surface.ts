@@ -1411,11 +1411,17 @@ export const makeQaSurface = (
   const { audio: audioRuntime, audioBackend, browserClock } = audio
   const { getStopBrowserPreview } = lifecycle
 
-  const restorePlayer = (pose: QaPose, dimension: Dimension) => playerApi.restore({
-    feetPosition: qaPosition(pose.feetPosition),
-    yawRadians: AngleRadians(pose.yawRadians),
-    pitchRadians: AngleRadians(pose.pitchRadians),
-  }, dimension)
+  // Fixtures read and write blocks around their pose right away, and it can be far from where the player was.
+  // A move into another dimension loads nothing here: its chunks are not the current ones yet.
+  const restorePlayer = (pose: QaPose, dimension: Dimension) => Effect.gen(function* () {
+    const context = getCurrentChunkContext()
+    if (context.dimension === dimension) yield* streamAround(context, pose.feetPosition.x, pose.feetPosition.z)
+    yield* playerApi.restore({
+      feetPosition: qaPosition(pose.feetPosition),
+      yawRadians: AngleRadians(pose.yawRadians),
+      pitchRadians: AngleRadians(pose.pitchRadians),
+    }, dimension)
+  })
 
   const targetingContext = {
     coordinator: commit.coordinator,

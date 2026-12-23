@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Result } from 'effect'
+import { Array as Arr, Option, Result } from 'effect'
 import { BlockAxis } from '@nerima-games/mc-kernel'
 import { bonusChestChunkSource, bonusChestPlan } from './bonus-chest'
 import {
@@ -12,7 +12,6 @@ import { EntitySerial, type EntitySerialExhausted } from '@nerima-games/mc-sim'
 import {
   isDroppedItemBehaviour,
   isHostileMobSnapshot,
-  makeGeneratedWorld,
   repairRoster,
   type GameplayEntityRoster,
   type MobBehaviour,
@@ -31,13 +30,6 @@ import {
   type SessionState,
 } from './session-persistence'
 import { makeSessionChunkSourceFor, makeSessionTerrainSources } from './session-restoration'
-
-const newWorldSpawnColumn = (seed: number, chunkSource: ChunkSource): Promise<{ readonly x: BlockAxis; readonly z: BlockAxis }> =>
-  Effect.runPromise(Effect.gen(function* () {
-    const world = yield* makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension: 'overworld' })
-    const { feetPosition } = yield* world.player.pose
-    return { x: BlockAxis(Math.floor(feetPosition.x)), z: BlockAxis(Math.floor(feetPosition.z)) }
-  }))
 
 const SAVED_DIMENSIONS: ReadonlyArray<Dimension> = ['overworld', 'nether', 'end']
 
@@ -108,6 +100,8 @@ export const initializeSessionWorld = async <
   readonly initialDimension: Dimension
   readonly worldSeed: number
   readonly bonusChestEnabled?: boolean
+  /** The column a new world spawns in over this terrain; the bonus chest is placed beside it. */
+  readonly locateNewWorldSpawn: (input: { readonly seed: number; readonly chunkSource: ChunkSource }) => Promise<{ readonly x: BlockAxis; readonly z: BlockAxis }>
   /** The seed a multiplayer server announced; it owns the world and wins over a saved seed. */
   readonly serverSeed?: number | undefined
   readonly loadSavedChunks: (
@@ -132,7 +126,7 @@ export const initializeSessionWorld = async <
   const activeSeed = context.serverSeed ?? savedSeed ?? context.worldSeed
   const terrain = makeSessionTerrainSources(NoiseSeed(activeSeed))
   const bonusChest = context.bonusChestEnabled === true && Option.isNone(context.loadedSession) && context.serverSeed === undefined
-    ? bonusChestPlan(activeSeed, await newWorldSpawnColumn(activeSeed, terrain.overworld))
+    ? bonusChestPlan(activeSeed, await context.locateNewWorldSpawn({ seed: activeSeed, chunkSource: terrain.overworld }))
     : Option.none()
   const sources = {
     overworld: Option.isSome(bonusChest) ? bonusChestChunkSource(activeSeed, bonusChest.value) : terrain.overworld,
