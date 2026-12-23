@@ -31,6 +31,8 @@ type SnapshotContext = {
   readonly vehicles: () => ReadonlyArray<Vehicle>
   readonly mountedVehicleId: () => string | undefined
   readonly end: () => SessionState['end']
+  readonly statistics: Effect.Effect<NonNullable<SessionState['statistics']>>
+  readonly endingSeen: () => boolean
   readonly enchantmentSeed: () => number
   readonly customNames: ReadonlyMap<string, string>
   readonly enchantedItems: ReadonlyMap<string, unknown>
@@ -86,6 +88,8 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     brewing: yield* context.brewing,
     statusEffects: yield* context.statusEffects(),
     wither: context.wither(),
+    statistics: yield* context.statistics,
+    endingSeen: context.endingSeen(),
     fishing: context.fishing(),
     // An unoccupied vehicle's `occupant` is `undefined` (see
     // vehicleById/boardVehicle call sites), not an absent

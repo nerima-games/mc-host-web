@@ -66,8 +66,7 @@ describe('H4b main.ts wiring', () => {
     expect(mainSource).toContain('const dialogs = createHostDialogState()')
     expect(multiplayerClientContext).toContain('inventoryOpen: dialogs.inventoryOpen,')
     expect(multiplayerClientContext).toContain('multiplayerChat,')
-    expect(multiplayerClientContext).toContain('multiplayerChatForm,')
-    expect(multiplayerClientContext).toContain('multiplayerChatInput,')
+    expect(multiplayerClientContext).toContain('recordChat: netOverlay.recordChat,')
     expect(multiplayerClientContext).toContain('get multiplayerHandshakeComplete() { return multiplayerHandshakeComplete }')
 
     const runtimeSetup = mainSource.slice(runtimeCreation, runtimeDestructure)
@@ -123,7 +122,7 @@ describe('H4b main.ts wiring', () => {
     const tickStart = positionOf(frameInputSource, 'export const runTickFrameInput = (')
     const tickInput = frameInputSource.slice(
       tickStart,
-      positionOf(frameInputSource, 'if (!dead && !state.inventoryOpen.get() && !state.tradeOpen.get())', tickStart),
+      positionOf(frameInputSource, 'if (!dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get()) {', tickStart),
     )
     const deadGate = positionOf(tickInput, '!dead &&')
     const bowGate = positionOf(tickInput, '!context.bowInteractionLocked()')

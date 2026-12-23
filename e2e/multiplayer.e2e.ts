@@ -804,16 +804,19 @@ test('synchronizes two Creative browser sessions through the authoritative serve
     await expect.poll(async () => (await snapshot(bob.page)).ignitionTarget.block).toBe(0)
 
     const chatPayload = '<img src=x onerror=alert(1)> hello'
-    await alice.page.locator('#multiplayer-chat-input').fill(chatPayload)
-    await alice.page.locator('#multiplayer-chat-form button').click()
+    await alice.page.locator('#game-canvas').focus()
+    await alice.page.keyboard.press('KeyT')
+    const chatInput = alice.page.getByTestId('input-S19-chat')
+    await chatInput.fill(chatPayload)
+    await chatInput.press('Enter')
     await expect(bob.page.locator('#multiplayer-chat-log li').last()).toHaveText(
       `<Alice> ${chatPayload}`,
     )
     await expect(bob.page.locator('#multiplayer-chat-log img')).toHaveCount(0)
 
     for (let index = 0; index < 51; index += 1) {
-      await alice.page.locator('#multiplayer-chat-input').fill(`bounded message ${index}`)
-      await alice.page.locator('#multiplayer-chat-form button').click()
+      await chatInput.fill(`bounded message ${index}`)
+      await chatInput.press('Enter')
     }
     await expect(bob.page.locator('#multiplayer-chat-log li')).toHaveCount(50)
     await expect(bob.page.locator('#multiplayer-chat-log li').first()).toHaveText(
