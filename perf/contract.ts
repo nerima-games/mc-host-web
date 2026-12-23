@@ -1,3 +1,5 @@
+import { type Direction, movementVerdict } from './readiness.ts'
+import type { ChunkUploadState } from '@nerima-games/mc-render'
 import type { Environment } from './environment'
 
 const ZERO = 0
@@ -6,20 +8,19 @@ const TWO = 2
 const FIVE = 5
 const EIGHT = 8
 const SIXTY = 60
+const R5_THRESHOLD = 1.5
 const MILLISECONDS = 1000
 const P99 = 0.99
 const LOWER_WORST = 0.9
 const UPPER_WORST = 1.1
 const MAX_AGE_HOURS = 48
-const MAX_AGE = MAX_AGE_HOURS * SIXTY * SIXTY * MILLISECONDS
+export const MAX_AGE: number = MAX_AGE_HOURS * SIXTY * SIXTY * MILLISECONDS
 const R1_THRESHOLD = 65
 const R2_THRESHOLD = 41.7
 const R3_THRESHOLD = 50
 
 export type RenderObservation = {
-  readonly columns: Readonly<Record<string, 'pending' | 'uploaded' | 'empty'>>
-  readonly submittedFrames: number
-  readonly completedFrames: number
+  readonly columns: Readonly<Record<string, ChunkUploadState>>
 }
 
 export type PerfConditions = {
@@ -30,12 +31,16 @@ export type PerfConditions = {
 }
 
 export type Run = {
-  readonly id: 'R1' | 'R2' | 'R3' | 'R4' | 'R5'
+  readonly id: 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6'
   readonly distance?: typeof FIVE | typeof EIGHT
   readonly commit: string
   readonly runId: string
   readonly measuredAt: number
   readonly value: number
+  /** Errors, crashes and corrupt saves seen during a soak; only R5 and R6 have them. */
+  readonly observedFailures?: number
+  /** Seconds per direction; only R4 has them, and `value` is the slowest. */
+  readonly movement?: Readonly<Record<Direction, number>>
   readonly gpu: 'unverified' | 'verified'
   readonly scenario: 'unverified' | 'verified'
   readonly servedBuildVerified: boolean
@@ -49,6 +54,17 @@ export const classifyRun = (run: Run): 'invalid' | 'reference' | 'eligible' => {
   if (run.environment.backend !== 'metal' || run.gpu !== 'verified' || run.scenario !== 'verified' || !run.servedBuildVerified
     || (['fixedPose', 'freezeAdaptive', 'teleport', 'realInput'] as const).some(key => run.conditions[key] !== 'set')) { return 'reference' }
   return 'eligible'
+}
+
+/**
+ * Whether a run takes part in a verdict. A run that saw a failure takes part
+ * whatever its conditions and scenario say, because leaving it out would let the
+ * sound runs pass alone; it still has to come from the real target.
+ */
+export const countsTowardsVerdict = (run: Run): boolean => {
+  const classification = classifyRun(run)
+  if (classification !== 'reference') { return classification === 'eligible' }
+  return (run.observedFailures ?? ZERO) > ZERO && run.environment.backend === 'metal' && run.gpu === 'verified' && run.servedBuildVerified
 }
 
 export const frameMetrics = (timestamps: ReadonlyArray<number>): { fps: number; p99: number } | undefined => {
@@ -105,39 +121,61 @@ const definitions = [
   { id: 'R3', threshold: '≤ 50 ms', title: 'フレーム時間 p99', unit: 'ms' },
   { id: 'R4', threshold: '≤ 5 s', title: '移動後の描画完了時間', unit: 's' },
   { id: 'R5', threshold: '≤ 1.5 倍', title: '2時間後のヒープ比', unit: '倍' },
+  { id: 'R6', threshold: '= 0 件', title: 'エラー、クラッシュ、壊れた保存の数', unit: '件' },
 ] as const
 
+const distinctRuns = (group: ReadonlyArray<Run>): boolean =>
+  group.length === FIVE && group.every(run => run.runId) && new Set(group.map(run => run.runId)).size === FIVE
+
 const aggregate = (group: ReadonlyArray<Run>, limit: number, direction: 'min' | 'max'): Summary => {
-  if (group.length !== FIVE || group.some(run => !run.runId) || new Set(group.map(run => run.runId)).size !== FIVE) { return { verdict: 'unmeasurable' } }
+  if (!distinctRuns(group)) { return { verdict: 'unmeasurable' } }
   return summarize(group.map(run => run.value), limit, direction)
 }
 
-const summarizeR3 = (eligible: ReadonlyArray<Run>): Summary => {
-  const groups = [FIVE, EIGHT].map(distance => aggregate(eligible.filter(run => run.distance === distance), R3_THRESHOLD, 'max'))
+/** Both distances need their own five runs before either can decide. */
+const summarizeDistances = (eligible: ReadonlyArray<Run>, judge: (group: ReadonlyArray<Run>) => Summary): Summary => {
+  const groups = [FIVE, EIGHT].map(distance => judge(eligible.filter(run => run.distance === distance)))
   if (groups.some(group => group.verdict === 'unmeasurable')) { return { verdict: 'unmeasurable' } }
   const value = Math.max(...groups.map(group => group.value!))
   if (groups.some(group => group.verdict === 'fail')) { return { value, verdict: 'fail' } }
   return { value, verdict: 'pass' }
 }
 
+// Stricter than the median rule: every direction of all five runs has to be inside the limit.
+const judgeMovement = (group: ReadonlyArray<Run>): Summary => {
+  if (!distinctRuns(group)) { return { verdict: 'unmeasurable' } }
+  const verdict = movementVerdict(group.map(run => run.movement ?? {}))
+  if (verdict === 'unmeasurable') { return { verdict } }
+  return { value: Math.max(...group.map(run => run.value)), verdict }
+}
+
+// One observed failure decides on its own: waiting for five runs would hide it.
+const judgeFailures = (group: ReadonlyArray<Run>): Summary => {
+  const value = group.reduce((sum, run) => sum + run.value, ZERO)
+  if (value > ZERO) { return { value, verdict: 'fail' } }
+  if (!distinctRuns(group)) { return { verdict: 'unmeasurable' } }
+  return { value, verdict: 'pass' }
+}
+
 const exclusionReason = (matches: ReadonlyArray<Run>, now: number, commit: string): string => {
   const exclusions = []
   if (matches.some(run => !run.valid)) { exclusions.push('無効（電源ログまたは測定失敗）') }
-  if (matches.some(run => classifyRun(run) === 'reference')) { exclusions.push('参考値（条件未設定または GPU が Metal でない等）') }
+  if (matches.some(run => classifyRun(run) === 'reference' && !countsTowardsVerdict(run))) { exclusions.push('参考値（条件未設定または GPU が Metal でない等）') }
   if (matches.some(run => run.commit !== commit)) { exclusions.push('別 commit') }
   if (matches.some(run => run.measuredAt > now || now - run.measuredAt > MAX_AGE)) { exclusions.push('48 時間超過または未来の測定') }
   return exclusions.join('、')
 }
 
-const summaryFor = (id: string, eligible: ReadonlyArray<Run>): Summary => {
-  if (id === 'R1') { return aggregate(eligible, R1_THRESHOLD, 'min') }
-  if (id === 'R2') { return aggregate(eligible, R2_THRESHOLD, 'min') }
-  if (id === 'R3') { return summarizeR3(eligible) }
-  return { verdict: 'unmeasurable' }
+const JUDGES: Readonly<Record<Run['id'], (eligible: ReadonlyArray<Run>) => Summary>> = {
+  R1: eligible => aggregate(eligible, R1_THRESHOLD, 'min'),
+  R2: eligible => aggregate(eligible, R2_THRESHOLD, 'min'),
+  R3: eligible => summarizeDistances(eligible, group => aggregate(group, R3_THRESHOLD, 'max')),
+  R4: eligible => summarizeDistances(eligible, judgeMovement),
+  R5: eligible => aggregate(eligible, R5_THRESHOLD, 'max'),
+  R6: judgeFailures,
 }
 
-const reasonFor = (id: string, matches: ReadonlyArray<Run>, { summary, exclusions }: { summary: Summary; exclusions: string }): string => {
-  if (id === 'R4' || id === 'R5') { return '操作経路なし。未実施。' }
+const reasonFor = (matches: ReadonlyArray<Run>, { summary, exclusions }: { summary: Summary; exclusions: string }): string => {
   if (!matches.length) { return '測定結果がありません。' }
   if (summary.verdict === 'unmeasurable') { return `件数不足。条件を満たす5回がありません。${exclusions}` }
   if (summary.verdict === 'fail') { return '基準を超えた。' }
@@ -146,8 +184,8 @@ const reasonFor = (id: string, matches: ReadonlyArray<Run>, { summary, exclusion
 
 export const checks = ({ runs, now, commit }: { readonly runs: ReadonlyArray<Run>; readonly now: number; readonly commit: string }): ReadonlyArray<{ readonly id: string; readonly title: string; readonly group: 'perf'; readonly owner: string; readonly verdict: 'missing' | 'unmeasurable' | 'pass' | 'fail'; readonly value?: number; readonly unit: string; readonly threshold: string; readonly reason: string; readonly evidence: ReadonlyArray<{ readonly kind: 'json'; readonly path: string }>; readonly testRef: { readonly file: string }; readonly measuredAt: string }> => definitions.map(definition => {
   const matches = runs.filter(run => run.id === definition.id)
-  const eligible = matches.filter(run => classifyRun(run) === 'eligible' && run.commit === commit && run.measuredAt <= now && now - run.measuredAt <= MAX_AGE)
-  const summary = summaryFor(definition.id, eligible)
+  const eligible = matches.filter(run => countsTowardsVerdict(run) && run.commit === commit && run.measuredAt <= now && now - run.measuredAt <= MAX_AGE)
+  const summary = JUDGES[definition.id](eligible)
   const evidence: Array<{ kind: 'json'; path: string }> = []
   let verdict: 'missing' | Summary['verdict'] = 'missing'
   if (matches.length) {
@@ -161,7 +199,7 @@ export const checks = ({ runs, now, commit }: { readonly runs: ReadonlyArray<Run
     id: `perf/${definition.id}`,
     measuredAt: new Date(now).toISOString(),
     owner: 'mc-host-web',
-    reason: reasonFor(definition.id, matches, { exclusions: exclusionReason(matches, now, commit), summary }),
+    reason: reasonFor(matches, { exclusions: exclusionReason(matches, now, commit), summary }),
     testRef: { file: 'test/perf-contract.test.ts' },
     ...(typeof summary.value === 'number' && { value: summary.value }),
     verdict,

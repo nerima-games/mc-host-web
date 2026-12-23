@@ -1,10 +1,14 @@
 import { StackCount, blockIdOf, itemStack, type BlockId } from '@nerima-games/mc-kernel'
-import { castFishing } from '@nerima-games/mx-gameplay'
-import { Effect, Option, Ref, Result } from 'effect'
+import { CropSnapshotSchema, EntitySerial, emptyBrewingState } from '@nerima-games/mc-sim'
+import { castFishing, emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import { createHostRespawn, restoreHostRespawnLocation } from '../apps/web/entrypoints/host-respawn'
 import { createHostFishingState } from '../apps/web/entrypoints/host-fishing'
 import { createHostVehicleState } from '../apps/web/entrypoints/host-vehicles'
+import { initializeHostOwners } from '../apps/web/entrypoints/host-world'
+import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, type SessionState } from '../apps/web/session-persistence'
+import { emptySessionFields } from './fixtures/u9-session'
 import { createHostSwimmingState, initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
 import { createHostProjectileState, initialProjectileRuntimeState } from '../apps/web/projectile-runtime'
 import { createHostEyeOfEnderState, initialEyeOfEnderRuntimeState } from '../apps/web/eye-of-ender-runtime'
@@ -78,7 +82,38 @@ const makeRespawn = (bedBlock: BlockId) => {
   return { context, bed, projectile, eye, fishing, swimming, sleep, vehicle, presentSwimmingState, markSessionDirty, restore, dismount, getBlock }
 }
 
+const reopenHost = async (dimension: SessionState['dimension']) => {
+  // Built like the host builds it, which pins a new world's spawn to the origin column.
+  const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension, spawnX: 0.5, spawnZ: 0.5 }))
+  const loadedSessionState: SessionState = {
+    ...emptySessionFields, seed: 8675309, dimension,
+    player: await Effect.runPromise(generatedWorld.player.pose),
+    storage: await Effect.runPromise(generatedWorld.inventory.storageSnapshot),
+    containerStorage: await Effect.runPromise(generatedWorld.inventory.containerStorageSnapshot),
+    vitals: await Effect.runPromise(generatedWorld.vitals.snapshot),
+    time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
+    redstone: { levers: [] }, furnaces: [], portals: [],
+    crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
+    entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+    statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
+  }
+  const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState,
+    initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'reopened-respawn-test',
+    getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot: vi.fn() })
+  if (host === undefined) throw new Error('host owners were not initialized')
+  return host
+}
+
 describe('host respawn state', () => {
+  it.each(['overworld', 'nether', 'end'] as const)('respawns at the overworld spawn after reopening a save made in the %s', async (dimension) => {
+    const reopened = await reopenHost(dimension)
+    const newWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const host = makeRespawn(Option.getOrThrow(blockIdOf('stone')))
+    host.sleep.respawnLocation.set(null)
+    createHostRespawn({ ...host.context, initialSpawnPose: reopened.initialSpawnPose, initialSpawnDimension: reopened.initialSpawnDimension })()
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith(await Effect.runPromise(newWorld.player.pose), 'overworld')
+  })
+
   it.each([
     { block: 'bed', valid: true },
     { block: 'stone', valid: false },

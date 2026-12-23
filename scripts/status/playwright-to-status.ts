@@ -11,7 +11,7 @@ type Suite = { specs?: Spec[]; suites?: Suite[] }
 type Report = { suites: Suite[] }
 type Step = { id: string; title: string; atMs: number; durationMs: number; verdict: 'pass' | 'fail' }
 type Check = {
-  id: string; title: string; group: string; owner: string; verdict: 'pass' | 'fail' | 'missing'
+  id: string; title: string; group: string; owner: string; verdict: 'pass' | 'fail' | 'missing' | 'unmeasurable'
   evidence: never[]; testRef: { file: string; line: number }; measuredAt: string
   reason?: string; value?: string | number; threshold?: string; unit?: string; steps?: Step[]
 }
@@ -127,42 +127,91 @@ export const convert = (reports: Report[], workflow: 'ci' | 'nightly' | 'release
   return workflow === 'nightly' ? [...checks, ...catalogChecks(reports, measuredAt)] : checks
 }
 
-export const qaStateChanges = (reports: Report[], unmeasured: string[] = []): number | undefined => {
+export type QaFailure = { id: string; file: string; line: number; title: string; reason: string }
+export type QaCount =
+  | { kind: 'counted'; total: number; unmeasured: string[] }
+  | { kind: 'no-targets' }
+  | { kind: 'invalid'; failures: QaFailure[] }
+
+// A passed tagged test must carry a valid count; a failed or skipped one may lack it,
+// and its ID is then reported as unmeasured.
+export const qaStateChanges = (reports: Report[]): QaCount => {
   let total = 0
   let tagged = false
+  const unmeasured: string[] = []
+  const failures: QaFailure[] = []
   for (const report of reports) for (const spec of report.suites.flatMap(collect)) {
     const ids = (spec.tags ?? []).map(checkId).filter((id): id is string => id !== undefined)
     if (ids.length === 0) continue
+    const fail = (reason: string): void => {
+      failures.push({ id: ids.join(', '), file: `e2e/${spec.file}`, line: spec.line, title: spec.title, reason })
+    }
     for (const test of spec.tests) {
       tagged = true
       const raw = annotations(test).filter((note) => note.type === 'qa-state-changes').at(-1)?.description
       if (raw === undefined) {
-        if (test.status === 'expected' && test.results.every((result) => result.status === 'passed')) return undefined
-        unmeasured.push(...ids)
+        if (test.status === 'expected' && test.results.every((result) => result.status === 'passed')) fail('qa-state-changes 注記が無い')
+        else unmeasured.push(...ids)
         continue
       }
-      if (!/^[0-9]+$/.test(raw)) return undefined
+      if (!/^[0-9]+$/.test(raw)) {
+        fail(`qa-state-changes の値が数ではない: ${raw}`)
+        continue
+      }
       const count = Number(raw)
-      if (!Number.isSafeInteger(count) || !Number.isSafeInteger(total + count)) return undefined
+      if (!Number.isSafeInteger(count) || !Number.isSafeInteger(total + count)) {
+        fail(`qa-state-changes の値が桁あふれ: ${raw}`)
+        continue
+      }
       total += count
     }
   }
-  return tagged ? total : undefined
+  if (failures.length > 0) return { kind: 'invalid', failures }
+  return tagged ? { kind: 'counted', total, unmeasured } : { kind: 'no-targets' }
+}
+
+const annotate = (failures: QaFailure[]): void => {
+  for (const failure of failures) {
+    const message = `${failure.id} ${failure.title}: ${failure.reason}`
+      .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+    console.log(`::error file=${failure.file},line=${failure.line}::${message}`)
+  }
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [workflow, output, ...files] = process.argv.slice(2)
-  if ((workflow !== 'ci' && workflow !== 'nightly' && workflow !== 'release') || output === undefined || files.length === 0) {
-    throw new Error('Usage: playwright-to-status.ts <ci|nightly|release> <output> <report...>')
-  }
-  const reports = files.map((file) => JSON.parse(readFileSync(file, 'utf8')) as Report)
-  const unmeasured: string[] = []
-  const qa = qaStateChanges(reports, unmeasured)
-  if (unmeasured.length > 0) console.log(`::notice::QA count unavailable for: ${[...new Set(unmeasured)].join(', ')}`)
-  if (qa === undefined) {
-    console.log('::notice::Missing or invalid qa-state-changes annotation; status was not published')
+  const argv = process.argv.slice(2)
+  const readReports = (files: string[]): Report[] => files.map((file) => JSON.parse(readFileSync(file, 'utf8')) as Report)
+  const [workflow, output, ...files] = argv
+  if (workflow === 'check') {
+    // Only the QA counts are judged here; a run with no tagged test passes.
+    if (argv.length < 2) throw new Error('Usage: playwright-to-status.ts check <report...>')
+    const qa = qaStateChanges(readReports(argv.slice(1)))
+    if (qa.kind === 'invalid') {
+      annotate(qa.failures)
+      process.exitCode = 1
+    }
   } else {
-    writeFileSync(output, JSON.stringify(convert(reports, workflow, new Date().toISOString()), null, 2))
-    writeFileSync(`${output}.qa`, String(qa))
+    if ((workflow !== 'ci' && workflow !== 'nightly' && workflow !== 'release') || output === undefined || files.length === 0) {
+      throw new Error('Usage: playwright-to-status.ts <ci|nightly|release> <output> <report...> | check <report...>')
+    }
+    const reports = readReports(files)
+    const qa = qaStateChanges(reports)
+    if (qa.kind === 'invalid') {
+      annotate(qa.failures)
+      process.exitCode = 1
+    } else if (qa.kind === 'no-targets') {
+      // A nightly run with no tagged test is an empty run and publishes no checks.
+      if (workflow === 'nightly') {
+        writeFileSync(output, '[]')
+        writeFileSync(`${output}.qa`, '0')
+      } else {
+        console.log(`::error::No test carries a status check tag in the ${workflow} reports; status was not published`)
+        process.exitCode = 1
+      }
+    } else {
+      if (qa.unmeasured.length > 0) console.log(`::notice::QA count unavailable for: ${[...new Set(qa.unmeasured)].join(', ')}`)
+      writeFileSync(output, JSON.stringify(convert(reports, workflow, new Date().toISOString()), null, 2))
+      writeFileSync(`${output}.qa`, String(qa.total))
+    }
   }
 }

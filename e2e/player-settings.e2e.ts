@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { PLAYER_SETTINGS_KEY } from '../apps/web/settings'
-import { startGameSession } from './helpers/session'
+import { autoStartSessions, startGameSession } from './helpers/session'
 
 const CATALOG_TAGS = catalogTags('player-settings')
 
@@ -152,6 +152,7 @@ test('settings dialog stays within a narrow mobile viewport', { tag: CATALOG_TAG
 })
 
 test('rapid setting changes finish saving before title navigation', { tag: CATALOG_TAGS }, async ({ page }) => {
+  await autoStartSessions(page)
   await page.goto('/')
   await page.locator('[data-menu-entry="settings"]').click()
 

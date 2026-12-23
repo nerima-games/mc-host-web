@@ -7,6 +7,16 @@ import { createHostDialogState, createHostWorkstations, type HostWorkstationsCon
 import { EMPTY_NATIVE_INPUT_QUEUE } from '../apps/web/native-input-queue'
 import { TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 
+// The brewing screen needs a real DOM; this file only observes the dialog state around it.
+vi.mock('@nerima-games/mx-ui', async (importOriginal) => {
+  const { Result } = await import('effect')
+  return {
+    ...await importOriginal<typeof import('@nerima-games/mx-ui')>(),
+    applyUiLanguage: () => Result.void,
+    createBrewingScreen: () => ({ render: () => Result.void }),
+  }
+})
+
 class ElementStub {
   hidden = false
   inert = false
@@ -106,6 +116,8 @@ describe('host-owned state', () => {
       getBrewingProtocolFailure: () => undefined,
       readBrewing: () => ({ fuel: undefined, fuelCharges: 0, bottles: [], ingredient: undefined, brewProgressSecs: 0 }),
       isMultiplayer: () => false,
+      getLanguage: () => 'ja',
+      inventory: { snapshot: Effect.succeed({ slots: [] }) },
       setInventoryOpen: (open: boolean) => dialogs.inventoryOpen.set(open),
       renderCrosshair: () => {},
       syncTouchControls: () => {},

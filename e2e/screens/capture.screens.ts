@@ -4,7 +4,8 @@ import path from 'node:path'
 import { devices, expect, test, type Page } from '@playwright/test'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
-import { captureStableScreen, readVisibleText } from '../helpers/screens'
+import { countInternalIds } from '../helpers/internal-ids'
+import { captureStableScreen, readVisibleText, screenRootSelector } from '../helpers/screens'
 import { SCREEN_CATALOG, SCREEN_CATALOG_COMPLETE, type ScreenEntry } from './catalog'
 import { approvalCaption, approvedBaseline, compareImages, ImageDimensionsMismatch } from './compare'
 
@@ -49,11 +50,13 @@ const readOptional = async (file: string): Promise<Buffer | undefined> => {
 }
 
 const setLanguage = async (page: Page, language: 'ja' | 'en'): Promise<void> => {
-  await page.locator('[data-language]').evaluate((element, value) => {
-    const select = element as HTMLSelectElement
-    select.value = value
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+  const result = await page.evaluate(async (value) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown>
+    }
+    return qa.dispatch('screens.debug', 'setLanguage', value)
   }, language)
+  expect(result).toMatchObject({ _tag: 'Success' })
   await expect(page.locator('html')).toHaveAttribute('lang', language)
 }
 
@@ -76,13 +79,14 @@ for (const entry of SCREEN_CATALOG) {
       return results.every((faces) => faces.length > 0 && faces.every((face) => face.status === 'loaded'))
     })
     if (!fontsLoaded) result.fontFailures += 1
+    const root = screenRootSelector(entry.screen, entry.state, entry.root)
     for (const language of LANGUAGES) {
       await setLanguage(page, language)
       for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport)
         const id = screenCheckId(entry, language, viewport.width)
         const name = `${entry.screen}-${entry.state}-${language}-${viewport.width}`
-        const screenshot = await captureStableScreen(page, entry.screen, entry.state, entry.world)
+        const screenshot = await captureStableScreen(page, root, `${entry.screen}/${entry.state}`, entry.world)
         const evidence: Check['evidence'] = [{ kind: 'image', path: await writeEvidence(`${name}-actual.png`, screenshot), caption: '今' }]
         const baselinePath = path.join('e2e/screens/__baseline__', entry.screen, entry.state, `${language}-${viewport.width}.png`)
         if (process.env['SCREENS_UPDATE'] === '1') {
@@ -116,8 +120,8 @@ for (const entry of SCREEN_CATALOG) {
         result.checks.push({ ...screenCheck(entry, id, measuredAt), verdict, ...(reason === undefined ? {} : { reason }), ...(value === undefined ? {} : { value }), evidence })
         const text = await readVisibleText(page)
         if (text.kind === 'missing') result.textMissing = true
-        else result.internalIds += text.text.reduce((count, line) => count + [...line.matchAll(/(^|\s)[a-z0-9_]+:[a-z0-9_]+|\b[a-z]+_[a-z_]+\b/g)].length, 0)
-        const structure = await page.locator(`[data-screen="${entry.screen}"][data-screen-state="${entry.state}"]`).first().evaluate((root) => JSON.stringify(Array.from(root.querySelectorAll('*'), (node) => [node.tagName, node.getAttribute('role'), node.getAttribute('data-mx-ui')])))
+        else result.internalIds += countInternalIds(text.text)
+        const structure = await page.locator(root).first().evaluate((root) => JSON.stringify(Array.from(root.querySelectorAll('*'), (node) => [node.tagName, node.getAttribute('role'), node.getAttribute('data-mx-ui')])))
         if (language === 'ja') japaneseStructures.set(viewport.width, structure)
         else if (structure !== japaneseStructures.get(viewport.width)) result.localizationFailures += 1
       }

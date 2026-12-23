@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # status-publish skips a run that is no longer the head of main, and merges keep
+  # moving the head; the daily run publishes the head once it has finished.
+  schedule:
+    - cron: "41 17 * * *"
 
 # A shared group drops its pending run even without cancel-in-progress, so every
 # run other than a pull request gets a group of its own.
@@ -87,7 +91,7 @@ jobs:
           fi
 
       - name: Check coverage
-        run: nix develop --command pnpm test:coverage --reporter=json --outputFile=vitest-report.json
+        run: nix develop --command pnpm test:coverage --reporter=default --reporter=json --outputFile.json=vitest-report.json
 
       - name: Count unit test suites
         id: suite-count
@@ -146,7 +150,13 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run browser tests
-        run: pnpm e2e:browser --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+        run: pnpm exec tsx scripts/e2e-browser-shard.ts ${{ matrix.shardIndex }} ${{ matrix.shardTotal }}
+
+      # The status job would refuse to publish a run with an invalid QA count; this
+      # step fails the PR instead. A missing report fails it too.
+      - name: Check status QA counts
+        if: ${{ !cancelled() }}
+        run: node scripts/status/playwright-to-status.ts check test-results/e2e-browser.json
 
       # playwright.config.ts writes test-results/e2e-browser.json (JSON reporter)
       # next to the failure traces and screenshots; keep them per shard.
@@ -161,7 +171,8 @@ jobs:
 
   # Measurement-only UX specs (`@measured`). They put a measured value in the status
   # and may fail where the product lacks the behaviour, so the test step is allowed to
-  # fail (the job stays green) and the gating shards above skip them.
+  # fail. A missing or invalid QA count in their report still fails the job (see the
+  # check step), and the gating shards above skip them.
   ux-measured:
     name: ux measured
     runs-on: ubuntu-latest
@@ -195,6 +206,15 @@ jobs:
       - name: Run measured UX tests
         continue-on-error: true
         run: pnpm exec playwright test --config playwright.ux.config.ts
+
+      # The report is optional here: without one there is nothing to check.
+      - name: Check measured UX QA counts
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if test -s test-results/ux-measured.json; then
+            node scripts/status/playwright-to-status.ts check test-results/ux-measured.json
+          fi
 
       - name: Upload measured UX results
         if: always()
@@ -252,7 +272,7 @@ jobs:
 
   status:
     timeout-minutes: 10
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [conformance, ci, browser, ux-measured, screens]
     runs-on: ubuntu-latest
     permissions:
@@ -296,8 +316,8 @@ jobs:
           for shard in 1 2 3 4; do
             report="browser-results/e2e-browser-shard-${shard}-of-4/e2e-browser.json"
             if ! test -s "$report"; then
-              echo "::notice::Browser report missing for shard $shard; status was not published"
-              exit 0
+              echo "::error::Browser report missing for shard $shard; status was not published"
+              exit 1
             fi
             reports+=("$report")
           done

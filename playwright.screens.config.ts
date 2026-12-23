@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
-import config, { E2E_DEBUG_BASE_URL, E2E_DEBUG_PORT } from './playwright.config'
+import config, { E2E_DEBUG_BASE_URL, E2E_DEBUG_PORT, E2E_MULTIPLAYER_PORT } from './playwright.config'
 
 export default defineConfig({
   ...config,
@@ -13,6 +13,13 @@ export default defineConfig({
   webServer: [{
     command: `pnpm exec vite --mode screens-debug --host 127.0.0.1 --port ${String(E2E_DEBUG_PORT)} --strictPort`,
     url: E2E_DEBUG_BASE_URL,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  }, {
+    command: `corepack pnpm exec mc-server --port ${String(E2E_MULTIPLAYER_PORT)}`,
+    url: `http://127.0.0.1:${String(E2E_MULTIPLAYER_PORT)}/health`,
     reuseExistingServer: false,
     timeout: 60_000,
     stdout: 'pipe',

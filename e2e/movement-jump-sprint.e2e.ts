@@ -221,7 +221,7 @@ test('holding the bound Sprint key increases movement speed over walking alone',
 
   const ratio = sprint.speed / walk.speed
   // Logged so a reviewer can see the measured speeds and ratio land near
-  // WALK_SPEED_M_PER_S (4.3), SPRINT_SPEED_M_PER_S (5.612) and their ~1.305x
+  // WALK_SPEED_M_PER_S (4.317), SPRINT_SPEED_M_PER_S (5.612) and their ~1.300x
   // ratio, not only that the bracket below was satisfied.
   console.log(`walkSpeed=${String(walk.speed)} sprintSpeed=${String(sprint.speed)} ratio=${String(ratio)} walkElapsedSecs=${String(walk.elapsedSecs)} sprintElapsedSecs=${String(sprint.elapsedSecs)}`)
 

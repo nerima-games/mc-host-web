@@ -107,23 +107,17 @@ export const initializeHostSessionControls = (fpsValue: HTMLElement): {
   readonly multiplayerStatus: HTMLOutputElement
   readonly multiplayerChat: HTMLElement
   readonly multiplayerChatLog: HTMLOListElement
-  readonly multiplayerChatForm: HTMLFormElement
-  readonly multiplayerChatInput: HTMLInputElement
 } => {
   const multiplayerStatus = requireElement('multiplayer-status')
   const multiplayerChat = requireElement('multiplayer-chat')
   const multiplayerChatLog = requireElement('multiplayer-chat-log')
-  const multiplayerChatForm = requireElement('multiplayer-chat-form')
-  const multiplayerChatInput = requireElement('multiplayer-chat-input')
   if (!(multiplayerStatus instanceof HTMLOutputElement)
     || !(multiplayerChat instanceof HTMLElement)
-    || !(multiplayerChatLog instanceof HTMLOListElement)
-    || !(multiplayerChatForm instanceof HTMLFormElement)
-    || !(multiplayerChatInput instanceof HTMLInputElement)) {
+    || !(multiplayerChatLog instanceof HTMLOListElement)) {
     throw new Error('index.html has invalid multiplayer game controls')
   }
   fpsValue.setAttribute('data-fps-source', 'mx-ui-frame-dt')
-  return { multiplayerStatus, multiplayerChat, multiplayerChatLog, multiplayerChatForm, multiplayerChatInput }
+  return { multiplayerStatus, multiplayerChat, multiplayerChatLog }
 }
 
 export const startHostSessionDisplay = (
@@ -152,6 +146,7 @@ export const startHost = (
       return
     }
     if (error instanceof RequestedSessionUnavailableError) {
+      console.warn('[mc-compose] session unavailable', error.cause)
       window.location.replace(`./?loadError=${error.loadError}`)
       return
     }

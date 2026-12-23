@@ -92,6 +92,11 @@ export type H5aTickContext = {
     readonly consume: (state: TouchLookControllerState) => ConsumedTouchLook
   }
   readonly handlePauseRequest: () => void
+  /** An in-session overlay holds input, as an open gameplay screen does. */
+  readonly overlayOpen: () => boolean
+  /** The simulation stands still while the destination of a portal loads. */
+  readonly travelling: () => boolean
+  readonly openChatIfRequested: (frameInput: InputSnapshot) => void
   readonly renderCrosshair: (nowSecs: MonotonicTimeSecs) => void
   readonly pointerLock: {
     readonly isLockedToCanvas: () => boolean
@@ -210,6 +215,9 @@ export type H5aFrameInputContext = {
   >
   readonly touchLook: H5aTickContext['touchLook']
   readonly handlePauseRequest: H5aTickContext['handlePauseRequest']
+  readonly overlayOpen: H5aTickContext['overlayOpen']
+  readonly travelling: H5aTickContext['travelling']
+  readonly openChatIfRequested: H5aTickContext['openChatIfRequested']
   readonly renderCrosshair: H5aTickContext['renderCrosshair']
   readonly pointerLock: {
     readonly isLockedToCanvas: () => boolean

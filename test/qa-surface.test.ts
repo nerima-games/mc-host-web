@@ -17,7 +17,7 @@ import {
   type VillagerTradeState,
 } from '@nerima-games/mx-gameplay'
 import { composeGame, DuplicateModuleContract, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
-import { composeQaBridge, installQaDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, makeQaRenderCommands, makeQaWeatherCommand, observeQaBrewing, seedQaVillagerRestock, type QaDispatchTransport } from '../apps/web/qa-surface'
+import { composeQaBridge, installQaDispatch, makeQaArrivalPose, makeQaNamespaces, makeQaOperation, makeQaSurface, makeQaRenderCommands, makeQaWeatherCommand, observeQaBrewing, seedQaVillagerRestock, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 const namespaceName = Schema.decodeUnknownSync(QaNamespaceNameSchema)
 const operationName = Schema.decodeUnknownSync(QaOperationNameSchema)
@@ -325,5 +325,16 @@ describe('H13-b gameplay.seedVillagerRestockPersistence', () => {
     })
     expect(owners.trades()).toEqual(initial)
     expect(restock.dirtyCount()).toBe(0)
+  })
+})
+
+describe('QA dimension travel', () => {
+  it('returns to where the overworld was left and otherwise keeps the coordinates', () => {
+    const arrival = makeQaArrivalPose<number>()
+
+    expect(arrival('nether', 'overworld', 40)).toBe(40)
+    expect(arrival('overworld', 'nether', 66)).toBe(66)
+    expect(arrival('nether', 'end', 45)).toBe(45)
+    expect(arrival('end', 'overworld', 35)).toBe(66)
   })
 })

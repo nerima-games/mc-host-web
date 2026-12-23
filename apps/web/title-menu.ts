@@ -40,6 +40,7 @@ import {
 } from './platform-adapters'
 
 const QUICK_CONTROLS_DISMISSED_KEY = namespacedKey('quick-controls-dismissed')
+const MULTIPLAYER_PLAYER_KEY = namespacedKey('multiplayer-player')
 const QUICK_CONTROL_ACTIONS = new Set(['moveForward', 'moveBackward', 'moveLeft', 'moveRight', 'jump', 'openInventory', 'attack', 'use', 'escape'])
 
 export const playerControlHints = (bindings: PlayerSettingsV1['bindings']): {
@@ -270,7 +271,10 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     option.textContent = name
     return option
   }))
-  multiplayerPlayer.value = `player-${crypto.randomUUID().slice(0, 8)}`
+  // A server keeps a player's inventory and position under this id, so a join reuses the last one.
+  const lastPlayer = Result.try(() => window.localStorage.getItem(MULTIPLAYER_PLAYER_KEY))
+  if (Result.isFailure(lastPlayer)) console.warn('[mc-compose] the multiplayer player id could not be read', lastPlayer.failure)
+  multiplayerPlayer.value = Result.getOrElse(lastPlayer, () => null)?.trim() || `player-${crypto.randomUUID().slice(0, 8)}`
   multiplayerJoinButton.disabled = savedWorlds.length === 0
   const existingIds = savedWorlds.map(({ sessionId }) => sessionId)
   let menuState: MainMenuState = initialMainMenuState
@@ -295,7 +299,6 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     const controlsButton = document.createElement('button')
     controlsButton.setAttribute('type', 'button')
     controlsButton.setAttribute('data-title-action', 'show-controls')
-    controlsButton.textContent = 'Controls'
     controlsButton.addEventListener('click', () => onboarding.success.showControls())
     titleScreen.appendChild(controlsButton)
   }
@@ -377,6 +380,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
       console.error('[mc-compose] multiplayer registration token storage failed', error)
       return
     }
+    const remembered = Result.try(() => window.localStorage.setItem(MULTIPLAYER_PLAYER_KEY, player))
+    if (Result.isFailure(remembered)) console.error('[mc-compose] the multiplayer player id lasts for this visit only', remembered.failure)
     void navigateAfterSettingsSaved(`${href.pathname}${href.search}`)
   })
   const createWorld = async ({ name, mode }: CreateWorldRequest): Promise<void> => {
