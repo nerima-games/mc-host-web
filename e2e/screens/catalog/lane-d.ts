@@ -9,7 +9,7 @@ const STONE_BLOCK_ID = 2
 /** Inside the first 15 s of the sunset warning, which starts 45 s before tick 18000. */
 const SUNSET_WARNING_TICK = 17_200
 
-const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave' | 'give', input: unknown): Promise<unknown> => {
+const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave' | 'give' | 'setLanguage', input: unknown): Promise<unknown> => {
   const result = await page.evaluate(async (request) => {
     const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
       dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
@@ -18,6 +18,13 @@ const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave' | 'giv
   }, { operation, input })
   expect(result).toMatchObject({ _tag: 'Success' })
   return result.value
+}
+
+// A frozen capture draws no frames, so text the host formats must be redrawn by the language switch itself.
+const expectEnglishWhenSwitched = async (page: Page, selector: string): Promise<void> => {
+  await screensDebug(page, 'setLanguage', 'en')
+  await expect(page.locator(selector)).not.toContainText(/[\u3040-\u30ff\u4e00-\u9fff]/u)
+  await screensDebug(page, 'setLanguage', 'ja')
 }
 
 const saveNotice = (state: 'failed' | 'retrying' | 'recovered'): string => `[data-screen="S14"][data-screen-state="${state}"]`
@@ -51,7 +58,10 @@ const saveEntry = (state: 'failed' | 'retrying' | 'recovered', how: string, arra
   spec: 'docs/ux/20-screens-play.md#S14',
   how,
   world: 'hidden',
-  arrange,
+  arrange: async (page) => {
+    await arrange(page)
+    await expectEnglishWhenSwitched(page, saveNotice(state))
+  },
 })
 
 const DEBUG_OVERLAY = '[data-screen="S20"]'
@@ -74,6 +84,7 @@ const debugEntry = (state: string, blockId: number, blockName: string): ScreenEn
     await page.keyboard.press('F3')
     await expect(page.locator(DEBUG_OVERLAY)).toContainText(`（${blockName}）`)
     await freezeScreen(page)
+    await expectEnglishWhenSwitched(page, DEBUG_OVERLAY)
   },
 })
 

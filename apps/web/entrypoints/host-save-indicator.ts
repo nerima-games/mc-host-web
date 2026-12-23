@@ -37,6 +37,7 @@ export const createHostSaveIndicator = (context: {
   let status: SaveStatus = IDLE_SAVE_STATUS
   let inFlight: Promise<void> | undefined
   let renderedAt: UiQaMilliseconds | undefined
+  let recoveredAt: number | undefined
   const present = (language: UiLanguage, at: UiQaMilliseconds): void => {
     renderedAt = at
     context.render(status, language, at)
@@ -55,9 +56,12 @@ export const createHostSaveIndicator = (context: {
       : formatLastSaved(language, state.lastSavedAt, Effect.runSync(browserClock.wallClockEpochMillis))
     return saveStatus(saved === undefined ? failed : { ...failed, time: text(saved.time), relative: text(saved.relative) }, at)
   }
+  const recoveredStatus = (savedAt: number, language: UiLanguage, at: UiQaMilliseconds): SaveStatus =>
+    saveStatus({ state: 'recovered', time: text(new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' }).format(savedAt)) }, at)
   const relabel = (language: UiLanguage): void => {
     if (renderedAt === undefined) return
     if (status.state === 'failed') status = failedStatus({ state: 'failed', reason: status.reason, retryIn: status.retryIn }, language, renderedAt)
+    if (status.state === 'recovered' && recoveredAt !== undefined) status = recoveredStatus(recoveredAt, language, renderedAt)
     present(language, renderedAt)
   }
   const render = (nowSecs: number): void => {
@@ -92,8 +96,8 @@ export const createHostSaveIndicator = (context: {
         transition({ type: 'success', at })
         gate.succeeded()
         if (wasFailed) {
-          const time = new Intl.DateTimeFormat(context.language(), { hour: 'numeric', minute: '2-digit' }).format(at)
-          status = saveStatus({ state: 'recovered', time: text(time) }, milliseconds(now() * 1000))
+          recoveredAt = at
+          status = recoveredStatus(at, context.language(), milliseconds(now() * 1000))
         }
       }, (error: unknown) => {
         transition({ type: 'failure', now: now(), reason: failureReason(error) })

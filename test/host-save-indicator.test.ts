@@ -63,6 +63,20 @@ it('relabels the notice on screen without a frame, including the last save', asy
   expect(english![0].relative).not.toBe(japanese![0].relative)
 })
 
+it('relabels the time of a recovered save', async () => {
+  const render = vi.fn()
+  const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: undefined })
+  await expect(controller.request(() => Promise.reject(new Error('failed')), false)).rejects.toThrow('failed')
+  controller.render(0)
+  await controller.request(async () => {}, false)
+  controller.render(1)
+  controller.relabel('en')
+  const [japanese, english] = render.mock.calls.slice(-2)
+  expect(english![0]).toMatchObject({ state: 'recovered' })
+  expect(english![0].time).toMatch(/[AP]M/u)
+  expect(japanese![0].time).not.toMatch(/[AP]M/u)
+})
+
 it('names the last successful save once there is one', async () => {
   const render = vi.fn()
   const controller = createHostSaveIndicator({ render, language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: undefined })
