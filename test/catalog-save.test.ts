@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { savedWorld } from '../e2e/catalog/exec/read-save'
 import { DEFAULT_PLAYER_SETTINGS, PLAYER_SETTINGS_KEY } from '../apps/web/settings'
 import { buildFixtureFiles, type FixtureFile, type FixtureId } from './fixtures/build'
-import { CATALOG_SESSION_ID, catalogRecords, type Scene } from './fixtures/catalog-save'
+import { CATALOG_SESSION_ID, catalogRecords, savedWorld, type Scene } from './fixtures/catalog-save'
 
 const files = buildFixtureFiles()
 const fixture = (id: FixtureId): FixtureFile => JSON.parse(files[`${id}.json`]!) as FixtureFile

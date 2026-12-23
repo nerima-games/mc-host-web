@@ -5,7 +5,9 @@ import {
   ChunkAxis,
   EnchantmentLevel,
   blockIdOf,
+  blockTypeOfId,
   chunkCoord,
+  decodeBlockState,
   encodeBlockState,
   type BlockStateValues,
   type BlockType,
@@ -62,7 +64,7 @@ export type CatalogRecord = { readonly key: string; readonly seq: number; readon
 
 export const CATALOG_SESSION_ID = 'catalog'
 
-export const memoryStorage = (entries: Map<string, SaveEnvelope>): StorageService => ({
+const memoryStorage = (entries: Map<string, SaveEnvelope>): StorageService => ({
   get: (key) => Effect.succeed(Option.fromNullishOr(entries.get(key))),
   put: (key, envelope) => Effect.sync(() => { entries.set(key, envelope) }),
   remove: (key) => Effect.sync(() => { entries.delete(key) }),
@@ -83,7 +85,7 @@ export type CatalogSave = {
 }
 
 /** The chunk holding a block coordinate, and the coordinate inside that chunk. */
-export const chunkAddress = (at: BlockAt): { readonly cx: number; readonly cz: number; readonly index: number } => {
+const chunkAddress = (at: BlockAt): { readonly cx: number; readonly cz: number; readonly index: number } => {
   if (at.y < 0 || at.y >= 256) throw new Error(`catalog save: y ${String(at.y)} is outside the world`)
   const cx = Math.floor(at.x / 16)
   const cz = Math.floor(at.z / 16)
@@ -184,4 +186,42 @@ export const catalogRecords = (
     ))
   }
   return { records: [...written].map(([key, envelope], seq) => ({ key, seq, envelope })), refused }
+}
+
+export type SavedWorld = {
+  readonly state: SessionState
+  /** `'not-saved'` when the save holds no chunk there; terrain is never generated to fill it. */
+  readonly blockAt: (dimension: Dimension, at: BlockAt) =>
+    { readonly block: BlockType; readonly state: BlockStateValues } | 'not-saved'
+}
+
+/** Reads a session out of save records with the host's own load code. */
+export const savedWorld = (
+  records: ReadonlyArray<Pick<CatalogRecord, 'key' | 'envelope'>>,
+  sessionId: string,
+): SavedWorld & { readonly revision: string } => {
+  const storage = Layer.succeed(
+    StoragePort,
+    memoryStorage(new Map<string, SaveEnvelope>(records.map((record) => [record.key, record.envelope]))),
+  )
+  const head = Option.getOrThrow(Effect.runSync(loadSession(sessionId).pipe(Effect.provide(storage))))
+  const { chunks } = Effect.runSync(makeSessionChunkSource(
+    head,
+    head.state.dimension,
+    () => Effect.die(new Error('read save: no terrain is generated')),
+  ).pipe(Effect.provide(storage)))
+  return {
+    revision: head.revision,
+    state: head.state,
+    blockAt: (dimension, at) => {
+      const { cx, cz, index } = chunkAddress(at)
+      const saved = chunks.find((entry) =>
+        entry.dimension === dimension && entry.chunk.coord.cx === cx && entry.chunk.coord.cz === cz)
+      if (saved === undefined) return 'not-saved'
+      const id = BlockId(saved.chunk.blocks[index]!)
+      const block = Result.getOrThrow(blockTypeOfId(id))
+      if (block === undefined) throw new Error(`read save: no block has id ${String(id)}`)
+      return { block, state: Result.getOrThrow(decodeBlockState(id, saved.chunk.blockStates[index])) }
+    },
+  }
 }
