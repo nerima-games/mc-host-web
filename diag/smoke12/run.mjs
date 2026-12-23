@@ -9,9 +9,9 @@ const OUT = process.argv[2] ?? 'diag-out'
 const REPS = Number(process.argv[3] ?? 5)
 const BUDGET_MS = Number(process.argv[4] ?? 20) * 60_000
 const ONLY = process.argv[5]?.split(',')
-const ARMS = (ONLY ?? ['base', 'deny', 'chan', 'base2', 'channoaa', 'chanfix']).filter((arm) => buildOf(arm) in BUILDS)
-const TWICE = new Set(['frozen', 'hud', 'blank', 'trace'])
-function buildOf(arm) { return arm.includes('fix') ? 'fix' : 'head' }
+const ARMS = (ONLY ?? ['deny', 'denynoaa', 'denyfix', 'denybefore150', 'deny2', 'denyfixnoaa', 'denynosave', 'denyprof']).filter((arm) => buildOf(arm) in BUILDS)
+const TWICE = new Set(['denyprof', 'frozen', 'hud', 'blank', 'trace'])
+function buildOf(arm) { return arm.includes('fix') ? 'fix' : arm.includes('before150') ? 'before150' : 'head' }
 mkdirSync(OUT, { recursive: true })
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -64,7 +64,11 @@ const instrument = (arm) => {
   })
   log.moves = 0
   document.addEventListener('mousemove', () => { log.moves += 1 }, { capture: true, passive: true })
-  if (arm === 'deny') {
+  if (arm.includes('nosave')) {
+    const every = window.setInterval.bind(window)
+    window.setInterval = (callback, delay, ...rest) => delay === 5000 ? 0 : every(callback, delay, ...rest)
+  }
+  if (arm.startsWith('deny')) {
     Element.prototype.requestPointerLock = function () {
       queueMicrotask(() => document.dispatchEvent(new Event('pointerlockerror')))
       return Promise.reject(new DOMException('denied by the diagnostic', 'WrongDocumentError'))
@@ -104,11 +108,11 @@ const trial = async (arm, rep) => {
     '--disable-renderer-backgrounding'] })
   try {
     const PORT = PORTS[buildOf(arm)]
-    const prof = arm.startsWith('prof')
+    const prof = arm.includes('prof')
     const page = await browser.newPage({ viewport: arm === 'small' ? { width: 320, height: 180 } : { width: 1280, height: 720 } })
     const errors = []
     page.on('pageerror', (error) => errors.push(String(error)))
-    await page.addInitScript(instrument, prof ? 'prof' : arm)
+    await page.addInitScript(instrument, arm)
     const t0 = Date.now()
     await page.goto(`http://127.0.0.1:${PORT}/?session=e2e&create=1&name=e2e&mode=survival`)
     if (arm === 'blank') {

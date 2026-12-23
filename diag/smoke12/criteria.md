@@ -75,3 +75,20 @@ Predictions: deny and chan both exceed pooled base with an interval above 0, and
 than 0.3 core. If deny does not, the lock is not the cause. If deny does and chan does not, the full browser loops too
 and changing the channel is refuted. The channel change is sufficient for #12 only if every full-browser #12 run on
 Azure passes (6 of 6 per machine) and the shell runs on the same machine do not.
+
+# Fourth stage (registered after run 51253958799, before its own run)
+
+Stage three confirmed the lock as the source of the compositor and browser load (deny: both below 50 ms per trial) and
+refuted the channel change as sufficient (EPYC 7763: the real #12 failed 6 of 6 on the full browser). With the lock
+refused the main thread runs 0.84 core there and #12 still gains 24 to 38 frames.
+
+Every arm refuses the lock. deny2 is the A/A pair; denynoaa, denyfix, denyfixnoaa and denynosave (the 5 s autosave
+timer is dropped) size one remaining cost each; denybefore150 repeats the #150 comparison without the loop's noise;
+denyprof (2 reps) records a CPU profile and is excluded from comparisons.
+
+The e2e job runs the unmodified #12 with retries 0, three repeats per step, in the order O A B B A O:
+O nothing changed; A e2e/helpers/session.ts refuses the lock; B is A plus antialias: false plus PreventSchedulerYield.
+
+Predictions: an arm matters when its interval against pooled deny+deny2 excludes 0. A candidate is sufficient when its
+real #12 passes 6 of 6 on every machine; one failure refutes it. If B fails, the plan must name main-thread work from
+the denyprof profile and the denynosave/denybefore150 sizes.

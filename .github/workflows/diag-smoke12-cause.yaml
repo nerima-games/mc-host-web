@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -44,17 +45,29 @@ jobs:
           mv ../fix/dist-tmp/web-head dist/web && mv ../fix/dist-tmp/web ../fix/dist/web
           cp package.json vite.config.ts index.html ../fix/ && ln -s "$PWD/node_modules" ../fix/node_modules
           ! cmp -s dist/web/index.html ../fix/dist/web/index.html
+      - name: Build the commit before 150
+        if: matrix.kind == 'arms'
+        run: |
+          git worktree add --detach ../before150 7259356513
+          cd ../before150 && pnpm install --frozen-lockfile && pnpm exec vite build --minify false
       - if: matrix.kind == 'arms'
         run: node diag/smoke12/run.mjs diag-out 6 14
         env:
-          DIAG_BUILDS: '{"head":".","fix":"../fix"}'
-      - name: Unmodified specs on both browsers
+          DIAG_BUILDS: '{"head":".","fix":"../fix","before150":"../before150"}'
+      - name: Unmodified smoke 12 on each candidate
         if: matrix.kind == 'e2e'
         run: |
           mkdir -p diag-out; lscpu | grep -E "Model name" || true
-          for step in 1-shell 2-full 3-full 4-shell; do
-            DIAG_NAME="$step" pnpm exec playwright test --config diag/smoke12/e2e.config.ts --project "${step#*-}" --repeat-each 3 \
-              -g "#12 a sustained session|browser performance budget" 2>&1 | tee "diag-out/$step.txt" || true
+          for step in 1-O 2-A 3-B 4-B 5-A 6-O; do
+            git checkout -q -- apps e2e
+            case "$step" in *-A|*-B) cp diag/smoke12/session.candidate.ts e2e/helpers/session.ts;; esac
+            case "$step" in *-B)
+              cp diag/smoke12/browser-preview.prototype.ts apps/web/browser-preview.ts
+              sed -i "s/canvas.getContext('webgl2') ??/canvas.getContext('webgl2', { antialias: false }) ??/" apps/web/platform-adapters.ts;;
+            esac
+            echo "STEP $step $(git diff --stat -- apps e2e | tail -1)"
+            DIAG_NAME="$step" pnpm exec playwright test --config diag/smoke12/e2e.config.ts --project shell --repeat-each 3 \
+              -g "#12 a sustained session" 2>&1 | tee "diag-out/$step.txt" || true
           done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
