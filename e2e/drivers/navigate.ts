@@ -63,6 +63,7 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
     const here = await feet(page)
     const distance = horizontalDistance(here, destination)
     if (distance <= within) {
+      await page.keyboard.up('KeyW')
       if (options.until === undefined) return true
       // Standing on the spot: the condition can still take some frames to hold.
       await page.waitForTimeout(STRIDE_MS)
@@ -75,9 +76,13 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
     await lookAt(page, anglesTo(here, destination).yaw, 0)
     await page.keyboard.down('KeyW')
     if (stalled) await page.keyboard.press('Space', { delay: 100 })
+    // Far from the destination the key stays down while the next position is read.
+    if (distance > 4) continue
     await page.waitForTimeout(Math.min(STRIDE_MS, (distance / WALK_METRES_PER_SECOND) * 1000))
     await page.keyboard.up('KeyW')
   }
+  await page.keyboard.up('KeyW')
+  if (options.until === undefined && horizontalDistance(await feet(page), destination) <= within) return true
   const last = await feet(page)
   const seen = await autopilotObservation(page)
   const near = seen.blocks.filter(({ position }) => Math.abs(position.x + 0.5 - last.x) <= 2 && Math.abs(position.z + 0.5 - last.z) <= 2
