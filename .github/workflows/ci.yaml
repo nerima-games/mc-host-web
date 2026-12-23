@@ -412,6 +412,13 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Probe UX#10 with the mx-ui of pull request 208
+        run: |
+          sed -i 's|"@nerima-games/mx-ui": "0.15.0"|"@nerima-games/mx-ui": "0.16.0"|' package.json
+          sed -i "/@nerima-games\/mx-ui@/s/|| 0.15.0'/|| 0.15.0 || 0.16.0'/" pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+          node -p "require('./node_modules/@nerima-games/mx-ui/package.json').version"
+
       - name: Run one nightly UX spec
         run: pnpm exec playwright test --config playwright.nightly.config.ts "e2e/nightly/ux-${{ matrix.ux }}-" --retries=0 --trace=retain-on-failure
 
