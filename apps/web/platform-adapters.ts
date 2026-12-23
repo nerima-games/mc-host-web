@@ -1,11 +1,8 @@
 import * as THREE from 'three'
 import { Context, Effect, Layer, Option, Result, Scope } from 'effect'
 import {
-  AudioDurationSecs,
   AudioEventId,
   AudioFrequencyHz,
-  AudioHandleId,
-  AudioPan,
   createOriginalSampleManifest,
   makeEndAudioController,
   makeWeatherAudioController,
@@ -13,8 +10,6 @@ import {
   type EndAudioEvent,
   type OriginalSampleBankFailure,
   type WeatherAudioController,
-  type WeatherAudioHandle,
-  type WeatherLoopKind,
   type WebAudioBackend,
 } from '@nerima-games/mc-audio'
 import { AngleRadians, PositionAxis, type Position as Vec3 } from '@nerima-games/mc-kernel'
@@ -49,6 +44,12 @@ import {
   type PlacementAudioLatch,
 } from './audio-runtime'
 import { makeHostAudioRuntime } from './entrypoints/host-audio-runtime'
+import {
+  AMBIENT_LOOP_DURATION_SECS,
+  CENTERED_PAN,
+  makeWeatherAudioPort,
+  withBundledRainSample,
+} from './entrypoints/host-weather-audio'
 import {
   loadPlayerSettingsForSession,
   type PlayerSettingsPersistenceError,
@@ -100,15 +101,10 @@ export class PlatformAdapterBootFailure extends Error {
   }
 }
 
-// Tone parameters for the procedural loops and thunder. Each literal satisfies
+// Tone parameters for the procedural End ambience. Each literal satisfies
 // its mc-audio brand's check (finite; positive frequency, non-negative
 // duration, pan within [-1, 1]), so the constructors cannot throw here.
-const AMBIENT_LOOP_DURATION_SECS = AudioDurationSecs(3600)
-const CENTERED_PAN = AudioPan(0)
 const END_AMBIENCE_FREQUENCY = AudioFrequencyHz(42)
-const RAIN_LOOP_FREQUENCY = AudioFrequencyHz(180)
-const THUNDER_CLAP_DURATION_SECS = AudioDurationSecs(1.8)
-const THUNDER_CLAP_FREQUENCY = AudioFrequencyHz(46)
 
 export type SettingsWriteQueue = {
   tail: Promise<void>
@@ -204,7 +200,7 @@ export const makePlatformAdapters = async (deps: {
   if (Result.isFailure(sampleManifestResult)) {
     throw new PlatformAdapterBootFailure(sampleManifestResult.failure)
   }
-  const sampleManifest = sampleManifestResult.success
+  const sampleManifest = withBundledRainSample(sampleManifestResult.success)
   const { audioBackend, audio } = makeHostAudioRuntime({
     settings: playerSettings,
     sampleManifest,
@@ -227,53 +223,8 @@ export const makePlatformAdapters = async (deps: {
     playFallback: (request) => Effect.runSync(audioBackend.playTone({ ...request, loop: false })),
     release: () => {},
   })
-  // Thunder handles are keyed by object identity, not by id: the controller
-  // also passes its loop handles (backend tone handles, whose ids come from the
-  // same non-negative AudioHandleId space) to `release`, and an id lookup
-  // would let releasing a loop cancel an unrelated pending thunder clap.
-  let nextThunderHandleId = 0
-  const pendingThunder = new Map<WeatherAudioHandle, number>()
-  const weatherAudio = makeWeatherAudioController({
-    // mc-audio's WeatherLoopKind has the single member 'rain', so every loop
-    // is the rain tone.
-    createLoop: (_kind: WeatherLoopKind, initialGain) => Effect.runSync(
-      audioBackend.playTone({
-        durationSecs: AMBIENT_LOOP_DURATION_SECS,
-        frequency: RAIN_LOOP_FREQUENCY,
-        gain: initialGain,
-        loop: true,
-        pan: CENTERED_PAN,
-        wave: 'sawtooth',
-      }),
-    ),
-    setLoopGain: () => {},
-    stopLoop: (handle) => Effect.runSync(audioBackend.stopTone(handle)),
-    playThunder: ({ delaySecs, gain, pan }): WeatherAudioHandle => {
-      // The counter starts at 0 and only increments, so it is always a
-      // non-negative integer and AudioHandleId's check cannot fail.
-      const handle: WeatherAudioHandle = { id: AudioHandleId(nextThunderHandleId++) }
-      const timeout = window.setTimeout(() => {
-        pendingThunder.delete(handle)
-        Effect.runSync(audioBackend.playTone({
-          durationSecs: THUNDER_CLAP_DURATION_SECS,
-          frequency: THUNDER_CLAP_FREQUENCY,
-          gain,
-          loop: false,
-          pan,
-          wave: 'sawtooth',
-        }))
-      }, delaySecs * 1_000)
-      pendingThunder.set(handle, timeout)
-      return handle
-    },
-    release: (handle) => {
-      const timeout = pendingThunder.get(handle)
-      if (timeout !== undefined) {
-        window.clearTimeout(timeout)
-        pendingThunder.delete(handle)
-      }
-    },
-  })
+  const { port: weatherPort, clearPendingThunder } = makeWeatherAudioPort(audioBackend)
+  const weatherAudio = makeWeatherAudioController(weatherPort)
   let nextEndAudioEventId = 0
   const pendingEndAudioEvents: EndAudioEvent[] = []
   const queueEndAudio = (kind: EndAudioEvent['kind'], position: Vec3): void => {
@@ -491,10 +442,7 @@ export const makePlatformAdapters = async (deps: {
     endAudio,
     weatherAudio,
     drainEndAudioEvents: (): EndAudioEvent[] => pendingEndAudioEvents.splice(0),
-    clearPendingThunder: (): void => {
-      for (const timeout of pendingThunder.values()) window.clearTimeout(timeout)
-      pendingThunder.clear()
-    },
+    clearPendingThunder,
     queueEndAudio,
     placementAudio,
     loadedSession,

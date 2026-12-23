@@ -10,7 +10,7 @@ declare global {
 }
 
 type Snapshot = {
-  pose: { feetPosition: { x: number; y: number; z: number } }
+  pose: { feetPosition: { x: number; y: number; z: number }; yawRadians: number }
   entities: Array<{ id: string; kind: string; healthPoints: number; feetPosition: { x: number; y: number; z: number } }>
 }
 
@@ -70,25 +70,25 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
     void sample()
   }, { hitCueIds: HIT_CUE_IDS, targetId: target.id })
 
-  // The pen's glass wall stops the player 2.8 blocks from the skeleton, so the
-  // spec walks to the wall, then strafes until the skeleton is within reach.
+  // The creeper sharing the pen ignites within 3 blocks. The spec lines up with
+  // the skeleton while still out of that range, then walks straight to the wall.
   const deadline = Date.now() + BUDGET_MS
-  await page.keyboard.down('KeyW')
-  while ((await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition.z <= WALL_Z && Date.now() < deadline) await page.waitForTimeout(100)
-  await page.keyboard.up('KeyW')
-  const offset = async (): Promise<number> => {
+  while (Date.now() < deadline) {
     const now = await observe<Snapshot>(page, 'gameplay.snapshot')
-    return (now.entities.find((entity) => entity.id === target.id)?.feetPosition.x ?? Number.NaN) - now.pose.feetPosition.x
-  }
-  let strafeKey = 'KeyA'
-  while (Date.now() < deadline && Math.abs(await offset()) > ALIGN_TOLERANCE) {
-    const before = await offset()
+    const mob = now.entities.find((entity) => entity.id === target.id)
+    if (mob === undefined) break
+    const offset = mob.feetPosition.x - now.pose.feetPosition.x
+    if (Math.abs(offset) <= ALIGN_TOLERANCE) break
+    // The player's right-hand direction has x = cos(yaw).
+    const strafeKey = offset * Math.cos(now.pose.yawRadians) > 0 ? 'KeyD' : 'KeyA'
     await page.keyboard.down(strafeKey)
     await page.waitForTimeout(150)
     await page.keyboard.up(strafeKey)
     await page.waitForTimeout(100)
-    if (Math.abs(await offset()) > Math.abs(before)) strafeKey = strafeKey === 'KeyA' ? 'KeyD' : 'KeyA'
   }
+  await page.keyboard.down('KeyW')
+  while ((await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition.z <= WALL_Z && Date.now() < deadline) await page.waitForTimeout(100)
+  await page.keyboard.up('KeyW')
   let marks = await page.evaluate(() => window.__ux11 as Marks)
   while (marks.damagedAt === null && Date.now() < deadline) {
     const now = await observe<Snapshot>(page, 'gameplay.snapshot')
@@ -107,13 +107,14 @@ test('a hit shows the crosshair marker and a sound within 100 ms', { tag: ['@ux:
   if (marks.damagedAt !== null) await page.waitForTimeout(FEEDBACK_WINDOW_MS)
   marks = await page.evaluate(() => window.__ux11 as Marks)
   const hit = marks.damagedAt !== null
+  const skeletonGone = !hit && !(await observe<Snapshot>(page, 'gameplay.snapshot')).entities.some((entity) => entity.id === target.id)
   const feedbackAt = marks.markerAt === null || marks.soundAt === null ? null : Math.max(marks.markerAt, marks.soundAt)
   const delayMs = marks.damagedAt === null || feedbackAt === null ? null : Math.max(0, feedbackAt - marks.damagedAt)
   const qaCommands = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)
   const missing = [marks.markerAt === null ? '照準' : '', marks.soundAt === null ? '音' : ''].filter((name) => name !== '')
   testInfo.annotations.push({
     type: 'status-value',
-    description: !hit ? '時間内に骸骨へ命中せず' : delayMs === null ? `${FEEDBACK_WINDOW_MS} ms 以内に ${missing.join('・')} の反応なし` : String(Math.round(delayMs)),
+    description: !hit ? (skeletonGone ? '骸骨が消えた' : '時間内に骸骨へ命中せず') : delayMs === null ? `${FEEDBACK_WINDOW_MS} ms 以内に ${missing.join('・')} の反応なし` : String(Math.round(delayMs)),
   })
   testInfo.annotations.push({ type: 'status-threshold', description: '100' })
   testInfo.annotations.push({ type: 'status-unit', description: 'ms' })
