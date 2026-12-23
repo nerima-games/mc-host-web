@@ -311,6 +311,9 @@ export const makeRedstoneContainerRuntime = (
               const key = leverKeyOf({ dimension: context.dimension, position })
               observedLevers.add(key)
               components.push({ position, kind, active: leverStates.get(key)?.active ?? false })
+            } else if (kind === 'torch') {
+              // A floor torch is attached to the block below: that block inverts it and is the one face it never powers.
+              components.push({ position, kind, invertedBy: asBlockPosition({ x: position.x, y: y - 1, z: position.z }) })
             } else if (kind === 'piston') {
               const head = Effect.runSync(context.chunkStore.getBlock(
                 pistonPositionAt(position, 'north', pistonHeadOffset),
