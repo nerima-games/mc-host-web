@@ -5,6 +5,7 @@ import type { RenderObservation } from './contract'
 import { ringReady } from './readiness'
 
 const RECORDER_KEY = '__PERF_WINDOW_RECORDER__'
+const NEIGHBOURS = 1
 const UPLOAD_STATES: ReadonlyArray<ChunkUploadState> = ['absent', 'empty', 'failed', 'pending', 'meshed', 'uploaded', 'unobservable']
 
 // The values below come from the page, so each is checked before use.
@@ -59,15 +60,19 @@ export const readStart = async (page: Page): Promise<ConditionEvidence['start']>
   return { ...canvas, player: await readPlayer(page) }
 }
 
-/** Whether every column within `distance` of the player has been sent to the GPU. */
-export const isRingReady = async (page: Page, distance: number): Promise<boolean> => {
+/**
+ * Whether every column within `distance` of the player has been sent to the GPU,
+ * and whether the player's own column and the eight around it have.
+ */
+export const readReadiness = async (page: Page, distance: number): Promise<{ ready: boolean; near: boolean }> => {
   const value = await dispatch(page, { input: null, namespace: 'perf', operation: 'columns' })
   const columns = property(value, 'columns')
   const center = property(value, 'center')
   const centerX = property(center, 'cx')
   const centerZ = property(center, 'cz')
-  if (property(value, 'distance') !== distance || !isColumns(columns) || !Number.isInteger(centerX) || !Number.isInteger(centerZ)) { return false }
-  return ringReady({ columns }, { centerX: centerX as number, centerZ: centerZ as number }, distance)
+  if (property(value, 'distance') !== distance || !isColumns(columns) || !Number.isInteger(centerX) || !Number.isInteger(centerZ)) { return { near: false, ready: false } }
+  const around = { centerX: centerX as number, centerZ: centerZ as number }
+  return { near: ringReady({ columns }, around, NEIGHBOURS), ready: ringReady({ columns }, around, distance) }
 }
 
 const INPUT_TYPES = ['click', 'keydown', 'keyup', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointermove', 'pointerup', 'wheel']
@@ -112,10 +117,11 @@ export const stopWindowRecording = async (page: Page): Promise<{ canvas: Readonl
 }, RECORDER_KEY)
 
 /** Moves the player with the debug command and reads the pose on both sides; the command's own result is ignored. */
-export const observeTeleport = async (page: Page, { dx, dz }: { dx: number; dz: number }): Promise<TeleportObservation> => {
+export const observeTeleport = async (page: Page, { dx, dz }: { dx: number; dz: number }): Promise<TeleportObservation & { readonly sentAt: number }> => {
   const before = await readPlayer(page)
   const commandsBefore = await readStateChangingCommands(page)
+  const sentAt = performance.now()
   await dispatch(page, { input: { dx, dz }, namespace: 'perf.debug', operation: 'teleport' })
   const after = await readPlayer(page)
-  return { after, before, commandsAfter: await readStateChangingCommands(page), commandsBefore, dx, dz }
+  return { after, before, commandsAfter: await readStateChangingCommands(page), commandsBefore, dx, dz, sentAt }
 }

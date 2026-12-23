@@ -34,7 +34,7 @@ describe('performance contract', () => {
     const result = checks({ commit: 'a', now: 100_000_000, runs: [] })
     expect(result).toHaveLength(5)
     expect(result.every(check => check.verdict === 'missing' && !('value' in check))).toBe(true)
-    expect(result.slice(3).map(check => check.reason)).toEqual(['操作経路なし。未実施。', '操作経路なし。未実施。'])
+    expect(result.slice(3).map(check => check.reason)).toEqual(['測定結果がありません。', '操作経路なし。未実施。'])
     const run = { id: 'R1' as const, commit: 'a', runId: 'one', measuredAt: 0, value: 100, gpu: 'unverified' as const, scenario: 'unverified' as const, servedBuildVerified: false, valid: true, conditions: { fixedPose: 'unset' as const, freezeAdaptive: 'unset' as const, teleport: 'unset' as const, realInput: 'unset' as const }, environment: { backend: 'metal' as const, chromeArguments: [], renderer: 'Metal', vendor: null, userAgent: '' } }
     expect(checks({ commit: 'a', now: 100_000_000, runs: Array(5).fill(run) })[0]?.verdict).toBe('unmeasurable')
   })
@@ -86,4 +86,15 @@ it('applies each distance threshold and excludes ineligible runs', () => {
   expect(checks({ commit: 'a', now: 100_000_000, runs: five({ measuredAt: 100_000_000 - 48 * 60 * 60 * 1000 - 1 }) })[0]?.reason).toContain('48 時間超過')
   expect(checks({ commit: 'a', now: 100_000_000, runs: r3.slice(0, 9) })[2]?.reason).toContain('条件を満たす5回がありません')
   expect(checks({ commit: 'a', now: 100_000_000, runs: r3.map(run => run.distance === 8 ? { ...run, value: 51 } : run) })[2]?.reason).toContain('基準を超えた')
+})
+
+it('decides R4 only from five runs at both distances, each direction within five seconds', () => {
+  const base: Run = { id: 'R4', commit: 'a', runId: '', measuredAt: 1, value: 5, movement: { north: 5, east: 5, south: 5, west: 5 }, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true, environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] }, conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' } }
+  const runs = ([5, 8] as const).flatMap(distance => Array.from({ length: 5 }, (_, index) => ({ ...base, distance, runId: `${distance}-${index}` })))
+  const r4 = (input: ReadonlyArray<Run>) => checks({ commit: 'a', now: 2, runs: input })[3]
+  expect(r4(runs)).toMatchObject({ verdict: 'pass', value: 5 })
+  expect(r4(runs.slice(0, 9))?.verdict).toBe('unmeasurable')
+  expect(r4(runs.map((run, index) => index === 9 ? { ...run, value: 5.01, movement: { north: 5, east: 5, south: 5, west: 5.01 } } : run))).toMatchObject({ verdict: 'fail', value: 5.01, reason: '基準を超えた。' })
+  expect(r4(runs.map((run, index) => index === 0 ? { ...run, runId: '5-1' } : run))?.verdict).toBe('unmeasurable')
+  expect(r4(runs.map(({ movement: _movement, ...run }) => run))?.verdict).toBe('unmeasurable')
 })

@@ -1,15 +1,54 @@
 import { expect, it } from 'vitest'
-import { measureHeap, measureMovement, prepareRing } from '../perf/scenarios'
+import { lookUntilReady, measureHeap, measureMovement, offsetOf, prepareRing } from '../perf/scenarios'
 
-it('measures four 200-block teleports through readiness', async () => {
+it('moves 200 blocks around a square and ends where it started', async () => {
   let clock = 0
   const moves: Array<string> = []
+  const position = { x: 0, z: 0 }
   const result = await measureMovement(async (direction, distance) => {
     moves.push(`${direction}:${distance}`)
-    clock += 1_000
-  }, async () => { clock += 500 }, () => clock)
-  expect(moves).toEqual(['north:200', 'south:200', 'east:200', 'west:200'])
+    const { dx, dz } = offsetOf(direction, distance)
+    position.x += dx
+    position.z += dz
+    return clock
+  }, async () => { clock += 1_500; return clock })
+  expect(moves).toEqual(['north:200', 'east:200', 'south:200', 'west:200'])
+  expect(position).toEqual({ x: 0, z: 0 })
   expect(result).toEqual({ north: 1.5, south: 1.5, east: 1.5, west: 1.5 })
+})
+
+it('records a wait past the limit as thirty seconds', async () => {
+  const waits = [undefined, 30_001, 30_000, 5_010]
+  const deadlines: Array<number> = []
+  const result = await measureMovement(async () => 0, async (deadline) => { deadlines.push(deadline); return waits.shift() })
+  expect(deadlines).toEqual([30_000, 30_000, 30_000, 30_000])
+  expect(result).toEqual({ north: 30, east: 30, south: 30, west: 5.01 })
+})
+
+const looking = async (readyAfter: number, deadline: number) => {
+  let clock = 0
+  let turns = 0
+  let finished = 0
+  const readyAt = await lookUntilReady({
+    now: () => clock,
+    pause: async () => { clock += 100 },
+    ready: async () => clock >= readyAfter,
+    turn: async () => {
+      turns += 1
+      await new Promise(resolve => { setImmediate(resolve) })
+      finished += 1
+    },
+  }, deadline)
+  return { readyAt, turns, finished }
+}
+
+it('reads the clock when the poll succeeds and lets the last turn finish', async () => {
+  const ready = await looking(300, 30_000)
+  expect(ready.readyAt).toBe(300)
+  expect(ready.finished).toBe(ready.turns)
+  const late = await looking(Number.POSITIVE_INFINITY, 500)
+  expect(late.readyAt).toBeUndefined()
+  expect(late.finished).toBe(late.turns)
 })
 
 it('samples the two prescribed windows while driving for two hours', async () => {
@@ -52,4 +91,14 @@ it('looks again when settling loses a column, three times at most', async () => 
   let checks = 0
   const flapping = await ring(() => { checks += 1; return checks % 2 === 1 })
   expect(flapping).toEqual({ ready: false, settles: 3, sweeps: ['center'] })
+})
+
+it('rejects with the failure of a turn that breaks while the poll is still waiting', async () => {
+  let clock = 0
+  await expect(lookUntilReady({
+    now: () => clock,
+    pause: async () => { clock += 100; await new Promise(resolve => { setImmediate(resolve) }) },
+    ready: async () => false,
+    turn: async () => { throw new Error('mouse lost') },
+  }, 500)).rejects.toThrow('mouse lost')
 })

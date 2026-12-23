@@ -59,7 +59,8 @@ export type ConditionEvidence = {
     readonly commandsAfter: number | null
     readonly scenario: Run['scenario']
   } | null
-  readonly teleport: TeleportObservation | null
+  /** Every move this verdict has to cover. */
+  readonly teleports: ReadonlyArray<TeleportObservation>
 }
 
 const near = (actual: number, expected: number): boolean => Math.abs(actual - expected) <= PLACE_TOLERANCE
@@ -83,14 +84,15 @@ const freezeAdaptive = ({ catalog, window }: ConditionEvidence): boolean => {
     && first.renderQuality === 'high' && first.streamRadius === String(window.distance))
 }
 
-const teleported = ({ catalog, teleport }: ConditionEvidence): boolean => {
-  if (!catalog?.includes(TELEPORT_OPERATION) || !teleport) { return false }
-  const { dx, dz, before, after, commandsBefore, commandsAfter } = teleport
+const moved = ({ dx, dz, before, after, commandsBefore, commandsAfter }: TeleportObservation): boolean => {
   const oneAxis = (Math.abs(dx) === TELEPORT_DISTANCE && dz === ZERO) || (dx === ZERO && Math.abs(dz) === TELEPORT_DISTANCE)
   return oneAxis && before !== null && after !== null && near(after.x - before.x, dx) && near(after.z - before.z, dz)
     && before.dimension === after.dimension && !before.dead && !after.dead
     && commandsBefore !== null && commandsAfter === commandsBefore + ONE
 }
+
+const teleported = ({ catalog, teleports }: ConditionEvidence): boolean =>
+  catalog !== null && catalog.includes(TELEPORT_OPERATION) && teleports.length > ZERO && teleports.every(moved)
 
 const realInput = ({ window }: ConditionEvidence): boolean => {
   if (!window?.input) { return false }
