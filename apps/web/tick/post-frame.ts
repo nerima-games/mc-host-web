@@ -437,11 +437,11 @@ export const runTickPostFrame = (
         // The server owns experience in multiplayer.
         const { output } = furnace.state
         if (multiplayer === undefined && output !== undefined) {
-          const vitals = Effect.runSync(world.vitals.snapshot)
-          Effect.runSync(world.vitals.restore(addVitalsExperience(
+          const vitals = yield* world.vitals.snapshot
+          yield* world.vitals.restore(addVitalsExperience(
             vitals,
             ExperienceDelta(furnaceExperience(output.item, output.count, Math.random())),
-          )))
+          ))
         }
         furnaceStates.delete(key)
         markSessionDirty()

@@ -184,6 +184,17 @@ test('a furnace burns fuel and pays smelting experience once per removed output'
   } finally {
     await page.mouse.up({ button: 'left' })
   }
-  await expect.poll(() => itemCount(page, 'gold_ingot'), { timeout: 30_000 }).toBe(3)
+  // The drop lies where the furnace stood, out of pickup reach until the player walks up to it.
+  await page.keyboard.down('KeyW')
+  try {
+    await waitForSimulationProgress(
+      page,
+      () => callQaWithFrames<GameplaySnapshot>(page, 'gameplay.snapshot'),
+      (current) => current.inventory.slots.some((slot) => slot?.item === 'gold_ingot' && slot.count === 3),
+      { description: 'walking to the dropped gold ingot picks it up' },
+    )
+  } finally {
+    await page.keyboard.up('KeyW')
+  }
   expect(await experience(page)).toBe(before + 3)
 })
