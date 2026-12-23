@@ -187,6 +187,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     targeting,
     playerApi,
     simState,
+    mountedVehicleId: () => undefined,
     currentChunkContext: () => currentChunkContext,
     currentChunkStore: generated.chunkStore,
     blockPosition: (x, y, z) => blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)),
@@ -1079,11 +1080,17 @@ describe('tick post-frame processing', () => {
   const queueMeleeRequest = async (
     prepare: (world: H5bPostFrameContext['h5a']['world']) => void,
     hotbarIndex = 0,
+    attacker: Readonly<{ fallDistance?: number; grounded?: boolean; swimming?: boolean; vehicleId?: string; sprinting?: boolean }> = {},
   ) => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
     prepare(world)
     harness.context.h5a.state.selectedHotbarIndex.set(hotbarIndex)
+    Effect.runSync(Ref.set(harness.context.h5a.simState.isGrounded, attacker.grounded ?? true))
+    Effect.runSync(Ref.set(harness.context.h5a.simState.accumulatedFallDistance, attacker.fallDistance ?? 0))
+    if (attacker.swimming === true) {
+      harness.context.h5a.state.swimmingState.set({ ...harness.context.h5a.state.swimmingState.get(), active: true })
+    }
     const target = Effect.runSync(world.entities.spawn({
       kind: EntityKind('zombie'),
       feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(-2)),
@@ -1096,8 +1103,10 @@ describe('tick post-frame processing', () => {
       reach: AttackRangeDistance(3),
       damage: 4,
     }
+    const overworld = inOverworld(harness.context)
     const context: H5bPostFrameContext = {
-      ...inOverworld(harness.context),
+      ...overworld,
+      h5a: { ...overworld.h5a, mountedVehicleId: () => attacker.vehicleId },
       resolveTargetedPrimaryAttack: () => Effect.succeed({
         _tag: 'Melee',
         target: { id: target.id, distance: 2 },
@@ -1107,7 +1116,7 @@ describe('tick post-frame processing', () => {
 
     runTickPostFrame(context, {
       frame: { ...harness.input, attackTriggered: true, attackHeld: true },
-      movement: inOverworldMovement(harness.movement),
+      movement: { ...inOverworldMovement(harness.movement), sprinting: attacker.sprinting ?? false },
       ticksTotal: 5,
     })
 
@@ -1120,9 +1129,28 @@ describe('tick post-frame processing', () => {
     })
 
     expect(queued).toEqual([
-      { ...request, requestId: 'melee-attack-1', toolLocation: { _tag: 'Inventory', slotIndex: 0 } },
+      {
+        ...request,
+        requestId: 'melee-attack-1',
+        toolLocation: { _tag: 'Inventory', slotIndex: 0 },
+        motion: { onGround: true, fallDistance: 0, onClimbable: false, inWater: false, sprinting: false, passenger: false },
+      },
     ])
     expect(context.state.primaryAttackGestureConsumed.get()).toBe(true)
+  })
+
+  it.each([
+    ['falling', { grounded: false, fallDistance: 1.25 }, {}],
+    ['swimming', { grounded: false, fallDistance: 1.25, swimming: true }, { inWater: true }],
+    ['riding', { grounded: false, fallDistance: 1.25, vehicleId: 'vehicle-1' }, { passenger: true }],
+    ['sprinting', { grounded: false, fallDistance: 1.25, sprinting: true }, { sprinting: true }],
+  ] as const)('reports a %s attacker to the critical-hit rule', async (_name, attacker, differs) => {
+    const { queued } = await queueMeleeRequest(() => undefined, 0, attacker)
+
+    expect(queued).toHaveLength(1)
+    expect(queued[0]?.motion).toEqual({
+      onGround: false, fallDistance: 1.25, onClimbable: false, inWater: false, sprinting: false, passenger: false, ...differs,
+    })
   })
 
   it('names the selected hotbar slot, not the first one, in the melee request', async () => {

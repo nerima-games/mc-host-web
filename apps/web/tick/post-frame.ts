@@ -1,9 +1,9 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
-import { Cause, Effect, Exit, Option, Ref, Result } from 'effect'
+import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
+import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
@@ -1093,6 +1093,17 @@ export const runTickPostFrame = (
             yield* requestMeleeAttack(gameplayState, {
               ...resolution.request,
               requestId,
+              motion: {
+                onGround: groundedAfterFrame,
+                fallDistance: Schema.decodeUnknownSync(MeleeFallDistanceSchema)(
+                  Effect.runSync(Ref.get(simState.accumulatedFallDistance)),
+                ),
+                // mc-sim zeroes the fall distance on a ladder, so a climber never qualifies anyway.
+                onClimbable: false,
+                inWater: h5aState.swimmingState.get().active,
+                sprinting,
+                passenger: h5a.mountedVehicleId() !== undefined,
+              },
               // mx-gameplay derives damage and enchantments from this slot and wears the
               // weapon in the same commit as the hit, so the host must not wear it again.
               toolLocation: { _tag: 'Inventory', slotIndex: selectedSlotIndex },
