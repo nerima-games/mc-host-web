@@ -159,6 +159,38 @@ describe('browser preview', () => {
     }),
   )
 
+  it.effect('finishes a frame of many synchronous steps inside its animation callback', () =>
+    Effect.gen(function* () {
+      const dom = fakeDom()
+      const animation = fakeScheduler()
+      let steps = 0
+      let completed = 0
+      const preview = yield* makeBrowserPreview({
+        container: dom.container,
+        createCanvas: () => dom.canvas,
+        scheduler: animation.scheduler,
+        startRuntime: () => Effect.succeed({
+          frame: () => Effect.gen(function* () {
+            // Well past the 2048-operation budget after which Effect yields to a timer.
+            for (let index = 0; index < 10_000; index += 1) {
+              yield* Effect.sync(() => { steps += 1 })
+            }
+            completed += 1
+          }),
+          stop: Effect.void,
+        } satisfies BrowserPreviewRuntime),
+      })
+
+      yield* preview.start
+      animation.runNext(100)
+      // No yield here: a frame that yielded to the scheduler would report 0 completed.
+      expect(steps).toBe(10_000)
+      expect(completed).toBe(1)
+
+      yield* preview.stop
+    }),
+  )
+
   it.effect('captures the frame handler once for the RAF loop', () =>
     Effect.gen(function* () {
       const dom = fakeDom()

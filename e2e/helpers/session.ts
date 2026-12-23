@@ -16,6 +16,14 @@ export const autoStartSessions = async (target: Page | BrowserContext): Promise<
   })
 }
 
+// Headless Chromium dispatches synthetic mouse moves while pointer lock is held.
+export const refusePointerLock = (page: Page): Promise<void> => page.addInitScript(() => {
+  Element.prototype.requestPointerLock = () => {
+    queueMicrotask(() => document.dispatchEvent(new Event('pointerlockerror')))
+    return Promise.reject(new DOMException('refused by the test', 'WrongDocumentError'))
+  }
+})
+
 export const startGameSession = async (
   page: Page,
   sessionId: string = E2E_SESSION_ID,
