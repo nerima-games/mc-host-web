@@ -7,7 +7,7 @@ import { test } from '../cases/measured.ts'
 import type { CatalogScene } from '../../../test/fixtures/catalog-save'
 import { openSave } from './save-fixture'
 
-const idOf = (block: BlockType): number => Option.getOrThrow(blockIdOf(block))
+const idOf = (block: BlockType) =>Option.getOrThrow(blockIdOf(block))
 const VISIBLE = BLOCK_TYPES.filter((block) => block !== 'air')
 
 /** A full cube has to show on every face; any other shape only has to show from somewhere. */
