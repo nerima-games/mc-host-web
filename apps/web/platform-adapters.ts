@@ -386,9 +386,17 @@ export const makePlatformAdapters = async (deps: {
       aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
     }))
   })
+  // Resizing clears the drawing buffer, and a frozen capture draws no next frame to fill it.
+  let redraw: ReturnType<WorldRenderer['draw']> = Effect.void
   const withHeldTool = <R extends WorldRenderer, E>(build: Effect.Effect<R, E>) => build.pipe(
     Effect.tap((renderer) => renderer.attachCameraObject(heldTool.object)),
-    Effect.map((renderer) => ({ ...renderer, dispose: renderer.dispose.pipe(Effect.andThen(Effect.sync(heldTool.dispose))) })),
+    Effect.map((renderer) => ({
+      ...renderer,
+      draw: (camera: Parameters<WorldRenderer['draw']>[0]): ReturnType<WorldRenderer['draw']> => renderer.draw(camera).pipe(
+        Effect.tap(() => Effect.sync(() => { redraw = renderer.draw(camera) })),
+      ),
+      dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(heldTool.dispose))),
+    })),
   )
   const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
     ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, M, I, S>>
@@ -423,7 +431,7 @@ export const makePlatformAdapters = async (deps: {
   // the resize listener is here rather than in mc-render — mc-render ships no
   // `lib.DOM` and could not add one.
   window.addEventListener('resize', () => {
-    Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight))
+    Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight).pipe(Effect.andThen(Effect.suspend(() => redraw))))
   })
 
   return {

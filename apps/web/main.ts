@@ -1724,7 +1724,10 @@ const bootGame = async (
     atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
     markSessionDirty: () => markSessionDirty(), renderPlayerUi,
     setLanguage: (language: 'ja' | 'en') => {
-      applyDisplaySettings(document, { ...playerSettingsWrites.applied, language })
+      // Applied, not saved: everything the host formats reads the applied language.
+      playerSettingsWrites = { ...playerSettingsWrites, applied: { ...playerSettingsWrites.applied, language } }
+      applyDisplaySettings(document, playerSettingsWrites.applied)
+      renderPlayerUi()
       hostSaveIndicator.relabel(language)
       debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
     },
