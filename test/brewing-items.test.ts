@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Ref, Result } from 'effect'
-import { itemStack, StackCount } from '@nerima-games/mc-kernel'
+import { itemStack, StackCount, type ItemType } from '@nerima-games/mc-kernel'
 import { BREWING_INGREDIENTS, makeGameplayFrameState, POTION_TYPES, potionItem } from '@nerima-games/mx-gameplay'
 import type { BrewingIntent, BrewingScreenModel } from '@nerima-games/mx-ui'
 
@@ -42,7 +42,7 @@ const element = () => ({
   querySelectorAll: () => [],
 })
 
-const openStand = async (held: string | undefined, bottleItem?: string) => {
+const openStand = async (held: ItemType | undefined, bottleItem?: string) => {
   const gameplayState = await Effect.runPromise(makeGameplayFrameState)
   const dialogs = createHostDialogState()
   vi.stubGlobal('document', { pointerLockElement: null, body: element(), createElement: element })
@@ -86,7 +86,7 @@ const openStand = async (held: string | undefined, bottleItem?: string) => {
   return { gameplayState, setPendingBrewingUse }
 }
 
-const insert = async (held: string) => {
+const insert = async (held: ItemType) => {
   const stand = await openStand(held)
   screen.press?.({ _tag: 'InsertSelectedItem' })
   return Effect.runPromise(Ref.get(stand.gameplayState.pendingItemUses))

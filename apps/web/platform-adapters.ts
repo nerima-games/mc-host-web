@@ -39,11 +39,6 @@ import {
   type WorldRenderer,
 } from '@nerima-games/mc-render'
 import {
-  createInteractionRenderer,
-  InteractionFrameInputSchema,
-  type InteractionRendererError,
-} from '@nerima-games/mc-render/browser'
-import {
   RedstoneWorldRuntime,
   RedstoneWorldRuntimeLayer,
   type RedstoneWorldRuntimeService,
@@ -61,6 +56,7 @@ import {
   makeWeatherAudioPort,
   withBundledRainSample,
 } from './entrypoints/host-weather-audio'
+import { createHostInteractionRenderer, handKindOf, type InteractionView } from './interaction-view'
 import { ITEM_ICON_ATLAS_HREF } from './item-icons'
 import {
   loadPlayerSettingsForSession,
@@ -78,7 +74,7 @@ import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
 
-type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean }>
+type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean; interaction: InteractionView }>
 
 /**
  * The boot-level constants the browser host and the platform-adapters factory
@@ -109,9 +105,9 @@ export class RequestedSessionUnavailableError extends Error {
  */
 export class PlatformAdapterBootFailure extends Error {
   readonly _tag: 'PlatformAdapterBootFailure' = 'PlatformAdapterBootFailure'
-  readonly failure: OriginalSampleBankFailure | TerrainAtlasFailure | InteractionRendererError
+  readonly failure: OriginalSampleBankFailure | TerrainAtlasFailure
 
-  constructor(failure: OriginalSampleBankFailure | TerrainAtlasFailure | InteractionRendererError) {
+  constructor(failure: OriginalSampleBankFailure | TerrainAtlasFailure) {
     super(`Platform adapter construction failed: ${failure._tag}`)
     this.failure = failure
   }
@@ -193,7 +189,6 @@ type RenderFrameInput = Readonly<{
 
 const RENDER_TICKS_PER_SEC = 20
 const DAY_LENGTH_TICKS = 24_000
-const ARM_RENDER_ORDER = 1_000
 
 const loadItemIconAtlas = async (): Promise<THREE.Texture | undefined> => {
   try {
@@ -439,58 +434,36 @@ export const makePlatformAdapters = async (deps: {
     THREE.LineBasicMaterial,
     THREE.PointsMaterial
   >(THREE)
-  const firstPerson = createInteractionRenderer<
-    THREE.Texture,
-    THREE.BufferGeometry,
-    THREE.MeshBasicMaterial,
-    THREE.LineBasicMaterial,
-    THREE.PointsMaterial
-  >(THREE)
-  // One idle frame puts the arm in its resting pose.
-  const armPose = firstPerson.update(Schema.decodeUnknownSync(InteractionFrameInputSchema)({
-    action: 'idle',
-    actionProgress: 0,
-    damageDirection: { x: 0, y: 0 },
-    damageIntensity: 0,
-    gaitPhaseRadians: 0,
-    miningProgress: 0,
-    movementIntensity: 0,
-    reducedMotion: false,
-  }))
-  if (Result.isFailure(armPose)) {
-    throw new PlatformAdapterBootFailure(armPose.failure)
-  }
-  // mc-render depth-tests the arm, so a wall closer than the arm would cut it off.
-  // Draw it over the world as the held tool is drawn.
-  if (firstPerson.cameraObject instanceof THREE.Object3D) {
-    firstPerson.cameraObject.children[0]?.traverse((object) => {
-      if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshBasicMaterial)) return
-      object.material.depthTest = false
-      object.material.depthWrite = false
-      object.material.transparent = true
-      object.renderOrder = ARM_RENDER_ORDER
-    })
-  }
-  let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0, firstPerson: true })
+  const firstPerson = createHostInteractionRenderer(atlasTexture)
+  let readHeldTool: () => HeldToolDrawing = () => ({
+    view: { kind: 'none' },
+    spinRadians: 0,
+    firstPerson: true,
+    interaction: { heldItem: undefined, target: undefined },
+  })
   const drawHeldTool = () => Effect.suspend(() => {
     const { clientWidth, clientHeight } = canvas
-    const { firstPerson: isFirstPerson, ...held } = readHeldTool()
-    const showsArm = isFirstPerson && held.view.kind === 'none'
-    firstPerson.cameraObject.visible = showsArm
-    const hand = !isFirstPerson ? 'hidden' : showsArm ? 'arm' : held.view.kind
+    const { firstPerson: isFirstPerson, interaction, ...held } = readHeldTool()
+    const showsHand = isFirstPerson && held.view.kind === 'none'
+    firstPerson.cameraObject.visible = showsHand
+    const hand = !isFirstPerson ? 'hidden' : showsHand ? handKindOf(interaction.heldItem) : held.view.kind
     if (canvas.getAttribute('data-first-person-hand') !== hand) canvas.setAttribute('data-first-person-hand', hand)
-    return Effect.fromResult(heldTool.update({
+    const drawInteraction = Effect.map(Effect.fromResult(firstPerson.update(interaction)), (stage) => {
+      if (canvas.getAttribute('data-crack-stage') !== String(stage)) canvas.setAttribute('data-crack-stage', String(stage))
+    })
+    return Effect.andThen(drawInteraction, Effect.fromResult(heldTool.update({
       ...held,
       effectiveFov: CAMERA_FOV_DEGREES * readFovScale(),
       // The renderer keeps drawing a collapsed canvas with a square aspect, so the tool does too.
       aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
-    }))
+    })))
   })
   const itemIconAtlas = webGlAvailable ? await loadItemIconAtlas() : undefined
   canvas.setAttribute('data-item-icon-atlas', itemIconAtlas === undefined ? 'unavailable' : 'loaded')
   // Resizing clears the drawing buffer, and a frozen capture draws no next frame to fill it.
   let redraw: ReturnType<WorldRenderer['draw']> = Effect.void
   const withHeldTool = <R extends WorldRenderer, E>(build: Effect.Effect<R, E>) => build.pipe(
+    Effect.tap((renderer) => renderer.attachSceneObject(firstPerson.sceneObject)),
     Effect.tap((renderer) => renderer.attachCameraObject(heldTool.object)),
     Effect.tap((renderer) => renderer.attachCameraObject(firstPerson.cameraObject)),
     Effect.map((renderer) => ({

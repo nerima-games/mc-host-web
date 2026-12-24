@@ -153,19 +153,7 @@
     "count": 1,
     "file": "apps/web/multiplayer-client.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runPromise( Effect.gen(function* () { const reconnectTokenKey = multiplayerReconnectTokenKey( multiplayerQuery.url, context.sessionId, multiplayerQuery.player, ) let reconnectToken: string | undefined const transport = yield* makeBrowserWebSocketTransport({ url: multiplayerUrlValidation?.url.href ?? multiplayerQuery.url, reconnectAuth: { playerId: String(multiplayerQuery.player), loadToken: () => { if (reconnectToken !== undefined) return reconnectToken try { reconnectToken = context.getLocalStorage().getItem(reconnectTokenKey) ?? undefined } catch { // Fall back to the latest token retained for this page lifetime. } return reconnectToken }, saveToken: (token) => { reconnectToken = token context.getLocalStorage().setItem(reconnectTokenKey, token) }, loadRegistrationToken: () => registrationToken, clearRegistrationToken: () => { registrationToken = undefined }, }, }) const host = yield* makeMultiplayerHost.pipe( Effect.provideService(TransportPort, transport), ) yield* host.transitionConnection({ _tag: 'ConnectRequested' }) return { query: multiplayerQuery, host, transport, players: new Map<PlayerId, RemotePlayer>(), } satisfies MultiplayerRuntime }), )"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Queue.clear(clientContext.multiplayer.transport.anvilInbound))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Queue.clear(clientContext.multiplayer.transport.brewingInbound))"
   },
   {
     "count": 1,
@@ -208,12 +196,6 @@
     "file": "apps/web/multiplayer-client.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(clientContext.callbacks.getInventoryInteraction().confirmCraftOnce())"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.flatMap(multiplayer.host.drainInbound, (messages) => Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })))"
   },
   {
     "count": 1,
@@ -300,7 +282,7 @@
     "text": "Effect.runSync(clientContext.multiplayer.transport.sendPlayerDamage(command))"
   },
   {
-    "count": 21,
+    "count": 20,
     "file": "apps/web/multiplayer-client.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(clientContext.services.playerApi.dimension)"
@@ -318,22 +300,10 @@
     "text": "Effect.runSync(clientContext.services.vehicleService.despawn(existingVehicle.id))"
   },
   {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(restoreStatusEffects(clientContext.services.gameplayState, message.state, clientContext.services.gameplayCommit))"
-  },
-  {
     "count": 2,
     "file": "apps/web/multiplayer-websocket.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Queue.shutdown(anvilInbound))"
-  },
-  {
-    "count": 2,
-    "file": "apps/web/multiplayer-websocket.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Queue.shutdown(brewingInbound))"
   },
   {
     "count": 2,
@@ -1677,12 +1647,6 @@
     "count": 1,
     "file": "apps/web/redstone-container-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync( spawnDroppedItems(world.entities, [ { ...extracted.stack, at: worldPosition(PositionAxis(position.x + 0.5), PositionAxis(position.y + 0.5), PositionAxis(position.z - 0.25)), ...(metadata.customName === undefined && metadata.enchantedItem === undefined ? {} : { eligibleFromFrame: getFramesTotal() + 1 }), }, ]), )"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/redstone-container-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync( world.inventory.extractContainerItem({ containerId, containerSlot: slot, count: 1, }), )"
   },
   {
@@ -1692,22 +1656,10 @@
     "text": "Effect.runSync(Effect.gen(function* () { // BlockId validates each lookup input; only a broken built-in registry can fail here. if (outcome.kind === 'failed') return yield* Effect.die(outcome.failure) yield* applyPistonPlan(outcome.plan, { commit: (plan: PistonMovementPlan) => Effect.gen(function* () { for (const move of plan.moves) { const source = yield* context.chunkStore.getBlock(asBlockPosition(move.from)) if (source._tag !== 'Block' || source.block !== BlockId(Number(move.block))) { return yield* Effect.die(new Error('piston source changed before commit')) } } const edits = new Map<string, WorldWriteBlockEdit>() const setBlock = (position: RedstoneBlockPosition, block: BlockId): void => { edits.set(`${position.x},${position.y},${position.z}`, { position: asBlockPosition(position), block, }) } const head = pistonPositionAt(plan.piston, plan.facing, pistonHeadOffset) // Preserve sequential writes when a move source overlaps another destination or the head. if (plan.toState === 'retracted') setBlock(head, blockIdOf('air')) for (const move of plan.moves) { setBlock(move.to, BlockId(Number(move.block))) setBlock(move.from, blockIdOf('air')) } if (plan.toState === 'extended') setBlock(head, blockIdOf('piston_head')) yield* writeBlocks(context.dimension, [...edits.values()]) }), }) }))"
   },
   {
-    "count": 1,
-    "file": "apps/web/redstone-container-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(context.chunkStore.getBlock( pistonPositionAt(position, 'north', pistonHeadOffset), ))"
-  },
-  {
     "count": 3,
     "file": "apps/web/redstone-container-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.chunkStore.getBlock(asBlockPosition(position)))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/redstone-container-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(context.chunkStore.getBlock(asBlockPosition({ x: position.x, y, z: position.z + 1, })))"
   },
   {
     "count": 1,
@@ -1726,12 +1678,6 @@
     "file": "apps/web/redstone-container-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.containerSnapshot(containerId))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/redstone-container-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.inventory.containerSnapshotAt( context.dimension, { x: position.x, y, z: position.z + 1 }, ))"
   },
   {
     "count": 1,
@@ -1956,7 +1902,7 @@
     "text": "Effect.runSync(Ref.getAndSet(gameplayState.consumedItems, []))"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Ref.set(gameplayState.pendingPlacements, []))"
@@ -2086,12 +2032,6 @@
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(redstoneRuntime.pressButton( Schema.decodeUnknownSync(DimensionIdSchema)(currentChunkContext().dimension), blockPosition(target.value.position.x, target.value.position.y, target.value.position.z), ))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(requestBlockPlacementCommand(gameplayState, { requestId: placementRequestId, positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)), heldItem, mode: isCreativeMode ? 'creative' : 'survival', }))"
   },
   {
     "count": 1,
