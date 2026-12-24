@@ -10,7 +10,7 @@ import { clearDatabase, DATABASE_NAME } from './helpers/database'
 import { SESSION_SAVE_INCOMPATIBLE_MESSAGE, SESSION_SAVE_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-save-coordinator'
 import { SESSION_CHECKPOINT_OPENED_MESSAGE, SESSION_FUTURE_VERSION_MESSAGE } from '../apps/web/session-restoration'
 import { withoutNaturalMobs } from './helpers/entities'
-import { startGameSession } from './helpers/session'
+import { autoStartSessions, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const CATALOG_TAGS = catalogTags('persistence')
@@ -162,7 +162,7 @@ const testMadeEntities = (
 
 const SAVE_STORE_NAME = 'saves'
 // One above the session format this build writes (SESSION_FORMAT_VERSION).
-const NEWER_SESSION_FORMAT_VERSION = 21
+const NEWER_SESSION_FORMAT_VERSION = 22
 
 const sessionHeadKey = (sessionId: string): string =>
   `mc-compose/session/${encodeURIComponent(sessionId)}/head`
@@ -293,6 +293,29 @@ const openPauseMenu = async (page: Page): Promise<void> => {
   await expect(page.getByTestId('save-quit-button')).toBeVisible()
 }
 
+test('keeps the creation URL until the first save of a new world succeeds', { tag: CATALOG_TAGS }, async ({ page }) => {
+  const faults = watchForFaults(page)
+  const creationUrl = '/?session=unsaved-e2e&create=1&name=Unsaved&mode=survival&difficulty=normal&bonusChest=true'
+  await clearDatabase(page)
+  await installStorageWriteFault(page)
+  await page.addInitScript(() => {
+    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
+  })
+  await autoStartSessions(page)
+  const body = page.locator('body')
+
+  await page.goto(creationUrl)
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await page.reload()
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page).toHaveURL(creationUrl)
+
+  await setStorageWriteFault(page, false)
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL('/?session=unsaved-e2e')
+  expect(faults.pageErrors).toEqual([])
+})
+
 test('restores a dynamic entity with stable identity and state', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
@@ -342,6 +365,10 @@ test('retains death-drop custom name and enchantments through reload and pickup'
   expect(death.itemMetadata.customNames['0']).toBeUndefined()
   expect(death.itemMetadata.enchantedItems['0']).toBeUndefined()
   expect(death.entities.filter(({ kind }) => kind === 'dropped_item')).toHaveLength(1)
+  await expect(page.locator('[data-mx-ui="death-drops"]')).toBeVisible()
+  await expect(page.locator('[data-mx-ui="death-expiry"]')).toBeVisible()
+  await expect(page.locator('[data-mx-ui="death-copy-coordinates"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'リスポーン', exact: true })).toBeEnabled()
 
   await callQa(page, 'persistence.flush')
   await expect(body).toHaveAttribute('data-session-persistence', 'saved')

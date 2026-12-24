@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { PLAYER_SETTINGS_KEY } from '../apps/web/settings'
+import { callQa } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
 
 const CATALOG_TAGS = catalogTags('player-settings')
@@ -182,8 +183,12 @@ test('rapid setting changes finish saving before title navigation', { tag: CATAL
     confirm.click()
   })
 
-  await expect(page).toHaveURL(/\?session=rapid-settings-[^&]+$/u)
+  // The title screen also reports `running`, so wait for the navigation first.
+  await page.waitForURL(/\?session=rapid-settings-/u)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  // The URL stops being a creation URL once the first save exists.
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL(/\?session=rapid-settings-[^&]+$/u)
   await page.keyboard.press('Escape')
   await page.getByTestId('options-button').click()
   await expect(page.locator('[data-sensitivity]')).toHaveValue('245')
@@ -193,6 +198,8 @@ test('settings write failures block navigation until a later save succeeds', { t
   await installSettingsWriteFault(page)
   await startGameSession(page, 'settings-write-failure')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL(/\?session=settings-write-failure$/u)
 
   await page.keyboard.press('Escape')
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
@@ -316,3 +323,46 @@ test('corrupt saved settings warn until a valid change replaces the record', { t
   await expect(sensitivity).toHaveValue('180')
   await expect(error).toBeEmpty()
 })
+
+type DifficultySnapshot = {
+  readonly difficulty: string
+  readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string }>
+  readonly environmentalContact: { readonly simulationElapsedSecs: number }
+}
+
+// No ledger tag: the difficulty comes from the creation URL until the title
+// screen offers a selector.
+for (const { difficulty, spawnsZombie } of [
+  { difficulty: 'normal', spawnsZombie: true },
+  { difficulty: 'peaceful', spawnsZombie: false },
+]) {
+  test(`keeps ${difficulty} difficulty across a reload and applies it to hostile spawns`, { tag: CATALOG_TAGS }, async ({ page }) => {
+    const sessionId = `difficulty-${difficulty}-e2e`
+    await autoStartSessions(page)
+    await page.goto(`/?session=${sessionId}&create=1&name=Difficulty&mode=survival&difficulty=${difficulty}`)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('save-quit-button').click()
+    await expect(page).toHaveURL('/')
+
+    await page.goto(`/?session=${sessionId}`)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    const before = await callQa<DifficultySnapshot>(page, 'gameplay.snapshot')
+    expect(before.difficulty).toBe(difficulty)
+
+    // The QA operation requests a zombie through the gameplay spawn rules.
+    const knownIds = new Set(before.entities.map(({ id }) => id))
+    await callQa(page, 'gameplay.seedZombiePursuitEncounter')
+    const addedZombie = async (): Promise<boolean> =>
+      (await callQa<DifficultySnapshot>(page, 'gameplay.snapshot')).entities
+        .some(({ id, kind }) => kind === 'zombie' && !knownIds.has(id))
+    if (spawnsZombie) {
+      await expect.poll(addedZombie).toBe(true)
+      return
+    }
+    // A second of simulation runs the spawn stage long after the request.
+    await expect.poll(async () => (await callQa<DifficultySnapshot>(page, 'gameplay.snapshot'))
+      .environmentalContact.simulationElapsedSecs).toBeGreaterThan(before.environmentalContact.simulationElapsedSecs + 1)
+    expect(await addedZombie()).toBe(false)
+  })
+}

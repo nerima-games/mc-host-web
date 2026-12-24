@@ -9,6 +9,7 @@ import {
   PositionAxis,
   blockTypeOfId,
   capabilityOfBlockId,
+  decodeBlockState,
   type BlockPosition,
   type BlockType,
   type WorldWriteBlockEdit,
@@ -44,10 +45,13 @@ import {
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
 import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
 const pistonHeadOffset = Schema.decodeUnknownSync(PistonBlockOffsetSchema)(1)
+const WallTorchFacingSchema = Schema.Literals(['north', 'south', 'west', 'east'])
+const WALL_TORCH_SUPPORT_SIDE = { north: 'south', south: 'north', west: 'east', east: 'west' } as const
 
 export type RedstoneBlockPosition = {
   readonly x: number
@@ -251,7 +255,6 @@ export const makeRedstoneContainerRuntime = (
     isMultiplayer,
     setRedstoneDirty,
     markSessionDirty,
-    redstoneRuntime,
     customNames,
     enchantedItems,
     droppedItemMetadata,
@@ -273,11 +276,14 @@ export const makeRedstoneContainerRuntime = (
       for (let lx = 0; lx < 16; lx += 1) {
         for (let lz = 0; lz < 16; lz += 1) {
           for (let y = 0; y < 256; y += 1) {
-            const block = chunk.blocks[y + lz * 256 + lx * 4096]
+            const index = y + lz * 256 + lx * 4096
+            const block = chunk.blocks[index]
             const kind = block === blockIdOf('redstone_wire')
               ? 'wire'
               : block === blockIdOf('redstone_torch')
                 ? 'torch'
+              : block === blockIdOf('redstone_wall_torch')
+                ? 'wall-torch'
               : block === blockIdOf('lever')
                 ? 'lever'
                 : block === blockIdOf('stone_button')
@@ -314,6 +320,13 @@ export const makeRedstoneContainerRuntime = (
             } else if (kind === 'torch') {
               // A floor torch is attached to the block below: that block inverts it and is the one face it never powers.
               components.push({ position, kind, invertedBy: asBlockPosition({ x: position.x, y: y - 1, z: position.z }) })
+            } else if (kind === 'wall-torch') {
+              // `facing` points away from the block the torch hangs on. The stored `lit` is not passed as
+              // `active`: nothing writes it back, and an inactive torch never lights again.
+              const facing = Schema.decodeUnknownSync(WallTorchFacingSchema)(
+                Result.getOrThrow(decodeBlockState(blockIdOf('redstone_wall_torch'), chunk.blockStates[index])).facing,
+              )
+              components.push({ position, kind: 'torch', invertedBy: pistonPositionAt(position, WALL_TORCH_SUPPORT_SIDE[facing], pistonHeadOffset) })
             } else if (kind === 'piston') {
               const head = Effect.runSync(context.chunkStore.getBlock(
                 pistonPositionAt(position, 'north', pistonHeadOffset),
@@ -417,6 +430,7 @@ export const makeRedstoneContainerRuntime = (
         pressurePlateOccupancy.delete(key)
       }
     }
+    const redstoneRuntime = conductingRedstoneRuntime(deps.redstoneRuntime, context.chunkStore)
     Effect.runSync(redstoneRuntime.syncSnapshot({ dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension), components }))
     setRedstoneDirty(false)
   }

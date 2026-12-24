@@ -99,8 +99,20 @@ jobs:
           - shard: s02a-6
             specs: "catalog/exec/s02a"
             options: "--fully-parallel --shard=6/6"
+          - shard: s02b-1
+            specs: "catalog/exec/s02b"
+            options: "--fully-parallel --shard=1/2"
+          - shard: s02b-2
+            specs: "catalog/exec/s02b"
+            options: "--fully-parallel --shard=2/2"
+          - shard: s02c-1
+            specs: "catalog/exec/s02c"
+            options: "--fully-parallel --shard=1/2"
+          - shard: s02c-2
+            specs: "catalog/exec/s02c"
+            options: "--fully-parallel --shard=2/2"
           - shard: s01-s08
-            specs: "catalog/exec/s0(?!2a)[1-8]"
+            specs: "catalog/exec/s0(?!2[abc])[1-8]"
             options: ""
           - shard: s09-s11
             specs: "catalog/exec/s(09|10|11)"
@@ -299,7 +311,7 @@ jobs:
           reports=(
             reports/nightly-report-nightly/nightly.json
           )
-          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s01-s08 s09-s11 s12-s17 t1-1 t1-2 t1-3 t1-4 other; do
+          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s02b-1 s02b-2 s02c-1 s02c-2 s01-s08 s09-s11 s12-s17 t1-1 t1-2 t1-3 t1-4 other; do
             reports+=("reports/nightly-report-catalog-${shard}/catalog.json")
           done
           for shard in 1 2 3 4; do

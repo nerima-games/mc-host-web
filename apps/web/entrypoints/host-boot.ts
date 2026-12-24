@@ -6,6 +6,8 @@ import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
 import { multiplayerRegistrationTokenKey } from '../multiplayer-client'
 import { bootTitleMenu } from '../title-menu'
 import { startTitleMusic } from './title-music'
+import type { HostStorage } from '../host-storage'
+import type { HostStartup } from './host-startup-errors'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
 import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from '../platform-adapters'
 
@@ -36,10 +38,13 @@ export const requireCanvas = (id: string): HTMLCanvasElement => {
   return element
 }
 
-export const bootTitle = async (hot: { readonly dispose: (handler: () => void) => void } | undefined): Promise<void> => bootTitleMenu({
+export const bootTitle = async (
+  storage: HostStorage,
+  hot: { readonly dispose: (handler: () => void) => void } | undefined,
+): Promise<void> => bootTitleMenu({
   document,
   window,
-  indexedDB,
+  storage,
   crypto,
   requireElement,
   enqueueSettingsWrite,
@@ -49,7 +54,7 @@ export const bootTitle = async (hot: { readonly dispose: (handler: () => void) =
   startMusic: (parent, readSettings) => startTitleMusic({ document, window, parent, readSettings }),
 })
 
-export const createHostLoading = (): {
+export const createHostLoading = (onFailure: (detail: unknown) => void = () => {}): {
   readonly reportLoading: (progress: LoadingStageProgress) => void
   readonly failBoot: HostBootFailure
   readonly startLoading: () => void
@@ -78,11 +83,14 @@ export const createHostLoading = (): {
   const failBoot = (reason: string, detail?: unknown): void => {
     // UiMessageTextSchema is an unchecked string brand, so decoding a string cannot fail.
     reportLoading({ kind: 'failed', reason: Result.getOrThrow(Schema.decodeUnknownResult(UiMessageTextSchema)(reason)) })
+    // A boot that never ran explains itself below; the crash screen would cover that reason.
+    const running = document.body.getAttribute('data-mc-compose-boot') === 'running'
     document.body.setAttribute('data-mc-compose-boot', 'failed')
     const banner = requireElement('boot-status')
     banner.textContent = `boot failed: ${reason}`
     banner.setAttribute('data-boot-error', reason)
     console.error(`[mc-compose] boot failed: ${reason}`, detail)
+    if (running) onFailure(detail)
   }
 
   const startLoading = (): void => {
@@ -134,12 +142,18 @@ export const startHostSessionDisplay = (
 }
 
 export const startHost = (
-  bootGame: (route: SessionRoute) => Promise<void>,
+  startup: HostStartup,
+  bootGame: (route: SessionRoute, storage: HostStorage) => Promise<void>,
   failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
 ): void => {
   const route = readSessionRoute(window.location.search)
-  const boot = route === undefined ? bootTitle(hot) : bootGame(route)
+  const boot = startup.check().then(async (storage) => {
+    startup.watchUncaughtErrors()
+    if (route !== undefined) return bootGame(route, storage)
+    await bootTitle(storage, hot)
+    startup.watchVersion()
+  })
   void boot.catch((error: unknown) => {
     if (error instanceof RequestedSessionNotFoundError) {
       window.location.replace('./?loadError=missing-session')

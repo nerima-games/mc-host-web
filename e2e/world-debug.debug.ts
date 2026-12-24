@@ -11,6 +11,8 @@ test('world debug sets a block and spawns an entity', async ({ page }) => {
       readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
       readonly stateChangingQaCommands: number
     }
+    // The block written below is near the origin, which is only loaded while the player is there.
+    await qa.dispatch('world', 'travel', { x: 8, z: 8 })
     const before = qa.stateChangingQaCommands
     const block = await qa.dispatch('world.debug', 'setBlock', { block: 'diamond_block', x: 8, y: 63, z: 8 })
     const entity = await qa.dispatch('world.debug', 'spawn', { kind: 'cow', x: 2, y: 0, z: 0 })

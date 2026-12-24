@@ -2,10 +2,11 @@ import type { HostFishingState } from './host-fishing'
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
-import { Effect } from 'effect'
-import { saveSession, snapshotResidentChunks, type DimensionChunk, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
+import { Effect, Result } from 'effect'
+import { peekResidentChunks, saveSession, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
+import type { ChunkArchive } from '../chunk-archive'
 import type { DimensionChunkContext } from '../chunk-streaming'
-import { createSessionSaveCoordinator, type SessionSaveCoordinator, type SessionSavePublication, type snapshotOwnedSessionState } from '../session-save-coordinator'
+import { createSessionSaveCoordinator, type SessionSaveCoordinator, type ResidentChunk, type SessionSavePublication, type snapshotOwnedSessionState } from '../session-save-coordinator'
 import { exportSessionSnapshot, worldExportFailureMessage } from '../world-export'
 import { SCREEN_STRINGS, type UiLanguage } from '@nerima-games/mx-ui'
 import type { FrameBoundary } from '../frame-boundary-queue'
@@ -43,34 +44,41 @@ type SnapshotContext = {
 export const createHostSessionSave = (context: {
   readonly onFailure: (error: unknown) => void
   readonly onProgress?: (chunk: number, total: number) => void
-  readonly initialKnownChunks: Iterable<DimensionChunk>
-  readonly onRetainedChunk: (chunk: DimensionChunk) => void
+  readonly archive: ChunkArchive
   readonly dimensionContexts: () => ReadonlyArray<DimensionChunkContext>
   readonly currentGeneration: () => number
   readonly savedGeneration: MutableState<number>
   readonly frameBoundary: FrameBoundary<never>
   readonly snapshot: () => SnapshotContext
   readonly sessionId: string
-  readonly sessionMetadata: SessionMetadata
+  readonly sessionMetadata: () => SessionMetadata
   readonly storageContext: PlatformAdapters['storageContext']
   readonly runStorage: PlatformAdapters['runStorage']
-}): SessionSaveCoordinator<SessionState> => createSessionSaveCoordinator<SessionState>({
-  initialKnownChunks: context.initialKnownChunks,
-  onRetainedChunk: context.onRetainedChunk,
-  snapshotResidents: () => snapshotHostResidents(context.dimensionContexts()),
-  currentGeneration: context.currentGeneration,
-  snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
-  publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
-    sessionId: context.sessionId,
-    revision: crypto.randomUUID(),
-    metadata: context.sessionMetadata,
-    state,
-    chunks,
-    ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),
-  }), context.storageContext)).then(() => undefined),
-  onPublished: (generation) => advanceHostSavedGeneration(context.savedGeneration, generation),
-  onFailure: context.onFailure,
-})
+  /** Runs once, after the first save of this page succeeds. */
+  readonly onFirstPublished?: () => void
+}): SessionSaveCoordinator<SessionState> => {
+  let onFirstPublished = context.onFirstPublished
+  return createSessionSaveCoordinator<SessionState>({
+    archive: context.archive,
+    snapshotResidents: () => peekHostResidents(context.dimensionContexts()),
+    currentGeneration: context.currentGeneration,
+    snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
+    publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
+      sessionId: context.sessionId,
+      revision: crypto.randomUUID(),
+      metadata: context.sessionMetadata(),
+      state,
+      chunks,
+      ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),
+    }), context.storageContext)).then(() => undefined),
+    onPublished: (generation) => {
+      advanceHostSavedGeneration(context.savedGeneration, generation)
+      onFirstPublished?.()
+      onFirstPublished = undefined
+    },
+    onFailure: context.onFailure,
+  })
+}
 
 export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<SessionState & { readonly fishing: ReturnType<SnapshotContext['fishing']> }, unknown> => Effect.gen(function* () {
   const deathDropDimension = context.deathDropDimension
@@ -129,11 +137,11 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
   }
 })
 
-export const snapshotHostResidents = async (contexts: ReadonlyArray<DimensionChunkContext>): Promise<ReadonlyArray<DimensionChunk>> => {
+export const peekHostResidents = async (contexts: ReadonlyArray<DimensionChunkContext>): Promise<ReadonlyArray<ResidentChunk>> => {
   const residents = await Promise.all(
     contexts.map(async (context) =>
-      (await Effect.runPromise(snapshotResidentChunks(context.worldgenChunkStore))).map(
-        (chunk): DimensionChunk => ({ dimension: context.dimension, chunk }),
+      (await Effect.runPromise(peekResidentChunks(context.worldgenChunkStore))).map(
+        (chunk): ResidentChunk => ({ dimension: context.dimension, chunk }),
       ),
     ),
   )
@@ -204,9 +212,9 @@ export const createHostWorldExport = (context: {
   readonly exportedAt: () => number
   readonly download: (blob: Blob, filename: string) => void
   readonly notify: (message: string) => void
-}): (() => Promise<void>) => {
-  let inFlight: Promise<void> | undefined
-  const run = async (): Promise<void> => {
+}): (() => Promise<Result.Result<void, string>>) => {
+  let inFlight: Promise<Result.Result<void, string>> | undefined
+  const run = async (): Promise<Result.Result<void, string>> => {
     context.notify('')
     try {
       const { state, chunks } = await context.capture()
@@ -216,9 +224,12 @@ export const createHostWorldExport = (context: {
       ))
       context.download(new Blob([bytes.slice()], { type: 'application/zip' }), fileName)
       context.notify(SCREEN_STRINGS['toast.exported'][context.language()].replace('{file}', () => fileName))
+      return Result.succeed(undefined)
     } catch (error: unknown) {
       console.error('[mc-compose] world export failed', error)
-      context.notify(worldExportFailureMessage(error, context.language()))
+      const reason = worldExportFailureMessage(error, context.language())
+      context.notify(reason)
+      return Result.fail(reason)
     }
   }
   return () => {

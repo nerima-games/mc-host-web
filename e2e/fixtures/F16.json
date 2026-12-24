@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-f16",
           "revision": "fixture-r1",
           "metadata": {
             "name": "F16 Cow By The Furnace",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -574,8 +575,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2607,
-          "checksum": "8f17ebb1"
+          "byteLength": 2629,
+          "checksum": "936cf7fa"
         }
       }
     }

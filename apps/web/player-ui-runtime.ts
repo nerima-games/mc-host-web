@@ -33,6 +33,8 @@ import {
   endPortalCenterForStronghold,
   nearestStrongholdSite,
   NoiseSeed,
+  type BlockStateCodecFailure,
+  type ChunkStoreApi,
   type Dimension,
 } from '@nerima-games/mc-worldgen'
 import {
@@ -72,6 +74,7 @@ import {
   armorPointsForEquipment,
   armorDurabilityWearFromPreMitigationDamage,
   durabilityWearWithEnchantments,
+  isBucketCollectTarget,
   type EnchantedItem,
   type EnchantmentOffer,
   type FishingSession,
@@ -147,6 +150,7 @@ type WorldWriteFailure = Effect.Error<ReturnType<WorldWritePort['Service']['appl
 type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError
 type BlockReadingFailure = Brand.BrandError | BlockRegistryResolutionFailure
 type TargetedBlockFailure = BlockTargetFailure | CoordinateConversionFailure | OwnerBackedPlayerSyncError
+type BucketTargetFailure = TargetedBlockFailure | BlockStateCodecFailure
 type FishingEnvironmentFailure = CoordinateConversionFailure | BlockReadingFailure
 type EndFeatureFailure =
   | Brand.BrandError
@@ -272,6 +276,7 @@ export type PlayerUiRuntimeContext = {
   ) => Effect.Effect<void, OwnerBackedPlayerWriteError>
   readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => DimensionChunkContext
   readonly readBlockAt: (position: BlockPosition) => Effect.Effect<BlockReading>
+  readonly readBlockWithStateAt: ChunkStoreApi['getBlockWithState']
   readonly getEntitiesForExplosion: () => Parameters<typeof planExplosion>[0]['entities']
   readonly setBlockEffect: (position: BlockPosition, block: BlockId) => Effect.Effect<void, WorldWriteFailure>
   readonly writeBlocks: (
@@ -301,6 +306,8 @@ export type PlayerUiRuntimeContext = {
   readonly audio: Parameters<typeof announceInventoryTransition>[0]
   readonly getMultiplayer: () => boolean
   readonly getPlayerHealthPoints: () => number
+  /** Health as of the last vitals operation, read without the commit permit so a DOM handler can run it. */
+  readonly getSyncedPlayerHealthPoints: () => number
   readonly getVitalsDamageSnapshot: () => PlayerVitals
   readonly applyVitalsDamage: (damage: PlayerDamage) => void
   readonly restoreVitalsDamage: (vitals: PlayerVitals) => void
@@ -421,6 +428,7 @@ export type PlayerUiRuntime = {
   readonly setFishingResult: (result: string) => void
   readonly renderPlayerUi: () => void
   readonly targetedBlock: () => Effect.Effect<TargetedBlock | undefined, TargetedBlockFailure>
+  readonly bucketTargetedBlock: () => Effect.Effect<TargetedBlock | undefined, BucketTargetFailure>
   readonly fishingEnvironmentAt: (
     position: Position,
     isRaining: boolean,
@@ -574,7 +582,7 @@ export const createPlayerUiRuntime = (
     const presentation = touchControlsPresentation({
       touchAvailable: context.touchAvailable,
       playing: true,
-      dead: playerIsDead(),
+      dead: context.getSyncedPlayerHealthPoints() <= 0,
       inventoryOpen: context.inventoryOpen.get() || context.tradeOpen.get() || context.brewingOpen.get(),
       overlayOpen: context.isOverlayOpen(),
       paused: context.getPaused(),
@@ -827,7 +835,9 @@ export const createPlayerUiRuntime = (
     context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]')
       .forEach((slot) => slot.setAttribute('draggable', 'true'))
   }
-  const targetedCell = (): Effect.Effect<TargetedCell | undefined, TargetedBlockFailure> => Effect.gen(function* () {
+  const targetedCell = <E = never>(
+    passesThrough: (cell: BlockPosition, block: number) => Effect.Effect<boolean, E> = () => Effect.succeed(false),
+  ): Effect.Effect<TargetedCell | undefined, TargetedBlockFailure | E> => Effect.gen(function* () {
     const pose = yield* context.getPlayerPose()
     const candidates: BlockPosition[] = []
     const visited = new Set<string>()
@@ -842,7 +852,7 @@ export const createPlayerUiRuntime = (
     const targetable = new Set<string>()
     for (const candidate of candidates) {
       const reading = yield* context.readBlockAt(candidate)
-      if (reading._tag === 'Block' && reading.block !== 0) {
+      if (reading._tag === 'Block' && reading.block !== 0 && !(yield* passesThrough(candidate, reading.block))) {
         targetable.add(coordinateKey(candidate.x, candidate.y, candidate.z))
         break
       }
@@ -861,6 +871,14 @@ export const createPlayerUiRuntime = (
   })
   const targetedBlock = (): Effect.Effect<TargetedBlock | undefined, TargetedBlockFailure> =>
     Effect.map(targetedCell(), (found) => found?.target)
+  // An empty bucket takes sources only, so its aim goes on through flowing and falling fluid.
+  const isFluidFlow = (cell: BlockPosition, block: number): Effect.Effect<boolean, BlockStateCodecFailure> =>
+    block === Option.getOrThrow(blockIdOf('water')) || block === Option.getOrThrow(blockIdOf('lava'))
+      ? Effect.map(context.readBlockWithStateAt(cell), (reading) =>
+          reading._tag === 'Block' && !isBucketCollectTarget(reading.block, reading.state))
+      : Effect.succeed(false)
+  const bucketTargetedBlock = (): Effect.Effect<TargetedBlock | undefined, BucketTargetFailure> =>
+    Effect.map(targetedCell(isFluidFlow), (found) => found?.target)
   const nearestStronghold = (feet: Position) => Effect.fromResult(Result.gen(function* () {
     const seed = yield* NoiseSeed.result(context.getActiveSeed())
     const cell = yield* blockPositionOfPosition(feet)
@@ -2293,6 +2311,7 @@ export const createPlayerUiRuntime = (
     setFishingResult,
     renderPlayerUi,
     targetedBlock,
+    bucketTargetedBlock,
     fishingEnvironmentAt,
     furnaceTargetOf,
     chestTargetOf,

@@ -3,6 +3,7 @@ import type { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { Effect, Result } from 'effect'
 
 import { gamepadLookDelta } from '../gamepad-input'
+import { dropRequestFromInput } from './basic-controls'
 import type { H5aFrameInputContext, H5aFrameInputResult } from './h5a-context'
 
 export type FrameTiming = {
@@ -170,6 +171,10 @@ export const runTickFrameInput = (
   const useTriggered = canUse
     && (Effect.runSync(inputApi.wasActionJustTriggered('use', frameInput)) || nativeUse.triggered)
   const useHeld = held('use') > 0
+  const dropRequest = dropRequestFromInput(
+    frameInput,
+    canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
+  )
 
   return {
     nowSecs,
@@ -182,6 +187,7 @@ export const runTickFrameInput = (
     canUse,
     useTriggered,
     useHeld,
+    dropRequest,
     looked: false,
   }
 }
