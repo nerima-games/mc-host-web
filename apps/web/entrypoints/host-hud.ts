@@ -1,6 +1,6 @@
 import {
-  applyUiLanguage, createAnvilView, createCaptionView, createChestStorageContainerView, createChestStorageMachineView, createCraftingTableView,
-  createEnchantingTableView, createCrosshairView, createFurnaceScreen, createHudView, createInventoryView, type HudPresentationSnapshot, type UiLanguage,
+  applyUiLanguage, createAnvilScreen, createCaptionView, createChestStorageContainerView, createChestStorageMachineView, createCraftingTableView,
+  createEnchantingTableScreen, createCrosshairView, createFurnaceScreen, createHudView, createInventoryView, type HudPresentationSnapshot, type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
@@ -72,6 +72,21 @@ export const restoreHostVitalsAtExperience = (
   )
 }
 
+/** mx-ui marks its hidden offer list as the arrow-key targets and leaves the visible offer buttons unmarked. */
+const moveOfferFocusGroup = (host: HTMLElement): void => {
+  const hiddenOffers = host.querySelector<HTMLElement>('[data-mx-ui="enchanting-offers"]')
+  if (hiddenOffers === null) return
+  for (const button of host.querySelectorAll('[data-mx-ui="enchanting-screen-offer"]')) {
+    const id = button.getAttribute('data-operation-target')
+    const marked = hiddenOffers.querySelector(`[data-operation-target="${String(id)}"]`)
+    for (const name of ['data-focus-group', 'data-focus-index', 'data-focus-columns']) {
+      const value = marked?.getAttribute(name)
+      if (value != null) button.setAttribute(name, value)
+    }
+  }
+  hiddenOffers.hidden = true
+}
+
 export const createHostScreenViews = (context: {
   readonly hudParent: HTMLElement
   readonly inventoryParent: HTMLElement
@@ -90,8 +105,8 @@ export const createHostScreenViews = (context: {
   readonly mountScreen: PlayerUiRuntimeContext['mountScreen']
   readonly chestView: ReturnType<typeof createChestStorageContainerView>
   readonly machineView: ReturnType<typeof createChestStorageMachineView>
-  readonly anvilView: ReturnType<typeof createAnvilView>
-  readonly enchantingView: ReturnType<typeof createEnchantingTableView>
+  readonly anvilView: ReturnType<typeof createAnvilScreen>
+  readonly enchantingView: ReturnType<typeof createEnchantingTableScreen>
   readonly crosshair: ReturnType<typeof createCrosshairView>
   readonly captionView: ReturnType<typeof createCaptionView>
   readonly statusEffectsHud: HTMLElement
@@ -119,17 +134,23 @@ export const createHostScreenViews = (context: {
     anvil: screenHost(),
     enchanting: screenHost(),
   }
-  // The input layer reads keys on the window, so typing in the recipe search would close the screen.
-  screenHosts.craftingTable.addEventListener('keydown', (event) => {
-    if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
-  })
+  // The input layer reads keys on the window, so typing in a text field would close the screen.
+  for (const host of [screenHosts.craftingTable, screenHosts.anvil]) {
+    host.addEventListener('keydown', (event) => {
+      if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
+    })
+  }
   const inventoryView = createInventoryView(document, screenHosts.player)
   const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen })
   const furnaceView = createFurnaceScreen(document, screenHosts.furnace, { furnace: { onClose: onCloseScreen } })
   const chestView = createChestStorageContainerView(document, screenHosts.chest)
   const machineView = createChestStorageMachineView(document, screenHosts.machine)
-  const anvilView = createAnvilView(document, screenHosts.anvil)
-  const enchantingView = createEnchantingTableView(document, screenHosts.enchanting)
+  const anvilView = createAnvilScreen(document, screenHosts.anvil, { anvil: { onClose: onCloseScreen } })
+  // The offers are clicked through the inventory listeners; without an action here mx-ui keeps them disabled.
+  const enchantingView = createEnchantingTableScreen(document, screenHosts.enchanting, {
+    enchanting: { onActivate: () => {}, onClose: onCloseScreen },
+  })
+  moveOfferFocusGroup(screenHosts.enchanting)
   // A detached view misses `applyUiLanguage(document.body, ...)`, so mounting re-applies the current language.
   const mountScreen: PlayerUiRuntimeContext['mountScreen'] = (screen) => {
     const host = screenHosts[screen]

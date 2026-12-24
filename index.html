@@ -649,12 +649,12 @@
       }
 
       /* Without a width, `left: 50%` caps the shrink-to-fit panel at half the viewport. */
-      #inventory-root:has(:is([data-screen="S09"], [data-screen="S10"], [data-screen="S17"], [data-screen="S31"])) {
+      #inventory-root:has(:is([data-screen="S09"], [data-screen="S10"], [data-screen="S17"], [data-screen="S21"], [data-screen="S22"], [data-screen="S31"])) {
         width: min(960px, calc(100vw - 24px));
       }
 
       /* mx-ui's work screens declare no panel background of their own. */
-      #inventory-root :is([data-screen="S09"], [data-screen="S10"], [data-screen="S17"], [data-screen="S31"]) {
+      #inventory-root :is([data-screen="S09"], [data-screen="S10"], [data-screen="S17"], [data-screen="S21"], [data-screen="S22"], [data-screen="S31"]) {
         box-sizing: border-box;
         max-width: calc(100vw - 24px);
         max-height: calc(100vh - 24px);

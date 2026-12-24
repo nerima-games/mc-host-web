@@ -3,13 +3,19 @@ import {
   ChestStorageMachineDetailSchema,
   FurnaceFuelItemsSchema,
   FurnaceSecondsSchema,
+  ScreenIndexSchema,
+  UI_MESSAGES,
+  UiMessageTextSchema,
   defaultItemDisplayNameResolver,
   type ChestStorageContainerKind,
   type ChestStorageMachineSnapshot,
+  type EnchantingScreenOffer,
   type FurnaceScreenModel,
   type UiLanguage,
+  type UiMessageKey,
 } from '@nerima-games/mx-ui'
 import type { ItemType } from '@nerima-games/mc-kernel'
+import type { EnchantmentOffer, EnchantmentRejectionReason } from '@nerima-games/mx-gameplay'
 import { Result, Schema } from 'effect'
 import type { ContainerMachineStatus } from './container-machine-status'
 
@@ -68,5 +74,34 @@ export const machineReadings = (
           ? (language) => language === 'ja' ? '真下（コンテナなし）' : 'the space below (no container)'
           : nameOf(observed.target),
     ),
+  }
+}
+
+export const screenIndex = Schema.decodeUnknownSync(ScreenIndexSchema)
+
+const isMessageKey = (key: string): key is UiMessageKey => Object.hasOwn(UI_MESSAGES, key)
+
+const enchantmentName = (id: string, language: UiLanguage): string => {
+  const key = `enchanting.name.${id.replaceAll('_', '-')}`
+  return isMessageKey(key) ? UI_MESSAGES[key][language] : id
+}
+
+const offerRejection = (reason: EnchantmentRejectionReason): NonNullable<EnchantingScreenOffer['reason']> =>
+  reason === 'insufficient_level' ? 'level' : reason === 'insufficient_lapis' ? 'lapis' : 'item'
+
+export const enchantingScreenOffer = (
+  offer: Pick<EnchantmentOffer, 'enchantment' | 'requiredPlayerLevel' | 'lapisCost'>,
+  rejection: EnchantmentRejectionReason | undefined,
+): EnchantingScreenOffer => {
+  const effect = (language: UiLanguage) => Schema.decodeUnknownSync(UiMessageTextSchema)(
+    `${enchantmentName(offer.enchantment.id, language)} ${String(offer.enchantment.level)}`,
+  )
+  return {
+    effect: { ja: effect('ja'), en: effect('en') },
+    requiredLevel: screenIndex(offer.requiredPlayerLevel),
+    // mx-gameplay takes as many levels as lapis lazuli.
+    levelCost: screenIndex(offer.lapisCost),
+    lapisCost: screenIndex(offer.lapisCost),
+    ...(rejection === undefined ? {} : { reason: offerRejection(rejection) }),
   }
 }

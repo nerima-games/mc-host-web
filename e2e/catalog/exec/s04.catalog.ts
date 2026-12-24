@@ -363,7 +363,7 @@ for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
     await page.mouse.up({ button: 'right' })
     const table = page.locator('[data-mx-ui="enchanting-table"]')
     await expect(table).toBeVisible()
-    const offer = table.locator(`[data-operation-target="offer-${String(found!.slot + 1)}"]`)
+    const offer = page.locator(`[data-mx-ui="enchanting-screen-offer"][data-operation-target="offer-${String(found!.slot + 1)}"]`)
     await expect(offer).toBeEnabled()
     await offer.click()
     await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', `Applied ${id}`)

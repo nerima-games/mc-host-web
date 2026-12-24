@@ -1,9 +1,10 @@
 import { emptyFurnaceState, itemStack } from '@nerima-games/mc-sim'
+import { ENCHANTMENT_IDS, enchantmentOffers } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
-import { containerScreenOf, furnaceReadings, machineReadings } from '../apps/web/work-screen-models'
+import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings } from '../apps/web/work-screen-models'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
 
 const stack = (item: Parameters<typeof itemStack>[0], count: number) => Result.getOrThrow(itemStack(item, count))
@@ -53,6 +54,30 @@ describe('container screens', () => {
     expect(machineReadings('dispenser', 'd', status).powered).toBe(false)
     status.recordDispensed('d', 'dirt')
     expect(machineReadings('dispenser', 'd', status)).toEqual({ powered: true, detail: { ja: '土', en: 'Dirt' } })
+  })
+})
+
+describe('enchanting offers', () => {
+  const [offer] = Result.getOrThrow(enchantmentOffers(0, 15))
+
+  it('names every enchantment in both languages', () => {
+    const unnamed = ENCHANTMENT_IDS.filter((id) => {
+      const { effect } = enchantingScreenOffer({ ...offer, enchantment: { ...offer.enchantment, id } }, undefined)
+      return effect.en.startsWith(`${id} `) || effect.ja === effect.en
+    })
+    expect(unnamed).toEqual([])
+  })
+
+  it('tells the level an offer needs from the levels it takes', () => {
+    expect(enchantingScreenOffer({ ...offer, requiredPlayerLevel: 8, lapisCost: 1 }, undefined))
+      .toMatchObject({ requiredLevel: 8, levelCost: 1, lapisCost: 1 })
+    expect(enchantingScreenOffer(offer, undefined)).not.toHaveProperty('reason')
+  })
+
+  it.each([
+    ['insufficient_level', 'level'], ['insufficient_lapis', 'lapis'], ['no_item', 'item'], ['incompatible_item', 'item'],
+  ] as const)('explains %s as %s', (rejection, reason) => {
+    expect(enchantingScreenOffer(offer, rejection).reason).toBe(reason)
   })
 })
 

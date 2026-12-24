@@ -88,11 +88,11 @@ import {
   chestStorageMachineViewModel,
   chestStorageSlotClickIntent,
   chestStorageViewModel,
-  createAnvilView,
+  createAnvilScreen,
   createChestStorageContainerView,
   createChestStorageMachineView,
   createCraftingTableView,
-  createEnchantingTableView,
+  createEnchantingTableScreen,
   createFurnaceScreen,
   createInventoryView,
   enchantingTableViewModel,
@@ -105,6 +105,7 @@ import {
   type InventoryAction,
   type InventoryActionTarget,
   type InventoryDragTarget,
+  type EnchantingScreenOffer,
   type EnchantingTableSnapshot,
   type EquipmentSlotId,
   type FurnaceSnapshot,
@@ -115,7 +116,7 @@ import {
 } from '@nerima-games/mx-ui'
 import type { ContainerMachineStatus } from './container-machine-status'
 import { chestStorageSlotCount } from './redstone-container-runtime'
-import { containerScreenOf, furnaceReadings, machineReadings } from './work-screen-models'
+import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
 import { applyAnvilOperation, enchantedItemFromAnvilOutput, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
@@ -273,8 +274,8 @@ export type PlayerUiRuntimeContext = {
   readonly chestView: ReturnType<typeof createChestStorageContainerView>
   readonly machineView: ReturnType<typeof createChestStorageMachineView>
   readonly containerMachineStatus: Pick<ContainerMachineStatus, 'hopper' | 'dispensedItem' | 'forgetDispensed'>
-  readonly anvilView: ReturnType<typeof createAnvilView>
-  readonly enchantingView: ReturnType<typeof createEnchantingTableView>
+  readonly anvilView: ReturnType<typeof createAnvilScreen>
+  readonly enchantingView: ReturnType<typeof createEnchantingTableScreen>
   readonly inventoryService: InventoryInteractionInventory
   readonly worldInventory: Pick<
     OwnerBackedInventory,
@@ -702,12 +703,16 @@ export const createPlayerUiRuntime = (
         ? spendExperienceLevels(context.getTotalExperience(), anvilPlan.levelCost)
         : undefined
       const hasEnoughExperience = spent !== undefined && Result.isSuccess(spent) && spent.success !== undefined
+      const needsIron = needsRepair && iron === undefined
+      const invalidCombination = planned !== undefined && Result.isSuccess(planned) && !planned.success.ok
+        && planned.success.reason !== 'nothing-to-do' && planned.success.reason !== 'too-expensive'
+        && !(planned.success.reason === 'incompatible-input' && needsIron)
       const rejectionReason = planned === undefined
         ? 'Select an item in the hotbar'
         : Result.isFailure(planned)
           ? planned.failure.message
           : !planned.success.ok
-            ? planned.success.reason === 'incompatible-input' && needsRepair && iron === undefined
+            ? planned.success.reason === 'incompatible-input' && needsIron
               ? 'Requires one iron ingot'
               : planned.success.reason === 'nothing-to-do'
                 ? 'Change the name or repair a damaged item'
@@ -719,7 +724,7 @@ export const createPlayerUiRuntime = (
               : !hasEnoughExperience
                 ? `Requires level ${levelCost}`
                 : undefined
-      context.anvilView.render(anvilViewModel({
+      context.anvilView.render({ inventory: inventoryModel, playerLevel: screenIndex(context.getExperienceLevel()), invalidCombination, anvil: anvilViewModel({
         primaryInput: selectedSlot,
         secondaryInput: anvilPlan?.ok === true && materialCost > 0 && iron !== undefined
           ? { itemId: iron.item, count: materialCost }
@@ -730,7 +735,7 @@ export const createPlayerUiRuntime = (
         name: anvilName,
         levelCost,
         rejectionReason,
-      }, itemNames), { focusedTarget: 'name', status: context.getAnvilStatus() })
+      }, itemNames) }, { focusedTarget: 'name', status: context.getAnvilStatus() })
       return
     }
     if (context.getInventoryMode() === 'enchanting') {
@@ -744,6 +749,7 @@ export const createPlayerUiRuntime = (
         context.enchantedItems.get(selectedSlotKey),
       )
       const playerLevel = context.getExperienceLevel()
+      const screenOffers: EnchantingScreenOffer[] = []
       const offerSnapshot = (offer: EnchantmentOffer) => {
         const result = applyEnchantmentOffer({
           seed: context.getEnchantmentSeed(),
@@ -752,12 +758,14 @@ export const createPlayerUiRuntime = (
           lapis,
           item,
         }, offer)
+        const rejectionReason = result.ok ? undefined : result.reason
+        screenOffers.push(enchantingScreenOffer(offer, rejectionReason))
         return {
           enchantmentId: offer.enchantment.id,
           enchantmentLevel: offer.enchantment.level,
           levelCost: offer.requiredPlayerLevel,
           lapisCost: offer.lapisCost,
-          rejectionReason: result.ok ? undefined : result.reason,
+          rejectionReason,
         }
       }
       const offers = enchantmentOffers(context.getEnchantmentSeed(), 15)
@@ -769,7 +777,12 @@ export const createPlayerUiRuntime = (
         lapis: lapis > 0 ? { itemId: 'lapis_lazuli', count: lapis } : undefined,
         offers: offerSnapshots,
       }
-      context.enchantingView.render(enchantingTableViewModel(snapshot, itemNames), {
+      context.enchantingView.render({
+        inventory: inventoryModel,
+        playerLevel: screenIndex(playerLevel),
+        offers: screenOffers,
+        enchanting: enchantingTableViewModel(snapshot, itemNames),
+      }, {
         focusedTarget: 'offer-1',
         status: Result.isFailure(offers)
           ? offers.failure._tag
@@ -1395,6 +1408,8 @@ export const createPlayerUiRuntime = (
   }
   const focusRenderedTarget = (): void => {
     const inventoryMode = context.getInventoryMode()
+    // Their inventory slots take no action, so the focus must not land on one.
+    if (inventoryMode === 'anvil' || inventoryMode === 'enchanting') return
     const activeScreen = inventoryMode === 'furnace'
       ? 'furnace'
       : inventoryMode === 'chest'
