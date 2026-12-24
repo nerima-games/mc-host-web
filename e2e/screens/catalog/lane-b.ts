@@ -139,7 +139,8 @@ const sleepBesideSomeoneAwake = async (page: Page): Promise<void> => {
     seed: HOST_WORLD_SEED,
     state: {
       revision: 4,
-      timeWeather: { timeOfDay: 13_000, weather: 'clear' },
+      // Night for both: the server from tick 12542, the client outside 6000 to 18000.
+      timeWeather: { timeOfDay: 19_000, weather: 'clear' },
       blocks: [{ at: { x: 8, y: 63, z: 8 }, block: 'bed' }],
       playerPositions: [{ player: SLEEPER, at: { x: 8.5, y: 64.5, z: 8.5 }, facing: { yawRadians: 0, pitchRadians: 0 } }],
     },

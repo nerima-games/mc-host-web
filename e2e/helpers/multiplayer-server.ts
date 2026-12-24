@@ -4,8 +4,10 @@ import { join } from 'node:path'
 
 export type MultiplayerServer = { readonly process: ChildProcess; readonly url: string }
 
+export type MultiplayerClaims = { readonly format: 1; readonly players: Record<string, string> }
+
 /** The claims file that lets `players` register the positions already saved in a state file. */
-export const claimsFor = (players: Record<string, string>) => ({
+export const claimsFor = (players: Record<string, string>): MultiplayerClaims => ({
   format: 1,
   players: Object.fromEntries(Object.entries(players).map(([player, secret]) => [
     player,
