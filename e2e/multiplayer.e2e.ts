@@ -1264,7 +1264,7 @@ const withPlayerPair = async (
 
 test('shares the server weather and a moving player with the other client', { tag: ['@ledger:multiplayer/player-time-sync'] }, async ({ browser }) => {
   test.setTimeout(150_000)
-  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 12_000, weather: 'rain' }, async ({ alice, bob }) => {
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'rain' }, async ({ alice, bob }) => {
     for (const { page } of [alice, bob]) {
       await expect(page.locator('#game-canvas')).toHaveAttribute('data-weather', 'rain')
       // A rainy noon sky is about 0.66 green; a fresh world's own dawn sky stays near 0.37.
