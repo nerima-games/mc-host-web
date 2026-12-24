@@ -40,6 +40,14 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
+// While the faked lock still reads as held, the mouse travelling over an open screen turns the view.
+const releasePointerLock = async (page: Page): Promise<void> => {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null })
+    document.dispatchEvent(new Event('pointerlockchange'))
+  })
+}
+
 test.describe('player inventory experience', () => {
   test('keeps HUD selection and the interactive inventory overlay in sync', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page)
@@ -452,6 +460,7 @@ test.describe('player inventory experience', () => {
     const furnaceOutput = inventory.locator('[data-furnace-slot="output"]')
     const cookProgress = inventory.locator('[data-mx-ui="furnace-cook-progress"]')
     await expect(furnaceInput).toBeFocused()
+    await releasePointerLock(page)
     for (let inputCount = 1; inputCount <= 3; inputCount += 1) {
       await furnaceInput.click()
       await expect(furnaceInput).toHaveAttribute(
@@ -466,6 +475,7 @@ test.describe('player inventory experience', () => {
     await canvas.hover()
     await clickWorld()
     await expect(inventory).toBeVisible()
+    await releasePointerLock(page)
     const readFurnaceSlot = (
       slot: Locator,
     ): Promise<{ frames: number; value: string | null }> =>
