@@ -85,6 +85,14 @@ describe('host graphics quality', () => {
     expect(untilChange(f, 144)).toBe('ultra')
   })
 
+  it('returns to a preset the player picks, also when it is the one the renderer had set', () => {
+    const f = setup({ adaptiveQuality: true })
+    expect(untilChange(f, 30)).toBe('medium')
+    f.graphics.apply({ adaptiveQuality: true, graphicsQuality: 'high' })
+    expect(f.graphics.preset()).toBe('high')
+    expect(f.graphics.adaptive()).toEqual({ enabled: true, step: 0, lastChangeAtMs: null, reason: null })
+  })
+
   it('returns to the chosen preset and stays there when adjustment is turned off', () => {
     const f = setup({ adaptiveQuality: true })
     untilChange(f, 30)

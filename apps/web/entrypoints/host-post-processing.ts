@@ -79,9 +79,10 @@ export const makeHostPostProcessing = (options: {
             composed ??= createProductionPostProcessingFactory({
               ...options,
               onRefraction: ({ captured, water: { screenRatio, visibleMeshCount } }) => {
-                observation = { effects, refraction: { captured, screenRatio, visibleMeshCount } }
+                observation = { ...observation, refraction: { captured, screenRatio, visibleMeshCount } }
               },
             })(surface)
+            observation = { ...observation, effects }
             composed.render(chain)
             return
           }

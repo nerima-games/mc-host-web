@@ -49,6 +49,7 @@ export const createHostGraphicsQuality = (
   const limitOf = ({ graphicsQuality }: GraphicsSettings): QualityPreset =>
     graphicsQuality ?? (softwareRenderer ? 'low' : 'high')
   let limit = limitOf(initial)
+  let chosen = initial.graphicsQuality
   let enabled = initial.adaptiveQuality
   let preset = limit
   let change: Omit<AdaptiveObservation, 'enabled'> = UNCHANGED
@@ -64,9 +65,9 @@ export const createHostGraphicsQuality = (
     quality: () => QUALITY_PRESETS[preset],
     adaptive: () => ({ enabled, ...change }),
     apply: (settings) => {
-      const nextLimit = limitOf(settings)
-      if (nextLimit === limit && settings.adaptiveQuality === enabled) return
-      limit = nextLimit
+      if (settings.graphicsQuality === chosen && settings.adaptiveQuality === enabled) return
+      chosen = settings.graphicsQuality
+      limit = limitOf(settings)
       enabled = settings.adaptiveQuality
       preset = limit
       change = UNCHANGED
