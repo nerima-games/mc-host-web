@@ -457,7 +457,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       return
     }
     const { pauseRequested } = context.pointer.send({ _tag: 'LockChanged', locked: false })
-    if (pauseRequested) {
+    if (pauseRequested && context.canPause()) {
       resumePending = false
       context.deferToFrameBoundary(() => {
         if (context.document.pointerLockElement !== context.canvas) pause(true)

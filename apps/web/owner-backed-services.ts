@@ -168,6 +168,11 @@ export type OwnerBackedWorld = Readonly<{
   inventory: OwnerBackedInventory
   vitals: OwnerBackedVitals
   entities: OwnerBackedEntities
+  /**
+   * The vitals as of the last vitals view operation, read without the
+   * coordinator, so a DOM handler can run it while a commit holds the permit.
+   */
+  syncedVitals: InMemoryVitalsApi['view']
 }>
 
 export type OwnerBackedWorldOptions = Readonly<{
@@ -588,6 +593,7 @@ export const makeOwnerBackedWorld = ({
     inventory: makeInventoryView(coordinator, world.inventory, ownerIds.playerStorage),
     vitals: makeVitalsView(coordinator, world.vitals, ownerIds.vitals),
     entities: makeEntitiesView(coordinator, world.entities, ownerIds),
+    syncedVitals: world.vitals.view,
   })
 
 export type OwnerBackedHost = Readonly<{

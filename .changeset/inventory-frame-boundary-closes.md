@@ -2,4 +2,4 @@
 '@nerima-games/mc-host-web': patch
 ---
 
-Evaluate the pause permission at the frame boundary when the browser drops pointer lock, so losing the lock while a frame holds the world commit no longer throws `AsyncFiberError`.
+Decide whether a lost pointer lock may pause from the already-loaded vitals, so losing the lock while a frame holds the world commit no longer throws `AsyncFiberError`.

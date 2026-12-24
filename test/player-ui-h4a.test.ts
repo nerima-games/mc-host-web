@@ -312,8 +312,8 @@ describe('pointer lock pause menu', () => {
         entities: GAMEPLAY_ENTITIES_OWNER_ID,
       },
     }))
-    // The host's canPause: a synchronous owner-backed vitals read.
-    const state = makePauseMenu(true, DEFAULT_PLAYER_SETTINGS, () => Effect.runSync(view.vitals.view).healthPoints > 0)
+    // The host's canPause.
+    const state = makePauseMenu(true, DEFAULT_PLAYER_SETTINGS, () => Effect.runSync(view.syncedVitals).healthPoints > 0)
     const reached = Effect.runSync(Deferred.make<void>())
     const resume = Effect.runSync(Deferred.make<void>())
     const held = Effect.runFork(coordinator.commitFromSnapshot(
