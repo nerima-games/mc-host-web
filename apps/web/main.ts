@@ -141,13 +141,9 @@ import {
   EYE_LEVEL_OFFSET,
   GAMEPLAY_BREWING_OWNER_ID,
   GAMEPLAY_CROPS_OWNER_ID,
-  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_MAPS_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
-  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
-  GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
-  GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
   getPlayerMovementSpeedMultiplier,
   enchantmentLevel,
@@ -255,6 +251,8 @@ import {
   createHostProjectileState,
   projectileRenderDescriptors,
 } from './projectile-runtime'
+import { mobProjectileRenderDescriptors } from './mob-projectiles'
+import { makeHostGameplayCommit } from './entrypoints/host-gameplay-commit'
 import {
   eyeOfEnderRenderDescriptors,
   createHostEyeOfEnderState,
@@ -312,10 +310,7 @@ import {
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
 import { cellSolidity } from './tick/basic-controls'
-import {
-  makeHostServiceContext,
-  type GameplayCommitServices,
-} from './host-modules'
+import { makeHostServiceContext } from './host-modules'
 import { makeHostGameplayBlockStateWorld } from './gameplay-block-state-world'
 import {
   handleLocalPlayerDeath as handleLocalPlayerDeathUi,
@@ -713,20 +708,9 @@ const bootGame = async (
     DomainEventBusLayer(Schema.decodeUnknownSync(EventSubscriberCapacitySchema)(256)),
     gameplayScope,
   ))
-  // The one set of commit services every reader of the gameplay owners shares.
-  const gameplayCommit: GameplayCommitServices = {
+  const gameplayCommit = await Effect.runPromise(makeHostGameplayCommit({
     coordinator: hostWorldWrite.coordinator,
-    playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID,
-    playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
-    cropOwnerId: GAMEPLAY_CROPS_OWNER_ID,
-    droppedItemsOwnerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
-    entitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID,
-    vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID,
-    statusEffectsOwnerId: GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
-    villagerTradesOwnerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
-    brewingOwnerId: GAMEPLAY_BREWING_OWNER_ID,
     brewingService: gameplayBrewingService,
-    mapsOwnerId: GAMEPLAY_MAPS_OWNER_ID,
     mapService: {
       ...mapService,
       planExplore: (snapshot, id, location) => mapService.planExplore(snapshot, id, location).pipe(
@@ -734,7 +718,7 @@ const bootGame = async (
       ),
     },
     eventBus: Context.get(gameplayEventContext, DomainEventBus),
-  }
+  }))
   // State reads and stateful edits (doors, stairs, crop ages, saplings) for
   // the gameplay stages, committed through the same coordinator.
   const gameplayBlockStateWorld = makeHostGameplayBlockStateWorld({
@@ -1819,7 +1803,10 @@ const bootGame = async (
     getCurrentDimension: () => currentChunkContext.dimension,
     getLocalEntities: () => Effect.runSync(world.entities.snapshot).entities,
     getAuthoritativeEntities: () => [...multiplayerEntities.entries()],
-    getProjectileEntities: () => projectileRenderDescriptors(hostProjectile.projectileRuntimeState.get(), currentChunkContext.dimension),
+    getProjectileEntities: () => [
+      ...projectileRenderDescriptors(hostProjectile.projectileRuntimeState.get(), currentChunkContext.dimension),
+      ...Effect.runSync(mobProjectileRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
+    ],
     getEyeOfEnderEntities: () => eyeOfEnderRenderDescriptors(hostEye.eyeOfEnderRuntimeState.get(), currentChunkContext.dimension),
     getWitherEntities: () => witherRenderDescriptors(hostWither.runtime.get(), currentChunkContext.dimension),
     getRemotePlayers: () => [...(multiplayer?.players.entries() ?? [])],
