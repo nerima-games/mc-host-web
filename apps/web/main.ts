@@ -325,7 +325,7 @@ import {
   installPlayerQaSurface,
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
-import { createMutableState, mutableState } from './mutable-state'
+import { mutableState } from './mutable-state'
 import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations } from './entrypoints/host-tick-wiring'
 import type { H5aTickContext } from './tick/h5a-context'
 import type { H5bPostFrameContext } from './tick/h5b-context'
@@ -789,13 +789,10 @@ const bootGame = async (
   // defect that stops the loop like any other frame defect.
   const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
-  const quitting = createMutableState(false)
   const saveCoordinator = createHostSessionSave({
     archive,
-    onProgress: (chunk, total) => {
-      hostSaveIndicator.progress(chunk, total)
-      hostQuit.progress(chunk, total)
-    },
+    onProgress: (chunk, total) => hostSaveIndicator.progress(chunk, total),
+    quit: hostQuit,
     onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
     currentGeneration: hostSave.dirtyGeneration.get,
@@ -833,8 +830,6 @@ const bootGame = async (
     runStorage,
     storageContext,
     baseRevision: liveRevision,
-    // Save and Quit waits on the save, so it takes longer slices; 100 ms stays under the 200 ms long-task limit.
-    yieldBudgetMillis: () => quitting.get() ? 100 : 2,
   })
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
   clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
@@ -1935,14 +1930,7 @@ const bootGame = async (
       getMultiplayerHandshakeComplete: () => multiplayerHandshakeComplete,
     },
     persistence: {
-      requestFlush: async () => {
-        quitting.set(true)
-        try {
-          await requestFlush()
-        } finally {
-          quitting.set(false)
-        }
-      },
+      requestFlush,
     },
     audio: {
       audio,

@@ -10,6 +10,8 @@ export type HostQuit = {
   readonly sessionSaved: () => void
   /** A failed save returns to the pause menu, which reports it and can retry. */
   readonly abort: () => void
+  /** Whether the player is waiting on the screen for the session to be saved. */
+  readonly saving: () => boolean
 }
 
 export const createHostQuit = (context: {
@@ -66,5 +68,6 @@ export const createHostQuit = (context: {
       state = undefined
       render()
     },
+    saving: () => state?.step === 0,
   }
 }

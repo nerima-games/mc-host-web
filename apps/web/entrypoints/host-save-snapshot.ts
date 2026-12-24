@@ -1,4 +1,5 @@
 import type { HostFishingState } from './host-fishing'
+import type { HostQuit } from './host-quit'
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
@@ -57,7 +58,7 @@ export const createHostSessionSave = (context: {
   readonly runStorage: PlatformAdapters['runStorage']
   /** The live revision the page opened; `undefined` makes the next save write every chunk. */
   readonly baseRevision: string | undefined
-  readonly yieldBudgetMillis?: () => number
+  readonly quit: Pick<HostQuit, 'progress' | 'saving'>
 }): SessionSaveCoordinator<SessionState> => {
   const publish = createSessionPublisher({
     sessionId: context.sessionId,
@@ -66,8 +67,12 @@ export const createHostSessionSave = (context: {
     storageContext: context.storageContext,
     runStorage: context.runStorage,
     newRevision: () => crypto.randomUUID(),
-    ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),
-    ...(context.yieldBudgetMillis === undefined ? {} : { yieldBudgetMillis: context.yieldBudgetMillis }),
+    onProgress: (chunk, total) => {
+      context.onProgress?.(chunk, total)
+      context.quit.progress(chunk, total)
+    },
+    // Save and Quit waits on the save, so it takes longer slices; 100 ms stays under the 200 ms long-task limit.
+    yieldBudgetMillis: () => context.quit.saving() ? 100 : 2,
   })
   return createSessionSaveCoordinator<SessionState>({
     archive: context.archive,
