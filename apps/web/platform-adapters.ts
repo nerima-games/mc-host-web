@@ -70,7 +70,7 @@ import {
   type PlayerSettingsPersistenceError,
   type PlayerSettingsV1,
 } from './settings'
-import { createHostSky, type SkyTime } from './host-sky'
+import { createHostSky, drawAfterSky, type SkyTime } from './host-sky'
 import { hostStorageLayer, type HostStorage } from './host-storage'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
@@ -501,6 +501,8 @@ export const makePlatformAdapters = async (deps: {
     }))
   })
   const sky = createHostSky()
+  // The spyglass mask is opaque.
+  drawAfterSky(heldTool.object)
   const beforeDraw = (camera: Parameters<WorldRenderer['draw']>[0]) => drawHeldTool().pipe(Effect.andThen(sky.follow(camera)))
   const itemIconAtlas = webGlAvailable ? await loadItemIconAtlas() : undefined
   canvas.setAttribute('data-item-icon-atlas', itemIconAtlas === undefined ? 'unavailable' : 'loaded')

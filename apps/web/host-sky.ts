@@ -7,6 +7,9 @@ import * as THREE from 'three'
 const DAY_LENGTH_TICKS = 24_000
 /** mc-sim starts the day at midnight and mc-render's sky starts it at sunrise. */
 const MIDNIGHT_IN_SKY_DAY = 0.75
+// three.js sorts transparent objects by the render order of their nearest Group first. The hand's
+// Group has 0 and writes no depth, and mc-render gives the sky's Groups 0 to 2.
+const SKY_ORDER_OFFSET = -10
 
 export type SkyTime = Readonly<{
   clock: Pick<AnimationClockInput, 'simulationTick' | 'partialTick'>
@@ -28,6 +31,14 @@ export type HostSky = Readonly<{
 export const skyTickOf = (timeOfDay: number): number =>
   Math.floor(((timeOfDay + MIDNIGHT_IN_SKY_DAY) % 1) * DAY_LENGTH_TICKS)
 
+/** three.js draws every opaque object before the sky, so an opaque overlay has to join the transparent ones. */
+export const drawAfterSky = (overlay: unknown): void => {
+  if (!(overlay instanceof THREE.Object3D)) return
+  overlay.traverse((object) => {
+    if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshBasicMaterial) object.material.transparent = true
+  })
+}
+
 export const createHostSky = (): HostSky => {
   const sky = createSkyRenderer<
     THREE.Texture,
@@ -40,6 +51,11 @@ export const createHostSky = (): HostSky => {
   sky.setBackdropVisible(false)
   const { sceneObject } = sky
   sceneObject.visible = false
+  if (sceneObject instanceof THREE.Object3D) {
+    sceneObject.traverse((object) => {
+      if (object instanceof THREE.Group) object.renderOrder += SKY_ORDER_OFFSET
+    })
+  }
   let time: SkyTime | undefined
 
   return {
