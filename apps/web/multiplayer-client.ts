@@ -846,8 +846,17 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let nextPlayerDamageCommand = 0
   let nextCraftingCommand = 0
   let nextBrewingCommand = 0
-  let pendingBrewingCommand: { readonly commandId: CommandId; readonly action: BrewingAction } | null = null
-  let brewingStaleRetries = 0
+  type BrewingTarget = {
+    readonly world: WorldId
+    readonly at: { readonly x: number; readonly y: number; readonly z: number }
+  }
+  let pendingBrewingCommand: (BrewingTarget & {
+    readonly commandId: CommandId
+    readonly action: BrewingAction
+    readonly staleRetries: number
+  }) | null = null
+  // A stand opened while another command was in flight; its open is sent once that one settles.
+  let deferredBrewingOpen: BrewingTarget | null = null
   // Set when a stand opened before the server described it; its first delta clears the loading status.
   let awaitingBrewingStand = false
   let reportedVersionMismatches = 0
@@ -1435,16 +1444,16 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     clientContext.callbacks.renderBrewingUi()
   }
 
-  const sendBrewingCommand = (action: BrewingAction): Effect.Effect<boolean, ServerStateNotApplied> =>
+  const sendBrewingCommand = (action: BrewingAction, target: BrewingTarget, staleRetries: number): Effect.Effect<boolean> =>
     Effect.gen(function* () {
       const multiplayer = clientContext.multiplayer
-      const at = clientContext.state.activeBrewingStandAt
-      if (multiplayer === undefined || !clientContext.state.brewingOpen.get() || at === undefined) return false
+      if (multiplayer === undefined) return false
       if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null) {
+        if (action._tag === 'open') deferredBrewingOpen = target
         showBrewingStatus(BREWING_WAITING_STATUS)
         return false
       }
-      const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
+      const { world, at } = target
       // The codec bounds slot and bottle indices; an out-of-range command is
       // refused here rather than dropped unencoded by the outbound stage.
       const command = Schema.decodeUnknownResult(BrewingCommand)({
@@ -1462,7 +1471,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         return false
       }
       nextBrewingCommand += 1
-      pendingBrewingCommand = { commandId: command.success.commandId, action }
+      pendingBrewingCommand = { commandId: command.success.commandId, action, staleRetries, world, at }
       yield* multiplayer.host.enqueueOutbound(command.success)
       return true
     })
@@ -1471,8 +1480,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const at = clientContext.state.activeBrewingStandAt
       if (clientContext.multiplayer === undefined || !clientContext.state.brewingOpen.get() || at === undefined) return false
+      const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
       if (action._tag === 'open') {
-        const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
         const known = brewingStands.get(brewingStandKey(world, at))
         // An undescribed stand shows as empty, never as the previously open one.
         yield* applyBrewingStand(known ?? (yield* appliedAs('brewing stand', Effect.fromResult(emptyBrewingState()))))
@@ -1480,8 +1489,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         if (awaitingBrewingStand) showBrewingStatus(BREWING_LOADING_STATUS)
         else clientContext.callbacks.renderBrewingUi()
       }
-      brewingStaleRetries = 0
-      return yield* sendBrewingCommand(action)
+      return yield* sendBrewingCommand(action, { world, at: { x: at.x, y: at.y, z: at.z } }, 0)
     }).pipe(Effect.catch((failure) => Effect.sync(() => {
       reportServerStateFailure(failure)
       return false
@@ -2054,21 +2062,29 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.commandId !== pending?.commandId) return
           pendingBrewingCommand = null
           // The server advances its revision every tick while a stand brews or
-          // an effect runs, so a valid command often arrives one tick late. The
-          // rejection carries the current revision, adopted above, so a bounded
-          // re-send names a fresh one.
+          // an effect runs, so a valid command can arrive late. The rejection
+          // carries the current revision, adopted above; a bounded re-send names
+          // it, which succeeds when the round trip is shorter than a tick.
           if (
             message._tag === 'BrewingCommandRejected'
             && message.reason === 'stale-revision'
-            && brewingStaleRetries < BREWING_STALE_RETRY_LIMIT
+            && pending.staleRetries < BREWING_STALE_RETRY_LIMIT
           ) {
-            brewingStaleRetries += 1
-            if (yield* sendBrewingCommand(pending.action)) return
+            if (yield* sendBrewingCommand(pending.action, pending, pending.staleRetries + 1)) return
           }
-          brewingStaleRetries = 0
-          showBrewingStatus(message._tag === 'BrewingCommandAccepted'
-            ? (awaitingBrewingStand ? BREWING_LOADING_STATUS : '')
-            : `Cannot use brewing stand: ${message.reason}`)
+          const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
+          const openKey = activeBrewingStandKey(world)
+          // The result of another stand's command is not this screen's status.
+          if (openKey === undefined || openKey === brewingStandKey(pending.world, pending.at)) {
+            showBrewingStatus(message._tag === 'BrewingCommandAccepted'
+              ? (awaitingBrewingStand ? BREWING_LOADING_STATUS : '')
+              : `Cannot use brewing stand: ${message.reason}`)
+          }
+          const deferred = deferredBrewingOpen
+          deferredBrewingOpen = null
+          if (deferred !== null && openKey === brewingStandKey(deferred.world, deferred.at)) {
+            yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
+          }
           return
         }
         case 'VillagerTradeDelta': {

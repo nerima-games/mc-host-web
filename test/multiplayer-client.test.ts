@@ -762,6 +762,41 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'collect', bottleIndex: 1 }))).toBe(true)
   })
 
+  it('re-sends a stale command to its own stand and then opens the stand switched to', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    const action: BrewingAction = { _tag: 'insert-ingredient', slot: 4 }
+    expect(Effect.runSync(harness.client.requestBrewing(action))).toBe(true)
+
+    openStand(harness, OTHER_STAND)
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))).toBe(false)
+    harness.deliver({ _tag: 'BrewingCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), reason: 'stale-revision', revision: 6 })
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 2), revision: 7 })
+
+    expect(enqueueOutbound.mock.calls.map(([command]) => command)).toEqual([
+      expect.objectContaining({ action, at: OPEN_STAND }),
+      expect.objectContaining({ action, at: OPEN_STAND, expectedRevision: 6 }),
+      expect.objectContaining({ action: { _tag: 'open' }, at: OTHER_STAND, expectedRevision: 7 }),
+    ])
+  })
+
+  it('keeps the stale re-send limit while further requests are refused', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    const action: BrewingAction = { _tag: 'collect', bottleIndex: 0 }
+    expect(Effect.runSync(harness.client.requestBrewing(action))).toBe(true)
+
+    for (let sent = 1; sent <= BREWING_STALE_RETRY_LIMIT + 1; sent += 1) {
+      expect(Effect.runSync(harness.client.requestBrewing(action))).toBe(false)
+      harness.deliver({ _tag: 'BrewingCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', sent), reason: 'stale-revision', revision: sent })
+    }
+
+    expect(enqueueOutbound).toHaveBeenCalledTimes(BREWING_STALE_RETRY_LIMIT + 1)
+    expect(harness.context.state.brewingStatus).toBe('Cannot use brewing stand: stale-revision')
+  })
+
   it('stops re-sending a stale brewing command at the limit and shows the rejection', async () => {
     const harness = await makeMultiplayerClientHarness()
     const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
