@@ -20,6 +20,7 @@ type WireMessage = {
   readonly entity?: WireMessage
   readonly stack?: WireMessage
   readonly item?: string
+  readonly blockChanges?: ReadonlyArray<{ readonly position: { readonly x: number; readonly y: number; readonly z: number } }>
   readonly count?: number
   readonly accepted?: boolean
   readonly commandId?: string
@@ -324,7 +325,9 @@ test('serializes competing Wither damage and restores the canonical state on rej
       alice.socket.send(encodeProtocol({
         _tag: 'BlockPlace', player: 'wither-alice', world: 'overworld', ...placement, state,
       } as NetworkMessage))
-      await alice.inbox.next('BlockPlace', (_message) => alice.inbox.messages('BlockPlace').length > index)
+      await alice.inbox.next('ReplicatedWorldDelta', (message) =>
+        message.blockChanges?.some(({ position }) =>
+          position.x === placement.at.x && position.y === placement.at.y && position.z === placement.at.z) === true)
     }
     alice.socket.send(encodeWither({
       _tag: 'WitherCommand',
@@ -363,12 +366,14 @@ test('serializes competing Wither damage and restores the canonical state on rej
       } as NetworkMessage))
     }
 
-    const consumedStructure = await alice.inbox.next('WorldSnapshot', (message) => message.revision === 9)
-    expect(consumedStructure.blocks).toEqual(expect.arrayContaining(structure.map(({ at }) => ({
-      world: 'overworld',
-      at,
-      block: null,
-    }))))
+    // The eighth block revision: one for each of the seven placements, then the summon that consumes them.
+    const consumedStructure = await alice.inbox.next('ReplicatedWorldDelta', (message) => message.revision === 8)
+    expect(consumedStructure.blockChanges).toEqual(expect.arrayContaining(structure.map(({ at }) =>
+      expect.objectContaining({
+        dimension: 'overworld',
+        position: at,
+        after: Option.getOrThrow(blockIdOf('air')),
+      }))))
 
     const chargingSnapshot = await alice.inbox.next('WitherSnapshot', (message) =>
       withers(message).some((wither) => {
