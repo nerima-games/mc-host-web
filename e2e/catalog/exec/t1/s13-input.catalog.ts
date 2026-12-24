@@ -6,6 +6,8 @@ import { openFixture } from '../../../helpers/open-fixture'
 import { waitForSimulationProgress } from '../../../helpers/simulation-wait'
 import { compareImages } from '../../../screens/compare'
 import { test } from '../../cases/measured'
+import { STAGE_SESSION_ID } from '../../../../test/fixtures/s13-input-save'
+import { readSave } from '../read-save'
 import { openStage } from './s13-input-scene'
 
 // docs/ux and the verification catalog give the speeds; 0.01 b/s is the tolerance cat-t1-design fixes.
@@ -93,6 +95,17 @@ const countOf = async (page: Page, item: string): Promise<number> =>
 /** The stack in the selected hotbar slot: the one a click, Q or a held button acts on. */
 const heldStack = async (page: Page): Promise<{ readonly item: string; readonly count: number } | null | undefined> =>
   (await snapshot(page)).inventory.slots[await selectedSlot(page)]
+
+/** The cell a right click fills after `lookAt(page, 0, -0.9)`: where that ray meets the floor. */
+const cellPlacedAhead = async (page: Page): Promise<Vec> => {
+  const { x, y, z } = (await snapshot(page)).pose.feetPosition
+  return { x: Math.floor(x), y: Math.round(y), z: Math.floor(z - 1.62 / Math.tan(0.9)) }
+}
+
+const expectSavedBlock = async (page: Page, cell: Vec, block: string): Promise<void> => {
+  const world = await readSave(page, STAGE_SESSION_ID)
+  expect(world.blockAt('overworld', cell), `the save at ${JSON.stringify(cell)}`).toMatchObject({ block })
+}
 
 const breaks = async (page: Page): Promise<number> => Number(await canvas(page).getAttribute('data-breaks-completed') ?? 0)
 
@@ -238,9 +251,11 @@ test('B-07 right click places, and holding it draws a bow and eats', { tag: ['@c
   await lookAt(page, 0, -0.9)
   // Each right click acts on the selected stack, so each step first observes which item that is.
   await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 4 })
+  const cell = await cellPlacedAhead(page)
   await page.mouse.down({ button: 'right' })
   await page.mouse.up({ button: 'right' })
   await expect.poll(() => countOf(page, 'cobblestone')).toBe(3)
+  await expectSavedBlock(page, cell, 'cobblestone')
 
   await lookAt(page, 0, 0)
   await page.keyboard.press('Digit2')
@@ -447,10 +462,14 @@ test('B-15 the gamepad sticks, every bound button and the dead zone', { tag: ['@
     await expect(body(page)).not.toHaveAttribute('data-session-paused', 'true')
     await expect(body(page)).toHaveAttribute('data-inventory-open', 'false')
   }
+  // A fresh stage, so the floor ahead is known wherever the checks above walked to.
+  await stage()
   await lookAt(page, 0, -0.9)
   await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 4 })
+  const cell = await cellPlacedAhead(page)
   await tap(6)
   await expect.poll(() => countOf(page, 'cobblestone')).toBe(3)
+  await expectSavedBlock(page, cell, 'cobblestone')
   const broken = await breaks(page)
   await pad({ pressed: [7] })
   await expect.poll(() => breaks(page), { timeout: 120_000 }).toBeGreaterThan(broken)
