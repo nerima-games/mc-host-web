@@ -495,7 +495,7 @@ test('fires a bow through the authoritative multiplayer server', async ({ browse
   try {
     const playerSession = await openPlayer(
       browser,
-      'Authoritative Multiplayer Bow E2E',
+      'Authoritative Bow E2E',
       player,
       'Alice',
       server.url,
