@@ -1,7 +1,8 @@
-import { storedEnchantmentsComponent } from '@nerima-games/mc-kernel'
+import { ITEM_TYPES, storedEnchantmentsComponent, type ItemType } from '@nerima-games/mc-kernel'
 import {
   AnvilCustomName,
   AnvilEnchantmentId,
+  enchantmentAppliesTo,
   planVanillaAnvil,
   type AnvilItemPayload,
   type CanonicalAnvilItemPayload,
@@ -9,7 +10,7 @@ import {
   type PlayerStorage,
 } from '@nerima-games/mc-sim'
 import { enchantedItemFromAnvilOutput } from '@nerima-games/mc-server/shared'
-import type { EnchantedItem } from '@nerima-games/mx-gameplay'
+import { miningToolForItem, type EnchantedItem } from '@nerima-games/mx-gameplay'
 import type { AnvilViewModel } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 
@@ -34,7 +35,36 @@ const anvilEnchantments = (enchantments: ReadonlyArray<{ readonly id: string; re
 const enchantmentsKey = (enchantments: AnvilItemPayload['enchantments']): string =>
   JSON.stringify(enchantments.map(({ id, level }) => `${id}=${String(level)}`).sort())
 
-/** Puts the first carried book that changes the item in `slotIndex` on it. */
+const UNBREAKING_ITEMS: ReadonlySet<ItemType> = new Set([
+  'wooden_pickaxe',
+  'stone_pickaxe',
+  'iron_pickaxe',
+  'diamond_pickaxe',
+  'bow',
+])
+
+/**
+ * The anvil records an item's enchantments in the host's `enchantedItems`.
+ * mx-gameplay reads `components.enchantments` instead, so only the effects the
+ * host resolves itself work: mining speed, mining drops, the wear of these
+ * pickaxes and the bow, arrow damage, and fall damage.
+ */
+const WORKING_ENCHANTMENTS: ReadonlyMap<string, (item: ItemType) => boolean> = new Map([
+  ['efficiency', (item: ItemType) => miningToolForItem(item).category !== 'none'],
+  ['feather_falling', () => true],
+  ['fortune', () => true],
+  ['power', () => true],
+  ['unbreaking', (item: ItemType) => UNBREAKING_ITEMS.has(item)],
+])
+
+const allWorkOn = (enchantments: AnvilItemPayload['enchantments'], item: ItemType): boolean =>
+  enchantments.every(({ id }) => enchantmentAppliesTo(id, item) && WORKING_ENCHANTMENTS.get(id)?.(item) === true)
+
+/**
+ * Puts the first carried book that changes the item in `slotIndex` on it. A book
+ * with an effect that would not work there is left alone, and so is one that
+ * would make a book no item could use.
+ */
 export const planAnvilBook = (
   storage: PlayerStorage,
   slotIndex: number,
@@ -56,6 +86,7 @@ export const planAnvilBook = (
     if (bookSlot === slotIndex || book?.item !== 'enchanted_book' || book.count !== 1) continue
     const stored = anvilEnchantments(storedEnchantmentsOf(book))
     if (Result.isFailure(stored) || stored.success.length === 0) continue
+    if (!isBook && !allWorkOn(stored.success, stack.item)) continue
     const plan = planVanillaAnvil({
       left: {
         item: stack.item,
@@ -73,6 +104,7 @@ export const planAnvilBook = (
     })
     // The plan also accepts a book whose every level the item already has.
     if (!plan.ok || enchantmentsKey(plan.output.enchantments) === enchantmentsKey(enchantments)) continue
+    if (isBook && !ITEM_TYPES.some((item) => allWorkOn([...stored.success, ...plan.output.enchantments], item))) continue
     const rawOutput = enchantedItemFromAnvilOutput(plan.output)
     const output = rawOutput === undefined ? undefined : enchantedItemWithLevels(rawOutput)
     if (output === undefined || Result.isFailure(output)) continue
