@@ -1428,6 +1428,7 @@ const bootGame = async (
     audio,
     getMultiplayer: () => multiplayer !== undefined,
     getPlayerHealthPoints: () => Effect.runSync(world.vitals.view).healthPoints,
+    getSyncedPlayerHealthPoints: () => Effect.runSync(world.syncedVitals).healthPoints,
     getVitalsDamageSnapshot: () => Effect.runSync(world.vitals.snapshot),
     applyVitalsDamage: (damage) => { Effect.runSync(world.vitals.damage(damage)) },
     restoreVitalsDamage: (vitals) => { Effect.runSync(world.vitals.restore(vitals)) },
