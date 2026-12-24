@@ -10,9 +10,9 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { refusePointerLock, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
-// `HOST_WALK_SPEED` in `apps/web/entrypoints/host-tuning.ts`, and the most
+// `WALK_SPEED_M_PER_S` in `apps/web/entrypoints/host-tuning.ts`, and the most
 // simulated time one render frame may run (`e2e/helpers/ticks.ts`).
-const WALK_SPEED = 4.3
+const WALK_SPEED = 4.317
 const MAX_SIMULATED_SECS_PER_FRAME = 0.5
 const STALL_MS = 3_000
 
