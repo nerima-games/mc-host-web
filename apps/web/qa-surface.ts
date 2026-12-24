@@ -651,7 +651,10 @@ export const makeQaSurface = (
   const moduleNamespaces = makeQaNamespaces([
     {
       namespace: 'render',
-      observe: { snapshotLighting: frameOperation('snapshotLighting', Schema.Null, () => renderCommands.snapshotLighting()) },
+      observe: {
+        snapshotLighting: frameOperation('snapshotLighting', Schema.Null, () => renderCommands.snapshotLighting()),
+        perfChunkKeys: frameOperation('perfChunkKeys', Schema.Null, () => Effect.runSync(worldRenderer.chunkKeys)),
+      },
       command: {},
     },
     {
@@ -706,6 +709,14 @@ export const makeQaSurface = (
           customNames.set('unknown:slot', 'Stale unknown name')
           markSessionDirty()
           return gameplaySnapshot()
+        }),
+        perfTeleport: frameOperation('perfTeleport', Schema.NullOr(Schema.Number), (dx: number | null) => {
+          const pose = Effect.runSync(playerApi.pose)
+          const x = Math.floor(pose.feetPosition.x + (dx ?? 0)) + 0.5
+          const z = Math.floor(pose.feetPosition.z) + 0.5
+          const y = surfaceHeightAt(NoiseSeed(getActiveSeed()), BlockAxis(Math.floor(x)), BlockAxis(Math.floor(z))) + 2
+          Effect.runSync(restorePlayer({ ...pose, feetPosition: { x, y, z } }, Effect.runSync(playerApi.dimension)))
+          return { x, y, z }
         }),
         setWeather: frameOperation('setWeather', Schema.Null, () => qaWeatherCommand()),
         setPose: frameOperation('setPose', Schema.NullOr(Schema.Number), (targetBlock: number | null) => {

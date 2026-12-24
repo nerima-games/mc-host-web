@@ -278,7 +278,8 @@ export const configureHostWorldCanvas = (
   // The software-rasterizer perf floor is 8 FPS
   // (e2e/performance-budget.e2e.ts's MINIMUM_AVERAGE_FPS). Real
   // hardware-accelerated players keep radius 2.
-  const radius = softwareRenderer ? 1 : 2
+  const radiusOverride = Number(new URL(performance.getEntriesByType('navigation')[0]?.name ?? window.location.href).searchParams.get('streamRadius'))
+  const radius = Number.isInteger(radiusOverride) && radiusOverride >= 1 ? radiusOverride : softwareRenderer ? 1 : 2
   canvas.setAttribute('data-stream-radius', String(radius))
   return radius
 }
