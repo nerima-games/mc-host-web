@@ -81,7 +81,8 @@ export type SessionSaveCoordinatorOptions<State> = {
   readonly currentGeneration: () => number
   /** Asynchronous so the host can take it under the frame lock instead of mid-frame. */
   readonly snapshotState: () => Promise<State>
-  readonly publish: (publication: SessionSavePublication<State>) => Promise<void>
+  /** `captured` is the archive behind `publication.chunks`, marked saved when this resolves. */
+  readonly publish: (publication: SessionSavePublication<State>, captured: ReadonlyArray<ChunkArchiveEntry>) => Promise<void>
   readonly onPublished?: (generation: number) => void
   readonly onFailure?: (error: unknown) => void
 }
@@ -186,7 +187,7 @@ export const createSessionSaveCoordinator = <State>(
 
   const publishOnce = async (): Promise<void> => {
     const { publication, entries, retainedCapture, stateGeneration } = await captureSnapshot()
-    await options.publish(publication)
+    await options.publish(publication, entries)
 
     options.archive.markSaved(entries)
     knownKeys = new Set(entries.map(keyOf))

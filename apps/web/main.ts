@@ -571,6 +571,7 @@ const bootGame = async (
     queueEndAudio,
     placementAudio,
     loadedSession,
+    liveRevision,
     sessionMetadata,
     isCreativeMode,
     initialDimension,
@@ -821,10 +822,8 @@ const bootGame = async (
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
   const saveCoordinator = createHostSessionSave({
     archive,
-    onProgress: (chunk, total) => {
-      hostSaveIndicator.progress(chunk, total)
-      hostQuit.progress(chunk, total)
-    },
+    onProgress: (chunk, total) => hostSaveIndicator.progress(chunk, total),
+    quit: hostQuit,
     onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
     currentGeneration: hostSave.dirtyGeneration.get,
@@ -861,6 +860,7 @@ const bootGame = async (
     sessionMetadata: hostDifficulty.sessionMetadata,
     runStorage,
     storageContext,
+    baseRevision: liveRevision,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
     ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', sessionHref(sessionId)) } : {}),

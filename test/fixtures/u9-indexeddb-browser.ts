@@ -1,5 +1,5 @@
 import { Effect, Option, Result, Schema } from 'effect'
-import { indexedDbStorageLayer, makeIdbDatabaseName, StorageError, StoragePort } from '@nerima-games/mc-save'
+import { indexedDbStorageLayer, makeIdbDatabaseName, StoragePort } from '@nerima-games/mc-save'
 import { MapId, PositionAxis, position } from '@nerima-games/mc-kernel'
 import { CropSnapshotSchema, MapSnapshotSchema, emptyBrewingState, itemStack } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
@@ -30,15 +30,12 @@ export const exerciseIndexedDb = async (): Promise<{ mapId: number | undefined; 
     yield* saveSession({ sessionId: 'world-b', revision: 'r1', metadata,
       state: { ...state, maps: Schema.decodeUnknownSync(MapSnapshotSchema)({ version: 1, nextId: 1, maps: [] }) }, chunks: [] })
     const adapter = yield* StoragePort
-    let failHead = true
     const failure = yield* Effect.result(saveSession({ sessionId: 'world-a', revision: 'r2', metadata, state, chunks: [] }).pipe(
-      Effect.provideService(StoragePort, { ...adapter, put: (key, value) => {
-        if (failHead && key === 'mc-compose/session/world-a/head') {
-          failHead = false
-          return Effect.fail(new StorageError({ operation: 'test.put', key }))
-        }
-        return adapter.put(key, value)
-      } }),
+      Effect.provideService(StoragePort, { ...adapter,
+        // The stored head exists, so IndexedDB itself has to roll back what precedes it in the batch.
+        commitBatch: (mutations) => adapter.commitBatch(mutations.map((mutation) =>
+          mutation.key === 'mc-compose/session/world-a/head' ? { ...mutation, expected: Option.none() } : mutation)),
+      }),
     ))
     const a = Option.getOrThrow(yield* loadSession('world-a'))
     const b = Option.getOrThrow(yield* loadSession('world-b'))

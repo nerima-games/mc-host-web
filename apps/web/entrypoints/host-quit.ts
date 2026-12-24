@@ -75,6 +75,8 @@ export type HostQuit = {
   readonly progress: (chunk: number, total: number) => void
   /** The page no longer leaves, whatever the running save does. */
   readonly dispose: () => void
+  /** Whether the player is waiting on the screen for the session to be saved, past the deadline too. */
+  readonly saving: () => boolean
 }
 
 export const createHostQuit = (context: {
@@ -205,5 +207,6 @@ export const createHostQuit = (context: {
       clearDeadline()
       stopConfirmingUnload()
     },
+    saving: () => state.phase !== 'idle' && state.phase !== 'leaving' && state.step === 0,
   }
 }

@@ -553,7 +553,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(21)
+    expect(SESSION_FORMAT_VERSION).toBe(22)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -788,7 +788,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(22),
+      version: SaveFormatVersion(23),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
@@ -802,7 +802,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 22, currentVersion: 21 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 23, currentVersion: 22 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )
@@ -859,7 +859,8 @@ describe('session save yielding between chunks', () => {
     chunks: ReadonlyArray<DimensionChunk>,
   ): Promise<void> =>
     Effect.runPromise(Effect.provide(
-      saveSession({ sessionId, revision, metadata, state, chunks }),
+      // A zero budget yields before every chunk; the faked timers do not stop the clock the budget reads.
+      saveSession({ sessionId, revision, metadata, state, chunks, yieldBudgetMillis: () => 0 }),
       Layer.succeed(StoragePort, storage),
     )).then(() => undefined)
 
