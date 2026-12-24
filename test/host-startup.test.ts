@@ -88,12 +88,12 @@ describe('host startup', () => {
     expect(host.initialSpawnPose.feetPosition).toEqual(worldSpawn.kind === 'known'
       ? worldSpawn.position
       : (await Effect.runPromise(generatedWorld.player.pose)).feetPosition)
-    expect(await Effect.runPromise(host.getCompassSpawn)).toEqual(await Effect.runPromise(host.worldSpawn.getWorldSpawn))
+    expect(await Effect.runPromise(Effect.result(host.getCompassSpawn()))).toEqual(await Effect.runPromise(Effect.result(host.worldSpawn.getWorldSpawn())))
     if (onServer === undefined) return
     expect(await Effect.runPromise(onServer.worldSpawn.snapshot)).toEqual(worldSpawn)
     const serverSpawn = await Effect.runPromise(makeWorldSpawnService())
     await Effect.runPromise(serverSpawn.recordGeneratedSpawn({ dimension: 'overworld', position: onServer.initialSpawnPose.feetPosition }))
-    expect(await Effect.runPromise(onServer.getCompassSpawn)).toEqual(await Effect.runPromise(serverSpawn.getWorldSpawn))
+    expect(await Effect.runPromise(onServer.getCompassSpawn())).toEqual(await Effect.runPromise(serverSpawn.getWorldSpawn()))
     expect(failBoot).not.toHaveBeenCalled()
   })
   it('spawns a new world on dry land, away from the ocean at the origin', async () => {
