@@ -1,6 +1,8 @@
 import { EQUIPMENT_SLOTS, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { DroppedItemSpawn, Enchantment, EnchantedItem } from '@nerima-games/mx-gameplay'
 
+import type { DroppedItemMetadata } from './dropped-item-metadata'
+
 export type DeathDropMetadata = {
   readonly customName?: string
   readonly enchantments?: ReadonlyArray<Enchantment>
@@ -30,6 +32,45 @@ const metadataForSlot = (
   }
 }
 
+export const slotDropFromPlayerStorage = (
+  storage: PlayerStorage,
+  index: number,
+  count: number,
+  at: DroppedItemSpawn['at'],
+  metadata?: PlayerSlotMetadata,
+): DeathDropSpawn | undefined => {
+  const stack = storage.inventory.slots[index]
+  if (stack === undefined) return undefined
+  const durability = storage.inventoryDurability[index] ?? null
+  return {
+    item: stack.item,
+    count,
+    at,
+    durability: durability === null ? null : { ...durability },
+    ...metadataForSlot(String(index), stack.item, metadata),
+  }
+}
+
+/** A spawned item entity carries no name or enchantments, so the host keeps them beside it. */
+export const recordDroppedItemMetadata = (
+  store: Map<string, DroppedItemMetadata>,
+  key: string,
+  drop: DeathDropSpawn,
+): void => {
+  store.set(key, {
+    ...(drop.customName === undefined ? {} : { customName: drop.customName }),
+    ...(drop.enchantments === undefined
+      ? {}
+      : {
+          enchantedItem: {
+            item: drop.item,
+            durability: drop.durability ?? null,
+            enchantments: drop.enchantments,
+          },
+        }),
+  })
+}
+
 export const deathDropsFromPlayerStorage = (
   storage: PlayerStorage,
   at: DroppedItemSpawn['at'],
@@ -39,14 +80,8 @@ export const deathDropsFromPlayerStorage = (
 
   storage.inventory.slots.forEach((stack, index) => {
     if (stack === undefined) return
-    const durability = storage.inventoryDurability[index] ?? null
-    drops.push({
-      item: stack.item,
-      count: stack.count,
-      at,
-      durability: durability === null ? null : { ...durability },
-      ...metadataForSlot(String(index), stack.item, metadata),
-    })
+    const drop = slotDropFromPlayerStorage(storage, index, stack.count, at, metadata)
+    if (drop !== undefined) drops.push(drop)
   })
 
   EQUIPMENT_SLOTS.forEach((slot) => {

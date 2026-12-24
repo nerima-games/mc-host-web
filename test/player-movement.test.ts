@@ -158,6 +158,7 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
       moveTo: (position) => Effect.sync(() => { moveToCalls.push(position) }),
     },
     simState,
+    isCreativeMode: false,
     currentChunkStore: world.chunkStore,
     blockPosition: (x, y, z) => blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)),
     eyeLevelOffset: 1.62,
@@ -264,6 +265,28 @@ describe('tick player movement input', () => {
 
   it('suppresses walking input while mounted', () => {
     expect(movementInput(true, () => 1)).toEqual({ forward: 0, strafe: 0 })
+  })
+})
+
+describe('tick player movement abilities', () => {
+  it('does not sprint while sneaking', async () => {
+    const harness = await makeHarness()
+    const sprintWith = (actions: ReadonlyArray<InputAction>) => runTickPlayerMovement(harness.context, {
+      ...makeFrame(),
+      held: (action) => actions.includes(action) ? 1 : 0,
+    })?.sprinting
+
+    expect(sprintWith(['moveForward', 'sprint'])).toBe(true)
+    expect(sprintWith(['moveForward', 'sprint', 'sneak'])).toBe(false)
+    expect(Effect.runSync(Ref.get(harness.simState.sneakIntent))).toBe(true)
+  })
+
+  it('allows flight in creative mode', async () => {
+    const harness = await makeHarness()
+
+    runTickPlayerMovement({ ...harness.context, isCreativeMode: true }, makeFrame())
+
+    expect(Effect.runSync(Ref.get(harness.simState.flightAllowed))).toBe(true)
   })
 })
 
