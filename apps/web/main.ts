@@ -713,13 +713,13 @@ const bootGame = async (
     DomainEventBusLayer(Schema.decodeUnknownSync(EventSubscriberCapacitySchema)(256)),
     gameplayScope,
   ))
-  const hitFeedback = createHitFeedback({
+  const hitFeedback = Effect.runSync(createHitFeedback({
     document,
     parent: hudParent,
     renderer: worldRenderer,
     dimension: () => currentChunkContext.dimension,
     language: () => playerSettingsWrites.applied.language,
-  })
+  }))
   const gameplayCommit = await Effect.runPromise(makeHostGameplayCommit({
     coordinator: hostWorldWrite.coordinator,
     brewingService: gameplayBrewingService,
@@ -769,7 +769,7 @@ const bootGame = async (
     adapters,
     activeSeed,
     getAuthoritativeLightning: () => authoritativeLightning,
-    getDimension: () => currentChunkContext.dimension,
+    getChunkContext: () => currentChunkContext,
   })
   presentWeather(Effect.runSync(weather.snapshot))
 
@@ -2018,7 +2018,7 @@ const bootGame = async (
     removeNativeMouseDown: () => window.removeEventListener('mousedown', handleNativeMouseDown, true),
     disposeQaSurface: qaTeardown.dispose,
     disposeWorldRenderer: () => {
-      hitFeedback.dispose()
+      Effect.runSync(hitFeedback.dispose)
       Effect.runSync(worldRenderer.dispose)
     },
     disposeAtlasTexture: () => { atlasTexture.dispose() },
@@ -2345,6 +2345,7 @@ const bootGame = async (
       h5a: h5aTickContext,
       h5b: h5bTickContext,
       h5c: h5cTickContext,
+      showLightning: (strike) => { authoritativeLightning = strike },
       runFrameStages: (deltaSecs) => hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs))),
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())

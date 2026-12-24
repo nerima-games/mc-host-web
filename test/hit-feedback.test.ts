@@ -1,5 +1,5 @@
 import { DeltaTimeSecs, DomainEventSchema, FixedDurationSecs, position, PositionAxis } from '@nerima-games/mc-kernel'
-import { makeParticlePool, NO_DRAW_TARGET, type MirroredCameraState, type RenderEntity } from '@nerima-games/mc-render'
+import { advanceParticles, makeParticlePool, NO_DRAW_TARGET, type MirroredCameraState, type RenderEntity } from '@nerima-games/mc-render'
 import { Effect, Result, Schema, Stream } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,7 +28,7 @@ const landed = decodeEvent({
 })
 const zombie = { id: 'zombie-1', kind: 'zombie', feetPosition: { x: 2, y: 64, z: -2 } } as RenderEntity
 
-const setup = () => {
+const setup = (dimension: 'overworld' | 'nether' | 'end' = 'overworld') => {
   const dom = createOverlayDom()
   const scene = new Set<unknown>()
   let entities: ReadonlyArray<RenderEntity> = [zombie]
@@ -38,18 +38,19 @@ const setup = () => {
     attachSceneObject: (object: unknown) => Effect.sync(() => { scene.add(object) }),
     detachSceneObject: (object: unknown) => Effect.sync(() => { scene.delete(object) }),
   }
-  const feedback = createHitFeedback({
+  const feedback = Effect.runSync(createHitFeedback({
     document: dom.factory,
     parent: dom.parent,
     renderer,
-    dimension: () => 'overworld',
+    dimension: () => dimension,
     language: () => 'en',
-  })
+  }))
   const root = dom.parent.children[0] as unknown as FakeElement
   return {
     feedback,
     scene,
     root,
+    pool: renderer.particlePool,
     setEntities: (next: ReadonlyArray<RenderEntity>) => { entities = next },
     frame: () => Effect.runSync(feedback.frame(FRAME)),
   }
@@ -91,6 +92,17 @@ describe('hit-stop', () => {
 })
 
 describe('particles', () => {
+  it.each(['overworld', 'nether', 'end'] as const)('stays visible in the %s after the pool advances', (dimension) => {
+    const { feedback, frame, pool } = setup(dimension)
+    feedback.observe(blockBrokenEvent(1, dimension, { x: 2, y: 64, z: -2 }, 1))
+    frame()
+    // The renderer this host builds advances its pool without naming a dimension.
+    Result.getOrThrow(advanceParticles(pool, FRAME))
+
+    expect(pool.activeCount()).toBeGreaterThan(0)
+    expect(Array.from(pool.scales).filter((scale) => scale > 0)).toHaveLength(pool.activeCount())
+  })
+
   it('spawns for a hit on a drawn entity, once per event', () => {
     const { feedback, frame } = setup()
     feedback.observe(mobHit)
@@ -129,7 +141,7 @@ describe('particles', () => {
 
   it('keeps the other reactions on a platform without a particle pool', () => {
     const dom = createOverlayDom()
-    const feedback = createHitFeedback({
+    const feedback = Effect.runSync(createHitFeedback({
       document: dom.factory,
       parent: dom.parent,
       renderer: {
@@ -139,7 +151,7 @@ describe('particles', () => {
       },
       dimension: () => 'overworld',
       language: () => 'en',
-    })
+    }))
     feedback.observe(mobHit)
     Effect.runSync(feedback.frame(FRAME))
 
@@ -245,7 +257,7 @@ it('releases the tracer object and the direction view on disposal', () => {
   const { feedback, frame, scene, root } = setup()
   feedback.playerHurt('back')
   frame()
-  feedback.dispose()
+  Effect.runSync(feedback.dispose)
 
   expect(scene.size).toBe(0)
   expect(root.attributes.has('hidden')).toBe(true)

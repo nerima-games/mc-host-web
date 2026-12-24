@@ -520,7 +520,7 @@ export const runTickPostFrame = (
     // go through the host's own armour rules.
     for (const event of playerDamages) {
       if ((event._tag === 'HostileContact' || event._tag === 'Explosion') && event.damage.amount > 0) {
-        hitFeedback.playerHurt(damageDirection(Effect.runSync(playerApi.pose), event.at))
+        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at))
       }
       switch (event._tag) {
         case 'StatusEffect':

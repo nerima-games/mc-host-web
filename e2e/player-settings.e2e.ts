@@ -320,16 +320,25 @@ type DifficultySnapshot = {
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
 }
 
-// No ledger tag: the difficulty comes from the creation URL until the title
-// screen offers a selector.
-for (const { difficulty, spawnsZombie } of [
-  { difficulty: 'normal', spawnsZombie: true },
-  { difficulty: 'peaceful', spawnsZombie: false },
+// The button starts at Normal and cycles through Hard to Peaceful.
+for (const { difficulty, label, presses, spawnsZombie } of [
+  { difficulty: 'normal', label: 'ノーマル', presses: 0, spawnsZombie: true },
+  { difficulty: 'peaceful', label: 'ピースフル', presses: 2, spawnsZombie: false },
 ]) {
-  test(`keeps ${difficulty} difficulty across a reload and applies it to hostile spawns`, { tag: CATALOG_TAGS }, async ({ page }) => {
-    const sessionId = `difficulty-${difficulty}-e2e`
+  test(`keeps ${difficulty} difficulty across a reload and applies it to hostile spawns`, { tag: CATALOG_TAGS.concat('@ledger:ux/difficulty-selector') }, async ({ page }) => {
     await autoStartSessions(page)
-    await page.goto(`/?session=${sessionId}&create=1&name=Difficulty&mode=survival&difficulty=${difficulty}`)
+    await page.goto('/')
+    await page.locator('[data-menu-entry="single-player"]').click()
+    await page.locator('[data-menu-action="new-world"]').click()
+    await page.locator('[data-mx-ui="menu-world-name"]').fill(`Difficulty ${difficulty}`)
+    const selector = page.locator('[data-mx-ui="menu-difficulty"]')
+    for (let press = 0; press < presses; press += 1) await selector.click()
+    await expect(selector).toHaveAttribute('aria-label', `難易度: ${label}`)
+    await page.locator('[data-menu-action="confirm"]').click()
+
+    // The title screen also reports `running`, so wait for the navigation first.
+    await page.waitForURL(new RegExp(`\\?session=difficulty-${difficulty}-`, 'u'))
+    const sessionId = new URL(page.url()).searchParams.get('session')
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await page.keyboard.press('Escape')
     await page.getByTestId('save-quit-button').click()

@@ -49,7 +49,7 @@ export type HitFeedback = HitFeedbackSink & Readonly<{
   /** The same port, drawing nothing while a hit-stop lasts. */
   drawPort: (port: DrawPort) => DrawPort
   snapshot: () => HitFeedbackSnapshot
-  dispose: () => void
+  dispose: Effect.Effect<void>
 }>
 
 export type HitFeedbackRenderer = Pick<WorldRenderer, 'entitySnapshot' | 'attachSceneObject' | 'detachSceneObject'>
@@ -126,15 +126,14 @@ export const createHitFeedback = (deps: {
   readonly renderer: HitFeedbackRenderer
   readonly dimension: () => Dimension
   readonly language: () => UiLanguage
-}): HitFeedback => {
+}): Effect.Effect<HitFeedback> => Effect.gen(function* () {
   const { renderer } = deps
   const pool = particlePoolOf(renderer)
+  let entities: ParticleFrameSnapshot['entities'] = []
   const particles = pool === undefined ? undefined : makeParticleRuntime(pool, {
     renderContext: () => ({
       dimension: deps.dimension(),
-      entities: Effect.runSync(renderer.entitySnapshot).map(({ id, feetPosition: { x, y, z } }) => ({
-        id, feetPosition: { x, y, z },
-      })),
+      entities,
     }),
   })
   const tracers = createTracerRenderer<
@@ -144,7 +143,7 @@ export const createHitFeedback = (deps: {
     THREE.LineBasicMaterial,
     THREE.PointsMaterial
   >(THREE)
-  Effect.runSync(renderer.attachSceneObject(tracers.sceneObject))
+  yield* renderer.attachSceneObject(tracers.sceneObject)
   const directionView = createCrosshairFeedbackView(deps.document, deps.parent)
 
   let state = createHitFeedbackState()
@@ -158,6 +157,9 @@ export const createHitFeedback = (deps: {
 
   const spawnParticles = (events: ReadonlyArray<DomainEvent>): Effect.Effect<void> => Effect.gen(function* () {
     if (particles === undefined || events.length === 0) return
+    entities = (yield* renderer.entitySnapshot).map(({ id, feetPosition: { x, y, z } }) => ({
+      id, feetPosition: { x, y, z },
+    }))
     const spawned = yield* Effect.result(particles.spawnEvents(events))
     const outcomes = Result.isSuccess(spawned) ? spawned.success : spawned.failure.outcomes
     particleBursts += outcomes.filter(({ result }) => Result.isSuccess(result) && result.success === 'spawned').length
@@ -208,10 +210,9 @@ export const createHitFeedback = (deps: {
       tracersDrawn: state.nextTracerId,
       damageDirection: hurt?.direction ?? null,
     }),
-    dispose: () => {
-      Effect.runSync(renderer.detachSceneObject(tracers.sceneObject))
+    dispose: renderer.detachSceneObject(tracers.sceneObject).pipe(Effect.andThen(Effect.sync(() => {
       tracers.dispose()
       directionView.destroy()
-    },
+    }))),
   }
-}
+})
