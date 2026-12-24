@@ -26,12 +26,10 @@ import {
   CAMERA_FOV_DEGREES,
   CHUNK_SHADER_UNIFORMS,
   createHeldToolRenderer,
-  generateTerrainAtlas,
   InputService,
   makeProductionWorldRenderer as makeProductionRendererWithOptions,
   makeWorldRenderer as makeRendererWithOptions,
   QUALITY_PRESETS,
-  type AtlasCoordinateError,
   type GraphicsQuality,
   type HeldToolViewEncoded,
   type TouchControlTarget,
@@ -45,7 +43,6 @@ import {
   RedstoneWorldRuntimeLayer,
   type RedstoneWorldRuntimeService,
 } from '@nerima-games/mx-redstone'
-import { atlasMipLevels } from './atlas-mipmaps'
 import {
   horizontalListenerForward,
   makePlacementAudioLatch,
@@ -75,6 +72,7 @@ import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './
 import { createSessionHref, sessionHref, type SessionRoute } from './session-navigation'
 import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
+import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
 
 type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean; interaction: InteractionView }>
 
@@ -107,9 +105,9 @@ export class RequestedSessionUnavailableError extends Error {
  */
 export class PlatformAdapterBootFailure extends Error {
   readonly _tag: 'PlatformAdapterBootFailure' = 'PlatformAdapterBootFailure'
-  readonly failure: OriginalSampleBankFailure | AtlasCoordinateError
+  readonly failure: OriginalSampleBankFailure | TerrainAtlasFailure
 
-  constructor(failure: OriginalSampleBankFailure | AtlasCoordinateError) {
+  constructor(failure: OriginalSampleBankFailure | TerrainAtlasFailure) {
     super(`Platform adapter construction failed: ${failure._tag}`)
     this.failure = failure
   }
@@ -388,31 +386,18 @@ export const makePlatformAdapters = async (deps: {
   // levels down, naming `GLBufferAttribute`. mc-render cannot pin either from
   // its side without naming a `three` type, which is the one thing that seam
   // exists not to do. The host has `three` in scope and pins them here.
-  const terrainAtlasResult = generateTerrainAtlas()
+  const terrainAtlasResult = await loadTerrainAtlas()
   if (Result.isFailure(terrainAtlasResult)) {
     throw new PlatformAdapterBootFailure(terrainAtlasResult.failure)
   }
-  const terrainAtlas = terrainAtlasResult.success
-  const atlasData = new Uint8Array(new ArrayBuffer(terrainAtlas.data.byteLength))
-  atlasData.set(terrainAtlas.data)
-  const atlasTexture = new THREE.DataTexture(
-    atlasData,
-    terrainAtlas.width,
-    terrainAtlas.height,
-    THREE.RGBAFormat,
-  )
-  atlasTexture.magFilter = THREE.NearestFilter
-  atlasTexture.minFilter = THREE.NearestMipmapLinearFilter
-  atlasTexture.mipmaps = atlasMipLevels({ data: atlasData, width: terrainAtlas.width, height: terrainAtlas.height })
-  atlasTexture.generateMipmaps = false
-  atlasTexture.needsUpdate = true
+  const atlasTexture = terrainAtlasResult.success
   canvas.setAttribute(
     'data-atlas-filtering',
     atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.mipmaps.length > 1
       ? 'nearest-mipmap-linear'
       : 'nearest',
   )
-  canvas.setAttribute('data-atlas-size', `${String(terrainAtlas.width)}x${String(terrainAtlas.height)}`)
+  canvas.setAttribute('data-atlas-size', `${String(atlasTexture.image.width)}x${String(atlasTexture.image.height)}`)
   // The first getContext call fixes the context attributes, so they are passed here.
   const glContextAttributes: WebGLContextAttributes = { antialias: false }
   const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
