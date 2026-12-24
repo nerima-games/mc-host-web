@@ -125,24 +125,27 @@ type FortressSnapshot = Readonly<{
 }>
 
 test('spawns blazes and wither skeletons in a generated fortress', { tag: CATALOG_TAGS.concat('@ledger:worldgen/nether') }, async ({ page }) => {
-  await startWorld(page, `fortress-${crypto.randomUUID()}`)
-  // The north corridor of the fortress centred on (80, 159) in the host's fixed world seed. `enterNether`
-  // keeps the coordinates, and the same cell is solid rock in the Overworld, so the player cannot fall first.
-  await travel(page, { x: 80, z: 145, pose: { y: 49, yawRadians: 0, pitchRadians: 0 } })
+  // Hard, for the largest hostile population: mobs of the open Nether take places from it too.
+  await startWorld(page, `fortress-${crypto.randomUUID()}`, 'hard')
+  // The north corridor of the fortress centred on (80, 159) in the host's fixed world seed, more than 16 blocks
+  // from its spawner, whose blazes would otherwise fill the population. `enterNether` keeps the coordinates,
+  // and the same cell is solid rock in the Overworld, so the player cannot fall first.
+  await travel(page, { x: 80, z: 140, pose: { y: 49, yawRadians: 0, pitchRadians: 0 } })
   await callQa(page, 'gameplay.enterNether')
 
   const seen = new Set<string>()
+  const chestOf = ({ containerStorage }: FortressSnapshot) =>
+    containerStorage.containers.find(({ id }) => id === 'nether:80,49,160')
   const fortress = await waitForSimulationProgress(
     page,
     () => callQaWithFrames<FortressSnapshot>(page, 'gameplay.snapshot'),
-    ({ entities }) => {
-      for (const { kind } of entities) seen.add(kind)
-      return seen.has('blaze') && seen.has('wither_skeleton')
+    (current) => {
+      for (const { kind } of current.entities) seen.add(kind)
+      return seen.has('blaze') && seen.has('wither_skeleton') && chestOf(current) !== undefined
     },
-    { description: 'fortress mobs spawning' },
+    { description: 'fortress mobs spawning and its chest loading' },
   )
 
   expect(fortress.dimension).toBe('nether')
-  const chest = fortress.containerStorage.containers.find(({ id }) => id === 'nether:80,49,160')
-  expect(chest?.slots.filter((slot) => slot !== null).length).toBeGreaterThan(0)
+  expect(chestOf(fortress)?.slots.filter((slot) => slot !== null).length).toBeGreaterThan(0)
 })
