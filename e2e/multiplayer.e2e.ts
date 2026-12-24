@@ -1199,6 +1199,8 @@ const ownState = async (page: Page): Promise<{ x: number; z: number; slots: Pair
   return { x: current.pose.feetPosition.x, z: current.pose.feetPosition.z, slots: current.inventory.slots }
 }
 
+type SeededBlock = Readonly<{ at: { x: number; y: number; z: number }; block: string | null }>
+
 type Pair = Readonly<{
   alice: Awaited<ReturnType<typeof openPlayer>>
   bob: Awaited<ReturnType<typeof openPlayer>>
@@ -1213,6 +1215,11 @@ const withPlayerPair = async (
   names: Readonly<{ alice: string; bob: string }>,
   timeWeather: Readonly<{ timeOfDay: number; weather: 'clear' | 'rain' }>,
   body: (pair: Pair) => Promise<void>,
+  seeded: Readonly<{
+    blocks?: ReadonlyArray<SeededBlock>
+    aliceSlot?: Readonly<{ item: string; count: number }>
+    bobAt?: Readonly<{ x: number; y: number; z: number }>
+  }> = {},
 ): Promise<void> => {
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
@@ -1224,18 +1231,28 @@ const withPlayerPair = async (
     state: {
       revision: 4,
       // Seeded terrain blocks Alice's way forward, so give her a clear walk north.
-      blocks: [5, 6, 7, 8, 9, 10].flatMap((z) => [
-        { at: { x: 8, y: 64, z }, block: 'stone' },
-        { at: { x: 8, y: 65, z }, block: null },
-        { at: { x: 8, y: 66, z }, block: null },
-      ]),
+      // A later entry for the same position replaces the earlier one.
+      blocks: [...new Map([
+        ...[5, 6, 7, 8, 9, 10].flatMap((z): ReadonlyArray<SeededBlock> => [
+          { at: { x: 8, y: 64, z }, block: 'stone' },
+          { at: { x: 8, y: 65, z }, block: null },
+          { at: { x: 8, y: 66, z }, block: null },
+        ]),
+        ...seeded.blocks ?? [],
+      ].map((block) => [JSON.stringify(block.at), block])).values()],
       inventories: [
-        { player: 'alice-e2e', state: { slots: [{ item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
+        { player: 'alice-e2e', state: { slots: [seeded.aliceSlot ?? { item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
         { player: 'bob-e2e', state: { slots: [{ item: 'dirt', count: 5 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
       ],
+      // The server accepts brewing commands only for stands it has registered.
+      brewingStands: (seeded.blocks ?? []).filter(({ block }) => block === 'brewing_stand').map(({ at }) => ({
+        at,
+        // An empty stand in the format-1 shape this state file uses.
+        state: { fuelUnits: 0 },
+      })),
       playerPositions: [
         { player: 'alice-e2e', at: { x: 8.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
-        { player: 'bob-e2e', at: { x: 12.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
+        { player: 'bob-e2e', at: seeded.bobAt ?? { x: 12.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
       ],
       timeWeather,
       // Without a clock the server's default one expires and replaces the seeded weather mid-test.
@@ -1322,5 +1339,31 @@ test('binds two same-named players back to their own state when they reconnect t
     expect((await ownState(bobAgain!)).x).toBeCloseTo(12.5, 0)
     expect((await remotePlayer(aliceAgain!, 'bob-e2e'))?.kind).toBe('player')
     expect((await remotePlayer(bobAgain!, 'alice-e2e'))?.kind).toBe('player')
+  })
+})
+
+const bottlesInStand = async (page: Page): Promise<ReadonlyArray<string | null>> =>
+  (await callQa<{ brewing: { bottles: ReadonlyArray<{ item: string } | null> } }>(page, 'gameplay.snapshot'))
+    .brewing.bottles.map((bottle) => bottle?.item ?? null)
+
+test('shows a bottle one player puts in a brewing stand to another player who opens it', async ({ browser }) => {
+  test.setTimeout(150_000)
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice, bob }) => {
+    const brewing = alice.page.locator('#brewing-root')
+    await useTargetedBlock(alice.page)
+    await expect(brewing).toBeVisible()
+    // Empty once the server has described the stand and accepted the open command.
+    await expect(brewing.locator('.brewing-status')).toHaveText('')
+    await brewing.locator('[data-brewing-operation="insert-selected-item"]').click()
+    await expect.poll(() => bottlesInStand(alice.page)).toEqual(['water_bottle', null, null])
+
+    await useTargetedBlock(bob.page)
+    await expect(bob.page.locator('#brewing-root')).toBeVisible()
+    await expect.poll(() => bottlesInStand(bob.page)).toEqual(['water_bottle', null, null])
+  }, {
+    // At eye level in front of both players, who stand at the same spot facing north.
+    blocks: [{ at: { x: 8, y: 66, z: 9 }, block: 'brewing_stand' }],
+    aliceSlot: { item: 'water_bottle', count: 1 },
+    bobAt: { x: 8.5, y: 65, z: 10.5 },
   })
 })

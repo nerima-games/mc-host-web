@@ -378,6 +378,7 @@ const authoritativeCommands: ReadonlyArray<readonly [string, Record<string, unkn
   ['VehicleUseCommand', {}, 'invalid-command'],
   ['FishingCommand', { action: 'cast' }],
   ['VehicleCommand', { action: 'mount', entityId: 'probe' }, 'resource-not-found'],
+  ['BrewingCommand', { action: { _tag: 'drink', slot: 0 }, at: AT }, 'invalid-command'],
 ]
 
 for (const [tag, payload, refusal] of authoritativeCommands) {
@@ -393,7 +394,6 @@ const worldCommands: ReadonlyArray<readonly [string, Encoder, Record<string, unk
   ['CraftingCommand', shared.encodeCraftingCommand as Encoder, { grid: { width: 2, height: 2, cells: [null, null, null, null] } }, 'no-match'],
   ['AnvilCommand', shared.encodeAnvilCommand as Encoder, { slot: 0, name: 'probe' }, 'no-item'],
   ['EnchantingCommand', shared.encodeEnchantingCommand as Encoder, { slot: 0, offer: 0 }, 'no-item'],
-  ['BrewingCommand', shared.encodeBrewingCommand as Encoder, { action: { _tag: 'drink' }, at: AT }, 'invalid-command'],
   ['PlayerDamageCommand', shared.encodePlayerDamageCommand as Encoder, { amount: 1 }],
 ]
 
