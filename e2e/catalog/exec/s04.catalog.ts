@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import {
   BLOCK_TYPES,
   BREWING_FUEL_ITEM,
@@ -97,6 +97,7 @@ const layOut = async (page: Page, recipe: Recipe, grid: Grid, side: 2 | 3 = need
   const cells = inventory.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')
   await expect(cells).toHaveCount(side * side)
 
+  const filled: { readonly item: ItemType; readonly cell: Locator; readonly label: string }[] = []
   for (const [index, ingredient] of grid.cells.entries()) {
     if (ingredient === undefined) continue
     const source = (await autopilotObservation(page)).storage.inventory.slots
@@ -109,11 +110,25 @@ const layOut = async (page: Page, recipe: Recipe, grid: Grid, side: 2 | 3 = need
     await cell.focus()
     await page.keyboard.press('Enter')
     await expect(cell).not.toHaveAttribute('aria-label', empty ?? '')
+    filled.push({ item: ingredient.item, cell, label: (await cell.getAttribute('aria-label'))! })
   }
 
   return {
+    filled,
     state: inventory.locator('[data-crafting-state]'),
     output: inventory.locator('[data-mx-ui="crafting-output"]'),
+  }
+}
+
+/** Takes the output, then requires the result in the inventory and every ingredient gone. */
+const craft = async (page: Page, recipe: Recipe, screen: Awaited<ReturnType<typeof layOut>>): Promise<void> => {
+  await expect(screen.state).toHaveAttribute('data-crafting-state', 'match')
+  await screen.output.click()
+  await expect.poll(() => inventoryCount(page, recipe.output.item)).toBe(recipe.output.count)
+  // A cell may hold a container the recipe gives back, so it only has to stop showing the ingredient.
+  for (const { item, cell, label } of screen.filled) {
+    await expect(cell, `${item} is consumed`).not.toHaveAttribute('aria-label', label)
+    if (item !== recipe.output.item) expect(await inventoryCount(page, item), `${item} is not handed back`).toBe(0)
   }
 }
 
@@ -124,10 +139,7 @@ for (const recipe of VANILLA_CRAFTING_RECIPES) {
   const grid = gridOf(recipe, needsTable(recipe) ? 3 : 2)
 
   test(`t2/G-03 crafts: ${name}`, { tag }, async ({ page }) => {
-    const screen = await layOut(page, recipe, grid)
-    await expect(screen.state).toHaveAttribute('data-crafting-state', 'match')
-    await screen.output.click()
-    await expect.poll(() => inventoryCount(page, recipe.output.item)).toBe(recipe.output.count)
+    await craft(page, recipe, await layOut(page, recipe, grid))
   })
 
   test(`t2/G-03 refuses one ingredient short: ${name}`, { tag }, async ({ page }) => {
@@ -136,11 +148,17 @@ for (const recipe of VANILLA_CRAFTING_RECIPES) {
     const screen = await layOut(page, recipe, short)
     // The last ingredient's cell and the recipe state are drawn together, so this read is current.
     // A smaller grid may match another recipe: take its output and count what this one makes.
-    if (await screen.state.getAttribute('data-crafting-state') === 'match') {
-      const slots = async () => JSON.stringify((await autopilotObservation(page)).storage.inventory.slots)
-      const before = await slots()
-      await screen.output.click()
-      await expect.poll(slots).not.toBe(before)
+    // Otherwise the output is clicked anyway, since a greyed-out output can still hand out an item.
+    const slots = async () => JSON.stringify((await autopilotObservation(page)).storage.inventory.slots)
+    const before = await slots()
+    const matches = await screen.state.getAttribute('data-crafting-state') === 'match'
+    await screen.output.click({ force: true })
+    if (matches) await expect.poll(slots).not.toBe(before)
+    else {
+      expect(await slots(), 'nothing is handed out').toBe(before)
+      for (const { item, cell, label } of screen.filled) {
+        await expect(cell, `${item} stays in the grid`).toHaveAttribute('aria-label', label)
+      }
     }
     expect(await inventoryCount(page, recipe.output.item)).toBeLessThan(recipe.output.count)
   })
@@ -171,10 +189,7 @@ for (const recipe of VANILLA_CRAFTING_RECIPES) {
       for (const [index, layout] of layouts.entries()) {
         const where = `column ${String(left)} row ${String(top)}${index === 1 ? ' mirrored' : ''}`
         test(`t3/X-03 crafts ${String(recipe.id)} at ${where}`, { tag: '@catalog:t3/X-03' }, async ({ page }) => {
-          const screen = await layOut(page, recipe, layout, 3)
-          await expect(screen.state).toHaveAttribute('data-crafting-state', 'match')
-          await screen.output.click()
-          await expect.poll(() => inventoryCount(page, recipe.output.item)).toBe(recipe.output.count)
+          await craft(page, recipe, await layOut(page, recipe, layout, 3))
         })
       }
     }
