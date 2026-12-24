@@ -2670,7 +2670,7 @@ describe('dimension terrain migration', () => {
   const snapshotOf = (storage: ControlledStorage) =>
     storage.keys.map((key) => [key, JSON.stringify(storage.envelope(key))])
 
-  it.effect('rebuilds an unedited Nether chunk once, as format 21, keeping the old revision as checkpoint', () => {
+  it.effect('rebuilds an unedited Nether chunk once, as format 22, keeping the old revision as checkpoint', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       const legacy = yield* savedTerrain(SEED, 'overworld')
@@ -2680,7 +2680,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks, (yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(21)
+      expect(storage.envelope(headKey)?.version).toBe(22)
       expect(storage.envelope(checkpointHeadKey)).toEqual(previous)
       expect(storage.keys.filter((key) => key.includes('/revision/r1/') && !key.includes('/checkpoint/'))).toEqual([])
 
@@ -2704,7 +2704,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([(yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(21)
+      expect(storage.envelope(headKey)?.version).toBe(22)
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2764,7 +2764,7 @@ describe('dimension terrain migration', () => {
       yield* seedPrevious(storage, [{ dimension: 'nether', chunk: yield* savedTerrain(SEED, 'overworld') }])
       const service = yield* StoragePort
       const concurrent = Result.getOrThrow(sealSaveEnvelope({
-        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(21), payload: { concurrent: true },
+        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(22), payload: { concurrent: true },
       }))
 
       const failed = yield* Effect.flip(openSession(SESSION).pipe(Effect.provideService(StoragePort, {

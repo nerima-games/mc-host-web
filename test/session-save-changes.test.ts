@@ -28,7 +28,7 @@ import { chunk, coordOf, dimensionChunk, sessionState } from './fixtures/session
 import { batchCounts, makeRecordingStorage, type RecordingStorage } from './helpers/recording-storage'
 
 const SESSION = 'world'
-const metadata: SessionMetadata = { name: 'World', mode: 'survival' }
+const metadata: SessionMetadata = { name: 'World', mode: 'survival', difficulty: 'normal' }
 const checkpointHeadKey = SaveKey('mc-compose/session/world/checkpoint/head')
 
 /** The marker of each chunk in a row of overworld chunks starting at 0,0. */
