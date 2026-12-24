@@ -9,7 +9,7 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { cellsOf } from './helpers/world-columns'
 import { sliceOf } from './helpers/world-slice'
-import { observeAt, startWorld } from './helpers/world'
+import { observeAt, startWorld, travel } from './helpers/world'
 
 const LEGEND = {
   chest: 'C',
@@ -142,12 +142,7 @@ const reload = async (page: Page): Promise<void> => {
 test('keeps the stronghold chest as the player left it across reloads', async ({ page }) => {
   await startWorld(page, `stronghold-chest-${crypto.randomUUID()}`)
   // Two blocks west of the chest at (135, 6, 200), facing east and looking down at it.
-  await page.evaluate(async () => {
-    const result = await window.__NERIMA_GAMES_QA__?.dispatch('world', 'travel', {
-      x: 133, z: 200, pose: { y: 6, yawRadians: -Math.PI / 2, pitchRadians: -0.5 },
-    })
-    if (result?._tag !== 'Success') throw new Error(`world.travel failed: ${JSON.stringify(result)}`)
-  })
+  await travel(page, { x: 133, z: 200, pose: { y: 6, yawRadians: -Math.PI / 2, pitchRadians: -0.5 } })
 
   await openTargetedChest(page)
   const loot = await chestsOf(page)
@@ -164,7 +159,7 @@ test('keeps the stronghold chest as the player left it across reloads', async ({
   await waitForSimulationProgress(
     page,
     () => callQaWithFrames<ChestSnapshot>(page, 'gameplay.snapshot'),
-    (snapshot) => snapshot.value.containerStorage.containers.length === 0,
+    (snapshot) => snapshot.containerStorage.containers.length === 0,
     { description: 'stronghold chest destruction' },
   )
 

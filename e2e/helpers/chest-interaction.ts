@@ -16,12 +16,23 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
+const releasePointerLock = async (page: Page): Promise<void> => {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null })
+    document.dispatchEvent(new Event('pointerlockchange'))
+  })
+}
+
 export const openTargetedChest = async (page: Page): Promise<void> => {
   const canvas = page.locator('#game-canvas')
   await canvas.hover()
   await grantPointerLock(page)
   await canvas.click({ button: 'right' })
   await expect(page.locator('[data-mx-ui="chest-storage"]')).toBeVisible()
+  // Opening the chest makes the game release the pointer lock, which the faked
+  // lock cannot observe. While it still reads as locked, the mouse travelling to
+  // a button in the chest turns the view.
+  await releasePointerLock(page)
 }
 
 export const mineCurrentTarget = async (page: Page): Promise<void> => {
