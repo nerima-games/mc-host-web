@@ -916,6 +916,7 @@ describe('H4a player UI', () => {
     const setDeathDropDimension = vi.fn()
     const markSessionDirty = vi.fn()
     const recordDeathSite = vi.fn()
+    const recordDeathSummary = vi.fn()
 
     handleLocalPlayerDeath({
       getPlayerPosition: () => deathPosition,
@@ -937,8 +938,15 @@ describe('H4a player UI', () => {
       setDeathDropDimension,
       markSessionDirty,
       recordDeathSite,
+      getExperienceLevel: () => 4,
+      recordDeathSummary,
     })
 
+    expect(recordDeathSummary).toHaveBeenCalledExactlyOnceWith({
+      items: spawnedDrops.reduce((total, drop) => total + drop.count, 0),
+      kinds: new Set(spawnedDrops.map((drop) => drop.item)).size,
+      lostLevels: 4,
+    })
     expect(spawnedDrops).toStrictEqual([
       {
         item: 'diamond_pickaxe',

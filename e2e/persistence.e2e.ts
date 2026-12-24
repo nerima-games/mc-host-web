@@ -342,6 +342,10 @@ test('retains death-drop custom name and enchantments through reload and pickup'
   expect(death.itemMetadata.customNames['0']).toBeUndefined()
   expect(death.itemMetadata.enchantedItems['0']).toBeUndefined()
   expect(death.entities.filter(({ kind }) => kind === 'dropped_item')).toHaveLength(1)
+  await expect(page.locator('[data-mx-ui="death-drops"]')).toBeVisible()
+  await expect(page.locator('[data-mx-ui="death-expiry"]')).toBeVisible()
+  await expect(page.locator('[data-mx-ui="death-copy-coordinates"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'リスポーン', exact: true })).toBeEnabled()
 
   await callQa(page, 'persistence.flush')
   await expect(body).toHaveAttribute('data-session-persistence', 'saved')

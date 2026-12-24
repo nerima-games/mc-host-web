@@ -112,7 +112,9 @@ const mine = async (page: Page, block: BlockType, slot: number, limitTicks: numb
     while (broke && ticks(settled) - ticks(current) < 4) settled = await snapshot(page)
     return {
       broke,
-      atLeast: Math.max(0, ticks(present) - ticks(started)),
+      // The break is applied a frame after mining completes. Only a block that takes no time needs
+      // that tick back: elsewhere it would also hide mining that is one tick slow.
+      atLeast: Math.max(0, ticks(present) - ticks(started) - (hardnessOf(block) === 0 ? 1 : 0)),
       atMost: ticks(current) - ticks(before),
       drops: gained(before, settled),
     }

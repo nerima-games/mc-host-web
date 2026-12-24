@@ -1,5 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import type { ChildProcess } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +12,7 @@ import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
 
 import { annotateQaStateChanges, watchQaStateChanges } from './catalog/cases/measured'
+import { claimsFor, startServer as spawnServer, stopServer, type MultiplayerServer } from './helpers/multiplayer-server'
 import { callQa } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
 import { E2E_MULTIPLAYER_URL } from '../playwright.config'
@@ -21,14 +21,6 @@ const LEGACY_SECRETS = {
   'alice-e2e': 'alice-e2e-registration-secret',
   'bob-e2e': 'bob-e2e-registration-secret',
 } as const
-
-const claimsFor = (players: Record<string, string>) => ({
-  format: 1,
-  players: Object.fromEntries(Object.entries(players).map(([player, secret]) => [
-    player,
-    createHash('sha256').update(secret).digest('hex'),
-  ])),
-})
 
 type GameplaySnapshot = {
   readonly mode: 'survival' | 'creative'
@@ -343,65 +335,10 @@ const connectPage = async (
 // `finally` step that precedes `stopServer`, would otherwise leave the child running.
 const startedServers: ChildProcess[] = []
 
-const startServer = (
-  stateFile: string,
-  claimsFile: string,
-  worldId = 'overworld',
-  seed = 0,
-): Promise<{ process: ChildProcess; url: string }> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(join(process.cwd(), 'node_modules/.bin/mc-server'), [
-      '--host', '127.0.0.1',
-      '--port', '0',
-      '--world', worldId,
-      '--seed', String(seed),
-      '--state-file', stateFile,
-      '--legacy-player-claims-file', claimsFile,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] })
-    let stderr = ''
-    const timeout = setTimeout(() => {
-      child.kill('SIGTERM')
-      reject(new Error(`multiplayer server start timed out: ${stderr}`))
-    }, 10_000)
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString()
-    })
-    child.once('error', (error) => {
-      clearTimeout(timeout)
-      reject(error)
-    })
-    child.once('exit', (code) => {
-      clearTimeout(timeout)
-      reject(new Error(`multiplayer server exited with ${String(code)}: ${stderr}`))
-    })
-    child.stdout?.on('data', (chunk: Buffer) => {
-      const match = /multiplayer server listening on (ws:\/\/[^\s]+)/.exec(chunk.toString())
-      if (match?.[1] === undefined) return
-      clearTimeout(timeout)
-      startedServers.push(child)
-      resolve({ process: child, url: match[1] })
-    })
-  })
-
-// `child.kill()` only sends the signal; it does not wait for the process to
-// actually exit. A `finally` block that killed the server and immediately
-// `rm(stateDirectory, { recursive: true })`'d its directory raced the child's
-// own shutdown writes to that directory, observed as
-// `ENOTEMPTY: directory not empty, rmdir '...'` and — worse — as orphaned
-// multiplayer-server processes still running (and still holding a port) long
-// after the run that spawned them finished, degrading later tests in the
-// same suite run. Wait for the real `exit` event before deleting anything,
-// escalating to SIGKILL if the process ignores SIGTERM.
-const stopServer = (child: ChildProcess): Promise<void> => {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
-  return new Promise((resolve) => {
-    const forceKill = setTimeout(() => child.kill('SIGKILL'), 5_000)
-    child.once('exit', () => {
-      clearTimeout(forceKill)
-      resolve()
-    })
-    child.kill('SIGTERM')
-  })
+const startServer = async (...args: Parameters<typeof spawnServer>): Promise<MultiplayerServer> => {
+  const server = await spawnServer(...args)
+  startedServers.push(server.process)
+  return server
 }
 
 test.afterEach(async () => {
