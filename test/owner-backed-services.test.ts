@@ -57,6 +57,7 @@ import {
   type OwnerBackedEntities,
   type OwnerBackedInventory,
   type OwnerBackedPlayer,
+  type OwnerBackedServices,
   type OwnerBackedVitals,
   type OwnerBackedWorld,
 } from '../apps/web/owner-backed-services'
@@ -123,10 +124,19 @@ describe('owner-backed views', () => {
     expectTypeOf<keyof OwnerBackedVitals>().toEqualTypeOf<keyof InMemoryVitalsApi>()
     expectTypeOf<keyof OwnerBackedEntities>().toEqualTypeOf<keyof EntityManagerApi<MobBehaviour>>()
     const { world, view } = await makeHarness()
-    const names: ReadonlyArray<keyof OwnerBackedWorld> = ['player', 'inventory', 'vitals', 'entities']
+    const names: ReadonlyArray<keyof OwnerBackedServices> = ['player', 'inventory', 'vitals', 'entities']
     for (const name of names) {
       expect(Object.keys(view[name]).sort()).toEqual(Object.keys(world[name]).sort())
     }
+  })
+
+  it('reads synced vitals as of the last vitals view operation', async () => {
+    const { coordinator, view } = await makeHarness()
+    const before = Effect.runSync(view.vitals.snapshot)
+    commitOwners(coordinator, [{ ownerId: GAMEPLAY_VITALS_OWNER_ID, state: { vitals: { ...before, healthPoints: 0 } } }])
+    expect(Effect.runSync(view.syncedVitals).healthPoints).toBe(before.healthPoints)
+    Effect.runSync(view.vitals.view)
+    expect(Effect.runSync(view.syncedVitals).healthPoints).toBe(0)
   })
 
   describe('writes through a view reach the owner', () => {

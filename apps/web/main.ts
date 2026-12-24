@@ -1691,7 +1691,8 @@ const bootGame = async (
     syncTouchControls,
     requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
-    canPause: () => !playerIsDead(),
+    // Runs in the pointerlockchange listener, possibly while a frame holds the commit permit.
+    canPause: () => Effect.runSync(world.syncedVitals).healthPoints > 0,
     clearGameplayInput: () => clearHostPauseInput(
       inputApi,
       hostGamepad,

@@ -3,7 +3,7 @@
   "sessionFormatVersion": 20,
   "worldSeed": 20260728,
   "packages": {
-    "@nerima-games/mc-host-web": "0.1.0",
+    "@nerima-games/mc-host-web": "0.2.0",
     "@nerima-games/mc-audio": "0.8.0",
     "@nerima-games/mc-compose": "0.4.0",
     "@nerima-games/mc-kernel": "0.20.0",
