@@ -153,12 +153,6 @@
     "count": 1,
     "file": "apps/web/multiplayer-client.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runPromise( Effect.gen(function* () { const reconnectTokenKey = multiplayerReconnectTokenKey( multiplayerQuery.url, context.sessionId, multiplayerQuery.player, ) let reconnectToken: string | undefined const transport = yield* makeBrowserWebSocketTransport({ url: multiplayerUrlValidation?.url.href ?? multiplayerQuery.url, reconnectAuth: { playerId: String(multiplayerQuery.player), loadToken: () => { if (reconnectToken !== undefined) return reconnectToken try { reconnectToken = context.getLocalStorage().getItem(reconnectTokenKey) ?? undefined } catch { // Fall back to the latest token retained for this page lifetime. } return reconnectToken }, saveToken: (token) => { reconnectToken = token context.getLocalStorage().setItem(reconnectTokenKey, token) }, loadRegistrationToken: () => registrationToken, clearRegistrationToken: () => { registrationToken = undefined }, }, }) const host = yield* makeMultiplayerHost.pipe( Effect.provideService(TransportPort, transport), ) yield* host.transitionConnection({ _tag: 'ConnectRequested' }) return { query: multiplayerQuery, host, transport, players: new Map<PlayerId, RemotePlayer>(), } satisfies MultiplayerRuntime }), )"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Queue.clear(clientContext.multiplayer.transport.anvilInbound))"
   },
   {
