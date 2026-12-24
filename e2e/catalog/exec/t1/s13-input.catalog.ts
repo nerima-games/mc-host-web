@@ -22,7 +22,7 @@ type Snapshot = {
   readonly pose: { readonly feetPosition: Vec; readonly yawRadians: number; readonly pitchRadians: number }
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
-  readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly feetPosition: Vec; readonly healthPoints: number }>
+  readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly feetPosition: Vec; readonly healthPoints: number; readonly item?: string; readonly count?: number }>
 }
 
 const snapshot = (page: Page): Promise<Snapshot> => observe<Snapshot>(page, 'gameplay.snapshot')
@@ -108,6 +108,9 @@ const expectSavedBlock = async (page: Page, cell: Vec, block: string): Promise<v
   const world = await readSave(page, STAGE_SESSION_ID)
   expect(world.blockAt('overworld', cell), `the save at ${JSON.stringify(cell)}`).toMatchObject({ block })
 }
+
+const droppedStacks = async (page: Page): Promise<ReadonlyArray<{ readonly item: string; readonly count?: number }>> =>
+  (await snapshot(page)).entities.flatMap(({ item, count }) => item === undefined ? [] : [{ item, count }])
 
 const breaks = async (page: Page): Promise<number> => Number(await canvas(page).getAttribute('data-breaks-completed') ?? 0)
 
@@ -332,8 +335,9 @@ test('B-14 Q drops an item', { tag: ['@catalog:t1/B-14'] }, async ({ page }) => 
   await enter(page, () => openStage(page, { items: [['cobblestone', 3]] }))
   // Q drops from the selected stack, so the check first observes that stack is the cobblestone.
   await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 3 })
+  expect(await droppedStacks(page)).toEqual([])
   await page.keyboard.press('KeyQ')
-  await advance(page, 0.5)
+  await expect.poll(() => droppedStacks(page)).toEqual([{ item: 'cobblestone', count: 1 }])
   await expect.poll(() => heldStack(page)).toMatchObject({ item: 'cobblestone', count: 2 })
   expect(await countOf(page, 'cobblestone')).toBe(2)
 })
