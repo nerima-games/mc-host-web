@@ -1,12 +1,13 @@
 import {
   applyUiLanguage, createAnvilScreen, createCaptionView, createChestStorageContainerView, createChestStorageMachineView, createCraftingTableView,
-  createEnchantingTableScreen, createCrosshairView, createFurnaceScreen, createHudView, createInventoryView, type HudPresentationSnapshot, type UiLanguage,
+  createEnchantingTableScreen, createCrosshairView, createFurnaceScreen, createHudView, type HudPresentationSnapshot, type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
 import { createCreativeInventoryScreen } from '../creative-inventory-screen'
 import { itemDisplayNameOptionsFor } from '../item-icons'
 import type { OwnerBackedVitals } from '../owner-backed-services'
+import { createPlayerInventoryScreen } from '../player-inventory-screen'
 import { renderPlayerHud, type H4aCrosshairContext, type H4aHudContext } from '../player-ui-h4a'
 import type { InventoryMode, PlayerUiRuntimeContext } from '../player-ui-runtime'
 import type { createHostInputState } from './host-input'
@@ -101,7 +102,7 @@ export const createHostScreenViews = (context: {
   readonly getLanguage: () => UiLanguage
 }): {
   readonly hud: ReturnType<typeof createHudView>
-  readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly inventoryView: ReturnType<typeof createPlayerInventoryScreen>
   readonly creativeView: ReturnType<typeof createCreativeInventoryScreen>
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
   readonly furnaceView: ReturnType<typeof createFurnaceScreen>
@@ -144,7 +145,7 @@ export const createHostScreenViews = (context: {
       if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
     })
   }
-  const inventoryView = createInventoryView(document, screenHosts.player)
+  const inventoryView = createPlayerInventoryScreen(screenHosts.player, onCloseScreen)
   const creativeView = createCreativeInventoryScreen(screenHosts.creative, creativeActions)
   const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen })
   const furnaceView = createFurnaceScreen(document, screenHosts.furnace, { furnace: { onClose: onCloseScreen } })

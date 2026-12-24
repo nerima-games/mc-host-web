@@ -2,6 +2,8 @@ import type { BlockReading } from './block-reading'
 import { endPortalClearance } from './end-portal-clearance'
 import { itemDisplayNameOptionsFor } from './item-icons'
 import { type MutableState } from './mutable-state'
+import type { PlayerInventoryScreen } from './player-inventory-screen'
+import { recipeShortages } from './recipe-shortages'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
@@ -94,7 +96,6 @@ import {
   createCraftingTableView,
   createEnchantingTableScreen,
   createFurnaceScreen,
-  createInventoryView,
   enchantingTableViewModel,
   furnaceViewModel,
   recipeBookViewModel,
@@ -267,7 +268,7 @@ export type PlayerUiRuntimeContext = {
   readonly getLanguage: () => UiLanguage
   readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
-  readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly inventoryView: PlayerInventoryScreen
   readonly creativeView: CreativeInventoryScreen
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
   readonly furnaceView: ReturnType<typeof createFurnaceScreen>
@@ -872,14 +873,16 @@ export const createPlayerUiRuntime = (
       }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
-    context.inventoryView.render(inventoryModel, interaction)
+    context.inventoryView.render({ inventory: inventoryModel, items: storage.inventory }, interaction)
     const craftingSignature = JSON.stringify([inventoryModel, interaction])
     // mx-ui rewrites every recipe card on each render, so an unchanged table is not rendered again.
     if (context.getInventoryMode() === 'craftingTable' && craftingSignature !== renderedCraftingSignature) {
       renderedCraftingSignature = craftingSignature
+      const recipes = Result.getOrThrow(recipeBookViewModel(storage.inventory))
       context.craftingTableView.render({
         inventory: inventoryModel,
-        recipes: Result.getOrThrow(recipeBookViewModel(storage.inventory)),
+        recipes,
+        recipeDetails: recipeShortages(recipes.uncraftable, storage.inventory),
       }, interaction)
     }
     context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]')

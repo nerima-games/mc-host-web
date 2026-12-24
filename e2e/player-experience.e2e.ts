@@ -85,6 +85,25 @@ test.describe('player inventory experience', () => {
     await expect.poll(() => selectedSlotIndex(hudHotbar)).toBe(4)
   })
 
+  test('lists what the held items can and cannot craft', { tag: CATALOG_TAGS.concat('@ledger:crafting/grid-2x2') }, async ({ page }) => {
+    await startGameSession(page)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await callQa(page, 'gameplay.seedCraftingLog')
+    await page.keyboard.press('KeyE')
+
+    const screen = page.locator('[data-screen="S08"]')
+    await expect(screen.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')).toHaveCount(4)
+    const entries = (state: 'craftable' | 'uncraftable', output: RegExp): Locator =>
+      screen.locator(`[data-mx-ui="recipe-book-${state}"] [data-mx-ui="recipe-book-entry"]:visible`)
+        .filter({ has: page.locator('[data-mx-ui="recipe-book-output"]', { hasText: output }) })
+    await expect(entries('craftable', /^オークの板材 ×/)).not.toHaveCount(0)
+    await expect(entries('uncraftable', /^オークの板材 ×/)).toHaveCount(0)
+    const pickaxe = entries('uncraftable', /^ダイヤモンドのつるはし ×/)
+    await expect(pickaxe).toHaveCount(1)
+    await expect(pickaxe).toHaveCSS('border-top-style', 'dashed')
+    await expect(entries('craftable', /^ダイヤモンドのつるはし ×/)).toHaveCount(0)
+  })
+
   test('crafts four planks through the service and clears a draft on close', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
