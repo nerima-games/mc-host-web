@@ -1,0 +1,43 @@
+name: fps-probe
+on:
+  push:
+    branches: [takeokunn-host-dry-spawn-probe]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Build both spawn variants
+        run: |
+          pnpm build:web
+          cp -r dist/web /tmp/dist-land
+          sed -i 's/\.\.\.(Option\.isSome(context\.loadedSession) || context\.serverSeed !== undefined ? { spawnX: 0\.5, spawnZ: 0\.5 } : {})/spawnX: 0.5, spawnZ: 0.5/' apps/web/entrypoints/host-world.ts
+          grep -q 'MAX_STREAM_CHUNK_CAPACITY, spawnX: 0.5' apps/web/entrypoints/host-world.ts
+          pnpm build:web
+          cp -r dist/web /tmp/dist-origin
+      - run: pnpm exec playwright test --config e2e/probe/fps.config.ts
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: probe-${{ matrix.runner }}
+          path: test-results/
