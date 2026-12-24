@@ -1,5 +1,6 @@
 import {
   normalizeWorldName,
+  SESSION_DIFFICULTIES,
   type SessionMetadata,
 } from './session-persistence'
 
@@ -45,19 +46,23 @@ export const readSessionRoute = (search: string): SessionRoute | undefined => {
   const name = parameters.get('name')
   const mode = parameters.get('mode')
   const bonusChest = parameters.get('bonusChest')
+  const requestedDifficulty = parameters.get('difficulty')
+  const difficulty = SESSION_DIFFICULTIES.find((candidate) => candidate === (requestedDifficulty ?? 'normal'))
   const normalizedName = name === null ? undefined : normalizeWorldName(name)
   const hasCreationParameter = create !== null || name !== null || mode !== null || bonusChest !== null
+    || requestedDifficulty !== null
   if (!hasCreationParameter) return { kind: 'load', sessionId }
   if (
     create !== '1'
     || normalizedName === undefined
     || (mode !== 'survival' && mode !== 'creative')
     || (bonusChest !== null && bonusChest !== 'true')
+    || difficulty === undefined
   ) {
     return undefined
   }
 
-  return { kind: 'create', sessionId, metadata: { name: normalizedName, mode }, ...(bonusChest === 'true' ? { bonusChest: true } : {}) }
+  return { kind: 'create', sessionId, metadata: { name: normalizedName, mode, difficulty }, ...(bonusChest === 'true' ? { bonusChest: true } : {}) }
 }
 
 export const sessionHref = (sessionId: string): string =>
@@ -69,6 +74,7 @@ export const createSessionHref = (sessionId: string, metadata: SessionMetadata):
     create: '1',
     name: metadata.name,
     mode: metadata.mode,
+    difficulty: metadata.difficulty,
   })
   return `./?${parameters.toString()}`
 }

@@ -80,12 +80,13 @@ test('a save that fails before a reload offers the world as a zip and reloads on
   await page.getByTestId('btn-S30-saveAndReload').click()
 
   const download = page.waitForEvent('download')
-  await page.getByTestId('btn-S13-export').click()
+  // The pause menu's quit screen keeps its own hidden copy of these buttons.
+  await page.getByTestId('btn-S13-export').filter({ visible: true }).click()
   const saved = await download
 
   const reloaded = page.waitForEvent('load')
-  await page.getByTestId('btn-S13-quit').click()
-  await page.getByTestId('btn-S13-confirm').click()
+  await page.getByTestId('btn-S13-quit').filter({ visible: true }).click()
+  await page.getByTestId('btn-S13-confirm').filter({ visible: true }).click()
   await reloaded
 
   const archive = unzipSync(new Uint8Array(await readFile(await saved.path())))

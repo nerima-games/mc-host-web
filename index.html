@@ -939,6 +939,13 @@
         }
       }
 
+      #quit-root {
+        position: fixed;
+        inset: 0;
+        z-index: 900;
+        overflow: auto;
+      }
+
       #startup-root,
       #startup-fallback {
         position: fixed;
@@ -947,6 +954,7 @@
         overflow: auto;
       }
 
+      #quit-root[hidden],
       #startup-root[hidden],
       #startup-fallback[hidden] {
         display: none;
@@ -1019,6 +1027,7 @@
     <div id="settings-root" data-testid="settings-root" hidden></div>
     <div id="loading-root"></div>
     <div id="boot-status" role="status" aria-live="polite"></div>
+    <div id="quit-root" hidden></div>
     <div id="startup-root" hidden></div>
     <!-- Plain HTML for the one failure mx-ui cannot draw: the game's own script did not load. -->
     <div id="startup-fallback" role="alert" hidden>

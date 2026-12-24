@@ -285,7 +285,7 @@ export const makePlatformAdapters = async (deps: {
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
-    : creationMetadata ?? { name: sessionId, mode: 'survival' }
+    : creationMetadata ?? { name: sessionId, mode: 'survival', difficulty: 'normal' }
   const isCreativeMode = sessionMetadata.mode === 'creative'
 
   // Computed here, ahead of renderer construction below, so the renderer's

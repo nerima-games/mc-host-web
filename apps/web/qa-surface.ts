@@ -29,6 +29,8 @@ import {
   position,
   AngleRadians,
   EntityHealthPoints,
+  EntityId,
+  EntityKind,
   DimensionIdSchema,
   encodeBlockState,
   type QaOperation,
@@ -219,7 +221,7 @@ import {
   type PlayerSwimmingRuntimeState,
 } from './player-swimming-runtime'
 import { projectileRuntimeSnapshot, type ProjectileRuntimeState } from './projectile-runtime'
-import { eyeOfEnderRuntimeSnapshot, type EyeOfEnderRuntimeState } from './eye-of-ender-runtime'
+import { eyeOfEnderRuntimeSnapshot, type EyeOfEnderRuntimeState, type RuntimeEyeOfEnder } from './eye-of-ender-runtime'
 import { snapshotWitherRuntime, type WitherRuntimeState } from '@nerima-games/mc-server/shared'
 import {
   SESSION_FORMAT_VERSION,
@@ -227,6 +229,7 @@ import {
   type PersistedLeverState,
   type PersistedPortalState,
   type PersistedVillager,
+  type SessionDifficulty,
   type SessionMetadata,
   type SessionPosition,
 } from './session-persistence'
@@ -414,6 +417,7 @@ type QaSurfaceDeps = {
     readonly vehicleList: () => ReadonlyArray<Vehicle>
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
     readonly survivalHunger: Pick<SurvivalHungerRuntimeApi, 'eat'>
+    readonly difficulty: () => SessionDifficulty
     readonly setTradeOpen: (open: boolean, villagerId?: string) => void
     readonly setBrewingOpen: (open: boolean) => void
     readonly setInventoryOpen: (open: boolean, mode?: InventoryMode) => void
@@ -638,6 +642,24 @@ export const observeHostAutopilot = (
   return yield* encodeAutopilotObservation(observation)
 })
 
+const axisPosition = ({ x, y, z }: SessionPosition): Vec3 => position(PositionAxis(x), PositionAxis(y), PositionAxis(z))
+
+/** Adds what the player can see but the entity roster does not hold; line of sight stays with `observeForAutopilot`. */
+export const autopilotEntities = (
+  dimension: string,
+  roster: Parameters<typeof observeHostAutopilot>[0]['entities'],
+  eyes: ReadonlyArray<RuntimeEyeOfEnder>,
+  dragon: { readonly phase: EnderDragonEncounterSnapshot['phase']; readonly feetPosition: SessionPosition },
+): Parameters<typeof observeHostAutopilot>[0]['entities'] => [
+  ...roster,
+  ...eyes
+    .filter((eye) => eye.dimension === dimension)
+    .map((eye) => ({ id: EntityId(eye.id), kind: EntityKind('eye_of_ender'), feetPosition: axisPosition(eye.position) })),
+  ...(dimension === 'end' && dragon.phase !== 'dead'
+    ? [{ id: EntityId('ender-dragon'), kind: EntityKind('ender_dragon'), feetPosition: axisPosition(dragon.feetPosition) }]
+    : []),
+]
+
 /** Every fully qualified operation name in a composed namespace table. */
 export const qaCatalogOf = (namespaces: ReadonlyArray<ModuleQaNamespace>): ReadonlyArray<string> =>
   namespaces.flatMap(({ name, observe, command }) =>
@@ -756,14 +778,20 @@ export const makeQaSurface = (
       observe: {
         snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
+          const dimension = yield* playerApi.dimension
           return yield* observeHostAutopilot({
             simulationElapsedSecs: getSimulationElapsedSecs(),
             pose: yield* playerApi.pose,
-            dimension: yield* playerApi.dimension,
+            dimension,
             storage: yield* world.inventory.storageSnapshot,
             vitals: yield* world.vitals.snapshot,
             time: yield* time.snapshot,
-            entities: (yield* world.entities.snapshot).entities,
+            entities: autopilotEntities(
+              dimension,
+              (yield* world.entities.snapshot).entities,
+              eyeOfEnderRuntimeSnapshot(getEyeOfEnderRuntimeState()),
+              { phase: endDragonSnapshot().phase, feetPosition: endDragonPosition() },
+            ),
             getBlock: currentChunkStore.getBlock,
           })
         })),
@@ -1242,8 +1270,8 @@ export const makeQaSurface = (
           setNextEyeOfEnderBreaks(true)
           return gameplaySnapshot()
         }),
-        spawnFullHealthEnderman: frameOperation('spawnFullHealthEnderman', Schema.Null, () => spawnFullHealthHostile(ENDERMAN_KIND, 40)),
-        spawnFullHealthBlaze: frameOperation('spawnFullHealthBlaze', Schema.Null, () => spawnFullHealthHostile(BLAZE_KIND, 20)),
+        spawnFullHealthEnderman: frameEffectOperation('spawnFullHealthEnderman', Schema.Null, () => spawnFullHealthHostile(ENDERMAN_KIND, 40)),
+        spawnFullHealthBlaze: frameEffectOperation('spawnFullHealthBlaze', Schema.Null, () => spawnFullHealthHostile(BLAZE_KIND, 20)),
         enterCraftingRefuge: frameEffectOperation('enterCraftingRefuge', Schema.Null, () => enterCraftingRefuge()),
         leaveCraftingRefuge: frameEffectOperation('leaveCraftingRefuge', Schema.Null, () => leaveCraftingRefuge()),
         targetNearestHostile: frameOperation('targetNearestHostile', Schema.Null, () => targetNearestHostile()),
@@ -1362,6 +1390,7 @@ export const makeQaSurface = (
     vehicleList,
     nearestVillagerForTrade,
     survivalHunger,
+    difficulty,
     setTradeOpen,
     setBrewingOpen,
     setInventoryOpen,
@@ -1411,11 +1440,17 @@ export const makeQaSurface = (
   const { audio: audioRuntime, audioBackend, browserClock } = audio
   const { getStopBrowserPreview } = lifecycle
 
-  const restorePlayer = (pose: QaPose, dimension: Dimension) => playerApi.restore({
-    feetPosition: qaPosition(pose.feetPosition),
-    yawRadians: AngleRadians(pose.yawRadians),
-    pitchRadians: AngleRadians(pose.pitchRadians),
-  }, dimension)
+  // Fixtures read and write blocks around their pose right away, and it can be far from where the player was.
+  // A move into another dimension loads nothing here: its chunks are not the current ones yet.
+  const restorePlayer = (pose: QaPose, dimension: Dimension) => Effect.gen(function* () {
+    const context = getCurrentChunkContext()
+    if (context.dimension === dimension) yield* streamAround(context, pose.feetPosition.x, pose.feetPosition.z)
+    yield* playerApi.restore({
+      feetPosition: qaPosition(pose.feetPosition),
+      yawRadians: AngleRadians(pose.yawRadians),
+      pitchRadians: AngleRadians(pose.pitchRadians),
+    }, dimension)
+  })
 
   const targetingContext = {
     coordinator: commit.coordinator,
@@ -1464,6 +1499,7 @@ export const makeQaSurface = (
       : Effect.runSync(currentChunkStore.getBlock(activePortalFramePosition))
     return {
       mode: sessionMetadata.mode,
+      difficulty: difficulty(),
       pose,
       dimension,
       activeChunkDimension: getCurrentChunkContext().dimension,
@@ -2798,8 +2834,16 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => {
+  const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => Effect.gen(function* () {
     respawnPlayer()
+    // The respawn point is natural terrain that can bury the target or block the attack ray.
+    yield* restorePlayer(QA_IGNITION_POSE, 'overworld')
+    alignActiveDimension('overworld')
+    for (let x = 6; x <= 10; x += 1) {
+      for (let z = 5; z <= 11; z += 1) {
+        yield* currentChunkStore.setBlock(blockPosition(x, QA_IGNITION_POSE.feetPosition.y - 1, z), blockIdOf('stone'))
+      }
+    }
     const inventory = Effect.runSync(world.inventory.snapshot)
     let swordSlot = inventory.slots.findIndex((slot) => slot?.item === 'diamond_sword')
     if (swordSlot < 0) {
@@ -2831,7 +2875,7 @@ export const makeQaSurface = (
     resetSimState(true)
     markSessionDirty()
     return gameplaySnapshot()
-  }
+  })
 
   const targetNearestHostile = () => {
     const pose = Effect.runSync(playerApi.pose)
