@@ -58,3 +58,24 @@ test('a framed page starts nothing and opens the game in its own tab', async ({ 
   await expect(direct).toHaveURL(new URL('/', baseURL).toString())
   await expect(direct.getByTestId('title-screen')).toBeVisible()
 })
+
+// docs/ux 30 S13: a world held in memory cannot be saved, so the page offers the file and keeps the world.
+test('a new version while playing without saving offers the world as a file instead of reloading', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => { throw new DOMException('blocked by the test', 'SecurityError') }
+  })
+  await startGameSession(page, 'memory-update-e2e')
+  await page.getByTestId('btn-S30-playWithoutSaving').click()
+  const body = page.locator('body')
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+
+  await page.evaluate(() => { window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })) })
+  await page.getByTestId('btn-S30-saveAndReload').click()
+  const failure = page.locator('[data-screen="S13"][data-screen-state="failed"]')
+  await expect(failure).toContainText('保存されません')
+
+  const download = page.waitForEvent('download')
+  await page.getByTestId('btn-S13-export').click()
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(page.getByTestId('title-screen')).toBeVisible()
+})
