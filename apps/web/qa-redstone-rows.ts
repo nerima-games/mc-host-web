@@ -48,6 +48,18 @@ export type RedstoneRowSnapshot = {
   readonly droppedItems: ReadonlyArray<string>
 }
 
+/** Every operation reads or writes the world, so each one is an Effect the caller runs at the frame boundary. */
+export type QaRedstoneRows = {
+  readonly seed: (stageIndex: number) => Effect.Effect<RedstoneRowSnapshot, unknown>
+  readonly snapshot: Effect.Effect<RedstoneRowSnapshot, unknown>
+  /** `2 * lever + 1` turns that lever of the stage on, `2 * lever` turns it off. */
+  readonly setLever: (input: number) => Effect.Effect<RedstoneRowSnapshot, unknown>
+  /** Puts this many items in the stage's chest, without asking for a circuit sync. */
+  readonly setChestItems: (count: number) => Effect.Effect<RedstoneRowSnapshot, unknown>
+  /** Changes what every observer of the stage watches, without asking for a circuit sync. */
+  readonly changeWatchedBlocks: Effect.Effect<RedstoneRowSnapshot, unknown>
+}
+
 export const makeQaRedstoneRows = (context: {
   readonly chunkStore: Pick<ChunkStoreApi, 'getBlockWithState' | 'setBlock'>
   readonly world: Pick<OwnerBackedWorld, 'inventory' | 'entities'>
@@ -59,111 +71,105 @@ export const makeQaRedstoneRows = (context: {
     }
   }
   readonly leverKeyOf: typeof import('./entrypoints/host-redstone').leverKeyOf
-  readonly dimension: () => Dimension
+  readonly dimension: Effect.Effect<Dimension>
   readonly projectiles: () => ProjectileRuntimeState
   readonly simulationElapsedSecs: () => number
-  readonly enterStage: () => void
+  readonly enterStage: Effect.Effect<void, unknown>
   readonly setRedstoneDirty: (dirty: boolean) => void
-}) => {
+}): QaRedstoneRows => {
   let stage: RedstoneRowStage = REDSTONE_ROW_STAGES.repeater
 
-  const fill = (cell: Cell, kind: 'chest' | 'hopper' | 'dispenser', stacks: ReadonlyArray<readonly [ItemType, number]>): void => {
-    const id = containerIdAt(context.dimension(), at(cell))
-    Effect.runSync(context.world.inventory.createContainer(id, kind))
-    const snapshot = Effect.runSync(context.world.inventory.containerStorageSnapshot)
-    const slots = Array.from({ length: containerCapacity(kind) }, (_, index) => {
-      const stack = stacks[index]
-      return stack === undefined ? null : { ...Result.getOrThrow(itemStack(stack[0], stack[1])), durability: null }
+  const fill = (cell: Cell, kind: 'chest' | 'hopper' | 'dispenser', stacks: ReadonlyArray<readonly [ItemType, number]>) =>
+    Effect.gen(function* () {
+      const id = containerIdAt(yield* context.dimension, at(cell))
+      yield* context.world.inventory.createContainer(id, kind)
+      const stored = yield* context.world.inventory.containerStorageSnapshot
+      const slots = Array.from({ length: containerCapacity(kind) }, (_, index) => {
+        const stack = stacks[index]
+        return stack === undefined ? null : { ...Result.getOrThrow(itemStack(stack[0], stack[1])), durability: null }
+      })
+      yield* context.world.inventory.restoreContainerStorage({
+        ...stored,
+        containers: stored.containers.map((container) => container.id === id ? { ...container, slots } : container),
+      })
     })
-    Effect.runSync(context.world.inventory.restoreContainerStorage({
-      ...snapshot,
-      containers: snapshot.containers.map((container) => container.id === id ? { ...container, slots } : container),
-    }))
-  }
 
-  const setLever = (cell: Cell, active: boolean): void => {
-    const lever = { dimension: context.dimension(), position: at(cell) }
+  const turnLever = (cell: Cell, active: boolean) => Effect.map(context.dimension, (dimension) => {
+    const lever = { dimension, position: at(cell) }
     context.redstone.leverStates.set(context.leverKeyOf(lever), { ...lever, active })
     context.setRedstoneDirty(true)
-  }
+  })
 
-  const snapshot = (): RedstoneRowSnapshot => {
-    const { nextId } = context.projectiles()
-    const cells = Object.entries(stage.watch)
+  const snapshot = Effect.gen(function* () {
+    const dimension = yield* context.dimension
+    const cells: Record<string, RedstoneRowSnapshot['cells'][string]> = {}
+    const transitions: Record<string, RedstoneRowSnapshot['transitions'][string]> = {}
+    for (const [name, cell] of Object.entries(stage.watch)) {
+      const reading = yield* context.chunkStore.getBlockWithState(at(cell))
+      cells[name] = reading._tag === 'Block'
+        ? { block: yield* Effect.fromResult(blockTypeOfId(reading.block)), state: { ...reading.state } }
+        : { block: null, state: {} }
+      transitions[name] = (context.redstone.transitionLog.get(context.leverKeyOf({ dimension, position: at(cell) })) ?? [])
+        .map(({ lit, atSecs }) => ({ on: lit, atSecs }))
+    }
+    const containers: Record<string, RedstoneRowSnapshot['containers'][string]> = {}
+    for (const [name, { cell }] of Object.entries(stage.containers ?? {})) {
+      const container = yield* context.world.inventory.containerSnapshot(containerIdAt(dimension, at(cell)))
+      containers[name] = (container?.slots ?? []).flatMap((slot) => slot === null ? [] : [{ item: slot.item, count: slot.count }])
+    }
+    const tnt = yield* context.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema)
+    const { entities } = yield* context.world.entities.snapshot
     return {
       simulationElapsedSecs: context.simulationElapsedSecs(),
-      cells: Object.fromEntries(cells.map(([name, cell]) => {
-        const reading = Effect.runSync(context.chunkStore.getBlockWithState(at(cell)))
-        return [name, reading._tag === 'Block'
-          ? { block: Result.getOrThrow(blockTypeOfId(reading.block)), state: { ...reading.state } }
-          : { block: null, state: {} }]
-      })),
-      transitions: Object.fromEntries(cells.map(([name, cell]) => [
-        name,
-        (context.redstone.transitionLog.get(context.leverKeyOf({ dimension: context.dimension(), position: at(cell) })) ?? [])
-          .map(({ lit, atSecs }) => ({ on: lit, atSecs })),
-      ])),
-      containers: Object.fromEntries(Object.entries(stage.containers ?? {}).map(([name, { cell }]) => [
-        name,
-        (Effect.runSync(context.world.inventory.containerSnapshot(containerIdAt(context.dimension(), at(cell))))?.slots ?? [])
-          .flatMap((slot) => slot === null ? [] : [{ item: slot.item, count: slot.count }]),
-      ])),
-      arrowsLaunched: nextId,
-      litTnt: Effect.runSync(context.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema)).state.tnts
-        .map(({ center }) => ({ x: center.x, y: center.y, z: center.z })),
-      droppedItems: Effect.runSync(context.world.entities.snapshot).entities
-        .flatMap(({ behaviour }) => behaviour?._tag === 'DroppedItem' ? [behaviour.item] : []),
+      cells,
+      transitions,
+      containers,
+      arrowsLaunched: context.projectiles().nextId,
+      litTnt: tnt.state.tnts.map(({ center }) => ({ x: center.x, y: center.y, z: center.z })),
+      droppedItems: entities.flatMap(({ behaviour }) => behaviour?._tag === 'DroppedItem' ? [behaviour.item] : []),
     }
-  }
-
-  const seed = (stageIndex: number): RedstoneRowSnapshot => {
-    const name: RedstoneRowStageName | undefined = REDSTONE_ROW_STAGE_NAMES[stageIndex]
-    if (name === undefined) throw new Error(`unknown redstone stage ${String(stageIndex)}`)
-    context.enterStage()
-    Effect.runSync(context.chunkStore.setBlock(at(REDSTONE_ROW_FLOOR), blockNamed('stone')))
-    for (const { blocks } of Object.values<RedstoneRowStage>(REDSTONE_ROW_STAGES)) {
-      for (const [cell] of blocks) Effect.runSync(context.chunkStore.setBlock(at(cell), blockNamed('air')))
-    }
-    stage = REDSTONE_ROW_STAGES[name]
-    for (const [cell, type, state] of stage.blocks) {
-      Effect.runSync(context.chunkStore.setBlock(at(cell), blockNamed(type), state))
-    }
-    for (const lever of stage.levers ?? []) setLever(lever, false)
-    if (name === 'hopper') fill([8, 123, 6], 'chest', Array.from({ length: 4 }, () => [CHEST_ITEM, STACK_SIZE] as const))
-    if (name === 'dispenser') fill([8, 122, 6], 'dispenser', [['arrow', 1], ['dirt', 1], ['tnt', 1]])
-    context.redstone.transitionLog.clear()
-    context.setRedstoneDirty(true)
-    return snapshot()
-  }
+  })
 
   return {
-    seed,
     snapshot,
-    /** `2 * lever + 1` turns that lever of the stage on, `2 * lever` turns it off. */
-    setLever: (input: number): RedstoneRowSnapshot => {
+    seed: (stageIndex) => Effect.gen(function* () {
+      const name: RedstoneRowStageName | undefined = REDSTONE_ROW_STAGE_NAMES[stageIndex]
+      if (name === undefined) return yield* Effect.fail(`unknown redstone stage ${String(stageIndex)}`)
+      yield* context.enterStage
+      yield* context.chunkStore.setBlock(at(REDSTONE_ROW_FLOOR), blockNamed('stone'))
+      for (const { blocks } of Object.values(REDSTONE_ROW_STAGES)) {
+        for (const [cell] of blocks) yield* context.chunkStore.setBlock(at(cell), blockNamed('air'))
+      }
+      stage = REDSTONE_ROW_STAGES[name]
+      for (const [cell, type, state] of stage.blocks) yield* context.chunkStore.setBlock(at(cell), blockNamed(type), state)
+      for (const lever of stage.levers ?? []) yield* turnLever(lever, false)
+      if (name === 'hopper') yield* fill([8, 123, 6], 'chest', Array.from({ length: 4 }, () => [CHEST_ITEM, STACK_SIZE] as const))
+      if (name === 'dispenser') yield* fill([8, 122, 6], 'dispenser', [['arrow', 1], ['dirt', 1], ['tnt', 1]])
+      context.redstone.transitionLog.clear()
+      context.setRedstoneDirty(true)
+      return yield* snapshot
+    }),
+    setLever: (input) => Effect.gen(function* () {
       const lever = stage.levers?.[Math.floor(input / 2)]
-      if (lever === undefined) throw new Error(`the stage has no lever for ${String(input)}`)
-      setLever(lever, input % 2 === 1)
-      return snapshot()
-    },
-    /** Puts this many items in the stage's chest, without asking for a circuit sync. */
-    setChestItems: (count: number): RedstoneRowSnapshot => {
+      if (lever === undefined) return yield* Effect.fail(`the stage has no lever for ${String(input)}`)
+      yield* turnLever(lever, input % 2 === 1)
+      return yield* snapshot
+    }),
+    setChestItems: (count) => Effect.gen(function* () {
       const chest = stage.containers?.['chest']
-      if (chest === undefined) throw new Error('the stage has no chest')
-      const full = Math.floor(count / STACK_SIZE)
+      if (chest === undefined) return yield* Effect.fail('the stage has no chest')
       const rest = count % STACK_SIZE
-      fill(chest.cell, chest.kind, [
-        ...Array.from({ length: full }, () => [CHEST_ITEM, STACK_SIZE] as const),
+      yield* fill(chest.cell, chest.kind, [
+        ...Array.from({ length: Math.floor(count / STACK_SIZE) }, () => [CHEST_ITEM, STACK_SIZE] as const),
         ...(rest === 0 ? [] : [[CHEST_ITEM, rest] as const]),
       ])
-      return snapshot()
-    },
-    /** Changes what every observer of the stage watches, without asking for a circuit sync. */
-    changeWatchedBlocks: (): RedstoneRowSnapshot => {
+      return yield* snapshot
+    }),
+    changeWatchedBlocks: Effect.gen(function* () {
       for (const [name, cell] of Object.entries(stage.watch)) {
-        if (name.endsWith('Watched')) Effect.runSync(context.chunkStore.setBlock(at(cell), blockNamed('dirt')))
+        if (name.endsWith('Watched')) yield* context.chunkStore.setBlock(at(cell), blockNamed('dirt'))
       }
-      return snapshot()
-    },
+      return yield* snapshot
+    }),
   }
 }

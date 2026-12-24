@@ -49,7 +49,7 @@ import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-i
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 import type { FireDispenser } from './redstone-dispense'
 import { makeHopperCooldowns, type HopperTick } from './redstone-hopper'
-import { containerSlotsOf, observedBlockAt, rereadParts, type SyncedPart } from './redstone-watch'
+import { containerSlotsOf, observedBlockAt, rereadParts, type SyncedPart, type WatchFailure } from './redstone-watch'
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
@@ -140,10 +140,12 @@ export type RedstoneContainerRuntimeContext = {
   readonly leverKeyOf: (lever: Pick<PersistedLeverState, 'dimension' | 'position'>) => string
 }
 
+export type RedstoneSyncFailure = WatchFailure | Effect.Error<ReturnType<typeof snapshotResidentChunks>>
+
 export type RedstoneContainerRuntime = {
-  readonly syncRedstoneSnapshot: (context: RedstoneDimensionChunkContext) => void
+  readonly syncRedstoneSnapshot: (context: RedstoneDimensionChunkContext) => Effect.Effect<void, RedstoneSyncFailure>
   /** Between full syncs, re-reads only what observers and comparators watch. */
-  readonly refreshWatchedParts: (context: RedstoneDimensionChunkContext) => void
+  readonly refreshWatchedParts: (context: RedstoneDimensionChunkContext) => Effect.Effect<void, WatchFailure>
   readonly containerIdForStorageBlock: (
     dimension: Dimension,
     position: RedstoneBlockPosition,
@@ -311,16 +313,16 @@ export const makeRedstoneContainerRuntime = (
   const containerSnapshotOf = (containerId: string) => Effect.runSync(world.inventory.containerSnapshot(containerId))
 
   const syncedParts = new Map<Dimension, ReadonlyArray<SyncedPart>>()
-  const installParts = (context: RedstoneDimensionChunkContext, parts: ReadonlyArray<SyncedPart>): void => {
+  const installParts = (context: RedstoneDimensionChunkContext, parts: ReadonlyArray<SyncedPart>): Effect.Effect<void> => {
     syncedParts.set(context.dimension, parts)
-    Effect.runSync(conductingRedstoneRuntime(deps.redstoneRuntime, context.chunkStore).syncSnapshot({
+    return conductingRedstoneRuntime(deps.redstoneRuntime, context.chunkStore).syncSnapshot({
       dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension),
       components: parts.map(({ component }) => component),
-    }))
+    })
   }
 
-  const syncRedstoneSnapshot = (context: RedstoneDimensionChunkContext): void => {
-    const residents = Effect.runSync(snapshotResidentChunks(context.worldgenChunkStore))
+  const syncRedstoneSnapshot: RedstoneContainerRuntime['syncRedstoneSnapshot'] = (context) => Effect.gen(function* () {
+    const residents = yield* snapshotResidentChunks(context.worldgenChunkStore)
     const parts: Array<SyncedPart> = []
     const addPart = (component: RedstoneComponentSnapshot): void => { parts.push({ component }) }
     const observedLevers = new Set<string>()
@@ -419,7 +421,7 @@ export const makeRedstoneContainerRuntime = (
             } else if (kind === 'comparator') {
               const { facing, mode } = stateOf(ComparatorStateSchema, 'comparator', chunk.blockStates[index])
               const inputFrom = asBlockPosition(neighbourOf(position, OPPOSITE_FACING[facing]))
-              const read = () => containerSlotsOf(containerSnapshotOf(containerIdAt(context.dimension, inputFrom)))
+              const read = Effect.map(world.inventory.containerSnapshot(containerIdAt(context.dimension, inputFrom)), containerSlotsOf)
               parts.push({
                 component: {
                   position,
@@ -428,16 +430,16 @@ export const makeRedstoneContainerRuntime = (
                   outputTo: asBlockPosition(neighbourOf(position, facing)),
                   sideInputs: SIDE_FACINGS[facing].map((side) => asBlockPosition(neighbourOf(position, side))),
                   mode,
-                  ...read(),
+                  ...(yield* read),
                 },
                 read,
               })
             } else if (kind === 'observer') {
               const { facing } = stateOf(FacingStateSchema, 'observer', chunk.blockStates[index])
               const watched = asBlockPosition(neighbourOf(position, facing))
-              const read = () => observedBlockAt(context.chunkStore, watched)
+              const read = observedBlockAt(context.chunkStore, watched)
               parts.push({
-                component: { position, kind, outputTo: asBlockPosition(neighbourOf(position, OPPOSITE_FACING[facing])), ...read() },
+                component: { position, kind, outputTo: asBlockPosition(neighbourOf(position, OPPOSITE_FACING[facing])), ...(yield* read) },
                 read,
               })
             } else if (kind === 'hopper' || kind === 'dispenser' || kind === 'dropper') {
@@ -485,14 +487,14 @@ export const makeRedstoneContainerRuntime = (
         pressurePlateOccupancy.delete(key)
       }
     }
-    installParts(context, parts)
+    yield* installParts(context, parts)
     setRedstoneDirty(false)
-  }
+  })
 
-  const refreshWatchedParts = (context: RedstoneDimensionChunkContext): void => {
-    const parts = rereadParts(syncedParts.get(context.dimension) ?? [])
-    if (parts !== undefined) installParts(context, parts)
-  }
+  const refreshWatchedParts: RedstoneContainerRuntime['refreshWatchedParts'] = (context) => Effect.gen(function* () {
+    const parts = yield* rereadParts(syncedParts.get(context.dimension) ?? [])
+    if (parts !== undefined) yield* installParts(context, parts)
+  })
 
   const containerIdForStorageBlock = (
     dimension: Dimension,

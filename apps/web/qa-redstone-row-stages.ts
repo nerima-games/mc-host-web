@@ -18,11 +18,11 @@ const Y = 122
 /** The cell the player looks at from the stage pose. */
 const FRONT: Cell = [8, Y, 9]
 export const REDSTONE_ROW_FLOOR: Cell = [8, Y - 2, 10]
-export const REDSTONE_ROW_POSE = {
-  feetPosition: { x: 8.5, y: Y - 1, z: 10.5 },
-  yawRadians: 0,
-  pitchRadians: 0,
-} as const
+export const REDSTONE_ROW_POSE: {
+  readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
+  readonly yawRadians: number
+  readonly pitchRadians: number
+} = { feetPosition: { x: 8.5, y: Y - 1, z: 10.5 }, yawRadians: 0, pitchRadians: 0 }
 
 const STEP: Readonly<Record<Facing, readonly [number, number]>> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }
 const REPEATER = { powered: false, delay: 1, locked: false } as const
@@ -47,7 +47,22 @@ const observerCells = (facing: Facing) => {
 }
 const FACINGS = ['north', 'south', 'west', 'east'] as const
 
-export const REDSTONE_ROW_STAGES = {
+/** QA input is a number, so a stage is named by its place in this list. */
+export const REDSTONE_ROW_STAGE_NAMES = [
+  'repeater',
+  'comparatorEqual',
+  'comparatorWeakRear',
+  'comparatorContainer',
+  'pistonTwelve',
+  'pistonThirteen',
+  'stickyPiston',
+  'observer',
+  'hopper',
+  'dispenser',
+] as const
+export type RedstoneRowStageName = (typeof REDSTONE_ROW_STAGE_NAMES)[number]
+
+export const REDSTONE_ROW_STAGES: Readonly<Record<RedstoneRowStageName, RedstoneRowStage>> = {
   repeater: {
     blocks: [
       [[7, Y, 9], 'lever'],
@@ -134,8 +149,4 @@ export const REDSTONE_ROW_STAGES = {
     containers: { dispenser: { cell: [8, Y, 6], kind: 'dispenser' } },
     watch: {},
   },
-} as const satisfies Readonly<Record<string, RedstoneRowStage>>
-
-export type RedstoneRowStageName = keyof typeof REDSTONE_ROW_STAGES
-/** QA input is a number, so a stage is named by its place in this list. */
-export const REDSTONE_ROW_STAGE_NAMES = Object.keys(REDSTONE_ROW_STAGES) as ReadonlyArray<RedstoneRowStageName>
+}

@@ -178,7 +178,7 @@ const placeBlocks = async (harness: Harness, blocks: ReadonlyArray<readonly [Red
 
 /** Syncs the scanned world, runs enough game ticks to settle, and returns what the host would write. */
 const settleRedstone = async (harness: Harness) => {
-  harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
+  Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
   return tickRedstone(harness)
 }
 
@@ -654,7 +654,7 @@ describe('redstone container runtime', () => {
         },
       })
 
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
 
       expect(installedSnapshots).toHaveLength(1)
       expect(installedSnapshots[0]).toMatchObject({
@@ -698,14 +698,14 @@ describe('redstone container runtime', () => {
         },
       })
 
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
       expect(installedSnapshots[0]?.components.find((entry) => entry.kind === 'observer')?.observedBlock)
         .toBe(String(blockIdOf('stone')))
 
       const watchedPos = blockPosition(watched.x, watched.y, watched.z)
       await Effect.runPromise(harness.world.worldgenChunkStore.setBlock(watchedPos, blockIdOf('dirt')))
       await Effect.runPromise(harness.world.chunkStore.setBlock(watchedPos, blockIdOf('dirt')))
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
       expect(installedSnapshots[1]?.components.find((entry) => entry.kind === 'observer')?.observedBlock)
         .toBe(String(blockIdOf('dirt')))
     } finally {
@@ -732,7 +732,7 @@ describe('redstone container runtime', () => {
         redstoneRuntime: { ...realRuntime, syncSnapshot: (snapshot) => { snapshots.push(snapshot); return realRuntime.syncSnapshot(snapshot) } },
       })
       const before = await Effect.runPromise(harness.world.inventory.containerStorageSnapshot)
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
       const component = snapshots[0]?.components.find((entry) => entry.kind === 'comparator')
       expect(component?.mode).toBe(mode)
       expect(component?.containerSlots).toEqual(state === 'missing' ? undefined : [
@@ -774,8 +774,8 @@ describe('redstone container runtime', () => {
       }))
       // The host rescans when asked to, and otherwise re-reads the watched parts.
       const frame = async () => {
-        if (harness.redstoneDirty.at(-1) !== false) harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
-        else harness.runtime.refreshWatchedParts(harness.dimensionContext)
+        if (harness.redstoneDirty.at(-1) !== false) Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
+        else Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))
         return tickRedstone(harness)
       }
       return { harness, frame }
@@ -1037,7 +1037,7 @@ describe('redstone container runtime', () => {
           actions.push(`${action}:${dimension}:${String(x)},${String(y)},${String(z)}:${facing}`)
         }),
       })
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
       Effect.runSync(kind === 'dispenser'
         ? runtime.applyDispenserTrigger(harness.dimension, position)
         : runtime.applyDropperTrigger(harness.dimension, position))
@@ -1521,7 +1521,7 @@ describe('redstone parts read their block state', () => {
       ...harness.runtimeContext,
       redstoneRuntime: { ...real, syncSnapshot: (snapshot) => { snapshots.push(snapshot); return real.syncSnapshot(snapshot) } },
     })
-    runtime.syncRedstoneSnapshot(harness.dimensionContext)
+    Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
     return { runtime, snapshots, components: snapshots[0]?.components ?? [] }
   }
 
@@ -1707,11 +1707,11 @@ describe('redstone parts read their block state', () => {
       await placeStated(harness, towards('south'), 'powered_rail')
       expect((await settleRedstone(harness)).opened).toEqual([])
 
-      harness.runtime.refreshWatchedParts(harness.dimensionContext)
+      Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))
       expect((await tickRedstone(harness)).powered).toEqual([])
 
       await placeStated(harness, watched, 'repeater', { ...REPEATER, facing: 'north', delay: 2 })
-      harness.runtime.refreshWatchedParts(harness.dimensionContext)
+      Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))
       const { powered } = await tickRedstone(harness)
       expect(powered).toEqual([true, false])
     } finally {
@@ -1730,11 +1730,11 @@ describe('redstone parts read their block state', () => {
       }))
       await store(1)
       const { runtime, snapshots } = componentsOf(harness)
-      runtime.refreshWatchedParts(harness.dimensionContext)
+      Effect.runSync(runtime.refreshWatchedParts(harness.dimensionContext))
       expect(snapshots).toHaveLength(1)
 
       await store(2)
-      runtime.refreshWatchedParts(harness.dimensionContext)
+      Effect.runSync(runtime.refreshWatchedParts(harness.dimensionContext))
       expect(snapshots).toHaveLength(2)
       expect(snapshots[1]?.components[0]?.containerSlots?.[0]).toEqual({ count: 2, maxStack: 64 })
     } finally {
@@ -1755,7 +1755,7 @@ describe('redstone parts read their block state', () => {
   it('does nothing when no circuit was synced', async () => {
     const harness = await makeRuntimeHarness()
     try {
-      expect(() => harness.runtime.refreshWatchedParts(harness.dimensionContext)).not.toThrow()
+      expect(() => Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))).not.toThrow()
     } finally {
       await harness.close()
     }
