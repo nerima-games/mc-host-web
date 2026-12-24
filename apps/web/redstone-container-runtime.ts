@@ -140,12 +140,13 @@ export type RedstoneContainerRuntimeContext = {
   readonly leverKeyOf: (lever: Pick<PersistedLeverState, 'dimension' | 'position'>) => string
 }
 
-export type RedstoneSyncFailure = WatchFailure | Effect.Error<ReturnType<typeof snapshotResidentChunks>>
+type InstallFailure = Effect.Error<ReturnType<RedstoneWorldRuntimeService['syncSnapshot']>>
+export type RedstoneSyncFailure = WatchFailure | InstallFailure | Effect.Error<ReturnType<typeof snapshotResidentChunks>>
 
 export type RedstoneContainerRuntime = {
   readonly syncRedstoneSnapshot: (context: RedstoneDimensionChunkContext) => Effect.Effect<void, RedstoneSyncFailure>
   /** Between full syncs, re-reads only what observers and comparators watch. */
-  readonly refreshWatchedParts: (context: RedstoneDimensionChunkContext) => Effect.Effect<void, WatchFailure>
+  readonly refreshWatchedParts: (context: RedstoneDimensionChunkContext) => Effect.Effect<void, WatchFailure | InstallFailure>
   readonly containerIdForStorageBlock: (
     dimension: Dimension,
     position: RedstoneBlockPosition,
@@ -313,7 +314,7 @@ export const makeRedstoneContainerRuntime = (
   const containerSnapshotOf = (containerId: string) => Effect.runSync(world.inventory.containerSnapshot(containerId))
 
   const syncedParts = new Map<Dimension, ReadonlyArray<SyncedPart>>()
-  const installParts = (context: RedstoneDimensionChunkContext, parts: ReadonlyArray<SyncedPart>): Effect.Effect<void> => {
+  const installParts = (context: RedstoneDimensionChunkContext, parts: ReadonlyArray<SyncedPart>): Effect.Effect<void, InstallFailure> => {
     syncedParts.set(context.dimension, parts)
     return conductingRedstoneRuntime(deps.redstoneRuntime, context.chunkStore).syncSnapshot({
       dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension),

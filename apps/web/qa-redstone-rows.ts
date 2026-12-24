@@ -71,7 +71,7 @@ export const makeQaRedstoneRows = (context: {
     }
   }
   readonly leverKeyOf: typeof import('./entrypoints/host-redstone').leverKeyOf
-  readonly dimension: Effect.Effect<Dimension>
+  readonly dimension: Effect.Effect<Dimension, unknown>
   readonly projectiles: () => ProjectileRuntimeState
   readonly simulationElapsedSecs: () => number
   readonly enterStage: Effect.Effect<void, unknown>
@@ -107,7 +107,7 @@ export const makeQaRedstoneRows = (context: {
     for (const [name, cell] of Object.entries(stage.watch)) {
       const reading = yield* context.chunkStore.getBlockWithState(at(cell))
       cells[name] = reading._tag === 'Block'
-        ? { block: yield* Effect.fromResult(blockTypeOfId(reading.block)), state: { ...reading.state } }
+        ? { block: (yield* Effect.fromResult(blockTypeOfId(reading.block))) ?? null, state: { ...reading.state } }
         : { block: null, state: {} }
       transitions[name] = (context.redstone.transitionLog.get(context.leverKeyOf({ dimension, position: at(cell) })) ?? [])
         .map(({ lit, atSecs }) => ({ on: lit, atSecs }))
