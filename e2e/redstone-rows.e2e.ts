@@ -59,6 +59,12 @@ const isLit = (current: RedstoneRowSnapshot, lamp: string): boolean => current.c
 const untilLamp = (page: Page, lamp: string, lit: boolean) =>
   until(page, `${lamp} lamp is ${lit ? 'lit' : 'dark'}`, (current) => isLit(current, lamp) === lit)
 
+/** The circuit remembers a lit lamp by its cell, so a stage goes dark before the next one reuses its cells. */
+const switchOff = async (page: Page, lamp: string): Promise<void> => {
+  await setLever(page, 0, false)
+  await untilLamp(page, lamp, false)
+}
+
 const lastOnAt = (current: RedstoneRowSnapshot, cell: string): number =>
   current.transitions[cell]?.findLast(({ on }) => on)?.atSecs ?? Number.NaN
 
@@ -110,6 +116,7 @@ test('a comparator compares, subtracts, and measures a chest', { tag: ['@ledger:
   expect(subtracting.cells['part']?.state['mode']).toBe('subtract')
   await setLever(page, 1, false)
   await untilLamp(page, 'output', true)
+  await switchOff(page, 'output')
 
   await seed(page, 'comparatorWeakRear')
   await setLever(page, 0, true)
@@ -144,6 +151,7 @@ test('a piston pushes twelve blocks but not thirteen, and only a sticky one pull
   await untilLamp(page, 'lamp', true)
   const blocked = await after(page, 1)
   expect([blocked.cells['head']?.block, blocked.cells['last']?.block, blocked.cells['beyond']?.block]).toEqual(['stone', 'stone', 'air'])
+  await switchOff(page, 'lamp')
 
   await seed(page, 'stickyPiston')
   await setLever(page, 0, true)
