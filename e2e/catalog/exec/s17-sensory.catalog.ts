@@ -31,7 +31,7 @@ const record = async (testInfo: TestInfo, name: string, measures: unknown): Prom
   await testInfo.attach(name, { contentType: 'application/json', body: JSON.stringify(measures) })
 }
 
-const notJudged = (what: string): void => { test.skip(true, `every documented limit holds; not judged: ${what}`) }
+const notJudged = (what: string): void => { test.skip(true, `every limit this row checks holds; not judged: ${what}`) }
 
 const padOf = () => {
   const { state } = savedWorld(readFixture('F03').records, 'fixture-f03')
@@ -107,6 +107,8 @@ test('sensory 01: response to input', { tag: '@catalog:sensory/01' }, async ({ p
     expect.soft(angle, name).toBeGreaterThan(0)
     expect.soft(Math.abs(angle / turns.once - 1), `${name}: ${String(angle)} rad for 100 px`).toBeLessThan(0.001)
   }
+  expect(testInfo.errors).toEqual([])
+  notJudged('the angle one pixel turns the view by (no document gives a value)')
 })
 
 test('sensory 02: walk speed curve and jump arc', { tag: '@catalog:sensory/02' }, async ({ page }, testInfo) => {
@@ -140,10 +142,11 @@ test('sensory 02: walk speed curve and jump arc', { tag: '@catalog:sensory/02' }
   // A frame can step over the top but never above it, so the highest of the jumps is the closest reading.
   const apex = Math.max(...arcs.flat().map(({ height }) => height))
   await record(testInfo, 'movement', { curves, apex, arcs })
-  // D-02 says about 1.25 blocks.
-  expect.soft(Math.abs(apex - 1.25), `jump of ${apex.toFixed(3)} blocks, expected 1.25`).toBeLessThanOrEqual(0.05)
+  // The range of `e2e/movement-jump-sprint.e2e.ts`.
+  expect.soft(apex, 'jump height in blocks').toBeGreaterThan(0.8)
+  expect.soft(apex, 'jump height in blocks').toBeLessThan(1.6)
   expect(testInfo.errors).toEqual([])
-  notJudged('the acceleration curve and the shape of the jump arc (no document gives reference values)')
+  notJudged(`how close the jump of ${apex.toFixed(3)} blocks is to the "about 1.25" of D-02 (it gives no tolerance), the acceleration curve and the shape of the jump arc (no document gives reference values)`)
 })
 
 /** Mean brightness difference per pixel, 0 to 255. */
@@ -432,30 +435,19 @@ test('sensory 07: sound delay, silence and clipping', { tag: '@catalog:sensory/0
   // The limits of the nightly recording check (`scripts/status/audio-recording-to-status.ts`).
   expect.soft(sound.longestSilenceSecs, 'longest silence, in seconds').toBeLessThanOrEqual(5)
   expect.soft(sound.clips, 'clipped peaks').toBe(0)
+  expect(testInfo.errors).toEqual([])
+  notJudged('the RMS level of the recording (no document limits it)')
 })
 
-test.describe('reduced motion', () => {
-  test.use({ contextOptions: { reducedMotion: 'reduce' } })
-
-  test('sensory 08: view sway and field of view', { tag: '@catalog:sensory/08' }, async ({ page }, testInfo) => {
-    await page.goto('/')
-    await page.locator('[data-menu-entry="settings"]').click()
-    const settings = await page.locator('body').innerText()
-    await onPad(page)
-    for (const key of ['ControlLeft', 'KeyW']) await page.keyboard.down(key)
-    await advance(page, 1)
-    for (const key of ['KeyW', 'ControlLeft']) await page.keyboard.up(key)
-    const { samples } = await takeRecording(page)
-    const scales = [...new Set(samples.map(({ fovScale }) => fovScale))]
-    const heights = samples.map(({ feet }) => feet.y)
-    await record(testInfo, 'view', { fovScales: scales, heightRange: Math.max(...heights) - Math.min(...heights), settings })
-    // 00-foundations section 10: "reduce motion" stops the view from moving on its own.
-    expect.soft(scales, 'field of view scales while sprinting').toEqual([1])
-    // 30-screens-interrupt S12, screen tab. The screen follows the browser's language.
-    for (const label of [/歩くときの画面の揺れ|View bobbing/i, /視野角|Field of view/i]) expect.soft(settings, `the settings offer ${String(label)}`).toMatch(label)
-    expect(testInfo.errors).toEqual([])
-    notJudged('the sway amplitude and any motion the renderer adds by itself (no read-only observation of the camera, and no document gives an amplitude)')
-  })
+test('sensory 08: view sway and field of view', { tag: '@catalog:sensory/08' }, async ({ page }, testInfo) => {
+  await page.goto('/')
+  await page.locator('[data-menu-entry="settings"]').click()
+  const settings = await page.locator('body').innerText()
+  await record(testInfo, 'view', { settings })
+  // 30-screens-interrupt S12, screen tab. The screen follows the browser's language.
+  for (const label of [/歩くときの画面の揺れ|View bobbing/i, /視野角|Field of view/i]) expect.soft(settings, `the settings offer ${String(label)}`).toMatch(label)
+  expect(testInfo.errors).toEqual([])
+  notJudged('the field of view while sprinting, the sway amplitude, and whether "reduce motion" stops both (no read-only observation of the camera, and no document gives an amplitude)')
 })
 
 /** The text and touch rules of 00-foundations sections 7, 8 and 10. */

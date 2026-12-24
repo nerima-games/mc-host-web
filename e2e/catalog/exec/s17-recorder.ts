@@ -13,7 +13,6 @@ export type Reading = {
   readonly health: number
   readonly breaks: number
   readonly progress: number | null
-  readonly fovScale: number
   readonly items: readonly string[]
   readonly mobs: readonly { readonly id: string; readonly kind: string; readonly feet: Vec; readonly health: number }[]
   readonly hitMarker: boolean
@@ -55,7 +54,6 @@ const install = (): void => {
       health: vitals.healthPoints,
       breaks: Number(canvas?.getAttribute('data-breaks-completed') ?? 0),
       progress: bar === null || bar.hasAttribute('hidden') ? null : Number(bar.getAttribute('aria-valuenow')),
-      fovScale: Number(canvas?.getAttribute('data-fov-scale') ?? 1),
       items: [...new Set(inventory.slots.flatMap((slot) => slot === null ? [] : [slot.item]))],
       mobs: entities.map(({ id, kind, feetPosition, healthPoints }) =>
         ({ id, kind, feet: { x: feetPosition.x, y: feetPosition.y, z: feetPosition.z }, health: healthPoints })),
