@@ -144,7 +144,7 @@ const canvasRevision = async (page: Page): Promise<number> =>
 
 type WireMessage = { readonly _tag: string; readonly [key: string]: unknown }
 
-const { encodeFrame } = await tsImport(
+const { encodeFrame, PlayerId } = await tsImport(
   '@nerima-games/mx-multiplayer',
   import.meta.url,
 ) as typeof import('@nerima-games/mx-multiplayer')
@@ -838,11 +838,13 @@ test('multiplayer hotbar selection updates before the network round trip, not af
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
   const server = await startServer(stateFile, claimsFile)
   let holding = false
+  let toClient: ((data: string) => void) | undefined
   const held: Array<{ readonly data: string | Buffer; readonly deliver: () => void }> = []
 
   try {
     await page.routeWebSocket(server.url, (client) => {
       const upstream = client.connectToServer()
+      toClient = (data) => client.send(data)
       upstream.onMessage((data) => {
         const deliver = (): void => client.send(data)
         if (holding) held.push({ data, deliver })
@@ -875,10 +877,16 @@ test('multiplayer hotbar selection updates before the network round trip, not af
       return message._tag === 'PlayerInventoryDelta' && JSON.stringify(message).includes('"selectedSlot":1')
     })).toBe(true)
 
-    const framesAtRelease = Number(await page.locator('body').getAttribute('data-frames'))
     holding = false
     for (const { deliver } of held.splice(0)) deliver()
-    await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(framesAtRelease + 2)
+    // The client applies server messages in order, so a chat row sent behind the reply
+    // shows that the reply has been applied. The HUD is redrawn by the next counted frame.
+    const applied = 'selection reply applied'
+    toClient?.(encode({ _tag: 'Chat', player: PlayerId.make(player), text: applied }))
+    await expect(page.locator('#multiplayer-chat-log li').last()).toContainText(applied)
+    const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
+    const framesAtApply = await framesDrawn()
+    await expect.poll(framesDrawn).toBeGreaterThan(framesAtApply)
     expect(await selectedSlotIndex()).toBe(1)
   } finally {
     await stopServer(server.process)

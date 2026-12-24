@@ -207,6 +207,7 @@ import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, 
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { createHostDifficulty } from './entrypoints/host-difficulty'
 import { initializeBonusChest } from './bonus-chest'
+import { makeStructureChunkLoader } from './structure-markers'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
 import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
@@ -636,6 +637,7 @@ const bootGame = async (
     activeSeed,
     bonusChest,
     savingSuspended,
+    hasSavedChunk,
     restored,
     archive,
     world: generatedWorld,
@@ -882,7 +884,15 @@ const bootGame = async (
   let displayedStreamRadius = STREAM_RADIUS_CHUNKS
   let chunksStreamedIn = 0
   let chunksDropped = 0
+  const loadChunk = makeStructureChunkLoader({
+    inventory: world.inventory,
+    hasSavedChunk,
+    // The initial chunks stream in before `multiplayer` is destructured from the connection below.
+    isMultiplayer: () => multiplayerConnection.multiplayer !== undefined,
+    markSessionDirty: () => markSessionDirty(),
+  })
   const { streamAround, retainDimensionResidents } = makeChunkStreaming({
+    loadChunk,
     streamRadiusChunks: () => {
       const radius = playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS
       if (radius !== displayedStreamRadius) {
@@ -1027,6 +1037,7 @@ const bootGame = async (
     playerApi,
     getOrCreateDimensionChunkContext,
     writeBlocksThroughPort,
+    loadChunk,
     onChunkStreamedIn: () => incrementHostChunkCount(
       mutableState(() => chunksStreamedIn, (value) => { chunksStreamedIn = value }),
     ),
