@@ -20,8 +20,6 @@ export const leverKeyOf = (lever: Pick<PersistedLeverState, 'dimension' | 'posit
 export type HostRedstoneState = {
   readonly redstoneDirty: MutableState<boolean>
   readonly leverStates: Map<string, PersistedLeverState>
-  readonly observerInputs: Map<string, number>
-  readonly observerPulses: Map<string, number>
   readonly poweredRails: Set<string>
   readonly pressurePlateOccupancy: Map<string, {
     readonly dimension: Dimension
@@ -38,8 +36,6 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
     (Option.isSome(loadedSession) ? loadedSession.value.state.redstone.levers : [])
       .map((lever) => [leverKeyOf(lever), lever]),
   )
-  const observerInputs = new Map<string, number>()
-  const observerPulses = new Map<string, number>()
   const poweredRails = new Set<string>()
   // A plate's occupancy is a fact about entities, which mx-redstone deliberately
   // does not own (see @nerima-games/mx-redstone's domain/pressure-plate.ts) —
@@ -63,8 +59,6 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
   return {
     redstoneDirty: createMutableState(true),
     leverStates,
-    observerInputs,
-    observerPulses,
     poweredRails,
     pressurePlateOccupancy,
     redstoneLampTransitionLog,

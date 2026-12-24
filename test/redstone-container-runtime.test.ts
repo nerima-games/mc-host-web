@@ -122,11 +122,8 @@ const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) 
     world,
     writeBlocks,
     leverStates: new Map<string, PersistedLeverState>(),
-    observerInputs: new Map<string, number>(),
-    observerPulses: new Map<string, number>(),
     pressurePlateOccupancy: new Map<string, PressurePlateOccupancy>(),
     poweredRails: new Set<string>(),
-    getSimulationElapsedSecs: () => 0,
     isMultiplayer: () => false,
     setRedstoneDirty: (dirty) => redstoneDirty.push(dirty),
     markSessionDirty: () => { sessionDirtyCalls += 1 },
@@ -196,10 +193,12 @@ const tickRedstone = async (harness: Harness) => {
     return [...last].filter(([, on]) => on).map(([cell]) => cell)
   }
   const lamps = Effect.runSync(runtime.drainLampTransitions)
+  const poweredChanges = Effect.runSync(runtime.drainPoweredComponentTransitions)
   return {
     lit: settledOn(lamps.map(({ position, lit }) => ({ position, on: lit }))),
     darkened: settledOn(lamps.map(({ position, lit }) => ({ position, on: !lit }))),
-    opened: settledOn(Effect.runSync(runtime.drainPoweredComponentTransitions).map(({ position, powered }) => ({ position, on: powered }))),
+    powered: poweredChanges.map(({ powered }) => powered),
+    opened: settledOn(poweredChanges.map(({ position, powered }) => ({ position, on: powered }))),
   }
 }
 
@@ -1386,7 +1385,7 @@ describe('redstone parts read their block state', () => {
       redstoneRuntime: { ...real, syncSnapshot: (snapshot) => { snapshots.push(snapshot); return real.syncSnapshot(snapshot) } },
     })
     runtime.syncRedstoneSnapshot(harness.dimensionContext)
-    return { runtime, components: snapshots[0]?.components ?? [] }
+    return { runtime, snapshots, components: snapshots[0]?.components ?? [] }
   }
 
   const circuitStates = [
@@ -1557,6 +1556,69 @@ describe('redstone parts read their block state', () => {
       Effect.runSync(runtime.applyDropperTrigger(harness.dimension, centre))
       const drops = await Effect.runPromise(harness.world.entities.snapshot)
       expect(JSON.stringify(drops)).toContain(`"x":${at[0]},"y":${at[1]},"z":${at[2]}`)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('fires an observer when the watched cell changes without a full sync', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const watched = towards('north')
+      await placeStated(harness, centre, 'observer', { facing: 'north', powered: false })
+      await placeStated(harness, watched, 'repeater', { ...REPEATER, facing: 'north' })
+      await placeStated(harness, towards('south'), 'powered_rail')
+      expect((await settleRedstone(harness)).opened).toEqual([])
+
+      harness.runtime.refreshWatchedParts(harness.dimensionContext)
+      expect((await tickRedstone(harness)).powered).toEqual([])
+
+      await placeStated(harness, watched, 'repeater', { ...REPEATER, facing: 'north', delay: 2 })
+      harness.runtime.refreshWatchedParts(harness.dimensionContext)
+      const { powered } = await tickRedstone(harness)
+      expect(powered).toEqual([true, false])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('re-reads a container behind a comparator, and only installs a circuit that changed', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, centre, 'comparator', { facing: 'north', powered: false, mode: 'compare' })
+      const id = containerIdAt(harness.dimension, towards('south'))
+      const store = (count: number) => Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [{ id, kind: 'hopper', slots: [{ ...itemStack('dirt', count), durability: null }, null, null, null, null] }],
+      }))
+      await store(1)
+      const { runtime, snapshots } = componentsOf(harness)
+      runtime.refreshWatchedParts(harness.dimensionContext)
+      expect(snapshots).toHaveLength(1)
+
+      await store(2)
+      runtime.refreshWatchedParts(harness.dimensionContext)
+      expect(snapshots).toHaveLength(2)
+      expect(snapshots[1]?.components[0]?.containerSlots?.[0]).toEqual({ count: 2, maxStack: 64 })
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('leaves an observer silent about a cell outside the world', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, { x: 8, y: 255, z: 8 }, 'observer', { facing: 'up', powered: false })
+      expect(componentsOf(harness).components[0]).not.toHaveProperty('observedBlock')
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('does nothing when no circuit was synced', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      expect(() => harness.runtime.refreshWatchedParts(harness.dimensionContext)).not.toThrow()
     } finally {
       await harness.close()
     }
