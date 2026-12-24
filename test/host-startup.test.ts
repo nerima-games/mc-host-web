@@ -7,7 +7,7 @@ import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
 import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState, makeWorldSpawnService } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
-import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
+import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionHead, type SessionState } from '../apps/web/session-persistence'
 import { savedArchive } from './helpers/chunk-archive'
 import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
 import { describe, expect, it, vi } from 'vitest'
@@ -36,6 +36,22 @@ const startingFeetPosition = async (loadedSession: Parameters<typeof initializeH
   return (await Effect.runPromise(initialized.world.player.pose)).feetPosition
 }
 
+const savedState = async (
+  world: Effect.Success<ReturnType<typeof makeGeneratedWorld<MobBehaviour>>>,
+  fields: Partial<Pick<SessionState, 'worldSpawn'>> & Pick<SessionState, 'seed'>,
+): Promise<SessionState> => ({
+  ...emptySessionFields, ...fields, dimension: 'overworld',
+  player: await Effect.runPromise(world.player.pose),
+  storage: await Effect.runPromise(world.inventory.storageSnapshot),
+  containerStorage: await Effect.runPromise(world.inventory.containerStorageSnapshot),
+  vitals: await Effect.runPromise(world.vitals.snapshot),
+  time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
+  redstone: { levers: [] }, furnaces: [], portals: [],
+  crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
+  entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+  statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
+})
+
 const blockReader = async (feet: { readonly x: number; readonly y: number; readonly z: number }, seed: number) => {
   const x = Math.floor(feet.x)
   const z = Math.floor(feet.z)
@@ -63,18 +79,7 @@ describe('host startup', () => {
   ])('restores a loaded world spawn as %s', async (_name, encodedSpawn) => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const worldSpawn = Schema.decodeUnknownSync(WorldSpawnSnapshotSchema)(encodedSpawn)
-    const loadedSessionState: SessionState = {
-      ...emptySessionFields, worldSpawn, seed: 1, dimension: 'overworld',
-      player: await Effect.runPromise(generatedWorld.player.pose),
-      storage: await Effect.runPromise(generatedWorld.inventory.storageSnapshot),
-      containerStorage: await Effect.runPromise(generatedWorld.inventory.containerStorageSnapshot),
-      vitals: await Effect.runPromise(generatedWorld.vitals.snapshot),
-      time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
-      redstone: { levers: [] }, furnaces: [], portals: [],
-      crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
-      entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
-      statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
-    }
+    const loadedSessionState = await savedState(generatedWorld, { seed: 1, worldSpawn })
     const failBoot = vi.fn()
     const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState,
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'loaded-spawn-test',
@@ -110,8 +115,12 @@ describe('host startup', () => {
     expect({ x: feet.x, z: feet.z }).toEqual({ x: 0.5, z: 0.5 })
   })
   it('keeps the origin column as the start of a saved world', async () => {
-    const loaded = Option.some({ state: { seed: DEFAULT_SEED, entities: EMPTY_ENTITY_ROSTERS }, chunks: [] })
-    expect(await startingFeetPosition(loaded as Parameters<typeof initializeHostWorld>[0]['loadedSession'], DEFAULT_SEED))
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const head: SessionHead = {
+      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival', difficulty: 'normal' }, chunks: [],
+      state: await savedState(generatedWorld, { seed: DEFAULT_SEED }),
+    }
+    expect(await startingFeetPosition(Option.some(head), DEFAULT_SEED))
       .toEqual({ x: 0.5, y: surfaceHeightAt(NoiseSeed(DEFAULT_SEED), BlockAxis(0), BlockAxis(0)) + 1, z: 0.5 })
   })
   it('records the selected generated spawn when starting a new world', async () => {
