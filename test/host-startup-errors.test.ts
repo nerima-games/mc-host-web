@@ -1,4 +1,4 @@
-import type { QuitViewCallbacks, QuitViewModel, StartupErrorCallbacks, StartupErrorModel } from '@nerima-games/mx-ui'
+import { SCREEN_STRINGS, type QuitViewCallbacks, type QuitViewModel, type StartupErrorCallbacks, type StartupErrorModel } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -35,6 +35,8 @@ const makeStartup = (environment: Environment = {}) => {
   const reload = vi.fn()
   const assign = vi.fn()
   const events = new EventTarget()
+  // False once a beforeunload listener has asked the browser to confirm.
+  const closes = (): boolean => events.dispatchEvent(new Event('beforeunload', { cancelable: true }))
   const choices = new Map(environment.rememberedChoice === true ? [['key', 'true']] : [])
   const factory = {
     open: () => {
@@ -52,6 +54,7 @@ const makeStartup = (environment: Environment = {}) => {
   } as unknown as Document
   const window = {
     addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
     location: { reload, assign },
     indexedDB: factory,
     sessionStorage: { getItem: () => choices.get('key') ?? null, setItem: (_key: string, value: string) => { choices.set('key', value) } },
@@ -64,7 +67,7 @@ const makeStartup = (environment: Environment = {}) => {
   Object.assign(window, { top: window, self: window })
   const parent = { hidden: true } as unknown as HTMLElement
   const startup = createHostStartup({ document, window, parent, version: '1.0.0', worldSeed: 1 })
-  return { startup, reload, assign, parent, emit: (event: Event) => events.dispatchEvent(event) }
+  return { startup, reload, assign, parent, closes, emit: (event: Event) => events.dispatchEvent(event) }
 }
 
 /** Chooses "play without saving", as a browser that blocks storage leads the player to. */
@@ -173,6 +176,120 @@ describe('host startup errors', () => {
     views.quit?.callbacks.quitWithoutSaving()
     expect(assign).toHaveBeenCalledExactlyOnceWith('./')
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the title', 'toTitle'],
+    ['a reload', 'saveAndReload'],
+  ] as const)('offers the failure choices when a save before %s takes 10 seconds, and still leaves when it succeeds', async (_name, action) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { startup, assign, reload } = makeStartup()
+    let finish = (): void => {}
+    startup.attachSession(hooks(() => new Promise<void>((resolve) => { finish = resolve })))
+    if (action === 'toTitle') startup.crash('unexpected')
+    views.startup?.callbacks[action]()
+
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(views.quit?.render).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed' }))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed', reason: SCREEN_STRINGS['save.reason.other'].ja }))
+    expect(assign).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+
+    finish()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(action === 'toTitle' ? assign : reload).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['the export succeeds', 'saved', Result.succeed(undefined)],
+    ['the export fails but the save succeeded', 'saved', Result.fail('too large')],
+  ] as const)('waits for the export when a slow crash save settles first, and leaves once %s', async (_name, _save, exported) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { startup, assign } = makeStartup()
+    const pendingSave = Promise.withResolvers<void>()
+    const pendingExport = Promise.withResolvers<Result.Result<void, string>>()
+    const session = hooks(() => pendingSave.promise, () => pendingExport.promise)
+    startup.attachSession(session)
+    startup.crash('unexpected')
+    views.startup?.callbacks.toTitle()
+    await vi.advanceTimersByTimeAsync(10_000)
+    views.quit?.callbacks.exportThenQuit()
+
+    pendingSave.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(assign).not.toHaveBeenCalled()
+    expect(session.stop).not.toHaveBeenCalled()
+    expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'running' }))
+
+    pendingExport.resolve(exported)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(assign).toHaveBeenCalledExactlyOnceWith('./')
+    expect(session.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays on the failure after an export when the slow crash save failed during it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { startup, assign } = makeStartup()
+    const pendingSave = Promise.withResolvers<void>()
+    const pendingExport = Promise.withResolvers<Result.Result<void, string>>()
+    const session = hooks(() => pendingSave.promise, () => pendingExport.promise)
+    startup.attachSession(session)
+    startup.crash('unexpected')
+    views.startup?.callbacks.toTitle()
+    await vi.advanceTimersByTimeAsync(10_000)
+    views.quit?.callbacks.exportThenQuit()
+    pendingSave.reject(new Error('quota'))
+    await vi.advanceTimersByTimeAsync(0)
+    pendingExport.resolve(Result.succeed(undefined))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed', reason: 'quota' }))
+    expect(assign).not.toHaveBeenCalled()
+    expect(session.stop).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a crash', 'unexpected'],
+    ['a reload for an update', 'saveAndReload'],
+  ] as const)('asks before the page closes until the save after %s succeeds', async (_name, start) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const closedFreelyOnLeave: boolean[] = []
+    const { startup, reload, assign, closes } = makeStartup()
+    const left = start === 'unexpected' ? assign : reload
+    left.mockImplementation(() => { closedFreelyOnLeave.push(closes()) })
+    let fail = (_error: Error): void => {}
+    let finish = (): void => {}
+    startup.attachSession(hooks(() => new Promise<void>((resolve, reject) => { finish = resolve; fail = reject })))
+    expect(closes()).toBe(true)
+
+    if (start === 'unexpected') startup.crash(start)
+    else views.startup?.callbacks.saveAndReload()
+    expect(closes()).toBe(false)
+    fail(new Error('quota'))
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed' })))
+    expect(closes()).toBe(false)
+
+    views.quit?.callbacks.retry()
+    finish()
+    await vi.waitFor(() => expect(left).toHaveBeenCalledTimes(1))
+    expect(closedFreelyOnLeave).toEqual([true])
+    expect(closes()).toBe(true)
+  })
+
+  it('stops asking once the player leaves a failed save behind', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { startup, assign, closes } = makeStartup()
+    startup.attachSession(hooks(() => Promise.reject(new Error('quota'))))
+    startup.crash('unexpected')
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed' })))
+
+    views.quit?.callbacks.quitWithoutSaving()
+
+    expect(assign).toHaveBeenCalledExactlyOnceWith('./')
+    expect(closes()).toBe(true)
   })
 
   it('stops a session that is attached after the crash', () => {

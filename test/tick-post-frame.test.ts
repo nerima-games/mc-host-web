@@ -285,6 +285,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     enqueueMultiplayerPlayerMove: () => undefined,
     sendEntityCommand: () => undefined,
     applyPortalTravels: () => Effect.void,
+    notify: () => {},
     applyPlayerDamage: () => undefined,
     alignActiveDimension: () => true,
     resetSimState: () => {
@@ -565,10 +566,12 @@ describe('tick post-frame processing', () => {
   it.each([false, true])('rolls the player owner and view back when a portal batch fails (yield=%s)', async (yieldBeforeFailure) => {
     const harness = await makePortalContext()
     const alignActiveDimension = vi.fn(() => true)
+    const notify = vi.fn()
     let batchFailure: unknown
     const context: H5bPostFrameContext = {
       ...harness.context,
       alignActiveDimension,
+      notify,
       applyPortalTravels: () => Effect.gen(function* () {
         if (yieldBeforeFailure) yield* Effect.yieldNow
         yield* harness.write(32).pipe(Effect.tapError((error) => Effect.sync(() => { batchFailure = error })))
@@ -580,12 +583,8 @@ describe('tick post-frame processing', () => {
     }))
 
     expect(batchFailure).toMatchObject({ _tag: 'WorldWriteChunkUnavailable', dimension: 'nether', chunk: '2,0' })
-    expect(Exit.isFailure(exit)).toBe(true)
-    if (Exit.isFailure(exit)) {
-      const failures = exit.cause.reasons.filter(Cause.isFailReason)
-      expect(failures).toHaveLength(1)
-      expect(failures[0]?.error).toBe(batchFailure)
-    }
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(notify).toHaveBeenCalledExactlyOnceWith('travelFailed')
     expect(await Effect.runPromise(context.h5a.playerApi.pose)).toEqual(harness.movement.poseBeforeFrame)
     expect(await Effect.runPromise(context.h5a.playerApi.dimension)).toBe('overworld')
     const owner = await Effect.runPromise(harness.coordinator.snapshot(
@@ -656,8 +655,10 @@ describe('tick post-frame processing', () => {
     const harness = await makePortalContext()
     await Effect.runPromise(harness.generated.worldgenChunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
     const attempted: Array<number> = []
+    const notify = vi.fn()
     const context: H5bPostFrameContext = {
       ...harness.context,
+      notify,
       applyPortalTravels: () => Effect.gen(function* () {
         for (const x of [1, 32, 48]) {
           attempted.push(x)
@@ -670,11 +671,8 @@ describe('tick post-frame processing', () => {
       frame: harness.input, movement: harness.movement, ticksTotal: 5,
     }))
 
-    expect(Exit.isFailure(exit)).toBe(true)
-    if (Exit.isFailure(exit)) {
-      expect(exit.cause.reasons.filter(Cause.isFailReason).map((failure) => failure.error))
-        .toMatchObject([{ _tag: 'WorldWriteChunkUnavailable', chunk: '2,0' }])
-    }
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(notify).toHaveBeenCalledExactlyOnceWith('travelFailed')
     expect(attempted).toEqual([1, 32])
     expect(await Effect.runPromise(harness.generated.worldgenChunkStore.getBlock(
       blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(0)),

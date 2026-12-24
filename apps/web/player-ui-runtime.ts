@@ -1,5 +1,6 @@
 import type { BlockReading } from './block-reading'
 import { endPortalClearance } from './end-portal-clearance'
+import { itemDisplayNameOptionsFor } from './item-icons'
 import { type MutableState } from './mutable-state'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
@@ -107,6 +108,7 @@ import {
   type ChestStorageSlotTarget,
   type FurnaceSlotId,
   type InventoryInteractionTarget,
+  type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { chestStorageSlotCount } from './redstone-container-runtime'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
@@ -126,6 +128,8 @@ import {
   MAX_SWIMMING_OXYGEN_SECS,
   type PlayerSwimmingRuntimeState,
 } from './player-swimming-runtime'
+import type { HostNotifications } from './entrypoints/host-notifications'
+import { recoverTravel } from './entrypoints/host-travel-recovery'
 import { launchRuntimeEyeOfEnder, type EyeOfEnderRuntimeState } from './eye-of-ender-runtime'
 import type { DimensionChunkContext } from './chunk-streaming'
 import type { PersistedEndPortalFrameState, SessionPosition } from './session-persistence'
@@ -252,6 +256,7 @@ export type PlayerUiRuntimeContext = {
   readonly swimmingHud: HTMLElement
   readonly documentBody: Pick<HTMLElement, 'setAttribute'>
   readonly touchAvailable: boolean
+  readonly getLanguage: () => UiLanguage
   readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
@@ -274,6 +279,7 @@ export type PlayerUiRuntimeContext = {
     pose: Parameters<typeof targetBlockFromPlayerPose>[0],
     dimension: Dimension,
   ) => Effect.Effect<void, OwnerBackedPlayerWriteError>
+  readonly notify: HostNotifications['push']
   readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => DimensionChunkContext
   readonly readBlockAt: (position: BlockPosition) => Effect.Effect<BlockReading>
   readonly readBlockWithStateAt: ChunkStoreApi['getBlockWithState']
@@ -628,6 +634,7 @@ export const createPlayerUiRuntime = (
     context.inventoryView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? 'none' : '')
     context.furnaceView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? '' : 'none')
     const selectedHotbarIndex = context.getSelectedHotbarIndex()
+    const itemNames = itemDisplayNameOptionsFor(context.getLanguage())
     const selectedStack = storage.inventory.slots[selectedHotbarIndex]
     const selectedSlotKey = String(selectedHotbarIndex)
     const selectedSlot = selectedStack == null
@@ -689,7 +696,7 @@ export const createPlayerUiRuntime = (
         name: anvilName,
         levelCost,
         rejectionReason,
-      }), { focusedTarget: 'name', status: context.getAnvilStatus() })
+      }, itemNames), { focusedTarget: 'name', status: context.getAnvilStatus() })
       return
     }
     if (context.getInventoryMode() === 'enchanting') {
@@ -728,7 +735,7 @@ export const createPlayerUiRuntime = (
         lapis: lapis > 0 ? { itemId: 'lapis_lazuli', count: lapis } : undefined,
         offers: offerSnapshots,
       }
-      context.enchantingView.render(enchantingTableViewModel(snapshot), {
+      context.enchantingView.render(enchantingTableViewModel(snapshot, itemNames), {
         focusedTarget: 'offer-1',
         status: Result.isFailure(offers)
           ? offers.failure._tag
@@ -765,7 +772,7 @@ export const createPlayerUiRuntime = (
         playerInventory: playerSlots,
         cursor: selectedStack,
         selectedSlot: chestSelected,
-      }), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
+      }, itemNames), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
       return
     }
     if (context.getInventoryMode() === 'furnace') {
@@ -795,7 +802,7 @@ export const createPlayerUiRuntime = (
         burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
           ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
           : 0,
-      }), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
+      }, itemNames), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
     const inventoryModel = inventoryViewModel({
@@ -816,7 +823,7 @@ export const createPlayerUiRuntime = (
         result: draft.preview,
       },
       mergeableSlotIndices: undefined,
-    })
+    }, itemNames)
     const interaction = {
       focused: context.getInventoryFocus(),
       status: interactionStatus(),
@@ -948,7 +955,12 @@ export const createPlayerUiRuntime = (
     if (dimension === 'end' && context.getExitPortalMaterialized()) {
       const target = yield* targetedBlock()
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
-        yield* context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld')
+        const returned = yield* recoverTravel(
+          context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld'),
+          context.restorePlayerForDimension(pose, 'end'),
+          () => context.notify('travelFailed'),
+        )
+        if (Option.isNone(returned)) return true
         context.alignActiveDimension('overworld')
         context.resetSimState(true)
         context.queueEndAudio('exitPortal', pose.feetPosition)
@@ -959,8 +971,12 @@ export const createPlayerUiRuntime = (
     if (dimension === 'overworld' && context.getEndPortalComplete()) {
       const target = yield* targetedBlock()
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
-        yield* materializeEndArrival()
-        context.queueEndAudio('portalActivate', target.position)
+        const arrived = yield* recoverTravel(
+          materializeEndArrival(),
+          context.restorePlayerForDimension(pose, 'overworld'),
+          () => context.notify('travelFailed'),
+        )
+        if (Option.isSome(arrived)) context.queueEndAudio('portalActivate', target.position)
         return true
       }
     }

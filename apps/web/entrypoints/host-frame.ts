@@ -2,7 +2,8 @@ import type { HostBootFailure } from './host-boot'
 import { TRAVEL_CHUNKS_PER_FRAME } from './host-session-overlays'
 import { DeltaTimeSecs, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { InputServiceApi } from '@nerima-games/mc-render'
-import { Cause, Effect, Exit, Result } from 'effect'
+import { Cause, Effect, Exit, Option, Result } from 'effect'
+import { recoverTravel } from './host-travel-recovery'
 import { collectStages, composeGame, STANDARD_STAGE_SKELETON } from '@nerima-games/mc-compose'
 
 import { BrowserClockLayer } from '../clock'
@@ -139,8 +140,18 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const { overlays, streamAround } = context.h5c.services
         const arrival = overlays.travel.pending()
         if (arrival !== undefined && !overlays.ending.isOpen()) {
-          const { done, total } = yield* streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, TRAVEL_CHUNKS_PER_FRAME)
-          overlays.travel.progress(done, total)
+          const load = streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, TRAVEL_CHUNKS_PER_FRAME)
+          const { departure } = arrival
+          const loaded = departure === undefined
+            ? Option.some(yield* load)
+            : yield* recoverTravel(load, context.h5a.playerApi.restore(departure.pose, departure.dimension), () => {
+              context.h5b.alignActiveDimension(departure.dimension)
+              context.h5b.resetSimState(true)
+              context.markSessionDirty()
+              overlays.travel.cancel()
+              context.h5b.notify('travelFailed')
+            })
+          if (Option.isSome(loaded)) overlays.travel.progress(loaded.value.done, loaded.value.total)
         }
         yield* runFramePresentation(
           { ...context.h5c, updateDebugOverlay: context.updateDebugOverlay },

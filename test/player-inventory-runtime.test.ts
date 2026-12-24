@@ -108,6 +108,7 @@ describe('player inventory runtime', () => {
       swimmingHud: swimmingHud as unknown as HTMLElement,
       documentBody: body,
       touchAvailable: false,
+      getLanguage: () => 'ja',
       isOverlayOpen: () => false,
       inventoryPresentations: {
         player: { label: 'Player inventory', width: 2, height: 2 },
@@ -129,6 +130,7 @@ describe('player inventory runtime', () => {
       inventoryStorageSnapshot: Effect.succeed(emptyPlayerStorage() satisfies PlayerStorage),
       getPlayerDimension: () => Effect.succeed('overworld'),
       restorePlayerForDimension: () => Effect.succeed(undefined),
+      notify: () => {},
       getOrCreateDimensionChunkContext: (() => ({})) as unknown as PlayerUiRuntimeContext['getOrCreateDimensionChunkContext'],
       getPlayerPose: () => Effect.succeed({
         feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
