@@ -588,6 +588,7 @@ export const runTickPostFrameGameplay = (
               bedPosition,
             })
             markSessionDirty()
+            h5b.notify('spawnSet')
           }
           overlays.sleep.refuse(decision.reason)
           document.body.setAttribute('data-sleep-result', decision.reason)
@@ -1044,7 +1045,11 @@ export const runTickPostFrameGameplay = (
   if (multiplayer === undefined) recordPlayTick()
   if (multiplayer === undefined && !deadAfterFrame && (dimensionChanged || arrivedDimension !== dimensionAfterFrame)) {
     const { feetPosition } = yield* playerApi.pose
-    overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z })
+    // A respawn between frames leaves no other dimension to go back to.
+    const departure = movement.dimensionBeforeFrame === arrivedDimension
+      ? undefined
+      : { pose: movement.poseBeforeFrame, dimension: movement.dimensionBeforeFrame }
+    overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z, departure })
     if (dimensionAfterFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
   } else {
     yield* streamAround(

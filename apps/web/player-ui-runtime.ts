@@ -123,6 +123,8 @@ import {
   MAX_SWIMMING_OXYGEN_SECS,
   type PlayerSwimmingRuntimeState,
 } from './player-swimming-runtime'
+import type { HostNotifications } from './entrypoints/host-notifications'
+import { recoverTravel } from './entrypoints/host-travel-recovery'
 import { launchRuntimeEyeOfEnder, type EyeOfEnderRuntimeState } from './eye-of-ender-runtime'
 import type { DimensionChunkContext } from './chunk-streaming'
 import type { PersistedEndPortalFrameState, SessionPosition } from './session-persistence'
@@ -270,6 +272,7 @@ export type PlayerUiRuntimeContext = {
     pose: Parameters<typeof targetBlockFromPlayerPose>[0],
     dimension: Dimension,
   ) => Effect.Effect<void, OwnerBackedPlayerWriteError>
+  readonly notify: HostNotifications['push']
   readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => DimensionChunkContext
   readonly readBlockAt: (position: BlockPosition) => Effect.Effect<BlockReading>
   readonly getEntitiesForExplosion: () => Parameters<typeof planExplosion>[0]['entities']
@@ -930,7 +933,12 @@ export const createPlayerUiRuntime = (
     if (dimension === 'end' && context.getExitPortalMaterialized()) {
       const target = yield* targetedBlock()
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
-        yield* context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld')
+        const returned = yield* recoverTravel(
+          context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld'),
+          context.restorePlayerForDimension(pose, 'end'),
+          () => context.notify('travelFailed'),
+        )
+        if (Option.isNone(returned)) return true
         context.alignActiveDimension('overworld')
         context.resetSimState(true)
         context.queueEndAudio('exitPortal', pose.feetPosition)
@@ -941,8 +949,12 @@ export const createPlayerUiRuntime = (
     if (dimension === 'overworld' && context.getEndPortalComplete()) {
       const target = yield* targetedBlock()
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
-        yield* materializeEndArrival()
-        context.queueEndAudio('portalActivate', target.position)
+        const arrived = yield* recoverTravel(
+          materializeEndArrival(),
+          context.restorePlayerForDimension(pose, 'overworld'),
+          () => context.notify('travelFailed'),
+        )
+        if (Option.isSome(arrived)) context.queueEndAudio('portalActivate', target.position)
         return true
       }
     }

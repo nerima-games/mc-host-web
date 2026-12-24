@@ -191,6 +191,7 @@ import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
+import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
@@ -355,6 +356,7 @@ const bootGame = async (
   let disposeEarlyQa: (() => void) | undefined
   try {
   const { sessionId } = route
+  const rejoined = takeRejoinMark(() => window.sessionStorage)
   const gameShell = requireElement('game-shell')
   const pauseRoot = requireElement('pause-root')
   const sessionOnboarding = requireElement('session-onboarding')
@@ -458,13 +460,23 @@ const bootGame = async (
     openCredits: () => { window.open(MUSIC_CREDITS_URL, '_blank', 'noopener') },
     releasePointer: releasePointerForOverlay,
   })
+  const notifications = createHostNotifications({
+    factory: document,
+    createHoverElement: () => document.createElement('div'),
+    parent: requireElement('notification-root'),
+    language: () => playerSettingsWrites.applied.language,
+    now: () => performance.now(),
+  })
   const netOverlay = createHostNetOverlay({
     factory: document,
     parent: sessionOverlayParent,
     releasePointer: releasePointerForOverlay,
     sendChat: (message) => sendChat(message),
     probeServer: () => probeMultiplayerServer(multiplayer?.query.url),
-    rejoin: () => window.location.reload(),
+    rejoin: () => {
+      markRejoin(() => window.sessionStorage)
+      window.location.reload()
+    },
     quitToTitle: () => window.location.assign('./'),
   })
   // Keeps typed text from reaching the game's own key handlers.
@@ -1384,6 +1396,7 @@ const bootGame = async (
     getPlayerPose: () => playerApi.pose,
     getPlayerDimension: () => playerApi.dimension,
     restorePlayerForDimension: (pose, dimension) => playerApi.restore(pose, dimension),
+    notify: notifications.push,
     getOrCreateDimensionChunkContext,
     readBlockAt: (position) => readHostBlockAt(currentChunkStore, position),
     customNames,
@@ -1883,13 +1896,15 @@ const bootGame = async (
     },
   }, failBoot)
   if (!qaInstalled) return
+  // Pushed here because a notification's five seconds would run out behind the loading screen.
+  if (rejoined && multiplayer !== undefined) notifications.push('reconnected')
   const { disposeMultiplayer, disposeRuntime } = installPlayerLifecycle({
     document,
     window,
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
     requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
-    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose() },
+    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notifications.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
     closeFrameBoundary: frameBoundary.close,
@@ -2206,7 +2221,10 @@ const bootGame = async (
       readNow,
       isFrozen: captureFreeze.isFrozen,
       renderLoading,
-      renderSaveIndicator: hostSaveIndicator.render,
+      renderSaveIndicator: (now) => {
+        hostSaveIndicator.render(now)
+        notifications.update()
+      },
       renderNetwork,
       pollGamepad: hostGamepad.poll,
       input: inputApi,

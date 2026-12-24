@@ -297,6 +297,7 @@ export const createPlayerUiRuntimeHarness = (
     get inventoryStorageSnapshot() { return Effect.sync(() => state.storage) },
     getPlayerDimension: () => Effect.succeed('overworld'),
     restorePlayerForDimension: () => Effect.succeed(undefined),
+    notify: () => {},
     getOrCreateDimensionChunkContext: (() => ({})) as unknown as HarnessContext['getOrCreateDimensionChunkContext'],
     getPlayerPose: () => Effect.succeed({
       feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),

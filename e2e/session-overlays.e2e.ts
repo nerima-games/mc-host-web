@@ -42,6 +42,7 @@ test('waking up early closes the sleep screen without skipping to morning', asyn
   const overlay = page.locator('[data-screen="S18"][data-screen-state="sleeping"]')
   await expect(overlay).toBeVisible()
   await expect(overlay.getByRole('progressbar')).toBeVisible()
+  await expect(page.getByTestId('toast-spawnSet')).toHaveCount(0)
   await overlay.getByTestId('btn-S18-wake').click()
 
   await expect(overlay).toBeHidden()
@@ -56,6 +57,7 @@ test('a bed refused by day gives the reason and opens no overlay', async ({ page
 
   await expect(page.locator('[data-screen="S18"][data-screen-state="blocked"]')).toBeVisible()
   await expect(page.getByTestId('toast-S18')).toHaveText('夜か雷雨のときだけ眠れます')
+  await expect(page.getByTestId('toast-spawnSet')).toHaveText('リスポーン地点を設定しました')
   await expect(page.getByTestId('veil-S18')).toBeHidden()
   await expect(page.locator('body')).toHaveAttribute('data-sleeping-players', '0')
 })
