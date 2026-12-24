@@ -245,7 +245,7 @@ export const runTickPlayerMovement = (
     context.state.swimmingState.set({ ...swimmingTick.state, velocity: swim.velocity })
     yield* Ref.set(context.simState.velocity, swim.velocity)
     if (!pearlTeleported) {
-      yield* context.playerApi.moveTo(swim.feetPosition)
+      yield* Effect.orDie(context.playerApi.moveTo(swim.feetPosition))
     }
   } else if (wasSwimming) {
     Effect.runSync(Ref.set(context.simState.velocity, { x: BlocksPerSecond(0), y: BlocksPerSecond(0), z: BlocksPerSecond(0) }))
