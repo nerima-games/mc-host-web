@@ -66,9 +66,10 @@ test('uploads the bundled terrain atlas to the GPU', { tag: TAGS }, async ({ pag
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-atlas-size', `${ATLAS_PIXELS}x${ATLAS_PIXELS}`)
 
+  // three.js uploads the atlas with the first chunk it draws, which can follow the end of the boot.
+  await page.waitForFunction(() => Reflect.has(window, '__TERRAIN_ATLAS_UPLOAD__'))
   const upload = await page.evaluate(() => {
-    const captured = Reflect.get(window, '__TERRAIN_ATLAS_UPLOAD__') as { data: Uint8Array; flipY: boolean } | undefined
-    if (captured === undefined) throw new Error('no terrain atlas was uploaded')
+    const captured = Reflect.get(window, '__TERRAIN_ATLAS_UPLOAD__') as { data: Uint8Array; flipY: boolean }
     let binary = ''
     for (let offset = 0; offset < captured.data.length; offset += 0x8000) {
       binary += String.fromCharCode(...captured.data.subarray(offset, offset + 0x8000))
