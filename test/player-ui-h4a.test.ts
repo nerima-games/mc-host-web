@@ -548,7 +548,7 @@ describe('pointer lock pause menu', () => {
     expect(state.getPaused()).toBe(false)
   })
 
-  it('waits for both save queues, prevents duplicate quit, and skips the busy action in the focus trap', async () => {
+  it('waits for both save queues and prevents a duplicate quit', async () => {
     const state = makePauseMenu(false)
     const worldSave = Promise.withResolvers<void>()
     const settingsSave = Promise.withResolvers<void>()
@@ -563,9 +563,6 @@ describe('pointer lock pause menu', () => {
     const quit = state.parent.findAction('save-and-quit')
     expect(quit.getAttribute('aria-busy')).toBe('true')
     expect(quit.hasAttribute('disabled')).toBe(true)
-    state.parent.findAction('resume').focus()
-    state.tab(true)
-    expect(state.getFocused()).toBe(state.parent.findAction('settings'))
     worldSave.resolve()
     await Promise.resolve()
     expect(state.assign).not.toHaveBeenCalled()
@@ -624,6 +621,43 @@ describe('pointer lock pause menu', () => {
     expect(state.errorText()).toBe('画面を復元しています')
     release()
     expect(state.errorText()).toBe('')
+  })
+
+  it('cannot be resumed behind the quit screen while the world is saving', async () => {
+    // A pointer that was never locked lets Escape alone resume.
+    const state = makePauseMenu(false)
+    const worldSave = Promise.withResolvers<void>()
+    state.requestFlush.mockReturnValueOnce(worldSave.promise)
+    state.menu.handleEscape()
+    state.frame()
+    state.click('save-and-quit')
+
+    expect(state.parent.inert).toBe(true)
+    state.menu.handleEscape()
+    state.click('resume')
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+    expect(state.tab().defaultPrevented).toBe(false)
+    expect(state.onOpenSettings).not.toHaveBeenCalled()
+
+    worldSave.resolve()
+    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    expect(state.parent.inert).toBe(true)
+  })
+
+  it('gives the pause menu back when the save behind the quit screen fails', async () => {
+    const state = makePauseMenu(false)
+    state.requestFlush.mockRejectedValueOnce(new Error('quota'))
+    state.menu.handleEscape()
+    state.frame()
+    state.click('save-and-quit')
+    await vi.waitFor(() => expect(state.quit.abort).toHaveBeenCalledOnce())
+
+    expect(state.parent.inert).toBe(false)
+    expect(state.errorText()).not.toBe('')
+    state.menu.handleEscape()
+    state.frame()
+    expect(state.getPaused()).toBe(false)
   })
 
   it('keeps the world paused after a failed save and allows a successful retry', async () => {
