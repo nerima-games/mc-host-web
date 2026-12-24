@@ -859,7 +859,8 @@ describe('session save yielding between chunks', () => {
     chunks: ReadonlyArray<DimensionChunk>,
   ): Promise<void> =>
     Effect.runPromise(Effect.provide(
-      saveSession({ sessionId, revision, metadata, state, chunks }),
+      // A zero budget yields before every chunk; the faked timers do not stop the clock the budget reads.
+      saveSession({ sessionId, revision, metadata, state, chunks, yieldBudgetMillis: () => 0 }),
       Layer.succeed(StoragePort, storage),
     )).then(() => undefined)
 

@@ -38,7 +38,10 @@ const readWorld = ({ records }: RecordingStorage) =>
   }).pipe(Effect.provideService(StoragePort, records))
 
 let revisions = 0
-const newRevision = (): string => `revision-${String(revisions += 1)}`
+const newRevision = (): string => {
+  revisions += 1
+  return `revision-${String(revisions)}`
+}
 
 /** What the host does when it opens the session: fill the archive, then save from it. */
 const openPage = (

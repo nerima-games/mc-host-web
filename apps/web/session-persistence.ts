@@ -1878,12 +1878,11 @@ const DEFAULT_YIELD_BUDGET_MILLIS = 2
  */
 const makeSliceYield = (budgetMillis: () => number = () => DEFAULT_YIELD_BUDGET_MILLIS): Effect.Effect<void> => {
   let sliceStart: number | undefined
-  const restart = browserClock.monotonicSecs.pipe(Effect.map((now) => { sliceStart = now }))
   return Effect.gen(function* () {
-    if (sliceStart === undefined) return yield* restart
+    sliceStart ??= yield* browserClock.monotonicSecs
     if (((yield* browserClock.monotonicSecs) - sliceStart) * 1000 < budgetMillis()) return
     yield* Effect.yieldNow
-    yield* restart
+    sliceStart = yield* browserClock.monotonicSecs
   })
 }
 
