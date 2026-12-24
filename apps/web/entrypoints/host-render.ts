@@ -3,7 +3,22 @@ import { createDebugOverlayRuntime, type DebugOverlayRuntime } from '../debug-ov
 import type { DebugTarget } from './host-debug-target'
 import type { GpuFrameTimer } from './host-frame-metrics'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
-import { type BiomeType, ChunkAxis, chunkCoord, isBiomeType, LocalAxis, type MonotonicTimeSecs, type Position as Vec3, position as worldPosition, PositionAxis } from '@nerima-games/mc-kernel'
+import {
+  BIOME_PROPERTY_DEFAULTS,
+  blockPositionOfPosition,
+  ChunkAxis,
+  chunkCoord,
+  chunkCoordOfBlock,
+  isBiomeType,
+  LocalAxis,
+  localCoordOfBlock,
+  position as worldPosition,
+  PositionAxis,
+  propertiesOfBiome,
+  type BiomeType,
+  type MonotonicTimeSecs,
+  type Position as Vec3,
+} from '@nerima-games/mc-kernel'
 import { makeTimeService, type WeatherState } from '@nerima-games/mc-sim'
 import {
   attachChunkStoreRenderer,
@@ -22,6 +37,7 @@ import type { PlatformAdapters } from '../platform-adapters'
 import { trackChunkLightColor } from '../render-lighting'
 import { makeScreenshotRuntime, type ScreenshotRuntime } from '../screenshot'
 import type { H5cTickContext } from '../tick/h5c-context'
+import { lightningSequenceAt } from '../tick/weather-input'
 
 type TimeService = Effect.Success<ReturnType<typeof makeTimeService>>
 
@@ -118,6 +134,23 @@ export const makeScreenshotDrawPort = (
   setPostProcessingChain: (chain) => worldRenderer.setPostProcessingChain(chain),
 })
 
+/** The climate temperature of the column `feet` stands in; outside loaded chunks, or in an old save's biome, it is temperate. */
+export const temperatureAt = (
+  store: Pick<DimensionChunkContext['worldgenChunkStore'], 'peek'>,
+  feet: Vec3,
+): Effect.Effect<number> =>
+  Effect.gen(function* () {
+    const block = blockPositionOfPosition(feet)
+    if (Result.isFailure(block)) return BIOME_PROPERTY_DEFAULTS.temperature
+    const chunk = yield* store.peek(chunkCoordOfBlock(block.success))
+    if (chunk === undefined) return BIOME_PROPERTY_DEFAULTS.temperature
+    const { lx, lz } = localCoordOfBlock(block.success)
+    return Result.match(propertiesOfBiome(biomeAt(chunk, lx, lz)), {
+      onFailure: () => BIOME_PROPERTY_DEFAULTS.temperature,
+      onSuccess: ({ temperature }) => temperature,
+    })
+  })
+
 export type HostWeatherPresentationContext = {
   readonly canvas: HTMLCanvasElement
   readonly time: Pick<TimeService, 'snapshot' | 'timeOfDay'>
@@ -126,7 +159,7 @@ export type HostWeatherPresentationContext = {
   readonly adapters: Pick<PlatformAdapters, 'advanceRenderFrame' | 'getReadAudioListenerForward'>
   readonly activeSeed: number
   readonly getAuthoritativeLightning: () => Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
-  readonly getDimension: () => Dimension
+  readonly getChunkContext: () => Pick<DimensionChunkContext, 'dimension' | 'worldgenChunkStore'>
 }
 
 export type HostWeatherPresentation = {
@@ -155,12 +188,13 @@ export const createHostWeatherPresentation = (
     nowSecs: MonotonicTimeSecs,
   ) => Effect.gen(function* () {
     const timeState = yield* time.snapshot
+    const { dimension, worldgenChunkStore } = context.getChunkContext()
     const authoritativeLightning = context.getAuthoritativeLightning()
     const receivedLightning = authoritativeLightning !== undefined && authoritativeLightning.expiresAtSecs >= nowSecs
       ? authoritativeLightning
       : undefined
     const lightningSequence = receivedLightning?.sequence ?? (state.weather === 'thunder'
-      ? Math.floor(timeState.ticks / (60 * 8))
+      ? lightningSequenceAt(timeState.ticks)
       : undefined)
     const intensity = state.weather === 'clear' ? AudioVolume(0) : AudioVolume(1)
     const camera = worldPosition(
@@ -175,14 +209,14 @@ export const createHostWeatherPresentation = (
       mode: state.weather,
       intensity,
       daylight: weatherDaylight(timeOfDay),
-      temperature: 1,
+      temperature: yield* temperatureAt(worldgenChunkStore, pose.feetPosition),
       seed: activeSeed,
       // The renderer plans sky, sun and fog from this every frame — see
       // application/world-renderer.ts's setEnvironment. The dimension is the
       // same per-frame source the host keeps current for chunk streaming and
       // entity rosters; this is that value read for render, not a second
       // notion of where the player is.
-      dimension: context.getDimension(),
+      dimension,
       ...(lightningSequence === undefined ? {} : { lightningSequence }),
     }, camera)
     const thunder = lightningSequence === undefined
@@ -205,6 +239,7 @@ export const createHostWeatherPresentation = (
       ...(thunder === undefined ? {} : { thunder }),
     })
     canvas.setAttribute('data-weather-particles', String(renderPlan.particles.length))
+    canvas.setAttribute('data-weather-precipitation', renderPlan.precipitation ?? 'none')
     canvas.setAttribute('data-weather-lightning', String(renderPlan.lightningFlash > 0))
     canvas.setAttribute('data-weather-audio-mode', weatherAudio.state().mode)
   })
