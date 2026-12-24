@@ -606,11 +606,11 @@ const bootGame = async (
   } = sessionWorld
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
   const hostOwners = await initializeHostOwners({
-    generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__,
+    generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
   })
   if (hostOwners === undefined) return
-  const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
+  const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
   const { debugOverlay, dispose: disposeDebugOverlay } = createHostDebugOverlay({
     gameShell,
     player: world.player,
@@ -1336,7 +1336,7 @@ const bootGame = async (
         spyglass: yield* getSpyglassUse(gameplayState),
       }),
       getMap: (id) => mapService.get(id).pipe(Effect.provideService(WorldCommitCoordinator, hostWorldWrite.coordinator)),
-      getWorldSpawn: worldSpawn.getWorldSpawn,
+      getWorldSpawn: getCompassSpawn,
     }))
     const presentation = heldToolPresentation(observation, dimension)
     heldToolView = presentation.render

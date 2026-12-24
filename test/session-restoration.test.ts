@@ -74,7 +74,7 @@ import {
   sessionOpenFailureMessage,
   type GeneratedOwnerState,
 } from '../apps/web/session-restoration'
-import { selectInitialSpawnPose } from '../apps/web/entrypoints/host-world'
+import { locateNewWorldSpawn, selectInitialSpawnPose } from '../apps/web/entrypoints/host-world'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
@@ -178,6 +178,7 @@ describe('session restoration', () => {
       initialDimension: 'overworld',
       worldSeed: 42,
       loadSavedChunks: async () => { throw new Error('new worlds do not load session chunks') },
+      locateNewWorldSpawn,
       makeWorld: async ({ seed, dimension, chunkSource }) => {
         calls.push(`world:${String(seed)}:${dimension}`)
         return { chunkSource }
@@ -229,6 +230,7 @@ describe('session restoration', () => {
       worldSeed: 42,
       serverSeed,
       loadSavedChunks,
+      locateNewWorldSpawn,
       makeWorld: async () => ({}),
       restoreEntities: () => {},
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
@@ -283,6 +285,7 @@ describe('session restoration', () => {
       initialDimension: dimension,
       worldSeed: 42,
       loadSavedChunks: async () => { throw new Error('new worlds do not load session chunks') },
+      locateNewWorldSpawn,
       makeWorld: async () => ({}),
       restoreEntities: () => {},
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
@@ -603,6 +606,7 @@ describe('saved entity rosters and the entities owner', () => {
         initialDimension: 'overworld',
         worldSeed: 42,
         loadSavedChunks: async () => ({ chunks: [] }),
+        locateNewWorldSpawn,
         makeWorld: async () => ({}),
         restoreEntities: fake.restoreEntities,
         snapshotEntities: fake.snapshotEntities,

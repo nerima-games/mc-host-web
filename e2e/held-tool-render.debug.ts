@@ -87,15 +87,33 @@ test('held compass and clock are drawn and hold still while frozen', async ({ pa
   await expect(screen).toHaveAttribute('data-screen-state', 'compass')
   await captureStable(page)
 
-  // Strafing right leaves the world spawn on the player's left.
-  await page.keyboard.down('KeyD')
+  // East of the world spawn and facing north leaves it on the player's left.
+  await page.evaluate(async () => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
+    }
+    const snapshot = await qa.dispatch('gameplay', 'snapshot', null)
+    const { x, z } = (snapshot.value as { pose: { feetPosition: { x: number; z: number } } }).pose.feetPosition
+    await qa.dispatch('world', 'travel', { x: Math.floor(x) + 2, z: Math.floor(z) })
+  })
+  // The travel drops the player from above the ground; capture only once they have landed.
   await waitForSimulationProgress(
     page,
-    async () => ({ frames: await readFrames(page), value: await page.getByRole('img', { name: '初期地点は左' }).count() }),
-    (count) => count === 1,
-    { description: 'world spawn on the left of the player' },
+    async () => ({
+      frames: await readFrames(page),
+      value: {
+        left: await page.getByRole('img', { name: '初期地点は左' }).count(),
+        grounded: await page.evaluate(async () => {
+          const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+            dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ value?: unknown }>
+          }
+          return ((await qa.dispatch('gameplay', 'snapshot', null)).value as { fall: { grounded: boolean } }).fall.grounded
+        }),
+      },
+    }),
+    ({ left, grounded }) => left === 1 && grounded,
+    { description: 'landed with the world spawn on the left of the player' },
   )
-  await page.keyboard.up('KeyD')
   const needle = await countDialPixels(page, await captureStable(page), COMPASS_NEEDLE)
   expect(needle.left).toBeGreaterThan(100)
   expect(needle.right).toBe(0)

@@ -1242,8 +1242,8 @@ export const makeQaSurface = (
           setNextEyeOfEnderBreaks(true)
           return gameplaySnapshot()
         }),
-        spawnFullHealthEnderman: frameOperation('spawnFullHealthEnderman', Schema.Null, () => spawnFullHealthHostile(ENDERMAN_KIND, 40)),
-        spawnFullHealthBlaze: frameOperation('spawnFullHealthBlaze', Schema.Null, () => spawnFullHealthHostile(BLAZE_KIND, 20)),
+        spawnFullHealthEnderman: frameEffectOperation('spawnFullHealthEnderman', Schema.Null, () => spawnFullHealthHostile(ENDERMAN_KIND, 40)),
+        spawnFullHealthBlaze: frameEffectOperation('spawnFullHealthBlaze', Schema.Null, () => spawnFullHealthHostile(BLAZE_KIND, 20)),
         enterCraftingRefuge: frameEffectOperation('enterCraftingRefuge', Schema.Null, () => enterCraftingRefuge()),
         leaveCraftingRefuge: frameEffectOperation('leaveCraftingRefuge', Schema.Null, () => leaveCraftingRefuge()),
         targetNearestHostile: frameOperation('targetNearestHostile', Schema.Null, () => targetNearestHostile()),
@@ -1411,11 +1411,17 @@ export const makeQaSurface = (
   const { audio: audioRuntime, audioBackend, browserClock } = audio
   const { getStopBrowserPreview } = lifecycle
 
-  const restorePlayer = (pose: QaPose, dimension: Dimension) => playerApi.restore({
-    feetPosition: qaPosition(pose.feetPosition),
-    yawRadians: AngleRadians(pose.yawRadians),
-    pitchRadians: AngleRadians(pose.pitchRadians),
-  }, dimension)
+  // Fixtures read and write blocks around their pose right away, and it can be far from where the player was.
+  // A move into another dimension loads nothing here: its chunks are not the current ones yet.
+  const restorePlayer = (pose: QaPose, dimension: Dimension) => Effect.gen(function* () {
+    const context = getCurrentChunkContext()
+    if (context.dimension === dimension) yield* streamAround(context, pose.feetPosition.x, pose.feetPosition.z)
+    yield* playerApi.restore({
+      feetPosition: qaPosition(pose.feetPosition),
+      yawRadians: AngleRadians(pose.yawRadians),
+      pitchRadians: AngleRadians(pose.pitchRadians),
+    }, dimension)
+  })
 
   const targetingContext = {
     coordinator: commit.coordinator,
@@ -2798,8 +2804,16 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => {
+  const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => Effect.gen(function* () {
     respawnPlayer()
+    // The respawn point is natural terrain that can bury the target or block the attack ray.
+    yield* restorePlayer(QA_IGNITION_POSE, 'overworld')
+    alignActiveDimension('overworld')
+    for (let x = 6; x <= 10; x += 1) {
+      for (let z = 5; z <= 11; z += 1) {
+        yield* currentChunkStore.setBlock(blockPosition(x, QA_IGNITION_POSE.feetPosition.y - 1, z), blockIdOf('stone'))
+      }
+    }
     const inventory = Effect.runSync(world.inventory.snapshot)
     let swordSlot = inventory.slots.findIndex((slot) => slot?.item === 'diamond_sword')
     if (swordSlot < 0) {
@@ -2831,7 +2845,7 @@ export const makeQaSurface = (
     resetSimState(true)
     markSessionDirty()
     return gameplaySnapshot()
-  }
+  })
 
   const targetNearestHostile = () => {
     const pose = Effect.runSync(playerApi.pose)

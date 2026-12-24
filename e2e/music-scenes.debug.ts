@@ -34,8 +34,6 @@ const startSession = async (page: Page, session: string, mode: 'survival' | 'cre
   await page.goto(`/?${new URLSearchParams({ session, create: '1', name: session, mode }).toString()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.locator('canvas').click({ position: { x: 8, y: 8 } })
-  // The default seed spawns the player under the sea, which outranks day and creative.
-  await dispatch(page, 'gameplay', 'leaveSubmergedSwimmingEncounter')
 }
 
 test('a session switches tracks as the game state reaches each scene', async ({ page }) => {
