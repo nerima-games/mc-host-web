@@ -34,7 +34,6 @@ import {
   BrewingBottleColorSchema,
   brewingViewModel,
   createBrewingScreen,
-  inventoryViewModel,
   ScreenIndexSchema,
   UiMessageTextSchema,
   type BrewingIntent,
@@ -49,6 +48,7 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 
 import { decodeProjectedEnchantedItem } from '../enchanted-item-state'
 import { itemDisplayNameOptionsFor } from '../item-icons'
+import { inventoryScreenModel } from '../stored-enchantments'
 import type { ItemMetadataStore } from '../item-metadata-store'
 import { type MultiplayerClientApi } from '../multiplayer-client'
 import type { OwnerBackedInventory, OwnerBackedPlayer } from '../owner-backed-services'
@@ -377,7 +377,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     const inventory = Effect.runSync(context.inventory.snapshot)
     Result.getOrThrow(screen.render({
       ...brewingScreenModel(brewing),
-      inventory: inventoryViewModel({
+      inventory: inventoryScreenModel({
         inventory,
         selectedHotbarIndex: state.selectedHotbarIndex,
         durabilityBySlot: undefined,
