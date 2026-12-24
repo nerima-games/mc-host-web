@@ -50,7 +50,7 @@ test('draws the sun at noon and the moon in the phase of the simulated night', {
   const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
   // Above the clouds, so that none of them crosses the disks.
   await setBlock(page, { block: 'stone', x, y: 200, z })
-  await travel(page, { x: x + 0.5, z: z + 0.5, pose: { y: 201, yawRadians: 0, pitchRadians: 1.45 } })
+  await travel(page, { x, z, pose: { y: 201, yawRadians: 0, pitchRadians: 1.45 } })
   const sun = diskPixels(SUN_RADIUS, 720)
   const moon = diskPixels(MOON_RADIUS, 720)
 
