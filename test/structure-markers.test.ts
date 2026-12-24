@@ -3,6 +3,7 @@ import { ChunkCapacity, generatedChunkSource, makeChunkStore, NoiseSeed, type Ch
 import { Effect, Option } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { createChunkArchive } from '../apps/web/chunk-archive'
 import { makeSessionChunkSource, openSession, saveSession } from '../apps/web/session-persistence'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
 import { coordOf, sessionState } from './fixtures/session-state'
@@ -31,13 +32,13 @@ describe('structure markers', () => {
     })
 
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: createChunkArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => sessionState(SEED),
       publish: async ({ state, chunks }) => {
         await Effect.runPromise(saveSession({
-          sessionId: 'markers', revision: 'r1', metadata: { name: 'Markers', mode: 'survival' }, state, chunks,
+          sessionId: 'markers', revision: 'r1', metadata: { name: 'Markers', mode: 'survival', difficulty: 'normal' }, state, chunks,
         }).pipe(Effect.provideService(StoragePort, storage)))
       },
     })

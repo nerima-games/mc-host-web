@@ -604,9 +604,8 @@ const bootGame = async (
     activeSeed,
     bonusChest,
     savingSuspended,
-    initialKnownChunks,
-    rememberRetainedChunk,
     restored,
+    archive,
     world: generatedWorld,
     chunkSourceFor,
     entities: initialEntities,
@@ -790,12 +789,11 @@ const bootGame = async (
   const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
   const saveCoordinator = createHostSessionSave({
-    initialKnownChunks,
+    archive,
     onProgress: (chunk, total) => {
       hostSaveIndicator.progress(chunk, total)
       hostQuit.progress(chunk, total)
     },
-    onRetainedChunk: rememberRetainedChunk,
     onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
     currentGeneration: hostSave.dirtyGeneration.get,
@@ -846,7 +844,7 @@ const bootGame = async (
   })
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   const spawnPose = await Effect.runPromise(world.player.pose)
-  const STREAM_RADIUS_CHUNKS = configureHostWorldCanvas(canvas, activeSeed, restored !== undefined, softwareRenderer)
+  const STREAM_RADIUS_CHUNKS = configureHostWorldCanvas(canvas, activeSeed, restored, softwareRenderer)
   let displayedStreamRadius = STREAM_RADIUS_CHUNKS
   let chunksStreamedIn = 0
   let chunksDropped = 0

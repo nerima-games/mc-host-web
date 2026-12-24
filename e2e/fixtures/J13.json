@@ -1972,13 +1972,14 @@
       "seq": 6,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-j13",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J13 Toward The Stronghold",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -2230,8 +2231,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2813,
-          "checksum": "8c5b291e"
+          "byteLength": 2835,
+          "checksum": "f7516b3d"
         }
       }
     }
