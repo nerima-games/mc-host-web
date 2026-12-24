@@ -33,7 +33,7 @@ import { countOf, autopilotObservation } from '../../drivers/exec/observation.ts
 import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
-import { openSave } from './save-fixture'
+import { openSave } from './sky-scene'
 
 type Snapshot = {
   readonly itemMetadata: {
