@@ -195,6 +195,7 @@ import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostStartup } from './entrypoints/host-startup-errors'
+import { createHostQuit } from './entrypoints/host-quit'
 import type { HostStorage } from './host-storage'
 import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
@@ -419,6 +420,13 @@ const bootGame = async (
     getAnimations: () => document.getAnimations(),
     frozenInput: () => ({ input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook }),
     refreshSettingsPersistence: () => settingsView.refreshPersistence(),
+  })
+  const hostQuit = createHostQuit({
+    document,
+    parent: requireElement('quit-root'),
+    worldName: () => sessionMetadata.name,
+    multiplayer: () => multiplayer !== undefined,
+    language: () => playerSettingsWrites.applied.language,
   })
   const hostSaveIndicator = createHostSaveIndicator({
     render: saveIndicator.render,
@@ -777,7 +785,10 @@ const bootGame = async (
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
   const saveCoordinator = createHostSessionSave({
     initialKnownChunks,
-    onProgress: hostSaveIndicator.progress,
+    onProgress: (chunk, total) => {
+      hostSaveIndicator.progress(chunk, total)
+      hostQuit.progress(chunk, total)
+    },
     onRetainedChunk: rememberRetainedChunk,
     onFailure: reportHostPersistenceFailure,
     dimensionContexts: () => [...dimensionContexts.values()],
@@ -1735,6 +1746,7 @@ const bootGame = async (
     syncTouchControls,
     requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
+    quit: hostQuit,
     refuseUnsavedQuit: startup.refuseUnsavedQuit,
     // Runs in the pointerlockchange listener, possibly while a frame holds the commit permit.
     canPause: () => Effect.runSync(world.syncedVitals).healthPoints > 0,
