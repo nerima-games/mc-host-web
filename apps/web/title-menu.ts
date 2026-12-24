@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Layer, Option, Result, Scope } from 'effect'
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
-import { IndexedDbDatabaseName, type WorldIndexEntry } from '@nerima-games/mc-save'
+import { IndexedDbDatabaseName } from '@nerima-games/mc-save'
 import {
   createOnboardingView,
   onboardingViewModel,
@@ -26,15 +26,16 @@ import {
   type PlayerSettingsV1,
 } from './settings'
 import { applyDisplaySettings, createSettingsView } from './settings-view'
-import { deleteSession, listSessionEntries, type SessionHead } from './session-persistence'
+import { listSessionEntries, type SessionHead } from './session-persistence'
 import { sessionLoadErrorMessage, sessionOpenFailureMessage } from './session-restoration'
 import { namespacedKey } from './storage-namespace'
 import { createSessionHref, createUniqueSessionId, sessionHref } from './session-navigation'
-import { exportSession, worldExportFailureMessage } from './world-export'
+import { worldExportFailureMessage } from './world-export'
 import { readWorldsOpenElsewhere, withClosedWorld, worldLocksOf } from './world-lock'
-import { listWorldRecords, removeWorldRecord, worldListItems } from './world-record'
+import { worldListItems } from './world-record'
 import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypoints/host-join'
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
+import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
 import { createHostTitleScreens } from './entrypoints/host-title-screens'
 import {
   DATABASE_NAME,
@@ -269,12 +270,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     console.error('[mc-compose] saved session has an invalid world id', failure)
   }
   let sessions: ReadonlyArray<SessionHead> = openable
-  // Without its record a world only loses its place in the order and its recovery mark.
-  const records = await Effect.runPromise(Effect.provide(listWorldRecords().pipe(Effect.catch((error) =>
-    Effect.sync(() => {
-      console.error('[mc-compose] world records could not be read', error)
-      return new Map<string, WorldIndexEntry>()
-    }))), storageContext))
+  const savedWorlds = createHostSavedWorlds(storageContext)
+  const records = await savedWorlds.records()
   const locks = worldLocksOf(window.navigator)
   let openElsewhere = await readWorldsOpenElsewhere(locks)
   const listJoinableWorlds = (): void => {
@@ -411,10 +408,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     titleStatus.textContent = ''
     const { sessionId } = world
     try {
-      const removed = await withClosedWorld(locks, sessionId, () => Effect.runPromise(Effect.provide(
-        deleteSession(sessionId).pipe(Effect.andThen(removeWorldRecord(sessionId))),
-        storageContext,
-      )))
+      const removed = await withClosedWorld(locks, sessionId, () => savedWorlds.remove(sessionId))
       if (removed) sessions = sessions.filter((session) => session.sessionId !== sessionId)
       else titleStatus.textContent = SCREEN_STRINGS['worlds.inUse'][language()]
     } catch (error: unknown) {
@@ -427,10 +421,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   const exportWorld = async (sessionId: string): Promise<void> => {
     titleStatus.textContent = ''
     try {
-      const exported = await Effect.runPromise(Effect.provide(
-        exportSession(sessionId, { exportedAt: Date.now() }),
-        storageContext,
-      ))
+      const exported = await savedWorlds.exportFile(sessionId)
       if (Option.isNone(exported)) {
         titleStatus.textContent = MISSING_SESSION_ERROR
         return

@@ -12,7 +12,7 @@ import { createSessionHref, multiplayerHref, serverSessionId } from '../session-
 import { namespacedKey } from '../storage-namespace'
 import type { ServerReachability } from './host-net-overlay'
 
-export const MULTIPLAYER_PLAYER_KEY = namespacedKey('multiplayer-player')
+export const MULTIPLAYER_PLAYER_KEY: string = namespacedKey('multiplayer-player')
 const ADDRESS_KEY = namespacedKey('multiplayer-address')
 const NAME_KEY = namespacedKey('multiplayer-name')
 
