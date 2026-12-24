@@ -533,9 +533,10 @@ describe('pointer lock pause menu', () => {
     state.closeSettings()
     state.click('save-and-quit')
     expect(state.requestFlush).toHaveBeenCalledOnce()
+    // The world is being saved behind the quit screen, so Escape must not resume it.
     state.menu.handleEscape()
     state.frame()
-    expect(state.getPaused()).toBe(false)
+    expect(state.getPaused()).toBe(true)
     expect(state.canvas.requestPointerLock).not.toHaveBeenCalled()
   })
 
