@@ -31,8 +31,15 @@ import { Option, Result } from 'effect'
 import { centreOf } from '../../drivers/exec/screen.ts'
 import { countOf, autopilotObservation } from '../../drivers/exec/observation.ts'
 import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
+import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
 import { openSave } from './save-fixture'
+
+type Snapshot = {
+  readonly itemMetadata: {
+    readonly enchantedItems: Readonly<Record<string, { readonly enchantments: ReadonlyArray<{ readonly id: string }> }>>
+  }
+}
 
 type Recipe = (typeof VANILLA_CRAFTING_RECIPES)[number]
 type Grid = Extract<AutopilotIntent, { _tag: 'Craft' }>['grid']
@@ -148,17 +155,14 @@ for (const recipe of VANILLA_CRAFTING_RECIPES) {
     const screen = await layOut(page, recipe, short)
     // The last ingredient's cell and the recipe state are drawn together, so this read is current.
     // A smaller grid may match another recipe: take its output and count what this one makes.
-    // Otherwise the output is clicked anyway, since a greyed-out output can still hand out an item.
-    const slots = async () => JSON.stringify((await autopilotObservation(page)).storage.inventory.slots)
-    const before = await slots()
-    const matches = await screen.state.getAttribute('data-crafting-state') === 'match'
-    await screen.output.click({ force: true })
-    if (matches) await expect.poll(slots).not.toBe(before)
-    else {
-      expect(await slots(), 'nothing is handed out').toBe(before)
-      for (const { item, cell, label } of screen.filled) {
-        await expect(cell, `${item} stays in the grid`).toHaveAttribute('aria-label', label)
-      }
+    // Otherwise the output has to be disabled: a disabled button passes no click to the game.
+    if (await screen.state.getAttribute('data-crafting-state') === 'match') {
+      const slots = async () => JSON.stringify((await autopilotObservation(page)).storage.inventory.slots)
+      const before = await slots()
+      await screen.output.click()
+      await expect.poll(slots).not.toBe(before)
+    } else {
+      await expect(screen.output, 'nothing can be taken').toBeDisabled()
     }
     expect(await inventoryCount(page, recipe.output.item)).toBeLessThan(recipe.output.count)
   })
@@ -363,6 +367,11 @@ for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
     await expect(offer).toBeEnabled()
     await offer.click()
     await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', `Applied ${id}`)
+    // The result line is written from the computed item, so it shows even if the item was never stored.
+    await expect.poll(async () => {
+      const { itemMetadata } = await callQa<Snapshot>(page, 'gameplay.snapshot')
+      return itemMetadata.enchantedItems['0']?.enchantments.map((enchantment) => enchantment.id) ?? []
+    }, { message: 'the item in the first slot holds the enchantment' }).toContain(id)
     // The offer in slot N costs N lapis lazuli.
     await expect.poll(() => inventoryCount(page, 'lapis_lazuli')).toBe(3 - (found!.slot + 1))
   })
