@@ -2116,6 +2116,59 @@ export const saveSessionChanges = (
     return Option.isSome(extended) ? extended.value : yield* replaceRevision(storage, input, chunks)
   })
 
+/** How many records one sweep transaction removes, so none holds the database for long. */
+const SWEEP_BATCH_SIZE = 256
+
+/**
+ * Remove the session's chunk records that neither head names, left by a save
+ * that stopped part way or a head that stopped decoding. Nothing is removed
+ * unless the live head decodes and the checkpoint head is absent or decodes.
+ *
+ * Every save that adds a chunk record moves the live head in the same batch, so
+ * each removal expects both heads as they were read before the keys were
+ * listed, and fails once another page has saved. Must not overlap a save of
+ * this page.
+ */
+export const sweepSessionRecords = (
+  sessionId: string,
+): Effect.Effect<void, StorageError, StoragePort> =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
+    const headKey = sessionHeadKey(sessionId)
+    const checkpointHeadKey = sessionCheckpointHeadKey(sessionId)
+    const live = yield* readStoredHead(storage, sessionId, headKey)
+    const checkpoint = yield* readStoredHead(storage, sessionId, checkpointHeadKey)
+    if (Option.isNone(live.record) || Option.isNone(live.decoded)) return
+    if (Option.isSome(checkpoint.record) && Option.isNone(checkpoint.decoded)) return
+
+    // A checkpoint head lists live keys; its records are under the derived ones.
+    const named = new Set<SaveKey>([
+      ...live.decoded.value.keys.map((keys) => keys.live),
+      ...Option.match(checkpoint.decoded, {
+        onNone: () => [],
+        onSome: ({ keys }) => keys.map((key) => key.checkpoint),
+      }),
+    ])
+    const prefix = sessionKeyPrefix(sessionId)
+    const unnamed = (yield* storage.keys).filter((key) =>
+      (key.startsWith(`${prefix}revision/`) || key.startsWith(`${prefix}checkpoint/revision/`)) && !named.has(key))
+
+    const keepHeads: ReadonlyArray<StorageMutation> = [
+      { _tag: 'Put', key: headKey, envelope: live.record.value, expected: live.record },
+      Option.match(checkpoint.record, {
+        onNone: (): StorageMutation => ({ _tag: 'Remove', key: checkpointHeadKey, expected: checkpoint.record }),
+        onSome: (envelope): StorageMutation =>
+          ({ _tag: 'Put', key: checkpointHeadKey, envelope, expected: checkpoint.record }),
+      }),
+    ]
+    for (let start = 0; start < unnamed.length; start += SWEEP_BATCH_SIZE) {
+      yield* storage.commitBatch([
+        ...keepHeads,
+        ...unnamed.slice(start, start + SWEEP_BATCH_SIZE).map((key): StorageMutation => ({ _tag: 'Remove', key })),
+      ])
+    }
+  })
+
 const coordId = (dimension: Dimension, coord: ChunkCoord): string =>
   `${dimension}:${String(coord.cx)},${String(coord.cz)}`
 
