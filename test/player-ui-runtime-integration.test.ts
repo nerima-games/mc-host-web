@@ -15,11 +15,14 @@ import {
   FakeElement,
   type PlayerUiRuntimeHarness,
 } from './helpers/player-ui-runtime-harness'
+import { createPlayerUiRuntime } from '../apps/web/player-ui-runtime'
 import {
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
+  applyStatusEffect,
+  emptyStatusEffectState,
   gameplayOwnerRegistrations,
   makeInMemoryWorld,
   type MobBehaviour,
@@ -520,6 +523,43 @@ describe('player damage armour mitigation', () => {
     })
     return { harness, damageAt, health: () => healthPoints }
   }
+
+  const withEffect = (type: 'fire_resistance' | 'water_breathing' | 'slow_falling' | 'resistance' | 'absorption') =>
+    Result.getOrThrow(applyStatusEffect(emptyStatusEffectState(), { type, durationSecs: 60 })).state
+
+  it.each([
+    ['lava', 'fire_resistance'],
+    ['drowning', 'water_breathing'],
+    ['fall', 'slow_falling'],
+  ] as const)('takes no %s damage under %s', (cause, effect) => {
+    const { harness, health } = makeDamageHarness()
+    const context = { ...harness.context, getStatusEffects: () => withEffect(effect) }
+
+    createPlayerUiRuntime(context).applyPlayerDamage({ amount: 4, cause })
+
+    expect(health()).toBe(20)
+  })
+
+  it('reduces fall damage by resistance', () => {
+    const unprotected = makeDamageHarness()
+    unprotected.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
+    const resistant = makeDamageHarness()
+    createPlayerUiRuntime({ ...resistant.harness.context, getStatusEffects: () => withEffect('resistance') })
+      .applyPlayerDamage({ amount: 5, cause: 'fall' })
+
+    expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
+  })
+
+  it('spends absorption before health and stores what is left', () => {
+    const { harness, health } = makeDamageHarness()
+    const setStatusEffects = vi.fn()
+
+    createPlayerUiRuntime({ ...harness.context, getStatusEffects: () => withEffect('absorption'), setStatusEffects })
+      .applyPlayerDamage({ amount: 3, cause: 'cactus' })
+
+    expect(health()).toBe(20)
+    expect(setStatusEffects).toHaveBeenCalledTimes(1)
+  })
 
   it('reduces host-raised damage by armour once and wears the armour', () => {
     const { harness, damageAt, health } = makeDamageHarness()

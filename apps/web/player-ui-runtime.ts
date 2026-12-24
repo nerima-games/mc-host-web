@@ -80,6 +80,7 @@ import {
   type EnchantmentOffer,
   type FishingSession,
   type Damage as PlayerDamage,
+  type ValidatedStatusEffectState,
 } from '@nerima-games/mx-gameplay'
 import {
   anvilViewModel,
@@ -117,6 +118,7 @@ import { applyAnvilOperation, enchantedItemFromAnvilOutput, planAnvilOperation, 
 import { announceInventoryTransition } from './audio-runtime'
 import { enchantedItemWithLevels, projectEnchantedItem } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
+import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
 import {
   resetTouchLook,
   touchControlsPresentation,
@@ -317,6 +319,8 @@ export type PlayerUiRuntimeContext = {
   readonly getVitalsDamageSnapshot: () => PlayerVitals
   readonly applyVitalsDamage: (damage: PlayerDamage) => void
   readonly restoreVitalsDamage: (vitals: PlayerVitals) => void
+  readonly getStatusEffects: () => ValidatedStatusEffectState
+  readonly setStatusEffects: (state: ValidatedStatusEffectState) => void
   readonly isCreativeMode: boolean
   readonly queuePlayerDamage: (amount: number, minimumHealthPoints: number) => void
   readonly handleLocalPlayerDeath: () => void
@@ -1423,13 +1427,20 @@ export const createPlayerUiRuntime = (
       )
       return projected === null ? [] : [projected]
     })
-    const reducedDamage = mitigation === 'mitigated'
+    const armoredDamage = mitigation === 'mitigated'
       ? damage
       : armorDamageWithEnchantments(
           damage,
           armorPointsForEquipment(equipment),
           enchantedArmor,
         )
+    let reducedDamage = armoredDamage
+    if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {
+      const statusEffects = context.getStatusEffects()
+      const absorbed = damageAfterStatusEffects(statusEffects, armoredDamage)
+      if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      reducedDamage = { ...armoredDamage, amount: absorbed.damage }
+    }
     if (context.getMultiplayer()) {
       if (reducedDamage.amount > 0) {
         context.queuePlayerDamage(reducedDamage.amount, minimumHealthPoints)

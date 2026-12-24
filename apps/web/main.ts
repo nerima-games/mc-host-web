@@ -156,6 +156,8 @@ import {
   isDroppedItemBehaviour,
   requestFurnaceAdvance,
   spawnDroppedItems,
+  restoreStatusEffects,
+  ValidatedStatusEffectStateSchema,
   snapshotStatusEffects,
   type IgnitionItemType,
   type HoeItemType,
@@ -1506,6 +1508,10 @@ const bootGame = async (
     getVitalsDamageSnapshot: () => Effect.runSync(world.vitals.snapshot),
     applyVitalsDamage: (damage) => { Effect.runSync(world.vitals.damage(damage)) },
     restoreVitalsDamage: (vitals) => { Effect.runSync(world.vitals.restore(vitals)) },
+    getStatusEffects: () => Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)(
+      Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)),
+    ),
+    setStatusEffects: (statusEffects) => { Effect.runSync(restoreStatusEffects(gameplayState, statusEffects, gameplayCommit)) },
     isCreativeMode,
     queuePlayerDamage: (amount, minimumHealthPoints) => queueHostPlayerDamage(
       mutableState(() => queuedPlayerDamages, (value) => { queuedPlayerDamages = value }),
