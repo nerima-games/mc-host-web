@@ -230,6 +230,10 @@ const facingZombie = async (page: Page): Promise<void> => {
 
 const zombieIn = (sample: Reading) => sample.mobs.find(({ id }) => id === 'e:0')
 
+/** The first sample in which the zombie has less health than in the one before; the click that locks the pointer may already have hurt it. */
+const hitIndex = (samples: readonly Reading[]): number => samples.findIndex((sample, index) =>
+  index > 0 && (zombieIn(sample)?.health ?? Number.POSITIVE_INFINITY) < (zombieIn(samples[index - 1]!)?.health ?? 0))
+
 /** Punches the zombie until its health drops, and returns everything recorded meanwhile. */
 const punchZombie = async (page: Page): Promise<Recording> => {
   const whole: Recording = { samples: [], inputs: [] }
@@ -251,7 +255,7 @@ const punchZombie = async (page: Page): Promise<Recording> => {
     await page.mouse.up()
     await advance(page, 0.6)
     await collect()
-    if (whole.samples.some((sample) => (zombieIn(sample)?.health ?? 20) < 20)) break
+    if (hitIndex(whole.samples) > 0) break
   }
   return whole
 }
@@ -259,7 +263,7 @@ const punchZombie = async (page: Page): Promise<Recording> => {
 type HitResponse = { readonly markerMs: number | null; readonly soundMs: number | null; readonly knockback: number }
 
 const hitResponse = ({ samples }: Recording): HitResponse | null => {
-  const at = samples.findIndex((sample) => (zombieIn(sample)?.health ?? 20) < 20)
+  const at = hitIndex(samples)
   if (at < 1) return null
   const [before, hit] = [samples[at - 1]!, samples[at]!]
   const heard = new Set(before.cues)
@@ -589,7 +593,7 @@ test('extra 15: a newcomer reaches the first log', { tag: '@catalog:extra/15' },
   const page = await context.newPage()
   const progress: NoviceProgress = { steps: [], confused: 0 }
   let samples: Reading[] = []
-  let stopped = 'the first log was held'
+  let stopped = ''
   try {
     await installRecorder(page)
     await autoStartSessions(page)
@@ -601,9 +605,11 @@ test('extra 15: a newcomer reaches the first log', { tag: '@catalog:extra/15' },
     await page.waitForFunction(() => Number(document.body.getAttribute('data-frames')) > 0, undefined, { timeout: 120_000 })
     const driver = driveNovice(page, await novicePhrases(), progress).then(() => 'the newcomer finished', (error: unknown) => `the newcomer stopped: ${String(error).slice(0, 300)}`)
     // Twice the limit: long enough to see whether the newcomer is late or lost.
-    const log = page.waitForFunction(() => (window as Window & { __s17?: Recording }).__s17?.samples
-      .some((sample, _, all) => sample.items.some((item) => item.endsWith('_log')) || sample.secs - all[0]!.secs > 60) === true,
-    undefined, { timeout: 300_000 }).then(() => stopped, (error: unknown) => String(error).slice(0, 300))
+    const log = page.waitForFunction(() => {
+      const seen = (window as Window & { __s17?: Recording }).__s17?.samples ?? []
+      if (seen.some((sample) => sample.items.some((item) => item.endsWith('_log')))) return 'the first log was held'
+      return seen.length > 0 && seen.at(-1)!.secs - seen[0]!.secs > 60 ? 'no log within 60 s' : ''
+    }, undefined, { timeout: 300_000 }).then((handle) => handle.jsonValue(), (error: unknown) => String(error).slice(0, 300))
     stopped = await Promise.race([driver, log])
     samples = (await takeRecording(page)).samples
   } finally {
