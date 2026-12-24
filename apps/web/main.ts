@@ -93,6 +93,7 @@ import {
   blockTypeOfId,
   EnchantmentLevel,
   type Position as Vec3,
+  QaOperationNameSchema,
 } from '@nerima-games/mc-kernel'
 import {
   containerIdAt,
@@ -131,6 +132,7 @@ import {
   createGoalTrackerView,
   heldToolHidesHud,
   makeUiFrameState,
+  applyUiLanguage,
 } from '@nerima-games/mx-ui'
 import {
   advanceFishing,
@@ -186,12 +188,14 @@ import { secondsUntilHostileSpawns } from './spawn-window'
 import { readVisibleText } from './visible-text'
 import { createPointerStateController } from './pointer-state'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
-import { installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
+import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
+import { createHostStartup } from './entrypoints/host-startup-errors'
+import type { HostStorage } from './host-storage'
 import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
@@ -326,6 +330,7 @@ import type { H5cTickContext } from './tick/h5c-context'
 import type { ObservedItemUse } from './observed-item-use'
 
 declare const __SCREENS_DEBUG__: boolean
+declare const __APP_VERSION__: string
 declare const __PERF_DEBUG__: boolean
 
 const LOOK_SENSITIVITY = 0.0022
@@ -334,7 +339,35 @@ const AUTOSAVE_INTERVAL_MS = 5_000
 const SAVE_DEBOUNCE_MS = 500
 const CRAFTING_STALE_RETRY_LIMIT = 4
 
-const { reportLoading, failBoot, startLoading, renderLoading } = createHostLoading()
+const startup = createHostStartup({
+  document,
+  window,
+  parent: requireElement('startup-root'),
+  version: __APP_VERSION__,
+  worldSeed: WORLD_SEED,
+})
+const { reportLoading, failBoot, startLoading, renderLoading } = createHostLoading(() => startup.crash('unexpected'))
+
+// The capture harness switches the language on the title and startup screens too, where no game has registered its QA surface.
+const disposeStartupQa = ((): (() => void) | undefined => {
+  if (!__SCREENS_DEBUG__) return undefined
+  const setLanguage = {
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)('setLanguage'),
+    input: Schema.Literals(['ja', 'en']),
+    output: Schema.Unknown,
+    run: (language: 'ja' | 'en') => Effect.sync(() => {
+      document.documentElement.lang = language
+      Result.getOrThrow(applyUiLanguage(document.body, language))
+      return null
+    }),
+  }
+  const bridge = composeQaBridge(
+    (namespaces) => createHostQaBridge([], namespaces),
+    makeQaNamespaces([{ namespace: 'screens.debug', observe: {}, command: { setLanguage } }]),
+  )
+  if (Result.isFailure(bridge)) throw bridge.failure
+  return installQaDispatch(globalThis, bridge.success)
+})()
 
 type InventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
@@ -349,11 +382,13 @@ const INVENTORY_PRESENTATIONS = {
 
 const bootGame = async (
   route: SessionRoute,
+  storage: HostStorage,
 ): Promise<void> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
   let disposeEarlyQa: (() => void) | undefined
   try {
+  disposeStartupQa?.()
   const { sessionId } = route
   const gameShell = requireElement('game-shell')
   const pauseRoot = requireElement('pause-root')
@@ -482,7 +517,9 @@ const bootGame = async (
     isOpen: () => sessionOverlays.modal.isOpen() || netOverlay.modal.isOpen(),
     dismiss: () => { (netOverlay.modal.isOpen() ? netOverlay : sessionOverlays).modal.dismiss() },
   }
+  startup.watchContextLoss(canvas)
   const adapters = await makePlatformAdapters({
+    storage,
     route,
     canvas,
     touchControls,
@@ -1389,6 +1426,7 @@ const bootGame = async (
     audio,
     getMultiplayer: () => multiplayer !== undefined,
     getPlayerHealthPoints: () => Effect.runSync(world.vitals.view).healthPoints,
+    getSyncedPlayerHealthPoints: () => Effect.runSync(world.syncedVitals).healthPoints,
     getVitalsDamageSnapshot: () => Effect.runSync(world.vitals.snapshot),
     applyVitalsDamage: (damage) => { Effect.runSync(world.vitals.damage(damage)) },
     restoreVitalsDamage: (vitals) => { Effect.runSync(world.vitals.restore(vitals)) },
@@ -1689,7 +1727,9 @@ const bootGame = async (
     syncTouchControls,
     requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
-    canPause: () => !playerIsDead(),
+    refuseUnsavedQuit: startup.refuseUnsavedQuit,
+    // Runs in the pointerlockchange listener, possibly while a frame holds the commit permit.
+    canPause: () => Effect.runSync(world.syncedVitals).healthPoints > 0,
     clearGameplayInput: () => clearHostPauseInput(
       inputApi,
       hostGamepad,
@@ -2271,6 +2311,14 @@ const bootGame = async (
     disposeRuntime,
   })
   gameplayScopeOwner.relinquish()
+  startup.attachSession({
+    save: requestFlush,
+    stop: () => { void stopBrowserPreview?.() },
+    lastSavedAtMillis: hostSaveIndicator.lastSavedAt,
+    worldName: () => sessionMetadata.name,
+    exportWorld,
+    hold: pauseMenu.hold,
+  })
   } finally {
     disposeEarlyQa?.()
     const closing = gameplayScopeOwner.closeIfOwned()
@@ -2278,6 +2326,6 @@ const bootGame = async (
   }
 }
 
-startHost(bootGame, failBoot, (import.meta as ImportMeta & {
+startHost(startup, bootGame, failBoot, (import.meta as ImportMeta & {
   readonly hot?: { readonly dispose: (handler: () => void) => void }
 }).hot)

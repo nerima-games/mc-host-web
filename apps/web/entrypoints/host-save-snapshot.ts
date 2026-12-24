@@ -2,7 +2,7 @@ import type { HostFishingState } from './host-fishing'
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
-import { Effect } from 'effect'
+import { Effect, Result } from 'effect'
 import { peekResidentChunks, saveSession, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { ChunkArchive } from '../chunk-archive'
 import type { DimensionChunkContext } from '../chunk-streaming'
@@ -203,9 +203,9 @@ export const createHostWorldExport = (context: {
   readonly exportedAt: () => number
   readonly download: (blob: Blob, filename: string) => void
   readonly notify: (message: string) => void
-}): (() => Promise<void>) => {
-  let inFlight: Promise<void> | undefined
-  const run = async (): Promise<void> => {
+}): (() => Promise<Result.Result<void, string>>) => {
+  let inFlight: Promise<Result.Result<void, string>> | undefined
+  const run = async (): Promise<Result.Result<void, string>> => {
     context.notify('')
     try {
       const { state, chunks } = await context.capture()
@@ -215,9 +215,12 @@ export const createHostWorldExport = (context: {
       ))
       context.download(new Blob([bytes.slice()], { type: 'application/zip' }), fileName)
       context.notify(SCREEN_STRINGS['toast.exported'][context.language()].replace('{file}', () => fileName))
+      return Result.succeed(undefined)
     } catch (error: unknown) {
       console.error('[mc-compose] world export failed', error)
-      context.notify(worldExportFailureMessage(error, context.language()))
+      const reason = worldExportFailureMessage(error, context.language())
+      context.notify(reason)
+      return Result.fail(reason)
     }
   }
   return () => {

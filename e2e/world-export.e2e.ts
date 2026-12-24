@@ -71,3 +71,23 @@ test('a failed save lets the player export the world as a zip, and the notice cl
 
   expect(await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)).toBe(0)
 })
+
+// docs/ux 30 S13: leaving through "export, then quit" must hand over the file before the page goes.
+test('a save that fails before a reload offers the world as a zip and reloads only when told to quit', async ({ page }) => {
+  const fixture = await openFixture(page, 'F03')
+  await refuseSaves(page)
+  await page.evaluate(() => { window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })) })
+  await page.getByTestId('btn-S30-saveAndReload').click()
+
+  const download = page.waitForEvent('download')
+  await page.getByTestId('btn-S13-export').click()
+  const saved = await download
+
+  const reloaded = page.waitForEvent('load')
+  await page.getByTestId('btn-S13-quit').click()
+  await page.getByTestId('btn-S13-confirm').click()
+  await reloaded
+
+  const archive = unzipSync(new Uint8Array(await readFile(await saved.path())))
+  expect(strFromU8(archive['world.json']!)).toContain(fixture.sessionId)
+})

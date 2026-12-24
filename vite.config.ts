@@ -1,6 +1,7 @@
 /** The browser final gate resolves the same published packages consumers use. */
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
+import manifest from './package.json' with { type: 'json' }
 
 /**
  * GitHub Pages serves the site under `/mc-host-web/`, while the e2e preview and
@@ -45,7 +46,7 @@ const pagesStaticFiles = (): Plugin => ({
 })
 
 const config: ReturnType<typeof defineConfig> = defineConfig(({ mode }) => ({
-  define: { __SCREENS_DEBUG__: JSON.stringify(mode === 'screens-debug'), __PERF_DEBUG__: JSON.stringify(mode === 'perf-debug') },
+  define: { __APP_VERSION__: JSON.stringify(manifest.version), __SCREENS_DEBUG__: JSON.stringify(mode === 'screens-debug'), __PERF_DEBUG__: JSON.stringify(mode === 'perf-debug') },
   base: resolveBase(),
   plugins: [pagesStaticFiles()],
   server: {
