@@ -1439,6 +1439,7 @@ const bootGame = async (
     audio,
     getMultiplayer: () => multiplayer !== undefined,
     getPlayerHealthPoints: () => Effect.runSync(world.vitals.view).healthPoints,
+    getSyncedPlayerHealthPoints: () => Effect.runSync(world.syncedVitals).healthPoints,
     getVitalsDamageSnapshot: () => Effect.runSync(world.vitals.snapshot),
     applyVitalsDamage: (damage) => { Effect.runSync(world.vitals.damage(damage)) },
     restoreVitalsDamage: (vitals) => { Effect.runSync(world.vitals.restore(vitals)) },
@@ -1740,7 +1741,9 @@ const bootGame = async (
     requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     quit: hostQuit,
-    canPause: () => !playerIsDead(),
+    refuseUnsavedQuit: startup.refuseUnsavedQuit,
+    // Runs in the pointerlockchange listener, possibly while a frame holds the commit permit.
+    canPause: () => Effect.runSync(world.syncedVitals).healthPoints > 0,
     clearGameplayInput: () => clearHostPauseInput(
       inputApi,
       hostGamepad,

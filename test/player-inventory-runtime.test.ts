@@ -158,6 +158,7 @@ describe('player inventory runtime', () => {
       audio: { play: vi.fn() },
       getMultiplayer: () => true,
       getPlayerHealthPoints: () => 20,
+      getSyncedPlayerHealthPoints: () => 20,
       getVitalsDamageSnapshot: () => SPAWN_VITALS,
       applyVitalsDamage: vi.fn(),
       restoreVitalsDamage: vi.fn(),

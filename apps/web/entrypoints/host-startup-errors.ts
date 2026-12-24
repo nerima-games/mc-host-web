@@ -39,6 +39,8 @@ export type HostStartup = {
   readonly check: () => Promise<HostStorage>
   readonly crash: (cause: 'unexpected' | 'context-lost') => void
   readonly attachSession: (hooks: HostSessionHooks) => void
+  /** True when quitting would discard the world; the failed save with its export is then shown. */
+  readonly refuseUnsavedQuit: () => boolean
   readonly watchUncaughtErrors: () => void
   readonly watchContextLoss: (canvas: HTMLCanvasElement) => void
   readonly watchVersion: () => void
@@ -110,7 +112,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   })
   const saveFailure = createQuitView(document, parent, {
     retry: () => { void saveThenReload() },
-    exportThenQuit: () => { void exportThenReload() },
+    exportThenQuit: () => { void exportThenQuit() },
     quitWithoutSaving: () => leave(),
     // These belong to the cleanup and done phases, which this view never renders.
     reload: () => {},
@@ -118,10 +120,9 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   })
   // A save into the in-memory layer succeeds and is lost with the document, so
   // it must not let the page be left.
+  const notSaved = (): Error => new Error(SCREEN_STRINGS['error.storage.badge'][document.documentElement.lang === 'en' ? 'en' : 'ja'])
   const persist = async (running: HostSessionHooks): Promise<void> => {
-    if (ephemeral) {
-      throw new Error(SCREEN_STRINGS['error.storage.badge'][document.documentElement.lang === 'en' ? 'en' : 'ja'])
-    }
+    if (ephemeral) throw notSaved()
     await running.save()
   }
   const cover = (): void => {
@@ -138,16 +139,14 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     }
     leave()
   }
-  const exportThenReload = async (): Promise<void> => {
+  // The page cannot tell whether the download reached the disk, so it stays on
+  // the failure after an export; the player leaves with "quit without saving".
+  const exportThenQuit = async (): Promise<void> => {
     const crashedBefore = crashed
     const exported = await session?.exportWorld()
     // A crash that arrived during the export keeps its screen.
     if (exported === undefined || crashed !== crashedBefore) return
-    if (Result.isFailure(exported)) {
-      showSaveFailure(new Error(exported.failure))
-      return
-    }
-    leave()
+    if (Result.isFailure(exported)) showSaveFailure(new Error(exported.failure))
   }
   const renderQuit = (phase: 'running' | 'failed', reason: string): void => {
     cover()
@@ -167,6 +166,10 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   const showSaveFailure = (error: unknown): void => {
     saveFailed = true
     renderQuit('failed', error instanceof Error ? error.message : String(error))
+  }
+  const refuseUnsavedQuit = (): boolean => {
+    if (ephemeral) showSaveFailure(notSaved())
+    return ephemeral
   }
   const saveAfterCrash = async (): Promise<boolean> => {
     if (session === undefined) return true
@@ -318,5 +321,5 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (crashed) hooks.stop()
   }
 
-  return { check, crash, attachSession, watchUncaughtErrors, watchContextLoss, watchVersion }
+  return { check, crash, attachSession, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
 }

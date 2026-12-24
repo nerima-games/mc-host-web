@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('Pages build starts a world under its base path', async ({ page }) => {
   await page.goto('/mc-host-web/')
   await expect(page.getByTestId('title-screen')).toBeVisible()
-  await page.getByRole('region', { name: 'Quick Controls onboarding' }).getByRole('button', { name: 'Dismiss Quick Controls' }).click()
+  await page.getByRole('region', { name: 'かんたん操作ガイド' }).getByRole('button', { name: '操作ガイドを閉じる' }).click()
   expect(await page.evaluate(() => localStorage.getItem('tsumiki-lands:quick-controls-dismissed'))).toBe('true')
   await page.locator('[data-menu-entry="single-player"]').click()
   await page.locator('[data-menu-action="new-world"]').click()

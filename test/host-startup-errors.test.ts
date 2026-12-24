@@ -106,7 +106,7 @@ describe('host startup errors', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
-  it('reloads after a failed save only once the world is exported', async () => {
+  it('stays on a failed save after the export and reloads only when told to quit', async () => {
     const { startup, reload } = makeStartup()
     const exportWorld = vi.fn<() => Promise<Result.Result<void, string>>>()
       .mockResolvedValueOnce(Result.fail('too large'))
@@ -120,7 +120,12 @@ describe('host startup errors', () => {
     expect(reload).not.toHaveBeenCalled()
 
     views.quit?.callbacks.exportThenQuit()
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(exportWorld).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(reload).not.toHaveBeenCalled()
+
+    views.quit?.callbacks.quitWithoutSaving()
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a crashed session alive for a retry when its save fails, then leaves for the title', async () => {
@@ -165,8 +170,8 @@ describe('host startup errors', () => {
     await vi.waitFor(() => expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed' })))
     expect(assign).not.toHaveBeenCalled()
 
-    views.quit?.callbacks.exportThenQuit()
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith('./'))
+    views.quit?.callbacks.quitWithoutSaving()
+    expect(assign).toHaveBeenCalledExactlyOnceWith('./')
     expect(reload).not.toHaveBeenCalled()
   })
 
@@ -199,8 +204,33 @@ describe('host startup errors', () => {
     expect(made.assign).not.toHaveBeenCalled()
 
     views.quit?.callbacks.exportThenQuit()
-    await vi.waitFor(() => expect(made.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(made.assign).not.toHaveBeenCalled()
     expect(made.reload).not.toHaveBeenCalled()
+
+    views.quit?.callbacks.quitWithoutSaving()
+    expect(made.assign).toHaveBeenCalledExactlyOnceWith('./')
+    expect(made.reload).not.toHaveBeenCalled()
+  })
+
+  it('refuses to quit a world held in memory and offers the export', async () => {
+    const made = await playInMemory()
+    const session = hooks(async () => {})
+    made.startup.attachSession(session)
+
+    expect(made.startup.refuseUnsavedQuit()).toBe(true)
+
+    expect(views.quit?.render).toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed', reason: '保存されません' }))
+    expect(session.hold).toHaveBeenCalled()
+    expect(made.assign).not.toHaveBeenCalled()
+  })
+
+  it('lets a world in browser storage be quit', () => {
+    const made = makeStartup()
+    made.startup.attachSession(hooks(async () => {}))
+
+    expect(made.startup.refuseUnsavedQuit()).toBe(false)
+    expect(views.quit?.render).not.toHaveBeenCalled()
   })
 
   it('says why a world held in memory cannot be saved in the page language', async () => {

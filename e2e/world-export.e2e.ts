@@ -73,17 +73,20 @@ test('a failed save lets the player export the world as a zip, and the notice cl
 })
 
 // docs/ux 30 S13: leaving through "export, then quit" must hand over the file before the page goes.
-test('a save that fails before a reload offers the world as a zip and reloads after the download', async ({ page }) => {
+test('a save that fails before a reload offers the world as a zip and reloads only when told to quit', async ({ page }) => {
   const fixture = await openFixture(page, 'F03')
   await refuseSaves(page)
   await page.evaluate(() => { window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })) })
   await page.getByTestId('btn-S30-saveAndReload').click()
 
   const download = page.waitForEvent('download')
-  const reloaded = page.waitForEvent('load')
-  // The pause menu's quit screen keeps its own hidden copy of this button.
+  // The pause menu's quit screen keeps its own hidden copy of these buttons.
   await page.getByTestId('btn-S13-export').filter({ visible: true }).click()
   const saved = await download
+
+  const reloaded = page.waitForEvent('load')
+  await page.getByTestId('btn-S13-quit').filter({ visible: true }).click()
+  await page.getByTestId('btn-S13-confirm').filter({ visible: true }).click()
   await reloaded
 
   const archive = unzipSync(new Uint8Array(await readFile(await saved.path())))

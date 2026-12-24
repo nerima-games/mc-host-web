@@ -329,6 +329,7 @@ export const createPlayerUiRuntimeHarness = (
     audio: { play: vi.fn() },
     getMultiplayer: () => state.multiplayer,
     getPlayerHealthPoints: () => 20,
+    getSyncedPlayerHealthPoints: () => 20,
     getVitalsDamageSnapshot: () => SPAWN_VITALS,
     applyVitalsDamage: vi.fn(),
     restoreVitalsDamage: vi.fn(),
