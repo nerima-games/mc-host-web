@@ -34,7 +34,7 @@ const newStorage = (): Promise<StorageService> => Effect.runPromise(makeInMemory
 const session = (sessionId: string, revision = 'r1', seed = 42): SaveSessionInput => ({
   sessionId,
   revision,
-  metadata: { name: `World ${sessionId}`, mode: 'survival' },
+  metadata: { name: `World ${sessionId}`, mode: 'survival', difficulty: 'normal' },
   state: sessionState(seed),
   chunks: [dimensionChunk('overworld', 0, 0, 1), dimensionChunk('nether', -1, 2, 2)],
 })
@@ -201,7 +201,7 @@ describe('in-game export action', () => {
     const exportWorldFile = createHostWorldExport({
       capture,
       sessionId: 'alpha',
-      metadata: { name: 'Alpha', mode: 'survival' },
+      metadata: { name: 'Alpha', mode: 'survival', difficulty: 'normal' },
       language: () => 'ja',
       exportedAt: () => exportedAt,
       download,

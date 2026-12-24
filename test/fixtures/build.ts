@@ -763,7 +763,7 @@ const buildFixture = (id: FixtureId): FixtureFile => {
   const records = recordsOf({
     sessionId,
     revision: REVISION,
-    metadata: { name: scene.sessionName, mode: 'survival' },
+    metadata: { name: scene.sessionName, mode: 'survival', difficulty: 'normal' },
     state,
     chunks: world.chunks(),
   })

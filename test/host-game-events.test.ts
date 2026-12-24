@@ -22,7 +22,7 @@ describe('portal ledger', () => {
     ] as const
     const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const head: SessionHead = {
-      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival' }, chunks: [],
+      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival', difficulty: 'normal' }, chunks: [],
       state: {
         ...emptySessionFields,
         seed: 1, dimension: 'overworld', player: await Effect.runPromise(generated.player.pose),

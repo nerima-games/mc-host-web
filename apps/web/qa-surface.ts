@@ -229,6 +229,7 @@ import {
   type PersistedLeverState,
   type PersistedPortalState,
   type PersistedVillager,
+  type SessionDifficulty,
   type SessionMetadata,
   type SessionPosition,
 } from './session-persistence'
@@ -416,6 +417,7 @@ type QaSurfaceDeps = {
     readonly vehicleList: () => ReadonlyArray<Vehicle>
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
     readonly survivalHunger: Pick<SurvivalHungerRuntimeApi, 'eat'>
+    readonly difficulty: () => SessionDifficulty
     readonly setTradeOpen: (open: boolean, villagerId?: string) => void
     readonly setBrewingOpen: (open: boolean) => void
     readonly setInventoryOpen: (open: boolean, mode?: InventoryMode) => void
@@ -1388,6 +1390,7 @@ export const makeQaSurface = (
     vehicleList,
     nearestVillagerForTrade,
     survivalHunger,
+    difficulty,
     setTradeOpen,
     setBrewingOpen,
     setInventoryOpen,
@@ -1496,6 +1499,7 @@ export const makeQaSurface = (
       : Effect.runSync(currentChunkStore.getBlock(activePortalFramePosition))
     return {
       mode: sessionMetadata.mode,
+      difficulty: difficulty(),
       pose,
       dimension,
       activeChunkDimension: getCurrentChunkContext().dimension,
