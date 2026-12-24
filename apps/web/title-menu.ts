@@ -394,7 +394,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   })
   const createWorld = async ({ name, mode, difficulty, seed, bonusChest }: CreateWorldRequest): Promise<void> => {
     titleStatus.textContent = ''
-    const sessionId = createUniqueSessionId(name, sessions.map((session) => session.sessionId))
+    const sessionId = createUniqueSessionId(name, sessions.map((session) => session.sessionId), () => crypto.randomUUID())
     await navigateAfterSettingsSaved(createSessionHref(
       sessionId,
       { name, mode, difficulty },
