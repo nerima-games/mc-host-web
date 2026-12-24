@@ -214,6 +214,8 @@ import {
   QA_WATER_PLACEMENT_POSE,
   QA_WATER_SIZE,
 } from './qa-fixtures'
+import { REDSTONE_ROW_POSE } from './qa-redstone-row-stages'
+import { makeQaRedstoneRows } from './qa-redstone-rows'
 import { qaHostileEncounterDespawnIds, qaNaturalHostileDespawnIds } from './qa-hostile-encounter'
 import { type ChunkStreamingFailure } from './chunk-streaming'
 import type { StructureChunkLoadFailure } from './structure-markers'
@@ -368,7 +370,7 @@ type QaSurfaceDeps = {
     readonly portalStates: Map<string, PersistedPortalState>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
-    readonly redstoneLampTransitionLog: Map<string, ReadonlyArray<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+    readonly redstoneLampTransitionLog: Map<string, ReadonlyArray<import('./entrypoints/host-redstone').RedstoneTransitionRecord>>
     readonly pressurePlateObservation: import('./pressure-plate-observation').PressurePlateObservation
     readonly pressurePlateOccupancy: Map<string, { readonly dimension: Dimension; readonly position: SessionPosition; readonly occupied: boolean }>
     readonly pendingItemUses: Map<string, PendingItemUse>
@@ -800,6 +802,7 @@ export const makeQaSurface = (
         })),
         stickyPistonSnapshot: frameOperation('stickyPistonSnapshot', Schema.Null, () => stickyPistonSnapshot()),
         redstoneFixturesSnapshot: frameOperation('redstoneFixturesSnapshot', Schema.Null, () => redstoneFixturesSnapshot()),
+        redstoneRowSnapshot: frameOperation('redstoneRowSnapshot', Schema.Null, () => redstoneRows.snapshot()),
         railTrackSnapshot: frameOperation('railTrackSnapshot', Schema.Null, () => railTrackSnapshot()),
         boatWaterSnapshot: frameOperation('boatWaterSnapshot', Schema.Null, () => boatWaterSnapshot()),
         'spawn.allowedAt': frameOperation('spawn.allowedAt', Schema.Null, () => gameplay.spawnAllowedAtSecs),
@@ -995,6 +998,10 @@ export const makeQaSurface = (
         }),
         pressRedstoneBranchButton: frameOperation('pressRedstoneBranchButton', Schema.Null, () => pressRedstoneBranchButton()),
         mutateObserverInput: frameOperation('mutateObserverInput', Schema.Null, () => mutateObserverInput()),
+        seedRedstoneRow: frameOperation('seedRedstoneRow', Schema.Number, (stage) => redstoneRows.seed(stage)),
+        setRedstoneRowLever: frameOperation('setRedstoneRowLever', Schema.Number, (input) => redstoneRows.setLever(input)),
+        setRedstoneRowChestItems: frameOperation('setRedstoneRowChestItems', Schema.Number, (count) => redstoneRows.setChestItems(count)),
+        changeRedstoneRowWatchedBlocks: frameOperation('changeRedstoneRowWatchedBlocks', Schema.Null, () => redstoneRows.changeWatchedBlocks()),
         seedRailTrackEncounter: frameOperation('seedRailTrackEncounter', Schema.Null, () => seedRailTrackEncounter()),
         seedBoatWaterEncounter: frameOperation('seedBoatWaterEncounter', Schema.Null, () => seedBoatWaterEncounter()),
         seedFarmingEncounter: frameOperation('seedFarmingEncounter', Schema.Null, () => seedFarmingEncounter()),
@@ -1807,6 +1814,30 @@ export const makeQaSurface = (
     setRedstoneDirty(true)
     return redstoneFixturesSnapshot()
   }
+
+  const redstoneRows = makeQaRedstoneRows({
+    chunkStore: currentChunkStore,
+    world,
+    coordinator: commit.coordinator,
+    redstone: { leverStates, transitionLog: redstoneLampTransitionLog },
+    leverKeyOf,
+    dimension: () => Effect.runSync(playerApi.dimension),
+    projectiles: getProjectileRuntimeState,
+    simulationElapsedSecs: getSimulationElapsedSecs,
+    setRedstoneDirty,
+    enterStage: () => {
+      respawnPlayer()
+      Effect.runSync(restorePlayer(REDSTONE_ROW_POSE, Effect.runSync(playerApi.dimension)))
+      resetSimState(true)
+      Effect.runSync(world.inventory.reset)
+      pendingBlockUses.clear()
+      setSelectedHotbarIndex(0)
+      setInventoryFocus({ kind: 'slot', region: 'hotbar', index: getSelectedHotbarIndex() })
+      inventoryInteraction.reset()
+      markSessionDirty()
+      renderPlayerUi()
+    },
+  })
 
   const railTrackSnapshot = () => {
     const dimension = Effect.runSync(playerApi.dimension)

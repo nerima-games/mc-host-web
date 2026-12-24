@@ -7,6 +7,7 @@ export const READ_ONLY_QA = [
   'gameplay.autopilotObservation',
   'gameplay.stickyPistonSnapshot',
   'gameplay.redstoneFixturesSnapshot',
+  'gameplay.redstoneRowSnapshot',
   'gameplay.railTrackSnapshot',
   'gameplay.boatWaterSnapshot',
   'gameplay.spawn.allowedAt',

@@ -72,7 +72,7 @@ import type {
 import { runTickDebugOverlayFrame } from './debug-overlay-frame'
 import type { PersistedVillager } from '../session-persistence'
 
-/** Transitions kept per lamp; a clocked lamp would otherwise grow its log without bound. */
+/** Transitions kept per lamp or powered rail; a clocked one would otherwise grow its log without bound. */
 export const REDSTONE_LAMP_LOG_LIMIT = 8
 
 type Dimension = import('../session-persistence').SessionState['dimension']
@@ -991,6 +991,12 @@ export const runTickPostFrameGameplay = (
   }
 
   if (multiplayer === undefined) {
+    const logRedstoneTransition = (key: string, lit: boolean, writtenBlock: BlockId | null): void => {
+      redstoneLampTransitionLog.set(key, [
+        ...(redstoneLampTransitionLog.get(key) ?? []).slice(1 - REDSTONE_LAMP_LOG_LIMIT),
+        { lit, writtenBlock, atSecs: h5aState.simulationElapsedSecs.get() },
+      ])
+    }
     for (const transition of Effect.runSync(redstoneRuntime.drainLampTransitions)) {
       const context = dimensionContexts.get(transition.dimension as Dimension)
       if (context === undefined) continue
@@ -1001,10 +1007,7 @@ export const runTickPostFrameGameplay = (
       }])
       const confirmedRead = Effect.runSync(context.chunkStore.getBlock(lampPosition))
       const transitionKey = leverKeyOf({ dimension: transition.dimension as Dimension, position: transition.position })
-      redstoneLampTransitionLog.set(transitionKey, [
-        ...(redstoneLampTransitionLog.get(transitionKey) ?? []).slice(1 - REDSTONE_LAMP_LOG_LIMIT),
-        { lit: transition.lit, writtenBlock: confirmedRead._tag === 'Block' ? confirmedRead.block : null },
-      ])
+      logRedstoneTransition(transitionKey, transition.lit, confirmedRead._tag === 'Block' ? confirmedRead.block : null)
       markSessionDirty()
     }
     for (const transition of Effect.runSync(redstoneRuntime.drainPistonTransitions)) {
@@ -1045,6 +1048,7 @@ export const runTickPostFrameGameplay = (
       } else if (transition.kind === 'powered-rail') {
         if (transition.powered) poweredRails.add(key)
         else poweredRails.delete(key)
+        logRedstoneTransition(key, transition.powered, null)
         canvas.setAttribute('data-powered-rail', `${key}:${String(transition.powered)}`)
       }
       markSessionDirty()

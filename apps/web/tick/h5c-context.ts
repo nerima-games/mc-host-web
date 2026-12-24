@@ -165,7 +165,7 @@ export type H5cTickContext = {
     }>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
-    readonly redstoneLampTransitionLog: Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+    readonly redstoneLampTransitionLog: Map<string, Array<import('../entrypoints/host-redstone').RedstoneTransitionRecord>>
     readonly pressurePlateObservation: PressurePlateObservation
     readonly setInventoryOpen: (open: boolean, mode?: H5cInventoryMode) => void
     readonly isGameplayUseItemType: (item: ItemStack['item']) => item is GameplayUseItemType
