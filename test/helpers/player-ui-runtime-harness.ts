@@ -2,6 +2,7 @@ import { createMutableState, mutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi, type Mock } from 'vitest'
 import { position, PositionAxis } from '@nerima-games/mc-kernel'
+import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 import {
   emptyPlayerStorage,
   itemStack,
@@ -336,6 +337,8 @@ export const createPlayerUiRuntimeHarness = (
     getVitalsDamageSnapshot: () => SPAWN_VITALS,
     applyVitalsDamage: vi.fn(),
     restoreVitalsDamage: vi.fn(),
+    getStatusEffects: () => emptyStatusEffectState(),
+    setStatusEffects: vi.fn(),
     isCreativeMode: false,
     queuePlayerDamage: vi.fn(),
     handleLocalPlayerDeath: vi.fn(),

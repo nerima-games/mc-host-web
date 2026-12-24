@@ -13,7 +13,10 @@ import {
 } from '@nerima-games/mc-kernel'
 import { WorldCommitCoordinator, type BrewingState, type makeBrewingService } from '@nerima-games/mc-sim'
 import {
+  BREWING_INGREDIENTS,
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+  POTION_TYPES,
+  potionItem,
   GameplayVillagerTradeSnapshotSchema,
   collectBrewingPotion,
   insertBrewingBottle,
@@ -205,14 +208,14 @@ export const villagerTradeStatus = (result: VillagerTradeResult): string => {
   }
 }
 
-const brewingBottleFromItem = (item: string): BrewingBottle | undefined => {
+export const brewingBottleFromItem = (item: string): BrewingBottle | undefined => {
   if (item === 'water_bottle') return item
-  if (item === 'awkward_potion') return { potion: 'awkward' }
-  if (item === 'potion_of_swiftness') return { potion: 'speed' }
-  if (item === 'potion_of_poison') return { potion: 'poison' }
-  if (item === 'potion_of_regeneration') return { potion: 'regeneration' }
-  return undefined
+  const potion = POTION_TYPES.find((type) => potionItem[type] === item)
+  return potion === undefined ? undefined : { potion }
 }
+
+export const brewingIngredientFromItem = (item: string): BrewingIngredient | undefined =>
+  BREWING_INGREDIENTS.find((ingredient) => ingredient === item)
 
 const POTION_COLORS: ReadonlyMap<string, string> = new Map([
   ['water_bottle', '#385dc6'],
@@ -440,9 +443,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
           return
         }
         const bottle = brewingBottleFromItem(selected.item)
-        const ingredient: BrewingIngredient | undefined = selected.item === 'nether_wart'
-          || selected.item === 'sugar' || selected.item === 'spider_eye' || selected.item === 'ghast_tear'
-          ? selected.item : undefined
+        const ingredient: BrewingIngredient | undefined = brewingIngredientFromItem(selected.item)
         if (selected.item !== 'blaze_powder' && bottle === undefined && ingredient === undefined) {
           state.brewingStatus = 'That item cannot be used for brewing'
           renderBrewingUi()

@@ -1082,6 +1082,27 @@ describe('tick post-frame processing', () => {
     expect(arrowCount).toBe(0)
   })
 
+  it.each(['furnace', 'enchanting_table'] as const)('does not draw the bow when the press is aimed at a %s', async (block) => {
+    const harness = await makeContext(cell(false))
+    const { world, currentChunkStore } = harness.context.h5a
+    Effect.runSync(world.inventory.add('bow', 1))
+    Effect.runSync(world.inventory.add('arrow', 1))
+    const feet = Effect.runSync(world.player.pose).feetPosition
+    Effect.runSync(currentChunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(-1))))
+    Effect.runSync(currentChunkStore.setBlock(
+      blockPosition(BlockAxis(0), BlockAxis(Math.floor(feet.y + 1.62)), BlockAxis(-1)),
+      Option.getOrThrow(blockIdOf(block)),
+    ))
+
+    const result = runTickPostFrame(inOverworld(harness.context), {
+      frame: { ...harness.input, raw: 0.25, useTriggered: true, useHeld: true },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(result.bowAdvance.capturedUse).toBe(false)
+  })
+
   const queueMeleeRequest = async (
     prepare: (world: H5bPostFrameContext['h5a']['world']) => void,
     hotbarIndex = 0,
