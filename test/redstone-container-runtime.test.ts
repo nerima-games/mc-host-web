@@ -1267,7 +1267,7 @@ describe('redstone container runtime', () => {
           yield* saveSession({
             sessionId: 'wall-torch',
             revision: 'r1',
-            metadata: { name: 'wall torch', mode: 'survival' },
+            metadata: { name: 'wall torch', mode: 'survival', difficulty: 'normal' },
             state: sessionState(1),
             chunks: chunks.map((chunk) => ({ dimension: 'overworld', chunk })),
           })
