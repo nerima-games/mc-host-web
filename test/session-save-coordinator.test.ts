@@ -93,6 +93,7 @@ import {
   type OwnedSessionState,
   type SessionSavePublication,
 } from '../apps/web/session-save-coordinator'
+import { savedArchive } from './helpers/chunk-archive'
 
 const chunk = (cx: number, cz: number, marker: number): ChunkWithBlockStates => ({
   coord: chunkCoord(ChunkAxis(cx), ChunkAxis(cz)),
@@ -141,7 +142,7 @@ describe('session save coordinator', () => {
     const failures: unknown[] = []
     const publishedGenerations: number[] = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 0, 0, 1)],
+      archive: savedArchive(dimensionChunk('overworld', 0, 0, 1)),
       snapshotResidents: async () => [],
       currentGeneration: () => 4,
       snapshotState: async () => 1,
@@ -188,7 +189,7 @@ describe('session save coordinator', () => {
     const saves = [deferred<void>(), deferred<void>()]
     const publications: Array<SessionSavePublication<number>> = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => publications.length,
@@ -221,7 +222,7 @@ describe('session save coordinator', () => {
     const publications: Array<SessionSavePublication<number>> = []
     let shouldFail = true
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 0, 0, 1)],
+      archive: savedArchive(dimensionChunk('overworld', 0, 0, 1)),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -247,7 +248,7 @@ describe('session save coordinator', () => {
     const firstSave = deferred<void>()
     const publications: Array<SessionSavePublication<number>> = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -276,7 +277,7 @@ describe('session save coordinator', () => {
     let residentMarker = 1
     let snapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: () => {
         snapshotCount += 1
         return snapshotCount === 1
@@ -311,7 +312,7 @@ describe('session save coordinator', () => {
     let generation = 1
     let snapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: () => {
         snapshotCount += 1
         return snapshotCount === 1 ? firstResidents.promise : Promise.resolve([])
@@ -340,7 +341,7 @@ describe('session save coordinator', () => {
     let keepMutating = true
     let snapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => {
         snapshotCount += 1
         if (keepMutating) generation += 1
@@ -368,7 +369,7 @@ describe('session save coordinator', () => {
     const publications: Array<SessionSavePublication<number>> = []
     let stateSnapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 4,
       snapshotState: async () => ++stateSnapshotCount,
@@ -384,7 +385,7 @@ describe('session save coordinator', () => {
   it('carries an unloaded far chunk into the next save', async () => {
     const publications: Array<SessionSavePublication<number>> = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -400,7 +401,7 @@ describe('session save coordinator', () => {
   it('merges known, retained, then resident chunks with resident priority', async () => {
     let publication: SessionSavePublication<number> | undefined
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 1, 1, 1)],
+      archive: savedArchive(dimensionChunk('overworld', 1, 1, 1)),
       snapshotResidents: async () => [
         dimensionChunk('overworld', 1, 1, 8),
         dimensionChunk('overworld', 2, 2, 7),
@@ -417,10 +418,40 @@ describe('session save coordinator', () => {
     expect(markerOf(publication!, 'overworld', 2, 2)).toBe(7)
   })
 
+  it('saves a resident replaced during a publication in the next one', async () => {
+    const firstPublish = deferred<void>()
+    const publications: Array<SessionSavePublication<number>> = []
+    const archive = savedArchive(dimensionChunk('overworld', 0, 0, 1))
+    let resident = dimensionChunk('overworld', 0, 0, 2)
+    const coordinator = createSessionSaveCoordinator({
+      archive,
+      snapshotResidents: async () => [resident],
+      currentGeneration: () => 0,
+      snapshotState: async () => 1,
+      publish: (publication) => {
+        publications.push(publication)
+        return publications.length === 1 ? firstPublish.promise : Promise.resolve()
+      },
+    })
+
+    const first = coordinator.requestSave()
+    await vi.waitFor(() => { expect(publications).toHaveLength(1) })
+    resident = dimensionChunk('overworld', 0, 0, 3)
+    await coordinator.capture()
+    firstPublish.resolve()
+    await first
+
+    expect(markerOf(publications[0]!, 'overworld', 0, 0)).toBe(2)
+    expect(archive.capture().map((entry) => entry.unsaved)).toEqual([true])
+    await coordinator.requestSave()
+    expect(markerOf(publications[1]!, 'overworld', 0, 0)).toBe(3)
+    expect(archive.capture().map((entry) => entry.unsaved)).toEqual([false])
+  })
+
   it('retains equal coordinates independently across dimensions', async () => {
     let publication: SessionSavePublication<number> | undefined
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 3, -4, 2)],
+      archive: savedArchive(dimensionChunk('overworld', 3, -4, 2)),
       snapshotResidents: async () => [dimensionChunk('nether', 3, -4, 8)],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -496,7 +527,7 @@ describe('owner-backed save state', () => {
     const coordinator = await Effect.runPromise(makeRestoredCoordinator(loaded))
     const publication: Array<SessionSavePublication<SessionState>> = []
     const saves = createSessionSaveCoordinator<SessionState>({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => {
@@ -549,7 +580,7 @@ describe('owner-backed save state', () => {
     const publish = vi.fn(async () => undefined)
     const onFailure = vi.fn()
     const saves = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: () => Effect.runPromise(snapshot),
@@ -578,7 +609,7 @@ describe('owner-backed save state', () => {
       loadedSession: Option.none(),
       initialDimension: 'overworld',
       worldSeed: 1,
-      loadSavedChunks: async () => ({ chunks: [] }),
+      loadSavedChunks: async () => {},
       locateNewWorldSpawn,
       makeWorld: async () => ({}),
       restoreEntities: () => undefined,
@@ -603,7 +634,7 @@ describe('owner-backed save state', () => {
 
     const published: Array<SessionSavePublication<OwnedSessionState>> = []
     const saves = createSessionSaveCoordinator<OwnedSessionState>({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: () => Effect.runPromise(
@@ -724,7 +755,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const failures: unknown[] = []
     const coordinator = createSessionSaveCoordinator<SessionState>({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [dimensionChunk('overworld', 0, 0, 3)],
       currentGeneration: () => 0,
       snapshotState: async () => state,
@@ -905,7 +936,7 @@ describe('session save yielding between chunks', () => {
     try {
       const live = [dimensionChunk('overworld', 0, 0, 3), dimensionChunk('overworld', 1, 0, 4)]
       const coordinator = createSessionSaveCoordinator<SessionState>({
-        initialKnownChunks: [],
+        archive: savedArchive(),
         snapshotResidents: async () => live,
         currentGeneration: () => 0,
         snapshotState: async () => state,
@@ -941,7 +972,7 @@ describe('session save yielding between chunks', () => {
       let publications = 0
       const order: string[] = []
       const coordinator = createSessionSaveCoordinator<SessionState>({
-        initialKnownChunks: [],
+        archive: savedArchive(),
         snapshotResidents: async () => live,
         currentGeneration: () => 0,
         snapshotState: async () => state,
@@ -961,7 +992,7 @@ describe('session save yielding between chunks', () => {
       await timersPending()
       const second = coordinator.requestSave().then(() => { secondSettled = true; order.push('second') })
       // The edit lands while the first save yields, so only the second capture can hold it.
-      live[1]!.chunk.blocks.fill(9)
+      live[1] = dimensionChunk('overworld', 1, 0, 9)
       await runTimersUntil(() => secondSettled)
       await Promise.all([first, second])
       vi.useRealTimers()
@@ -987,7 +1018,7 @@ describe('session save yielding between chunks', () => {
       }
       const failures: unknown[] = []
       const coordinator = createSessionSaveCoordinator<SessionState>({
-        initialKnownChunks: [],
+        archive: savedArchive(),
         snapshotResidents: async () => [dimensionChunk('overworld', 0, 0, 5), malformed],
         currentGeneration: () => 0,
         snapshotState: async () => state,

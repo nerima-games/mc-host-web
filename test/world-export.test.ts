@@ -14,6 +14,7 @@ import {
   type SaveSessionInput,
   type SessionState,
 } from '../apps/web/session-persistence'
+import { savedArchive } from './helpers/chunk-archive'
 import {
   exportSession,
   exportSessionSnapshot,
@@ -130,7 +131,7 @@ describe('world export', () => {
     const refusing: StorageService = { ...storage, put: refuse, remove: refuse, commitBatch: refuse }
     let seed = 42
     const coordinator = createSessionSaveCoordinator<SessionState>({
-      initialKnownChunks: session('alpha').chunks,
+      archive: savedArchive(...session('alpha').chunks),
       snapshotResidents: async () => [dimensionChunk('overworld', 0, 0, 7)],
       currentGeneration: () => 0,
       snapshotState: async () => sessionState(seed),

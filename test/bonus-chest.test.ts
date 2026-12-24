@@ -13,7 +13,7 @@ import { EMPTY_ENTITY_ROSTERS } from '../apps/web/session-persistence'
 const createSession = async (seed: number, enabled: boolean, loaded = false, serverSeed?: number) => Result.getOrThrow(await initializeSessionWorld({
   loadedSession: loaded ? Option.some({ state: { seed, entities: EMPTY_ENTITY_ROSTERS } }) : Option.none(),
   initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled, serverSeed,
-  loadSavedChunks: async () => ({ chunks: [] }),
+  loadSavedChunks: async () => {},
   locateNewWorldSpawn,
   makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
   restoreEntities: () => {},

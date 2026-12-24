@@ -1227,13 +1227,14 @@
       "seq": 4,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-j16",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J16 By The Exit Portal",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -1461,8 +1462,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2351,
-          "checksum": "5fef6d78"
+          "byteLength": 2373,
+          "checksum": "298923eb"
         }
       }
     }

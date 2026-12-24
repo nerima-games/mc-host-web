@@ -834,8 +834,18 @@ test('multiplayer hotbar selection updates before the network round trip, not af
   })}\n`, 'utf8')
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
   const server = await startServer(stateFile, claimsFile)
+  let holding = false
+  const held: Array<{ readonly data: string | Buffer; readonly deliver: () => void }> = []
 
   try {
+    await page.routeWebSocket(server.url, (client) => {
+      const upstream = client.connectToServer()
+      upstream.onMessage((data) => {
+        const deliver = (): void => client.send(data)
+        if (holding) held.push({ data, deliver })
+        else deliver()
+      })
+    })
     const sessionUrl = await createCreativeWorld(page, 'Hotbar Race E2E')
     await page.keyboard.press('Escape')
     await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
@@ -844,14 +854,7 @@ test('multiplayer hotbar selection updates before the network round trip, not af
     await connectPage(page, multiplayerUrl(sessionUrl, player, 'Alice', server.url), LEGACY_SECRETS[player])
     await expect.poll(() => canvasRevision(page)).toBe(4)
 
-    // Directly measures the state a same-tick right-click would read
-    // (`selectedHotbarIndex`, reflected in the HUD's `data-selected` marker)
-    // rather than racing a real click against Playwright's own CDP dispatch
-    // overhead: manual probing found that overhead comparable to or larger
-    // than the real ~90-130ms multiplayer round trip, so a literal
-    // press-then-click frequently resolved the click only after the
-    // selection had already settled — not a reliable oracle for "did this
-    // land inside the race" on a fast localhost link.
+    // Reads what a right-click would act on: the HUD's `data-selected` marker.
     const hudHotbar = page.locator('#hud-root [data-mx-ui="hotbar"]')
     const selectedSlotIndex = (): Promise<number> =>
       hudHotbar.locator('[data-mx-ui="slot"]').evaluateAll((slots) =>
@@ -859,17 +862,20 @@ test('multiplayer hotbar selection updates before the network round trip, not af
       )
     expect(await selectedSlotIndex()).toBe(0)
 
+    // With every server reply held back, only the client itself can move the selection.
+    holding = true
     await page.keyboard.press('Digit2')
-    // Frame-counted, not wall-clock: a single-player selection updates
-    // synchronously within the SAME frame tick that reads the key press
-    // (main.ts's hotbar-select block), so it is already correct after
-    // exactly one rendered frame. A multiplayer selection previously only
-    // updated once the server's echo returned — a real round trip spanning
-    // many frames — so one frame was never enough regardless of how fast
-    // that connection happened to be. Repeated manual measurement of the
-    // round trip itself varied 40-130ms depending on host load, which is
-    // why this asserts on frames rather than a millisecond budget.
-    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    await expect.poll(selectedSlotIndex).toBe(1)
+    await expect.poll(() => held.some(({ data }) => {
+      const frame = JSON.parse(data.toString()) as WireMessage & { readonly message?: WireMessage }
+      const message = frame.message ?? frame
+      return message._tag === 'PlayerInventoryDelta' && JSON.stringify(message).includes('"selectedSlot":1')
+    })).toBe(true)
+
+    const framesAtRelease = Number(await page.locator('body').getAttribute('data-frames'))
+    holding = false
+    for (const { deliver } of held.splice(0)) deliver()
+    await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(framesAtRelease + 2)
     expect(await selectedSlotIndex()).toBe(1)
   } finally {
     await stopServer(server.process)

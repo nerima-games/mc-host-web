@@ -1,10 +1,11 @@
 import { StackCount, blockIdOf, chunkCoordOfBlock, defaultBlockState, encodeBlockState, itemStack, type BlockId, type BlockType } from '@nerima-games/mc-kernel'
 import { CropSnapshotSchema, EntitySerial, emptyBrewingState } from '@nerima-games/mc-sim'
 import { castFishing, emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { NoiseSeed, chunkSnapshotOf, generatedChunkSource, type ChunkWithBlockStates } from '@nerima-games/mc-worldgen'
+import { NoiseSeed, generatedChunkSource } from '@nerima-games/mc-worldgen'
 import { PlayerId, WorldId, type NetworkMessage } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+import { createChunkArchive } from '../apps/web/chunk-archive'
 import { createHostRespawn, restoreHostRespawnLocation } from '../apps/web/entrypoints/host-respawn'
 import { createHostFishingState } from '../apps/web/entrypoints/host-fishing'
 import { createHostVehicleState } from '../apps/web/entrypoints/host-vehicles'
@@ -111,11 +112,11 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
 }
 
 const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>['bed']['bedPosition'], block: BlockId) => {
-  const savedChunks = new Map<string, ChunkWithBlockStates>()
+  const archive = createChunkArchive()
   const seed = 8675309
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
     seed, dimension: 'overworld',
-    chunkSource: makeSessionChunkSourceFor('overworld', savedChunks, generatedChunkSource(NoiseSeed(seed))),
+    chunkSource: makeSessionChunkSourceFor('overworld', archive.restore, generatedChunkSource(NoiseSeed(seed))),
     spawnX: 0.5,
     spawnZ: 0.5,
   }))
@@ -125,7 +126,7 @@ const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>[
   await Effect.runPromise(store.setBlock(bedPosition, block))
   const snapshot = await Effect.runPromise(store.snapshot(coord))
   if (snapshot === undefined) throw new Error('bed chunk was not resident')
-  savedChunks.set(`overworld:${coord.cx},${coord.cz}`, chunkSnapshotOf(snapshot))
+  archive.put('overworld', snapshot)
   await Effect.runPromise(store.unload(coord))
   return { world, store, coord }
 }
