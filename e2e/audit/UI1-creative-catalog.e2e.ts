@@ -2,11 +2,11 @@ import { expect, test } from '@playwright/test'
 
 import { callQa } from '../helpers/qa'
 import { dismissOnboarding } from '../helpers/screens'
-import { startWorld } from '../helpers/world'
+import { recordStateChanges, startWorld, stateChangesOf } from '../helpers/world'
 
 type Snapshot = { readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> } }
 
-test('S27 で検索すると絞り込まれる', { tag: '@audit:UI1/creative-catalog' }, async ({ page }) => {
+test('S27 で検索すると絞り込まれる', { tag: '@audit:UI1/creative-catalog' }, async ({ page }, testInfo) => {
   await startWorld(page, 'audit-ui1-creative')
   await dismissOnboarding(page)
   await page.keyboard.press('KeyE')
@@ -32,4 +32,5 @@ test('S27 で検索すると絞り込まれる', { tag: '@audit:UI1/creative-cat
   await expect.poll(() => countOf('diamond_pickaxe')).toBe(before + 1)
   await expect(search).toHaveValue('Diamond Pickaxe')
   await expect(items).toHaveCount(1)
+  recordStateChanges(testInfo, await stateChangesOf(page))
 })
