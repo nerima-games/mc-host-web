@@ -300,6 +300,7 @@ import {
   type SessionState,
 } from './session-persistence'
 import {
+  sessionHref,
   type SessionRoute,
 } from './session-navigation'
 import {
@@ -830,6 +831,9 @@ const bootGame = async (
     sessionMetadata: hostDifficulty.sessionMetadata,
     runStorage,
     storageContext,
+    // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
+    // A world held in memory does not outlive the page, so no load URL can open it.
+    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', sessionHref(sessionId)) } : {}),
   })
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
   clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))

@@ -61,7 +61,7 @@ import type { PointerStateController } from './pointer-state'
 import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
-import type { SessionRoute } from './session-navigation'
+import { createSessionHref, sessionHref, type SessionRoute } from './session-navigation'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 
 type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number }>
@@ -252,10 +252,11 @@ export const makePlatformAdapters = async (deps: {
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
     throw new RequestedSessionNotFoundError(MISSING_SESSION_ERROR)
   }
+  // Until a first save exists, the URL is the only record of how to create this world.
   if (route.kind === 'create') {
-    const canonicalUrl = new URL(window.location.href)
-    canonicalUrl.search = new URLSearchParams({ session: sessionId }).toString()
-    window.history.replaceState(null, '', canonicalUrl)
+    window.history.replaceState(null, '', Option.isSome(loadedSession)
+      ? sessionHref(sessionId)
+      : createSessionHref(sessionId, route.metadata, route.bonusChest))
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
