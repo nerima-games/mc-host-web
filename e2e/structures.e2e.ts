@@ -9,7 +9,7 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { cellsOf } from './helpers/world-columns'
 import { sliceOf } from './helpers/world-slice'
-import { observeAt, startWorld, travel } from './helpers/world'
+import { observeAt, recordStateChanges, startWorld, stateChangesOf, travel } from './helpers/world'
 
 const LEGEND = {
   chest: 'C',
@@ -122,7 +122,7 @@ const chestsOf = async (page: Page) =>
   (await callQa<ChestSnapshot>(page, 'gameplay.snapshot')).containerStorage.containers
 
 for (const { name, chests, bounds, slice } of STRUCTURES) {
-  test(`loads the ${name} with loot in its chests`, { tag: ['@ledger:worldgen/structures'] }, async ({ page }) => {
+  test(`loads the ${name} with loot in its chests`, { tag: ['@ledger:worldgen/structures'] }, async ({ page }, testInfo) => {
     await startWorld(page, `structure-${crypto.randomUUID()}`)
 
     const columns = await observeAt(page, Math.floor((bounds.minX + bounds.maxX) / 2), bounds.z)
@@ -135,6 +135,7 @@ for (const { name, chests, bounds, slice } of STRUCTURES) {
       .filter(({ slots }) => slots.some((slot) => slot !== null))
       .map(({ id }) => id)
     expect(filled).toEqual(expect.arrayContaining(chestIds))
+    recordStateChanges(testInfo, await stateChangesOf(page))
   })
 }
 
