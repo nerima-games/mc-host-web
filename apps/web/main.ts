@@ -460,14 +460,6 @@ const bootGame = async (
     openCredits: () => { window.open(MUSIC_CREDITS_URL, '_blank', 'noopener') },
     releasePointer: releasePointerForOverlay,
   })
-  const notifications = createHostNotifications({
-    factory: document,
-    createHoverElement: () => document.createElement('div'),
-    parent: requireElement('notification-root'),
-    language: () => playerSettingsWrites.applied.language,
-    now: () => performance.now(),
-    rejoined,
-  })
   const netOverlay = createHostNetOverlay({
     factory: document,
     parent: sessionOverlayParent,
@@ -524,6 +516,14 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.25 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.25')
   let playerSettingsWrites = initialPlayerSettingsWrites(adapters.playerSettings)
+  const notifications = createHostNotifications({
+    factory: document,
+    createHoverElement: () => document.createElement('div'),
+    parent: requireElement('notification-root'),
+    language: () => playerSettingsWrites.applied.language,
+    now: () => performance.now(),
+    rejoined,
+  })
   const onboarding = installHostOnboarding(sessionOnboarding, () => playerSettingsWrites.applied.bindings)
   const music = initializeHostMusic(adapters.audioBackend, failBoot)
   if (music === undefined) return
