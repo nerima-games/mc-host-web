@@ -51,7 +51,7 @@ export const createHostSessionSave = (context: {
   readonly frameBoundary: FrameBoundary<never>
   readonly snapshot: () => SnapshotContext
   readonly sessionId: string
-  readonly sessionMetadata: SessionMetadata
+  readonly sessionMetadata: () => SessionMetadata
   readonly storageContext: PlatformAdapters['storageContext']
   readonly runStorage: PlatformAdapters['runStorage']
 }): SessionSaveCoordinator<SessionState> => createSessionSaveCoordinator<SessionState>({
@@ -62,7 +62,7 @@ export const createHostSessionSave = (context: {
   publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
     sessionId: context.sessionId,
     revision: crypto.randomUUID(),
-    metadata: context.sessionMetadata,
+    metadata: context.sessionMetadata(),
     state,
     chunks,
     ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),

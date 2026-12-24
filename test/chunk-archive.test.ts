@@ -133,7 +133,7 @@ describe('chunk archive', () => {
         const head = yield* saveSession({
           sessionId: 'metadata',
           revision: 'r1',
-          metadata: { name: 'Metadata', mode: 'survival' },
+          metadata: { name: 'Metadata', mode: 'survival', difficulty: 'normal' },
           state: sessionState(1),
           chunks: archive.capture().map(({ archived }) => ({ dimension: archived.dimension, chunk: viewArchivedChunk(archived) })),
         })

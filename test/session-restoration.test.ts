@@ -287,6 +287,7 @@ describe('session restoration', () => {
       initialDimension: 'overworld',
       worldSeed: 42,
       loadSavedChunks: async (_session, accept) => { accept({ dimension: 'nether', chunk: saved }) },
+      locateNewWorldSpawn,
       makeWorld: async () => ({}),
       restoreEntities: () => {},
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),

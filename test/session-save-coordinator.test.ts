@@ -547,13 +547,13 @@ describe('owner-backed save state', () => {
     const head: SessionHead = {
       sessionId: 'crop-roundtrip',
       revision: 'crop-roundtrip-revision',
-      metadata: { name: 'Crop roundtrip', mode: 'survival' },
+      metadata: { name: 'Crop roundtrip', mode: 'survival', difficulty: 'normal' },
       state: saved.state,
       chunks: [],
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(20)
+    expect(SESSION_FORMAT_VERSION).toBe(21)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -712,8 +712,8 @@ it('round-trips a map and its item through the owner and storage adapter in isol
   }, () => EMPTY_ENTITY_ROSTERS))
   expect(owned.maps).toEqual(maps)
   const saved = { ...state, ...owned }
-  await Effect.runPromise(saveSession({ sessionId: 'map-world', revision: 'r1', metadata: { name: 'Map World', mode: 'survival' }, state: saved, chunks: [] }).pipe(Effect.provide(layer)))
-  await Effect.runPromise(saveSession({ sessionId: 'other-world', revision: 'r1', metadata: { name: 'Other World', mode: 'survival' }, state: base, chunks: [] }).pipe(Effect.provide(layer)))
+  await Effect.runPromise(saveSession({ sessionId: 'map-world', revision: 'r1', metadata: { name: 'Map World', mode: 'survival', difficulty: 'normal' }, state: saved, chunks: [] }).pipe(Effect.provide(layer)))
+  await Effect.runPromise(saveSession({ sessionId: 'other-world', revision: 'r1', metadata: { name: 'Other World', mode: 'survival', difficulty: 'normal' }, state: base, chunks: [] }).pipe(Effect.provide(layer)))
   const reopened = Option.getOrThrow(await Effect.runPromise(loadSession('map-world').pipe(Effect.provide(layer))))
   const other = Option.getOrThrow(await Effect.runPromise(loadSession('other-world').pipe(Effect.provide(layer))))
   expect(reopened.state.storage.inventory.slots[27]?.components.mapId).toBe(1)
@@ -739,7 +739,7 @@ describe('bonus chest session save', () => {
     const storage = await Effect.runPromise(makeInMemoryStorage)
     const layer = Layer.succeed(StoragePort, storage)
     const state = { ...await generatedSessionState(), containerStorage: savedContainers }
-    await Effect.runPromise(Effect.provide(saveSession({ sessionId: 'bonus', revision: 'r1', metadata: { name: 'Bonus', mode: 'survival' }, state, chunks: [] }), layer))
+    await Effect.runPromise(Effect.provide(saveSession({ sessionId: 'bonus', revision: 'r1', metadata: { name: 'Bonus', mode: 'survival', difficulty: 'normal' }, state, chunks: [] }), layer))
     const head = Option.getOrThrow(await Effect.runPromise(Effect.provide(loadSession('bonus'), layer)))
     const restored = await Effect.runPromise(makeGeneratedWorld({ seed: 1, spawnX: 0.5, spawnZ: 0.5 }))
     await Effect.runPromise(restored.inventory.restoreContainerStorage(head.state.containerStorage))
@@ -763,7 +763,7 @@ describe('session save failure messages', () => {
         Effect.runPromise(Effect.provide(saveSession({
           sessionId: 'host-world',
           revision: 'r2',
-          metadata: { name: 'Host World', mode: 'survival' },
+          metadata: { name: 'Host World', mode: 'survival', difficulty: 'normal' },
           state: published,
           chunks,
         }), layer)).then(() => undefined),
@@ -788,11 +788,11 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(21),
+      version: SaveFormatVersion(22),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
-        metadata: { name: 'Host World', mode: 'survival' },
+        metadata: { name: 'Host World', mode: 'survival', difficulty: 'normal' },
         state: Result.getOrThrow(toStoredSessionState(state)),
         chunks: [],
       },
@@ -802,7 +802,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 21, currentVersion: 20 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 22, currentVersion: 21 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )
@@ -821,7 +821,7 @@ describe('session save failure messages', () => {
         payload: {
           sessionId: 'host-world',
           revision: 'r1',
-          metadata: { name: 'Host World', mode: 'survival' },
+          metadata: { name: 'Host World', mode: 'survival', difficulty: 'normal' },
           state: Result.getOrThrow(toStoredSessionState(state)),
           chunks: [],
         },
@@ -847,7 +847,7 @@ describe('session save failure messages', () => {
 
 describe('session save yielding between chunks', () => {
   const sessionId = 'yield-world'
-  const metadata = { name: 'Yield World', mode: 'survival' } as const
+  const metadata = { name: 'Yield World', mode: 'survival', difficulty: 'normal' } as const
   // Effect's scheduler resumes a yielded fiber from setImmediate (Node) or setTimeout (browsers).
   const FAKED_TIMERS = ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate'] as const
   type InMemoryStorage = Effect.Success<typeof makeInMemoryStorage>

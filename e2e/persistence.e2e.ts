@@ -162,7 +162,7 @@ const testMadeEntities = (
 
 const SAVE_STORE_NAME = 'saves'
 // One above the session format this build writes (SESSION_FORMAT_VERSION).
-const NEWER_SESSION_FORMAT_VERSION = 21
+const NEWER_SESSION_FORMAT_VERSION = 22
 
 const sessionHeadKey = (sessionId: string): string =>
   `mc-compose/session/${encodeURIComponent(sessionId)}/head`

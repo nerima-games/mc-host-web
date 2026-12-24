@@ -223,7 +223,7 @@ describe('host save startup wiring', () => {
       frameBoundary,
       snapshot,
       sessionId: 'startup-save',
-      sessionMetadata: { name: 'Startup Save', mode: 'survival' },
+      sessionMetadata: () => ({ name: 'Startup Save', mode: 'survival', difficulty: 'normal' }),
       storageContext,
       runStorage: (effect) => storageFails ? Promise.reject(storageFailure) : Effect.runPromise(effect),
     })

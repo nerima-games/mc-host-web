@@ -38,7 +38,7 @@ describe('structure markers', () => {
       snapshotState: async () => sessionState(SEED),
       publish: async ({ state, chunks }) => {
         await Effect.runPromise(saveSession({
-          sessionId: 'markers', revision: 'r1', metadata: { name: 'Markers', mode: 'survival' }, state, chunks,
+          sessionId: 'markers', revision: 'r1', metadata: { name: 'Markers', mode: 'survival', difficulty: 'normal' }, state, chunks,
         }).pipe(Effect.provideService(StoragePort, storage)))
       },
     })

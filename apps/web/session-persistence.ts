@@ -90,6 +90,7 @@ import {
   type StatusEffectState,
   type VillagerProfession,
   type VillagerTradeState,
+  type SurvivalDifficulty,
 } from '@nerima-games/mx-gameplay'
 
 import {
@@ -100,7 +101,7 @@ import {
 } from './session-restoration'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 20
+export const SESSION_FORMAT_VERSION = 21
 // The first version whose Nether and End terrain comes from their own generators.
 const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
@@ -896,9 +897,14 @@ export const normalizeWorldName = (name: string): string | undefined => {
     : undefined
 }
 
+export type SessionDifficulty = SurvivalDifficulty
+
+export const SESSION_DIFFICULTIES: readonly ['peaceful', 'easy', 'normal', 'hard'] = ['peaceful', 'easy', 'normal', 'hard']
+
 export type SessionMetadata = {
   readonly name: string
   readonly mode: SessionMode
+  readonly difficulty: SessionDifficulty
 }
 
 export type SessionHead = {
@@ -927,6 +933,7 @@ const SessionHeadSchema = Schema.Struct({
         ? undefined
         : `World name must be normalized and at most ${String(MAX_WORLD_NAME_LENGTH)} characters`)),
     mode: Schema.Literals(['survival', 'creative']),
+    difficulty: Schema.Literals(SESSION_DIFFICULTIES),
   }),
   state: SessionStateSchema,
   chunks: Schema.Array(ChunkManifestEntrySchema),
@@ -1151,13 +1158,22 @@ const SESSION_V19_MIGRATION: SaveFormatMigration = {
   migrate: Result.succeed,
 }
 
+// Worlds saved before v21 were all played on normal.
+const SESSION_V20_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(20),
+  migrate: (payload) => Result.flatMap(
+    Schema.decodeUnknownResult(Schema.StructWithRest(Schema.Struct({ metadata: Schema.Record(Schema.String, Schema.Unknown) }), V17Rest))(payload),
+    (head) => Result.succeed({ ...head, metadata: { ...head.metadata, difficulty: 'normal' } }),
+  ),
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION],
 }))
 
 type SessionManifestErrorFields =

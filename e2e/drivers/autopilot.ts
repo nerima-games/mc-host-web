@@ -8,26 +8,29 @@ import {
   type AutopilotOutcome,
 } from '@nerima-games/mx-gameplay'
 
+import { strikeDragon } from './exec/dragon'
+import { useEndPortalBlock } from './exec/end-portal'
 import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
-import { useBlockAndSettle } from './exec/use-block'
-import { attack, breakBlock, look, place, useItem, wait, walk } from './exec/world'
+import { attack, breakBlock, look, place, useItem, wait, walk, type Acted } from './exec/world'
 
-const execute = (page: Page, intent: AutopilotIntent): Promise<AutopilotOutcome> => {
+const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>): Promise<AutopilotOutcome> => {
   switch (intent._tag) {
     case 'Walk': return walk(page, intent)
     case 'Look': return look(page, intent)
     case 'Break': return breakBlock(page, intent)
     case 'Place': return place(page, intent)
-    case 'UseItem': return useItem(page)
-    case 'UseBlock': return useBlockAndSettle(page, intent)
-    case 'Attack': return attack(page, intent)
+    case 'UseBlock': return useEndPortalBlock(page, intent)
+    case 'Attack': return intent.target === 'ender-dragon' ? strikeDragon(page, intent.target) : attack(page, intent)
     case 'Craft': return craft(page, intent)
     case 'Smelt': return smelt(page, intent)
     case 'Select': return select(page, intent)
     case 'Wait': return wait(page, intent)
   }
 }
+
+const execute = async (page: Page, intent: AutopilotIntent): Promise<Acted> =>
+  intent._tag === 'UseItem' ? useItem(page) : { outcome: await act(page, intent) }
 
 export type AutopilotRun =
   | { readonly finished: true; readonly intents: ReadonlyArray<string> }
@@ -44,11 +47,12 @@ export const runAutopilot = async (
   const deadline = Date.now() + limits.timeoutMs
   const intents: string[] = []
   let memory = startAutopilot(objective, RandomSeed(20260728))
-  let outcome: AutopilotOutcome | undefined
+  let acted: Acted | undefined
   // Every pass either returns or appends an intent, so `maxIntents` bounds the loop. The limits
   // are checked after deciding, so a goal reached by the last intent still counts.
   for (;;) {
-    const decision = decideAutopilot(memory, await autopilotObservation(page), outcome)
+    const seen = acted?.seen ?? await autopilotObservation(page)
+    const decision = decideAutopilot(memory, seen, acted?.outcome)
     if (decision._tag === 'Finished') return { finished: true, intents }
     if (decision._tag === 'GaveUp') {
       const detail = decision.reason === 'ActionFailed' ? ` ${JSON.stringify(decision.outcome)}` : ''
@@ -58,6 +62,6 @@ export const runAutopilot = async (
     if (Date.now() >= deadline) return { finished: false, intents, reason: 'deadline' }
     memory = decision.memory
     intents.push(decision.intent._tag)
-    outcome = await execute(page, decision.intent)
+    acted = await execute(page, decision.intent)
   }
 }
