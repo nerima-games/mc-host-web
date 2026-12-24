@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { AutopilotIntent, AutopilotOutcome } from '@nerima-games/mx-gameplay'
 
-import { ensurePointerLock, feet, horizontalDistance, lookAtPoint, walkTo, type Point } from '../navigate'
+import { EYE_HEIGHT, ensurePointerLock, feet, horizontalDistance, lookAtPoint, walkTo, type Point } from '../navigate'
 import { autopilotObservation, totalItems } from './observation'
 import { centreOf } from './screen'
 
@@ -72,11 +72,45 @@ export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<A
   return { _tag: 'Completed' }
 }
 
+/** The six neighbours a block can be placed against, the one below first. */
+const NEIGHBOURS = [[0, -1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0], [0, 1, 0]] as const
+const RAY_STEP = 0.02
+
+const cellKey = ({ x, y, z }: Point): string =>
+  `${String(Math.floor(x))},${String(Math.floor(y))},${String(Math.floor(z))}`
+
+/**
+ * A point to right click so that the block lands in `target`: just inside a neighbour whose face
+ * the eye reaches through `target`. The top face of the block below when no face qualifies.
+ */
+const placementAim = async (page: Page, target: Point): Promise<Point> => {
+  const from = await feet(page)
+  const eye = { x: from.x, y: from.y + EYE_HEIGHT, z: from.z }
+  const solid = new Set((await autopilotObservation(page)).blocks.map(({ position }) => cellKey(position)))
+  const aimAt = ([dx, dy, dz]: (typeof NEIGHBOURS)[number]): Point =>
+    ({ x: target.x + 0.5 + dx * 0.51, y: target.y + 0.5 + dy * 0.51, z: target.z + 0.5 + dz * 0.51 })
+  const face = NEIGHBOURS.find((offset) => {
+    const [dx, dy, dz] = offset
+    const neighbour = cellKey({ x: target.x + dx, y: target.y + dy, z: target.z + dz })
+    if (!solid.has(neighbour)) return false
+    const point = aimAt(offset)
+    const delta = { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z }
+    const steps = Math.ceil(Math.hypot(delta.x, delta.y, delta.z) / RAY_STEP)
+    let previous = cellKey(eye)
+    for (let step = 1; step <= steps; step += 1) {
+      const t = step / steps
+      const cell = cellKey({ x: eye.x + delta.x * t, y: eye.y + delta.y * t, z: eye.z + delta.z * t })
+      if (solid.has(cell)) return cell === neighbour && previous === cellKey(target)
+      previous = cell
+    }
+    return false
+  })
+  return aimAt(face ?? NEIGHBOURS[0])
+}
+
 export const place = async (page: Page, intent: Intent<'Place'>): Promise<AutopilotOutcome> => {
-  const { x, y, z } = intent.target
   await ensurePointerLock(page)
-  // The top face of the block below the target cell.
-  await lookAtPoint(page, { x: x + 0.5, y: y - 0.01, z: z + 0.5 })
+  await lookAtPoint(page, await placementAim(page, intent.target))
   await rightClick(page)
   return await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS)
     ? { _tag: 'Completed' }

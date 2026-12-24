@@ -21,21 +21,75 @@ vi.mock('@nerima-games/mx-ui', async (importOriginal) => ({
 
 import { createHostLoading } from '../apps/web/entrypoints/host-boot'
 import { createHostStartup } from '../apps/web/entrypoints/host-startup-errors'
+import { ASSET_MISSING_EVENT } from '../apps/web/music-assets'
 
-const makeStartup = () => {
-  const reload = vi.fn()
-  const assign = vi.fn()
-  const document = { body: { getAttribute: () => 'session' } } as unknown as Document
-  const window = { addEventListener: () => {}, location: { reload, assign } } as unknown as globalThis.Window & typeof globalThis
-  const parent = { hidden: true } as unknown as HTMLElement
-  const startup = createHostStartup({ document, window, parent, version: '1.0.0', worldSeed: 1 })
-  return { startup, reload, assign, parent }
+type Environment = {
+  /** False makes the storage probe fail as a browser that blocks site data does. */
+  readonly storageWorks?: boolean
+  readonly rememberedChoice?: boolean
+  readonly publishedVersion?: string
+  readonly language?: 'ja' | 'en'
 }
 
-const hooks = (save: () => Promise<void>, exportWorld = async (): Promise<Result.Result<void, string>> => Result.succeed(undefined)) =>
-  ({ save, stop: vi.fn(), lastSavedAtMillis: () => undefined, worldName: () => 'World', exportWorld })
+const makeStartup = (environment: Environment = {}) => {
+  const reload = vi.fn()
+  const assign = vi.fn()
+  const events = new EventTarget()
+  const choices = new Map(environment.rememberedChoice === true ? [['key', 'true']] : [])
+  const factory = {
+    open: () => {
+      if (environment.storageWorks === false) throw new Error('blocked')
+      const request = { result: { close: () => {} }, onsuccess: undefined as undefined | (() => void), onerror: undefined }
+      queueMicrotask(() => request.onsuccess?.())
+      return request
+    },
+    deleteDatabase: () => {},
+  }
+  const document = {
+    body: { getAttribute: () => 'session' },
+    documentElement: { lang: environment.language ?? 'ja' },
+    createElement: () => ({ getContext: () => ({ getExtension: () => null }) }),
+  } as unknown as Document
+  const window = {
+    addEventListener: events.addEventListener.bind(events),
+    location: { reload, assign },
+    indexedDB: factory,
+    sessionStorage: { getItem: () => choices.get('key') ?? null, setItem: (_key: string, value: string) => { choices.set('key', value) } },
+    setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+    clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+    setInterval: (run: () => void, ms: number) => setInterval(run, ms),
+    clearInterval: (id: ReturnType<typeof setInterval>) => clearInterval(id),
+    fetch: async () => ({ ok: true, json: async () => ({ version: environment.publishedVersion ?? '1.0.0' }) }),
+  } as unknown as { top: unknown; self: unknown } & globalThis.Window & typeof globalThis
+  Object.assign(window, { top: window, self: window })
+  const parent = { hidden: true } as unknown as HTMLElement
+  const startup = createHostStartup({ document, window, parent, version: '1.0.0', worldSeed: 1 })
+  return { startup, reload, assign, parent, emit: (event: Event) => events.dispatchEvent(event) }
+}
 
-afterEach(() => { vi.unstubAllGlobals() })
+/** Chooses "play without saving", as a browser that blocks storage leads the player to. */
+const playInMemory = async (environment: Environment = {}) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const made = makeStartup({ ...environment, storageWorks: false })
+  const chosen = made.startup.check()
+  await vi.waitFor(() => expect(views.startup?.render).toHaveBeenCalledWith({ kind: 'storage' }))
+  views.startup?.callbacks.playWithoutSaving()
+  await expect(chosen).resolves.toEqual({ kind: 'memory' })
+  return made
+}
+
+const hooks = (save: () => Promise<void>, exportWorld = async (): Promise<Result.Result<void, string>> => Result.succeed(undefined)) => {
+  const release = vi.fn()
+  return { save, stop: vi.fn(), lastSavedAtMillis: () => 0, worldName: () => 'World', exportWorld, hold: vi.fn(() => release), release }
+}
+
+afterEach(() => {
+  views.startup = undefined
+  views.quit = undefined
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('host startup errors', () => {
   it('keeps the page and shows the S13 failure when saving before a reload fails', async () => {
@@ -69,8 +123,8 @@ describe('host startup errors', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
-  it('keeps a crashed session alive for a retry when its save fails', async () => {
-    const { startup, reload } = makeStartup()
+  it('keeps a crashed session alive for a retry when its save fails, then leaves for the title', async () => {
+    const { startup, assign, reload } = makeStartup()
     const save = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('quota')).mockResolvedValue()
     const session = hooks(save)
     startup.attachSession(session)
@@ -80,7 +134,8 @@ describe('host startup errors', () => {
     expect(session.stop).not.toHaveBeenCalled()
 
     views.quit?.callbacks.retry()
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith('./'))
+    expect(reload).not.toHaveBeenCalled()
     expect(session.stop).toHaveBeenCalledTimes(1)
   })
 
@@ -123,6 +178,113 @@ describe('host startup errors', () => {
     startup.attachSession(session)
 
     expect(session.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a new version', (made: ReturnType<typeof makeStartup>) => { made.emit(new Event('vite:preloadError')); views.startup?.callbacks.saveAndReload() }],
+    ['a crash', (made: ReturnType<typeof makeStartup>) => { made.startup.crash('unexpected') }],
+  ])('offers the export instead of leaving a world held in memory after %s', async (_name, trigger) => {
+    const made = await playInMemory()
+    const save = vi.fn<() => Promise<void>>().mockResolvedValue()
+    const session = hooks(save)
+    made.startup.attachSession(session)
+
+    trigger(made)
+
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'failed', reason: '保存されません', lastSave: '—' })))
+    expect(save).not.toHaveBeenCalled()
+    expect(session.stop).not.toHaveBeenCalled()
+    expect(made.reload).not.toHaveBeenCalled()
+    expect(made.assign).not.toHaveBeenCalled()
+
+    views.quit?.callbacks.exportThenQuit()
+    await vi.waitFor(() => expect(made.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    expect(made.reload).not.toHaveBeenCalled()
+  })
+
+  it('says why a world held in memory cannot be saved in the page language', async () => {
+    const { startup } = await playInMemory({ language: 'en' })
+    startup.attachSession(hooks(async () => {}))
+    startup.crash('unexpected')
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Not saving' })))
+  })
+
+  it.each([
+    ['uses storage that works again despite the earlier choice', true, 'indexeddb'],
+    ['keeps the earlier choice while storage is still blocked', false, 'memory'],
+  ])('%s', async (_name, storageWorks, kind) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { startup } = makeStartup({ rememberedChoice: true, storageWorks })
+    await expect(startup.check()).resolves.toMatchObject({ kind })
+    expect(views.startup?.render).not.toHaveBeenCalled()
+  })
+
+  it('holds the game under an error screen, also for a session attached afterwards', () => {
+    const made = makeStartup()
+    const running = hooks(async () => {})
+    made.startup.attachSession(running)
+    made.emit(new Event('vite:preloadError'))
+    expect(running.hold).toHaveBeenCalledOnce()
+    expect(running.release).not.toHaveBeenCalled()
+
+    const late = hooks(async () => {})
+    made.startup.attachSession(late)
+    expect(late.hold).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['unexpected errors', () => Object.assign(new Event('error'), { error: new Error('boom') })],
+    ['unhandled rejections', () => new Event('unhandledrejection')],
+  ])('shows the crash screen for %s', async (_name, event) => {
+    const made = makeStartup()
+    const save = vi.fn<() => Promise<void>>().mockResolvedValue()
+    made.startup.attachSession(hooks(save))
+    made.startup.watchUncaughtErrors()
+
+    made.emit(event())
+
+    expect(views.startup?.render).toHaveBeenCalledWith(expect.objectContaining({ kind: 'crash' }))
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce())
+  })
+
+  it('pauses while the graphics context is lost and crashes only if it stays lost', () => {
+    vi.useFakeTimers()
+    const { startup } = makeStartup()
+    const session = hooks(async () => {})
+    startup.attachSession(session)
+    const canvas = new EventTarget()
+    startup.watchContextLoss(canvas as HTMLCanvasElement)
+
+    canvas.dispatchEvent(new Event('webglcontextlost'))
+    expect(session.hold).toHaveBeenCalledExactlyOnceWith('restoring-display')
+    canvas.dispatchEvent(new Event('webglcontextrestored'))
+    expect(session.release).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(60_000)
+    expect(views.startup?.render).not.toHaveBeenCalled()
+
+    canvas.dispatchEvent(new Event('webglcontextlost'))
+    vi.advanceTimersByTime(60_000)
+    expect(views.startup?.render).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'crash', details: expect.objectContaining({ error: 'context-lost' }),
+    }))
+  })
+
+  it.each([
+    ['another version is published', '2.0.0', 1],
+    ['the same version is published', '1.0.0', 0],
+  ])('treats a missing sound as an update only when %s', async (_name, publishedVersion, shown) => {
+    const made = makeStartup({ publishedVersion })
+    made.emit(new Event(ASSET_MISSING_EVENT))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(views.startup?.render).toHaveBeenCalledTimes(shown)
+  })
+
+  it('offers the update on the title when another version is published', async () => {
+    vi.useFakeTimers()
+    const { startup } = makeStartup({ publishedVersion: '2.0.0' })
+    startup.watchVersion()
+    await vi.waitFor(() => expect(views.startup?.render).toHaveBeenCalledExactlyOnceWith({ kind: 'outdated' }))
   })
 
   it.each([

@@ -1,9 +1,9 @@
 import { Result } from 'effect'
 import type { ItemType } from '@nerima-games/mc-kernel'
-import { emptyFurnaceState, furnaceState, itemStack, type FurnaceState } from '@nerima-games/mc-sim'
+import { emptyFurnaceState, furnaceState, itemStack, VANILLA_SMELTING_RECIPES, type FurnaceState } from '@nerima-games/mc-sim'
 import { planFurnaceAdvance } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
-import { advanceFurnaceRuntime } from '../apps/web/furnace-runtime'
+import { advanceFurnaceRuntime, furnaceExperience } from '../apps/web/furnace-runtime'
 
 // Fixture literals are in-range stack counts, a valid furnace snapshot and finite non-negative seconds.
 const stackOf = (item: ItemType, count: number) => Result.getOrThrow(itemStack(item, count))
@@ -57,5 +57,31 @@ describe('furnace web runtime', () => {
     expect(outcome.changed).toBe(false)
     expect(outcome.advancedSecs).toBe(0)
     expect(outcome.deferredSecs).toBe(1)
+  })
+})
+
+describe('furnace experience', () => {
+  it('pays the recipe value for every removed item', () => {
+    expect(furnaceExperience('gold_ingot', 3, 0)).toBe(3)
+    expect(furnaceExperience('iron_ingot', 10, 0.99)).toBe(7)
+    expect(furnaceExperience('gold_ingot', 0, 0)).toBe(0)
+  })
+
+  it('turns the fractional part into the chance of one more point', () => {
+    // Three iron ingots are worth 2.1.
+    expect(furnaceExperience('iron_ingot', 3, 0.09)).toBe(3)
+    expect(furnaceExperience('iron_ingot', 3, 0.11)).toBe(2)
+  })
+
+  it('pays nothing for an item no recipe smelts into', () => {
+    expect(furnaceExperience('dirt', 64, 0)).toBe(0)
+  })
+
+  // The host derives experience from the output item alone, so recipes sharing an output must agree.
+  it('has one experience value per smelting output', () => {
+    for (const recipe of VANILLA_SMELTING_RECIPES) {
+      const same = VANILLA_SMELTING_RECIPES.filter((other) => other.output.item === recipe.output.item)
+      expect(new Set(same.map((other) => other.experience)).size, recipe.output.item).toBe(1)
+    }
   })
 })

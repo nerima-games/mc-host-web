@@ -7,6 +7,7 @@ import type { InputAction } from '@nerima-games/mc-render'
 import type { Vitals } from '@nerima-games/mc-sim'
 import type { H5aMovementContext, H5aMovementFrameInput, H5aMovementResult } from './h5a-context'
 import { hasJoinedAtBoot } from '../entrypoints/host-multiplayer'
+import { applyMovementAbilities } from './basic-controls'
 
 /**
  * Whether the vitals moved the way the survival-hunger tick reports work:
@@ -20,6 +21,11 @@ export const vitalsChangedByHunger = (before: Vitals, after: Vitals): boolean =>
   || after.saturation !== before.saturation
   || after.exhaustion !== before.exhaustion
   || after.foodTimerSecs < before.foodTimerSecs
+
+const vitalsChangedOnlyContinuously = (before: Vitals, after: Vitals): boolean =>
+  after.healthPoints === before.healthPoints
+  && after.hungerPoints === before.hungerPoints
+  && after.saturation === before.saturation
 
 export const movementInput = (
   mounted: boolean,
@@ -58,7 +64,15 @@ export const runTickPlayerMovement = (
     Math.floor(poseBeforeFrame.feetPosition.z),
   )))
   // Chunk-store block IDs belong to the registered block vocabulary.
-  const canSwim = mountedVehicle === undefined && !dead
+  const abilities = yield* applyMovementAbilities(context.simState, {
+    held: frame.held,
+    dead,
+    mounted: mountedVehicle !== undefined,
+    creative: context.isCreativeMode,
+    multiplayer: context.multiplayer !== undefined,
+  })
+  // A flying player is not affected by water.
+  const canSwim = mountedVehicle === undefined && !dead && !abilities.flying
   const feetInWater = canSwim
     && feetReading._tag === 'Block'
     && Result.getOrThrow(context.blockTypeOfId(feetReading.block)) === 'water'
@@ -93,7 +107,7 @@ export const runTickPlayerMovement = (
   // which is the same gate mc-physics's own (unused-by-mc-sim)
   // applyMovementInput encodes for `input.sprint && forward > 0`.
   const sprinting = mountedVehicle === undefined && !context.state.swimmingState.get().active
-    && movementForward > 0 && frame.held('sprint') > 0
+    && movementForward > 0 && frame.held('sprint') > 0 && !abilities.sneaking
   Effect.runSync(
     Ref.set(context.simState.physicsConfig, dead || mountedVehicle !== undefined || context.state.swimmingState.get().active
       ? Option.none()
@@ -237,7 +251,7 @@ export const runTickPlayerMovement = (
     Effect.runSync(Ref.set(context.simState.velocity, { x: BlocksPerSecond(0), y: BlocksPerSecond(0), z: BlocksPerSecond(0) }))
   }
   if (swimmingTick.drowningDamagePoints > 0) {
-    context.applyPlayerDamage({ amount: swimmingTick.drowningDamagePoints, cause: 'generic' })
+    context.applyPlayerDamage({ amount: swimmingTick.drowningDamagePoints, cause: 'drowning' })
     context.markSessionDirty()
   }
   if (mountedVehicle !== undefined) {
@@ -259,7 +273,9 @@ export const runTickPlayerMovement = (
   // entities stage (hostile contact, explosions). A death there has no other handler.
   if (multiplayer === undefined) {
     if (vitalsBeforeFrame.healthPoints > 0 && vitalsAfterFrame.healthPoints <= 0) context.handleLocalPlayerDeath()
-    if (vitalsChangedByHunger(vitalsBeforeFrame, vitalsAfterFrame)) context.markSessionDirty()
+    if (vitalsChangedByHunger(vitalsBeforeFrame, vitalsAfterFrame)) {
+      context.markSessionDirty(vitalsChangedOnlyContinuously(vitalsBeforeFrame, vitalsAfterFrame) ? 'continuous' : undefined)
+    }
   }
 
   const activeEntities = Effect.runSync(context.world.entities.entities)

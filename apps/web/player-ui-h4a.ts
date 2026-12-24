@@ -20,7 +20,7 @@ import {
   type MiningProgressState,
 } from '@nerima-games/mx-gameplay'
 import type { DeathSite } from './death-marker'
-import { deathDropsFromPlayerStorage } from './player-death'
+import { deathDropsFromPlayerStorage, recordDroppedItemMetadata } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
 import type { PointerStateController } from './pointer-state'
@@ -143,18 +143,7 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     dropped.forEach((entity, index) => {
       const drop = drops[index]
       if (drop === undefined) return
-      context.droppedItemMetadata.set(context.droppedItemMetadataKey(dimension, String(entity.id)), {
-        ...(drop.customName === undefined ? {} : { customName: drop.customName }),
-        ...(drop.enchantments === undefined
-          ? {}
-          : {
-              enchantedItem: {
-                item: drop.item,
-                durability: drop.durability ?? null,
-                enchantments: drop.enchantments,
-              },
-            }),
-      })
+      recordDroppedItemMetadata(context.droppedItemMetadata, context.droppedItemMetadataKey(dimension, String(entity.id)), drop)
     })
   }
   storage.inventory.slots.forEach((_stack, index) => {
@@ -233,6 +222,11 @@ export type PauseSaveQuitFailure = {
   readonly cause: ReadonlyArray<unknown>
 }
 
+const RESTORING_DISPLAY_MESSAGE: Readonly<Record<PlayerSettingsV1['language'], string>> = {
+  ja: '画面を復元しています',
+  en: 'Restoring the display',
+}
+
 type PauseButton = DomInteractiveElement & Pick<HTMLElement, 'getAttribute' | 'hasAttribute'>
 
 export type PlayerPauseContext<Button extends PauseButton> = {
@@ -286,6 +280,12 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   readonly closeSettings: () => void
   readonly reportError: (message: string) => void
   readonly clearError: () => void
+  /**
+   * Pauses the session and takes no input for the pause menu until every hold
+   * is released, for while a screen covers the game. Releasing leaves the
+   * session paused.
+   */
+  readonly hold: (notice?: 'restoring-display') => () => void
   readonly destroy: () => void
 } => {
   let disposed = false
@@ -294,6 +294,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   if (pointerLockUsed) context.pointer.send({ _tag: 'LockChanged', locked: true })
   let resumePending = false
   let settingsOpen = false
+  let holds = 0
   const createdButtons: Array<Button> = []
   function createElement(tag: 'button'): Button
   function createElement(tag: 'input'): DomInputElement
@@ -372,7 +373,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   }
   const resume = (): void => {
     render()
-    if (resumePending || !context.getPaused()) return
+    if (holds > 0 || resumePending || !context.getPaused()) return
     resumePending = true
     if (!pointerLockUsed || context.document.pointerLockElement === context.canvas) {
       context.deferToFrameBoundary(finishResume)
@@ -427,7 +428,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
         }
       } else if (settingsOpen) {
         settingsOpen = false
-        context.parent.inert = false
+        context.parent.inert = holds > 0
       } else if (!context.getPaused()) {
         // Escape is handled in the frame tick; the overlay must never be visible before paused.
         pause(false)
@@ -484,7 +485,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     failResume(event)
   }
   const handleTab: EventListener = (event) => {
-    if (disposed || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
+    if (disposed || holds > 0 || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
       || !('code' in event) || event.code !== 'Tab') return
     const actions = [resumeButton, settingsButton, saveQuitButton].filter((button) => !button.hasAttribute('disabled'))
     const first = actions[0]
@@ -504,7 +505,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   render()
   return {
     handleEscape: () => {
-      if (disposed) return
+      if (disposed || holds > 0) return
       // Keyboard Escape never gets here while settings is open: the dialog's
       // capture listener stops it before the input service's window listener.
       // A gamepad Escape does, and closes the dialog; its onClose calls
@@ -525,12 +526,37 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       view.handleEscape()
     },
     closeSettings: () => {
-      context.parent.inert = false
+      context.parent.inert = holds > 0
       if (settingsOpen) view.handleEscape()
       else render()
     },
     reportError,
     clearError,
+    hold: (notice) => {
+      if (disposed) return () => {}
+      holds += 1
+      resumePending = false
+      if (context.settingsView.isOpen()) context.settingsView.close()
+      // Not `pause`: it would close an open gameplay screen instead of pausing,
+      // and it refuses a dead player, while a covered game has to stop either way.
+      if (!context.getPaused()) applyPaused(true)
+      render()
+      context.parent.inert = true
+      if (context.document.pointerLockElement === context.canvas) {
+        context.pointer.send({ _tag: 'ReleaseForUi' })
+        context.document.exitPointerLock()
+      }
+      const message = notice === undefined ? undefined : RESTORING_DISPLAY_MESSAGE[context.getPlayerSettings().language]
+      if (message !== undefined) reportError(message)
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        holds -= 1
+        if (message !== undefined) clearError()
+        context.parent.inert = holds > 0
+      }
+    },
     destroy: () => {
       disposed = true
       context.document.removeEventListener('pointerlockchange', pointerLockChanged)

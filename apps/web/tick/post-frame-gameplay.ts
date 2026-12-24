@@ -10,7 +10,9 @@ import {
   drainBlockUseResults,
   drainBowKnockbacks,
   drainItemUseResults,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  DroppedItemOwnerSnapshotSchema,
   drainMobDrops,
   drainMobExperience,
   isBucketItem,
@@ -28,7 +30,6 @@ import {
   resolveTargetedBlock,
   DEFAULT_BLOCK_REACH,
   resolveBedSleep,
-  spawnMobDrops,
   targetedRightClickRoute,
   useBucket,
   type FishingRod,
@@ -61,7 +62,7 @@ import {
   type SleepCommand,
 } from '@nerima-games/mc-server/shared'
 import { REDSTONE_PLACEMENT_ITEMS } from '../qa-fixtures'
-import { playAudioEvent } from '../audio-runtime'
+import { playAudioEvent, playMobDeaths } from '../audio-runtime'
 import type {
   H5cFramePresentationContext,
   H5cFramePresentationInput,
@@ -1185,7 +1186,7 @@ export const runTickPostFrameGameplay = (
         }
         if (applied.changed) {
           furnaceStates.set(key, { ...furnace, state: applied.state })
-          markSessionDirty()
+          markSessionDirty(result.plan.smeltedCount > 0 || result.plan.fuelConsumed > 0 ? undefined : 'continuous')
           if (h5aState.inventoryOpen.get() && inventoryMode() === 'furnace') renderPlayerUi()
         }
       }
@@ -1269,7 +1270,8 @@ export const runTickPostFrameGameplay = (
       const advanced = yield* brewingService.advance(deltaSecs).pipe(
         Effect.provideService(WorldCommitCoordinator, targeting.coordinator),
       )
-      if (advanced.brewed > 0 || advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty()
+      if (advanced.brewed > 0 || advanced.state.fuelCharges !== before.fuelCharges) markSessionDirty()
+      else if (advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty('continuous')
       renderBrewingUi()
     }
   }
@@ -1277,9 +1279,31 @@ export const runTickPostFrameGameplay = (
   const mobDrops = multiplayer === undefined
     ? Effect.runSync(drainMobDrops(gameplayState))
     : []
-  if (mobDrops.length > 0) {
-    Effect.runSync(spawnMobDrops(entityManager, mobDrops))
-    markSessionDirty()
+  // Gameplay appends every drop to this owner, including the mob loot it also
+  // publishes above, so items enter the world from the owner alone.
+  if (multiplayer === undefined) {
+    const dropped = yield* targeting.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema).pipe(Effect.orDie)
+    if (dropped.state.items.length > 0) {
+      // Clear first: every spawn commits the entities owner and moves the world revision.
+      yield* targeting.coordinator.commit({
+        expectedRevision: dropped.revision,
+        expectedDimensions: [],
+        changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { items: [] } }],
+      }).pipe(Effect.orDie)
+      yield* spawnDroppedItems(entityManager, dropped.state.items.map(
+        ({ feetPosition, dimension, behaviour: { item, count, durability, customName, itemComponents, enchantments } }) => ({
+          item,
+          count,
+          durability,
+          ...(customName === undefined ? {} : { customName }),
+          ...(itemComponents === undefined ? {} : { itemComponents }),
+          ...(enchantments === undefined ? {} : { enchantments }),
+          at: feetPosition,
+          ...(dimension === undefined ? {} : { dimension }),
+        }),
+      )).pipe(Effect.orDie)
+      markSessionDirty()
+    }
   }
   for (const drop of mobDrops) {
     increment(state.nextMobDropId)
@@ -1288,6 +1312,7 @@ export const runTickPostFrameGameplay = (
   const mobExperience = multiplayer === undefined
     ? Effect.runSync(drainMobExperience(gameplayState))
     : []
+  playMobDeaths(adapters.audio, [...mobDrops, ...mobExperience])
   for (const event of mobExperience) {
     const currentVitals = Effect.runSync(world.vitals.snapshot)
     Effect.runSync(world.vitals.restore(addVitalsExperience(currentVitals, ExperienceDelta(event.amount))))

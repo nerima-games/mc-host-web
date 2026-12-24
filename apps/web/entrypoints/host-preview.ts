@@ -36,6 +36,13 @@ type HostPreviewContext = {
   readonly disposeRuntime: () => void
 }
 
+// The preview only logs a failed frame before it stops the loop, which would
+// leave a frozen game with no screen. An interrupt is the preview stopping.
+export const reportFrameFailure = <A, E>(frame: Effect.Effect<A, E>, failBoot: HostBootFailure): Effect.Effect<A, E> =>
+  frame.pipe(Effect.tapCause((cause) => Effect.sync(() => {
+    if (!Cause.hasInterruptsOnly(cause)) failBoot('a frame failed', Cause.squash(cause))
+  })))
+
 export const startHostPreview = async (context: HostPreviewContext): Promise<() => Promise<void>> => {
   const preview = Effect.runSync(makeBrowserPreview({
     container: context.container,
@@ -80,7 +87,7 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
         document.body.setAttribute('data-mc-compose-boot', 'stopped')
       })
       return {
-        frame: () => context.tick,
+        frame: () => reportFrameFailure(context.tick, context.failBoot),
         stop: Effect.sync(() => {
           context.frameBoundary.close()
           window.clearInterval(hiddenNetworkPump)

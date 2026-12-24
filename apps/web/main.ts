@@ -190,7 +190,7 @@ import { createPointerStateController } from './pointer-state'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
-import { makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
+import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
@@ -303,6 +303,8 @@ import {
 import {
   makePlatformAdapters,
 } from './platform-adapters'
+import { createHostPerspective } from './perspective-camera'
+import { cellSolidity } from './tick/basic-controls'
 import {
   makeHostServiceContext,
   type GameplayCommitServices,
@@ -1194,6 +1196,8 @@ const bootGame = async (
       resetSimState,
       presentWeather,
       queueEndAudio,
+      audio,
+      endDragonPosition,
       craftingStaleRetryLimit: CRAFTING_STALE_RETRY_LIMIT,
     },
     callbacks: {
@@ -1266,11 +1270,13 @@ const bootGame = async (
   // -------------------------------------------------------------------------
 
   const screenshotDrawPort = makeScreenshotDrawPort(adapters.worldRenderer, screenshots.runtime)
+  const perspective = createHostPerspective(canvas)
+  adapters.bindPerspectiveToggle(perspective.cycle)
 
   const composed = await composeHostStages({
         services,
         renderQuality: adapters.renderQuality,
-        draw: screenshotDrawPort,
+        draw: perspective.drawPort(screenshotDrawPort, cellSolidity(isGameplayBlockSolid)),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
         simState,
@@ -1320,7 +1326,11 @@ const bootGame = async (
     return heldToolScale
   })
   let heldToolView: HeldToolViewEncoded = { kind: 'none' }
-  adapters.setReadHeldTool(() => ({ view: heldToolView, spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS }))
+  adapters.setReadHeldTool(() => ({
+    // The held tool is drawn on the camera, so only the first-person view has a hand to hold it.
+    view: perspective.current() === 'first' ? heldToolView : { kind: 'none' },
+    spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS,
+  }))
   const refreshHeldTool = Effect.gen(function* () {
     const player = yield* world.player.snapshot
     const storage = yield* world.inventory.storageSnapshot
@@ -1396,6 +1406,7 @@ const bootGame = async (
     () => Effect.runSync(browserClock.monotonicSecs),
   )
   const storageFocusState = createHostStorageFocusState()
+  const automaticSave = automaticSaveOf(__PERF_DEBUG__, window.location.search, hostSaveIndicator.automatic)
   const inventoryRuntime = createPlayerUiRuntime({
     deferToFrameBoundary,
     document,
@@ -1406,6 +1417,7 @@ const bootGame = async (
     swimmingHud,
     documentBody: document.body,
     touchAvailable,
+    isOverlayOpen: gameplayOverlay.isOpen,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
     craftingTableView,
@@ -1554,7 +1566,7 @@ const bootGame = async (
       saveHold === undefined ? () => saveCoordinator.requestSave() : async () => { await saveHold.wait(); await saveCoordinator.requestSave() },
       savingSuspended,
     ),
-    automaticSave: hostSaveIndicator.automatic,
+    automaticSave,
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
   })
@@ -1789,7 +1801,7 @@ const bootGame = async (
     distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
     attachment: () => currentChunkContext.renderAttachment,
   })
-  const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty() }) : []
+  const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty(), saveCoordinator, dimensionContext: (dimension) => dimensionContexts.get(dimension) }) : []
   const hostFrame = createHostFrameState()
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
   const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))
@@ -1925,7 +1937,7 @@ const bootGame = async (
     window,
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
-    requestAutomaticFlush: () => hostSaveIndicator.automatic(requestBackgroundFlush),
+    requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
     disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
@@ -2005,7 +2017,7 @@ const bootGame = async (
       survivalHunger: gameplayState.survivalHunger,
       playerIsDead,
       handleLocalPlayerDeath,
-      markSessionDirty: () => markSessionDirty(),
+      markSessionDirty: (change) => markSessionDirty(change),
       syncTouchControls,
       setInventoryOpen,
       setBrewingOpen,
@@ -2252,7 +2264,7 @@ const bootGame = async (
       ticksTotal: hostFrame.ticksTotal,
       firstFrameSecs: FIRST_FRAME_SECS,
       clampDelta,
-      markSessionDirty: () => markSessionDirty(),
+      markSessionDirty: (change) => markSessionDirty(change),
       paused: () => paused,
       h5a: h5aTickContext,
       h5b: h5bTickContext,
@@ -2316,6 +2328,7 @@ const bootGame = async (
     lastSavedAtMillis: hostSaveIndicator.lastSavedAt,
     worldName: () => sessionMetadata.name,
     exportWorld,
+    hold: pauseMenu.hold,
   })
   } finally {
     disposeEarlyQa?.()

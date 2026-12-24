@@ -115,6 +115,7 @@ describe('touch controls presentation', () => {
     playing: true,
     dead: false,
     inventoryOpen: false,
+    overlayOpen: false,
     paused: false,
   }
 
@@ -127,6 +128,7 @@ describe('touch controls presentation', () => {
     { playing: false },
     { dead: true },
     { inventoryOpen: true },
+    { overlayOpen: true },
     { paused: true },
   ])('is hidden and inert for $key', (override) => {
     expect(touchControlsPresentation({ ...playable, ...override })).toStrictEqual({
