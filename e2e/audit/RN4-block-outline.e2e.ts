@@ -69,17 +69,15 @@ test('the cracks grow while the block is mined and leave when the mining stops',
   await expect.poll(async () => outlinePixels(await faceOf(page))).toBeGreaterThan(EDGE_PIXELS * 2)
   await expect(canvas).toHaveAttribute('data-crack-stage', '0')
   const whole = await faceOf(page)
-  const crackPixels = async (): Promise<number> => {
-    const image = await faceOf(page)
-    return countPixels(image, (offset) => {
-      const distances = CRACK.map((level, channel) => whole.data[offset + channel]! - level)
-      const farthest = distances.reduce((best, distance, channel) =>
-        Math.abs(distance) > Math.abs(distances[best]!) ? channel : best, 0)
-      const distance = distances[farthest]!
-      const shift = (whole.data[offset + farthest]! - image.data[offset + farthest]!) * Math.sign(distance)
-      return shift > Math.abs(distance) * STAGE_TWO_OPACITY / 2
-    })
-  }
+  const crackPixels = (image: PNG): number => countPixels(image, (offset) => {
+    const distances = CRACK.map((level, channel) => whole.data[offset + channel]! - level)
+    const farthest = distances.reduce((best, distance, channel) =>
+      Math.abs(distance) > Math.abs(distances[best]!) ? channel : best, 0)
+    const distance = distances[farthest]!
+    const shift = (whole.data[offset + farthest]! - image.data[offset + farthest]!) * Math.sign(distance)
+    return shift > Math.abs(distance) * STAGE_TWO_OPACITY / 2
+  })
+  const stageOf = async (): Promise<number> => Number(await canvas.getAttribute('data-crack-stage'))
 
   await canvas.hover()
   await page.evaluate(() => {
@@ -87,25 +85,25 @@ test('the cracks grow while the block is mined and leave when the mining stops',
     document.dispatchEvent(new Event('pointerlockchange'))
   })
   await page.mouse.down({ button: 'left' })
-  let previous = 0
+  let earlier = { stage: 0, pixels: 0 }
   try {
-    for (const stage of [2, 4, 6]) {
-      await expect.poll(async () => Number(await canvas.getAttribute('data-crack-stage')), { intervals: [50], timeout: 60_000 })
-        .toBeGreaterThanOrEqual(stage)
-      let drawn = 0
-      await expect.poll(async () => {
-        drawn = await crackPixels()
-        return drawn
-      }, { message: `more cracks at stage ${String(stage)}` }).toBeGreaterThan(previous)
-      previous = drawn
-      await testInfo.attach(`stage ${String(stage)}`, { body: await page.screenshot(), contentType: 'image/png' })
+    for (const goal of [2, 4, 6]) {
+      await expect.poll(stageOf, { intervals: [50], timeout: 60_000 })
+        .toBeGreaterThanOrEqual(Math.max(goal, earlier.stage + 1))
+      // One picture for each stage: waiting for more pixels would let a later stage stand in for this one.
+      const picture = await page.screenshot({ clip: FACE })
+      const stage = await stageOf()
+      const pixels = crackPixels(PNG.sync.read(picture))
+      await testInfo.attach(`stage ${String(stage)}`, { body: picture, contentType: 'image/png' })
+      expect(pixels, `more cracks at stage ${String(stage)} than at stage ${String(earlier.stage)}`).toBeGreaterThan(earlier.pixels)
+      earlier = { stage, pixels }
     }
   } finally {
     await page.mouse.up({ button: 'left' })
   }
 
   await expect(canvas).toHaveAttribute('data-crack-stage', '0')
-  await expect.poll(crackPixels).toBeLessThan(previous / 4)
+  await expect.poll(async () => crackPixels(await faceOf(page))).toBeLessThan(earlier.pixels / 4)
 
   recordStateChanges(testInfo, await stateChangesOf(page))
 })
