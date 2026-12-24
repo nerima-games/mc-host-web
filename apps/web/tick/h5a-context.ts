@@ -44,6 +44,7 @@ export type H5aFrameInputResult = {
   readonly useTriggered: boolean
   readonly useHeld: boolean
   readonly dropRequest: DropRequest | undefined
+  readonly pickRequested: boolean
   readonly looked: boolean
 }
 

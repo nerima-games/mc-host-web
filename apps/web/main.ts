@@ -312,6 +312,7 @@ import {
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
 import { cellSolidity } from './tick/basic-controls'
+import { createHostPickBlock } from './tick/pick-block'
 import {
   makeHostServiceContext,
   type GameplayCommitServices,
@@ -2208,6 +2209,20 @@ const bootGame = async (
       },
       spawnDroppedItems,
     }
+    const hostPickBlock = createHostPickBlock({
+      gameplayState,
+      mode: isCreativeMode ? 'creative' : 'survival',
+      targetedBlock,
+      blockTypeOfId,
+      slots: world.inventory.snapshot.pipe(Effect.map((inventory) => inventory.slots), Effect.orDie),
+      selectedHotbarIndex: () => inventoryInteractionState.selectedHotbarIndex.get(),
+      selectHotbarIndex: (index) => inventoryInteractionState.selectedHotbarIndex.set(index),
+      metadata: { moveItemMetadata, deleteItemMetadata },
+      onPicked: () => {
+        markSessionDirty()
+        renderPlayerUi()
+      },
+    })
     const h5cTickContext: H5cTickContext = {
       h5a: h5aTickContext,
       h5b: h5bTickContext,
@@ -2236,6 +2251,7 @@ const bootGame = async (
         nearestVillagerForTrade,
         setTradeOpen,
         setInventoryOpen,
+        pickBlock: hostPickBlock,
         targetedBlock,
         bucketTargetedBlock,
         fishingEnvironmentAt,
@@ -2347,6 +2363,7 @@ const bootGame = async (
           heldUsePressed = pressed
           yield* setUseHeld(gameplayState, pressed)
         }
+        if (frame?.pickRequested === true) yield* hostPickBlock.request
       }),
       drainChunkRenderFaults: () => drainChunkRenderFaults([...dimensionContexts.values()]),
       updateDebugOverlay: debugOverlay.update,

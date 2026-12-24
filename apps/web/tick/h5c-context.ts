@@ -89,6 +89,7 @@ export type H5cTickContext = {
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
     readonly setTradeOpen: (open: boolean, villagerId?: string) => void
+    readonly pickBlock: import('./pick-block').HostPickBlock
     readonly targetedBlock: () => Effect.Effect<{
       readonly position: import('@nerima-games/mc-kernel').Position
       readonly adjacentPosition: import('@nerima-games/mc-kernel').Position

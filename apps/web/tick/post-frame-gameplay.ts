@@ -1174,6 +1174,7 @@ export const runTickPostFrameGameplay = (
 
   const itemUseResults = Effect.runSync(drainItemUseResults(gameplayState))
   for (const result of itemUseResults) {
+    if (yield* context.services.pickBlock.settle(result)) continue
     if ('action' in result && result.action === 'UseEmptyMap') {
       if (result.success) {
         markSessionDirty()

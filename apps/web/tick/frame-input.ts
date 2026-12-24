@@ -176,6 +176,9 @@ export const runTickFrameInput = (
     canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
   )
 
+  const pickRequested = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()
+    && Effect.runSync(inputApi.wasActionJustTriggered('pickBlock', frameInput))
+
   return {
     nowSecs,
     ...timing,
@@ -188,6 +191,7 @@ export const runTickFrameInput = (
     useTriggered,
     useHeld,
     dropRequest,
+    pickRequested,
     looked: false,
   }
 }
