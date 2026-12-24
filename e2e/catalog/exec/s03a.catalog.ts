@@ -4,7 +4,7 @@ import { ITEM_TYPES, maxStackCountForItem } from '@nerima-games/mc-kernel'
 import { STORAGE_NAMESPACE } from '../../../apps/web/storage-namespace'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
-import { openSave, waitForWorld } from './save-fixture'
+import { openSave, waitForWorld } from './sky-scene'
 
 type Slot = { readonly item: string; readonly count: number } | null | undefined
 
