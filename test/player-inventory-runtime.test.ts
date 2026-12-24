@@ -136,6 +136,7 @@ describe('player inventory runtime', () => {
         pitchRadians: 0,
       }),
       readBlockAt: () => Effect.succeed({ _tag: 'Unavailable' }),
+      readBlockWithStateAt: () => Effect.die(new Error('this test does not aim')),
       getEntitiesForExplosion: () => [],
       setBlockEffect: () => Effect.succeed(undefined),
       writeBlocks: () => Effect.succeed(undefined),
