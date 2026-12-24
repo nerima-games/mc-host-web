@@ -26,6 +26,7 @@ import { EYE_LEVEL_OFFSET, type GeneratedWorld, type MobBehaviour } from '@nerim
 import { Effect, Result } from 'effect'
 
 import { budgetedRendererStore, type DimensionChunkContext } from '../chunk-streaming'
+import { renderDaylight } from '../entity-lighting'
 import type { PlatformAdapters } from '../platform-adapters'
 import { trackChunkLightColor } from '../render-lighting'
 import { makeScreenshotRuntime, type ScreenshotRuntime } from '../screenshot'
@@ -169,9 +170,6 @@ export const createHostWeatherPresentation = (
     canvas.setAttribute('data-weather-remaining-secs', String(state.remainingSecs))
   }
 
-  const weatherDaylight = (timeOfDay: number): number =>
-    Math.max(0.08, Math.sin(Math.PI * 2 * (timeOfDay - 0.25)))
-
   // The eye-level and thunder-fallback offsets are arithmetic on PositionAxis
   // values; the brand check rejects a non-finite sum, and that failure reaches
   // the frame-failure path through runTickPostFrameGameplay.
@@ -201,7 +199,7 @@ export const createHostWeatherPresentation = (
     const renderPlan = yield* worldRenderer.weather.frame({
       mode: state.weather,
       intensity,
-      daylight: weatherDaylight(timeOfDay),
+      daylight: renderDaylight(timeOfDay),
       temperature: yield* temperatureAt(worldgenChunkStore, pose.feetPosition),
       seed: activeSeed,
       // The renderer plans sky, sun and fog from this every frame — see

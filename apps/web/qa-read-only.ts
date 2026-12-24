@@ -4,6 +4,7 @@ export const READ_ONLY_QA = [
   'perf.columns',
   'perf.chunks',
   'perf.meshes',
+  'hitFeedback.snapshot',
   'render.snapshotLighting',
   'gameplay.snapshot',
   'gameplay.autopilotObservation',

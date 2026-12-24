@@ -413,6 +413,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'perf.memory',
       'perf.columns',
       'redstone.powerAt',
+      'hitFeedback.snapshot',
       'world.terrain',
       'world.chunks',
       'world.travel',

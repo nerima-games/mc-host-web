@@ -59,6 +59,7 @@ import { type DimensionChunkContext } from '../apps/web/chunk-streaming'
 import { type H5aFrameInputResult, type H5aMovementResult } from '../apps/web/tick/h5a-context'
 import { type H5bPostFrameContext } from '../apps/web/tick/h5b-context'
 import { runTickPostFrame as runTickPostFrameEffect } from '../apps/web/tick/post-frame'
+import { type HitFeedbackSink } from '../apps/web/tick/hit-feedback'
 import {
   advanceWitherRuntime,
   damageRuntimeWither,
@@ -108,6 +109,8 @@ const isLegacyGameplayItemType = (
 
 const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
   const playedCues: string[] = []
+  const observedHits: Array<Parameters<HitFeedbackSink['observe']>[0]> = []
+  const damageDirections: Array<Parameters<HitFeedbackSink['playerHurt']>[0]> = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
@@ -313,6 +316,10 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     bowDamageWithEnchantments: gameplay.bowDamageWithEnchantments,
     advanceFootstepRuntime,
     audio: { play: (cueId) => { playedCues.push(cueId) } },
+    hitFeedback: {
+      observe: (event) => { observedHits.push(event) },
+      playerHurt: (direction) => { damageDirections.push(direction) },
+    },
     advanceWitherRuntime,
     damageRuntimeWither,
     advanceProjectileRuntime,
@@ -362,6 +369,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   return {
     context,
     playedCues,
+    observedHits,
+    damageDirections,
     lastMeleeHitAtSecs,
     coordinator,
     generated,
@@ -1518,5 +1527,95 @@ describe('tick post-frame processing', () => {
     expect(targetAfter?.feetPosition).toMatchObject({ x: 3.2, y: 64 })
     expect(targetAfter?.feetPosition.z).toBeCloseTo(-0.4, 12)
     expect(harness.sessionDirtyCount()).toBe(1)
+  })
+
+  it('reports a confirmed block break with the block that was there', async () => {
+    const harness = await makeContext(cell(false))
+    const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
+    }
+    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: stone, slotsBefore: [] })
+
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+
+    expect(harness.observedHits).toEqual([expect.objectContaining({
+      _tag: 'BlockBroken', tick: 5, block: stone, address: { dimension: 'overworld', position: { x: 0, y: 64, z: 1 } },
+    })])
+  })
+
+  it('reports an arrow from its launch, and every impact except one on the player', async () => {
+    const harness = await makeContext(cell(false))
+    const { world } = harness.context.h5a
+    Effect.runSync(world.inventory.add('bow', 1))
+    Effect.runSync(world.inventory.add('arrow', 1))
+    harness.context.state.projectileRuntimeState.set(initialProjectileRuntimeState())
+    const context = inOverworld(harness.context)
+    const movement = inOverworldMovement(harness.movement)
+    runTickPostFrame(context, { frame: { ...harness.input, raw: 0.25, useTriggered: true, useHeld: true }, movement, ticksTotal: 5 })
+    runTickPostFrame(context, { frame: harness.input, movement, ticksTotal: 6 })
+
+    const [arrow] = context.state.projectileRuntimeState.get().projectiles
+    expect(harness.observedHits).toEqual([expect.objectContaining({
+      _tag: 'ProjectileLaunched', tick: 6, projectile: 'arrow-1', shooter: 'player',
+      origin: { dimension: 'overworld', ...arrow?.arrow.position },
+    })])
+
+    harness.observedHits.length = 0
+    const point = position(PositionAxis(2.5), PositionAxis(65), PositionAxis(3))
+    const surface = {
+      point, normal: position(PositionAxis(0), PositionAxis(0), PositionAxis(1)), flightTimeSeconds: FixedDurationSecs(0.05),
+    }
+    const shot = { damage: 4, knockback: 0, velocity: { x: 0, y: 0, z: -4 } }
+    runTickPostFrame({
+      ...context,
+      advanceProjectileRuntime: (state) => ({
+        state,
+        impacts: [
+          { ...shot, projectileId: 'arrow-1', hit: { kind: 'entity', entityId: EntityId('player'), ...surface } },
+          { ...shot, projectileId: 'arrow-2', hit: { kind: 'block', ...surface } },
+          { ...shot, projectileId: 'arrow-3', hit: { kind: 'entity', entityId: EntityId('zombie-1'), ...surface } },
+        ],
+      }),
+    }, { frame: harness.input, movement, ticksTotal: 7 })
+
+    expect(harness.observedHits.map((event) => event._tag === 'ProjectileImpacted' ? [event.projectile, event.hit] : event)).toEqual([
+      ['arrow-2', { _tag: 'Block', address: { dimension: 'overworld', position: { x: 2, y: 65, z: 2 } } }],
+      ['arrow-3', { _tag: 'Entity', entity: 'zombie-1' }],
+    ])
+  })
+
+  it('reports the side of a hit that hurt, and nothing for blocked hits or damage without a source', async () => {
+    const harness = await makeContext(cell(false))
+    const { feetPosition, yawRadians } = Effect.runSync(harness.context.h5a.world.player.pose)
+    const behind = position(
+      PositionAxis(feetPosition.x + 3 * Math.sin(yawRadians)),
+      feetPosition.y,
+      PositionAxis(feetPosition.z + 3 * Math.cos(yawRadians)),
+    )
+    const source = EntityId('zombie-0')
+    const kind = EntityKind('zombie')
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.playerDamages, [
+      { _tag: 'HostileContact', source, kind, at: behind, damage: { amount: 0, cause: 'mob' } },
+      { _tag: 'FireContact', at: behind, damage: { amount: 1, cause: 'in_fire' } },
+      { _tag: 'StatusEffect', effect: 'poison', damage: { amount: 1, cause: 'poison' }, minimumHealthPoints: 1 },
+      { _tag: 'HostileContact', source, kind, at: behind, damage: { amount: 2, cause: 'mob' } },
+    ]))
+
+    const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { pointerLockElement: null } })
+    try {
+      runTickPostFrame(inOverworld(harness.context), {
+        frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+      })
+    } finally {
+      if (priorDocument === undefined) Reflect.deleteProperty(globalThis, 'document')
+      else Object.defineProperty(globalThis, 'document', priorDocument)
+    }
+
+    expect(harness.damageDirections).toEqual(['back'])
   })
 })
