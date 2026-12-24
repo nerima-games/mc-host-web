@@ -1,0 +1,44 @@
+name: fps-verify
+on:
+  push:
+    branches: [takeokunn-host-dry-spawn-probe]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Run the unchanged budget with and without the antialias fix
+        run: |
+          lscpu | grep 'Model name'
+          sed -i 's/^  expect(last.frames).toBeGreaterThan(first.frames)$/  console.log("PROBE fps", process.env["PROBE_VARIANT"], measuredAverageFps.toFixed(2), displayedAverageFps.toFixed(2))\n&/' e2e/performance-budget.e2e.ts
+          grep -q 'PROBE fps' e2e/performance-budget.e2e.ts
+          run() { PROBE_VARIANT=$1 pnpm exec playwright test e2e/performance-budget.e2e.ts --project chromium-webgl --retries=0 --repeat-each=3 -g 'desktop' --reporter=list || true; }
+          fix() {
+            sed -i "s/canvas.getContext('webgl2') ?? canvas.getContext('webgl')$/canvas.getContext('webgl2', { antialias: false }) ?? canvas.getContext('webgl', { antialias: false })/" apps/web/platform-adapters.ts
+            grep -q "getContext('webgl2', { antialias: false })" apps/web/platform-adapters.ts
+          }
+          if [ $(( ${{ matrix.runner }} % 2 )) -eq 0 ]; then
+            run head; fix; run noaa
+          else
+            cp apps/web/platform-adapters.ts /tmp/adapters; fix; run noaa; cp /tmp/adapters apps/web/platform-adapters.ts; run head
+          fi
