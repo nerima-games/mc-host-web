@@ -398,15 +398,33 @@ test('B-15 the gamepad sticks, every bound button and the dead zone', { tag: ['@
   // Inside the 0.15 dead zone nothing happens; outside it the stick looks and walks.
   const idle = await during({ axes: [0.1, -0.1, 0.1, 0.1] })
   expect(idle.to.pose).toEqual(idle.from.pose)
-  const looked = await during({ axes: [0, 0, 0.3, 0] })
-  expect(looked.to.pose.yawRadians).not.toBeCloseTo(looked.from.pose.yawRadians, 2)
-  for (const [name, state] of [
-    ['left stick', { axes: [0, -1, 0, 0] }], ['dpad up', { pressed: [12] }], ['dpad down', { pressed: [13] }],
-    ['dpad left', { pressed: [14] }], ['dpad right', { pressed: [15] }],
+  // Outside it the right stick turns the view the way it points.
+  for (const [name, axes, yawSign, pitchSign] of [
+    ['right stick right', [0, 0, 0.5, 0], -1, 0], ['right stick left', [0, 0, -0.5, 0], 1, 0],
+    ['right stick up', [0, 0, 0, -0.5], 0, 1], ['right stick down', [0, 0, 0, 0.5], 0, -1],
+  ] as const) {
+    await lookAt(page, 0, 0)
+    const { from, to } = await during({ axes })
+    const turned = to.pose.yawRadians - from.pose.yawRadians
+    const yaw = Math.atan2(Math.sin(turned), Math.cos(turned))
+    const pitch = to.pose.pitchRadians - from.pose.pitchRadians
+    if (yawSign === 0) expect.soft(Math.abs(yaw), `${name}: yaw`).toBeLessThan(0.01)
+    else expect.soft(yaw * yawSign, `${name}: yaw`).toBeGreaterThan(0.1)
+    if (pitchSign === 0) expect.soft(Math.abs(pitch), `${name}: pitch`).toBeLessThan(0.01)
+    else expect.soft(pitch * pitchSign, `${name}: pitch`).toBeGreaterThan(0.1)
+  }
+  // Each direction starts turned so that it must travel toward -z, the long side of the pad.
+  for (const [name, state, facing] of [
+    ['left stick up', { axes: [0, -1, 0, 0] }, 0], ['left stick down', { axes: [0, 1, 0, 0] }, Math.PI],
+    ['left stick left', { axes: [-1, 0, 0, 0] }, -Math.PI / 2], ['left stick right', { axes: [1, 0, 0, 0] }, Math.PI / 2],
+    ['dpad up', { pressed: [12] }, 0], ['dpad down', { pressed: [13] }, Math.PI],
+    ['dpad left', { pressed: [14] }, -Math.PI / 2], ['dpad right', { pressed: [15] }, Math.PI / 2],
   ] as const) {
     await stage()
+    await lookAt(page, facing, 0)
     const { from, to } = await during(state)
-    expect.soft(distance(from.pose.feetPosition, to.pose.feetPosition), name).toBeGreaterThan(0.5)
+    expect.soft(to.pose.feetPosition.z - from.pose.feetPosition.z, `${name}: z`).toBeLessThan(-0.5)
+    expect.soft(Math.abs(to.pose.feetPosition.x - from.pose.feetPosition.x), `${name}: x`).toBeLessThan(0.1)
   }
 
   await stage()
