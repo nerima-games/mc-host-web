@@ -5,7 +5,7 @@
  */
 import { expect, test } from '@playwright/test'
 
-import { blockNamesOf, caveColumns, cellsOf, ravineColumns, shoreHeights, thinnestWaterFloor } from './helpers/world-columns'
+import { blockNamesOf, buriedColumns, cellsOf, ravineColumns, shoreHeights, thinnestWaterFloor } from './helpers/world-columns'
 import { observeAt, recordStateChanges, startWorld, stateChangesOf } from './helpers/world'
 
 // Each of the 13 terrain biomes with a column where it generates, and the chunk
@@ -59,19 +59,20 @@ test('keeps a solid floor under water and grades the lake shore', { tag: '@ledge
   recordStateChanges(testInfo, await stateChangesOf(page))
 })
 
-// Untagged: `worldgen/caves-ores` also asks for gravel deposits, which arrive with mc-worldgen 0.12.
-test('loads caves, a ravine and every ore', async ({ page }) => {
+test('loads caves, a ravine, gravel deposits and every ore', { tag: '@ledger:worldgen/caves-ores' }, async ({ page }, testInfo) => {
   await startWorld(page, `caves-${crypto.randomUUID()}`)
 
   const cut = await observeAt(page, 904, -440)
-  expect(caveColumns(cut, 6)).toBeGreaterThan(0)
+  expect(buriedColumns(cut, 'air', 6)).toBeGreaterThan(0)
   expect(ravineColumns(cut, 6, 12)).toBeGreaterThan(0)
 
   const mountain = await observeAt(page, 328, 456)
+  expect(buriedColumns([...cut, ...mountain], 'gravel', 6)).toBeGreaterThan(0)
   const blocks = blockNamesOf([...cut, ...mountain])
   for (const ore of ['coal', 'iron', 'copper', 'gold', 'redstone', 'lapis', 'diamond', 'emerald']) {
     expect(blocks.has(`${ore}_ore`) || blocks.has(`deepslate_${ore}_ore`), `${ore} ore`).toBe(true)
   }
+  recordStateChanges(testInfo, await stateChangesOf(page))
 })
 
 test('fills the same lake in two worlds of one seed', { tag: '@ledger:perf/fr-2.4' }, async ({ page }, testInfo) => {

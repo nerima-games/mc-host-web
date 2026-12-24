@@ -88,3 +88,13 @@ export const playAudioEvent = (
   }
   return mapping
 }
+
+// A casualty reports once per drop stack and once for its experience.
+export const playMobDeaths = (
+  audio: Pick<AudioRuntime, 'play'>,
+  casualties: ReadonlyArray<Readonly<{ source: string; at: Position }>>,
+): void => {
+  for (const at of new Map(casualties.map(({ source, at }) => [source, at])).values()) {
+    playAudioEvent(audio, { kind: 'mobDeath' }, { position: at })
+  }
+}
