@@ -163,6 +163,7 @@ export type PlatformAdapters = {
   readonly renderQuality: GraphicsQuality | undefined
   readonly worldRenderer: WorldRenderer
   readonly bindDebugOverlayToggle: (toggle: () => void) => () => void
+  readonly bindPerspectiveToggle: (toggle: () => void) => () => void
 }
 
 export const makePlatformAdapters = async (deps: {
@@ -300,6 +301,21 @@ export const makePlatformAdapters = async (deps: {
     return () => canvas.removeEventListener('keydown', handleKey)
   }
 
+  // F5 reloads the page, so it is only taken over while the game holds the input.
+  // It is read on the window because closing a screen leaves the focus off the
+  // canvas, and Shift or Control may be held to sneak or sprint.
+  const bindPerspectiveToggle = (toggle: () => void): (() => void) => {
+    const handleKey = (event: KeyboardEvent): void => {
+      if (event.code !== 'F5' || event.altKey || event.metaKey) return
+      if (!allowsPointerLock()) return
+      // A held key repeats, and a repeat would reload the page too.
+      event.preventDefault()
+      if (!event.repeat) toggle()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }
+
   // Built ONCE, into a Context, and then provided as a Context rather than as a
   // Layer. `mx-multiplayer/stages/registration.ts` records why this matters:
   // "providing `Layer.effect` twice builds two services" — and two
@@ -347,7 +363,9 @@ export const makePlatformAdapters = async (deps: {
   atlasTexture.minFilter = THREE.NearestFilter
   atlasTexture.needsUpdate = true
   canvas.setAttribute('data-atlas-size', `${String(terrainAtlas.width)}x${String(terrainAtlas.height)}`)
-  const glContext = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+  // The first getContext call fixes the context attributes, so they are passed here.
+  const glContextAttributes: WebGLContextAttributes = { antialias: false }
+  const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
   const webGlAvailable = glContext !== null
   // mc-render 0.3.0's post-processing chain (GTAO/SSAO, bloom via the
   // composite pass, SMAA) is newly wired into `makeProductionWorldRenderer`,
@@ -474,5 +492,6 @@ export const makePlatformAdapters = async (deps: {
     renderQuality,
     worldRenderer,
     bindDebugOverlayToggle,
+    bindPerspectiveToggle,
   }
 }

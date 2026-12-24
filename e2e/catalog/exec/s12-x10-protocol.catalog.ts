@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { blockIdOf, defaultBlockState, encodeBlockState } from '@nerima-games/mc-kernel'
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { Option, Result } from 'effect'
 import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
+
+import { test } from '../cases/measured'
 
 const { encodeFrame } = await tsImport('@nerima-games/mx-multiplayer', import.meta.url) as typeof import('@nerima-games/mx-multiplayer')
 const shared = await tsImport('@nerima-games/mc-server/shared', import.meta.url) as typeof import('@nerima-games/mc-server/shared')

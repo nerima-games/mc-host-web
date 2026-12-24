@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './catalog/cases/measured'
 
-import { callQa } from './helpers/qa'
+import { callQa, callQaWithFrames } from './helpers/qa'
 import { autoStartSessions } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
@@ -159,4 +160,61 @@ test('creates, plays, saves, and resumes a Creative world', async ({ page }) => 
   await savedSession.click()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   expect((await snapshot(page)).mode).toBe('creative')
+})
+
+type FlightSnapshot = {
+  readonly pose: { readonly feetPosition: { readonly y: number } }
+  readonly fall: { readonly grounded: boolean }
+  readonly environmentalContact: { readonly simulationElapsedSecs: number }
+}
+
+test('takes off with a double jump, climbs, hovers, descends, and lands', { tag: ['@ledger:survival/creative-flight'] }, async ({ page }) => {
+  await page.clock.install()
+  await autoStartSessions(page)
+  await page.goto('/?session=creative-flight&create=1&name=creative-flight&mode=creative')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
+  const read = () => callQaWithFrames<FlightSnapshot>(page, 'gameplay.snapshot')
+  const waitFor = (description: string, predicate: (current: FlightSnapshot) => boolean) =>
+    waitForSimulationProgress(page, read, predicate, { description })
+  const afterSimulatedSecond = async (description: string): Promise<FlightSnapshot> => {
+    const start = (await read()).value.environmentalContact.simulationElapsedSecs
+    return waitFor(description, (current) => current.environmentalContact.simulationElapsedSecs - start >= 1)
+  }
+  await waitFor('player touches the terrain', (current) => current.fall.grounded)
+  // The click that locks the pointer also breaks a Creative player's targeted block,
+  // so the floor is measured after it.
+  await page.locator('#game-canvas').click()
+  await afterSimulatedSecond('let the player settle after the click')
+  const ground = (await waitFor('player settles onto flat terrain', (current) => current.fall.grounded)).pose.feetPosition.y
+
+  // The second press must land within seven simulation ticks of the first, and one
+  // slow frame runs up to ten, so the gesture is driven on a paused clock. Each step
+  // is two ticks long, so that every key state is seen by at least one tick.
+  await expect(async () => {
+    await page.keyboard.up('Space')
+    await waitFor('player is back on the ground', (current) => current.fall.grounded)
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000)
+    await page.clock.runFor(100)
+    await page.keyboard.down('Space')
+    await page.clock.runFor(100)
+    await page.keyboard.up('Space')
+    await page.clock.runFor(100)
+    await page.keyboard.down('Space')
+    await page.clock.runFor(100)
+    await page.clock.resume()
+    const climbed = await afterSimulatedSecond('climb after the double jump')
+    expect(climbed.pose.feetPosition.y).toBeGreaterThan(ground + 2)
+  }).toPass({ intervals: [500], timeout: 30_000 })
+  await page.keyboard.up('Space')
+
+  const released = await afterSimulatedSecond('hover after releasing jump')
+  const hovering = await afterSimulatedSecond('keep hovering')
+  expect(hovering.fall.grounded).toBe(false)
+  expect(hovering.pose.feetPosition.y).toBeCloseTo(released.pose.feetPosition.y, 1)
+
+  await page.keyboard.down('ShiftLeft')
+  const landed = await waitFor('descend onto the ground', (current) => current.fall.grounded)
+  await page.keyboard.up('ShiftLeft')
+  expect(landed.pose.feetPosition.y).toBeCloseTo(ground, 1)
 })
