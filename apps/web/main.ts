@@ -853,7 +853,8 @@ const bootGame = async (
   const loadChunk = makeStructureChunkLoader({
     inventory: world.inventory,
     hasSavedChunk,
-    isMultiplayer: () => multiplayer !== undefined,
+    // The initial chunks stream in before `multiplayer` is destructured from the connection below.
+    isMultiplayer: () => multiplayerConnection.multiplayer !== undefined,
     markSessionDirty: () => markSessionDirty(),
   })
   const { streamAround, retainDimensionResidents } = makeChunkStreaming({
