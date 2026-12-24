@@ -464,6 +464,67 @@ describe('session save coordinator', () => {
     expect(markerOf(publication!, 'overworld', 3, -4)).toBe(2)
     expect(markerOf(publication!, 'nether', 3, -4)).toBe(8)
   })
+
+  it('sweeps once, after the first successful publication and before the next one', async () => {
+    const swept = deferred<void>()
+    const events: Array<string> = []
+    let shouldFail = true
+    const coordinator = createSessionSaveCoordinator({
+      archive: savedArchive(),
+      snapshotResidents: async () => [],
+      currentGeneration: () => 0,
+      snapshotState: async () => 1,
+      publish: async () => {
+        if (shouldFail) throw new Error('storage unavailable')
+        events.push('publish')
+      },
+      sweep: () => {
+        events.push('sweep')
+        return swept.promise
+      },
+    })
+
+    await expect(coordinator.requestSave()).rejects.toThrow('storage unavailable')
+    expect(events).toEqual([])
+
+    shouldFail = false
+    // The save that triggers the sweep does not wait for it.
+    await coordinator.requestSave()
+    expect(events).toEqual(['publish', 'sweep'])
+
+    const next = coordinator.requestSave()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(events).toEqual(['publish', 'sweep'])
+
+    swept.resolve()
+    await next
+    await coordinator.requestSave()
+    expect(events).toEqual(['publish', 'sweep', 'publish', 'publish'])
+  })
+
+  it('does not report a failed sweep as a failed save', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onFailure = vi.fn()
+    const cause = new Error('another page saved')
+    const sweep = vi.fn(async () => { throw cause })
+    const coordinator = createSessionSaveCoordinator({
+      archive: savedArchive(),
+      snapshotResidents: async () => [],
+      currentGeneration: () => 0,
+      snapshotState: async () => 1,
+      publish: async () => {},
+      sweep,
+      onFailure,
+    })
+
+    await coordinator.requestSave()
+    await coordinator.requestSave()
+
+    expect(sweep).toHaveBeenCalledOnce()
+    expect(onFailure).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), cause)
+    warn.mockRestore()
+  })
 })
 
 describe('owner-backed save state', () => {
