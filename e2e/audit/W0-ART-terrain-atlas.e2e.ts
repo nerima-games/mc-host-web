@@ -116,7 +116,7 @@ test.describe('one block seen from the front', () => {
     const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
     await setBlock(page, { block: 'stone', x, y: 200, z })
     await setBlock(page, { block, x, y: 202, z: z - 2 })
-    await travel(page, { x: x + 0.5, z: z + 0.5, pose: { y: 201, yawRadians: 0, pitchRadians: 0 } })
+    await travel(page, { x, z, pose: { y: 201, yawRadians: 0, pitchRadians: 0 } })
 
     // The block fills the middle of the view; this part of it is clear of the crosshair and the arm.
     const shownColor = async (): Promise<Rgb> => {
