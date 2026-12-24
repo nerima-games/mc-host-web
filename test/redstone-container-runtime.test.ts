@@ -24,6 +24,7 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import {
+  GAME_TICKS_PER_REDSTONE_TICK,
   RedstoneWorldRuntime,
   RedstoneWorldRuntimeLayer,
   makeRuntimeRedstoneStages,
@@ -177,15 +178,15 @@ const placeBlocks = async (harness: Harness, blocks: ReadonlyArray<readonly [Red
 }
 
 /** Syncs the scanned world, runs enough game ticks to settle, and returns what the host would write. */
-const settleRedstone = async (harness: Harness) => {
+const settleRedstone = async (harness: Harness, gameTicks?: number) => {
   Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
-  return tickRedstone(harness)
+  return tickRedstone(harness, gameTicks)
 }
 
-const tickRedstone = async (harness: Harness) => {
+const tickRedstone = async (harness: Harness, gameTicks = 8) => {
   const runtime = harness.runtimeContext.redstoneRuntime
   const stages = await Effect.runPromise(makeRuntimeRedstoneStages.pipe(Effect.provideService(RedstoneWorldRuntime, runtime)))
-  for (let tick = 0; tick < 8; tick += 1) {
+  for (let tick = 0; tick < gameTicks; tick += 1) {
     for (const stage of stages) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
   }
   // A drain lists every change since the start, so only the last one per cell says how it settled.
@@ -1588,6 +1589,9 @@ describe('redstone parts read their block state', () => {
 
   const REPEATER = { powered: false, delay: 1, locked: false } as const
 
+  // One redstone tick each for the lock lever, the locker and the freed repeater, then the two mx-redstone waits before a lamp goes dark.
+  const LOCK_RELEASE_GAME_TICKS = (1 + 1 + 1 + 2) * GAME_TICKS_PER_REDSTONE_TICK
+
   // The locked repeater faces north with its lever at z + 1. The locker sits at x - 1 with its own lever at x - 2.
   const lockCircuit = async (harness: Harness, locker: BlockType, lockerState: Parameters<Harness['world']['chunkStore']['setBlock']>[2]) => {
     const [input, lock] = [towards('south'), towards('west', 2)]
@@ -1607,20 +1611,20 @@ describe('redstone parts read their block state', () => {
     try {
       const { input, lock } = await lockCircuit(harness, locker, state)
       setLever(harness, lock, true)
-      await settleRedstone(harness)
+      await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)
       setLever(harness, input, true)
-      expect((await settleRedstone(harness)).lit).toEqual([])
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).lit).toEqual([])
 
       setLever(harness, lock, false)
-      expect((await settleRedstone(harness)).lit).toEqual(['8,64,7'])
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).lit).toEqual(['8,64,7'])
 
       setLever(harness, lock, true)
-      await settleRedstone(harness)
+      await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)
       setLever(harness, input, false)
-      expect((await settleRedstone(harness)).darkened).toEqual([])
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).darkened).toEqual([])
 
       setLever(harness, lock, false)
-      expect((await settleRedstone(harness)).darkened).toEqual(['8,64,7'])
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).darkened).toEqual(['8,64,7'])
     } finally {
       await harness.close()
     }
