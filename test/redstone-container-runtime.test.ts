@@ -128,6 +128,7 @@ const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) 
     setRedstoneDirty: (dirty) => redstoneDirty.push(dirty),
     markSessionDirty: () => { sessionDirtyCalls += 1 },
     redstoneRuntime: Context.get(redstoneContext, RedstoneWorldRuntime),
+    fireDispenser: () => Effect.die(new Error('unexpected dispenser action')),
     customNames: new Map<string, string>(),
     enchantedItems: new Map<string, EnchantedItem>(),
     droppedItemMetadata: new Map<string, DroppedItemMetadata>(),
@@ -909,6 +910,44 @@ describe('redstone container runtime', () => {
       expect(roster.entities.map((entity) => entity.behaviour)).toMatchObject([
         { item: 'enchanted_book', itemComponents: { storedEnchantments: STORED_MENDING } },
       ])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each([
+    { kind: 'dispenser', item: 'arrow', fired: ['SpawnArrow:overworld:8,64,8:east'], dropped: [] },
+    { kind: 'dispenser', item: 'tnt', fired: ['PrimeTnt:overworld:8,64,8:east'], dropped: [] },
+    { kind: 'dropper', item: 'arrow', fired: [], dropped: ['arrow'] },
+    { kind: 'dropper', item: 'tnt', fired: [], dropped: ['tnt'] },
+  ] as const)('a $kind holding $item uses up one and either fires it or drops it', async ({ kind, item, fired, dropped }) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const position = blockPosition(8, 64, 8)
+      for (const store of [harness.world.worldgenChunkStore, harness.world.chunkStore]) {
+        await Effect.runPromise(store.setBlock(position, blockIdOf(kind), { facing: 'east', triggered: false }))
+      }
+      const id = containerIdAt(harness.dimension, position)
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [{ id, kind, slots: [null, { ...itemStack(item, 2), durability: null }, ...Array.from({ length: 7 }, () => null)] }],
+      }))
+      const actions: Array<string> = []
+      const runtime = makeRedstoneContainerRuntime({
+        ...harness.runtimeContext,
+        fireDispenser: (action, dimension, { x, y, z }, facing) => Effect.sync(() => {
+          actions.push(`${action}:${dimension}:${String(x)},${String(y)},${String(z)}:${facing}`)
+        }),
+      })
+      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(kind === 'dispenser'
+        ? runtime.applyDispenserTrigger(harness.dimension, position)
+        : runtime.applyDropperTrigger(harness.dimension, position))
+
+      expect(actions).toEqual(fired)
+      expect((await Effect.runPromise(harness.world.inventory.containerSnapshot(id)))?.slots[1]).toMatchObject({ item, count: 1 })
+      const { entities } = await Effect.runPromise(harness.world.entities.snapshot)
+      expect(entities.map(({ behaviour }) => behaviour?._tag === 'DroppedItem' ? behaviour.item : undefined)).toEqual(dropped)
     } finally {
       await harness.close()
     }

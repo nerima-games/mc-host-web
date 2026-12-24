@@ -116,6 +116,7 @@ import {
   type HeldToolViewEncoded,
 } from '@nerima-games/mc-render'
 import { makeHostRedstoneContainerRuntime } from './redstone-container-runtime'
+import { makeFireDispenser } from './redstone-dispense'
 import {
   activeDimensionChunkSync,
   drainChunkRenderFaults,
@@ -254,6 +255,7 @@ import { createItemMetadataStore } from './item-metadata-store'
 import {
   createHostProjectileState,
   projectileRenderDescriptors,
+  launchRuntimeProjectile,
 } from './projectile-runtime'
 import {
   eyeOfEnderRenderDescriptors,
@@ -922,6 +924,13 @@ const bootGame = async (
     isMultiplayer: () => multiplayer !== undefined,
     setRedstoneDirty: hostRedstone.redstoneDirty.set,
     redstoneRuntime,
+    fireDispenser: makeFireDispenser({
+      coordinator: hostWorldWrite.coordinator,
+      launch: (arrow) => {
+        const { projectileRuntimeState } = hostProjectile
+        projectileRuntimeState.set(launchRuntimeProjectile(projectileRuntimeState.get(), arrow))
+      },
+    }),
     customNames,
     enchantedItems,
     droppedItemMetadata,

@@ -29,6 +29,7 @@ import {
   PistonBlockOffsetSchema,
   PistonFacingSchema,
   pistonPositionAt,
+  planDispenserAction,
   planPistonTransition,
   type PistonFacing,
   type PistonMovementPlan,
@@ -46,6 +47,7 @@ import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
 import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
+import type { FireDispenser } from './redstone-dispense'
 import { makeHopperCooldowns, type HopperTick } from './redstone-hopper'
 import { containerSlotsOf, observedBlockAt, rereadParts, type SyncedPart } from './redstone-watch'
 
@@ -124,6 +126,7 @@ export type RedstoneContainerRuntimeContext = {
   readonly setRedstoneDirty: (dirty: boolean) => void
   readonly markSessionDirty: () => void
   readonly redstoneRuntime: RedstoneWorldRuntimeService
+  readonly fireDispenser: FireDispenser
   readonly customNames: Map<string, string>
   readonly enchantedItems: Map<string, EnchantedItem>
   readonly droppedItemMetadata: Map<string, DroppedItemMetadata>
@@ -146,8 +149,8 @@ export type RedstoneContainerRuntime = {
     position: RedstoneBlockPosition,
   ) => string | undefined
   readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition, tick: HopperTick) => void
-  readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems>>>
-  readonly applyDropperTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems>>>
+  readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems> | ReturnType<FireDispenser>>>
+  readonly applyDropperTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems> | ReturnType<FireDispenser>>>
   readonly applyPoweredPistonTransition: (transition: PoweredPistonTransition) => void
 }
 
@@ -288,6 +291,7 @@ export const makeRedstoneContainerRuntime = (
     isMultiplayer,
     setRedstoneDirty,
     markSessionDirty,
+    fireDispenser,
     customNames,
     enchantedItems,
     droppedItemMetadata,
@@ -558,6 +562,7 @@ export const makeRedstoneContainerRuntime = (
     const slot = container?.slots.findIndex((stack) => stack !== null) ?? -1
     if (slot < 0) return
 
+    const action = kind === 'dropper' ? 'EjectItem' : Result.getOrThrow(planDispenserAction(container, slot))._tag
     const metadataKey = containerMetadataKey(containerId, slot)
     const extraction = Effect.runSync(
       world.inventory.extractContainerItem({
@@ -569,34 +574,39 @@ export const makeRedstoneContainerRuntime = (
     if (extraction._tag !== 'Extracted') return
     const extracted = { ...extraction, stack: withDroppedItemComponents(extraction.stack) }
 
-    const out = FACING_OFFSET[outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })) ?? 'north']
-    const metadata = {
-      customName: customNames.get(metadataKey),
-      enchantedItem: enchantedItems.get(metadataKey),
-    }
-    const spawned = yield* spawnDroppedItems(world.entities, [
-        {
-          ...extracted.stack,
-          at: worldPosition(
-            PositionAxis(position.x + 0.5 + out.x * DROP_DISTANCE),
-            PositionAxis(position.y + 0.5 + out.y * DROP_DISTANCE),
-            PositionAxis(position.z + 0.5 + out.z * DROP_DISTANCE),
-          ),
-          ...(metadata.customName === undefined &&
-          metadata.enchantedItem === undefined
+    const facing = outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })) ?? 'north'
+    if (action === 'EjectItem') {
+      const out = FACING_OFFSET[facing]
+      const metadata = {
+        customName: customNames.get(metadataKey),
+        enchantedItem: enchantedItems.get(metadataKey),
+      }
+      const spawned = yield* spawnDroppedItems(world.entities, [
+          {
+            ...extracted.stack,
+            at: worldPosition(
+              PositionAxis(position.x + 0.5 + out.x * DROP_DISTANCE),
+              PositionAxis(position.y + 0.5 + out.y * DROP_DISTANCE),
+              PositionAxis(position.z + 0.5 + out.z * DROP_DISTANCE),
+            ),
+            ...(metadata.customName === undefined &&
+            metadata.enchantedItem === undefined
+              ? {}
+              : { eligibleFromFrame: getFramesTotal() + 1 }),
+          },
+        ])
+      const entity = spawned[0]
+      if (entity !== undefined) {
+        const itemMetadataKey = droppedItemMetadataKey(dimension, String(entity.id))
+        droppedItemMetadata.set(itemMetadataKey, {
+          ...(metadata.customName === undefined ? {} : { customName: metadata.customName }),
+          ...(metadata.enchantedItem === undefined
             ? {}
-            : { eligibleFromFrame: getFramesTotal() + 1 }),
-        },
-      ])
-    const entity = spawned[0]
-    if (entity !== undefined) {
-      const itemMetadataKey = droppedItemMetadataKey(dimension, String(entity.id))
-      droppedItemMetadata.set(itemMetadataKey, {
-        ...(metadata.customName === undefined ? {} : { customName: metadata.customName }),
-        ...(metadata.enchantedItem === undefined
-          ? {}
-          : { enchantedItem: metadata.enchantedItem }),
-      })
+            : { enchantedItem: metadata.enchantedItem }),
+        })
+      }
+    } else {
+      yield* fireDispenser(action, dimension, position, facing)
     }
 
     const updated = Effect.runSync(world.inventory.containerSnapshot(containerId))
