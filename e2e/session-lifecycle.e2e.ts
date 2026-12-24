@@ -28,11 +28,13 @@ test('creates, saves, and reloads a session from the title screen', { tag: CATAL
   await page.locator('[data-mx-ui="menu-world-name"]').fill('E2E Lifecycle')
   await page.locator('[data-menu-action="confirm"]').click()
 
+  await expect(page.getByTestId('game-shell')).toBeVisible()
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  // The URL stops being a creation URL once the first save exists.
+  await callQa(page, 'persistence.flush')
   await expect(page).toHaveURL(/\?session=e2e-lifecycle-[^&]+$/u)
   const sessionId = new URL(page.url()).searchParams.get('session')
   expect(sessionId).not.toBeNull()
-  await expect(page.getByTestId('game-shell')).toBeVisible()
-  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
   const initialSnapshot = await callQa<{
     readonly inventory: { readonly slots: ReadonlyArray<unknown> }
@@ -64,6 +66,7 @@ test('creates, saves, and reloads a session from the title screen', { tag: CATAL
   await page.goto(`/?${conflictingCreate.toString()}`)
   await expect(page.getByTestId('game-shell')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page).toHaveURL(`/?session=${encodeURIComponent(sessionId ?? '')}`)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('pause-overlay')).toBeVisible()
   await page.getByTestId('save-quit-button').click()

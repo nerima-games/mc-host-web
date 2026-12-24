@@ -60,6 +60,15 @@ describe('session navigation', () => {
     })
   })
 
+  it('writes a creation URL that reads back with the same bonus chest choice', () => {
+    const metadata = { name: 'World', mode: 'survival', difficulty: 'hard' } as const
+    for (const bonusChest of [true, false]) {
+      expect(readSessionRoute(createSessionHref('world-123', metadata, bonusChest).slice(2))).toStrictEqual({
+        kind: 'create', sessionId: 'world-123', metadata, ...(bonusChest ? { bonusChest } : {}),
+      })
+    }
+  })
+
   it('accepts only true for the bonus chest creation option', () => {
     const route = '?session=world-123&create=1&name=World&mode=survival'
     expect(readSessionRoute(`${route}&bonusChest=true`)).toMatchObject({ kind: 'create', bonusChest: true })

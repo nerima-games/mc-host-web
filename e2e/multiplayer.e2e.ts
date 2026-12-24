@@ -95,6 +95,9 @@ const createCreativeWorld = async (page: Page, name: string, bootTimeout?: numbe
     bootTimeout === undefined ? undefined : { timeout: bootTimeout },
   )
   expect((await snapshot(page)).mode).toBe('creative')
+  // Callers add a multiplayer query to this URL, which only a saved world's load URL keeps.
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL(/\?session=[^&]+$/u)
   return page.url()
 }
 

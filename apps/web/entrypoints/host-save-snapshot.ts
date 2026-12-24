@@ -54,22 +54,31 @@ export const createHostSessionSave = (context: {
   readonly sessionMetadata: () => SessionMetadata
   readonly storageContext: PlatformAdapters['storageContext']
   readonly runStorage: PlatformAdapters['runStorage']
-}): SessionSaveCoordinator<SessionState> => createSessionSaveCoordinator<SessionState>({
-  archive: context.archive,
-  snapshotResidents: () => peekHostResidents(context.dimensionContexts()),
-  currentGeneration: context.currentGeneration,
-  snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
-  publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
-    sessionId: context.sessionId,
-    revision: crypto.randomUUID(),
-    metadata: context.sessionMetadata(),
-    state,
-    chunks,
-    ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),
-  }), context.storageContext)).then(() => undefined),
-  onPublished: (generation) => advanceHostSavedGeneration(context.savedGeneration, generation),
-  onFailure: context.onFailure,
-})
+  /** Runs once, after the first save of this page succeeds. */
+  readonly onFirstPublished?: () => void
+}): SessionSaveCoordinator<SessionState> => {
+  let onFirstPublished = context.onFirstPublished
+  return createSessionSaveCoordinator<SessionState>({
+    archive: context.archive,
+    snapshotResidents: () => peekHostResidents(context.dimensionContexts()),
+    currentGeneration: context.currentGeneration,
+    snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
+    publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
+      sessionId: context.sessionId,
+      revision: crypto.randomUUID(),
+      metadata: context.sessionMetadata(),
+      state,
+      chunks,
+      ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),
+    }), context.storageContext)).then(() => undefined),
+    onPublished: (generation) => {
+      advanceHostSavedGeneration(context.savedGeneration, generation)
+      onFirstPublished?.()
+      onFirstPublished = undefined
+    },
+    onFailure: context.onFailure,
+  })
+}
 
 export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<SessionState & { readonly fishing: ReturnType<SnapshotContext['fishing']> }, unknown> => Effect.gen(function* () {
   const deathDropDimension = context.deathDropDimension
