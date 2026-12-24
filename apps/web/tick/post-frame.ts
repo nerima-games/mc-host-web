@@ -877,7 +877,7 @@ export const runTickPostFrame = (
     // Do not fold this back into `deltaSecs` to "simplify" it.
     // Aimed at a workstation, the press opens it and the bow does not draw.
     const useOpensBlock = useTriggered && selectedBowItem === 'bow'
-      && Effect.runSync(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose))
+      && (yield* Effect.orDie(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose)))
     const bowAdvance = advanceBowUse({
       state: bowUseState,
       useTriggered: useTriggered && !useOpensBlock,
