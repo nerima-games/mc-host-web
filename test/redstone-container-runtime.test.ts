@@ -35,6 +35,7 @@ import {
   type PoweredPistonTransition,
   type RedstoneWorldSnapshot,
 } from '@nerima-games/mx-redstone'
+import { InMemoryStorageLayer } from '@nerima-games/mc-save'
 import { describe, expect, it } from 'vitest'
 import {
   chestStorageSlotCount,
@@ -51,7 +52,8 @@ import {
   type RedstoneDimensionChunkContext,
 } from '../apps/web/redstone-container-runtime'
 import type { DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
-import type { PersistedLeverState } from '../apps/web/session-persistence'
+import { loadSession, loadSessionChunks, saveSession, snapshotResidentChunks, type PersistedLeverState } from '../apps/web/session-persistence'
+import { sessionState } from './fixtures/session-state'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
 
 // Fixtures use registered built-ins and valid stack/coordinate inputs.
@@ -65,9 +67,9 @@ const allAirChunkSource: ChunkSource = (coord) => Effect.succeed({
   biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'PLAINS'),
 })
 
-const makeRuntimeHarness = async () => {
+const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) => {
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
-    chunkSource: allAirChunkSource,
+    chunkSource,
     seed: 0,
     spawnX: 8,
     spawnZ: 8,
@@ -188,10 +190,23 @@ const settleRedstone = async (harness: Harness) => {
     const last = new Map(changes.map(({ position, on }) => [`${position.x},${position.y},${position.z}`, on]))
     return [...last].filter(([, on]) => on).map(([cell]) => cell)
   }
+  const lamps = Effect.runSync(runtime.drainLampTransitions)
   return {
-    lit: settledOn(Effect.runSync(runtime.drainLampTransitions).map(({ position, lit }) => ({ position, on: lit }))),
+    lit: settledOn(lamps.map(({ position, lit }) => ({ position, on: lit }))),
+    darkened: settledOn(lamps.map(({ position, lit }) => ({ position, on: !lit }))),
     opened: settledOn(Effect.runSync(runtime.drainPoweredComponentTransitions).map(({ position, powered }) => ({ position, on: powered }))),
   }
+}
+
+const placeWallTorch = async (harness: Harness, { x, y, z }: RedstoneBlockPosition, facing: 'north' | 'south' | 'west' | 'east') => {
+  for (const store of [harness.world.worldgenChunkStore, harness.world.chunkStore]) {
+    await Effect.runPromise(store.setBlock(blockPosition(x, y, z), blockIdOf('redstone_wall_torch'), { facing, lit: true }))
+  }
+}
+
+const setLever = (harness: Harness, position: RedstoneBlockPosition, active: boolean) => {
+  const { leverKeyOf, leverStates } = harness.runtimeContext
+  leverStates.set(leverKeyOf({ dimension: harness.dimension, position }), { dimension: 'overworld', position, active })
 }
 
 const pistonCell = (piston: BlockPosition, facing: PistonFacing, distance: number) =>
@@ -1089,6 +1104,84 @@ describe('redstone container runtime', () => {
       expect((await settleRedstone(harness)).lit).toEqual(['9,0,8'])
     } finally {
       await harness.close()
+    }
+  })
+
+  // `facing` points away from the block a wall torch hangs on.
+  it.each([
+    { facing: 'north', dx: 0, dz: -1 },
+    { facing: 'south', dx: 0, dz: 1 },
+    { facing: 'west', dx: -1, dz: 0 },
+    { facing: 'east', dx: 1, dz: 0 },
+  ] as const)('a wall torch facing $facing goes out while its support is powered and relights after', async ({ facing, dx, dz }) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const lever = { x: 8, y: 63, z: 8 }
+      const support = '8,64,8'
+      const consumer = `${8 + 2 * dx},64,${8 + 2 * dz}`
+      await placeBlocks(harness, [
+        [lever, 'lever'],
+        [{ x: 8, y: 64, z: 8 }, 'redstone_lamp'],
+        [{ x: 8 + 2 * dx, y: 64, z: 8 + 2 * dz }, 'redstone_lamp'],
+      ])
+      await placeWallTorch(harness, { x: 8 + dx, y: 64, z: 8 + dz }, facing)
+
+      expect((await settleRedstone(harness)).lit).toEqual([consumer])
+
+      setLever(harness, lever, true)
+      const powered = await settleRedstone(harness)
+      expect(powered.lit).toEqual([support])
+      expect(powered.darkened).toEqual([consumer])
+
+      setLever(harness, lever, false)
+      const released = await settleRedstone(harness)
+      expect(released.lit).toEqual([consumer])
+      expect(released.darkened).toEqual([support])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('keeps a wall torch facing and lit state across a saved session', async () => {
+    const lever = { x: 8, y: 63, z: 8 }
+    const torch = blockPosition(9, 64, 8)
+    const before = await makeRuntimeHarness()
+    const saved = await (async () => {
+      try {
+        await placeBlocks(before, [
+          [lever, 'lever'],
+          [{ x: 8, y: 64, z: 8 }, 'redstone_lamp'],
+          [{ x: 10, y: 64, z: 8 }, 'redstone_lamp'],
+        ])
+        await placeWallTorch(before, torch, 'east')
+        return await Effect.runPromise(Effect.gen(function* () {
+          const chunks = yield* snapshotResidentChunks(before.world.worldgenChunkStore)
+          yield* saveSession({
+            sessionId: 'wall-torch',
+            revision: 'r1',
+            metadata: { name: 'wall torch', mode: 'survival' },
+            state: sessionState(1),
+            chunks: chunks.map((chunk) => ({ dimension: 'overworld', chunk })),
+          })
+          return yield* loadSessionChunks(Option.getOrThrow(yield* loadSession('wall-torch')))
+        }).pipe(Effect.provide(InMemoryStorageLayer)))
+      } finally {
+        await before.close()
+      }
+    })()
+
+    const after = await makeRuntimeHarness(() => Effect.succeed(Option.getOrThrow(Option.fromUndefinedOr(saved[0])).chunk))
+    try {
+      expect(await Effect.runPromise(after.world.chunkStore.getBlockWithState(torch))).toMatchObject({
+        block: blockIdOf('redstone_wall_torch'),
+        state: { facing: 'east', lit: true },
+      })
+      setLever(after, lever, true)
+      expect((await settleRedstone(after)).lit).toEqual(['8,64,8'])
+      setLever(after, lever, false)
+      expect((await settleRedstone(after)).lit).toEqual(['10,64,8'])
+    } finally {
+      await after.close()
     }
   })
 })

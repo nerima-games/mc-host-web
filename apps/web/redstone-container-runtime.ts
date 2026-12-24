@@ -25,6 +25,7 @@ import {
 import { type Dimension } from '@nerima-games/mc-worldgen'
 import {
   applyPistonPlan,
+  componentForBlock,
   ContainerItemCountSchema,
   MaxStackSizeSchema,
   PistonBlockOffsetSchema,
@@ -33,6 +34,7 @@ import {
   type PistonMovementPlan,
   type PoweredPistonTransition,
   type RedstoneComponentSnapshot,
+  type RedstoneHostLookup,
   type RedstoneWorldRuntimeService,
 } from '@nerima-games/mx-redstone'
 import {
@@ -48,6 +50,15 @@ import type { DroppedItemMetadata } from './dropped-item-metadata'
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
 const pistonHeadOffset = Schema.decodeUnknownSync(PistonBlockOffsetSchema)(1)
+// componentForBlock requires a whole lookup, but a torch is built from its block state alone.
+const torchLookup: RedstoneHostLookup = {
+  isLeverActive: () => false,
+  isPoweredRailPowered: () => false,
+  readContainerSlots: () => undefined,
+  readHopperBlockId: () => null,
+  readHopperTransferContext: () => ({ powered: false, sourceAbove: null, destinationFacing: null }),
+  readPistonCell: () => ({ kind: 'missing' }),
+}
 
 export type RedstoneBlockPosition = {
   readonly x: number
@@ -273,11 +284,14 @@ export const makeRedstoneContainerRuntime = (
       for (let lx = 0; lx < 16; lx += 1) {
         for (let lz = 0; lz < 16; lz += 1) {
           for (let y = 0; y < 256; y += 1) {
-            const block = chunk.blocks[y + lz * 256 + lx * 4096]
+            const index = y + lz * 256 + lx * 4096
+            const block = chunk.blocks[index]
             const kind = block === blockIdOf('redstone_wire')
               ? 'wire'
               : block === blockIdOf('redstone_torch')
                 ? 'torch'
+              : block === blockIdOf('redstone_wall_torch')
+                ? 'wall-torch'
               : block === blockIdOf('lever')
                 ? 'lever'
                 : block === blockIdOf('stone_button')
@@ -314,6 +328,13 @@ export const makeRedstoneContainerRuntime = (
             } else if (kind === 'torch') {
               // A floor torch is attached to the block below: that block inverts it and is the one face it never powers.
               components.push({ position, kind, invertedBy: asBlockPosition({ x: position.x, y: y - 1, z: position.z }) })
+            } else if (kind === 'wall-torch') {
+              // mx-redstone owns how the stored facing picks the block the torch hangs on.
+              const component = Result.getOrThrow(componentForBlock(torchLookup, 'redstone_wall_torch', {
+                position,
+                encodedState: chunk.blockStates[index],
+              }))
+              if (component !== undefined) components.push(component)
             } else if (kind === 'piston') {
               const head = Effect.runSync(context.chunkStore.getBlock(
                 pistonPositionAt(position, 'north', pistonHeadOffset),
