@@ -84,6 +84,11 @@ export type SessionSaveCoordinatorOptions<State> = {
   /** `captured` is the archive behind `publication.chunks`, marked saved when this resolves. */
   readonly publish: (publication: SessionSavePublication<State>, captured: ReadonlyArray<ChunkArchiveEntry>) => Promise<void>
   readonly onPublished?: (generation: number) => void
+  /**
+   * Runs once, after the first successful publication; the next one waits for
+   * it. A rejection is logged, not reported as a failed save.
+   */
+  readonly sweep?: () => Promise<void>
   readonly onFailure?: (error: unknown) => void
 }
 
@@ -135,6 +140,7 @@ export const createSessionSaveCoordinator = <State>(
   let retainedVersion = 0
   let saveRunning = false
   let savePending = false
+  let pendingSweep = options.sweep
   let saveWaiters: Array<{ readonly resolve: () => void; readonly reject: (error: unknown) => void }> = []
 
   const retainChunk = ({ dimension, chunk }: DimensionChunk): void => {
@@ -197,6 +203,16 @@ export const createSessionSaveCoordinator = <State>(
     options.onPublished?.(stateGeneration)
   }
 
+  const sweepOnce = async (): Promise<void> => {
+    const sweep = pendingSweep
+    pendingSweep = undefined
+    try {
+      await sweep?.()
+    } catch (error: unknown) {
+      console.warn('[mc-compose] removing unreferenced save records failed', error)
+    }
+  }
+
   const drainSaves = async (): Promise<void> => {
     if (saveRunning) return
     saveRunning = true
@@ -208,6 +224,7 @@ export const createSessionSaveCoordinator = <State>(
         try {
           await publishOnce()
           for (const waiter of batch) waiter.resolve()
+          await sweepOnce()
         } catch (error: unknown) {
           options.onFailure?.(error)
           for (const waiter of batch) waiter.reject(error)
