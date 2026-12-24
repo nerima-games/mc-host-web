@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 import { startWorld } from '../../helpers/screens'
 import type { ScreenEntry } from '../catalog'
+import { flushToDisk } from './lane-b'
 
 const openTitle = async (page: Page): Promise<void> => {
   await page.goto('/')
@@ -100,7 +101,7 @@ export const LANE_A: readonly ScreenEntry[] = [
       // The screen shows the time of the last save.
       await page.addInitScript((now) => { Reflect.set(Date, 'now', () => now) }, new Date(2026, 0, 1, 12, 0).getTime())
       await startWorld(page)
-      await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved', { timeout: 15_000 })
+      await flushToDisk(page)
       await holdSaveAndQuit(page)
       await expect(page.locator(QUIT_FAILED)).toBeVisible({ timeout: 15_000 })
     },

@@ -87,7 +87,7 @@ export const finishDragon = async (
  * A floating player marks the session dirty again on the next frame, and a slow frame is all a
  * later query sees. The observer is armed before the flush so it sees `saved` when it is written.
  */
-const flushToDisk = async (page: Page): Promise<void> => {
+export const flushToDisk = async (page: Page): Promise<void> => {
   const saved = await page.evaluate(async () => {
     let seen = false
     const observer = new MutationObserver(() => {
