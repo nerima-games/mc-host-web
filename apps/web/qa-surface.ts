@@ -177,6 +177,7 @@ import {
   QA_IGNITION_POSE,
   QA_IGNITION_PORTAL_LAYOUT,
   QA_IGNITION_SUPPORT_BLOCK,
+  QA_LONG_WALK_POSE,
   QA_PISTON,
   QA_PISTON_FAR,
   QA_PISTON_LEVER,
@@ -875,6 +876,14 @@ export const makeQaSurface = (
           markSessionDirty()
           return gameplaySnapshot()
         }),
+        seedLongWalkStart: frameEffectOperation('seedLongWalkStart', Schema.Null, () => Effect.gen(function* () {
+          const { x, z } = QA_LONG_WALK_POSE.feetPosition
+          yield* streamAround(getCurrentChunkContext(), x, z)
+          yield* restorePlayer(QA_LONG_WALK_POSE, yield* playerApi.dimension)
+          resetSimState(true)
+          markSessionDirty()
+          return gameplaySnapshot()
+        })),
         setMultiplayerInvalidPose: frameOperation('setMultiplayerInvalidPose', Schema.Null, () => {
           const pose = Effect.runSync(playerApi.pose)
           Effect.runSync(restorePlayer({

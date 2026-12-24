@@ -1,9 +1,10 @@
 import {
   applyUiLanguage, createAnvilView, createCaptionView, createChestStorageView, createCraftingTableView, createEnchantingTableView, createCrosshairView,
-  createFurnaceView, createHudView, createInventoryView, defaultItemDisplayNameResolver, type HudPresentationSnapshot, type UiLanguage,
+  createFurnaceView, createHudView, createInventoryView, type HudPresentationSnapshot, type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
+import { itemDisplayNameOptionsFor } from '../item-icons'
 import type { OwnerBackedVitals } from '../owner-backed-services'
 import { renderPlayerHud, type H4aCrosshairContext, type H4aHudContext } from '../player-ui-h4a'
 import type { InventoryMode, PlayerUiRuntimeContext } from '../player-ui-runtime'
@@ -49,7 +50,7 @@ export const renderHostHud = (
     }),
     {
       selectedHotbarSlot: context.getSelectedHotbarIndex(),
-      itemDisplayNameOptions: { language: context.getLanguage(), resolver: defaultItemDisplayNameResolver },
+      itemDisplayNameOptions: itemDisplayNameOptionsFor(context.getLanguage()),
       presentation: context.getPresentation(),
       // Names the health and hunger rows with their current values.
       showVitalValues: true,

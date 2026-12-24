@@ -90,7 +90,21 @@ test('redstone components place, activate, tick, and emit host transitions', { t
     })
     document.dispatchEvent(new Event('pointerlockchange'))
   })
+  // The stone button is targeted, so F3 reads its level through the host's own wiring.
+  await page.keyboard.press('F3')
+  const overlay = page.locator('[data-mx-ui="debug-overlay"]')
+  await expect(overlay).toContainText('信号 0')
   await useTargetedBlock(page)
+  await waitForSimulationProgress(
+    page,
+    () => page.evaluate(() => ({
+      frames: Number(document.body.getAttribute('data-frames')),
+      value: document.querySelector('[data-mx-ui="debug-overlay"]')?.textContent ?? '',
+    })),
+    (text) => text.includes('信号 15'),
+    { description: 'F3 signal level of the pressed button' },
+  )
+  await page.keyboard.press('F3')
   // Redstone tick propagation is simulated-time-gated, same as the fishing
   // bite window — see waitForSimulationProgress.
   await waitForSimulationProgress(

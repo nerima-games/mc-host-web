@@ -64,6 +64,7 @@ import {
   makeWeatherAudioPort,
   withBundledRainSample,
 } from './entrypoints/host-weather-audio'
+import { ITEM_ICON_ATLAS_HREF } from './item-icons'
 import {
   loadPlayerSettingsForSession,
   type PlayerSettingsPersistenceError,
@@ -76,6 +77,7 @@ import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
 import { createSessionHref, sessionHref, type SessionRoute } from './session-navigation'
+import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 
 type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean }>
@@ -165,6 +167,8 @@ export type PlatformAdapters = {
   readonly queueEndAudio: (kind: EndAudioEvent['kind'], position: Vec3) => void
   readonly placementAudio: PlacementAudioLatch
   readonly loadedSession: Option.Option<SessionHead>
+  /** `openedLiveRevision` of that session. */
+  readonly liveRevision: string | undefined
   // Set when the session opened from its checkpoint; the host shows it at boot.
   readonly sessionOpenNotice: Option.Option<string>
   readonly sessionMetadata: SessionMetadata
@@ -192,6 +196,19 @@ type RenderFrameInput = Readonly<{
 const RENDER_TICKS_PER_SEC = 20
 const DAY_LENGTH_TICKS = 24_000
 const ARM_RENDER_ORDER = 1_000
+
+const loadItemIconAtlas = async (): Promise<THREE.Texture | undefined> => {
+  try {
+    const texture = await new THREE.TextureLoader().loadAsync(ITEM_ICON_ATLAS_HREF)
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.magFilter = THREE.NearestFilter
+    texture.minFilter = THREE.NearestMipmapLinearFilter
+    return texture
+  } catch (error) {
+    console.error('[mc-compose] item icon atlas could not be loaded', error)
+    return undefined
+  }
+}
 
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
@@ -275,6 +292,7 @@ export const makePlatformAdapters = async (deps: {
     throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
   }
   const loadedSession = Option.map(opened.success, ({ head }) => head)
+  const liveRevision = openedLiveRevision(opened.success)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
     throw new RequestedSessionNotFoundError(MISSING_SESSION_ERROR)
   }
@@ -483,6 +501,8 @@ export const makePlatformAdapters = async (deps: {
       aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
     }))
   })
+  const itemIconAtlas = webGlAvailable ? await loadItemIconAtlas() : undefined
+  canvas.setAttribute('data-item-icon-atlas', itemIconAtlas === undefined ? 'unavailable' : 'loaded')
   // Resizing clears the drawing buffer, and a frozen capture draws no next frame to fill it.
   let redraw: ReturnType<WorldRenderer['draw']> = Effect.void
   const withHeldTool = <R extends WorldRenderer, E>(build: Effect.Effect<R, E>) => build.pipe(
@@ -499,12 +519,18 @@ export const makePlatformAdapters = async (deps: {
       dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(() => {
         heldTool.dispose()
         firstPerson.dispose()
+        itemIconAtlas?.dispose()
       }))),
     })),
   )
-  const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
-    ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, M, I, S>>
-  ) => withHeldTool(makeProductionRendererWithOptions<C, G, M, I, S>(args[0], args[1], args[2], args[3], { ...args[4], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
+  const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, _M extends THREE.MeshBasicMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
+    ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, THREE.MeshBasicMaterial, I, S>>
+  ) => withHeldTool(makeProductionRendererWithOptions<C, G, THREE.MeshBasicMaterial, I, S>(args[0], args[1], args[2], args[3], {
+    ...args[4],
+    ...(itemIconAtlas === undefined ? {} : { itemIconAtlasTexture: itemIconAtlas }),
+    readFovScale: () => readFovScale(),
+    beforeDraw: drawHeldTool,
+  }))
   const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
     ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
   ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
@@ -587,6 +613,7 @@ export const makePlatformAdapters = async (deps: {
     queueEndAudio,
     placementAudio,
     loadedSession,
+    liveRevision,
     sessionOpenNotice: Option.flatMap(opened.success, sessionOpenNotice),
     sessionMetadata,
     isCreativeMode,
