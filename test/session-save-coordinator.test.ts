@@ -522,6 +522,7 @@ describe('session save coordinator', () => {
 
     await coordinator.requestSave()
     await coordinator.requestSave()
+    await coordinator.requestSave()
 
     expect(sweep).toHaveBeenCalledOnce()
     expect(onFailure).not.toHaveBeenCalled()
