@@ -233,6 +233,21 @@ describe('host startup errors', () => {
     expect(late.hold).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['unexpected errors', () => Object.assign(new Event('error'), { error: new Error('boom') })],
+    ['unhandled rejections', () => new Event('unhandledrejection')],
+  ])('shows the crash screen for %s', async (_name, event) => {
+    const made = makeStartup()
+    const save = vi.fn<() => Promise<void>>().mockResolvedValue()
+    made.startup.attachSession(hooks(save))
+    made.startup.watchUncaughtErrors()
+
+    made.emit(event())
+
+    expect(views.startup?.render).toHaveBeenCalledWith(expect.objectContaining({ kind: 'crash' }))
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce())
+  })
+
   it('pauses while the graphics context is lost and crashes only if it stays lost', () => {
     vi.useFakeTimers()
     const { startup } = makeStartup()
@@ -253,6 +268,23 @@ describe('host startup errors', () => {
     expect(views.startup?.render).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'crash', details: expect.objectContaining({ error: 'context-lost' }),
     }))
+  })
+
+  it.each([
+    ['another version is published', '2.0.0', 1],
+    ['the same version is published', '1.0.0', 0],
+  ])('treats a missing sound as an update only when %s', async (_name, publishedVersion, shown) => {
+    const made = makeStartup({ publishedVersion })
+    made.emit(new Event(ASSET_MISSING_EVENT))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(views.startup?.render).toHaveBeenCalledTimes(shown)
+  })
+
+  it('offers the update on the title when another version is published', async () => {
+    vi.useFakeTimers()
+    const { startup } = makeStartup({ publishedVersion: '2.0.0' })
+    startup.watchVersion()
+    await vi.waitFor(() => expect(views.startup?.render).toHaveBeenCalledExactlyOnceWith({ kind: 'outdated' }))
   })
 
   it.each([
