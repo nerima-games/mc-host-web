@@ -190,6 +190,7 @@ export type H5bPostFrameContext = {
   readonly bowDamageWithEnchantments: typeof import('@nerima-games/mx-gameplay').bowDamageWithEnchantments
   readonly advanceFootstepRuntime: typeof import('../footstep-runtime').advanceFootstepRuntime
   readonly audio: Pick<import('../audio-runtime').AudioRuntime, 'play'>
+  readonly hitFeedback: import('./hit-feedback').HitFeedbackSink
   readonly advanceWitherRuntime: typeof import('@nerima-games/mc-server/shared').advanceWitherRuntime
   readonly damageRuntimeWither: typeof import('@nerima-games/mc-server/shared').damageRuntimeWither
   readonly advanceProjectileRuntime: typeof import('../projectile-runtime').advanceProjectileRuntime

@@ -41,6 +41,8 @@ export const createHostPhysics = (
     resolve: {
       blockPropertiesAt,
       environment: blockEnvironmentFromKernel(blockIdAt),
+      // Movement reads cobweb, soul sand, ice and fluids by block id, which the environment omits.
+      blockIdAt,
       halfWidth: BlockLength(PLAYER_HALF_WIDTH),
       halfHeight: HalfHeight(PLAYER_HALF_HEIGHT),
       stepHeight: BlockLength(stepHeight),

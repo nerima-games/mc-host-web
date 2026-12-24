@@ -135,7 +135,9 @@ export type H5cTickContext = {
     ) => Effect.Effect<void, Brand.BrandError | Schema.SchemaError>
     readonly syncRenderedEntities: () => Effect.Effect<
       void,
-      import('@nerima-games/mc-kernel').CoordinateConversionFailure | Schema.SchemaError
+      | import('@nerima-games/mc-kernel').CoordinateConversionFailure
+      | import('@nerima-games/mc-worldgen').LightQueueUnderflowError
+      | Schema.SchemaError
     >
     readonly registerPortal: (portal: PersistedPortalState) => boolean
     readonly requiredSleepRatio: number

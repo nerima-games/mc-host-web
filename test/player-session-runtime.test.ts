@@ -26,6 +26,7 @@ const sessionContext = (overrides: Partial<PlayerSessionRuntimeContext> = {}): P
   getRemotePlayers: () => [],
   getVillagerResidents: () => [],
   isCurrentChunkLoaded: () => Result.succeed(true),
+  readLight: () => Effect.succeed({ _tag: 'ChunkNotLoaded' }),
   getEndDragonPhase: () => 'dead',
   getEndDragonPosition: () => point(0, 64, 0),
   getVehicles: () => [],
@@ -170,6 +171,23 @@ describe('player session runtime', () => {
     nowMs += 1
     expect(sync()[0]).not.toHaveProperty('animation')
     expect(synced[0]).toMatchObject({ facingRadians: -Math.PI / 2 })
+  })
+
+  it('syncs each entity with the light of its own cell', () => {
+    let synced: Parameters<PlayerSessionRuntimeContext['syncEntities']>[0] = []
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getLocalEntities: () => [
+        { id: 'zombie:cave', kind: 'zombie', feetPosition: point(1, 20, 2) },
+        { id: 'zombie:field', kind: 'zombie', feetPosition: point(3, 65, 4) },
+      ],
+      readLight: ({ y }) => Effect.succeed({ _tag: 'Light', sky: y > 60 ? 15 : 0, block: 4 }),
+      syncEntities: (entities) => Effect.sync(() => { synced = entities }),
+    }))
+    Effect.runSync(runtime.syncRenderedEntities())
+    expect(synced).toMatchObject([
+      { id: 'zombie:cave', skyLight: 0, blockLight: 4 },
+      { id: 'zombie:field', skyLight: 15, blockLight: 4 },
+    ])
   })
 
   it('resolves host-assigned peer and primed TNT kinds against the render catalog', () => {
