@@ -682,6 +682,7 @@ const bootGame = async (
         Effect.map((reading) => reading._tag === 'Block' && reading.block === END_PORTAL_BLOCK.FRAME_FILLED),
       ))
       : undefined
+    const targetedState = yield* currentChunkStore.getBlockWithState(asBlockPosition(cell))
     debugObservation = {
       language: playerSettingsWrites.applied.language,
       position: cell,
@@ -689,7 +690,7 @@ const bootGame = async (
       heldItem: storage.inventory.slots[slot]?.item ?? null,
       efficiencyLevel: enchanted === null ? EnchantmentLevel(0) : enchantmentLevel(enchanted, 'efficiency'),
       miningFraction: mining !== null && mining.blockKey === blockPositionKeyOf(cell) ? miningProgressFraction(mining) : undefined,
-      comparatorMode: comparatorModes.get(leverKeyOf({ dimension, position: cell })) ?? 'compare',
+      comparatorMode: targetedState._tag === 'Block' && targetedState.state?.['mode'] === 'subtract' ? 'subtract' : 'compare',
       crop: cropState.crops.find((crop) => cropLocationKey(crop) === cropKey),
       endFrame: {
         facing: frame?.facing,
@@ -784,7 +785,6 @@ const bootGame = async (
   const hostRedstone = createHostRedstoneState(loadedSession)
   const {
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     poweredRails,
@@ -919,7 +919,6 @@ const bootGame = async (
     world: { inventory: world.inventory, entities: ownerBacked.entityManager },
     writeBlocks: writeBlocksThroughPort,
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     pressurePlateOccupancy,
@@ -2294,7 +2293,6 @@ const bootGame = async (
         pendingBlockPlacements,
         pendingWitherSummonChecks,
         leverStates,
-        comparatorModes,
         poweredRails,
         redstoneLampTransitionLog,
         pressurePlateObservation,

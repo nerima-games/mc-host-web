@@ -95,6 +95,7 @@ type TickGameplayFailure = Effect.Error<
   | ReturnType<H5cTickContext['services']['targetedBlock']>
   | ReturnType<H5cTickContext['services']['bucketTargetedBlock']>
   | ReturnType<typeof useBucket>
+  | ReturnType<H5cTickContext['services']['redstoneContainerRuntime']['applyDropperTrigger']>
   | ReturnType<H5cTickContext['services']['fishingEnvironmentAt']>
   | ReturnType<H5cTickContext['services']['brewingService']['advance']>
 > | Result.Result.Failure<
@@ -210,7 +211,6 @@ export const runTickPostFrameGameplay = (
     pendingBlockPlacements,
     pendingWitherSummonChecks,
     leverStates,
-    comparatorModes,
     poweredRails,
     redstoneLampTransitionLog,
     isGameplayUseItemType,
@@ -796,34 +796,30 @@ export const runTickPostFrameGameplay = (
                 Schema.decodeUnknownSync(DimensionIdSchema)(currentChunkContext().dimension),
                 blockPosition(target.value.position.x, target.value.position.y, target.value.position.z),
               ))
-            } else if (reading._tag === 'Block' && reading.block === 82) {
-              const key = leverKeyOf({
-                dimension: currentChunkContext().dimension,
-                position: target.value.position,
-              })
-              comparatorModes.set(
-                key,
-                comparatorModes.get(key) === 'subtract' ? 'compare' : 'subtract',
-              )
-              h5aState.redstoneDirty.set(true)
             } else {
-              Effect.runSync(Ref.set(gameplayState.pendingPlacements, []))
-              increment(state.nextBlockPlacementRequestId)
-              const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
-              Effect.runSync(requestBlockPlacementCommand(gameplayState, {
-                requestId: placementRequestId,
-                positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
-                heldItem,
-                mode: isCreativeMode ? 'creative' : 'survival',
-              }))
-              pendingBlockPlacements.set(placementRequestId, {
-                dimension: currentChunkContext().dimension,
-                item: heldItem,
-                position: target.value.adjacentPosition,
-              })
-              increment(state.placementsRequested)
-              placementAudio.request(target.value.adjacentPosition)
-              canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
+              // A comparator or repeater click queues a state rule and no placement.
+              const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
+              const clicked = reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
+              if (clicked !== 'comparator' && clicked !== 'repeater') {
+                increment(state.nextBlockPlacementRequestId)
+                const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
+                yield* requestBlockPlacementCommand(gameplayState, {
+                  requestId: placementRequestId,
+                  positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
+                  heldItem,
+                  mode: isCreativeMode ? 'creative' : 'survival',
+                  // Stateful blocks are placed facing the way the player aimed.
+                  ...(requested?.targeting === undefined ? {} : { targeting: requested.targeting }),
+                })
+                pendingBlockPlacements.set(placementRequestId, {
+                  dimension: currentChunkContext().dimension,
+                  item: heldItem,
+                  position: target.value.adjacentPosition,
+                })
+                increment(state.placementsRequested)
+                placementAudio.request(target.value.adjacentPosition)
+                canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
+              }
             }
             markSessionDirty()
           }
@@ -965,6 +961,8 @@ export const runTickPostFrameGameplay = (
   // reported rather than retried.
   for (const result of yield* drainBlockStateRuleResults(gameplayState)) {
     const { _tag } = result.outcome
+    // The circuit reads delay and mode from the block state, so a committed change resyncs it.
+    if (_tag === 'Applied') h5aState.redstoneDirty.set(true)
     if (_tag !== 'Applied' && _tag !== 'NoChange' && _tag !== 'NotApplicable') {
       console.warn('Unable to apply block-state rule', result)
     }
@@ -1018,9 +1016,9 @@ export const runTickPostFrameGameplay = (
         `${event.kind}:${event.dimension}:${event.position.x},${event.position.y},${event.position.z}`,
       )
       if (event.kind === 'dispenser') {
-        applyDispenserTrigger(event.dimension as Dimension, event.position)
+        yield* applyDispenserTrigger(event.dimension as Dimension, event.position)
       } else if (event.kind === 'dropper') {
-        applyDropperTrigger(event.dimension as Dimension, event.position)
+        yield* applyDropperTrigger(event.dimension as Dimension, event.position)
       }
       markSessionDirty()
     }
@@ -1035,9 +1033,14 @@ export const runTickPostFrameGameplay = (
         position: transition.position,
       })
       if (transition.kind === 'door') {
+        // Writing the block alone would reset which way the door faces and which half it is.
+        const door = yield* context.chunkStore.getBlockWithState(asBlockPosition(transition.position))
+        // `door_open` is open by identity and has no `open` property.
+        const { open: _, ...kept } = (door._tag === 'Block' ? door.state : undefined) ?? {}
         yield* writeBlocks(transition.dimension, [{
           position: asBlockPosition(transition.position),
           block: transition.powered ? Option.getOrThrow(blockIdOf('door_open')) : Option.getOrThrow(blockIdOf('door')),
+          state: transition.powered ? kept : { ...kept, open: false },
         }])
       } else if (transition.kind === 'powered-rail') {
         if (transition.powered) poweredRails.add(key)
