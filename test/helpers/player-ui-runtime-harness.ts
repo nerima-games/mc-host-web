@@ -303,6 +303,7 @@ export const createPlayerUiRuntimeHarness = (
       yawRadians: 0,
       pitchRadians: 0,
     }),
+    readBlockWithStateAt: () => Effect.die('the UI harness has no block states'),
     readBlockAt: (cell) => Effect.sync(() => {
       const block = state.blocks.get(`${String(cell.x)},${String(cell.y)},${String(cell.z)}`)
       return block === undefined ? { _tag: 'Unavailable' } : { _tag: 'Block', block }
