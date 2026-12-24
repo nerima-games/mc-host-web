@@ -13,8 +13,11 @@ import {
   type ChunkSource,
   type ChunkWithBlockStates,
 } from '@nerima-games/mc-worldgen'
+import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
 
 import { createChunkArchive, restoreArchivedChunk, viewArchivedChunk } from '../apps/web/chunk-archive'
+import { forEachSessionChunk, saveSession } from '../apps/web/session-persistence'
+import { chunk, sessionState } from './fixtures/session-state'
 
 const COORD = chunkCoord(ChunkAxis(2), ChunkAxis(-3))
 const SEED = NoiseSeed(12_345)
@@ -100,6 +103,47 @@ describe('chunk archive', () => {
     const emptied = { ...original, naturalStructureIds: [] }
     archive.put('end', emptied)
     expect(archive.capture()[0]!.unsaved).toBe(true)
+  })
+
+  it('writes the generator metadata of an archived chunk to storage and reads it back', async () => {
+    const at = blockPosition(BlockAxis(33), BlockAxis(70), BlockAxis(-47))
+    const original = {
+      ...chunk(COORD.cx, COORD.cz, 1),
+      endFeatureIds: ['end-spike-1'],
+      endFeatureMarkers: [
+        { kind: 'end-crystal' as const, featureId: 'end-spike-1', at, block: OBSIDIAN, invulnerable: true },
+      ],
+      naturalStructureIds: ['village-1'],
+      naturalStructureMarkers: [{
+        kind: 'loot-chest' as const,
+        structureId: 'village-1',
+        structureKind: 'village' as const,
+        lootTable: 'village' as const,
+        x: at.x,
+        y: at.y,
+        z: at.z,
+      }],
+    }
+    const archive = createChunkArchive()
+    archive.put('end', original)
+
+    const stored = await Effect.runPromise(Effect.gen(function* () {
+      const storage = yield* makeInMemoryStorage
+      return yield* Effect.gen(function* () {
+        const head = yield* saveSession({
+          sessionId: 'metadata',
+          revision: 'r1',
+          metadata: { name: 'Metadata', mode: 'survival' },
+          state: sessionState(1),
+          chunks: archive.capture().map(({ archived }) => ({ dimension: archived.dimension, chunk: viewArchivedChunk(archived) })),
+        })
+        const read: Array<ChunkWithBlockStates> = []
+        yield* forEachSessionChunk(head, (saved) => { read.push(saved.chunk) })
+        return read
+      }).pipe(Effect.provideService(StoragePort, storage))
+    }))
+
+    expect(stored).toEqual([original])
   })
 
   it('keeps one chunk per dimension and coordinate', () => {
