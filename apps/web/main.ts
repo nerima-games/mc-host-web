@@ -763,7 +763,7 @@ const bootGame = async (
     adapters,
     activeSeed,
     getAuthoritativeLightning: () => authoritativeLightning,
-    getDimension: () => currentChunkContext.dimension,
+    getChunkContext: () => currentChunkContext,
   })
   presentWeather(Effect.runSync(weather.snapshot))
 
@@ -2336,6 +2336,7 @@ const bootGame = async (
       h5a: h5aTickContext,
       h5b: h5bTickContext,
       h5c: h5cTickContext,
+      showLightning: (strike) => { authoritativeLightning = strike },
       runFrameStages,
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
