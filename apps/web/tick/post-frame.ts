@@ -253,7 +253,11 @@ export const runTickPostFrame = (
         if (slots[slot] !== undefined) continue
         const accepted = Math.min(maxCount, remaining)
         // Accepted is positive and bounded by this item's stack limit.
-        slots[slot] = Result.getOrThrow(itemStack(entity.behaviour.item, accepted))
+        slots[slot] = Result.getOrThrow(itemStack(
+          entity.behaviour.item,
+          accepted,
+          behaviour.itemComponents === undefined ? {} : { components: behaviour.itemComponents },
+        ))
         durability[slot] = behaviour.durability ?? null
         destinations.push(slot)
         remaining -= accepted

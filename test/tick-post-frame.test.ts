@@ -1275,6 +1275,22 @@ describe('tick post-frame processing', () => {
     expect(Effect.runSync(world.entities.snapshot).entities.map((entity) => entity.behaviour)).toMatchObject([
       { item: 'enchanted_book', itemComponents: { storedEnchantments: STORED_MENDING } },
     ])
+
+    await Effect.runPromise(world.player.restore({
+      feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)),
+      yawRadians: 0,
+      pitchRadians: 0,
+    }, 'overworld'))
+    runTickPostFrame(context, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 100,
+    })
+
+    expect(Effect.runSync(world.entities.snapshot).entities).toEqual([])
+    const picked = Effect.runSync(world.inventory.storageSnapshot).inventory.slots
+      .filter((stack) => stack?.item === 'enchanted_book')
+    expect(picked.map((stack) => stack?.components.storedEnchantments)).toEqual([{ ...STORED_MENDING }])
   })
 
   describe('metadata of emptied inventory slots', () => {
