@@ -20,7 +20,8 @@ const ENGINES: ReadonlyArray<Engine> = [
   // The project's Chromium channel and flags are merged into every launch unless
   // overridden: Chromium keeps them, the other engines replace them.
   { id: 'Z-01', type: chromium, device: 'Desktop Chrome', options: {} },
-  { id: 'Z-02', type: firefox, device: 'Desktop Firefox', options: { channel: undefined as never, args: [], firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
+  // On Linux, Firefox refuses WebGL2 without a display, so it opens a window where there is one.
+  { id: 'Z-02', type: firefox, device: 'Desktop Firefox', options: { channel: undefined as never, args: [], headless: process.env['DISPLAY'] === undefined, firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
   { id: 'Z-03', type: webkit, device: 'Desktop Safari', options: { channel: undefined as never, args: [] } },
 ]
 

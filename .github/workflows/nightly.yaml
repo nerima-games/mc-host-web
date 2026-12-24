@@ -185,10 +185,14 @@ jobs:
         env:
           SPECS: ${{ matrix.specs }}
           OPTIONS: ${{ matrix.options }}
+          MORE_BROWSERS: ${{ matrix.browsers }}
         shell: bash
         run: |
           read -ra options <<< "$OPTIONS"
-          pnpm exec playwright test --config playwright.catalog.config.ts --pass-with-no-tests "${options[@]}" "$SPECS"
+          # Firefox offers WebGL2 only with a display.
+          display=()
+          if [[ -n "$MORE_BROWSERS" ]]; then display=(xvfb-run --auto-servernum); fi
+          "${display[@]}" pnpm exec playwright test --config playwright.catalog.config.ts --pass-with-no-tests "${options[@]}" "$SPECS"
 
       # The config writes its JSON report next to the failure traces and
       # screenshots; the status job reads only the report.
