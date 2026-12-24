@@ -54,6 +54,7 @@ const lookWithMorningSunAt = (pixel: Readonly<{ x: number; y: number }>, fovDegr
 
 /** Stands the player above the clouds, so that none of them crosses the sun or the moon. */
 const standAboveClouds = async (page: Page): Promise<(look: { yawRadians: number; pitchRadians: number }) => Promise<void>> => {
+  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
   const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
   const x = Math.floor(pose.feetPosition.x / 16) * 16 + 8
   const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
@@ -107,8 +108,12 @@ test('the arm hides the half of the sun behind it', { tag: TAGS }, async ({ page
   await startWorld(page, `sky-arm-${crypto.randomUUID()}`)
   const look = await standAboveClouds(page)
   await look(lookWithMorningSunAt(ARM_EDGE, CAMERA_FOV_DEGREES))
+  // A creative world starts with items in the first four slots.
+  await page.keyboard.press('Digit9')
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-first-person-hand', 'arm')
-  const half = diskPixels(SUN_RADIUS) / 2
+  // The disk is parallel to the screen, so it is drawn larger the farther it is from the centre.
+  const offCentre = Math.hypot(ARM_EDGE.x - 640, ARM_EDGE.y - 360) / focalLengthOf(CAMERA_FOV_DEGREES)
+  const half = diskPixels(SUN_RADIUS) * (1 + offCentre ** 2) / 2
 
   await expect.poll(async () => {
     await setTime(page, MORNING)
@@ -123,6 +128,10 @@ test('the arm hides the half of the sun behind it', { tag: TAGS }, async ({ page
 test('the spyglass shows the sun in its circle and nothing on its mask', { tag: TAGS }, async ({ page }, testInfo) => {
   await startWorld(page, `sky-spyglass-${crypto.randomUUID()}`)
   await debug(page, 'give', { item: 'spyglass', count: 1 })
+  const { inventory } = await callQa<{ readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string } | null> } }>(page, 'gameplay.snapshot')
+  const slot = inventory.slots.findIndex((stack) => stack?.item === 'spyglass')
+  expect(slot).toBeGreaterThanOrEqual(0)
+  expect(slot).toBeLessThan(9)
   const canvas = page.locator('#game-canvas')
   await canvas.hover()
   await page.evaluate(() => {
@@ -132,6 +141,8 @@ test('the spyglass shows the sun in its circle and nothing on its mask', { tag: 
   // The magnified sun has a radius of 275 pixels, so it reaches from the circle over the mask.
   const look = await standAboveClouds(page)
   await look(lookWithMorningSunAt({ x: 490, y: 360 }, CAMERA_FOV_DEGREES * SPYGLASS_SCALE))
+  await page.keyboard.press(`Digit${String(slot + 1)}`)
+  await expect(canvas).toHaveAttribute('data-first-person-hand', 'spyglass')
   await page.mouse.down({ button: 'right' })
   try {
     await expect(canvas).toHaveAttribute('data-fov-scale', String(SPYGLASS_SCALE))
