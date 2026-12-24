@@ -92,6 +92,22 @@ test('save and quit stays at the flush stage while held and leaves after release
   await expect.poll(() => new URL(page.url()).searchParams.has('session')).toBe(false)
 })
 
+test('a held save shows its failure after 10 seconds and still leaves once released', async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('pause-overlay')).toBeVisible()
+  expect(await screensDebug(page, 'holdFlush', 'arm')).toMatchObject({ _tag: 'Success' })
+  await page.locator('[data-pause-action="save-and-quit"]').click()
+  const quitScreen = (state: 'running' | 'failed') =>
+    page.locator(`[data-screen="S13"][data-screen-state="${state}"]`).filter({ visible: true })
+  await expect(quitScreen('running')).toBeVisible()
+  await expect(quitScreen('failed')).toContainText('保存中に問題が起きました。', { timeout: 15_000 })
+  expect(new URL(page.url()).searchParams.get('session')).toBe('e2e')
+  expect(await screensDebug(page, 'holdFlush', 'release')).toMatchObject({ _tag: 'Success' })
+  await expect.poll(() => new URL(page.url()).searchParams.has('session')).toBe(false)
+})
+
 test('setPointerState Cooldown shows the relock message and returns to Unlocked after one second', async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')

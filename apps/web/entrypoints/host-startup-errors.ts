@@ -3,6 +3,7 @@ import { createQuitView, createStartupErrorView, SCREEN_STRINGS, ScreenIndexSche
 import type { HostStorage } from '../host-storage'
 import { ASSET_MISSING_EVENT } from '../music-assets'
 import { namespacedKey, STORAGE_NAMESPACE } from '../storage-namespace'
+import { SAVE_DEADLINE_MS, slowSaveReason } from './host-quit'
 
 const PLAY_WITHOUT_SAVING_KEY = namespacedKey('play-without-saving')
 const PROBE_DATABASE_NAME = `${STORAGE_NAMESPACE}-probe`
@@ -88,8 +89,17 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   let saveFailed = false
   /** Settles when the save the crash started has succeeded or failed. */
   let crashSave: Promise<boolean> | undefined
+  let exporting = false
+  let savedDuringExport = false
+  let saveError: unknown
+
+  // docs/ux 00 §11: closing the page asks first while a save these screens started has not succeeded.
+  const confirmUnload = (event: BeforeUnloadEvent): void => { event.preventDefault() }
+  const startConfirmingUnload = (): void => window.addEventListener('beforeunload', confirmUnload)
+  const stopConfirmingUnload = (): void => window.removeEventListener('beforeunload', confirmUnload)
 
   const leave = (): void => {
+    stopConfirmingUnload()
     // A crashed session keeps running until nothing more has to be read from it.
     if (crashed) session?.stop()
     // S13 ends on the title. A world held in memory also has nothing to reload.
@@ -112,7 +122,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   })
   const saveFailure = createQuitView(document, parent, {
     retry: () => { void saveThenReload() },
-    exportThenQuit: () => { void exportThenQuit() },
+    exportThenQuit: () => { void exportThenStay() },
     quitWithoutSaving: () => leave(),
     // These belong to the cleanup and done phases, which this view never renders.
     reload: () => {},
@@ -129,24 +139,46 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     covered = true
     session?.hold()
   }
-  const saveThenReload = async (): Promise<void> => {
+  /** Past the deadline the failure choices appear; the save keeps running, and its success still leaves. */
+  const showFailureWhenSlow = async <Saved>(save: Promise<Saved>): Promise<Saved> => {
+    const deadline = window.setTimeout(() => {
+      showSaveFailure(new Error(slowSaveReason(document.documentElement.lang === 'en' ? 'en' : 'ja')))
+    }, SAVE_DEADLINE_MS)
     try {
-      if (session !== undefined) await persist(session)
+      return await save
+    } finally {
+      window.clearTimeout(deadline)
+    }
+  }
+  const saveThenReload = async (): Promise<void> => {
+    // A retry hides the choices until this save has its own result.
+    if (saveFailed) renderQuit('running', '—')
+    startConfirmingUnload()
+    try {
+      await showFailureWhenSlow(session === undefined ? Promise.resolve() : persist(session))
     } catch (error: unknown) {
       console.error('[mc-compose] the session could not be saved, so the page was not reloaded', error)
       showSaveFailure(error)
       return
     }
-    leave()
+    stopConfirmingUnload()
+    if (exporting) savedDuringExport = true
+    else leave()
   }
   // The page cannot tell whether the download reached the disk, so it stays on
   // the failure after an export; the player leaves with "quit without saving".
-  const exportThenQuit = async (): Promise<void> => {
+  const exportThenStay = async (): Promise<void> => {
+    if (session === undefined) return
     const crashedBefore = crashed
-    const exported = await session?.exportWorld()
+    exporting = true
+    savedDuringExport = false
+    renderQuit('running', '—')
+    const exported = await session.exportWorld()
     // A crash that arrived during the export keeps its screen.
-    if (exported === undefined || crashed !== crashedBefore) return
-    if (Result.isFailure(exported)) showSaveFailure(new Error(exported.failure))
+    if (crashed !== crashedBefore) return
+    exporting = false
+    if (savedDuringExport) leave()
+    else showSaveFailure(Result.isFailure(exported) ? new Error(exported.failure) : saveError)
   }
   const renderQuit = (phase: 'running' | 'failed', reason: string): void => {
     cover()
@@ -164,15 +196,22 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     })
   }
   const showSaveFailure = (error: unknown): void => {
+    saveError = error
+    // The export decides what comes next: it leaves, or shows its own failure.
+    if (exporting) return
     saveFailed = true
     renderQuit('failed', error instanceof Error ? error.message : String(error))
   }
   const refuseUnsavedQuit = (): boolean => {
-    if (ephemeral) showSaveFailure(notSaved())
+    if (ephemeral) {
+      startConfirmingUnload()
+      showSaveFailure(notSaved())
+    }
     return ephemeral
   }
   const saveAfterCrash = async (): Promise<boolean> => {
     if (session === undefined) return true
+    startConfirmingUnload()
     try {
       await persist(session)
     } catch (error: unknown) {
@@ -180,14 +219,20 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
       showSaveFailure(error)
       return false
     }
-    session.stop()
+    stopConfirmingUnload()
+    // The export still reads the session; leaving stops it.
+    if (!exporting) session.stop()
     return true
   }
   const leaveForTitle = async (): Promise<void> => {
     if (crashSave !== undefined) {
       // The em dash is never shown: only the failed phase prints a reason.
       if (session !== undefined && !saveFailed) renderQuit('running', '—')
-      if (!await crashSave) return
+      if (!await showFailureWhenSlow(crashSave)) return
+    }
+    if (exporting) {
+      savedDuringExport = true
+      return
     }
     window.location.assign('./')
   }
@@ -254,6 +299,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     }
     show(model)
     crashed = true
+    exporting = false
     crashSave = saveAfterCrash()
   }
 
