@@ -379,6 +379,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
       ...(villagerId === undefined ? {} : { villagerId }),
     }),
     targetedBlock: () => Effect.succeed(options.targetedBlock),
+    bucketTargetedBlock: () => Effect.succeed(options.targetedBlock),
     fishingEnvironmentAt: () => Effect.succeed({
       hasWater: options.fishingHasWater ?? false,
       hasSkyAccess: false,
@@ -886,7 +887,7 @@ describe('tick post-frame gameplay processing', () => {
         Effect.runSync(gameplay.requestPotatoPlanting(state, 'item-1', ground))
         harness.context.services.pendingItemUses.set('item-1', { kind: 'plant', slotIndex: 0, dimension: 'overworld' })
       } else if (action === 'eat') {
-        Effect.runSync(gameplay.requestFoodUse(state, 'item-1', 'potato', Effect.runSync(harness.world.vitals.snapshot)))
+        Effect.runSync(gameplay.requestFoodUse(state, 'item-1', 'potato', Effect.runSync(harness.world.vitals.snapshot), { _tag: 'Inventory', slotIndex: 0 }))
         harness.context.services.pendingItemUses.set('item-1', { kind: 'eat', slotIndex: 0 })
       } else {
         for (const chunk of gameplay.chunkCoordsAround(above, MAX_PORTAL_WIDTH + 1)) {
