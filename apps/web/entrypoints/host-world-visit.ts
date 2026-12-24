@@ -3,11 +3,17 @@ import { Effect, type Context } from 'effect'
 
 import type { SessionMetadata } from '../session-persistence'
 import { holdWorldLock, worldLocksOf } from '../world-lock'
-import { closeWorldRecord, openWorldRecord } from '../world-record'
+import { closeWorldRecord, extendWorldRecord, openWorldRecord } from '../world-record'
 
 export type HostWorldVisit = {
   /** Records that play started, so a visit that never finishes is offered for recovery. */
-  readonly begin: (metadata: SessionMetadata, storage: Context.Context<StoragePort>) => void
+  readonly begin: (visit: {
+    readonly metadata: SessionMetadata
+    readonly savedBefore: boolean
+    readonly storage: Context.Context<StoragePort>
+  }) => void
+  /** Records the time played so far, after each save of the world. */
+  readonly saved: () => void
   /** Records that everything was saved. The world index never blocks leaving. */
   readonly finish: () => Promise<void>
 }
@@ -24,23 +30,32 @@ export const createHostWorldVisit = (context: {
   context.window.addEventListener('pageshow', (event) => {
     if (event.persisted) release = holdWorldLock(worldLocksOf(context.window.navigator), sessionId)
   })
-  let visit: { readonly openedAt: number; readonly storage: Context.Context<StoragePort>; readonly opened: Promise<void> } | undefined
-  const record = (effect: Effect.Effect<void, unknown, StoragePort>, storage: Context.Context<StoragePort>): Promise<void> =>
-    Effect.runPromise(Effect.provide(effect, storage))
+  let visit: { readonly since: number; readonly storage: Context.Context<StoragePort> } | undefined
+  let writes = Promise.resolve()
+  // One index update is a read and a write, so updates of the same row must not overlap.
+  const enqueue = (write: () => Promise<void>): Promise<void> => {
+    writes = writes.then(write)
       .catch((error: unknown) => console.error('[mc-compose] the world record could not be written', error))
+    return writes
+  }
+  const addInterval = (record: typeof extendWorldRecord): Promise<void> => enqueue(async () => {
+    if (visit === undefined) return
+    const { since, storage } = visit
+    const at = now()
+    await Effect.runPromise(Effect.provide(record({ sessionId, since, now: at }), storage))
+    // Only a written interval is counted; a failed one is part of the next.
+    visit = { since: at, storage }
+  })
   return {
-    begin: (metadata, storage) => {
+    begin: ({ metadata, savedBefore, storage }) => {
       const openedAt = now()
-      visit = { openedAt, storage, opened: record(openWorldRecord({ sessionId, metadata, now: openedAt }), storage) }
+      visit = { since: openedAt, storage }
+      void enqueue(() => Effect.runPromise(Effect.provide(
+        openWorldRecord({ sessionId, metadata, savedBefore, now: openedAt }),
+        storage,
+      )))
     },
-    finish: async () => {
-      if (visit === undefined) return
-      const { openedAt, storage, opened } = visit
-      const closedAt = now()
-      // A second attempt to leave adds only the time since this one.
-      visit = { ...visit, openedAt: closedAt }
-      await opened
-      await record(closeWorldRecord({ sessionId, openedAt, now: closedAt }), storage)
-    },
+    saved: () => { void addInterval(extendWorldRecord) },
+    finish: () => addInterval(closeWorldRecord),
   }
 }

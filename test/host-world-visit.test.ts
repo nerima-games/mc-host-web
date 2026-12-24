@@ -7,8 +7,7 @@ import { createHostWorldVisit } from '../apps/web/entrypoints/host-world-visit'
 
 const metadata = { name: 'World', mode: 'survival', difficulty: 'normal' } as const
 
-const makeVisit = (times: ReadonlyArray<number>) => {
-  const port = Effect.runSync(makeInMemoryStorage)
+const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.runSync(makeInMemoryStorage)) => {
   const storage = Context.make(StoragePort, port)
   const remaining = [...times]
   const visit = createHostWorldVisit({
@@ -23,7 +22,7 @@ const makeVisit = (times: ReadonlyArray<number>) => {
 describe('host world visit', () => {
   it('leaves a started visit unfinished until everything is saved', async () => {
     const { visit, storage, read } = makeVisit([1_000, 4_000])
-    visit.begin(metadata, storage)
+    visit.begin({ metadata, savedBefore: false, storage })
     await vi.waitFor(async () => expect(Option.getOrThrow(await read()).teardownComplete).toBe(false))
     await visit.finish()
     expect(Option.getOrThrow(await read())).toMatchObject({ teardownComplete: true, playTimeMs: 3_000 })
@@ -31,10 +30,59 @@ describe('host world visit', () => {
 
   it('counts the time once when leaving takes two attempts', async () => {
     const { visit, storage, read } = makeVisit([1_000, 4_000, 6_000])
-    visit.begin(metadata, storage)
+    visit.begin({ metadata, savedBefore: false, storage })
     await visit.finish()
     await visit.finish()
     expect(Option.getOrThrow(await read()).playTimeMs).toBe(5_000)
+  })
+
+  it('adds up the time of three visits that end by closing the tab', async () => {
+    const port = Effect.runSync(makeInMemoryStorage)
+    const visits = [[1_000, 3_000, 6_000], [10_000, 11_000], [20_000, 24_000]]
+    for (const [index, times] of visits.entries()) {
+      const { visit, storage } = makeVisit(times, port)
+      visit.begin({ metadata, savedBefore: index > 0, storage })
+      times.slice(1).forEach(() => visit.saved())
+      const lastSave = times.at(-1)
+      await vi.waitFor(async () => {
+        expect(Option.getOrThrow(await makeVisit([], port).read()).lastPlayedAt).toBe(lastSave)
+      })
+    }
+    expect(Option.getOrThrow(await makeVisit([], port).read())).toMatchObject({
+      createdAt: 1_000, lastPlayedAt: 24_000, playTimeMs: 10_000, teardownComplete: false,
+    })
+  })
+
+  it('leaves a finished visit finished when a save completes late', async () => {
+    const { visit, storage, read } = makeVisit([1_000, 4_000, 5_000])
+    visit.begin({ metadata, savedBefore: false, storage })
+    await visit.finish()
+    visit.saved()
+    await vi.waitFor(async () => {
+      expect(Option.getOrThrow(await read())).toMatchObject({ teardownComplete: true, playTimeMs: 4_000 })
+    })
+  })
+
+  it('counts time whose record could not be written in the next record', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const port = Effect.runSync(makeInMemoryStorage)
+    let denied = false
+    const flaky = new Proxy(port, {
+      get: (target, key) => {
+        if (denied) throw new Error('storage denied')
+        return Reflect.get(target, key)
+      },
+    })
+    const { visit, storage } = makeVisit([1_000, 4_000, 6_000], flaky)
+    visit.begin({ metadata, savedBefore: false, storage })
+    await vi.waitFor(async () => expect(Option.isSome(await makeVisit([], port).read())).toBe(true))
+    denied = true
+    visit.saved()
+    await vi.waitFor(() => expect(error).toHaveBeenCalled())
+    denied = false
+    await visit.finish()
+    expect(Option.getOrThrow(await makeVisit([], port).read()).playTimeMs).toBe(5_000)
+    error.mockRestore()
   })
 
   it('records nothing for a world the player never entered', async () => {
@@ -49,7 +97,7 @@ describe('host world visit', () => {
     const broken = Context.make(StoragePort, new Proxy({} as StorageService, {
       get: () => { throw new Error('storage denied') },
     }))
-    visit.begin(metadata, broken)
+    visit.begin({ metadata, savedBefore: false, storage: broken })
     await expect(visit.finish()).resolves.toBeUndefined()
     expect(error).toHaveBeenCalled()
     error.mockRestore()

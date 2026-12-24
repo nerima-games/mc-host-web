@@ -43,10 +43,15 @@ const indexName = (name: string): WorldName => {
   return WorldName(kept)
 }
 
+// The index has no field for an unknown total, so a world first recorded after it was saved has no creation time.
+const UNKNOWN_CREATION = EpochMillis(0)
+
 /** Marks the world as being played; it stays marked until `closeWorldRecord`. */
 export const openWorldRecord = (input: {
   readonly sessionId: string
   readonly metadata: SessionMetadata
+  /** The world holds a save from an earlier visit. */
+  readonly savedBefore: boolean
   readonly now: number
 }): Effect.Effect<void, IndexFailure, StoragePort> => Effect.gen(function* () {
   const worldId = WorldId(input.sessionId)
@@ -54,26 +59,41 @@ export const openWorldRecord = (input: {
     Effect.catchTag('SaveDecodeError', () => Effect.succeed(Option.none<WorldIndexEntry>())),
   )
   const now = EpochMillis(input.now)
+  const created = Option.getOrElse(previous, () => ({
+    createdAt: input.savedBefore ? UNKNOWN_CREATION : now,
+    playTimeMs: PlayTimeMillis(0),
+  }))
   yield* putWorldIndexEntry({
-    ...Option.getOrElse(previous, () => ({ createdAt: now, playTimeMs: PlayTimeMillis(0) })),
+    ...created,
     worldId,
     name: indexName(input.metadata.name),
     mode: input.metadata.mode,
     difficulty: input.metadata.difficulty,
-    lastPlayedAt: now,
+    lastPlayedAt: EpochMillis(Math.max(created.createdAt, now)),
     teardownComplete: false,
   })
 })
 
-export const closeWorldRecord = (input: {
+type PlayedInterval = {
   readonly sessionId: string
-  readonly openedAt: number
+  /** The end of the last interval recorded for this visit, or its start. */
+  readonly since: number
   readonly now: number
-}): Effect.Effect<void, IndexFailure, StoragePort> =>
+}
+
+const addPlayedInterval = (entry: WorldIndexEntry, { since, now }: PlayedInterval): WorldIndexEntry => ({
+  ...entry,
+  lastPlayedAt: EpochMillis(Math.max(entry.createdAt, now)),
+  playTimeMs: PlayTimeMillis(entry.playTimeMs + Math.max(0, now - since)),
+})
+
+/** Adds play time during a visit, so closing the tab loses only the time since the last save. */
+export const extendWorldRecord = (input: PlayedInterval): Effect.Effect<void, IndexFailure, StoragePort> =>
+  updateWorldIndexEntry(WorldId(input.sessionId), (entry) => addPlayedInterval(entry, input)).pipe(Effect.asVoid)
+
+export const closeWorldRecord = (input: PlayedInterval): Effect.Effect<void, IndexFailure, StoragePort> =>
   updateWorldIndexEntry(WorldId(input.sessionId), (entry) => ({
-    ...entry,
-    lastPlayedAt: EpochMillis(input.now),
-    playTimeMs: PlayTimeMillis(entry.playTimeMs + Math.max(0, input.now - input.openedAt)),
+    ...addPlayedInterval(entry, input),
     teardownComplete: true,
   })).pipe(Effect.asVoid)
 
@@ -133,19 +153,22 @@ export const worldListItems = (input: {
     access,
   } as const
   if (record === undefined) return { ...world, description: text(`${mode} · ${difficulty}`) }
-  const playTime = playTimeText(record.playTimeMs, language)
+  const playTime = record.createdAt === UNKNOWN_CREATION ? undefined : playTimeText(record.playTimeMs, language)
   const values: Readonly<Record<string, string>> = {
     mode,
     difficulty,
-    playTime,
+    ...(playTime === undefined ? {} : { playTime }),
     relative: relativeText(record.lastPlayedAt, input.now, language),
     days: String(Math.floor(state.time.ticks / state.time.dayLengthTicks) + 1),
   }
   return {
     ...world,
     lastPlayed: screenNumber(record.lastPlayedAt),
-    playTime: text(playTime),
+    ...(playTime === undefined ? {} : { playTime: text(playTime) }),
     description: text(SCREEN_STRINGS['worlds.rowDesc'][language]
+      .split(' · ')
+      .filter((part) => playTime !== undefined || !part.includes('{playTime}'))
+      .join(' · ')
       .replace(/\{(\w+)\}/gu, (placeholder: string, name: string) => values[name] ?? placeholder)),
   }
 }).sort((left, right) => (right.lastPlayed ?? 0) - (left.lastPlayed ?? 0))
