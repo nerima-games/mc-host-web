@@ -10,7 +10,7 @@ import { clearDatabase, DATABASE_NAME } from './helpers/database'
 import { SESSION_SAVE_INCOMPATIBLE_MESSAGE, SESSION_SAVE_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-save-coordinator'
 import { SESSION_CHECKPOINT_OPENED_MESSAGE, SESSION_FUTURE_VERSION_MESSAGE } from '../apps/web/session-restoration'
 import { withoutNaturalMobs } from './helpers/entities'
-import { startGameSession } from './helpers/session'
+import { autoStartSessions, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const CATALOG_TAGS = catalogTags('persistence')
@@ -292,6 +292,29 @@ const openPauseMenu = async (page: Page): Promise<void> => {
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
   await expect(page.getByTestId('save-quit-button')).toBeVisible()
 }
+
+test('keeps the creation URL until the first save of a new world succeeds', { tag: CATALOG_TAGS }, async ({ page }) => {
+  const faults = watchForFaults(page)
+  const creationUrl = '/?session=unsaved-e2e&create=1&name=Unsaved&mode=survival&difficulty=normal&bonusChest=true'
+  await clearDatabase(page)
+  await installStorageWriteFault(page)
+  await page.addInitScript(() => {
+    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
+  })
+  await autoStartSessions(page)
+  const body = page.locator('body')
+
+  await page.goto(creationUrl)
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await page.reload()
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page).toHaveURL(creationUrl)
+
+  await setStorageWriteFault(page, false)
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL('/?session=unsaved-e2e')
+  expect(faults.pageErrors).toEqual([])
+})
 
 test('restores a dynamic entity with stable identity and state', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)

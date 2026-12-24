@@ -100,7 +100,11 @@ test('creates, plays, saves, and resumes a Creative world', async ({ page }) => 
   )
   await page.locator('[data-menu-action="confirm"]').click()
 
+  // The title screen also reports `running`, so wait for the navigation first.
+  await page.waitForURL(/\?session=creative-e2e-/u)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  // The URL stops being a creation URL once the first save exists.
+  await callQa(page, 'persistence.flush')
   await expect(page).toHaveURL(/\?session=creative-e2e-[^&]+$/u)
   const sessionId = new URL(page.url()).searchParams.get('session')
   expect(sessionId).not.toBeNull()

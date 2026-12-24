@@ -273,6 +273,26 @@ describe('multiplayer client server-state rejection', () => {
     expect(harness.canvasAttributes.get('data-multiplayer-rejection')).toBe('invalid inventory')
   })
 
+  // The server counts tick 0 as sunrise; the host clock counts it as midnight.
+  it.each([
+    ['sunrise', 0, 0.25, false],
+    ['noon', 6_000, 0.5, false],
+    ['the first tick the server lets a player sleep', 12_542, 18_542 / 24_000, true],
+    ['midnight', 18_000, 0, true],
+  ])('applies server %s at the matching time of day on the host clock', async (_name, timeOfDay, expected, night) => {
+    const harness = await makeMultiplayerClientHarness()
+
+    harness.deliver({
+      _tag: 'WorldTimeWeatherDelta',
+      revision: 1,
+      world: OVERWORLD,
+      state: { timeOfDay, weather: 'clear' },
+    })
+
+    expect(Effect.runSync(harness.time.timeOfDay)).toBeCloseTo(expected, 10)
+    expect(Effect.runSync(harness.time.isNight)).toBe(night)
+  })
+
   it('applies neither time nor weather when the time of day is out of range', async () => {
     const harness = await makeMultiplayerClientHarness()
     const timeBefore = Effect.runSync(harness.time.snapshot)

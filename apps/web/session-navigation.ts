@@ -68,13 +68,14 @@ export const readSessionRoute = (search: string): SessionRoute | undefined => {
 export const sessionHref = (sessionId: string): string =>
   `./?session=${encodeURIComponent(sessionId)}`
 
-export const createSessionHref = (sessionId: string, metadata: SessionMetadata): string => {
+export const createSessionHref = (sessionId: string, metadata: SessionMetadata, bonusChest = false): string => {
   const parameters = new URLSearchParams({
     session: sessionId,
     create: '1',
     name: metadata.name,
     mode: metadata.mode,
     difficulty: metadata.difficulty,
+    ...(bonusChest ? { bonusChest: 'true' } : {}),
   })
   return `./?${parameters.toString()}`
 }

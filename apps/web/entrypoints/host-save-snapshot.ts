@@ -59,7 +59,10 @@ export const createHostSessionSave = (context: {
   /** The live revision the page opened; `undefined` makes the next save write every chunk. */
   readonly baseRevision: string | undefined
   readonly quit: Pick<HostQuit, 'progress' | 'saving'>
+  /** Runs once, after the first save of this page succeeds. */
+  readonly onFirstPublished?: () => void
 }): SessionSaveCoordinator<SessionState> => {
+  let onFirstPublished = context.onFirstPublished
   const publish = createSessionPublisher({
     sessionId: context.sessionId,
     metadata: context.sessionMetadata,
@@ -80,7 +83,11 @@ export const createHostSessionSave = (context: {
     currentGeneration: context.currentGeneration,
     snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
     publish: ({ state }, captured) => publish(state, captured),
-    onPublished: (generation) => advanceHostSavedGeneration(context.savedGeneration, generation),
+    onPublished: (generation) => {
+      advanceHostSavedGeneration(context.savedGeneration, generation)
+      onFirstPublished?.()
+      onFirstPublished = undefined
+    },
     onFailure: context.onFailure,
   })
 }
