@@ -70,6 +70,7 @@ export const createHostPickBlock = (context: HostPickBlockContext): HostPickBloc
     request: Effect.gen(function* () {
       const slotIndex = hostHeldSlotIndex(context.selectedHotbarIndex())
       const target = yield* context.targetedBlock()
+      console.warn(`HW3DBG request slot=${String(slotIndex)} target=${JSON.stringify(target)}`)
       if (slotIndex === undefined || target === undefined) return
       const block = Result.getOrThrow(context.blockTypeOfId(BlockId(target.block)))
       if (block === undefined) return
@@ -93,6 +94,7 @@ export const createHostPickBlock = (context: HostPickBlockContext): HostPickBloc
     }),
     settle: (result) => Effect.sync(() => {
       if (!pending.delete(result.requestId)) return false
+      console.warn(`HW3DBG settle ${JSON.stringify(result)}`)
       if (!('action' in result) || result.action !== 'PickBlock' || !result.success) return true
       context.selectHotbarIndex(result.selectedSlot)
       context.onPicked()

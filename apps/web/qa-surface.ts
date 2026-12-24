@@ -909,6 +909,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedCreativePlacementEncounter: frameOperation('seedCreativePlacementEncounter', Schema.Null, () => {
+          console.warn(`HW3DBG seed t=${String(Math.round(performance.now()))}`)
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
           resetSimState(true)
           Effect.runSync(world.inventory.reset)
