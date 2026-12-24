@@ -208,19 +208,23 @@ export const villagerTradeStatus = (result: VillagerTradeResult): string => {
   }
 }
 
-export const brewingBottleFromItem = (item: string): BrewingBottle | undefined => {
+const brewingBottleFromItem = (item: string): BrewingBottle | undefined => {
   if (item === 'water_bottle') return item
   const potion = POTION_TYPES.find((type) => potionItem[type] === item)
   return potion === undefined ? undefined : { potion }
 }
 
-export const brewingIngredientFromItem = (item: string): BrewingIngredient | undefined =>
+const brewingIngredientFromItem = (item: string): BrewingIngredient | undefined =>
   BREWING_INGREDIENTS.find((ingredient) => ingredient === item)
 
 const POTION_COLORS: ReadonlyMap<string, string> = new Map([
   ['water_bottle', '#385dc6'],
   ['awkward_potion', '#6a5acd'],
   ['potion_of_swiftness', '#33ebff'],
+  ['potion_of_swiftness_ii', '#33ebff'],
+  ['potion_of_swiftness_long', '#33ebff'],
+  ['potion_of_healing', '#f82423'],
+  ['potion_of_healing_ii', '#f82423'],
   ['potion_of_poison', '#4e9331'],
   ['potion_of_regeneration', '#cd5cab'],
 ])
