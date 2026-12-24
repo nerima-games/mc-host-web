@@ -74,6 +74,7 @@ export type PlayerUiRuntimeHarness = {
   }
   readonly views: {
     readonly inventoryView: PlayerUiRuntimeContext['inventoryView']
+    readonly creativeView: PlayerUiRuntimeContext['creativeView']
     readonly craftingTableView: PlayerUiRuntimeContext['craftingTableView']
     readonly furnaceView: PlayerUiRuntimeContext['furnaceView']
     readonly mountScreen: Mock
@@ -247,6 +248,7 @@ export const createPlayerUiRuntimeHarness = (
     render: vi.fn(),
   })
   const inventoryView = makeView() as unknown as HarnessContext['inventoryView']
+  const creativeView = { render: vi.fn() }
   const craftingTableView = makeView() as unknown as HarnessContext['craftingTableView']
   const furnaceView = makeView() as unknown as HarnessContext['furnaceView']
   const mountScreen = vi.fn()
@@ -285,6 +287,7 @@ export const createPlayerUiRuntimeHarness = (
     isOverlayOpen: () => false,
     inventoryPresentations: {
       player: { label: 'Player inventory', width: 2, height: 2 },
+      creative: { label: 'Creative inventory', width: 0, height: 0 },
       craftingTable: { label: 'Crafting', width: 3, height: 3 },
       furnace: { label: 'Furnace', width: 3, height: 1 },
       chest: { label: 'Chest', width: 9, height: 3 },
@@ -292,6 +295,7 @@ export const createPlayerUiRuntimeHarness = (
       enchanting: { label: 'Enchanting', width: 3, height: 1 },
     },
     inventoryView,
+    creativeView,
     craftingTableView,
     furnaceView,
     mountScreen,
@@ -485,7 +489,7 @@ export const createPlayerUiRuntimeHarness = (
     context,
     runtime,
     elements: { body, document, inventoryParent, touchControlsParent, swimmingHud, canvas, requestedFrames },
-    views: { inventoryView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, renderHud },
+    views: { inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, renderHud },
     calls: { sendFacilityCommand, sendInventoryCommand, requestCrafting, writeBlocks },
     addPlayerStack,
     makeSlot,

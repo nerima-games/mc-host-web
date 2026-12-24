@@ -115,6 +115,7 @@ import {
   type UiLanguage,
 } from '@nerima-games/mx-ui'
 import type { ContainerMachineStatus } from './container-machine-status'
+import type { CreativeInventoryScreen } from './creative-inventory-screen'
 import { chestStorageSlotCount } from './redstone-container-runtime'
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
@@ -213,7 +214,7 @@ const uniqueEdits = (edits: ReadonlyArray<WorldWriteBlockEdit>): ReadonlyArray<W
   [...new Map(edits.map((edit) => [blockPositionKeyOf(edit.position), edit])).values()]
 
 
-export type InventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+export type InventoryMode = 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
 type InventoryPresentation = {
   readonly label: string
@@ -267,6 +268,7 @@ export type PlayerUiRuntimeContext = {
   readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly creativeView: CreativeInventoryScreen
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
   readonly furnaceView: ReturnType<typeof createFurnaceScreen>
   /** Attaches the view of one screen to the inventory root and detaches every other one. */
@@ -674,6 +676,11 @@ export const createPlayerUiRuntime = (
     const interaction = {
       focused: context.getInventoryFocus(),
       status: interactionStatus(),
+    }
+    if (context.getInventoryMode() === 'creative') {
+      context.creativeView.render(inventoryModel.regions.flatMap((region) =>
+        region.kind === 'slots' && region.id === 'hotbar' ? region.slots : []))
+      return
     }
     if (context.getInventoryMode() === 'anvil') {
       const selectedDurability = storage.inventoryDurability[selectedHotbarIndex] ?? null
@@ -1409,7 +1416,7 @@ export const createPlayerUiRuntime = (
   const focusRenderedTarget = (): void => {
     const inventoryMode = context.getInventoryMode()
     // Their inventory slots take no action, so the focus must not land on one.
-    if (inventoryMode === 'anvil' || inventoryMode === 'enchanting') return
+    if (inventoryMode === 'anvil' || inventoryMode === 'enchanting' || inventoryMode === 'creative') return
     const activeScreen = inventoryMode === 'furnace'
       ? 'furnace'
       : inventoryMode === 'chest'
@@ -2098,6 +2105,7 @@ export const createPlayerUiRuntime = (
     })
     context.inventoryParent.addEventListener('click', (event) => {
       const mode = context.getInventoryMode()
+      if (mode === 'creative') return
       if (mode === 'anvil') {
         const target = event.target instanceof Element
           ? event.target.closest('[data-operation-target]')?.getAttribute('data-operation-target')
@@ -2140,7 +2148,7 @@ export const createPlayerUiRuntime = (
     })
     context.inventoryParent.addEventListener('contextmenu', (event) => {
       const mode = context.getInventoryMode()
-      if (['furnace', 'chest', 'anvil', 'enchanting'].includes(mode)) return
+      if (['creative', 'furnace', 'chest', 'anvil', 'enchanting'].includes(mode)) return
       const target = targetOf(event.target)
       if (target === undefined) return
       event.preventDefault()
@@ -2188,7 +2196,7 @@ export const createPlayerUiRuntime = (
       const mode = context.getInventoryMode()
       const editable = event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null)
-      if (!editable && (mode === 'player' || mode === 'anvil' || mode === 'enchanting')) {
+      if (!editable && (mode === 'player' || mode === 'creative' || mode === 'anvil' || mode === 'enchanting')) {
         const direction = event.key === 'ArrowLeft' ? 'left'
           : event.key === 'ArrowRight' ? 'right'
             : event.key === 'ArrowUp' ? 'up'
@@ -2199,7 +2207,7 @@ export const createPlayerUiRuntime = (
         }
       }
       if (event.key !== 'Enter' && event.key !== ' ') return
-      if (mode === 'anvil' || mode === 'enchanting') return
+      if (mode === 'creative' || mode === 'anvil' || mode === 'enchanting') return
       if (mode === 'chest') {
         if (event.target instanceof Element && event.target.closest(
           '[data-interaction-target="chest-storage-close"]',

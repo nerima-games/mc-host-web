@@ -114,6 +114,7 @@ describe('player inventory runtime', () => {
       isOverlayOpen: () => false,
       inventoryPresentations: {
         player: { label: 'Player inventory', width: 2, height: 2 },
+        creative: { label: 'Creative inventory', width: 0, height: 0 },
         craftingTable: { label: 'Crafting', width: 3, height: 3 },
         furnace: { label: 'Furnace', width: 3, height: 1 },
         chest: { label: 'Chest', width: 9, height: 3 },
@@ -121,6 +122,7 @@ describe('player inventory runtime', () => {
         enchanting: { label: 'Enchanting', width: 3, height: 1 },
       },
       inventoryView,
+      creativeView: { render: vi.fn() },
       craftingTableView,
       furnaceView,
       mountScreen: vi.fn(),

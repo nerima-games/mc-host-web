@@ -324,7 +324,7 @@ type EnvironmentalContactCell = EnvironmentalContact & {
   readonly position: { readonly x: number; readonly y: number; readonly z: number }
 }
 
-type InventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+type InventoryMode = 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
 type PortalLayout = {
   readonly frame: ReadonlyArray<SessionPosition>

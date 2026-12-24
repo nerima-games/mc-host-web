@@ -4,6 +4,7 @@ import { Option } from 'effect'
 
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
+import { startWorld as startCreativeWorld } from '../../helpers/world'
 import { dismissOnboarding, freezeScreen, lockOnCanvas, startWorld, useTargetedBlock } from '../../helpers/screens'
 import type { ScreenEntry } from '../catalog'
 
@@ -158,6 +159,23 @@ containerEntry('shulker', 'shulker_box'),
     await lockOnCanvas(page)
     await useTargetedBlock(page)
     await expect(page.locator('[data-screen="S22"]')).toBeVisible()
+    await freezeScreen(page)
+  },
+},
+{
+  screen: 'S27',
+  state: 'default',
+  title: 'S27 Creative inventory · default',
+  board: { png: 'docs/ux/design/png/S27-CreativeInventory.png', tweaks: {} },
+  spec: 'docs/ux/20-screens-play.md#S27',
+  how: 'Start a creative session and open the inventory.',
+  world: 'hidden',
+  arrange: async (page) => {
+    await startCreativeWorld(page, 'screens-s27')
+    await dismissOnboarding(page)
+    await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+    await page.keyboard.press('e')
+    await expect(page.locator('[data-screen="S27"]')).toBeVisible()
     await freezeScreen(page)
   },
 },

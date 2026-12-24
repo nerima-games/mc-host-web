@@ -4,6 +4,7 @@ import {
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
+import { createCreativeInventoryScreen } from '../creative-inventory-screen'
 import { itemDisplayNameOptionsFor } from '../item-icons'
 import type { OwnerBackedVitals } from '../owner-backed-services'
 import { renderPlayerHud, type H4aCrosshairContext, type H4aHudContext } from '../player-ui-h4a'
@@ -96,10 +97,12 @@ export const createHostScreenViews = (context: {
   readonly motion: 'full' | 'reduced'
   readonly onRespawn: () => void
   readonly onCloseScreen: () => void
+  readonly creativeActions: Parameters<typeof createCreativeInventoryScreen>[1]
   readonly getLanguage: () => UiLanguage
 }): {
   readonly hud: ReturnType<typeof createHudView>
   readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly creativeView: ReturnType<typeof createCreativeInventoryScreen>
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
   readonly furnaceView: ReturnType<typeof createFurnaceScreen>
   readonly mountScreen: PlayerUiRuntimeContext['mountScreen']
@@ -113,7 +116,7 @@ export const createHostScreenViews = (context: {
   readonly swimmingHud: HTMLElement
   readonly projectileHud: HTMLElement
 } => {
-  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onCloseScreen, getLanguage, motion } = context
+  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onCloseScreen, creativeActions, getLanguage, motion } = context
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
@@ -127,6 +130,7 @@ export const createHostScreenViews = (context: {
   const screenHost = (): HTMLElement => document.createElement('div')
   const screenHosts: Readonly<Record<InventoryMode | 'machine', HTMLElement>> = {
     player: screenHost(),
+    creative: screenHost(),
     craftingTable: screenHost(),
     furnace: screenHost(),
     chest: screenHost(),
@@ -135,12 +139,13 @@ export const createHostScreenViews = (context: {
     enchanting: screenHost(),
   }
   // The input layer reads keys on the window, so typing in a text field would close the screen.
-  for (const host of [screenHosts.craftingTable, screenHosts.anvil]) {
+  for (const host of [screenHosts.creative, screenHosts.craftingTable, screenHosts.anvil]) {
     host.addEventListener('keydown', (event) => {
       if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
     })
   }
   const inventoryView = createInventoryView(document, screenHosts.player)
+  const creativeView = createCreativeInventoryScreen(screenHosts.creative, creativeActions)
   const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen })
   const furnaceView = createFurnaceScreen(document, screenHosts.furnace, { furnace: { onClose: onCloseScreen } })
   const chestView = createChestStorageContainerView(document, screenHosts.chest)
@@ -187,5 +192,5 @@ export const createHostScreenViews = (context: {
   brewingParent.setAttribute('aria-label', 'Brewing stand')
   setHostBrewingDialogAttributes(brewingParent, false)
 
-  return { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud }
+  return { hud, inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud }
 }
