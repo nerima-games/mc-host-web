@@ -1053,6 +1053,39 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each([
+    ['crafting_table', [[true, 'craftingTable']]],
+    ['furnace', [[true, 'furnace']]],
+    ['enchanting_table', [[true, 'enchanting']]],
+    // The brewing stand opens through its own callback, not the inventory screen.
+    ['brewing_stand', []],
+  ] as const)('does not cast a rod aimed at a %s', async (block, screens) => {
+    await withHarness({ useTriggered: true, selectedItem: 'fishing_rod', fishingHasWater: true }, (harness) => {
+      const feet = Effect.runSync(harness.world.player.pose).feetPosition
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(
+        blockPosition(0, Math.floor(feet.y + 1.62), -1),
+        Option.getOrThrow(blockIdOf(block)),
+      ))
+
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        // The fixture's post-frame pose is elsewhere; aim from where the player stands.
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.fishingResults).toEqual([])
+      expect(opened).toEqual(screens)
+    })
+  })
+
   it('records the targeted brewing stand before opening it', async () => {
     const target = {
       position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),

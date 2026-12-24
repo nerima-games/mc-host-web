@@ -497,7 +497,7 @@ const qaPosition = (value: { readonly x: number; readonly y: number; readonly z:
   position(PositionAxis(value.x), PositionAxis(value.y), PositionAxis(value.z))
 
 // Match the JSON transport's representation of void and omitted object fields.
-const jsonValue = (value: unknown): unknown => {
+export const jsonValue = (value: unknown): unknown => {
   if (value === undefined) return null
   if (Array.isArray(value)) return value.map(jsonValue)
   if (typeof value !== 'object' || value === null) return value

@@ -44,6 +44,7 @@ import { advanceEating, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
+import { targetsInteractiveBlock } from '../block-screen-target'
 import { requestPlacementFromSelectedSlot } from '../player-experience'
 import {
   advanceSleep,
@@ -270,10 +271,14 @@ export const runTickPostFrameGameplay = (
     const fishingHeld = fishingStorage.inventory.slots[h5aState.selectedHotbarIndex.get()]
     const fishingDurability = fishingStorage.inventoryDurability[h5aState.selectedHotbarIndex.get()]
     let currentFishingSession: FishingSession | undefined
+    // A line already out still reels in; only a new cast gives way to a workstation.
+    const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
+      && h5aState.fishingSession.get() === undefined
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose))
     if (
       multiplayer !== undefined
       && h5aState.multiplayerHandshakeComplete.get()
-      && (h5aState.fishingSession.get() !== undefined || fishingHeld?.item === 'fishing_rod')
+      && (h5aState.fishingSession.get() !== undefined || (fishingHeld?.item === 'fishing_rod' && !rodYieldsToBlock))
     ) {
       sendEntityCommand({ _tag: 'FishingCommand', action: networkFishingPhase() === 'idle' ? 'cast' : 'reel' })
       usedSpecialItem = true
@@ -296,6 +301,7 @@ export const runTickPostFrameGameplay = (
       renderPlayerUi()
       usedSpecialItem = true
     } else if (
+      !rodYieldsToBlock &&
       fishingHeld?.item === 'fishing_rod' &&
       fishingDurability !== null &&
       fishingDurability !== undefined

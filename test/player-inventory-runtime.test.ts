@@ -2,6 +2,7 @@ import { createMutableState, mutableState } from '../apps/web/mutable-state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Result } from 'effect'
 import { position, PositionAxis } from '@nerima-games/mc-kernel'
+import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 import { emptyPlayerStorage, SPAWN_VITALS, type InventoryServiceApi, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { ChestStorageSlotTarget } from '@nerima-games/mx-ui'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
@@ -171,6 +172,8 @@ describe('player inventory runtime', () => {
       getVitalsDamageSnapshot: () => SPAWN_VITALS,
       applyVitalsDamage: vi.fn(),
       restoreVitalsDamage: vi.fn(),
+      getStatusEffects: () => emptyStatusEffectState(),
+      setStatusEffects: vi.fn(),
       isCreativeMode: false,
       queuePlayerDamage: vi.fn(),
       handleLocalPlayerDeath: vi.fn(),
