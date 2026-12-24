@@ -45,7 +45,7 @@ import {
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
 import type { DroppedItemMetadata } from './dropped-item-metadata'
-import { isRedstoneConductor } from './redstone-conductivity'
+import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
@@ -255,7 +255,6 @@ export const makeRedstoneContainerRuntime = (
     isMultiplayer,
     setRedstoneDirty,
     markSessionDirty,
-    redstoneRuntime,
     customNames,
     enchantedItems,
     droppedItemMetadata,
@@ -431,16 +430,8 @@ export const makeRedstoneContainerRuntime = (
         pressurePlateOccupancy.delete(key)
       }
     }
-    Effect.runSync(redstoneRuntime.syncSnapshot(
-      { dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension), components },
-      {
-        // Read on every query: placing or breaking a plain block does not resync the circuit.
-        isRedstoneConductiveAt: (position) => {
-          const reading = Effect.runSync(context.chunkStore.getBlock(position))
-          return reading._tag === 'Block' && isRedstoneConductor(reading.block)
-        },
-      },
-    ))
+    const redstoneRuntime = conductingRedstoneRuntime(deps.redstoneRuntime, context.chunkStore)
+    Effect.runSync(redstoneRuntime.syncSnapshot({ dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension), components }))
     setRedstoneDirty(false)
   }
 
