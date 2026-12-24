@@ -665,7 +665,7 @@ const bootGame = async (
     readTarget: Effect.suspend(() => readDebugTarget()),
     chunkStore: () => currentChunkStore,
     gpu: gpuFrameTimer,
-    quality: () => adapters.qualityPreset,
+    quality: adapters.graphicsQuality.preset,
   })
   let debugObservation: DebugTargetObservation | undefined
   const readDebugTarget = () => Effect.gen(function* () {
@@ -1333,7 +1333,7 @@ const bootGame = async (
 
   const composed = await composeHostStages({
         services,
-        renderQuality: adapters.renderQuality,
+        renderQuality: adapters.graphicsQuality.quality,
         draw: perspective.drawPort(screenshotDrawPort, cellSolidity(isGameplayBlockSolid)),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
@@ -1774,6 +1774,7 @@ const bootGame = async (
     audio,
     inputApi,
     setMotion: (motion) => { hud.setMotion(motion); crosshair.setMotion(motion); captionView.setMotion(motion) },
+    applyGraphics: adapters.graphicsQuality.apply,
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
     renderOnboarding: () => renderHostOnboarding(onboarding),
@@ -1868,7 +1869,7 @@ const bootGame = async (
     pose: world.player.pose,
     distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
     attachment: () => currentChunkContext.renderAttachment,
-  }, gpuFrameTimer.observe)
+  }, gpuFrameTimer.observe, adapters)
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty(), saveCoordinator, dimensionContext: (dimension) => dimensionContexts.get(dimension) }) : []
   const hostFrame = createHostFrameState()
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
