@@ -27,7 +27,7 @@ type GameplaySnapshot = {
   }
   readonly inventory: { readonly slots: ReadonlyArray<InventorySlot> }
   readonly itemUse: null | {
-    readonly action?: 'HarvestPotato' | 'EatPotato' | 'PlantPotato'
+    readonly action?: 'HarvestPotato' | 'EatFood' | 'PlantPotato'
     readonly success: boolean
   }
   readonly farming: {
@@ -108,7 +108,7 @@ test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_
   await page.reload()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const restored = await snapshot(page)
-  expect(restored.persistence.formatVersion).toBe(19)
+  expect(restored.persistence.formatVersion).toBe(20)
   expect(restored.farming.cropStage).toBe('mature')
   expect(restored.farming.crops[0]?.growthSecs).toBe(POTATO_MATURITY_SECS)
 
@@ -145,17 +145,20 @@ test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_
   const hungry = await snapshot(page)
   const potatoesBeforeEating = inventoryCount(hungry, 'potato')
   await grantPointerLock(page)
-  await page.locator('#game-canvas').click({ button: 'right' })
+  // Eating takes a held button, as long as the food's consume time.
+  await page.locator('#game-canvas').hover()
+  await page.mouse.down({ button: 'right' })
   await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
     (current) => (
-      current.itemUse?.action === 'EatPotato'
+      current.itemUse?.action === 'EatFood'
       && current.vitals.hungerPoints === hungry.vitals.hungerPoints + 1
       && inventoryCount(current, 'potato') === potatoesBeforeEating - 1
     ),
     { description: 'eat potato action' },
   )
+  await page.mouse.up({ button: 'right' })
   expect(inventoryCount(await snapshot(page), 'potato')).toBeGreaterThan(1)
 
   await callQa(page, 'gameplay.returnToFarmingPlot')

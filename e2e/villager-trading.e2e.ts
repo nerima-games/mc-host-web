@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
+import { blockNamesOf } from './helpers/world-columns'
+import { recordStateChanges, stateChangesOf } from './helpers/world'
+import type { ChunkObservation } from '../apps/web/qa-world-observation'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
@@ -51,7 +54,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
-test('trades with a generated village resident and persists its stable state', async ({ page }) => {
+test('trades with a generated village resident and persists its stable state', { tag: '@ledger:worldgen/villages' }, async ({ page }, testInfo) => {
   await startGameSession(page, `villager-${crypto.randomUUID()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
@@ -59,6 +62,10 @@ test('trades with a generated village resident and persists its stable state', a
   expect(seeded.villagers.length).toBeGreaterThan(0)
   expect(new Set(seeded.villagers.map(({ id }) => id)).size).toBe(seeded.villagers.length)
   expect(seeded.villagers[0]?.id).toMatch(/^village:/)
+  // The resident stands in a village the host generated: its road and walls are loaded around it.
+  const village = blockNamesOf((await callQa<ChunkObservation>(page, 'world.chunks')).columns)
+  expect(village).toContain('gravel')
+  expect(village).toContain('cobblestone')
 
   await grantPointerLock(page)
   await page.locator('#game-canvas').click({ button: 'right' })
@@ -97,10 +104,12 @@ test('trades with a generated village resident and persists its stable state', a
     .find(({ id }) => id === villagerId)?.offers[0]?.uses).toBe(1)
 
   await callQa(page, 'persistence.flush')
+  const changesBeforeReload = await stateChangesOf(page)
   await page.reload()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const restored = await snapshot(page)
   expect(restored.villagers.filter(({ id }) => id === villagerId)).toHaveLength(1)
   expect(restored.villagerTrades.villagers
     .find(({ id }) => id === villagerId)?.offers[0]?.uses).toBe(1)
+  recordStateChanges(testInfo, changesBeforeReload + await stateChangesOf(page))
 })

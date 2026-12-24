@@ -182,9 +182,7 @@
 
       #multiplayer-join input,
       #multiplayer-join select,
-      #multiplayer-join button,
-      #multiplayer-chat input,
-      #multiplayer-chat button {
+      #multiplayer-join button {
         min-height: 38px;
         box-sizing: border-box;
         border: 1px solid #aeb89e;
@@ -201,6 +199,30 @@
       #multiplayer-join button:disabled {
         cursor: not-allowed;
         opacity: 0.5;
+      }
+
+      /* Only an open dialog takes the pointer; toasts leave the world clickable. */
+      #session-overlay-root {
+        position: fixed;
+        inset: 0;
+        z-index: 32;
+        pointer-events: none;
+      }
+
+      #session-overlay-root [role='dialog'] {
+        pointer-events: auto;
+      }
+
+      /* Screens stack over one another: in normal flow, the loading screen would
+         push the ending out of the viewport. */
+      #session-overlay-root > [data-screen] {
+        position: absolute !important;
+        inset: 0;
+      }
+
+      /* The open chat draws its own history in the same corner. */
+      #game-shell:has([data-screen="S19"][data-screen-state="typing"]:not([hidden])) #multiplayer-chat {
+        display: none;
       }
 
       #multiplayer-status {
@@ -233,10 +255,9 @@
         text-shadow: 0 1px 1px #000;
       }
 
-      #multiplayer-chat-form {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        gap: 8px;
+      /* Its padding and backdrop would otherwise draw a bar before anyone speaks. */
+      #multiplayer-chat-log:empty {
+        display: none;
       }
 
       #game-shell {
@@ -354,6 +375,83 @@
         pointer-events: auto;
       }
 
+      /* mx-ui pins the goal panel to the top left, over the HUD. In flow it starts below the
+         HUD however many rows that shows. */
+      #hud-root [data-mx-ui="goal-tracker"] {
+        position: static !important;
+        width: 300px !important;
+        margin: 8px 18px 0 auto;
+      }
+
+      @media (max-width: 699px), (max-height: 499px) {
+        #hud-root [data-mx-ui="goal-tracker"] {
+          padding: 6px !important;
+          font-size: 10px;
+          line-height: 1.2;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] h2 {
+          margin: 0;
+          font-size: 11px;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] ol {
+          margin: 0;
+          padding-left: 16px;
+        }
+      }
+
+      /* A narrow screen has the crosshair under the HUD, so the panel sits at the bottom. */
+      @media (max-width: 699px) {
+        #hud-root [data-mx-ui="goal-tracker"] {
+          position: fixed !important;
+          top: auto !important;
+          left: auto !important;
+          right: 18px;
+          bottom: 18px;
+          width: min(300px, calc(100% - 36px)) !important;
+          margin: 0;
+        }
+
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          bottom: 134px;
+        }
+      }
+
+      /* A short screen has no room below the crosshair, so the panel sits to its right,
+         clear of the touch buttons. */
+      @media (max-height: 499px) and (min-width: 600px) {
+        #hud-root [data-mx-ui="goal-tracker"] {
+          position: static !important;
+          width: min(300px, calc(50% - 36px)) !important;
+          margin: 8px 0 0 calc(50% + 18px);
+        }
+
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          width: min(300px, calc(50% - 188px)) !important;
+        }
+      }
+
+      /* Narrow and short with touch: the only room below the crosshair is between the
+         movement buttons and the action buttons. */
+      @media (max-width: 599px) and (max-height: 499px) {
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          box-sizing: border-box;
+          left: calc(max(18px, env(safe-area-inset-left)) + 196px) !important;
+          right: calc(max(18px, env(safe-area-inset-right)) + 142px);
+          bottom: 4px;
+          width: auto !important;
+        }
+      }
+
+      /* Too narrow to show the control guide and the goal panel side by side; the panel
+         returns once the guide is dismissed. */
+      @media (max-width: 719px) {
+        body:has(#session-onboarding [data-mx-ui="onboarding"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          display: none;
+        }
+      }
+
       #save-indicator-root [data-mx-ui="save-indicator"] {
         position: fixed !important;
         right: 10px;
@@ -387,6 +485,32 @@
         display: none;
       }
 
+      /* Without a width, `left: 50%` caps the shrink-to-fit panel at half the viewport. */
+      #inventory-root:has([data-screen="S09"]) {
+        width: min(960px, calc(100vw - 24px));
+      }
+
+      /* mx-ui's work screens declare no panel background of their own. */
+      #inventory-root [data-screen="S09"] {
+        box-sizing: border-box;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100vh - 24px);
+        overflow: auto;
+        padding: 22px;
+        border: 2px solid #8b7854;
+        background: #262116;
+        box-shadow: 0 20px 70px rgba(0, 0, 0, 0.68);
+      }
+
+      /* mx-ui's work screens describe drag, gather and swap gestures that this host does not
+         implement, and offer no option to omit them. */
+      [data-mx-ui="work.legend"],
+      [data-mx-ui="work.legendTouch"],
+      /* The host cannot place a recipe into the grid. */
+      [data-mx-ui="recipe-book-place"] {
+        display: none;
+      }
+
       /* mx-ui places a slot's tooltip absolutely just below the slot, so it covers
          the slot beneath while the slot is focused or pressed and swallows clicks
          and drags meant for it. mx-ui sets no pointer-events inline, so a plain
@@ -416,8 +540,10 @@
         top: 50%;
         left: 50%;
         z-index: 31;
-        display: grid;
-        width: min(460px, calc(100vw - 40px));
+        display: flex;
+        flex-direction: column;
+        width: min(960px, calc(100vw - 24px));
+        max-height: calc(100vh - 24px);
         box-sizing: border-box;
         gap: 9px;
         padding: 22px;
@@ -432,10 +558,25 @@
         display: none;
       }
 
-      #brewing-root h2 {
-        margin: 0;
-        color: #f2dfae;
-        font-size: 18px;
+      /* The screen takes the height the status leaves and scrolls inside it, with
+         mx-ui's close button, which it appends last, pinned to the top. */
+      #brewing-root > div,
+      #brewing-root [data-screen="S23"] {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      #brewing-root [data-screen="S23"] > * {
+        flex-shrink: 0;
+      }
+
+      #brewing-root [data-screen="S23"] > [data-mx-ui="work-close"] {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        order: -1;
+        align-self: flex-end;
       }
 
       #brewing-root button {
@@ -543,11 +684,26 @@
         margin-right: 6px;
       }
 
+      /* The label follows the document language, which the host sets with the
+         player settings. */
+      html[lang="ja"] [data-title-action="show-controls"]::before,
+      html[lang="ja"] [data-session-action="show-controls"]::before { content: "操作方法"; }
+      html[lang="en"] [data-title-action="show-controls"]::before,
+      html[lang="en"] [data-session-action="show-controls"]::before { content: "Controls"; }
+
+      html[lang="ja"] #swimming-hud::before {
+        content: "酸素 ";
+      }
+
+      html[lang="en"] #swimming-hud::before {
+        content: "Oxygen ";
+      }
+
       /* Below the boot, multiplayer, and touch menu controls on the left edge,
-         clear of the HUD's top-centre bars and the bottom-left chat. */
+         below the HUD's stacked top rows and clear of the bottom-left chat. */
       #session-onboarding {
         position: fixed;
-        top: 96px;
+        top: 176px;
         left: max(18px, env(safe-area-inset-left));
         z-index: 27;
         display: grid;
@@ -829,16 +985,13 @@
       <div id="inventory-root" hidden></div>
       <div id="trade-root" hidden></div>
       <div id="brewing-root" hidden></div>
+      <div id="session-overlay-root"></div>
       <div id="session-onboarding" data-testid="session-onboarding"></div>
       <div id="sound-captions" data-testid="sound-captions"></div>
       <div id="fps-counter" hidden>FPS: <span id="fps-value">0</span></div>
       <output id="multiplayer-status" role="status" aria-live="polite" hidden></output>
       <section id="multiplayer-chat" aria-label="Multiplayer chat" hidden>
         <ol id="multiplayer-chat-log" aria-live="polite"></ol>
-        <form id="multiplayer-chat-form">
-          <input id="multiplayer-chat-input" maxlength="256" autocomplete="off" aria-label="Chat message" required />
-          <button type="submit">Send</button>
-        </form>
       </section>
     </div>
     <div id="save-indicator-root"></div>

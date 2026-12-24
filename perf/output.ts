@@ -16,7 +16,7 @@ export const outputDirectory = (args: ReadonlyArray<string>): string => {
 
 export const writeResults = async (directory: string, input: { readonly commit: string; readonly now: number; readonly runs: ReadonlyArray<Run> }): Promise<void> => {
   await mkdir(directory, { recursive: true })
-  await Promise.all((['R1', 'R2', 'R3', 'R4', 'R5'] as const).map(id =>
+  await Promise.all((['R1', 'R2', 'R3', 'R4', 'R5', 'R6'] as const).map(id =>
     writeFile(join(directory, `${id}.json`), `${JSON.stringify(input.runs.filter(run => run.id === id), null, INDENT)}\n`, { flag: 'wx' })))
   await writeFile(join(directory, 'checks.json'), `${JSON.stringify(checks(input), null, INDENT)}\n`, { flag: 'wx' })
 }

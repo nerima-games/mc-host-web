@@ -10,15 +10,18 @@ import {
   drainBlockUseResults,
   drainBowKnockbacks,
   drainItemUseResults,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  DroppedItemOwnerSnapshotSchema,
   drainMobDrops,
   drainMobExperience,
   isBucketItem,
   requestBlockPlacementCommand,
-  requestPotatoFoodUse,
+  requestFoodUse,
   requestUseEmptyMap,
   requestEnderPearlThrow,
   requestTargetedBlockPlacement,
+  requestBlockUse,
   requestTargetedBlockUse,
   requestTargetedItemUse,
   requestTargetedPotatoPlanting,
@@ -27,7 +30,6 @@ import {
   resolveTargetedBlock,
   DEFAULT_BLOCK_REACH,
   resolveBedSleep,
-  spawnMobDrops,
   targetedRightClickRoute,
   useBucket,
   type FishingRod,
@@ -38,6 +40,7 @@ import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
+import { advanceEating, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
@@ -51,6 +54,7 @@ import {
   reconcileSleepers,
   requiredSleeperCount,
 } from '../sleep-runtime'
+import { SLEEP_SECS } from '../entrypoints/host-session-overlays'
 import {
   matchRuntimeWitherSummon,
   queueSleepCommand,
@@ -58,7 +62,7 @@ import {
   type SleepCommand,
 } from '@nerima-games/mc-server/shared'
 import { REDSTONE_PLACEMENT_ITEMS } from '../qa-fixtures'
-import { playAudioEvent } from '../audio-runtime'
+import { playAudioEvent, playMobDeaths } from '../audio-runtime'
 import type {
   H5cFramePresentationContext,
   H5cFramePresentationInput,
@@ -189,7 +193,9 @@ export const runTickPostFrameGameplay = (
     presentWeather,
     registerPortal,
     requiredSleepRatio,
-    sleepHud,
+    overlays,
+    recordPlayTick,
+    showFirstEnding,
     endDragonSnapshot,
     adapters,
     observedMobDrops,
@@ -230,6 +236,9 @@ export const runTickPostFrameGameplay = (
     reference.set(current + 1)
     return current
   }
+
+  // A new press replaces the one being timed; only the item-use branch below starts a meal.
+  if (useTriggered) state.eating.set(undefined)
 
   let nearbyVillager: PersistedVillager | undefined
   try {
@@ -493,6 +502,12 @@ export const runTickPostFrameGameplay = (
       console.warn('Unable to route use to an unavailable block', routeResult)
     } else if (route?.kind === 'craftingTable') {
       setInventoryOpen(true, 'craftingTable')
+      increment(state.nextBlockUseRequestId)
+      yield* requestBlockUse(
+        gameplayState,
+        `block-use-${String(state.nextBlockUseRequestId.get())}`,
+        blockPosition(Math.floor(route.at.x), Math.floor(route.at.y), Math.floor(route.at.z)),
+      )
     } else if (route?.kind === 'anvil') {
       setInventoryOpen(true, 'anvil')
     } else if (route?.kind === 'enchantingTable') {
@@ -505,7 +520,13 @@ export const runTickPostFrameGameplay = (
       )
       const currentDimension = Effect.runSync(playerApi.dimension)
       if (currentDimension !== 'overworld' && multiplayer !== undefined) {
+        overlays.sleep.refuse('wrong-dimension')
         document.body.setAttribute('data-sleep-result', 'unavailable')
+      } else if (currentDimension !== 'overworld' && !overlays.sleep.confirmBedUse(
+        `${currentDimension}:${bedPosition.x},${bedPosition.y},${bedPosition.z}`,
+      )) {
+        overlays.sleep.refuse('wrong-dimension')
+        document.body.setAttribute('data-sleep-result', 'wrong-dimension')
       } else if (currentDimension !== 'overworld') {
         state.sleepRuntimeState.set(leaveSleep(state.sleepRuntimeState.get(), multiplayer?.query.player ?? 'local'))
         yield* writeBlocks(asDimensionId(currentDimension), [{ position: bedPosition, block: Option.getOrThrow(blockIdOf('air')) }])
@@ -559,6 +580,16 @@ export const runTickPostFrameGameplay = (
           }
           markSessionDirty()
         } else {
+          // A bed sets the respawn point by day too; only the night skip is refused.
+          if (decision.reason === 'not-night-or-thunder' && Result.isSuccess(aboveBed) && !aboveBed.success) {
+            state.respawnLocation.set({
+              dimension: 'overworld',
+              position: position(PositionAxis(bedPosition.x), PositionAxis(bedPosition.y + 1), PositionAxis(bedPosition.z)),
+              bedPosition,
+            })
+            markSessionDirty()
+          }
+          overlays.sleep.refuse(decision.reason)
           document.body.setAttribute('data-sleep-result', decision.reason)
         }
       }
@@ -616,10 +647,16 @@ export const runTickPostFrameGameplay = (
         increment(h5aState.nextItemUseRequestId)
         yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
         shouldAttemptPlacement = false
-      } else if (selected !== undefined && isGameplayUseItemType(selected.item)) {
-        increment(h5aState.nextItemUseRequestId)
-        const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
-        if (selected.item === 'potato') {
+      } else if (selected !== undefined && isFoodItem(selected.item)) {
+        const blockTarget = selected.item === 'potato'
+          ? yield* resolveTargetedBlock(currentChunkStore, targeting)
+          : Option.none()
+        const soil = Option.isSome(blockTarget)
+          ? yield* currentChunkStore.getBlock(blockPosition(blockTarget.value.position.x, blockTarget.value.position.y, blockTarget.value.position.z))
+          : undefined
+        if (soil?._tag === 'Block' && typeOfBlock(soil.block) === 'farmland') {
+          increment(h5aState.nextItemUseRequestId)
+          const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
           const target = yield* requestTargetedPotatoPlanting(
             gameplayState,
             currentChunkStore,
@@ -632,17 +669,15 @@ export const runTickPostFrameGameplay = (
               slotIndex: h5aState.selectedHotbarIndex.get(),
               dimension: Effect.runSync(playerApi.dimension),
             })
-          } else {
-            Effect.runSync(
-              requestPotatoFoodUse(
-                gameplayState,
-                requestId,
-                Effect.runSync(world.vitals.snapshot),
-              ),
-            )
-            pendingItemUses.set(requestId, { kind: 'eat', slotIndex: h5aState.selectedHotbarIndex.get() })
           }
-        } else if (
+        } else if (route?.kind !== 'door') {
+          state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
+        }
+        shouldAttemptPlacement = false
+      } else if (selected !== undefined && isGameplayUseItemType(selected.item)) {
+        increment(h5aState.nextItemUseRequestId)
+        const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
+        if (
           isLegacyGameplayItemType(selected.item) &&
           isGameplayHoeItem(selected.item)
         ) {
@@ -785,6 +820,23 @@ export const runTickPostFrameGameplay = (
         }
       }
     }
+  }
+
+  // Simulation time of the held use button; the vitals are read after this tick's stages.
+  const eatingSlot = h5aState.selectedHotbarIndex.get()
+  const meal = advanceEating(state.eating.get(), {
+    holding: frame.useHeld && frame.canUse && !deadAfterFrame,
+    slotIndex: eatingSlot,
+    item: (yield* world.inventory.snapshot).slots[eatingSlot]?.item,
+    vitals: yield* world.vitals.snapshot,
+    deltaSecs,
+  })
+  state.eating.set(meal.eating)
+  if (meal.consumed !== undefined) {
+    increment(h5aState.nextItemUseRequestId)
+    const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
+    yield* requestFoodUse(gameplayState, requestId, meal.consumed, yield* world.vitals.snapshot)
+    pendingItemUses.set(requestId, { kind: 'eat', slotIndex: eatingSlot })
   }
   if (multiplayer === undefined) {
     const pearlOutcomes = yield* Ref.getAndSet(gameplayState.enderPearlOutcomes, [])
@@ -987,11 +1039,22 @@ export const runTickPostFrameGameplay = (
   // Portal stages can replace both dimension and pose. Stream and present
   // only after the frame so the renderer never meshes the destination pose
   // against the source dimension's store.
-  yield* streamAround(
-    currentChunkContext(),
-    postFramePose.feetPosition.x,
-    postFramePose.feetPosition.z,
-  )
+  // End travel moves the player inside this stage, after `dimensionChanged` was read.
+  const arrivedDimension = currentChunkContext().dimension
+  if (multiplayer === undefined) recordPlayTick()
+  if (multiplayer === undefined && !deadAfterFrame && (dimensionChanged || arrivedDimension !== dimensionAfterFrame)) {
+    const { feetPosition } = yield* playerApi.pose
+    overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z })
+    if (dimensionAfterFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
+  } else {
+    yield* streamAround(
+      currentChunkContext(),
+      postFramePose.feetPosition.x,
+      postFramePose.feetPosition.z,
+    )
+  }
+  const portalDwell = yield* Ref.get(gameplayState.portalDwell)
+  overlays.travel.portalWait(portalDwell._tag === 'Standing' ? portalDwell.dwelledSecs : undefined)
   canvas.setAttribute(
     'data-player-feet',
     `${postFramePose.feetPosition.x.toFixed(2)},${postFramePose.feetPosition.y.toFixed(2)},${postFramePose.feetPosition.z.toFixed(2)}`,
@@ -1009,9 +1072,10 @@ export const runTickPostFrameGameplay = (
     localSleepPlayerId,
     ...[...(multiplayer?.players.keys() ?? [])].map(String),
   ])
-  if (multiplayer === undefined && (deadAfterFrame || dimensionChanged)) {
+  const leavesBed = overlays.sleep.takeWakeRequest() || deadAfterFrame || dimensionChanged
+  if (multiplayer === undefined && leavesBed) {
     state.sleepRuntimeState.set(leaveSleep(state.sleepRuntimeState.get(), localSleepPlayerId))
-  } else if (multiplayer !== undefined && (deadAfterFrame || dimensionChanged) && state.networkSleepState.get().sleepers.has(multiplayer.query.player)) {
+  } else if (multiplayer !== undefined && leavesBed && state.networkSleepState.get().sleepers.has(multiplayer.query.player)) {
     const command: SleepCommand = {
       _tag: 'LeaveSleep',
       actor: multiplayer.query.player,
@@ -1037,7 +1101,7 @@ export const runTickPostFrameGameplay = (
     deltaSecs,
     connectedSurvivalPlayers.size,
     requiredSleepRatio,
-    2,
+    SLEEP_SECS,
   ) : {
     state: state.sleepRuntimeState.get(),
     skipToMorning: state.networkSleepState.get().skippedRevision === state.networkSleepState.get().revision
@@ -1045,8 +1109,6 @@ export const runTickPostFrameGameplay = (
   }
   state.sleepRuntimeState.set(sleepAdvance.state)
   const requiredSleepers = requiredSleeperCount(connectedSurvivalPlayers.size, requiredSleepRatio)
-  sleepHud.textContent = `Sleeping ${String(state.sleepRuntimeState.get().sleepers.length)}/${String(requiredSleepers)}`
-  sleepHud.hidden = state.sleepRuntimeState.get().sleepers.length === 0
   document.body.setAttribute('data-sleeping-players', String(state.sleepRuntimeState.get().sleepers.length))
   document.body.setAttribute('data-sleep-required', String(requiredSleepers))
   if (sleepAdvance.skipToMorning) {
@@ -1059,9 +1121,16 @@ export const runTickPostFrameGameplay = (
       markSessionDirty()
     }
     state.sleepRuntimeState.set(initialSleepRuntimeState())
-    sleepHud.hidden = true
     document.body.setAttribute('data-sleep-result', 'morning-skipped')
   }
+  const sleepers = new Set(state.sleepRuntimeState.get().sleepers.map((sleeper) => sleeper.playerId))
+  overlays.sleep.update({
+    sleeping: sleepers.has(localSleepPlayerId),
+    asleep: sleepers.size,
+    required: requiredSleepers,
+    awake: [...(multiplayer?.players ?? [])].flatMap(([id, player]) => sleepers.has(String(id)) ? [] : [player.name]),
+    deltaSecs,
+  })
   // The public drain clears every kind. Remove only correlated brewing
   // refusals so the other host consumers retain their own unsupported records.
   const unsupportedBrewing = yield* Ref.modify(gameplayState.unsupportedOperations, (operations) => {
@@ -1117,7 +1186,7 @@ export const runTickPostFrameGameplay = (
         }
         if (applied.changed) {
           furnaceStates.set(key, { ...furnace, state: applied.state })
-          markSessionDirty()
+          markSessionDirty(result.plan.smeltedCount > 0 || result.plan.fuelConsumed > 0 ? undefined : 'continuous')
           if (h5aState.inventoryOpen.get() && inventoryMode() === 'furnace') renderPlayerUi()
         }
       }
@@ -1177,12 +1246,12 @@ export const runTickPostFrameGameplay = (
       }
     } else if (
       'action' in result
-      && result.action === 'EatPotato'
+      && result.action === 'EatFood'
       && pending.kind === 'eat'
       && result.outcome._tag === 'consume'
       && multiplayer !== undefined
     ) {
-      multiplayerClient.sendVitalsCommand({ _tag: 'eat', item: 'potato' })
+      multiplayerClient.sendVitalsCommand({ _tag: 'eat', item: result.heldItem })
     }
     markSessionDirty()
   }
@@ -1201,7 +1270,8 @@ export const runTickPostFrameGameplay = (
       const advanced = yield* brewingService.advance(deltaSecs).pipe(
         Effect.provideService(WorldCommitCoordinator, targeting.coordinator),
       )
-      if (advanced.brewed > 0 || advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty()
+      if (advanced.brewed > 0 || advanced.state.fuelCharges !== before.fuelCharges) markSessionDirty()
+      else if (advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty('continuous')
       renderBrewingUi()
     }
   }
@@ -1209,9 +1279,31 @@ export const runTickPostFrameGameplay = (
   const mobDrops = multiplayer === undefined
     ? Effect.runSync(drainMobDrops(gameplayState))
     : []
-  if (mobDrops.length > 0) {
-    Effect.runSync(spawnMobDrops(entityManager, mobDrops))
-    markSessionDirty()
+  // Gameplay appends every drop to this owner, including the mob loot it also
+  // publishes above, so items enter the world from the owner alone.
+  if (multiplayer === undefined) {
+    const dropped = yield* targeting.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema).pipe(Effect.orDie)
+    if (dropped.state.items.length > 0) {
+      // Clear first: every spawn commits the entities owner and moves the world revision.
+      yield* targeting.coordinator.commit({
+        expectedRevision: dropped.revision,
+        expectedDimensions: [],
+        changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { items: [] } }],
+      }).pipe(Effect.orDie)
+      yield* spawnDroppedItems(entityManager, dropped.state.items.map(
+        ({ feetPosition, dimension, behaviour: { item, count, durability, customName, itemComponents, enchantments } }) => ({
+          item,
+          count,
+          durability,
+          ...(customName === undefined ? {} : { customName }),
+          ...(itemComponents === undefined ? {} : { itemComponents }),
+          ...(enchantments === undefined ? {} : { enchantments }),
+          at: feetPosition,
+          ...(dimension === undefined ? {} : { dimension }),
+        }),
+      )).pipe(Effect.orDie)
+      markSessionDirty()
+    }
   }
   for (const drop of mobDrops) {
     increment(state.nextMobDropId)
@@ -1220,6 +1312,7 @@ export const runTickPostFrameGameplay = (
   const mobExperience = multiplayer === undefined
     ? Effect.runSync(drainMobExperience(gameplayState))
     : []
+  playMobDeaths(adapters.audio, [...mobDrops, ...mobExperience])
   for (const event of mobExperience) {
     const currentVitals = Effect.runSync(world.vitals.snapshot)
     Effect.runSync(world.vitals.restore(addVitalsExperience(currentVitals, ExperienceDelta(event.amount))))

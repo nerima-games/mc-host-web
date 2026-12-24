@@ -321,12 +321,6 @@
     "count": 1,
     "file": "apps/web/multiplayer-client.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(currentMultiplayer.host.enqueueOutbound(command))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(restoreStatusEffects(clientContext.services.gameplayState, message.state, clientContext.services.gameplayCommit))"
   },
   {
@@ -423,12 +417,6 @@
     "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync( audioBackend.playTone({ durationSecs: AMBIENT_LOOP_DURATION_SECS, frequency: RAIN_LOOP_FREQUENCY, gain: initialGain, loop: true, pan: CENTERED_PAN, wave: 'sawtooth', }), )"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Scope.make())"
   },
   {
@@ -441,16 +429,10 @@
     "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(audioBackend.playTone({ durationSecs: THUNDER_CLAP_DURATION_SECS, frequency: THUNDER_CLAP_FREQUENCY, gain, loop: false, pan, wave: 'sawtooth', }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(audioBackend.playTone({ durationSecs: AMBIENT_LOOP_DURATION_SECS, frequency: END_AMBIENCE_FREQUENCY, gain: initialGain, loop: true, pan: CENTERED_PAN, wave: 'sine', }))"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(audioBackend.stopTone(handle))"
@@ -1971,12 +1953,6 @@
     "count": 1,
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync( requestPotatoFoodUse( gameplayState, requestId, Effect.runSync(world.vitals.snapshot), ), )"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Ref.get(gameplayState.weatherAdvanced))"
   },
   {
@@ -2226,7 +2202,7 @@
     "text": "Effect.runSync(world.vitals.restore(addVitalsExperience(currentVitals, ExperienceDelta(event.amount))))"
   },
   {
-    "count": 3,
+    "count": 2,
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.vitals.snapshot)"
@@ -2236,12 +2212,6 @@
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(spawnDroppedItems(entityManager, [{ item: event.item, count: event.count, at: endDragonWorldPosition(), }]))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(spawnMobDrops(entityManager, mobDrops))"
   },
   {
     "count": 1,

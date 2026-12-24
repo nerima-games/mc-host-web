@@ -16,12 +16,15 @@ import {
   type DomElementFactory,
   type DomNode,
 } from '@nerima-games/mx-ui'
+import type { DebugTarget } from './entrypoints/host-debug-target'
 import { type Brand, Effect, Schema } from 'effect'
 
 export type DebugOverlayRuntime<Error, Requirements> = Readonly<{
   root: DomElement
   setVisible: (visible: boolean) => void
   toggle: () => boolean
+  /** Redraws the aimed block without a frame, for a capture whose frame loop is stopped. */
+  showTarget: (target: DebugTarget | undefined) => void
   update: (rawDeltaSecs: number | undefined) => Effect.Effect<
     void,
     Error | CoordinateConversionFailure | Brand.BrandError | Schema.SchemaError,
@@ -36,6 +39,7 @@ export type DebugOverlayRuntimeState = Omit<
 > & Readonly<{
   loadedChunkCount: number | undefined
   faultCount: number | undefined
+  target?: DebugTarget | undefined
 }>
 
 export const createDebugOverlayRuntime = <Error, Requirements>(
@@ -43,7 +47,7 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
   parent: DomElement & { removeChild(child: DomNode): unknown },
   readState: Effect.Effect<DebugOverlayRuntimeState, Error, Requirements>,
 ): DebugOverlayRuntime<Error, Requirements> => {
-  const view = createDebugOverlayView(factory, parent)
+  const view = createDebugOverlayView(factory, parent, { chunkBorders: true, hitboxes: true })
   let visible = false
 
   const setVisible = (next: boolean): void => {
@@ -68,8 +72,9 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
     const latestGpuTimeMs = state.latestGpuTimeMs === undefined
       ? undefined
       : yield* Schema.decodeUnknownEffect(GpuTimeMillisecondsSchema)(state.latestGpuTimeMs)
+    const { target, ...observed } = state
     const snapshot: DebugOverlaySnapshot = {
-      ...state,
+      ...observed,
       loadedChunkCount,
       faultCount,
       latestGpuTimeMs,
@@ -83,6 +88,8 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
     const fps = deltaSecs === null || deltaSecs === 0
       ? null
       : yield* Schema.decodeUnknownEffect(FramesPerSecondSchema)(1 / deltaSecs)
+
+    view.renderTarget(target)
 
     // Frame timing remains readable when the player owner has no camera pose.
     view.render({
@@ -100,6 +107,7 @@ export const createDebugOverlayRuntime = <Error, Requirements>(
   return {
     root: view.root,
     setVisible,
+    showTarget: (target) => { view.renderTarget(target) },
     toggle: (): boolean => {
       setVisible(!visible)
       return visible

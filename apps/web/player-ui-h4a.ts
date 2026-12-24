@@ -1,4 +1,5 @@
 import { type MutableState } from './mutable-state'
+import type { SessionModal } from './entrypoints/host-session-overlays'
 import { Result } from 'effect'
 import { type BlockRegistryResolutionFailure, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { addExperience as addVitalsExperience, EQUIPMENT_SLOTS, ExperienceDelta } from '@nerima-games/mc-sim'
@@ -18,7 +19,7 @@ import {
   type MiningProgressState,
 } from '@nerima-games/mx-gameplay'
 import type { DeathSite } from './death-marker'
-import { deathDropsFromPlayerStorage } from './player-death'
+import { deathDropsFromPlayerStorage, recordDroppedItemMetadata } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
 import type { PointerStateController } from './pointer-state'
@@ -141,18 +142,7 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     dropped.forEach((entity, index) => {
       const drop = drops[index]
       if (drop === undefined) return
-      context.droppedItemMetadata.set(context.droppedItemMetadataKey(dimension, String(entity.id)), {
-        ...(drop.customName === undefined ? {} : { customName: drop.customName }),
-        ...(drop.enchantments === undefined
-          ? {}
-          : {
-              enchantedItem: {
-                item: drop.item,
-                durability: drop.durability ?? null,
-                enchantments: drop.enchantments,
-              },
-            }),
-      })
+      recordDroppedItemMetadata(context.droppedItemMetadata, context.droppedItemMetadataKey(dimension, String(entity.id)), drop)
     })
   }
   storage.inventory.slots.forEach((_stack, index) => {
@@ -240,6 +230,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly pointer: Pick<PointerStateController, 'get' | 'send' | 'subscribe'>
   readonly getPaused: () => boolean
   readonly setPaused: (paused: boolean) => void
+  readonly overlay: SessionModal
   readonly brewingOpen: MutableState<boolean>
   readonly closeBrewing: () => void
   readonly tradeOpen: MutableState<boolean>
@@ -306,9 +297,11 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     context.parent.hidden = !context.getPaused()
     view.render(pauseMenuViewModel(context.getPaused() ? settingsOpen ? ['pause', 'settings'] : ['pause'] : []))
   }
-  const hasGameplayModal = (): boolean => context.brewingOpen.get() || context.tradeOpen.get() || context.inventoryOpen.get()
+  const hasGameplayModal = (): boolean => context.overlay.isOpen()
+    || context.brewingOpen.get() || context.tradeOpen.get() || context.inventoryOpen.get()
   const closeGameplayModal = (): void => {
-    if (context.brewingOpen.get()) context.closeBrewing()
+    if (context.overlay.isOpen()) context.overlay.dismiss()
+    else if (context.brewingOpen.get()) context.closeBrewing()
     else if (context.tradeOpen.get()) context.closeTrade()
     else if (context.inventoryOpen.get()) context.closeInventory()
   }

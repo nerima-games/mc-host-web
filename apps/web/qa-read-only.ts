@@ -1,6 +1,7 @@
 export const READ_ONLY_QA = [
   'runtime.qaCatalog',
   'perf.memory',
+  'perf.columns',
   'render.snapshotLighting',
   'gameplay.snapshot',
   'gameplay.autopilotObservation',
@@ -15,6 +16,7 @@ export const READ_ONLY_QA = [
   'pointer.state',
   'ui.visibleText',
   'world.terrain',
+  'world.chunks',
 ] as const
 
 export const isReadOnlyQa = (namespace: string, operation: string): boolean =>

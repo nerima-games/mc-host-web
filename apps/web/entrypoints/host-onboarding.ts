@@ -28,7 +28,6 @@ export const installHostOnboarding = (
     const controlsButton = document.createElement('button')
     controlsButton.setAttribute('type', 'button')
     controlsButton.setAttribute('data-session-action', 'show-controls')
-    controlsButton.textContent = 'Controls'
     controlsButton.addEventListener('click', () => onboarding.success.showControls())
     sessionOnboarding.appendChild(controlsButton)
   }

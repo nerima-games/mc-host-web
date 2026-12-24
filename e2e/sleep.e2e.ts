@@ -83,8 +83,8 @@ test('one player sleeps in a bed and advances to morning', { tag: CATALOG_TAGS.c
   await expect(body).toHaveAttribute('data-sleep-result', 'accepted')
   await expect(body).toHaveAttribute('data-sleeping-players', '1')
   await expect(body).toHaveAttribute('data-sleep-required', '1')
-  await expect(page.locator('#sleep-hud')).toHaveText('Sleeping 1/1')
-  await expect(page.locator('#sleep-hud')).toBeVisible()
+  const overlay = page.locator('[data-screen="S18"][data-screen-state="sleeping"]')
+  await expect(overlay).toBeVisible()
 
   // Sleeping fast-forwards simulated time to morning — a simulated-time-gated
   // transition, not an instant UI response — see waitForSimulationProgress.
@@ -98,7 +98,7 @@ test('one player sleeps in a bed and advances to morning', { tag: CATALOG_TAGS.c
     { description: 'sleep fast-forward to morning' },
   )
   await expect(body).toHaveAttribute('data-sleeping-players', '0')
-  await expect(page.locator('#sleep-hud')).toBeHidden()
+  await expect(overlay).toBeHidden()
   await expect.poll(async () => (await callQa<SleepSnapshot>(page, 'gameplay.snapshot')).weather.weather)
     .toBe('clear')
   const morning = await persistedTime(page, sessionId)
@@ -117,6 +117,10 @@ test('using a bed in the Nether explodes it and damages the player', { tag: CATA
   expect(before.bedExplosionProbe.block).not.toBeNull()
   expect(before.bedExplosionProbe.block).not.toBe(AIR_BLOCK_ID)
 
+  // The first use only says the bed cannot be used here; the second goes through.
+  await useTargetedBlock(page)
+  await expect(page.locator('body')).toHaveAttribute('data-sleep-result', 'wrong-dimension')
+  await expect(page.getByTestId('toast-S18')).toBeVisible()
   await useTargetedBlock(page)
 
   await expect(page.locator('body')).toHaveAttribute('data-sleep-result', 'exploded')

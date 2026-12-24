@@ -91,7 +91,7 @@ jobs:
           fi
 
       - name: Check coverage
-        run: nix develop --command pnpm test:coverage --reporter=json --outputFile=vitest-report.json
+        run: nix develop --command pnpm test:coverage --reporter=default --reporter=json --outputFile.json=vitest-report.json
 
       - name: Count unit test suites
         id: suite-count
@@ -150,7 +150,7 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run browser tests
-        run: pnpm e2e:browser --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+        run: pnpm exec tsx scripts/e2e-browser-shard.ts ${{ matrix.shardIndex }} ${{ matrix.shardTotal }}
 
       # The status job would refuse to publish a run with an invalid QA count; this
       # step fails the PR instead. A missing report fails it too.

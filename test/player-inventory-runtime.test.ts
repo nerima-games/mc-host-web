@@ -85,6 +85,7 @@ describe('player inventory runtime', () => {
     const setEnchantingStatus = vi.fn()
     const makeView = () => ({ root: { style: { setProperty: vi.fn() } }, render: vi.fn() })
     const inventoryView = makeView() as unknown as PlayerUiRuntimeContext['inventoryView']
+    const craftingTableView = makeView() as unknown as PlayerUiRuntimeContext['craftingTableView']
     const furnaceView = makeView() as unknown as PlayerUiRuntimeContext['furnaceView']
     const chestView = makeView() as unknown as PlayerUiRuntimeContext['chestView']
     const anvilView = makeView() as unknown as PlayerUiRuntimeContext['anvilView']
@@ -107,6 +108,7 @@ describe('player inventory runtime', () => {
       swimmingHud: swimmingHud as unknown as HTMLElement,
       documentBody: body,
       touchAvailable: false,
+      isOverlayOpen: () => false,
       inventoryPresentations: {
         player: { label: 'Player inventory', width: 2, height: 2 },
         craftingTable: { label: 'Crafting', width: 3, height: 3 },
@@ -116,7 +118,9 @@ describe('player inventory runtime', () => {
         enchanting: { label: 'Enchanting', width: 3, height: 1 },
       },
       inventoryView,
+      craftingTableView,
       furnaceView,
+      mountScreen: vi.fn(),
       chestView,
       anvilView,
       enchantingView,
