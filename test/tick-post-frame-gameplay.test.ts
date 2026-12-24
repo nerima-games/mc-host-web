@@ -1533,7 +1533,7 @@ describe('tick post-frame gameplay processing', () => {
         requestId: 'changed',
         outcome: {
           _tag: 'Applied',
-          edits: [{ position: blockPosition(1, 64, 1), block: Option.getOrThrow(blockIdOf(block)) }],
+          edits: [{ position: blockPosition(1, 64, 1), block: Option.getOrThrow(blockIdOf(block)), state: {} }],
         },
       }]))
 
