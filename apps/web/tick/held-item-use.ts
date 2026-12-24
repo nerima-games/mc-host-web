@@ -1,4 +1,4 @@
-import { blockPosition, type ItemStack } from '@nerima-games/mc-kernel'
+import { BlockAxis, blockPosition, type ItemStack } from '@nerima-games/mc-kernel'
 import type { PlayerStorage } from '@nerima-games/mc-sim'
 import type { ChunkStoreApi } from '@nerima-games/mc-worldgen'
 import {
@@ -80,7 +80,7 @@ export const createHostHeldItemUse = (context: HostHeldItemUseContext): HostHeld
       const { x, y, z } = target.value.position
       const requestId = nextRequestId()
       pending.set(requestId, { before: yield* context.slots })
-      yield* requestBoneMeal(context.gameplayState, requestId, blockPosition(x, y, z))
+      yield* requestBoneMeal(context.gameplayState, requestId, blockPosition(BlockAxis(Number(x)), BlockAxis(Number(y)), BlockAxis(Number(z))))
     }).pipe(Effect.orDie),
     settle: (result) => Effect.gen(function* () {
       const use = pending.get(result.requestId)
