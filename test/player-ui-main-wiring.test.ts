@@ -33,6 +33,7 @@ describe('H4b main.ts wiring', () => {
 
   it('decides whether a lost pointer lock may pause without the world commit permit', () => {
     expect(mainSource).toContain('canPause: () => Effect.runSync(world.syncedVitals).healthPoints > 0,')
+    expect(mainSource).toContain('getSyncedPlayerHealthPoints: () => Effect.runSync(world.syncedVitals).healthPoints,')
   })
 
   it('connects the main-owned inventory state and commands before installing listeners and starting tick', () => {

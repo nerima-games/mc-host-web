@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-f03",
           "revision": "fixture-r1",
           "metadata": {
             "name": "F03 At The Furnace",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -552,8 +553,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2326,
-          "checksum": "5814f41e"
+          "byteLength": 2348,
+          "checksum": "37070ea9"
         }
       }
     }

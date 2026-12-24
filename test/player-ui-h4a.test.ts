@@ -176,6 +176,8 @@ const makePauseMenu = (
   const requestFlush = vi.fn<() => Promise<void>>().mockResolvedValue()
   const drainSettingsWrites = vi.fn<() => Promise<void>>().mockResolvedValue()
   const assign = vi.fn()
+  const quit = { start: vi.fn(), sessionSaved: vi.fn(), abort: vi.fn() }
+  const refuseUnsavedQuit = vi.fn<() => boolean>().mockReturnValue(false)
   // The real settings view's close() hides the dialog, calls its onClose, which
   // the host wires to closeSettings, and then restores focus.
   const closeSettings = (): void => {
@@ -208,11 +210,13 @@ const makePauseMenu = (
     syncTouchControls: () => order.push('touch'),
     requestFlush,
     drainSettingsWrites,
+    quit,
+    refuseUnsavedQuit,
     onFailure,
   })
   return {
     menu, pointer, advance, document, parent, canvas, body, gameShell, order,
-    clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, assign,
+    clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, refuseUnsavedQuit, assign, quit,
     getPaused: () => paused,
     getFocused: () => focused,
     setCanPause: (next: boolean) => { canPause = next },
@@ -529,9 +533,10 @@ describe('pointer lock pause menu', () => {
     state.closeSettings()
     state.click('save-and-quit')
     expect(state.requestFlush).toHaveBeenCalledOnce()
+    // The world is being saved behind the quit screen, so Escape must not resume it.
     state.menu.handleEscape()
     state.frame()
-    expect(state.getPaused()).toBe(false)
+    expect(state.getPaused()).toBe(true)
     expect(state.canvas.requestPointerLock).not.toHaveBeenCalled()
   })
 
@@ -600,7 +605,7 @@ describe('pointer lock pause menu', () => {
     expect(state.getPaused()).toBe(false)
   })
 
-  it('waits for both save queues, prevents duplicate quit, and skips the busy action in the focus trap', async () => {
+  it('waits for both save queues and prevents a duplicate quit', async () => {
     const state = makePauseMenu(false)
     const worldSave = Promise.withResolvers<void>()
     const settingsSave = Promise.withResolvers<void>()
@@ -615,9 +620,6 @@ describe('pointer lock pause menu', () => {
     const quit = state.parent.findAction('save-and-quit')
     expect(quit.getAttribute('aria-busy')).toBe('true')
     expect(quit.hasAttribute('disabled')).toBe(true)
-    state.parent.findAction('resume').focus()
-    state.tab(true)
-    expect(state.getFocused()).toBe(state.parent.findAction('settings'))
     worldSave.resolve()
     await Promise.resolve()
     expect(state.assign).not.toHaveBeenCalled()
@@ -625,6 +627,107 @@ describe('pointer lock pause menu', () => {
     await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
     expect(quit.hasAttribute('aria-busy')).toBe(false)
     expect(quit.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('takes no input for the pause menu while held, and stays paused once released', () => {
+    const state = makePauseMenu()
+    const release = state.menu.hold()
+    const other = state.menu.hold()
+    expect(state.getPaused()).toBe(true)
+    expect(state.parent.inert).toBe(true)
+    expect(state.document.exitPointerLock).toHaveBeenCalledOnce()
+
+    state.click('resume')
+    state.frame()
+    state.menu.handleEscape()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+    expect(state.canvas.requestPointerLock).not.toHaveBeenCalled()
+    // Tab is left to the screen that covers the game.
+    expect(state.tab().defaultPrevented).toBe(false)
+
+    release()
+    release()
+    expect(state.parent.inert).toBe(true)
+    other()
+    expect(state.parent.inert).toBe(false)
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('keeps a session held when a resume was already on its way', () => {
+    const state = makePauseMenu(false)
+    state.menu.handleEscape()
+    state.click('resume')
+    state.menu.hold()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('closes settings and keeps the menu closed to input when a hold begins', () => {
+    const state = makePauseMenu(false)
+    state.menu.handleEscape()
+    state.click('settings')
+    state.menu.hold()
+    expect(state.parent.inert).toBe(true)
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('shows why a hold paused the session until it is released', () => {
+    const state = makePauseMenu()
+    const release = state.menu.hold('restoring-display')
+    expect(state.errorText()).toBe('画面を復元しています')
+    release()
+    expect(state.errorText()).toBe('')
+  })
+
+  it('cannot be resumed behind the quit screen while the world is saving', async () => {
+    // A pointer that was never locked lets Escape alone resume.
+    const state = makePauseMenu(false)
+    const worldSave = Promise.withResolvers<void>()
+    state.requestFlush.mockReturnValueOnce(worldSave.promise)
+    state.menu.handleEscape()
+    state.frame()
+    state.click('save-and-quit')
+
+    expect(state.parent.inert).toBe(true)
+    state.menu.handleEscape()
+    state.click('resume')
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+    expect(state.tab().defaultPrevented).toBe(false)
+    expect(state.onOpenSettings).not.toHaveBeenCalled()
+
+    worldSave.resolve()
+    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    expect(state.parent.inert).toBe(true)
+  })
+
+  it('gives the pause menu back when the save behind the quit screen fails', async () => {
+    const state = makePauseMenu(false)
+    state.requestFlush.mockRejectedValueOnce(new Error('quota'))
+    state.menu.handleEscape()
+    state.frame()
+    state.click('save-and-quit')
+    await vi.waitFor(() => expect(state.quit.abort).toHaveBeenCalledOnce())
+
+    expect(state.parent.inert).toBe(false)
+    expect(state.errorText()).not.toBe('')
+    state.menu.handleEscape()
+    state.frame()
+    expect(state.getPaused()).toBe(false)
+  })
+
+  it('neither saves nor leaves when the host refuses a quit that would discard the world', () => {
+    const state = makePauseMenu(false)
+    state.refuseUnsavedQuit.mockReturnValue(true)
+    state.menu.handleEscape()
+    state.frame()
+
+    state.click('save-and-quit')
+
+    expect(state.refuseUnsavedQuit).toHaveBeenCalledOnce()
+    expect(state.requestFlush).not.toHaveBeenCalled()
+    expect(state.assign).not.toHaveBeenCalled()
   })
 
   it('keeps the world paused after a failed save and allows a successful retry', async () => {
@@ -655,6 +758,9 @@ describe('pointer lock pause menu', () => {
     await vi.waitFor(() => expect(state.onFailure).toHaveBeenCalledExactlyOnceWith({ _tag: 'PauseSaveQuitFailure', cause: [cause] }))
     expect(state.errorText()).toBe('Save failed. Your world is still open; please try again.')
     expect(state.assign).not.toHaveBeenCalled()
+    expect(state.quit.start).toHaveBeenCalledOnce()
+    expect(state.quit.sessionSaved).toHaveBeenCalledOnce()
+    expect(state.quit.abort).toHaveBeenCalledOnce()
   })
 
   it('names both failed writes, the world save first, and passes both reasons on', async () => {
@@ -850,6 +956,7 @@ describe('H4a player UI', () => {
     const setDeathDropDimension = vi.fn()
     const markSessionDirty = vi.fn()
     const recordDeathSite = vi.fn()
+    const recordDeathSummary = vi.fn()
 
     handleLocalPlayerDeath({
       getPlayerPosition: () => deathPosition,
@@ -871,8 +978,15 @@ describe('H4a player UI', () => {
       setDeathDropDimension,
       markSessionDirty,
       recordDeathSite,
+      getExperienceLevel: () => 4,
+      recordDeathSummary,
     })
 
+    expect(recordDeathSummary).toHaveBeenCalledExactlyOnceWith({
+      items: spawnedDrops.reduce((total, drop) => total + drop.count, 0),
+      kinds: new Set(spawnedDrops.map((drop) => drop.item)).size,
+      lostLevels: 4,
+    })
     expect(spawnedDrops).toStrictEqual([
       {
         item: 'diamond_pickaxe',

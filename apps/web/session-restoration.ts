@@ -6,7 +6,6 @@ import {
   CHUNK_HEIGHT,
   CHUNK_SIZE_XZ,
   ChunkCapacity,
-  chunkSnapshotOf,
   generatedDimensionChunkSource,
   makeChunkStore,
   type Chunk,
@@ -19,6 +18,7 @@ import {
 import { containerIdAt, PlayerServiceSnapshotSchema, type PlayerPose, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { GameplayOwnerInitialState, MobRoster, PlayerVitals } from '@nerima-games/mx-gameplay'
 
+import type { ChunkArchive } from './chunk-archive'
 import { endPortalClearance } from './end-portal-clearance'
 import { poseOfPlayerOwner } from './owner-backed-services'
 import type { DimensionChunk, OpenedSession, SessionOpenError, SessionState } from './session-persistence'
@@ -125,16 +125,12 @@ export const restoreLoadedSessionServices = async <State>(
 
 export const makeSessionChunkSourceFor = (
   dimension: Dimension,
-  persistedChunks: ReadonlyMap<string, ChunkWithBlockStates>,
+  restoreSaved: ChunkArchive['restore'],
   generatedSource: ChunkSource,
-): ChunkSource => (coord) => {
-  const persisted = persistedChunks.get(
-    `${dimension}:${String(coord.cx)},${String(coord.cz)}`,
-  )
-  return persisted === undefined
-    ? generatedSource(coord)
-    : Effect.sync(() => chunkSnapshotOf(persisted))
-}
+): ChunkSource => (coord) => Effect.suspend(() => {
+  const saved = restoreSaved(dimension, coord)
+  return saved === undefined ? generatedSource(coord) : Effect.succeed(saved)
+})
 
 export type SessionTerrainSources = Readonly<Record<Dimension, ChunkSource>>
 

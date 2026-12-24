@@ -100,6 +100,12 @@ export const createHostScreenViews = (context: {
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
+    onCopyCoordinates: (coordinates) => {
+      // `navigator.clipboard` is missing outside a secure context, so the access itself can throw.
+      void Promise.resolve().then(() => navigator.clipboard.writeText(coordinates)).catch((error: unknown) => {
+        console.warn('[mc-compose] the death coordinates could not be copied', error)
+      })
+    },
   })
   const screenHost = (): HTMLElement => document.createElement('div')
   // The furnace view shares the player screen's host so the hidden player inventory stays in the DOM.

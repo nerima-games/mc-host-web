@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-j08",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J08 Iron Vein",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -555,8 +556,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2333,
-          "checksum": "7b446dea"
+          "byteLength": 2355,
+          "checksum": "389b64e1"
         }
       }
     }

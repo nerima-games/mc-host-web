@@ -25,6 +25,8 @@ test('every registered block is written to and read back from the loaded world',
       ? `${error.name}: ${error.message}; ${describe(error.cause)}`
       : JSON.stringify(error, (_, value: unknown) => value instanceof Error ? describe(value) : value) ?? ''
     const results: Array<{ name: string; write: unknown; read: unknown }> = []
+    // The written block is near the origin, which is only loaded while the player is there.
+    await qa.dispatch('world', 'travel', { x: 8, z: 8 })
     for (const name of names) {
       // Writing air over air is not a write, so another block goes there first.
       if (name === 'air') await write('stone')

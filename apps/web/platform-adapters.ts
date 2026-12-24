@@ -13,7 +13,7 @@ import {
   type WebAudioBackend,
 } from '@nerima-games/mc-audio'
 import { AngleRadians, PositionAxis, type Position as Vec3 } from '@nerima-games/mc-kernel'
-import { IndexedDbDatabaseName, indexedDbStorageLayer, StoragePort } from '@nerima-games/mc-save'
+import { IndexedDbDatabaseName, StoragePort } from '@nerima-games/mc-save'
 import {
   browserInputLayer,
   CAMERA_FOV_DEGREES,
@@ -55,6 +55,7 @@ import {
   type PlayerSettingsPersistenceError,
   type PlayerSettingsV1,
 } from './settings'
+import { hostStorageLayer, type HostStorage } from './host-storage'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
 import { readMultiplayerQuery } from './multiplayer-client'
@@ -173,6 +174,7 @@ export const makePlatformAdapters = async (deps: {
   readonly allowsPointerLock: () => boolean
   readonly uiModalOpen: () => boolean
   readonly pointer: Pick<PointerStateController, 'send'>
+  readonly storage: HostStorage
 }): Promise<PlatformAdapters> => {
   const { route, canvas, touchControls, allowsPointerLock, uiModalOpen, pointer } = deps
   const { sessionId } = route
@@ -184,7 +186,7 @@ export const makePlatformAdapters = async (deps: {
   const scope = Effect.runSync(Scope.make())
   const storageContext = await Effect.runPromise(
     Effect.provideService(
-      Layer.build(indexedDbStorageLayer({ factory: indexedDB, databaseName: DATABASE_NAME })),
+      Layer.build(hostStorageLayer(deps.storage, DATABASE_NAME)),
       Scope.Scope,
       scope,
     ),
@@ -257,7 +259,7 @@ export const makePlatformAdapters = async (deps: {
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
-    : creationMetadata ?? { name: sessionId, mode: 'survival' }
+    : creationMetadata ?? { name: sessionId, mode: 'survival', difficulty: 'normal' }
   const isCreativeMode = sessionMetadata.mode === 'creative'
 
   // Computed here, ahead of renderer construction below, so the renderer's
