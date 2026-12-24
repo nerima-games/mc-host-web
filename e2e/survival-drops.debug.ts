@@ -35,7 +35,8 @@ test('a slain cow drops beef that the player picks up', { tag: '@ledger:survival
     { description: 'player stands on the pen floor' },
   )
   for (const [x, z] of [[7, 8], [9, 8], [8, 7], [8, 9]] as const) {
-    await debug(page, 'setBlock', { block: 'stone', x, y: 64, z })
+    // Two high: an animal sharing the player's cell climbs a one-block wall and leaves the crosshair.
+    for (const y of [64, 65]) await debug(page, 'setBlock', { block: 'stone', x, y, z })
   }
   await debug(page, 'give', { item: 'wooden_sword', count: 1 })
   // Strength III makes one full-strength sword hit outdo the ten health a spawned cow has.
