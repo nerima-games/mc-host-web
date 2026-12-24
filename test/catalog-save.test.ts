@@ -1,9 +1,10 @@
 import { StoragePort } from '@nerima-games/mc-save'
 import { BlockId, ChunkAxis, blockTypeOfId, chunkCoord } from '@nerima-games/mc-kernel'
 import { NoiseSeed, blockIndex } from '@nerima-games/mc-worldgen'
-import { Effect, Result } from 'effect'
+import { Effect, Option, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { loadSession, saveSession, sessionHeadKey } from '../apps/web/session-persistence'
 import { makeSessionTerrainSources } from '../apps/web/session-restoration'
 import { DEFAULT_PLAYER_SETTINGS, loadPlayerSettings } from '../apps/web/settings'
 import { buildFixtureFiles, type FixtureFile, type FixtureId } from './fixtures/build'
@@ -39,6 +40,25 @@ describe('catalog save', () => {
     expect(world.state.storage.inventory.slots[0]).toMatchObject({ item: 'stone', count: 7 })
     const settings = Effect.runSync(loadPlayerSettings().pipe(Effect.provideService(StoragePort, storageOf(records))))
     expect(settings).toEqual({ ...DEFAULT_PLAYER_SETTINGS, showFps: !DEFAULT_PLAYER_SETTINGS.showFps })
+  })
+
+  it('refuses a save whose live revision only opens from the checkpoint', () => {
+    const { records } = catalogRecords(fixture('F01'), {})
+    const storage = storageOf(records)
+    const { metadata, state } = Option.getOrThrow(
+      Effect.runSync(loadSession(CATALOG_SESSION_ID).pipe(Effect.provideService(StoragePort, storage))),
+    )
+    // The second save turns the first revision into the checkpoint.
+    Effect.runSync(saveSession({ sessionId: CATALOG_SESSION_ID, revision: 'catalog-r2', metadata, state, chunks: [] })
+      .pipe(Effect.provideService(StoragePort, storage)))
+    const keys = Effect.runSync(storage.keys)
+    const stored = keys.map((key) => ({ key, envelope: Option.getOrThrow(Effect.runSync(storage.get(key))) }))
+    const broken = stored.map((record) => record.key === sessionHeadKey(CATALOG_SESSION_ID)
+      ? { ...record, envelope: { ...record.envelope, payload: null } }
+      : record)
+
+    expect(savedWorld(stored, CATALOG_SESSION_ID).revision).toBe('catalog-r2')
+    expect(() => savedWorld(broken, CATALOG_SESSION_ID)).toThrow('only the checkpoint opens')
   })
 
   it('shows one edited block and its orientation, over generated terrain', () => {

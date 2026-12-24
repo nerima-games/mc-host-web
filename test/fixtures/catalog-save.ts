@@ -25,6 +25,7 @@ import { Effect, Layer, Option, Result } from 'effect'
 import {
   loadSession,
   makeSessionChunkSource,
+  openSession,
   saveSession,
   type DimensionChunk,
   type SessionHead,
@@ -204,7 +205,13 @@ export const savedWorld = (
     StoragePort,
     memoryStorage(new Map<string, SaveEnvelope>(records.map((record) => [record.key, record.envelope]))),
   )
-  const head = Option.getOrThrow(Effect.runSync(loadSession(sessionId).pipe(Effect.provide(storage))))
+  const opened = Option.getOrThrow(Effect.runSync(openSession(sessionId).pipe(Effect.provide(storage))))
+  if (opened._tag === 'Checkpoint') {
+    throw new Error('read save: the live revision is unreadable and only the checkpoint opens', {
+      cause: opened.liveFailure,
+    })
+  }
+  const { head } = opened
   const { chunks } = Effect.runSync(makeSessionChunkSource(
     head,
     head.state.dimension,
