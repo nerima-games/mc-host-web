@@ -2215,7 +2215,7 @@ const bootGame = async (
       mode: isCreativeMode ? 'creative' : 'survival',
       store: currentChunkStore,
       targeting: h5aTickContext.targeting,
-      entities: world.entities.entities,
+      entities: ownerBacked.entityManager.entities,
       slots: world.inventory.snapshot.pipe(Effect.map((inventory) => inventory.slots), Effect.orDie),
       deleteItemMetadata,
       startEating: (slotIndex, item) => { eating = startEating(slotIndex, item) },
