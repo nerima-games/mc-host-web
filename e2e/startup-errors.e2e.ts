@@ -87,12 +87,12 @@ test('a new version while playing without saving offers the world as a file inst
   await expect(failure).toContainText('保存されません')
 
   const download = page.waitForEvent('download')
-  await page.getByTestId('btn-S13-export').click()
+  await page.getByTestId('btn-S13-export').filter({ visible: true }).click()
   expect((await download).suggestedFilename()).toMatch(/\.zip$/)
   await expect(failure).toBeVisible()
 
-  await page.getByTestId('btn-S13-quit').click()
-  await page.getByTestId('btn-S13-confirm').click()
+  await page.getByTestId('btn-S13-quit').filter({ visible: true }).click()
+  await page.getByTestId('btn-S13-confirm').filter({ visible: true }).click()
   await expect(page.getByTestId('title-screen')).toBeVisible()
 })
 
@@ -110,7 +110,7 @@ test('save and quit while playing without saving offers the world as a file', as
   const failure = page.locator('[data-screen="S13"][data-screen-state="failed"]')
   await expect(failure).toContainText('保存されません')
   const download = page.waitForEvent('download')
-  await page.getByTestId('btn-S13-export').click()
+  await page.getByTestId('btn-S13-export').filter({ visible: true }).click()
   expect((await download).suggestedFilename()).toMatch(/\.zip$/)
   await expect(failure).toBeVisible()
 })

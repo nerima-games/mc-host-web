@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-j11",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J11 Blazes In A Fortress Room",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -730,8 +731,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 4601,
-          "checksum": "b8e03f84"
+          "byteLength": 4623,
+          "checksum": "38414603"
         }
       }
     }

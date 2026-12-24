@@ -86,6 +86,7 @@ import {
   type SessionOpenError,
   type SessionState,
 } from '../apps/web/session-persistence'
+import { savedArchive } from './helpers/chunk-archive'
 import { makeHostWorldWrite } from '../apps/web/world-write-port'
 
 const chunk = (cx: number, cz: number, marker: number): ChunkWithBlockStates => ({
@@ -158,7 +159,7 @@ describe('session restoration', () => {
     })
     const source = makeSessionChunkSourceFor(
       'overworld',
-      new Map([['overworld:-1,2', persisted]]),
+      savedArchive({ dimension: 'overworld', chunk: persisted }).restore,
       generatedSource,
     )
 
@@ -223,7 +224,7 @@ describe('session restoration', () => {
     const initializeWith = (
       loadedSeed: number | undefined,
       serverSeed: number | undefined,
-      loadSavedChunks: () => Promise<{ readonly chunks: ReadonlyArray<never> }>,
+      loadSavedChunks: () => Promise<void>,
     ) => initializeSessionWorld({
       loadedSession: (loadedSeed === undefined ? Option.none() : Option.some(head(loadedSeed))) as LoadedSession,
       initialDimension: 'overworld',
@@ -242,16 +243,16 @@ describe('session restoration', () => {
 
     it('uses the server seed, skips saved chunks and suspends saving when it differs from the saved seed', async () => {
       let loads = 0
-      const world = Result.getOrThrow(await initializeWith(7, 99, async () => { loads += 1; return { chunks: [] } }))
+      const world = Result.getOrThrow(await initializeWith(7, 99, async () => { loads += 1 }))
       expect(world.activeSeed).toBe(99)
       expect(world.savingSuspended).toBe(true)
-      expect(world.restored).toBeUndefined()
+      expect(world.restored).toBe(false)
       expect(loads).toBe(0)
     })
 
     it('keeps loading and saving when the server seed equals the saved seed', async () => {
       let loads = 0
-      const world = Result.getOrThrow(await initializeWith(7, 7, async () => { loads += 1; return { chunks: [] } }))
+      const world = Result.getOrThrow(await initializeWith(7, 7, async () => { loads += 1 }))
       expect(world.activeSeed).toBe(7)
       expect(world.savingSuspended).toBe(false)
       expect(loads).toBe(1)
@@ -259,14 +260,14 @@ describe('session restoration', () => {
 
     it('keeps loading and saving the saved seed without a server', async () => {
       let loads = 0
-      const world = Result.getOrThrow(await initializeWith(7, undefined, async () => { loads += 1; return { chunks: [] } }))
+      const world = Result.getOrThrow(await initializeWith(7, undefined, async () => { loads += 1 }))
       expect(world.activeSeed).toBe(7)
       expect(world.savingSuspended).toBe(false)
       expect(loads).toBe(1)
     })
 
     it('generates the Nether as the multiplayer server does, with the overworld generator', async () => {
-      const world = Result.getOrThrow(await initializeWith(undefined, 99, async () => ({ chunks: [] })))
+      const world = Result.getOrThrow(await initializeWith(undefined, 99, async () => {}))
       const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
       expect(await Effect.runPromise(world.chunkSourceFor('nether')(coord)))
         .toEqual(await Effect.runPromise(generatedChunkSource(NoiseSeed(99))(coord)))
@@ -277,6 +278,28 @@ describe('session restoration', () => {
       expect(world.activeSeed).toBe(99)
       expect(world.savingSuspended).toBe(false)
     })
+  })
+
+  it('reads saved chunks into the archive and serves them from it', async () => {
+    const saved = chunk(3, -2, 7)
+    const world = Result.getOrThrow(await initializeSessionWorld({
+      loadedSession: Option.some({ state: { seed: 7, entities: {} } }) as Parameters<typeof initializeSessionWorld>[0]['loadedSession'],
+      initialDimension: 'overworld',
+      worldSeed: 42,
+      loadSavedChunks: async (_session, accept) => { accept({ dimension: 'nether', chunk: saved }) },
+      locateNewWorldSpawn,
+      makeWorld: async () => ({}),
+      restoreEntities: () => {},
+      snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
+      droppedItemLifetime: createDroppedItemLifetimeTracker(),
+      droppedItemMetadata: new Map(),
+      droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
+      droppedItemMetadataFromBehaviour: () => ({}),
+    }))
+
+    expect(world.restored).toBe(true)
+    expect(await Effect.runPromise(world.chunkSourceFor('nether')(saved.coord))).toEqual(saved)
+    expect(world.archive.capture().map((entry) => entry.unsaved)).toEqual([false])
   })
 
   it.each(['end', 'overworld', 'nether'] as const)('reloads a retained edited %s chunk before saving instead of regenerating it', async (dimension) => {
@@ -304,8 +327,7 @@ describe('session restoration', () => {
     const saved = await Effect.runPromise(store.snapshot(coord))
     assert.isDefined(saved)
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
-      onRetainedChunk: initialized.rememberRetainedChunk,
+      archive: initialized.archive,
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => ({}),
@@ -605,7 +627,7 @@ describe('saved entity rosters and the entities owner', () => {
         loadedSession: Option.some({ state: { seed: 7, entities: saved } }),
         initialDimension: 'overworld',
         worldSeed: 42,
-        loadSavedChunks: async () => ({ chunks: [] }),
+        loadSavedChunks: async () => {},
         locateNewWorldSpawn,
         makeWorld: async () => ({}),
         restoreEntities: fake.restoreEntities,

@@ -71,6 +71,7 @@ import {
   type ChunkSource,
   type ChunkStoreApi,
   type ChunkWithBlockStates,
+  type ReadonlyChunkWithBlockStates,
   type Dimension,
 } from '@nerima-games/mc-worldgen'
 import {
@@ -89,6 +90,7 @@ import {
   type StatusEffectState,
   type VillagerProfession,
   type VillagerTradeState,
+  type SurvivalDifficulty,
 } from '@nerima-games/mx-gameplay'
 
 import {
@@ -99,7 +101,7 @@ import {
 } from './session-restoration'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 20
+export const SESSION_FORMAT_VERSION = 21
 // The first version whose Nether and End terrain comes from their own generators.
 const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
@@ -895,9 +897,14 @@ export const normalizeWorldName = (name: string): string | undefined => {
     : undefined
 }
 
+export type SessionDifficulty = SurvivalDifficulty
+
+export const SESSION_DIFFICULTIES: readonly ['peaceful', 'easy', 'normal', 'hard'] = ['peaceful', 'easy', 'normal', 'hard']
+
 export type SessionMetadata = {
   readonly name: string
   readonly mode: SessionMode
+  readonly difficulty: SessionDifficulty
 }
 
 export type SessionHead = {
@@ -926,6 +933,7 @@ const SessionHeadSchema = Schema.Struct({
         ? undefined
         : `World name must be normalized and at most ${String(MAX_WORLD_NAME_LENGTH)} characters`)),
     mode: Schema.Literals(['survival', 'creative']),
+    difficulty: Schema.Literals(SESSION_DIFFICULTIES),
   }),
   state: SessionStateSchema,
   chunks: Schema.Array(ChunkManifestEntrySchema),
@@ -1150,13 +1158,22 @@ const SESSION_V19_MIGRATION: SaveFormatMigration = {
   migrate: Result.succeed,
 }
 
+// Worlds saved before v21 were all played on normal.
+const SESSION_V20_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(20),
+  migrate: (payload) => Result.flatMap(
+    Schema.decodeUnknownResult(Schema.StructWithRest(Schema.Struct({ metadata: Schema.Record(Schema.String, Schema.Unknown) }), V17Rest))(payload),
+    (head) => Result.succeed({ ...head, metadata: { ...head.metadata, difficulty: 'normal' } }),
+  ),
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION],
 }))
 
 type SessionManifestErrorFields =
@@ -1564,7 +1581,8 @@ const readSessionRevision = (
       decodeHead: () => Effect.succeed(decodedHead.success),
       chunkKeysFromHead: (head) =>
         Effect.fromResult(sessionManifestKeys(sessionId, head)).pipe(Effect.map(lookup.remember)),
-      decodeChunk: validateChunkRecord,
+      // Only the verdict: a returned envelope would be held for every chunk.
+      decodeChunk: (stored) => Effect.asVoid(validateChunkRecord(stored)),
       missingChunkError: (_head, key) => new SaveDecodeError({
         format: CHUNK_FORMAT.name,
         version: CHUNK_FORMAT.version,
@@ -1657,15 +1675,23 @@ export const openSession = (
 ): Effect.Effect<Option.Option<OpenedSession>, SessionOpenError, StoragePort> =>
   Effect.gen(function* () {
     const storage = yield* StoragePort
-    // Every record the migration reads, as first read: what its batch expects to replace.
+    // Every record the migration reads, as first read: what its batch expects to
+    // replace. Heads are always kept; chunks only once a head that needs the
+    // migration has been read, which happens before that head's chunks are.
     const originals = new Map<SaveKey, Option.Option<SaveEnvelope>>()
+    const headKeys: ReadonlySet<SaveKey> = new Set([sessionHeadKey(sessionId), sessionCheckpointHeadKey(sessionId)])
+    let keepChunks = false
     const recordingStorage: StorageService = {
       ...storage,
       get: (key) =>
         Effect.suspend(() => {
           const known = originals.get(key)
           if (known !== undefined) return Effect.succeed(known)
-          return storage.get(key).pipe(Effect.tap((stored) => Effect.sync(() => { originals.set(key, stored) })))
+          return storage.get(key).pipe(Effect.tap((stored) => Effect.sync(() => {
+            const isHead = headKeys.has(key)
+            if (isHead && Option.isSome(stored) && stored.value.version < DIMENSION_TERRAIN_FORMAT_VERSION) keepChunks = true
+            if (isHead || keepChunks) originals.set(key, stored)
+          })))
         }),
     }
     const opened = yield* readOpenedSession(sessionId).pipe(Effect.provideService(StoragePort, recordingStorage))
@@ -1805,9 +1831,9 @@ export type SaveSessionInput = {
  * chunk written by an incompatible build fails the save before anything is
  * written. mc-save restores the previous live records when publishing fails.
  *
- * The fiber yields to the event loop between chunks, so `input.chunks` must be
- * snapshots nothing mutates while the save runs; the save coordinator copies
- * every chunk with `chunkSnapshotOf` before it publishes.
+ * The fiber yields to the event loop between chunks, so `input.chunks` must not
+ * change while the save runs; the save coordinator passes views of its archived
+ * chunks, which are never written into.
  */
 export const saveSession = (
   input: SaveSessionInput,
@@ -1989,23 +2015,53 @@ export type LoadedSessionChunks = {
   readonly chunks: ReadonlyArray<DimensionChunk>
 }
 
+const loadManifestChunk = (
+  entry: SessionChunkManifestEntry,
+): Effect.Effect<DimensionChunk, SessionPersistenceError, StoragePort> =>
+  Effect.gen(function* () {
+    const loaded = yield* loadFrom(CHUNK_FORMAT, SaveKey(entry.key))
+    if (Option.isNone(loaded)) {
+      return yield* new SessionManifestError({
+        reason: 'missing-chunk',
+        dimension: entry.dimension,
+        coord: entry.coord,
+        key: entry.key,
+      })
+    }
+    return { dimension: entry.dimension, chunk: chunkSnapshotOf(loaded.value) }
+  })
+
 /** Read and decode every chunk the manifest names, in manifest order. */
 export const loadSessionChunks = (
   head: SessionHead,
 ): Effect.Effect<ReadonlyArray<DimensionChunk>, SessionPersistenceError, StoragePort> =>
-  Effect.forEach(head.chunks, (entry) =>
-    Effect.gen(function* () {
-      const loaded = yield* loadFrom(CHUNK_FORMAT, SaveKey(entry.key))
-      if (Option.isNone(loaded)) {
-        return yield* new SessionManifestError({
-          reason: 'missing-chunk',
-          dimension: entry.dimension,
-          coord: entry.coord,
-          key: entry.key,
-        })
-      }
-      return { dimension: entry.dimension, chunk: chunkSnapshotOf(loaded.value) }
+  Effect.forEach(head.chunks, loadManifestChunk)
+
+const rejectDuplicateCoordinates = (head: SessionHead): Effect.Effect<void, SessionManifestError> => {
+  const duplicate = duplicateManifestEntry(head.chunks)
+  return duplicate === undefined
+    ? Effect.void
+    : Effect.fail(new SessionManifestError({
+      reason: 'duplicate-coordinate',
+      dimension: duplicate.dimension,
+      coord: duplicate.coord,
+      key: duplicate.key,
     }))
+}
+
+/**
+ * `loadSessionChunks` for a caller that keeps its own form of each chunk:
+ * nothing here holds a chunk after `accept` returns.
+ */
+export const forEachSessionChunk = (
+  head: SessionHead,
+  accept: (saved: DimensionChunk) => void,
+): Effect.Effect<void, SessionPersistenceError, StoragePort> =>
+  rejectDuplicateCoordinates(head).pipe(Effect.andThen(Effect.forEach(
+    head.chunks,
+    (entry) => loadManifestChunk(entry).pipe(Effect.map(accept)),
+    { discard: true },
+  )))
 
 /** Validate and preload the manifest so streaming never reaches asynchronous storage. */
 export const makeSessionChunkSource = (
@@ -2014,15 +2070,7 @@ export const makeSessionChunkSource = (
   fallback: ChunkSource,
 ): Effect.Effect<LoadedSessionChunks, SessionPersistenceError, StoragePort> =>
   Effect.gen(function* () {
-    const duplicate = duplicateManifestEntry(head.chunks)
-    if (duplicate !== undefined) {
-      return yield* new SessionManifestError({
-        reason: 'duplicate-coordinate',
-        dimension: duplicate.dimension,
-        coord: duplicate.coord,
-        key: duplicate.key,
-      })
-    }
+    yield* rejectDuplicateCoordinates(head)
 
     const savedChunks = new Map(
       (yield* loadSessionChunks(head)).map((saved) => [coordId(saved.dimension, saved.chunk.coord), saved]),
@@ -2094,6 +2142,16 @@ const migrateTerrain = (opened: OpenedSession, sourceHead: SaveEnvelope) =>
     yield* put(headKey, yield* saveBatchEntry(SESSION_FORMAT, headKey, migrated).prepare)
     yield* storage.commitBatch([...mutations.values()])
     return migrated
+  })
+
+/** `snapshotResidentChunks` without the copies: references to what the store published. */
+export const peekResidentChunks = (
+  store: Pick<ChunkStoreApi, 'loadedCoords' | 'peek'>,
+): Effect.Effect<ReadonlyArray<ReadonlyChunkWithBlockStates>> =>
+  Effect.gen(function* () {
+    const coords = yield* store.loadedCoords
+    const chunks = yield* Effect.forEach(coords, store.peek)
+    return chunks.filter((chunk): chunk is ReadonlyChunkWithBlockStates => chunk !== undefined)
   })
 
 export const snapshotResidentChunks = (
