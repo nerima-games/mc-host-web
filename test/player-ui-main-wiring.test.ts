@@ -132,7 +132,12 @@ describe('H4b main.ts wiring', () => {
     const deadGate = positionOf(tickInput, '!dead &&')
     const bowGate = positionOf(tickInput, '!context.bowInteractionLocked()')
     const openInput = positionOf(tickInput, "wasActionJustTriggered('openInventory', frameInput)")
-    const runtimeCall = positionOf(tickInput, "context.setInventoryOpen(!state.inventoryOpen.get(), 'player')")
+    const runtimeCall = positionOf(tickInput, [
+      'context.setInventoryOpen(',
+      '      !state.inventoryOpen.get(),',
+      "      context.isCreativeMode && context.multiplayer === undefined ? 'creative' : 'player',",
+      '    )',
+    ].join('\n'))
 
     expect(deadGate).toBeLessThan(bowGate)
     expect(bowGate).toBeLessThan(openInput)
