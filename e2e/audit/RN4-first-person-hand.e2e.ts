@@ -50,7 +50,7 @@ test.describe('with items in the hotbar', () => {
     const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
     await setBlock(page, { block: 'stone', x, y: 200, z })
     // Only the sky is behind the hand, so a changed pixel is a changed hand.
-    await travel(page, { x: x + 0.5, z: z + 0.5, pose: { y: 201, yawRadians: 0, pitchRadians: 1.45 } })
+    await travel(page, { x, z, pose: { y: 201, yawRadians: 0, pitchRadians: 1.45 } })
     await worldDebug(page, 'setTime', 12_000)
     for (const item of ['stone', 'iron_sword', 'bread', 'iron_pickaxe']) await worldDebug(page, 'give', { item, count: 1 })
 

@@ -36,7 +36,7 @@ const faceBlock = async (page: Page, block: string): Promise<{ readonly look: (y
   await setBlock(page, { block: 'stone', x, y: 200, z })
   await setBlock(page, { block, x, y: 202, z: z - 2 })
   const look = (yawRadians: number): Promise<void> =>
-    travel(page, { x: x + 0.5, z: z + 0.5, pose: { y: 201, yawRadians, pitchRadians: 0 } })
+    travel(page, { x, z, pose: { y: 201, yawRadians, pitchRadians: 0 } })
   await look(0)
   return { look }
 }
