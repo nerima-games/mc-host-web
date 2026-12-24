@@ -15,14 +15,14 @@ export const connectHostMultiplayer = async (
   sessionId: string,
   failBoot: HostBootFailure,
 ): Promise<Extract<MultiplayerConnectionResult, { readonly status: 'started' }> | undefined> => {
-  const connection = await connectMultiplayer({
+  const connection = await Effect.runPromise(connectMultiplayer({
     sessionId,
     search: window.location.search,
     href: window.location.href,
     getSessionStorage: () => window.sessionStorage,
     getLocalStorage: () => window.localStorage,
     failBoot,
-  })
+  }))
   return connection.status === 'failed' ? undefined : connection
 }
 

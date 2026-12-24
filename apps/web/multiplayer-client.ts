@@ -57,6 +57,7 @@ import {
   furnaceStateFromWire,
   makeMultiplayerHostWithClientSync,
   type makeMultiplayerHost,
+  type TransportError,
   type ReplicatedOwnerRegistry,
   AuthoritativeClientState,
   createReplicatedOwnerRegistry,
@@ -745,9 +746,9 @@ export type MultiplayerConnectionResult =
     }
   | { readonly status: 'failed' }
 
-export const connectMultiplayer = async (
+export const connectMultiplayer = (
   context: MultiplayerConnectionContext,
-): Promise<MultiplayerConnectionResult> => {
+): Effect.Effect<MultiplayerConnectionResult, TransportError> => Effect.gen(function* (): Effect.fn.Return<MultiplayerConnectionResult, TransportError> {
   const multiplayerQuery = readMultiplayerQuery(context.search)
   const multiplayerUrlValidation = multiplayerQuery === undefined
     ? undefined
@@ -778,49 +779,47 @@ export const connectMultiplayer = async (
   )
   const multiplayer = multiplayerQuery === undefined
     ? undefined
-    : await Effect.runPromise(
-        Effect.gen(function* () {
-          const reconnectTokenKey = multiplayerReconnectTokenKey(
-            multiplayerQuery.url,
-            context.sessionId,
-            multiplayerQuery.player,
-          )
-          let reconnectToken: string | undefined
-          const transport = yield* makeBrowserWebSocketTransport({
-            url: multiplayerUrlValidation?.url.href ?? multiplayerQuery.url,
-            reconnectAuth: {
-              playerId: String(multiplayerQuery.player),
-              loadToken: () => {
-                if (reconnectToken !== undefined) return reconnectToken
-                try {
-                  reconnectToken = context.getLocalStorage().getItem(reconnectTokenKey) ?? undefined
-                } catch {
-                  // Fall back to the latest token retained for this page lifetime.
-                }
-                return reconnectToken
-              },
-              saveToken: (token) => {
-                reconnectToken = token
-                context.getLocalStorage().setItem(reconnectTokenKey, token)
-              },
-              loadRegistrationToken: () => registrationToken,
-              clearRegistrationToken: () => {
-                registrationToken = undefined
-              },
-            },
-          })
-          const host = yield* makeMultiplayerClientHost.pipe(
-            Effect.provideService(TransportPort, transport),
-          )
-          yield* host.transitionConnection({ _tag: 'ConnectRequested' })
-          return {
-            query: multiplayerQuery,
-            host,
-            transport,
-            players: new Map<PlayerId, RemotePlayer>(),
-          } satisfies MultiplayerRuntime
-        }),
+    : yield* Effect.gen(function* () {
+      const reconnectTokenKey = multiplayerReconnectTokenKey(
+        multiplayerQuery.url,
+        context.sessionId,
+        multiplayerQuery.player,
       )
+      let reconnectToken: string | undefined
+      const transport = yield* makeBrowserWebSocketTransport({
+        url: multiplayerUrlValidation?.url.href ?? multiplayerQuery.url,
+        reconnectAuth: {
+          playerId: String(multiplayerQuery.player),
+          loadToken: () => {
+            if (reconnectToken !== undefined) return reconnectToken
+            try {
+              reconnectToken = context.getLocalStorage().getItem(reconnectTokenKey) ?? undefined
+            } catch {
+              // Fall back to the latest token retained for this page lifetime.
+            }
+            return reconnectToken
+          },
+          saveToken: (token) => {
+            reconnectToken = token
+            context.getLocalStorage().setItem(reconnectTokenKey, token)
+          },
+          loadRegistrationToken: () => registrationToken,
+          clearRegistrationToken: () => {
+            registrationToken = undefined
+          },
+        },
+      })
+      const host = yield* makeMultiplayerClientHost.pipe(
+        Effect.provideService(TransportPort, transport),
+      )
+      yield* host.transitionConnection({ _tag: 'ConnectRequested' })
+      return {
+        query: multiplayerQuery,
+        host,
+        transport,
+        players: new Map<PlayerId, RemotePlayer>(),
+      } satisfies MultiplayerRuntime
+    })
   return {
     status: 'started',
     multiplayer,
@@ -832,8 +831,7 @@ export const connectMultiplayer = async (
     ),
     requiredSleepRatio,
   }
-}
-
+})
 
 export const createMultiplayerClient = (clientContext: MultiplayerClientContext): MultiplayerClientApi => {
   // The server deduplicates commands across reconnects, so a fresh page must not reuse its counters.

@@ -629,7 +629,7 @@ declare('BlockPlace', {
     await bob.barrier()
     alice.send(place('alice', cell, item))
     expect.soft(rejections(await alice.barrier())).toEqual([])
-    expect.soft((await bob.barrier()).map((message) => message._tag)).toContain('BlockPlace')
+    expect.soft((await bob.barrier()).map((message) => message._tag)).toContain('ReplicatedWorldDelta')
   },
   invalid: async ({ alice, bob }) => {
     const { cell, item } = await obtain(alice, 'alice')
@@ -677,7 +677,7 @@ declare('BlockBreak', {
   normal: async ({ alice, bob }) => {
     alice.send(breakBlock('alice', groundAt(alice)))
     expect.soft(rejections(await alice.barrier())).toEqual([])
-    expect.soft((await bob.barrier()).map((message) => message._tag)).toContain('BlockBreak')
+    expect.soft((await bob.barrier()).map((message) => message._tag)).toContain('ReplicatedWorldDelta')
   },
   invalid: async ({ alice, bob }) => {
     const before = await bob.revision()

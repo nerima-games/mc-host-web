@@ -70,7 +70,7 @@ describe('multiplayer client', () => {
   it('keeps singleplayer connection setup inert', async () => {
     const storageEvents: Array<string> = []
     const bootErrors: Array<string> = []
-    const result = await connectMultiplayer({
+    const result = await Effect.runPromise(connectMultiplayer({
       sessionId: 'singleplayer-session',
       search: '?sleepPercentage=50',
       href: 'https://game.example.test/',
@@ -95,7 +95,7 @@ describe('multiplayer client', () => {
         }
       },
       failBoot: (message) => bootErrors.push(message),
-    })
+    }))
 
     expect(result.status).toBe('started')
     if (result.status !== 'started') return
