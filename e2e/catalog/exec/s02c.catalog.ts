@@ -7,8 +7,7 @@ import { autopilotObservation } from '../../drivers/exec/observation.ts'
 import { lockPointer, lookAt } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
-import type { CatalogScene } from '../../../test/fixtures/catalog-save'
-import { openSave } from './save-fixture'
+import { openSave, type CatalogScene } from './sky-scene'
 
 const idOf = (block: BlockType) =>Option.getOrThrow(blockIdOf(block))
 
