@@ -48,6 +48,7 @@ const ownerBehaviourOf = (behaviour: MobBehaviour): MobBehaviour => {
       durability: behaviour.durability,
       ...(behaviour.eligibleFromFrame === undefined ? {} : { eligibleFromFrame: behaviour.eligibleFromFrame }),
       ...(behaviour.customName === undefined ? {} : { customName: behaviour.customName }),
+      ...(behaviour.itemComponents === undefined ? {} : { itemComponents: behaviour.itemComponents }),
       ...(behaviour.enchantments === undefined ? {} : { enchantments: behaviour.enchantments }),
     }
   }

@@ -241,6 +241,29 @@ const restoreHostileMobBehaviour = (behaviour: unknown): unknown => {
   return { ...record, behaviour: record['behaviour'] === null ? undefined : record['behaviour'] }
 }
 
+// A dropped item's `itemComponents` is saved the way a carried stack's
+// `components` is, through `LegacyItemStackSchema`. `customName` and
+// `enchantments` are fields of the behaviour itself, and the dropped item guard
+// rejects them inside `itemComponents`.
+const withoutSpawnFields = <Components extends object>(
+  components: Components & { readonly customName?: unknown; readonly enchantments?: unknown },
+) => {
+  const { customName: _customName, enchantments: _enchantments, ...itemComponents } = components
+  return itemComponents
+}
+
+// A session's rosters are decoded again when its world is built, so this must
+// also accept what it returned.
+const decodeDroppedItemComponents = (item: string, count: number, itemComponents: unknown) =>
+  Result.map(
+    Schema.decodeUnknownResult(LegacyItemStackSchema)({
+      item,
+      count,
+      components: { ...asRecord(itemComponents), customName: null, enchantments: null },
+    }),
+    (stack) => withoutSpawnFields(stack.components),
+  )
+
 const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): unknown => {
   if (kind !== 'dropped_item') return behaviour
   const drop = asRecord(behaviour)
@@ -264,6 +287,11 @@ const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): un
   })
   if (!enchantedItem.ok || (enchantedItem.value.durability !== null && count !== 1)) return behaviour
 
+  const itemComponents = drop['itemComponents'] === undefined
+    ? undefined
+    : decodeDroppedItemComponents(item, count, drop['itemComponents'])
+  if (itemComponents !== undefined && Result.isFailure(itemComponents)) return behaviour
+
   const customName = drop['customName']
   return {
     _tag: 'DroppedItem',
@@ -274,6 +302,7 @@ const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): un
     // that dropped the item, and the new session counts from 0 again. It only
     // ever held a one-tick grace, so a restored drop is pickable at once.
     ...(typeof customName === 'string' && customName.trim().length > 0 ? { customName } : {}),
+    ...(itemComponents === undefined ? {} : { itemComponents: itemComponents.success }),
     enchantments: enchantedItem.value.enchantments.map((enchantment) => ({ ...enchantment })),
     elapsedSecs: persistedItemDropLifetime(drop).elapsedSecs,
   }
@@ -572,14 +601,21 @@ const encodeHostileMobBehaviour = (behaviour: unknown): unknown => {
   return { ...record, behaviour: record['behaviour'] ?? null }
 }
 
-// A dropped item's `itemComponents` holds `undefined` for every absent
-// component, which mc-save's integrity checksum rejects, and
-// `normalizePersistedEntityBehaviour` does not read it back.
-const omitDroppedItemComponents = (behaviour: unknown): unknown => {
+// The opposite of `decodeDroppedItemComponents`. An item's default components
+// are not written; a save without the field reads as the defaults.
+const encodeDroppedItemComponents = (behaviour: unknown): unknown => {
   const record = asRecord(behaviour)
   if (record === undefined || record['_tag'] !== 'DroppedItem') return behaviour
-  const { itemComponents: _itemComponents, ...saved } = record
-  return saved
+  const { itemComponents, ...saved } = record
+  if (itemComponents === undefined) return saved
+  const encoded = Schema.encodeUnknownResult(LegacyItemStackSchema)({
+    item: saved['item'],
+    count: saved['count'],
+    components: { ...asRecord(itemComponents), customName: undefined, enchantments: undefined },
+  })
+  if (Result.isFailure(encoded)) return behaviour
+  const components = asRecord(asRecord(encoded.success)?.['components'])
+  return components === undefined ? saved : { ...saved, itemComponents: withoutSpawnFields(components) }
 }
 
 const encodePersistedEntityRosters = (rosters: unknown): unknown => {
@@ -594,7 +630,7 @@ const encodePersistedEntityRosters = (rosters: unknown): unknown => {
       entities: entities.map((entity: unknown) => {
         if (entity === null || typeof entity !== 'object') return entity
         const entityRecord = entity as Record<string, unknown>
-        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(omitDroppedItemComponents(entityRecord['behaviour'])) ?? null }
+        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(encodeDroppedItemComponents(entityRecord['behaviour'])) ?? null }
       }),
     }
   }
