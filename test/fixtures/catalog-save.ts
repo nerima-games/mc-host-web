@@ -63,7 +63,7 @@ export type CatalogRecord = { readonly key: string; readonly seq: number; readon
 
 export const CATALOG_SESSION_ID = 'catalog'
 
-const memoryStorage = (entries: Map<string, SaveEnvelope>): StorageService => ({
+export const memoryStorage = (entries: Map<string, SaveEnvelope>): StorageService => ({
   get: (key) => Effect.succeed(Option.fromNullishOr(entries.get(key))),
   put: (key, envelope) => Effect.sync(() => { entries.set(key, envelope) }),
   remove: (key) => Effect.sync(() => { entries.delete(key) }),

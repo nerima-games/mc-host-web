@@ -1,17 +1,28 @@
+import { StoragePort } from '@nerima-games/mc-save'
 import { BlockId, ChunkAxis, blockTypeOfId, chunkCoord } from '@nerima-games/mc-kernel'
 import { NoiseSeed, blockIndex } from '@nerima-games/mc-worldgen'
 import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_PLAYER_SETTINGS, PLAYER_SETTINGS_KEY } from '../apps/web/settings'
 import { makeSessionTerrainSources } from '../apps/web/session-restoration'
+import { DEFAULT_PLAYER_SETTINGS, loadPlayerSettings } from '../apps/web/settings'
 import { buildFixtureFiles, type FixtureFile, type FixtureId } from './fixtures/build'
-import { CATALOG_SESSION_ID, catalogRecords, savedWorld, type Scene } from './fixtures/catalog-save'
+import {
+  CATALOG_SESSION_ID,
+  catalogRecords,
+  memoryStorage,
+  savedWorld,
+  type CatalogRecord,
+  type Scene,
+} from './fixtures/catalog-save'
 
 const files = buildFixtureFiles()
 const fixture = (id: FixtureId): FixtureFile => JSON.parse(files[`${id}.json`]!) as FixtureFile
 const read = (id: FixtureId, scene: Scene) =>
   savedWorld(catalogRecords(fixture(id), scene).records, CATALOG_SESSION_ID)
+
+const storageOf = (records: ReadonlyArray<CatalogRecord>) =>
+  memoryStorage(new Map(records.map((record) => [record.key, record.envelope])))
 
 describe('catalog save', () => {
   it('keeps every value a scene passes', () => {
@@ -26,7 +37,8 @@ describe('catalog save', () => {
 
     expect(world.state.player).toEqual({ feetPosition, yawRadians: 1, pitchRadians: -0.5 })
     expect(world.state.storage.inventory.slots[0]).toMatchObject({ item: 'stone', count: 7 })
-    expect(records.find((record) => record.key === PLAYER_SETTINGS_KEY)?.envelope).toBeDefined()
+    const settings = Effect.runSync(loadPlayerSettings().pipe(Effect.provideService(StoragePort, storageOf(records))))
+    expect(settings).toEqual({ ...DEFAULT_PLAYER_SETTINGS, showFps: !DEFAULT_PLAYER_SETTINGS.showFps })
   })
 
   it('shows one edited block and its orientation, over generated terrain', () => {
