@@ -110,7 +110,7 @@ const joinServer = async (page: Page, serverUrl: string, player: string, name: s
   await page.goto(url.href)
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-connection', 'connected', WAIT)
   // The reload's loading screen would cover the capture.
-  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden(WAIT)
+  await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden(WAIT)
 }
 
 /** Joins the shared world over a socket the capture can tamper with. */

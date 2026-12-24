@@ -60,7 +60,7 @@ export const waitForWorld = async (page: Page): Promise<void> => {
     document.body.getAttribute('data-mc-compose-route') === 'session'
     && Number(document.body.getAttribute('data-frames')) > 0)
   // Frames are counted while the loading screen still covers the world.
-  await expect(page.locator('[data-mx-ui="loading"]:visible')).toHaveCount(0, { timeout: 60_000 })
+  await expect(page.locator('[data-mx-ui="S04"]:visible')).toHaveCount(0, { timeout: 60_000 })
 }
 
 /** Opens a world holding `slots`, built as `sky` when given, and waits until it is on screen. */
