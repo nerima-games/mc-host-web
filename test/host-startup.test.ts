@@ -1,7 +1,10 @@
 import { emptySessionFields } from './fixtures/u9-session'
+import { BlockAxis, BlockId, blockPosition, blockTypeOfId, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
+import { blockIndex, generatedChunkSource, NoiseSeed, SEA_LEVEL, surfaceHeightAt } from '@nerima-games/mc-worldgen'
+import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { Context, Deferred, Effect, Option, Ref, Result, Schema } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState, makeWorldSpawnService } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
@@ -10,7 +13,37 @@ import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoi
 import { describe, expect, it, vi } from 'vitest'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { decodeHostDimensionIds, streamInitialHostChunks } from '../apps/web/entrypoints/host-dimension'
-import { initializeHostOwners, restoreHostPassiveSpawn } from '../apps/web/entrypoints/host-world'
+import { initializeHostOwners, initializeHostWorld, restoreHostPassiveSpawn } from '../apps/web/entrypoints/host-world'
+
+const DEFAULT_SEED = 20260728
+
+// The origin column is water and dry land is two blocks away, which keeps the search short.
+const OCEAN_ORIGIN_SEED = 7
+
+const startingFeetPosition = async (loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession'], worldSeed: number, serverSeed?: number) => {
+  const failBoot = vi.fn()
+  const initialized = await initializeHostWorld({
+    loadedSession, initialDimension: 'overworld', worldSeed, serverSeed,
+    runStorage: (() => Promise.resolve({ chunks: [] })) as Parameters<typeof initializeHostWorld>[0]['runStorage'],
+    storageContext: {} as Parameters<typeof initializeHostWorld>[0]['storageContext'],
+    droppedItemLifetime: createDroppedItemLifetimeTracker(),
+    droppedItemMetadata: new Map(),
+    droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
+    droppedItemMetadataFromBehaviour: () => ({}),
+  }, failBoot)
+  expect(failBoot).not.toHaveBeenCalled()
+  if (initialized === undefined) throw new Error('the host world did not start')
+  return (await Effect.runPromise(initialized.world.player.pose)).feetPosition
+}
+
+const blockReader = async (feet: { readonly x: number; readonly y: number; readonly z: number }, seed: number) => {
+  const x = Math.floor(feet.x)
+  const z = Math.floor(feet.z)
+  const coord = chunkCoordOfBlock(blockPosition(BlockAxis(x), BlockAxis(0), BlockAxis(z)))
+  const chunk = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(coord))
+  return (offset: number) => Result.getOrThrow(blockTypeOfId(BlockId(
+    chunk.blocks[blockIndex(x - coord.cx * 16, Math.floor(feet.y) + offset, z - coord.cz * 16)] ?? 0)))
+}
 
 describe('host startup', () => {
   it('disables the initial passive spawn for a loaded session', async () => {
@@ -46,10 +79,40 @@ describe('host startup', () => {
     const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState,
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'loaded-spawn-test',
       getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
+    const onServer = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState, serverSeed: 1,
+      initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'server-spawn-test',
+      getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
+    expect(onServer?.initialSpawnPose.feetPosition).toEqual((await Effect.runPromise(generatedWorld.player.pose)).feetPosition)
     expect(host).toBeDefined()
     if (host === undefined) return
     expect(await Effect.runPromise(host.worldSpawn.snapshot)).toEqual(worldSpawn)
+    expect(host.initialSpawnPose.feetPosition).toEqual(worldSpawn.kind === 'known'
+      ? worldSpawn.position
+      : (await Effect.runPromise(generatedWorld.player.pose)).feetPosition)
+    expect(await Effect.runPromise(Effect.result(host.getCompassSpawn()))).toEqual(await Effect.runPromise(Effect.result(host.worldSpawn.getWorldSpawn())))
+    if (onServer === undefined) return
+    expect(await Effect.runPromise(onServer.worldSpawn.snapshot)).toEqual(worldSpawn)
+    const serverSpawn = await Effect.runPromise(makeWorldSpawnService())
+    await Effect.runPromise(serverSpawn.recordGeneratedSpawn({ dimension: 'overworld', position: onServer.initialSpawnPose.feetPosition }))
+    expect(await Effect.runPromise(onServer.getCompassSpawn())).toEqual(await Effect.runPromise(serverSpawn.getWorldSpawn()))
     expect(failBoot).not.toHaveBeenCalled()
+  })
+  it('spawns a new world on dry land, away from the ocean at the origin', async () => {
+    const feet = await startingFeetPosition(Option.none(), OCEAN_ORIGIN_SEED)
+    const blockAt = await blockReader(feet, OCEAN_ORIGIN_SEED)
+    expect(feet.y).toBeGreaterThan(SEA_LEVEL)
+    expect(blockAt(-1)).not.toBe('water')
+    expect([blockAt(0), blockAt(1)]).not.toContain('water')
+    expect({ x: feet.x, z: feet.z }).not.toEqual({ x: 0.5, z: 0.5 })
+  })
+  it('starts at the origin column on a server, where the server places players', async () => {
+    const feet = await startingFeetPosition(Option.none(), OCEAN_ORIGIN_SEED, OCEAN_ORIGIN_SEED)
+    expect({ x: feet.x, z: feet.z }).toEqual({ x: 0.5, z: 0.5 })
+  })
+  it('keeps the origin column as the start of a saved world', async () => {
+    const loaded = Option.some({ state: { seed: DEFAULT_SEED, entities: EMPTY_ENTITY_ROSTERS } })
+    expect(await startingFeetPosition(loaded as Parameters<typeof initializeHostWorld>[0]['loadedSession'], DEFAULT_SEED))
+      .toEqual({ x: 0.5, y: surfaceHeightAt(NoiseSeed(DEFAULT_SEED), BlockAxis(0), BlockAxis(0)) + 1, z: 0.5 })
   })
   it('records the selected generated spawn when starting a new world', async () => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))

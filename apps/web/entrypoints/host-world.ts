@@ -1,7 +1,7 @@
 import type { HostBootFailure } from './host-boot'
 import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
-import { AngleRadians, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockAxis, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { forEachSessionChunk, type SessionState } from '../session-persistence'
@@ -17,19 +17,28 @@ import { makeHostWorldWrite } from '../world-write-port'
 type HostWorld = GeneratedWorld<MobBehaviour>
 type HostWorldInitialization = Parameters<typeof initializeSessionWorld<HostWorld>>[0]
 
+export const locateNewWorldSpawn: HostWorldInitialization['locateNewWorldSpawn'] = ({ seed, chunkSource }) =>
+  Effect.runPromise(Effect.gen(function* () {
+    const world = yield* makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension: 'overworld' })
+    const { feetPosition } = yield* world.player.pose
+    return { x: BlockAxis(Math.floor(feetPosition.x)), z: BlockAxis(Math.floor(feetPosition.z)) }
+  }))
+
 export const initializeHostWorld = async (
-  context: Omit<HostWorldInitialization, 'loadSavedChunks' | 'makeWorld' | 'restoreEntities' | 'snapshotEntities'> &
+  context: Omit<HostWorldInitialization, 'loadSavedChunks' | 'locateNewWorldSpawn' | 'makeWorld' | 'restoreEntities' | 'snapshotEntities'> &
     Pick<PlatformAdapters, 'runStorage' | 'storageContext'>,
   failBoot: HostBootFailure,
 ): Promise<(Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>> & { readonly loadedSessionState: SessionState | undefined }) | undefined> => {
   const result = await initializeSessionWorld<HostWorld>({
     ...context,
+    locateNewWorldSpawn,
     loadSavedChunks: (session, accept) => context.runStorage(
       Effect.provide(forEachSessionChunk(session, accept), context.storageContext),
     ),
     makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
-      // Explicit coordinates keep the spawn at the origin column; without them mx-gameplay searches for dry land.
-      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, spawnX: 0.5, spawnZ: 0.5 }),
+      // Saved worlds that recorded no spawn point were created at the origin column, so a loaded session keeps it.
+      // A server places its players on the origin column. Without coordinates mx-gameplay searches for dry land.
+      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, ...(Option.isSome(context.loadedSession) || context.serverSeed !== undefined ? { spawnX: 0.5, spawnZ: 0.5 } : {}) }),
     ),
     restoreEntities: (targetWorld, roster) => Effect.runSync(
       targetWorld.entities.restore(roster as Parameters<typeof targetWorld.entities.restore>[0]),
@@ -52,6 +61,7 @@ export const initializeHostOwners = async (context: {
   readonly generatedWorld: HostWorld
   readonly perfDebug: boolean
   readonly loadedSessionState: SessionState | undefined
+  readonly serverSeed?: number | undefined
   readonly initialEntities: Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>>['entities']
   readonly sessionId: string
   readonly getChunkStore: ChunkStoreRegistryApi['forDimension']
@@ -61,6 +71,7 @@ export const initializeHostOwners = async (context: {
   readonly initialSpawnDimension: Effect.Success<HostWorld['player']['dimension']>
   readonly time: Effect.Success<ReturnType<typeof makeTimeService>>
   readonly worldSpawn: Effect.Success<ReturnType<typeof makeWorldSpawnService>>
+  readonly getCompassSpawn: Effect.Success<ReturnType<typeof makeWorldSpawnService>>['getWorldSpawn']
   readonly weather: Effect.Success<ReturnType<typeof makeWeatherService>>
   readonly hostChunkStores: ChunkStoreRegistryApi
   readonly hostWorldWrite: Effect.Success<ReturnType<typeof makeHostWorldWrite>>
@@ -70,7 +81,9 @@ export const initializeHostOwners = async (context: {
 } | undefined> => {
   const { generatedWorld, loadedSessionState, failBoot } = context
   const generatedSpawnPose = await Effect.runPromise(generatedWorld.player.pose)
-  const initialSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
+  const selectedSpawnPose = selectInitialSpawnPose(generatedSpawnPose, context.perfDebug, loadedSessionState !== undefined)
+  const savedSpawn = context.serverSeed === undefined ? loadedSessionState?.worldSpawn : undefined
+  const initialSpawnPose = savedSpawn?.kind === 'known' ? { ...selectedSpawnPose, feetPosition: savedSpawn.position } : selectedSpawnPose
   const initialSpawnDimension = 'overworld'
   const time = await Effect.runPromise(makeTimeService())
   const worldSpawn = await Effect.runPromise(makeWorldSpawnService())
@@ -79,6 +92,11 @@ export const initializeHostOwners = async (context: {
   } else {
     await Effect.runPromise(worldSpawn.restore(loadedSessionState.worldSpawn))
   }
+  // A server session still saves the world it loaded, spawn included, but the server places players at its own start.
+  const compassSpawn = context.serverSeed === undefined ? worldSpawn : await Effect.runPromise(Effect.tap(
+    makeWorldSpawnService(),
+    (service) => service.recordGeneratedSpawn({ dimension: initialSpawnDimension, position: initialSpawnPose.feetPosition }),
+  ))
   const weather = await Effect.runPromise(makeWeatherService())
   const ownerInitialState = gameplayOwnerInitialState(loadedSessionState, {
     pose: initialSpawnPose,
@@ -120,7 +138,7 @@ export const initializeHostOwners = async (context: {
     worldgenChunkStore: generatedWorld.worldgenChunkStore,
     ...ownerBacked.views,
   }
-  return { initialSpawnPose, initialSpawnDimension, time, worldSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world }
+  return { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn: compassSpawn.getWorldSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world }
 }
 
 export const restoreHostInitialWorld = async (

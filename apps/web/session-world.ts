@@ -100,6 +100,8 @@ export const initializeSessionWorld = async <
   readonly initialDimension: Dimension
   readonly worldSeed: number
   readonly bonusChestEnabled?: boolean
+  /** The column a new world spawns in over this terrain; the bonus chest is placed beside it. */
+  readonly locateNewWorldSpawn: (input: { readonly seed: number; readonly chunkSource: ChunkSource }) => Promise<{ readonly x: BlockAxis; readonly z: BlockAxis }>
   /** The seed a multiplayer server announced; it owns the world and wins over a saved seed. */
   readonly serverSeed?: number | undefined
   /** Hands over the saved chunks one at a time. */
@@ -119,10 +121,10 @@ export const initializeSessionWorld = async <
   const savedSeed = Option.isSome(context.loadedSession) ? context.loadedSession.value.state.seed : undefined
   const savingSuspended = context.serverSeed !== undefined && savedSeed !== undefined && savedSeed !== context.serverSeed
   const activeSeed = context.serverSeed ?? savedSeed ?? context.worldSeed
-  const bonusChest = context.bonusChestEnabled === true && Option.isNone(context.loadedSession) && context.serverSeed === undefined
-    ? bonusChestPlan(activeSeed, { x: BlockAxis(0), z: BlockAxis(0) })
-    : Option.none()
   const terrain = makeSessionTerrainSources(NoiseSeed(activeSeed))
+  const bonusChest = context.bonusChestEnabled === true && Option.isNone(context.loadedSession) && context.serverSeed === undefined
+    ? bonusChestPlan(activeSeed, await context.locateNewWorldSpawn({ seed: activeSeed, chunkSource: terrain.overworld }))
+    : Option.none()
   const sources = {
     overworld: Option.isSome(bonusChest) ? bonusChestChunkSource(activeSeed, bonusChest.value) : terrain.overworld,
     // A multiplayer server (mc-server 0.2.0) generates its Nether with the

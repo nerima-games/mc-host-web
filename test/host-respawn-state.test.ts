@@ -90,7 +90,7 @@ const makeRespawn = (bedBlock: BlockId) => {
 type Cell = Readonly<{ x: number; y: number; z: number }>
 
 const reopenHost = async (dimension: SessionState['dimension']) => {
-  // Built like the host builds it, which pins a new world's spawn to the origin column.
+  // Built like the host builds a loaded session: a save with no recorded spawn keeps the origin column.
   const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension, spawnX: 0.5, spawnZ: 0.5 }))
   const loadedSessionState: SessionState = {
     ...emptySessionFields, seed: 8675309, dimension,
@@ -147,11 +147,11 @@ describe('host respawn state', () => {
   })
   it.each(['overworld', 'nether', 'end'] as const)('respawns at the overworld spawn after reopening a save made in the %s', async (dimension) => {
     const reopened = await reopenHost(dimension)
-    const newWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const originWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const host = makeRespawn(Option.getOrThrow(blockIdOf('stone')))
     host.sleep.respawnLocation.set(null)
     createHostRespawn({ ...host.context, initialSpawnPose: reopened.initialSpawnPose, initialSpawnDimension: reopened.initialSpawnDimension })()
-    expect(host.restore).toHaveBeenCalledExactlyOnceWith(await Effect.runPromise(newWorld.player.pose), 'overworld')
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith(await Effect.runPromise(originWorld.player.pose), 'overworld')
   })
 
   it.each(['nether', 'end'] as const)('keeps the bed after reopening a save made in the %s', async (dimension) => {

@@ -6,6 +6,7 @@ import { Effect, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { applyBonusChestPlan, bonusChestPlan, initializeBonusChest, surfaceYForColumn } from '../apps/web/bonus-chest'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
+import { locateNewWorldSpawn } from '../apps/web/entrypoints/host-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { EMPTY_ENTITY_ROSTERS } from '../apps/web/session-persistence'
 
@@ -13,7 +14,8 @@ const createSession = async (seed: number, enabled: boolean, loaded = false, ser
   loadedSession: loaded ? Option.some({ state: { seed, entities: EMPTY_ENTITY_ROSTERS } }) : Option.none(),
   initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled, serverSeed,
   loadSavedChunks: async () => {},
-  makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension, spawnX: 0.5, spawnZ: 0.5 })),
+  locateNewWorldSpawn,
+  makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
   restoreEntities: () => {},
   snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
   droppedItemLifetime: createDroppedItemLifetimeTracker(),
@@ -23,7 +25,7 @@ const createSession = async (seed: number, enabled: boolean, loaded = false, ser
 }))
 
 describe('bonus chest', () => {
-  it.each([0, 1, 3])('places and preserves a bonus chest for seed %i', async (seed) => {
+  it.each([0, 1, 3, 7])('places and preserves a bonus chest for seed %i', async (seed) => {
     const session = await createSession(seed, true)
     const pose = await Effect.runPromise(session.world.player.pose)
     const spawn = { x: BlockAxis(Math.floor(pose.feetPosition.x)), z: BlockAxis(Math.floor(pose.feetPosition.z)) }
@@ -81,11 +83,12 @@ describe('bonus chest', () => {
     expect(bonusChestPlan(seed, spawn)).toEqual(Option.some(plan))
   })
 
-  it.each([20260728, 8675309])('creates a world without a bonus plan for seed %i', async (seed) => {
+  it.each([12, 36])('creates a world without a bonus plan for seed %i', async (seed) => {
     const session = Result.getOrThrow(await initializeSessionWorld({
       loadedSession: Option.none(), initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: true,
       loadSavedChunks: async () => { throw new Error('unexpected save load') },
-      makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension, spawnX: 0.5, spawnZ: 0.5 })),
+      locateNewWorldSpawn,
+      makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
       restoreEntities: () => {},
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
       droppedItemLifetime: createDroppedItemLifetimeTracker(),

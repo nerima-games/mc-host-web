@@ -80,6 +80,7 @@ import {
 import { bonusChestPlan, initializeBonusChest } from '../apps/web/bonus-chest'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
+import { locateNewWorldSpawn } from '../apps/web/entrypoints/host-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { gameplayOwnerInitialState } from '../apps/web/session-restoration'
 import { makeHostWorldWrite } from '../apps/web/world-write-port'
@@ -609,6 +610,7 @@ describe('owner-backed save state', () => {
       initialDimension: 'overworld',
       worldSeed: 1,
       loadSavedChunks: async () => {},
+      locateNewWorldSpawn,
       makeWorld: async () => ({}),
       restoreEntities: () => undefined,
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
