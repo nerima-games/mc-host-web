@@ -194,6 +194,7 @@ import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
+import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostStartup } from './entrypoints/host-startup-errors'
 import { createHostQuit } from './entrypoints/host-quit'
@@ -292,6 +293,7 @@ import {
   drainSettingsWrites,
   installHostSettings,
   reportHostBootNotices,
+  retrySettingsWrites,
 } from './entrypoints/host-settings'
 import { browserGamepadSource, makeHostGamepadInput } from './gamepad-input'
 import {
@@ -395,6 +397,7 @@ const bootGame = async (
   try {
   disposeStartupQa?.()
   const { sessionId } = route
+  const rejoined = takeRejoinMark(() => window.sessionStorage)
   const gameShell = requireElement('game-shell')
   const pauseRoot = requireElement('pause-root')
   const sessionOnboarding = requireElement('session-onboarding')
@@ -427,10 +430,24 @@ const bootGame = async (
   const notSavingBadge = createNotSavingBadge(document, gameShell)
   const hostQuit = createHostQuit({
     document,
+    window,
     parent: requireElement('quit-root'),
     worldName: () => sessionMetadata.name,
     multiplayer: () => multiplayer !== undefined,
     language: () => playerSettingsWrites.applied.language,
+    lastSavedAt: () => hostSaveIndicator.lastSavedAt(),
+    saveFailure: () => hostSaveIndicator.failure(),
+    saveSession: async () => {
+      await flushHold?.wait()
+      await requestFlush()
+    },
+    saveSettings: (again) => again
+      ? retrySettingsWrites({ settingsWrites, runStorage, storageContext, getPlayerSettingsWrites: () => playerSettingsWrites })
+      : drainSettingsWrites(settingsWrites),
+    exportWorld: () => exportWorld(),
+    leave: () => window.location.assign('./'),
+    schedule: (callback, delay) => window.setTimeout(callback, delay),
+    cancel: (timer) => window.clearTimeout(timer),
   })
   const hostSaveIndicator = createHostSaveIndicator({
     render: saveIndicator.render,
@@ -514,7 +531,10 @@ const bootGame = async (
     releasePointer: releasePointerForOverlay,
     sendChat: (message) => sendChat(message),
     probeServer: () => probeMultiplayerServer(multiplayer?.query.url),
-    rejoin: () => window.location.reload(),
+    rejoin: () => {
+      markRejoin(() => window.sessionStorage)
+      window.location.reload()
+    },
     quitToTitle: () => window.location.assign('./'),
   })
   // Keeps typed text from reaching the game's own key handlers.
@@ -564,6 +584,14 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.25 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.25')
   let playerSettingsWrites = initialPlayerSettingsWrites(adapters.playerSettings)
+  const notifications = createHostNotifications({
+    factory: document,
+    createHoverElement: () => document.createElement('div'),
+    parent: requireElement('notification-root'),
+    language: () => playerSettingsWrites.applied.language,
+    now: () => performance.now(),
+    rejoined,
+  })
   const onboarding = installHostOnboarding(sessionOnboarding, () => playerSettingsWrites.applied.bindings)
   const music = initializeHostMusic(adapters.audioBackend, failBoot)
   if (music === undefined) return
@@ -1431,6 +1459,7 @@ const bootGame = async (
     swimmingHud,
     documentBody: document.body,
     touchAvailable,
+    getLanguage: () => playerSettingsWrites.applied.language,
     isOverlayOpen: gameplayOverlay.isOpen,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
@@ -1446,8 +1475,10 @@ const bootGame = async (
     getPlayerPose: () => playerApi.pose,
     getPlayerDimension: () => playerApi.dimension,
     restorePlayerForDimension: (pose, dimension) => playerApi.restore(pose, dimension),
+    notify: notifications.push,
     getOrCreateDimensionChunkContext,
     readBlockAt: (position) => readHostBlockAt(currentChunkStore, position),
+    readBlockWithStateAt: (position) => currentChunkStore.getBlockWithState(position),
     customNames,
     enchantedItems,
     audio,
@@ -1597,6 +1628,7 @@ const bootGame = async (
     presentSwimmingState,
     setFishingResult,
     targetedBlock,
+    bucketTargetedBlock,
     fishingEnvironmentAt,
     useEndFeature,
     installInventoryListeners,
@@ -1736,7 +1768,6 @@ const bootGame = async (
     pointer,
     deferToFrameBoundary,
     document,
-    window,
     parent: pauseRoot,
     canvas,
     gameShell,
@@ -1755,8 +1786,6 @@ const bootGame = async (
     resetBowUse,
     renderCrosshair: () => renderCrosshair(),
     syncTouchControls,
-    requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
-    drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
     quit: hostQuit,
     refuseUnsavedQuit: startup.refuseUnsavedQuit,
     // Runs in the pointerlockchange listener, possibly while a frame holds the commit permit.
@@ -1811,6 +1840,8 @@ const bootGame = async (
       applyDisplaySettings(document, playerSettingsWrites.applied)
       renderPlayerUi()
       hostSaveIndicator.relabel(language)
+      // The frame loop does not reach the notifications while the frame is frozen.
+      notifications.relabel()
       debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
     },
   }
@@ -1959,7 +1990,7 @@ const bootGame = async (
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
     requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
-    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notSavingBadge.dispose() },
+    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notifications.dispose(); notSavingBadge.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
     closeFrameBoundary: frameBoundary.close,
@@ -2101,6 +2132,7 @@ const bootGame = async (
     }
     const h5bTickContext: H5bPostFrameContext = {
       h5a: { ...h5aTickContext, droppedItemMetadata },
+      notify: notifications.push,
       state: {
         ...createH5bOwnedState({ input: inputState, wither: hostWither, dragon: hostDragon, projectile: hostProjectile, eye: hostEye }),
         blockBreakCounters: mutableState(() => blockBreakCounters, (value) => {
@@ -2194,6 +2226,7 @@ const bootGame = async (
         setTradeOpen,
         setInventoryOpen,
         targetedBlock,
+        bucketTargetedBlock,
         fishingEnvironmentAt,
         networkFishingPhase: () => networkFishingState.phase,
         playerSettings: () => playerSettingsWrites.applied,
@@ -2278,6 +2311,7 @@ const bootGame = async (
       renderLoading,
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)
+        notifications.update(multiplayerHandshakeComplete)
         notSavingBadge.render(storage.kind === 'memory', playerSettingsWrites.applied.language)
       },
       renderNetwork,

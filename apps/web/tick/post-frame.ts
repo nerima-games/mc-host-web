@@ -1,11 +1,12 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
-import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
+import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { playAudioEvent } from '../audio-runtime'
+import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
@@ -58,6 +59,7 @@ export const runTickPostFrame = (
     enqueueMultiplayerPlayerMove,
     sendEntityCommand,
     applyPortalTravels,
+    notify,
     applyPlayerDamage,
     alignActiveDimension,
     resetSimState: resetSimStateAction,
@@ -306,17 +308,12 @@ export const runTickPostFrame = (
       enqueueMultiplayerPlayerMove(nowSecs)
     }
 
-    // The stage commits the destination before its world batch. Restore through
-    // the owner-backed view and keep the batch failure first if restoration fails.
-    if (multiplayer === undefined) yield* Effect.uninterruptibleMask((restore) =>
-      restore(applyPortalTravels()).pipe(
-        Effect.catchCause((batchCause) => Effect.gen(function* () {
-          const restored = yield* Effect.exit(playerApi.restore(poseBeforeFrame, dimensionBeforeFrame))
-          return yield* Effect.failCause(Exit.isFailure(restored)
-            ? Cause.combine(batchCause, restored.cause)
-            : batchCause)
-        })),
-      ),
+    // The stage commits the destination before its world batch, so a failed
+    // batch puts the player back through the owner-backed view.
+    if (multiplayer === undefined) yield* recoverTravel(
+      applyPortalTravels(),
+      playerApi.restore(poseBeforeFrame, dimensionBeforeFrame),
+      () => notify('travelFailed'),
     )
 
     const retryingHarvestPositions = new Set(

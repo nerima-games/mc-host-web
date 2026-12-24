@@ -93,6 +93,8 @@ type TickGameplayFailure = Effect.Error<
   | ReturnType<ReturnType<H5cTickContext['h5a']['getOrCreateDimensionChunkContext']>['chunkStore']['load']>
   | ReturnType<H5cTickContext['services']['useEndFeature']>
   | ReturnType<H5cTickContext['services']['targetedBlock']>
+  | ReturnType<H5cTickContext['services']['bucketTargetedBlock']>
+  | ReturnType<typeof useBucket>
   | ReturnType<H5cTickContext['services']['fishingEnvironmentAt']>
   | ReturnType<H5cTickContext['services']['brewingService']['advance']>
 > | Result.Result.Failure<
@@ -175,6 +177,7 @@ export const runTickPostFrameGameplay = (
     setTradeOpen,
     setInventoryOpen,
     targetedBlock,
+    bucketTargetedBlock,
     fishingEnvironmentAt,
     networkFishingPhase,
     vehicleService,
@@ -391,14 +394,17 @@ export const runTickPostFrameGameplay = (
         sendEntityCommand({ _tag: 'BucketUseCommand' })
         usedSpecialItem = true
       } else {
-        const target = yield* targetedBlock()
+        const target = specialSelected.item === 'bucket'
+          ? yield* bucketTargetedBlock()
+          : yield* targetedBlock()
         if (target !== undefined) {
           const dimension = Effect.runSync(playerApi.dimension)
           // The player storage owner is the inventory's only store, so the
           // bucket exchange commits to it and the block in one coordinator
           // commit; the inventory view reloads from the owner afterwards.
-          const result = Effect.runSync(useBucket(
+          const result = yield* useBucket(
             targeting.coordinator,
+            currentChunkStore,
             gameplayState.fluidFrontier,
             {
               activeDimension: dimension,
@@ -409,7 +415,7 @@ export const runTickPostFrameGameplay = (
               heldItem: specialSelected.item,
               playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
             },
-          ))
+          )
           document.body.setAttribute('data-bucket-result', result._tag)
           usedSpecialItem = true
           if (result._tag === 'Collected' || result._tag === 'Placed') {
@@ -591,6 +597,7 @@ export const runTickPostFrameGameplay = (
               bedPosition,
             })
             markSessionDirty()
+            h5b.notify('spawnSet')
           }
           overlays.sleep.refuse(decision.reason)
           document.body.setAttribute('data-sleep-result', decision.reason)
@@ -838,7 +845,9 @@ export const runTickPostFrameGameplay = (
   if (meal.consumed !== undefined) {
     increment(h5aState.nextItemUseRequestId)
     const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
-    yield* requestFoodUse(gameplayState, requestId, meal.consumed, yield* world.vitals.snapshot)
+    yield* requestFoodUse(gameplayState, requestId, meal.consumed, yield* world.vitals.snapshot, {
+      _tag: 'Inventory', slotIndex: eatingSlot,
+    })
     pendingItemUses.set(requestId, { kind: 'eat', slotIndex: eatingSlot })
   }
   if (multiplayer === undefined) {
@@ -1047,7 +1056,11 @@ export const runTickPostFrameGameplay = (
   if (multiplayer === undefined) recordPlayTick()
   if (multiplayer === undefined && !deadAfterFrame && (dimensionChanged || arrivedDimension !== dimensionAfterFrame)) {
     const { feetPosition } = yield* playerApi.pose
-    overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z })
+    // A respawn between frames leaves no other dimension to go back to.
+    const departure = movement.dimensionBeforeFrame === arrivedDimension
+      ? undefined
+      : { pose: movement.poseBeforeFrame, dimension: movement.dimensionBeforeFrame }
+    overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z, departure })
     if (dimensionAfterFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
   } else {
     yield* streamAround(

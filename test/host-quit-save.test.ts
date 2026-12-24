@@ -1,9 +1,9 @@
 import { StoragePort, makeInMemoryStorage } from '@nerima-games/mc-save'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
-import { createHostQuit } from '../apps/web/entrypoints/host-quit'
+import { createHostQuit, SAVE_DEADLINE_MS } from '../apps/web/entrypoints/host-quit'
 import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
 import { createSessionPublisher } from '../apps/web/session-publisher'
 import { savedArchive } from './helpers/chunk-archive'
@@ -19,13 +19,25 @@ vi.mock('@nerima-games/mx-ui', async (importOriginal) => {
 vi.mock('../apps/web/session-publisher', () => ({ createSessionPublisher: vi.fn(() => () => {}) }))
 
 describe('saving from the quit screen', () => {
-  it('takes long slices only while the player waits for the session to be saved', () => {
+  it('takes long slices until the session is saved, past the deadline too', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let finishSession = (): void => {}
+    const leave = vi.fn()
     const quit = createHostQuit({
       document: {} as Document,
+      window: new EventTarget() as Window,
       parent: { hidden: true } as HTMLElement,
       worldName: () => 'World',
       multiplayer: () => false,
       language: () => 'ja',
+      lastSavedAt: () => undefined,
+      saveFailure: () => undefined,
+      saveSession: () => new Promise<void>((resolve) => { finishSession = resolve }),
+      saveSettings: async () => {},
+      exportWorld: async () => Result.succeed(undefined),
+      leave,
+      schedule: (callback, delay) => setTimeout(callback, delay) as unknown as number,
+      cancel: (timer) => { clearTimeout(timer) },
     })
     const storageContext = Context.make(StoragePort, Effect.runSync(makeInMemoryStorage))
     const saveState = createHostSaveState()
@@ -49,10 +61,13 @@ describe('saving from the quit screen', () => {
     expect(budget?.()).toBe(2)
     quit.start()
     expect(budget?.()).toBe(100)
-    quit.sessionSaved()
+    await vi.advanceTimersByTimeAsync(SAVE_DEADLINE_MS)
+    expect(budget?.()).toBe(100)
+    expect(leave).not.toHaveBeenCalled()
+    finishSession()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(leave).toHaveBeenCalledOnce()
     expect(budget?.()).toBe(2)
-    quit.start()
-    quit.abort()
-    expect(budget?.()).toBe(2)
+    vi.useRealTimers()
   })
 })

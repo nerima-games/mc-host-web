@@ -105,3 +105,15 @@ it('renders when capture freeze is unavailable', () => {
   controller.render(0)
   expect(render).toHaveBeenCalledOnce()
 })
+
+it('keeps the error of a failed save until another save starts', async () => {
+  const controller = createHostSaveIndicator({ render: vi.fn(), language: () => 'ja', retry: vi.fn(), schedule: () => 1, cancel: vi.fn(), shouldRender: undefined })
+  const error = new Error('failed')
+  expect(controller.failure()).toBeUndefined()
+  await expect(controller.request(() => Promise.reject(error), false)).rejects.toBe(error)
+  expect(controller.failure()).toEqual({ error })
+  const retried = controller.request(async () => {}, false)
+  expect(controller.failure()).toBeUndefined()
+  await retried
+  expect(controller.failure()).toBeUndefined()
+})

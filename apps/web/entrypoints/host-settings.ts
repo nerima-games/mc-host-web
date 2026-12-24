@@ -37,6 +37,27 @@ export const drainSettingsWrites = async (queue: SettingsWriteQueue): Promise<vo
   if (queue.failure !== undefined) throw queue.failure.error
 }
 
+/**
+ * Drains the queue, first writing the applied settings again when the last write
+ * failed: a failed write fails every drain until another one succeeds, and its
+ * change was already rolled back.
+ */
+export const retrySettingsWrites = async (
+  context: Pick<HostSettingsContext, 'settingsWrites' | 'runStorage' | 'storageContext' | 'getPlayerSettingsWrites'>,
+): Promise<void> => {
+  const { settingsWrites } = context
+  await settingsWrites.tail
+  if (settingsWrites.failure !== undefined) {
+    enqueueSettingsWrite(
+      settingsWrites,
+      () => context.runStorage(Effect.provide(savePlayerSettings(context.getPlayerSettingsWrites().applied), context.storageContext)),
+      () => {},
+      (error) => { console.error('[mc-compose] player settings persistence failed', error) },
+    )
+  }
+  await drainSettingsWrites(settingsWrites)
+}
+
 export const applyBindings = (
   inputApi: Pick<InputServiceApi, 'rebind'>,
   bindings: PlayerSettingsV1['bindings'],

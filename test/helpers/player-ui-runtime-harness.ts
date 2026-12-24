@@ -276,6 +276,7 @@ export const createPlayerUiRuntimeHarness = (
     swimmingHud: swimmingHud as unknown as HTMLElement,
     documentBody: body as unknown as HTMLElement,
     touchAvailable: false,
+    getLanguage: () => 'ja',
     isOverlayOpen: () => false,
     inventoryPresentations: {
       player: { label: 'Player inventory', width: 2, height: 2 },
@@ -297,12 +298,14 @@ export const createPlayerUiRuntimeHarness = (
     get inventoryStorageSnapshot() { return Effect.sync(() => state.storage) },
     getPlayerDimension: () => Effect.succeed('overworld'),
     restorePlayerForDimension: () => Effect.succeed(undefined),
+    notify: () => {},
     getOrCreateDimensionChunkContext: (() => ({})) as unknown as HarnessContext['getOrCreateDimensionChunkContext'],
     getPlayerPose: () => Effect.succeed({
       feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
       yawRadians: 0,
       pitchRadians: 0,
     }),
+    readBlockWithStateAt: () => Effect.die('the UI harness has no block states'),
     readBlockAt: (cell) => Effect.sync(() => {
       const block = state.blocks.get(`${String(cell.x)},${String(cell.y)},${String(cell.z)}`)
       return block === undefined ? { _tag: 'Unavailable' } : { _tag: 'Block', block }

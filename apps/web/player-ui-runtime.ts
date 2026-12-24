@@ -1,5 +1,6 @@
 import type { BlockReading } from './block-reading'
 import { endPortalClearance } from './end-portal-clearance'
+import { itemDisplayNameOptionsFor } from './item-icons'
 import { type MutableState } from './mutable-state'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
@@ -33,6 +34,8 @@ import {
   endPortalCenterForStronghold,
   nearestStrongholdSite,
   NoiseSeed,
+  type BlockStateCodecFailure,
+  type ChunkStoreApi,
   type Dimension,
 } from '@nerima-games/mc-worldgen'
 import {
@@ -72,6 +75,7 @@ import {
   armorPointsForEquipment,
   armorDurabilityWearFromPreMitigationDamage,
   durabilityWearWithEnchantments,
+  isBucketCollectTarget,
   type EnchantedItem,
   type EnchantmentOffer,
   type FishingSession,
@@ -104,6 +108,7 @@ import {
   type ChestStorageSlotTarget,
   type FurnaceSlotId,
   type InventoryInteractionTarget,
+  type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { chestStorageSlotCount } from './redstone-container-runtime'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
@@ -123,6 +128,8 @@ import {
   MAX_SWIMMING_OXYGEN_SECS,
   type PlayerSwimmingRuntimeState,
 } from './player-swimming-runtime'
+import type { HostNotifications } from './entrypoints/host-notifications'
+import { recoverTravel } from './entrypoints/host-travel-recovery'
 import { launchRuntimeEyeOfEnder, type EyeOfEnderRuntimeState } from './eye-of-ender-runtime'
 import type { DimensionChunkContext } from './chunk-streaming'
 import type { PersistedEndPortalFrameState, SessionPosition } from './session-persistence'
@@ -147,6 +154,7 @@ type WorldWriteFailure = Effect.Error<ReturnType<WorldWritePort['Service']['appl
 type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError
 type BlockReadingFailure = Brand.BrandError | BlockRegistryResolutionFailure
 type TargetedBlockFailure = BlockTargetFailure | CoordinateConversionFailure | OwnerBackedPlayerSyncError
+type BucketTargetFailure = TargetedBlockFailure | BlockStateCodecFailure
 type FishingEnvironmentFailure = CoordinateConversionFailure | BlockReadingFailure
 type EndFeatureFailure =
   | Brand.BrandError
@@ -248,6 +256,7 @@ export type PlayerUiRuntimeContext = {
   readonly swimmingHud: HTMLElement
   readonly documentBody: Pick<HTMLElement, 'setAttribute'>
   readonly touchAvailable: boolean
+  readonly getLanguage: () => UiLanguage
   readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
@@ -270,8 +279,10 @@ export type PlayerUiRuntimeContext = {
     pose: Parameters<typeof targetBlockFromPlayerPose>[0],
     dimension: Dimension,
   ) => Effect.Effect<void, OwnerBackedPlayerWriteError>
+  readonly notify: HostNotifications['push']
   readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => DimensionChunkContext
   readonly readBlockAt: (position: BlockPosition) => Effect.Effect<BlockReading>
+  readonly readBlockWithStateAt: ChunkStoreApi['getBlockWithState']
   readonly getEntitiesForExplosion: () => Parameters<typeof planExplosion>[0]['entities']
   readonly setBlockEffect: (position: BlockPosition, block: BlockId) => Effect.Effect<void, WorldWriteFailure>
   readonly writeBlocks: (
@@ -423,6 +434,7 @@ export type PlayerUiRuntime = {
   readonly setFishingResult: (result: string) => void
   readonly renderPlayerUi: () => void
   readonly targetedBlock: () => Effect.Effect<TargetedBlock | undefined, TargetedBlockFailure>
+  readonly bucketTargetedBlock: () => Effect.Effect<TargetedBlock | undefined, BucketTargetFailure>
   readonly fishingEnvironmentAt: (
     position: Position,
     isRaining: boolean,
@@ -622,6 +634,7 @@ export const createPlayerUiRuntime = (
     context.inventoryView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? 'none' : '')
     context.furnaceView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? '' : 'none')
     const selectedHotbarIndex = context.getSelectedHotbarIndex()
+    const itemNames = itemDisplayNameOptionsFor(context.getLanguage())
     const selectedStack = storage.inventory.slots[selectedHotbarIndex]
     const selectedSlotKey = String(selectedHotbarIndex)
     const selectedSlot = selectedStack == null
@@ -683,7 +696,7 @@ export const createPlayerUiRuntime = (
         name: anvilName,
         levelCost,
         rejectionReason,
-      }), { focusedTarget: 'name', status: context.getAnvilStatus() })
+      }, itemNames), { focusedTarget: 'name', status: context.getAnvilStatus() })
       return
     }
     if (context.getInventoryMode() === 'enchanting') {
@@ -722,7 +735,7 @@ export const createPlayerUiRuntime = (
         lapis: lapis > 0 ? { itemId: 'lapis_lazuli', count: lapis } : undefined,
         offers: offerSnapshots,
       }
-      context.enchantingView.render(enchantingTableViewModel(snapshot), {
+      context.enchantingView.render(enchantingTableViewModel(snapshot, itemNames), {
         focusedTarget: 'offer-1',
         status: Result.isFailure(offers)
           ? offers.failure._tag
@@ -759,7 +772,7 @@ export const createPlayerUiRuntime = (
         playerInventory: playerSlots,
         cursor: selectedStack,
         selectedSlot: chestSelected,
-      }), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
+      }, itemNames), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
       return
     }
     if (context.getInventoryMode() === 'furnace') {
@@ -789,7 +802,7 @@ export const createPlayerUiRuntime = (
         burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
           ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
           : 0,
-      }), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
+      }, itemNames), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
     const inventoryModel = inventoryViewModel({
@@ -810,7 +823,7 @@ export const createPlayerUiRuntime = (
         result: draft.preview,
       },
       mergeableSlotIndices: undefined,
-    })
+    }, itemNames)
     const interaction = {
       focused: context.getInventoryFocus(),
       status: interactionStatus(),
@@ -829,7 +842,9 @@ export const createPlayerUiRuntime = (
     context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]')
       .forEach((slot) => slot.setAttribute('draggable', 'true'))
   }
-  const targetedCell = (): Effect.Effect<TargetedCell | undefined, TargetedBlockFailure> => Effect.gen(function* () {
+  const targetedCell = <E = never>(
+    passesThrough: (cell: BlockPosition, block: number) => Effect.Effect<boolean, E> = () => Effect.succeed(false),
+  ): Effect.Effect<TargetedCell | undefined, TargetedBlockFailure | E> => Effect.gen(function* () {
     const pose = yield* context.getPlayerPose()
     const candidates: BlockPosition[] = []
     const visited = new Set<string>()
@@ -844,7 +859,7 @@ export const createPlayerUiRuntime = (
     const targetable = new Set<string>()
     for (const candidate of candidates) {
       const reading = yield* context.readBlockAt(candidate)
-      if (reading._tag === 'Block' && reading.block !== 0) {
+      if (reading._tag === 'Block' && reading.block !== 0 && !(yield* passesThrough(candidate, reading.block))) {
         targetable.add(coordinateKey(candidate.x, candidate.y, candidate.z))
         break
       }
@@ -863,6 +878,14 @@ export const createPlayerUiRuntime = (
   })
   const targetedBlock = (): Effect.Effect<TargetedBlock | undefined, TargetedBlockFailure> =>
     Effect.map(targetedCell(), (found) => found?.target)
+  // An empty bucket takes sources only, so its aim goes on through flowing and falling fluid.
+  const isFluidFlow = (cell: BlockPosition, block: number): Effect.Effect<boolean, BlockStateCodecFailure> =>
+    block === Option.getOrThrow(blockIdOf('water')) || block === Option.getOrThrow(blockIdOf('lava'))
+      ? Effect.map(context.readBlockWithStateAt(cell), (reading) =>
+          reading._tag === 'Block' && !isBucketCollectTarget(reading.block, reading.state))
+      : Effect.succeed(false)
+  const bucketTargetedBlock = (): Effect.Effect<TargetedBlock | undefined, BucketTargetFailure> =>
+    Effect.map(targetedCell(isFluidFlow), (found) => found?.target)
   const nearestStronghold = (feet: Position) => Effect.fromResult(Result.gen(function* () {
     const seed = yield* NoiseSeed.result(context.getActiveSeed())
     const cell = yield* blockPositionOfPosition(feet)
@@ -932,7 +955,12 @@ export const createPlayerUiRuntime = (
     if (dimension === 'end' && context.getExitPortalMaterialized()) {
       const target = yield* targetedBlock()
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
-        yield* context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld')
+        const returned = yield* recoverTravel(
+          context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld'),
+          context.restorePlayerForDimension(pose, 'end'),
+          () => context.notify('travelFailed'),
+        )
+        if (Option.isNone(returned)) return true
         context.alignActiveDimension('overworld')
         context.resetSimState(true)
         context.queueEndAudio('exitPortal', pose.feetPosition)
@@ -943,8 +971,12 @@ export const createPlayerUiRuntime = (
     if (dimension === 'overworld' && context.getEndPortalComplete()) {
       const target = yield* targetedBlock()
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
-        yield* materializeEndArrival()
-        context.queueEndAudio('portalActivate', target.position)
+        const arrived = yield* recoverTravel(
+          materializeEndArrival(),
+          context.restorePlayerForDimension(pose, 'overworld'),
+          () => context.notify('travelFailed'),
+        )
+        if (Option.isSome(arrived)) context.queueEndAudio('portalActivate', target.position)
         return true
       }
     }
@@ -2295,6 +2327,7 @@ export const createPlayerUiRuntime = (
     setFishingResult,
     renderPlayerUi,
     targetedBlock,
+    bucketTargetedBlock,
     fishingEnvironmentAt,
     furnaceTargetOf,
     chestTargetOf,
