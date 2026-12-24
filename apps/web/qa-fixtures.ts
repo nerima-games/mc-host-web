@@ -128,6 +128,7 @@ export const REDSTONE_PLACEMENT_ITEMS: ReadonlySet<string> = new Set([
   'dropper',
   'hopper',
   'piston',
+  'sticky_piston',
   'powered_rail',
   'door',
   'pressure_plate',

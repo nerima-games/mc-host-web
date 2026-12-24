@@ -6,6 +6,7 @@ import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { startWorld, travel } from './helpers/world'
 
 const CATALOG_TAGS = catalogTags('nether-portal')
 
@@ -47,7 +48,7 @@ const snapshot = (page: Page): Promise<GameplaySnapshot> => callQa(page, 'gamepl
 const readGameplayWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
 
-test('grounds the player after a Nether portal arrival lands inside solid ground', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('grounds the player after a Nether portal arrival lands inside solid ground', { tag: CATALOG_TAGS.concat('@ledger:worldgen/nether') }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -115,4 +116,38 @@ test('grounds the player after a Nether portal arrival lands inside solid ground
 
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])
+})
+
+type FortressSnapshot = Readonly<{
+  dimension: Dimension
+  entities: ReadonlyArray<Readonly<{ kind: string }>>
+  containerStorage: Readonly<{ containers: ReadonlyArray<Readonly<{ id: string; slots: ReadonlyArray<unknown> }>> }>
+}>
+
+test('spawns blazes and wither skeletons in a generated fortress', { tag: CATALOG_TAGS.concat('@ledger:worldgen/nether') }, async ({ page }) => {
+  // Hard, for the largest hostile population: mobs of the open Nether take places from it too.
+  await startWorld(page, `fortress-${crypto.randomUUID()}`, 'hard')
+  // The east corridor of the fortress centred on (80, 159). A software renderer loads one chunk
+  // around the player: from here that holds the chest and the spawner's marker, while the spawner
+  // is more than 16 blocks away and stays asleep. Its blazes would fill the hostile population.
+  // `enterNether` keeps the coordinates, and the same cell is solid rock in the Overworld, so the
+  // player cannot fall first.
+  await travel(page, { x: 100, z: 159, pose: { y: 49, yawRadians: 0, pitchRadians: 0 } })
+  await callQa(page, 'gameplay.enterNether')
+
+  const seen = new Set<string>()
+  const chestOf = ({ containerStorage }: FortressSnapshot) =>
+    containerStorage.containers.find(({ id }) => id === 'nether:80,49,160')
+  const fortress = await waitForSimulationProgress(
+    page,
+    () => callQaWithFrames<FortressSnapshot>(page, 'gameplay.snapshot'),
+    (current) => {
+      for (const { kind } of current.entities) seen.add(kind)
+      return seen.has('blaze') && seen.has('wither_skeleton') && chestOf(current) !== undefined
+    },
+    { description: 'fortress mobs spawning and its chest loading' },
+  )
+
+  expect(fortress.dimension).toBe('nether')
+  expect(chestOf(fortress)?.slots.filter((slot) => slot !== null).length).toBeGreaterThan(0)
 })

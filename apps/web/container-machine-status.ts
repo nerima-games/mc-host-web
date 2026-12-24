@@ -3,7 +3,7 @@ import type { ContainerKind } from '@nerima-games/mc-sim'
 
 export type HopperObservation = {
   readonly powered: boolean
-  /** The container under the hopper, or null when there is none. */
+  /** The container the hopper faces, or null when there is none. */
   readonly target: ContainerKind | null
 }
 

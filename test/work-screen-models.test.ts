@@ -43,11 +43,11 @@ describe('container screens', () => {
 
   it('names the container a hopper feeds, or says there is none', () => {
     const status = createContainerMachineStatus()
-    expect(machineReadings('hopper', 'h', status)).toEqual({ powered: false, detail: { ja: '下のコンテナ', en: 'the container below' } })
+    expect(machineReadings('hopper', 'h', status)).toEqual({ powered: false, detail: { ja: '向いている先のコンテナ', en: 'the container it faces' } })
     status.recordHopper('h', { powered: true, target: 'chest' })
     expect(machineReadings('hopper', 'h', status)).toEqual({ powered: true, detail: { ja: 'チェスト', en: 'Chest' } })
     status.recordHopper('h', { powered: false, target: null })
-    expect(machineReadings('hopper', 'h', status).detail.en).toBe('the space below (no container)')
+    expect(machineReadings('hopper', 'h', status).detail.en).toBe('the space it faces (no container)')
   })
 
   it('names the item a dispenser released', () => {

@@ -314,6 +314,8 @@ import {
   makePlatformAdapters,
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
+import { createHostHeldItemUse } from './tick/held-item-use'
+import { startEating } from './tick/eating'
 import { cellSolidity } from './tick/basic-controls'
 import { makeHostServiceContext } from './host-modules'
 import { makeHostGameplayBlockStateWorld } from './gameplay-block-state-world'
@@ -683,6 +685,7 @@ const bootGame = async (
         Effect.map((reading) => reading._tag === 'Block' && reading.block === END_PORTAL_BLOCK.FRAME_FILLED),
       ))
       : undefined
+    const targetedState = yield* currentChunkStore.getBlockWithState(asBlockPosition(cell))
     debugObservation = {
       language: playerSettingsWrites.applied.language,
       position: cell,
@@ -690,7 +693,7 @@ const bootGame = async (
       heldItem: storage.inventory.slots[slot]?.item ?? null,
       efficiencyLevel: enchanted === null ? EnchantmentLevel(0) : enchantmentLevel(enchanted, 'efficiency'),
       miningFraction: mining !== null && mining.blockKey === blockPositionKeyOf(cell) ? miningProgressFraction(mining) : undefined,
-      comparatorMode: comparatorModes.get(leverKeyOf({ dimension, position: cell })) ?? 'compare',
+      comparatorMode: targetedState._tag === 'Block' && targetedState.state?.['mode'] === 'subtract' ? 'subtract' : 'compare',
       signalLevel: Option.getOrUndefined(yield* observeSignalLevel(redstoneRuntime, dimension, cell)),
       crop: cropState.crops.find((crop) => cropLocationKey(crop) === cropKey),
       endFrame: {
@@ -775,7 +778,6 @@ const bootGame = async (
   const hostRedstone = createHostRedstoneState(loadedSession)
   const {
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     poweredRails,
@@ -912,7 +914,6 @@ const bootGame = async (
     world: { inventory: world.inventory, entities: ownerBacked.entityManager },
     writeBlocks: writeBlocksThroughPort,
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     pressurePlateOccupancy,
@@ -2232,6 +2233,20 @@ const bootGame = async (
       },
       spawnDroppedItems,
     }
+    const hostHeldItemUse = createHostHeldItemUse({
+      gameplayState,
+      mode: isCreativeMode ? 'creative' : 'survival',
+      store: currentChunkStore,
+      targeting: h5aTickContext.targeting,
+      entities: ownerBacked.entityManager.entities,
+      slots: world.inventory.snapshot.pipe(Effect.map((inventory) => inventory.slots), Effect.orDie),
+      deleteItemMetadata,
+      startEating: (slotIndex, item) => { eating = startEating(slotIndex, item) },
+      onApplied: () => {
+        markSessionDirty()
+        renderPlayerUi()
+      },
+    })
     const h5cTickContext: H5cTickContext = {
       h5a: h5aTickContext,
       h5b: h5bTickContext,
@@ -2260,6 +2275,7 @@ const bootGame = async (
         nearestVillagerForTrade,
         setTradeOpen,
         setInventoryOpen,
+        heldItemUse: hostHeldItemUse,
         targetedBlock,
         bucketTargetedBlock,
         fishingEnvironmentAt,
@@ -2319,7 +2335,6 @@ const bootGame = async (
         pendingBlockPlacements,
         pendingWitherSummonChecks,
         leverStates,
-        comparatorModes,
         poweredRails,
         redstoneLampTransitionLog,
         pressurePlateObservation,

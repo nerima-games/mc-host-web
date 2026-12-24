@@ -69,9 +69,9 @@ export const machineReadings = (
     powered: observed?.powered ?? false,
     detail: bothLanguages(
       observed === undefined
-        ? (language) => language === 'ja' ? '下のコンテナ' : 'the container below'
+        ? (language) => language === 'ja' ? '向いている先のコンテナ' : 'the container it faces'
         : observed.target === null
-          ? (language) => language === 'ja' ? '真下（コンテナなし）' : 'the space below (no container)'
+          ? (language) => language === 'ja' ? '向いている先（コンテナなし）' : 'the space it faces (no container)'
           : nameOf(observed.target),
     ),
   }
