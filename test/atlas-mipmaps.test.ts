@@ -44,4 +44,14 @@ describe('terrain atlas mipmaps', () => {
     })
     expect(mixed.slice(0, 3)).toEqual([])
   })
+
+  it('keeps the color of a tile edge when it shrinks into transparent texels', () => {
+    const data = new Uint8Array(64 * 64 * 4)
+    data.set([90, 160, 40, 255], 0)
+
+    const [, half] = atlasMipLevels({ data, width: 64, height: 64 })
+
+    expect([...half!.data.subarray(0, 4)]).toEqual([90, 160, 40, 64])
+    expect([...half!.data.subarray(4, 8)]).toEqual([0, 0, 0, 0])
+  })
 })
