@@ -47,8 +47,8 @@ const hueDistance = (left: Rgb, right: Rgb): number => {
   return Math.hypot(...share(left).map((channel, index) => channel - other[index]!))
 }
 
-const captureAtlasUpload = (page: Page): Promise<void> =>
-  page.addInitScript((size) => {
+const captureAtlasUpload = async (page: Page): Promise<void> => {
+  await page.addInitScript((size) => {
     const texSubImage2D = WebGL2RenderingContext.prototype.texSubImage2D
     WebGL2RenderingContext.prototype.texSubImage2D = function (this: WebGL2RenderingContext, ...args: unknown[]): void {
       const data = args[8]
@@ -58,6 +58,7 @@ const captureAtlasUpload = (page: Page): Promise<void> =>
       Reflect.apply(texSubImage2D, this, args)
     }
   }, ATLAS_PIXELS)
+}
 
 test('uploads the bundled terrain atlas to the GPU', { tag: TAGS }, async ({ page }, testInfo) => {
   await captureAtlasUpload(page)
