@@ -201,13 +201,14 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
       show({ kind: 'webgl' })
       return new Promise(() => {})
     }
+    // Storage that works again wins over the choice made while it did not.
+    const factory = await openProbe(window)
+    if (factory !== undefined) return { kind: 'indexeddb', factory }
     const playInMemory = (): HostStorage => {
       ephemeral = true
       return { kind: 'memory' }
     }
     if (rememberedChoice()) return playInMemory()
-    const factory = await openProbe(window)
-    if (factory !== undefined) return { kind: 'indexeddb', factory }
     show({ kind: 'storage' })
     return new Promise((resolve) => {
       acceptPlayWithoutSaving = () => {

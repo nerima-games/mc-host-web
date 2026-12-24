@@ -211,6 +211,16 @@ describe('host startup errors', () => {
   })
 
   it.each([
+    ['uses storage that works again despite the earlier choice', true, 'indexeddb'],
+    ['keeps the earlier choice while storage is still blocked', false, 'memory'],
+  ])('%s', async (_name, storageWorks, kind) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { startup } = makeStartup({ rememberedChoice: true, storageWorks })
+    await expect(startup.check()).resolves.toMatchObject({ kind })
+    expect(views.startup?.render).not.toHaveBeenCalled()
+  })
+
+  it.each([
     ['starting', 0],
     ['running', 1],
   ])('passes a boot failure to the crash screen only for a %s session', (boot, calls) => {
