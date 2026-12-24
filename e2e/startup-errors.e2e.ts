@@ -80,6 +80,10 @@ test('a new version while playing without saving offers the world as a file inst
   const download = page.waitForEvent('download')
   await page.getByTestId('btn-S13-export').click()
   expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(failure).toBeVisible()
+
+  await page.getByTestId('btn-S13-quit').click()
+  await page.getByTestId('btn-S13-confirm').click()
   await expect(page.getByTestId('title-screen')).toBeVisible()
 })
 
