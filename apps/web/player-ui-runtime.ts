@@ -248,6 +248,7 @@ export type PlayerUiRuntimeContext = {
   readonly swimmingHud: HTMLElement
   readonly documentBody: Pick<HTMLElement, 'setAttribute'>
   readonly touchAvailable: boolean
+  readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
@@ -450,7 +451,7 @@ export type PlayerUiRuntime = {
   readonly requestFlush: () => Promise<void>
   readonly requestBackgroundFlush: () => void
   readonly flushDirty: () => void
-  readonly markSessionDirty: () => void
+  readonly markSessionDirty: (change?: 'continuous') => void
 }
 
 /**
@@ -575,6 +576,7 @@ export const createPlayerUiRuntime = (
       playing: true,
       dead: playerIsDead(),
       inventoryOpen: context.inventoryOpen.get() || context.tradeOpen.get() || context.brewingOpen.get(),
+      overlayOpen: context.isOverlayOpen(),
       paused: context.getPaused(),
     })
     const wasVisible = touchControlsVisible
@@ -2248,12 +2250,16 @@ export const createPlayerUiRuntime = (
       context.document.exitPointerLock()
     }
   }
+  // Movement, hunger exhaustion and work in progress change on every frame, so no flush can cover the newest value.
+  let lastChangeGeneration = 0
   const requestFlush = async (): Promise<void> => {
     const targetGeneration = context.getDirtyGeneration()
     do {
       await context.saveSession()
     } while (context.getSavedGeneration() < targetGeneration)
-    context.documentBody.setAttribute('data-session-persistence', 'saved')
+    if (context.getSavedGeneration() >= lastChangeGeneration) {
+      context.documentBody.setAttribute('data-session-persistence', 'saved')
+    }
   }
   const requestBackgroundFlush = (): void => {
     void requestFlush().catch(() => {
@@ -2263,8 +2269,10 @@ export const createPlayerUiRuntime = (
   const flushDirty = (): void => {
     if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(requestBackgroundFlush)
   }
-  const markSessionDirty = (): void => {
-    context.setDirtyGeneration(context.getDirtyGeneration() + 1)
+  const markSessionDirty = (change?: 'continuous'): void => {
+    const generation = context.getDirtyGeneration() + 1
+    context.setDirtyGeneration(generation)
+    if (change !== 'continuous') lastChangeGeneration = generation
     context.documentBody.setAttribute('data-session-persistence', 'dirty')
     const previousTimer = context.getDebounceTimer()
     if (previousTimer !== undefined) context.clearDebounce(previousTimer)

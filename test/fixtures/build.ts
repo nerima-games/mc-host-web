@@ -69,7 +69,7 @@ const STAGE_MIN_FLOOR_Y = 66
 const REVISION = 'fixture-r1'
 const WORLD_HEIGHT = 256
 
-export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05' | 'J06' | 'J07' | 'J08'
+export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05' | 'J06' | 'J07' | 'J08' | 'J10' | 'J11' | 'J12'
 
 /** One IndexedDB record of the `saves` store, exactly as mc-save's adapter writes it. */
 export type FixtureRecord = {
@@ -107,6 +107,8 @@ export type FixtureManifest = {
 }
 
 type Cell = readonly [x: number, y: number, z: number]
+
+type SceneDimension = 'overworld' | 'nether'
 
 type World = {
   /** Writes one block, in world coordinates, into the edited chunk set. */
@@ -147,7 +149,7 @@ const generatedChunk = (cx: number, cz: number): ChunkWithBlockStates => {
   return { ...generated, blocks, blockStates: Uint32Array.from(blocks, defaultStateCode) }
 }
 
-export const makeWorld = (originX: number, originZ: number): World => {
+export const makeWorld = (originX: number, originZ: number, dimension: SceneDimension = 'overworld'): World => {
   const edited = new Map<string, ChunkWithBlockStates>()
   const chunkAt = (cx: number, cz: number): ChunkWithBlockStates => {
     const key = `${String(cx)},${String(cz)}`
@@ -178,7 +180,7 @@ export const makeWorld = (originX: number, originZ: number): World => {
     // Sorted so the record order, and with it the sequence numbers, never depends on edit order.
     chunks: () => [...edited.values()]
       .sort((left, right) => left.coord.cx - right.coord.cx || left.coord.cz - right.coord.cz)
-      .map((chunk) => ({ dimension: 'overworld' as const, chunk })),
+      .map((chunk) => ({ dimension, chunk })),
   }
 }
 
@@ -214,7 +216,12 @@ type SceneEntity = {
   readonly persistent?: boolean
 }
 
-const entityRoster = (floorY: number, origin: Origin, scene: ReadonlyArray<SceneEntity>): SessionState['entities'] => {
+const entityRoster = (
+  floorY: number,
+  origin: Origin,
+  dimension: SceneDimension,
+  scene: ReadonlyArray<SceneEntity>,
+): SessionState['entities'] => {
   if (scene.length === 0) return EMPTY_ENTITY_ROSTERS
   const entities = scene.map((entity, serial): PersistedEntity => {
     const behaviour = initialBehaviourOfKind(entity.kind as never) as Record<string, unknown> | undefined
@@ -229,7 +236,7 @@ const entityRoster = (floorY: number, origin: Origin, scene: ReadonlyArray<Scene
   })
   return {
     ...EMPTY_ENTITY_ROSTERS,
-    overworld: { entities, nextSerial: entities.length },
+    [dimension]: { entities, nextSerial: entities.length },
   }
 }
 
@@ -247,6 +254,10 @@ type Scene = {
   readonly villagers: boolean
   /** Whether the scene stands on the levelled pad; otherwise it is the world as generated. */
   readonly pad: boolean
+  /** The dimension the player and the placed mobs start in; the overworld when omitted. */
+  readonly dimension?: SceneDimension
+  /** Blocks the scene's floor is raised above the ground; 0 when omitted. */
+  readonly lift?: number
   readonly build: (world: World, floorY: number) => void
 }
 
@@ -257,7 +268,7 @@ const stateOf = (scene: Scene, floorY: number): SessionState => {
   return {
     ...emptySessionFields,
     seed: WORLD_SEED,
-    dimension: 'overworld',
+    dimension: scene.dimension ?? 'overworld',
     player: {
       feetPosition: { x: scene.player.x + origin.x, y: floorY + 1 + (scene.player.height ?? 0), z: scene.player.z + origin.z },
       yawRadians: scene.player.yawRadians,
@@ -278,7 +289,7 @@ const stateOf = (scene: Scene, floorY: number): SessionState => {
     })),
     portals: [],
     crops: { crops: [] } as unknown as SessionState['crops'],
-    entities: entityRoster(floorY, origin, scene.entities),
+    entities: entityRoster(floorY, origin, scene.dimension ?? 'overworld', scene.entities),
     villagers: scene.villagers
       ? {
         ...EMPTY_VILLAGER_STATE,
@@ -524,6 +535,72 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
       world.set(6, floorY + 1, 8, blockId('crafting_table'))
     },
   },
+  J10: {
+    sessionName: 'J10 Obsidian And Flint',
+    player: { x: 8.5, z: 8.5, yawRadians: 0 },
+    items: [stack('obsidian', 10), stack('iron_ingot', 1), stack('flint', 1), stack('diamond_pickaxe', 1)],
+    entities: [],
+    furnaces: [],
+    ticks: 1000,
+    villagers: false,
+    pad: true,
+    // The top of a portal frame has nothing under it, so it is placed against this wall.
+    build: (world, floorY) => {
+      world.fill([7, floorY + 1, 5], [10, floorY + 4, 5], blockId('cobblestone'))
+    },
+  },
+  J11: {
+    sessionName: 'J11 Blazes In A Fortress Room',
+    player: { x: 8.5, z: 8.5, yawRadians: 0 },
+    items: [stack('iron_sword', 1)],
+    // Closed in, because a blaze backs away to eight blocks and the autopilot only sees five.
+    entities: [
+      { kind: 'blaze', x: 6.5, z: 6.5, persistent: true },
+      { kind: 'blaze', x: 7.5, z: 6.5, persistent: true },
+      { kind: 'blaze', x: 9.5, z: 6.5, persistent: true },
+      { kind: 'blaze', x: 10.5, z: 6.5, persistent: true },
+      { kind: 'blaze', x: 6.5, z: 10.5, persistent: true },
+      { kind: 'blaze', x: 7.5, z: 10.5, persistent: true },
+      { kind: 'blaze', x: 9.5, z: 10.5, persistent: true },
+      { kind: 'blaze', x: 10.5, z: 10.5, persistent: true },
+    ],
+    furnaces: [],
+    ticks: 1000,
+    villagers: false,
+    pad: true,
+    dimension: 'nether',
+    build: (world, floorY) => {
+      world.fill([0, floorY, 0], [15, floorY, 15], blockId('netherrack'))
+      wall(world, floorY, [5, 5], [11, 11], 3, blockId('nether_brick'))
+      world.fill([5, floorY + 4, 5], [11, floorY + 4, 11], blockId('nether_brick'))
+    },
+  },
+  J12: {
+    sessionName: 'J12 Endermen In A Room',
+    player: { x: 8.5, z: 8.5, yawRadians: 0 },
+    items: [stack('iron_sword', 1), stack('ender_pearl', 12)],
+    entities: [
+      { kind: 'enderman', x: 6.5, z: 6.5, persistent: true },
+      { kind: 'enderman', x: 8.5, z: 6.5, persistent: true },
+      { kind: 'enderman', x: 10.5, z: 6.5, persistent: true },
+      { kind: 'enderman', x: 6.5, z: 10.5, persistent: true },
+      { kind: 'enderman', x: 8.5, z: 10.5, persistent: true },
+      { kind: 'enderman', x: 10.5, z: 10.5, persistent: true },
+      { kind: 'enderman', x: 6.5, z: 8.5, persistent: true },
+      { kind: 'enderman', x: 10.5, z: 8.5, persistent: true },
+    ],
+    furnaces: [],
+    ticks: 1000,
+    villagers: false,
+    pad: true,
+    // An enderman teleports 8 to 32 blocks onto a floor level with its own, so a room in the air keeps it in.
+    lift: 24,
+    build: (world, floorY) => {
+      world.fill([5, floorY, 5], [11, floorY, 11], blockId('cobblestone'))
+      wall(world, floorY, [5, 5], [11, 11], 3, blockId('cobblestone'))
+      world.fill([5, floorY + 4, 5], [11, floorY + 4, 11], blockId('cobblestone'))
+    },
+  },
 }
 
 const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
@@ -539,6 +616,9 @@ const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
   J06: ['J6'],
   J07: ['J7'],
   J08: ['J8'],
+  J10: ['J10'],
+  J11: ['J11'],
+  J12: ['J12'],
 }
 
 const sessionIdOf = (id: FixtureId): string => `fixture-${id.toLowerCase()}`
@@ -569,10 +649,11 @@ const recordsOf = (input: Parameters<typeof saveSession>[0]): ReadonlyArray<Fixt
 const buildFixture = (id: FixtureId): FixtureFile => {
   const scene = SCENES[id]
   const origin = originOf(scene)
-  const world = makeWorld(origin.x, origin.z)
-  const floorY = scene.pad
+  const world = makeWorld(origin.x, origin.z, scene.dimension ?? 'overworld')
+  const groundY = scene.pad
     ? levelPad(world)
     : surfaceHeightAt(NoiseSeed(WORLD_SEED), BlockAxis(Math.floor(scene.player.x)), BlockAxis(Math.floor(scene.player.z)))
+  const floorY = groundY + (scene.lift ?? 0)
   scene.build(world, floorY)
   const sessionId = sessionIdOf(id)
   const state = stateOf(scene, floorY)
@@ -591,7 +672,7 @@ const render = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05', 'J06', 'J07', 'J08']
+export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05', 'J06', 'J07', 'J08', 'J10', 'J11', 'J12']
 
 const hostPackages = (): Readonly<Record<string, string>> => {
   const manifest = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
