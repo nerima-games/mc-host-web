@@ -91,7 +91,7 @@ export const createHostPickBlock = (context: HostPickBlockContext): HostPickBloc
         pending.set(requestId, after)
       }
     }),
-    settle: (result) => Effect.gen(function* () {
+    settle: (result) => Effect.sync(() => {
       if (!pending.delete(result.requestId)) return false
       if (!('action' in result) || result.action !== 'PickBlock' || !result.success) return true
       context.selectHotbarIndex(result.selectedSlot)

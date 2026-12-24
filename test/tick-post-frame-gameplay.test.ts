@@ -274,7 +274,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     useTriggered: options.useTriggered ?? false,
     useHeld: false,
     dropRequest: undefined,
-    pickRequested: false,
+    canPick: false,
     looked: false,
   }
   const movement: H5aMovementResult = {

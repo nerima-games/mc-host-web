@@ -2363,7 +2363,9 @@ const bootGame = async (
           heldUsePressed = pressed
           yield* setUseHeld(gameplayState, pressed)
         }
-        if (frame?.pickRequested === true) yield* hostPickBlock.request
+        if (frame?.canPick === true && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
+          yield* hostPickBlock.request
+        }
       }),
       drainChunkRenderFaults: () => drainChunkRenderFaults([...dimensionContexts.values()]),
       updateDebugOverlay: debugOverlay.update,
