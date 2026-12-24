@@ -3,6 +3,7 @@ import { BLOCK_TYPES, blockIdOf, propertyOfBlockId, type BlockType } from '@neri
 import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
 import { Option, Result } from 'effect'
 
+import { autopilotObservation } from '../../drivers/exec/observation.ts'
 import { lockPointer, lookAt } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
@@ -74,12 +75,24 @@ const open = async (page: Page, setup: CatalogScene): Promise<void> => {
 
 const rest = (samples: ReadonlyArray<Sample>) => samples.at(-1)!.pose.feetPosition
 
+/** Without this, a block the game dropped on load would satisfy every "nothing collides" expectation. */
+const expectPlaced = async (page: Page, block: BlockType, [x, y, z]: Cell): Promise<void> => {
+  const { blocks } = await autopilotObservation(page)
+  const found = blocks.find(({ position }) => position.x === x && position.y === y && position.z === z)
+  expect(found?.block, `${block} is in the world`).toBe(idOf(block))
+}
+
+test('t3/X-12 expected shapes against an independent source', { tag: '@catalog:t3/X-12' }, () => {
+  test.skip(true, 'not checked: the expected boxes come from the kernel table the game itself collides with, so a wrong table passes')
+})
+
 for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
   const tag = '@catalog:t3/X-12'
 
   test(`t3/X-12 walking into: ${block}`, { tag }, async ({ page }) => {
     const target: Cell = [8, FLOOR_Y + 1, 6]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
+    await expectPlaced(page, block, target)
     const end = rest(await hold(page, ['KeyW'], 30))
     const box = boxOf(block)
     const face = target[2] + (box?.maxZ ?? 0)
@@ -98,6 +111,7 @@ for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
     const target: Cell = [8, FLOOR_Y, 8]
     // Standing needs no input, and taking none judges a player in lava before the lava kills them.
     await openSave(page, [], scene(block, target, [...floor(target), [8, FLOOR_Y - 1, 8]], [8.5, FLOOR_Y + 2, 8.5]))
+    await expectPlaced(page, block, target)
     // Sinking through water takes far longer than falling the same height.
     const end = rest(await hold(page, [], 100))
     // Water pushes an idle player up, so the feet come to rest just inside it instead of on the floor.
@@ -110,15 +124,21 @@ for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
     const top = FLOOR_Y + 1 + (boxOf(block)?.maxY ?? 0)
     await open(page, scene(block, target, [[8, FLOOR_Y, 8]], [8.5, FLOOR_Y + 2, 8.5]))
     await hold(page, [], 20)
+    await expectPlaced(page, block, target)
     const samples = await hold(page, ['ShiftLeft', 'KeyW'], 60)
     expect(Math.min(...samples.map((sample) => sample.pose.feetPosition.y)), 'does not drop off').toBeCloseTo(top, 1)
-    expect(rest(samples).z, 'walked towards the edge').toBeLessThan(target[2] + 0.5)
+    // A box taller than a step is the support to the edge; otherwise the stone under it is.
+    const box = boxOf(block)
+    const edge = target[2] + (box !== null && box.maxY > STEP_HEIGHT ? box.minZ : 0) - HALF_WIDTH
+    expect(rest(samples).z, 'reaches the edge').toBeLessThan(edge + 0.05)
+    expect(rest(samples).z, 'stays over the edge').toBeGreaterThan(edge - 0.05)
   })
 
   test(`t3/X-12 jumping into from below: ${block}`, { tag }, async ({ page }) => {
     test.skip(block === 'cobweb', 'not checked: how high a slowed jump into a web should reach')
     const target: Cell = [8, FLOOR_Y + 3, 8]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
+    await expectPlaced(page, block, target)
     const samples = await hold(page, ['Space'], 40)
     const highest = Math.max(...samples.map((sample) => sample.pose.feetPosition.y))
     const box = boxOf(block)
