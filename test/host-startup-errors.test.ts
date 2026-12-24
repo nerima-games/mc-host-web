@@ -26,15 +26,19 @@ const makeStartup = () => {
   const reload = vi.fn()
   const assign = vi.fn()
   const document = { body: { getAttribute: () => 'session' }, documentElement: { lang: 'ja' } } as unknown as Document
+  const page = new EventTarget()
+  // False once a beforeunload listener has asked the browser to confirm.
+  const closes = (): boolean => page.dispatchEvent(new Event('beforeunload', { cancelable: true }))
   const window = {
-    addEventListener: () => {},
+    addEventListener: page.addEventListener.bind(page),
+    removeEventListener: page.removeEventListener.bind(page),
     location: { reload, assign },
     setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
     clearTimeout: (timer: ReturnType<typeof setTimeout>) => { clearTimeout(timer) },
   } as unknown as globalThis.Window & typeof globalThis
   const parent = { hidden: true } as unknown as HTMLElement
   const startup = createHostStartup({ document, window, parent, version: '1.0.0', worldSeed: 1 })
-  return { startup, reload, assign, parent }
+  return { startup, reload, assign, parent, closes }
 }
 
 const hooks = (save: () => Promise<void>, exportWorld = async (): Promise<Result.Result<void, string>> => Result.succeed(undefined)) =>
@@ -174,6 +178,46 @@ describe('host startup errors', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(assign).toHaveBeenCalledExactlyOnceWith('./')
     expect(session.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a crash', 'unexpected'],
+    ['a reload for an update', 'saveAndReload'],
+  ] as const)('asks before the page closes until the save after %s succeeds', async (_name, start) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const closedFreelyOnLeave: boolean[] = []
+    const { startup, reload, closes } = makeStartup()
+    reload.mockImplementation(() => { closedFreelyOnLeave.push(closes()) })
+    let fail = (_error: Error): void => {}
+    let finish = (): void => {}
+    startup.attachSession(hooks(() => new Promise<void>((resolve, reject) => { finish = resolve; fail = reject })))
+    expect(closes()).toBe(true)
+
+    if (start === 'unexpected') startup.crash(start)
+    else views.startup?.callbacks.saveAndReload()
+    expect(closes()).toBe(false)
+    fail(new Error('quota'))
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed' })))
+    expect(closes()).toBe(false)
+
+    views.quit?.callbacks.retry()
+    finish()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(closedFreelyOnLeave).toEqual([true])
+    expect(closes()).toBe(true)
+  })
+
+  it('stops asking once the player leaves a failed save behind', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { startup, reload, closes } = makeStartup()
+    startup.attachSession(hooks(() => Promise.reject(new Error('quota'))))
+    startup.crash('unexpected')
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'failed' })))
+
+    views.quit?.callbacks.quitWithoutSaving()
+
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(closes()).toBe(true)
   })
 
   it('stops a session that is attached after the crash', () => {

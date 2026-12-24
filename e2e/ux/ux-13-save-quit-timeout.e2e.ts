@@ -57,6 +57,15 @@ const failureAfterMs = (page: Page): Promise<unknown> => page.evaluate(() => Ref
 const asksBeforeUnload = (page: Page): Promise<boolean> =>
   page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
 
+// Closes the tab as a player does, and stays when the browser asks.
+const closeAndStay = async (page: Page): Promise<void> => {
+  const asked = page.waitForEvent('dialog')
+  await page.close({ runBeforeUnload: true })
+  const dialog = await asked
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+}
+
 test.beforeEach(async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page)
@@ -84,7 +93,7 @@ test('Save and Quit shows the failure 10 seconds after the click and leaves once
     await expect(quitFailure(page).getByTestId(`btn-S13-${action}`)).toBeEnabled()
   }
   await expect(page).toHaveURL(/\?session=e2e/u)
-  expect(await asksBeforeUnload(page)).toBe(true)
+  await closeAndStay(page)
 
   // The page leaves without a dialog: a listener still registered here would keep it.
   await unblockSaves(page)
@@ -97,6 +106,7 @@ test('the crash screen shows the same failure when its save does not finish befo
   await page.evaluate(() => { window.setTimeout(() => { throw new Error('thrown for the crash screen') }) })
 
   await page.getByTestId('btn-S30-toTitle').click()
+  await closeAndStay(page)
 
   await expect(quitFailure(page)).toContainText(SLOW_SAVE_MESSAGE, { timeout: 15_000 })
   const elapsed = await failureAfterMs(page)

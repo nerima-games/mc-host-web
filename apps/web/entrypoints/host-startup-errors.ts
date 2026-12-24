@@ -85,7 +85,13 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   let exporting = false
   let savedDuringExport = false
 
+  // docs/ux 00 §11: closing the page asks first while a save these screens started has not succeeded.
+  const confirmUnload = (event: BeforeUnloadEvent): void => { event.preventDefault() }
+  const startConfirmingUnload = (): void => window.addEventListener('beforeunload', confirmUnload)
+  const stopConfirmingUnload = (): void => window.removeEventListener('beforeunload', confirmUnload)
+
   const leave = (): void => {
+    stopConfirmingUnload()
     // A crashed session keeps running until nothing more has to be read from it.
     if (crashed) session?.stop()
     if (destination === 'title') window.location.assign('./')
@@ -127,6 +133,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   const saveThenReload = async (): Promise<void> => {
     // A retry hides the choices until this save has its own result.
     if (saveFailed) renderQuit('running', '—')
+    startConfirmingUnload()
     try {
       await showFailureWhenSlow(session?.save() ?? Promise.resolve())
     } catch (error: unknown) {
@@ -134,6 +141,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
       showSaveFailure(error)
       return
     }
+    stopConfirmingUnload()
     if (exporting) savedDuringExport = true
     else leave()
   }
@@ -176,6 +184,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   }
   const saveAfterCrash = async (): Promise<boolean> => {
     if (session === undefined) return true
+    startConfirmingUnload()
     try {
       await session.save()
     } catch (error: unknown) {
@@ -183,6 +192,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
       showSaveFailure(error)
       return false
     }
+    stopConfirmingUnload()
     // The export still reads the session; leaving stops it.
     if (!exporting) session.stop()
     return true
