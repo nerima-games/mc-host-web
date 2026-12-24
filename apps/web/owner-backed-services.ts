@@ -593,7 +593,8 @@ export const makeOwnerBackedWorld = ({
     inventory: makeInventoryView(coordinator, world.inventory, ownerIds.playerStorage),
     vitals: makeVitalsView(coordinator, world.vitals, ownerIds.vitals),
     entities: makeEntitiesView(coordinator, world.entities, ownerIds),
-    syncedVitals: world.vitals.view,
+    // Effect.all runs each field once; the wrapper keeps the read itself as the value.
+    syncedVitals: Effect.succeed(world.vitals.view),
   })
 
 export type OwnerBackedHost = Readonly<{
