@@ -553,7 +553,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(21)
+    expect(SESSION_FORMAT_VERSION).toBe(22)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)

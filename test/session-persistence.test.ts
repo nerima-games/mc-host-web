@@ -664,7 +664,7 @@ describe('session persistence', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'unsupported-version',
           storedVersion: version,
-          currentVersion: 21,
+          currentVersion: 22,
         })
       }
     }).pipe(Effect.provide(storage.layer))
@@ -915,8 +915,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 22,
-        currentVersion: 21,
+        storedVersion: 23,
+        currentVersion: 22,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -2201,13 +2201,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 22,
-      currentVersion: 21,
+      storedVersion: 23,
+      currentVersion: 22,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 22))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 23))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2233,7 +2233,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 21,
+      currentVersion: 22,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {
