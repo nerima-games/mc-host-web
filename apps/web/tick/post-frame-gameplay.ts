@@ -961,8 +961,12 @@ export const runTickPostFrameGameplay = (
   // reported rather than retried.
   for (const result of yield* drainBlockStateRuleResults(gameplayState)) {
     const { _tag } = result.outcome
-    // The circuit reads delay and mode from the block state, so a committed change resyncs it.
-    if (_tag === 'Applied') h5aState.redstoneDirty.set(true)
+    // The circuit reads delay and mode from these two states. A resync scans every
+    // resident chunk, so crop growth and other state changes must not ask for one.
+    if (result.outcome._tag === 'Applied' && result.outcome.edits.some(({ block }) => {
+      const type = typeOfBlock(block)
+      return type === 'repeater' || type === 'comparator'
+    })) h5aState.redstoneDirty.set(true)
     if (_tag !== 'Applied' && _tag !== 'NoChange' && _tag !== 'NotApplicable') {
       console.warn('Unable to apply block-state rule', result)
     }
