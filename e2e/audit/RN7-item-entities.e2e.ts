@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { blockAtlas } from '../helpers/atlas'
 import { callQa } from '../helpers/qa'
 import { startGameSession } from '../helpers/session'
 
@@ -9,7 +10,7 @@ type DropSnapshot = {
 
 const DEATH_DROPS = ['oak_planks', 'potato', 'stone_pickaxe', 'torch']
 
-// Untagged: the audit also needs the icon seen on screen, which nothing here observes yet.
+// Untagged: RN7-item-entities-drawn.e2e.ts sees the entities on screen.
 test('dropped stacks reach the renderer with their own item', async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -31,7 +32,7 @@ test('dropped stacks reach the renderer with their own item', async ({ page }) =
 })
 
 test('the game starts without item icons when their atlas cannot be loaded', async ({ page }) => {
-  await page.route(/\/atlas[^/]*\.png(?:\?.*)?$/u, (route) => route.abort())
+  await blockAtlas(page, 'item-icons')
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-item-icon-atlas', 'unavailable')

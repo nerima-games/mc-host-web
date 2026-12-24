@@ -5,9 +5,9 @@ import { callQa } from './qa'
 import { autoStartSessions } from './session'
 
 /** Creative mode, so that standing over a far column cannot hurt the player. */
-export const startWorld = async (page: Page, sessionId: string): Promise<void> => {
+export const startWorld = async (page: Page, sessionId: string, difficulty: 'normal' | 'hard' = 'normal'): Promise<void> => {
   await autoStartSessions(page)
-  await page.goto(`/?${new URLSearchParams({ session: sessionId, create: '1', name: sessionId, mode: 'creative' }).toString()}`)
+  await page.goto(`/?${new URLSearchParams({ session: sessionId, create: '1', name: sessionId, mode: 'creative', difficulty }).toString()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 }
 
@@ -27,6 +27,20 @@ export const travel = async (
     const result = await qa.dispatch('world', 'travel', input)
     if (result._tag !== 'Success') throw new Error(`world.travel failed: ${JSON.stringify(result.error)}`)
   }, destination)
+}
+
+/** Writes one block of a loaded chunk; only the server at `E2E_DEBUG_BASE_URL` has the command. */
+export const setBlock = async (
+  page: Page,
+  input: { readonly block: string; readonly x: number; readonly y: number; readonly z: number },
+): Promise<void> => {
+  await page.evaluate(async (block) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: { _tag?: string }; error?: unknown }>
+    }
+    const result = await qa.dispatch('world.debug', 'setBlock', block)
+    if (result._tag !== 'Success' || result.value?._tag !== 'Written') throw new Error(`setBlock failed: ${JSON.stringify(result)}`)
+  }, input)
 }
 
 /** Moves the player to a column and reads the chunks loaded around it. */
