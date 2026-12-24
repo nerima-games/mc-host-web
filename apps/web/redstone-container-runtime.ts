@@ -62,7 +62,7 @@ const FACING_OFFSET = {
   up: { x: 0, y: 1, z: 0 },
   down: { x: 0, y: -1, z: 0 },
 } as const
-/** A comparator's side inputs are the two cells across its facing. */
+/** The two cells across a facing: a comparator reads both, and a repeater is locked by a repeater or comparator there that points at it. */
 const SIDE_FACINGS = {
   north: ['west', 'east'], south: ['west', 'east'], west: ['north', 'south'], east: ['north', 'south'],
   up: ['west', 'east'], down: ['west', 'east'],
@@ -372,8 +372,7 @@ export const makeRedstoneContainerRuntime = (
                 position,
                 kind,
                 pistonFacing: facing,
-                // A plain piston pulls like a sticky one in this host.
-                pistonKind: 'sticky',
+                pistonKind: type === 'sticky_piston' ? 'sticky' : 'normal',
                 pistonState: extended ? 'extended' : 'retracted',
               })
             } else if (kind === 'repeater') {
@@ -384,6 +383,14 @@ export const makeRedstoneContainerRuntime = (
                 inputFrom: asBlockPosition(neighbourOf(position, OPPOSITE_FACING[facing])),
                 outputTo: asBlockPosition(neighbourOf(position, facing)),
                 delayTicks: NonNegativeTickCount(delay),
+                sideInputs: SIDE_FACINGS[facing].filter((side) => {
+                  const beside = residentCell(neighbourOf(position, side))
+                  const type = beside.block === blockIdOf('repeater')
+                    ? 'repeater'
+                    : beside.block === blockIdOf('comparator') ? 'comparator' : undefined
+                  return type !== undefined
+                    && stateOf(FacingStateSchema, type, beside.encodedState).facing === OPPOSITE_FACING[side]
+                }).map((side) => asBlockPosition(neighbourOf(position, side))),
               })
             } else if (kind === 'comparator') {
               const { facing, mode } = stateOf(ComparatorStateSchema, 'comparator', chunk.blockStates[index])

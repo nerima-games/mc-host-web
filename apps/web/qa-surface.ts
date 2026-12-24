@@ -1681,7 +1681,7 @@ export const makeQaSurface = (
     // fixtures for the same previously fixed bug).
     Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
     Effect.runSync(currentChunkStore.setBlock(QA_PISTON_LEVER, blockIdOf('lever')))
-    Effect.runSync(currentChunkStore.setBlock(QA_PISTON, blockIdOf('piston')))
+    Effect.runSync(currentChunkStore.setBlock(QA_PISTON, blockIdOf('sticky_piston')))
     Effect.runSync(currentChunkStore.setBlock(QA_PISTON_NEAR, blockIdOf('stone')))
     Effect.runSync(currentChunkStore.setBlock(QA_PISTON_FAR, blockIdOf('air')))
     leverStates.set(leverKeyOf({ dimension, position: QA_PISTON_LEVER }), {

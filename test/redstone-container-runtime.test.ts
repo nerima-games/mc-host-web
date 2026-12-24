@@ -1413,6 +1413,73 @@ describe('redstone parts read their block state', () => {
     }
   })
 
+  const REPEATER = { powered: false, delay: 1, locked: false } as const
+
+  // The locked repeater faces north with its lever at z + 1. The locker sits at x - 1 with its own lever at x - 2.
+  const lockCircuit = async (harness: Harness, locker: BlockType, lockerState: Parameters<Harness['world']['chunkStore']['setBlock']>[2]) => {
+    const [input, lock] = [towards('south'), towards('west', 2)]
+    await placeStated(harness, input, 'lever')
+    await placeStated(harness, centre, 'repeater', { ...REPEATER, facing: 'north' })
+    await placeStated(harness, towards('north'), 'redstone_lamp')
+    await placeStated(harness, towards('west'), locker, lockerState)
+    await placeStated(harness, lock, 'lever')
+    return { input, lock }
+  }
+
+  it.each([
+    ['repeater', { ...REPEATER, facing: 'east' }],
+    ['comparator', { facing: 'east', powered: false, mode: 'compare' }],
+  ] as const)('a powered %s pointing at its side holds a repeater in either state until it lets go', async (locker, state) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const { input, lock } = await lockCircuit(harness, locker, state)
+      setLever(harness, lock, true)
+      await settleRedstone(harness)
+      setLever(harness, input, true)
+      expect((await settleRedstone(harness)).lit).toEqual([])
+
+      setLever(harness, lock, false)
+      expect((await settleRedstone(harness)).lit).toEqual(['8,64,7'])
+
+      setLever(harness, lock, true)
+      await settleRedstone(harness)
+      setLever(harness, input, false)
+      expect((await settleRedstone(harness)).darkened).toEqual([])
+
+      setLever(harness, lock, false)
+      expect((await settleRedstone(harness)).darkened).toEqual(['8,64,7'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each([
+    ['repeater', { ...REPEATER, facing: 'north' }],
+    ['redstone_wire', undefined],
+  ] as const)('a powered %s beside a repeater that does not point at it leaves the repeater unlocked', async (locker, state) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const { input, lock } = await lockCircuit(harness, locker, state)
+      await placeStated(harness, { ...towards('west'), z: centre.z + 1 }, 'redstone_torch')
+      setLever(harness, lock, true)
+      await settleRedstone(harness)
+      setLever(harness, input, true)
+      expect((await settleRedstone(harness)).lit).toEqual(['8,64,7'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each([['piston', 'normal'], ['sticky_piston', 'sticky']] as const)('installs a %s as a %s piston', async (type, kind) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, centre, type, { facing: 'north', extended: false })
+      expect(componentsOf(harness).components).toMatchObject([{ kind: 'piston', pistonKind: kind }])
+    } finally {
+      await harness.close()
+    }
+  })
+
   it('keeps the previous wiring for parts saved without a state', async () => {
     const harness = await makeRuntimeHarness()
     try {
