@@ -4,7 +4,7 @@ import { catalogTags, test } from './catalog/cases/measured'
 import { PLAYER_SETTINGS_KEY } from '../apps/web/settings'
 import { callQa } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
-import { openWorldList, playWorld, titleSettingsButton, worldRow } from './helpers/title'
+import { createWorldFromTitle, openWorldList, playWorld, titleSettingsButton, worldRow } from './helpers/title'
 
 const CATALOG_TAGS = catalogTags('player-settings')
 
@@ -318,21 +318,14 @@ type DifficultySnapshot = {
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
 }
 
-// The button starts at Normal and cycles through Hard to Peaceful.
-for (const { difficulty, label, presses, spawnsZombie } of [
-  { difficulty: 'normal', label: 'ノーマル', presses: 0, spawnsZombie: true },
-  { difficulty: 'peaceful', label: 'ピースフル', presses: 2, spawnsZombie: false },
-]) {
+for (const { difficulty, spawnsZombie } of [
+  { difficulty: 'normal', spawnsZombie: true },
+  { difficulty: 'peaceful', spawnsZombie: false },
+] as const) {
   test(`keeps ${difficulty} difficulty across a reload and applies it to hostile spawns`, { tag: CATALOG_TAGS.concat('@ledger:ux/difficulty-selector') }, async ({ page }) => {
     await autoStartSessions(page)
     await page.goto('/')
-    await page.locator('[data-menu-entry="single-player"]').click()
-    await page.locator('[data-menu-action="new-world"]').click()
-    await page.locator('[data-mx-ui="menu-world-name"]').fill(`Difficulty ${difficulty}`)
-    const selector = page.locator('[data-mx-ui="menu-difficulty"]')
-    for (let press = 0; press < presses; press += 1) await selector.click()
-    await expect(selector).toHaveAttribute('aria-label', `難易度: ${label}`)
-    await page.locator('[data-menu-action="confirm"]').click()
+    await createWorldFromTitle(page, { name: `Difficulty ${difficulty}`, difficulty })
 
     // The title screen also reports `running`, so wait for the navigation first.
     await page.waitForURL(new RegExp(`\\?session=difficulty-${difficulty}-`, 'u'))

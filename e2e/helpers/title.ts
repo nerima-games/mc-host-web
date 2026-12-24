@@ -6,9 +6,12 @@ import { expect, type Locator, type Page } from '@playwright/test'
  */
 export const HOST_WORLD_SEED = 20_260_728
 
+const DIFFICULTY_LABEL = { peaceful: 'ピースフル', easy: 'イージー', normal: 'ノーマル', hard: 'ハード' } as const
+
 export type NewWorld = {
   readonly name: string
   readonly mode?: 'survival' | 'creative'
+  readonly difficulty?: keyof typeof DIFFICULTY_LABEL
   /** Left empty, the title screen draws a random seed. */
   readonly seed?: number
 }
@@ -21,13 +24,16 @@ const titleButton = (page: Page, name: string | RegExp): Locator =>
 export const titleSettingsButton = (page: Page): Locator => titleButton(page, /^(設定|Settings)$/u)
 
 /** Creates a world from S01 through S02 and leaves the page navigating to it. */
-export const createWorldFromTitle = async (page: Page, { name, mode = 'survival', seed }: NewWorld): Promise<void> => {
+export const createWorldFromTitle = async (page: Page, { name, mode = 'survival', difficulty = 'normal', seed }: NewWorld): Promise<void> => {
   await titleButton(page, '新しいワールド').click()
   const form = page.locator('[data-screen="S02"]')
   await form.getByTestId('input-S02-name').fill(name)
   const choice = form.getByRole('radio', { name: MODE_LABEL[mode] })
   if (mode !== 'survival') await choice.click()
   await expect(choice).toHaveAttribute('aria-checked', 'true')
+  const level = form.getByRole('radio', { name: DIFFICULTY_LABEL[difficulty], exact: true })
+  if (difficulty !== 'normal') await level.click()
+  await expect(level).toHaveAttribute('aria-checked', 'true')
   if (seed !== undefined) {
     await form.locator('details > summary').click()
     await form.getByTestId('input-S02-seed').fill(String(seed))
