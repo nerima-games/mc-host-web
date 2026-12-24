@@ -133,6 +133,7 @@ import {
   heldToolHidesHud,
   makeUiFrameState,
   applyUiLanguage,
+  createNotSavingBadge,
 } from '@nerima-games/mx-ui'
 import {
   advanceFishing,
@@ -300,6 +301,7 @@ import {
   type SessionState,
 } from './session-persistence'
 import {
+  sessionHref,
   type SessionRoute,
 } from './session-navigation'
 import {
@@ -422,6 +424,7 @@ const bootGame = async (
     frozenInput: () => ({ input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook }),
     refreshSettingsPersistence: () => settingsView.refreshPersistence(),
   })
+  const notSavingBadge = createNotSavingBadge(document, gameShell)
   const hostQuit = createHostQuit({
     document,
     parent: requireElement('quit-root'),
@@ -830,6 +833,9 @@ const bootGame = async (
     sessionMetadata: hostDifficulty.sessionMetadata,
     runStorage,
     storageContext,
+    // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
+    // A world held in memory does not outlive the page, so no load URL can open it.
+    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', sessionHref(sessionId)) } : {}),
   })
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
   clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
@@ -1337,6 +1343,7 @@ const bootGame = async (
     // The held tool is drawn on the camera, so only the first-person view has a hand to hold it.
     view: perspective.current() === 'first' ? heldToolView : { kind: 'none' },
     spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS,
+    firstPerson: perspective.current() === 'first',
   }))
   const refreshHeldTool = Effect.gen(function* () {
     const player = yield* world.player.snapshot
@@ -1952,7 +1959,7 @@ const bootGame = async (
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
     requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
-    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose() },
+    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notSavingBadge.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
     closeFrameBoundary: frameBoundary.close,
@@ -2269,7 +2276,10 @@ const bootGame = async (
       readNow,
       isFrozen: captureFreeze.isFrozen,
       renderLoading,
-      renderSaveIndicator: hostSaveIndicator.render,
+      renderSaveIndicator: (now) => {
+        hostSaveIndicator.render(now)
+        notSavingBadge.render(storage.kind === 'memory', playerSettingsWrites.applied.language)
+      },
       renderNetwork,
       pollGamepad: hostGamepad.poll,
       input: inputApi,

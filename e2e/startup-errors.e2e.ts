@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { lockPointer } from './drivers/input'
 import { openFixture } from './helpers/open-fixture'
+import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 
 const FRAME_HOST = '/__e2e__/frame-host'
@@ -40,6 +41,15 @@ test('blocked browser storage is announced before play and can be accepted', asy
   await failure.getByTestId('btn-S30-playWithoutSaving').click()
   await expect(failure).toBeHidden()
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.getByTestId('text-S28-notSaving')).toHaveText('保存されません')
+  await expect(page.getByTestId('text-S28-notSaving')).toBeVisible()
+})
+
+test('a session that saves shows no not-saving marker', async ({ page }) => {
+  await startGameSession(page, 'storage-available-e2e')
+
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.getByTestId('text-S28-notSaving')).toBeHidden()
 })
 
 test('a framed page starts nothing and opens the game in its own tab', async ({ page, baseURL }) => {
@@ -104,6 +114,20 @@ test('save and quit while playing without saving offers the world as a file', as
   await page.getByTestId('btn-S13-export').filter({ visible: true }).click()
   expect((await download).suggestedFilename()).toMatch(/\.zip$/)
   await expect(failure).toBeVisible()
+})
+
+test('a save while playing without saving keeps the creation URL', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => { throw new DOMException('blocked by the test', 'SecurityError') }
+  })
+  await startGameSession(page, 'memory-url-e2e')
+  await page.getByTestId('btn-S30-playWithoutSaving').click()
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  const creationUrl = '/?session=memory-url-e2e&create=1&name=memory-url-e2e&mode=survival&difficulty=normal'
+  await expect(page).toHaveURL(creationUrl)
+
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL(creationUrl)
 })
 
 test('a crash releases the pointer, stops the game, and leads through the save to the title', async ({ page }) => {

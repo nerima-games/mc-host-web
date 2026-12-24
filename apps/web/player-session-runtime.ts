@@ -8,7 +8,12 @@ import {
 } from '@nerima-games/mc-kernel'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import type { Dimension } from '@nerima-games/mc-worldgen'
-import { EntityRenderIdentifierSchema, type RenderEntity } from '@nerima-games/mc-render'
+import {
+  EntityRenderIdentifierSchema,
+  MOB_VISUAL_KINDS,
+  MobAnimationInputSchema,
+  type RenderEntity,
+} from '@nerima-games/mc-render'
 import type { AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import type { RemotePlayer } from './multiplayer-client'
 import type { PersistedVillager, SessionPosition } from './session-persistence'
@@ -22,6 +27,58 @@ const renderEntityId = Schema.decodeUnknownSync(EntityRenderIdentifierSchema)
 // kinds, but the simulation spells the primed TNT entity `primed_tnt` while
 // the catalog calls its model `tnt`.
 const catalogRenderKind = (kind: string): string => (kind === 'primed_tnt' ? 'tnt' : kind)
+
+const mobAnimation = Schema.decodeUnknownSync(MobAnimationInputSchema)
+
+const FULL_TURN_RADIANS = Math.PI * 2
+const WALK_RADIANS_PER_BLOCK = Math.PI
+const MOVEMENT_EPSILON_BLOCKS = 1e-4
+// Positions change once per simulation tick while entities sync once per frame,
+// so a mob keeps walking this long after it was last seen to move.
+const WALK_HOLD_MS = 200
+// mc-render draws MOB_VISUAL_KINDS and the humanoid catalog models facing -Z,
+// and every other catalog model facing +Z.
+const REVERSED_MODEL_KINDS: ReadonlySet<string> = new Set([
+  ...MOB_VISUAL_KINDS,
+  'player',
+  'villager',
+  'wandering_trader',
+])
+
+type Gait = Readonly<{
+  x: number
+  z: number
+  phaseRadians: number
+  facingRadians: number | undefined
+  movedAtMs: number | undefined
+}>
+
+const advanceGait = (previous: Gait | undefined, entity: RenderEntity, nowMs: number): Gait => {
+  const { x, z } = entity.feetPosition
+  if (previous === undefined) {
+    return { x, z, phaseRadians: 0, facingRadians: undefined, movedAtMs: undefined }
+  }
+  const dx = x - previous.x
+  const dz = z - previous.z
+  const distance = Math.hypot(dx, dz)
+  if (distance <= MOVEMENT_EPSILON_BLOCKS) return previous
+  const sign = REVERSED_MODEL_KINDS.has(entity.kind) ? -1 : 1
+  return {
+    x,
+    z,
+    phaseRadians: (previous.phaseRadians + distance * WALK_RADIANS_PER_BLOCK) % FULL_TURN_RADIANS,
+    facingRadians: Math.atan2(sign * dx, sign * dz),
+    movedAtMs: nowMs,
+  }
+}
+
+const applyGait = (entity: RenderEntity, gait: Gait, nowMs: number): RenderEntity => ({
+  ...entity,
+  ...(gait.facingRadians === undefined ? {} : { facingRadians: gait.facingRadians }),
+  ...(gait.movedAtMs !== undefined && nowMs - gait.movedAtMs < WALK_HOLD_MS
+    ? { animation: mobAnimation({ state: 'walk', phaseRadians: gait.phaseRadians, walkAmount: 1 }) }
+    : {}),
+})
 
 type LocalEntityProjection = Readonly<{
   id: string
@@ -159,8 +216,32 @@ export const createPlayerSessionRuntime = (
           } satisfies RenderEntity)),
       ]
     })
+  let gaits: ReadonlyMap<string, Gait> = new Map()
+  const animateWalkers = (entities: ReadonlyArray<RenderEntity>): ReadonlyArray<RenderEntity> => {
+    const walkers = new Set([
+      ...context.getLocalEntities()
+        .filter((entity) => entity.kind !== 'dropped_item' && entity.kind !== 'primed_tnt')
+        .map((entity) => entity.id),
+      ...context.getAuthoritativeEntities()
+        .filter(([, entity]) => entity._tag === 'living')
+        .map(([, entity]) => `authoritative:${String(entity.entityId)}`),
+    ])
+    const next = new Map<string, Gait>()
+    const nowMs = performance.now()
+    const animated = entities.map((entity) => {
+      if (!walkers.has(entity.id)) return entity
+      const gait = advanceGait(gaits.get(entity.id), entity, nowMs)
+      next.set(entity.id, gait)
+      return applyGait(entity, gait, nowMs)
+    })
+    gaits = next
+    return animated
+  }
   const syncRenderedEntities = (): Effect.Effect<void, CoordinateConversionFailure | Schema.SchemaError> =>
-    Effect.flatMap(Effect.fromResult(entityRenderProjection()), context.syncEntities)
+    Effect.suspend(() => Effect.flatMap(
+      Effect.fromResult(Result.map(entityRenderProjection(), animateWalkers)),
+      context.syncEntities,
+    ))
   const nearestVillagerForTrade = (
     position: SessionPosition,
     dimension: Dimension,

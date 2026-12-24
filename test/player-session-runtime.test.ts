@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { decodeRenderEntities, resolveEntityModel } from '@nerima-games/mc-render'
@@ -130,6 +130,46 @@ describe('player session runtime', () => {
     expect(loadedPositions).toEqual([{ x: 7, y: 65, z: 8 }, { x: 70, y: 65, z: 8 }])
     Effect.runSync(runtime.syncRenderedEntities())
     expect(synced).toEqual([projected])
+  })
+
+  it('turns and walks a moving mob toward its model front and holds the walk between ticks', () => {
+    let nowMs = 1_000
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => nowMs)
+    onTestFinished(() => { clock.mockRestore() })
+    let at = point(0, 65, 0)
+    let synced: Parameters<PlayerSessionRuntimeContext['syncEntities']>[0] = []
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getLocalEntities: () => [
+        { id: 'zombie:1', kind: 'zombie', feetPosition: at },
+        { id: 'villager:1', kind: 'villager', feetPosition: at },
+        { id: 'wolf:1', kind: 'wolf', feetPosition: at },
+        { id: 'tnt:1', kind: 'primed_tnt', feetPosition: at },
+      ],
+      syncEntities: (entities) => Effect.sync(() => { synced = entities }),
+    }))
+    const sync = () => {
+      Effect.runSync(runtime.syncRenderedEntities())
+      return synced
+    }
+
+    expect(sync()[0]).not.toHaveProperty('animation')
+    expect(synced[0]).not.toHaveProperty('facingRadians')
+
+    at = point(1, 65, 0)
+    const [zombie, villager, wolf, tnt] = sync()
+    expect(zombie).toMatchObject({ facingRadians: -Math.PI / 2, animation: { state: 'walk', phaseRadians: Math.PI } })
+    expect(villager).toMatchObject({ facingRadians: -Math.PI / 2 })
+    expect(wolf).toMatchObject({ facingRadians: Math.PI / 2 })
+    expect(tnt).not.toHaveProperty('animation')
+    expect(tnt).not.toHaveProperty('facingRadians')
+
+    // The hold is time, so the number of frames drawn within it changes nothing.
+    for (let frame = 0; frame < 100; frame += 1) sync()
+    nowMs += 199
+    expect(sync()[0]).toHaveProperty('animation')
+    nowMs += 1
+    expect(sync()[0]).not.toHaveProperty('animation')
+    expect(synced[0]).toMatchObject({ facingRadians: -Math.PI / 2 })
   })
 
   it('resolves host-assigned peer and primed TNT kinds against the render catalog', () => {
