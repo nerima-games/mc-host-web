@@ -15,6 +15,8 @@ type DebugDeps = Parameters<typeof makePerfDebugNamespace>[0]
 type ChunkDeps = Pick<DebugDeps, 'saveCoordinator' | 'dimensionContext'>
 const noChunks: ChunkDeps = { saveCoordinator: { capture: async () => ({ state: undefined, chunks: [] }), retainChunk: () => {} }, dimensionContext: () => undefined }
 
+const GPU = { timerAvailable: true, gpuMs: 2.5, renderer: 'test', software: false }
+
 const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: boolean, chunkDeps: ChunkDeps = noChunks) => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: WorldId('perf-qa-test'), owners: gameplayOwnerRegistrations() }))
   const base = await Effect.runPromise(makeInMemoryWorld<MobBehaviour>())
@@ -24,7 +26,7 @@ const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: bo
     distance: () => 1,
     attachment: () => ({ observeChunk: (chunk: { cx: number; cz: number }) => Effect.succeed({ state: chunk.cx === 0 ? 'meshed' as const : 'uploaded' as const, visible: true }) }),
   }
-  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {}, ...chunkDeps }) : [])]
+  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source, () => GPU), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {}, ...chunkDeps }) : [])]
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
   const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
   installQaDispatch(target, bridge)
@@ -52,6 +54,10 @@ describe('performance QA', () => {
     expect(Object.keys(result.value.columns)).toHaveLength(9)
     for (const [key, state] of Object.entries(result.value.columns)) expect(state, key).toBe(key.startsWith('0,') ? 'meshed' : 'uploaded')
     expect(f.transport.stateChangingQaCommands).toBe(0)
+  })
+  it('reports the GPU time', async () => {
+    const f = await fixture(undefined, false)
+    expect(await f.dispatch('perf', 'gpu', null)).toMatchObject({ _tag: 'Success', value: GPU })
   })
   it('moves relative to the current pose and counts every command', async () => {
     const f = await fixture(undefined, true)

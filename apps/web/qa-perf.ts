@@ -3,6 +3,7 @@ import { BlockAxis, BlockId, PositionAxis, QaOperationNameSchema, blockPosition,
 import type { ChunkUploadState, WorldRendererAttachment } from '@nerima-games/mc-render'
 import { blockIndex, chunkSnapshotOf } from '@nerima-games/mc-worldgen'
 import { desiredChunksAround, type DimensionChunkContext } from './chunk-streaming'
+import type { GpuObservation } from './entrypoints/host-frame-metrics'
 import type { OwnerBackedWorld } from './owner-backed-services'
 import type { SessionSaveCoordinator } from './session-save-coordinator'
 import { makeQaNamespaces, makeQaOperation } from './qa-surface'
@@ -35,7 +36,7 @@ const observeColumns = (source: ColumnSource): Effect.Effect<PerfColumns, unknow
   }
 })
 
-export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSource): ReturnType<typeof makeQaNamespaces> => {
+export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSource, gpu: () => GpuObservation): ReturnType<typeof makeQaNamespaces> => {
   // Returned as an Effect so that only the dispatcher runs it.
   const columns: QaOperation<typeof Schema.Null, typeof Schema.Unknown, unknown> = {
     name: Schema.decodeUnknownSync(QaOperationNameSchema)('columns'), input: Schema.Null, output: Schema.Unknown,
@@ -44,6 +45,7 @@ export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSo
   return makeQaNamespaces([{
     namespace: 'perf', command: {}, observe: {
       columns,
+      gpu: makeQaOperation('gpu', Schema.Null, gpu),
       memory: makeQaOperation('memory', Schema.Null, () => {
         const nowBytes = performance.memory?.usedJSHeapSize ?? null
         return { available: nowBytes !== null, startBytes: null, nowBytes, ratio: null }

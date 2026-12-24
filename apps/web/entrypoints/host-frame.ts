@@ -1,4 +1,5 @@
 import type { HostBootFailure } from './host-boot'
+import type { StageTimings } from './host-frame-metrics'
 import { TRAVEL_CHUNKS_PER_FRAME } from './host-session-overlays'
 import { DeltaTimeSecs, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { InputServiceApi } from '@nerima-games/mc-render'
@@ -58,6 +59,7 @@ type HostFrameContext = {
   /** Drawn while paused too: a lost connection does not wait for resume. */
   readonly renderNetwork: (nowSecs: number) => void
   readonly isFrozen?: (() => boolean) | undefined
+  readonly beginStageTimings: () => void
   readonly renderLoading: (now: MonotonicTimeSecs) => void
   readonly renderSaveIndicator: (now: MonotonicTimeSecs) => void
   readonly pollGamepad: Effect.Effect<unknown, unknown>
@@ -85,6 +87,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
   context.frameBoundary.frame(Effect.gen(function* () {
     if (context.isFrozen?.()) return
     const nowSecs = context.readNow()
+    context.beginStageTimings()
     context.renderLoading(nowSecs)
     context.renderSaveIndicator(nowSecs)
     context.renderNetwork(nowSecs)
@@ -166,8 +169,9 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
 
 export const runHostStages = (
   stages: Result.Result.Success<ReturnType<typeof splitStages>>['tickStages'],
+  timings: Pick<StageTimings, 'timed'>,
 ): ((deltaSecs: DeltaTimeSecs) => Effect.Effect<void>) => (deltaSecs) =>
-  Effect.provide(Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }), BrowserClockLayer)
+  Effect.provide(Effect.forEach(stages, (stage) => timings.timed(stage.id, stage.run(deltaSecs)), { discard: true }), BrowserClockLayer)
 
 export const reportHostComposition = (
   game: { readonly warnings: ReadonlyArray<unknown>; readonly plan: { readonly order: ReadonlyArray<string> } },

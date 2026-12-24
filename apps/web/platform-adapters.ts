@@ -33,6 +33,7 @@ import {
   QUALITY_PRESETS,
   type AtlasCoordinateError,
   type GraphicsQuality,
+  type QualityPreset,
   type HeldToolViewEncoded,
   type TouchControlTarget,
   type ThreeBufferGeometry,
@@ -180,6 +181,7 @@ export type PlatformAdapters = {
   readonly atlasTexture: THREE.DataTexture
   readonly softwareRenderer: boolean
   readonly renderQuality: GraphicsQuality | undefined
+  readonly qualityPreset: QualityPreset
   readonly worldRenderer: WorldRenderer
   readonly advanceRenderFrame: (frame: RenderFrameInput) => Effect.Effect<void>
   readonly bindDebugOverlayToggle: (toggle: () => void) => () => void
@@ -445,7 +447,8 @@ export const makePlatformAdapters = async (deps: {
   // together on the same software-rasterizer signal.
   const softwareRenderer = isSoftwareRenderer(glContext)
   const renderQuality = softwareRenderer ? QUALITY_PRESETS.low : undefined
-  canvas.setAttribute('data-render-quality', renderQuality === undefined ? 'high' : 'low')
+  const qualityPreset: QualityPreset = softwareRenderer ? 'low' : 'high'
+  canvas.setAttribute('data-render-quality', qualityPreset)
   // Pinned for the reason the world renderer's type arguments are, above.
   const heldTool = createHeldToolRenderer<
     THREE.Texture,
@@ -624,6 +627,7 @@ export const makePlatformAdapters = async (deps: {
     atlasTexture,
     softwareRenderer,
     renderQuality,
+    qualityPreset,
     worldRenderer,
     advanceRenderFrame,
     bindDebugOverlayToggle,
