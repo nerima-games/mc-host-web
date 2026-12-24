@@ -532,7 +532,8 @@
 
       body:has(#touch-controls:not([hidden])) #multiplayer-status {
         left: 90px;
-        max-width: calc(100vw - 220px);
+        /* Ends left of the button that reopens the control guide. */
+        max-width: calc(100vw - 180px);
       }
 
       body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
@@ -546,6 +547,11 @@
 
         body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="hud"] {
           --hud-width: 100%;
+        }
+
+        /* Lifted above the buttons, the HUD leaves the notices two lines under the crosshair. */
+        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="time-cue"] [data-mx-ui="hud-asset-icon"] {
+          zoom: 0.5;
         }
       }
 
