@@ -20,6 +20,10 @@ export const droppedItemComponentsOf = (
   return { itemComponents }
 }
 
+export const withDroppedItemComponents = <Stack extends Pick<ItemStack, 'components'>>(
+  stack: Stack,
+): Stack & Required<Pick<DroppedItemSpawn, 'itemComponents'>> => ({ ...stack, ...droppedItemComponentsOf(stack) })
+
 export const droppedItemMetadataFromBehaviour = (behaviour: unknown): DroppedItemMetadata => {
   if (!isDroppedItemBehaviour(behaviour)) return {}
   const metadata = persistedItemDropMetadata(behaviour)

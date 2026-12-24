@@ -6,7 +6,7 @@ import { addExperience as addVitalsExperience, changed, ExperienceDelta, type It
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { playAudioEvent } from '../audio-runtime'
-import { droppedItemComponentsOf } from '../dropped-item-metadata'
+import { withDroppedItemComponents } from '../dropped-item-metadata'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
@@ -375,7 +375,10 @@ export const runTickPostFrame = (
               customName: customNames.get(containerMetadataKey(id, slot)),
               enchantedItem: enchantedItems.get(containerMetadataKey(id, slot)),
             }]) ?? []
-        const drained = Effect.runSync(world.inventory.drainContainer(id))
+        const drainage = Effect.runSync(world.inventory.drainContainer(id))
+        const drained = drainage._tag === 'Drained'
+          ? { ...drainage, items: drainage.items.map(withDroppedItemComponents) }
+          : drainage
         if (drained._tag === 'Drained') {
           const at = position(
             PositionAxis(pending.position.x + 0.5),
@@ -387,7 +390,6 @@ export const runTickPostFrame = (
               entityManager,
               drained.items.map((stack, index) => ({
                 ...stack,
-                ...droppedItemComponentsOf(stack),
                 at,
                 ...(slotMetadata[index]?.customName === undefined
                     && slotMetadata[index]?.enchantedItem === undefined
