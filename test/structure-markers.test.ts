@@ -171,7 +171,7 @@ describe('stronghold chests', () => {
     const published: Array<{ readonly containers: number; readonly chunks: number }> = []
     let loaded = false
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: createChunkArchive(),
       currentGeneration: () => generation,
       snapshotState: () => Effect.runPromise(world.inventory.containerStorageSnapshot),
       // The frame that streams the chunk runs after the state was captured.
