@@ -13,7 +13,7 @@ const EYE_HEIGHT = 1.62
 const SETTLE_FRAMES = 20
 const DAY_TICKS = DEFAULT_DAY_LENGTH_SECS * TICKS_PER_SECOND
 export const MIDNIGHT = 0
-export const NOON = DAY_TICKS / 2
+export const NOON: number = DAY_TICKS / 2
 
 type Clip = { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
