@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect } from 'effect'
-import { END_PORTAL_BLOCK } from '@nerima-games/mx-gameplay'
+import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
 

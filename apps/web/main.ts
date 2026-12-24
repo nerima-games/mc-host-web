@@ -2047,6 +2047,7 @@ const bootGame = async (
     }
     const h5bTickContext: H5bPostFrameContext = {
       h5a: { ...h5aTickContext, droppedItemMetadata },
+      notify: notifications.push,
       state: {
         ...createH5bOwnedState({ input: inputState, wither: hostWither, dragon: hostDragon, projectile: hostProjectile, eye: hostEye }),
         blockBreakCounters: mutableState(() => blockBreakCounters, (value) => {
