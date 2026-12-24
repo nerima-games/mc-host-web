@@ -199,7 +199,7 @@ import type { HostStorage } from './host-storage'
 import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
-import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createHostLevelOfDetail, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
+import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
 import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, clearOnSaveStateChange, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { createHostDifficulty } from './entrypoints/host-difficulty'
@@ -765,8 +765,7 @@ const bootGame = async (
   })
   presentWeather(Effect.runSync(weather.snapshot))
 
-  const levelOfDetail = createHostLevelOfDetail(() => playerSettingsWrites.applied.renderDistance, world.player.pose)
-  const initialDimensionState = createInitialHostDimension(worldRenderer, initialDimension, world, failBoot, __PERF_DEBUG__, levelOfDetail)
+  const initialDimensionState = createInitialHostDimension(worldRenderer, initialDimension, world, failBoot, __PERF_DEBUG__)
   if (initialDimensionState === undefined) return
   const { dimensionContexts, initialChunkContext } = initialDimensionState
   let currentChunkContext = initialChunkContext
@@ -797,7 +796,7 @@ const bootGame = async (
   let activeChestId: string | undefined
 
   const getOrCreateDimensionChunkContext = createDimensionChunkContextResolver(
-    dimensionContexts, worldRenderer, activeSeed, chunkSourceFor, __PERF_DEBUG__, levelOfDetail,
+    dimensionContexts, worldRenderer, activeSeed, chunkSourceFor, __PERF_DEBUG__,
   )
 
   const currentChunkStore = createActiveChunkStore(world.chunkStore, () => currentChunkContext)

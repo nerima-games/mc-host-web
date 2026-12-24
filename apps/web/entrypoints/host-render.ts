@@ -10,15 +10,12 @@ import {
   position as worldPosition,
   PositionAxis,
   propertiesOfBiome,
-  RenderDistanceChunks,
-  type ChunkCoord,
   type MonotonicTimeSecs,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
 import { makeTimeService, type WeatherState } from '@nerima-games/mc-sim'
 import {
   attachChunkStoreRenderer,
-  LOD2_DISTANCE_CHUNKS,
   makeChunkStoreLightColor,
   type DrawPort,
   type WorldRenderer,
@@ -39,17 +36,6 @@ type TimeService = Effect.Success<ReturnType<typeof makeTimeService>>
 
 const MAX_CHUNK_UPDATES_PER_FRAME = 4
 
-export type HostLevelOfDetail = {
-  /** The player's chosen distance, or `undefined` when it is automatic. */
-  readonly renderDistance: () => number | undefined
-  readonly cameraChunk: () => ChunkCoord
-}
-
-// mc-render simplifies from half this distance, and a simplified edge is visibly off when it is near.
-// The floor keeps the first tier at 4 chunks or more, however short the render distance is.
-const levelOfDetailDistance = (renderDistance: number | undefined): RenderDistanceChunks =>
-  RenderDistanceChunks(Math.max(LOD2_DISTANCE_CHUNKS, renderDistance ?? 0))
-
 // One mc-render attachment per dimension ChunkStore; the host keeps each
 // context once, so no store is attached twice.
 export const makeDimensionChunkContext = (
@@ -57,7 +43,6 @@ export const makeDimensionChunkContext = (
   dimension: Dimension,
   dimensionWorld: Pick<GeneratedWorld<MobBehaviour>, 'chunkStore' | 'worldgenChunkStore'>,
   observeUploads: boolean,
-  levelOfDetail: HostLevelOfDetail,
 ): Effect.Effect<
   DimensionChunkContext,
   Effect.Error<ReturnType<typeof budgetedRendererStore>> | Effect.Error<ReturnType<typeof attachChunkStoreRenderer>>
@@ -70,13 +55,7 @@ export const makeDimensionChunkContext = (
     const renderAttachment = yield* attachChunkStoreRenderer(
       worldRenderer,
       budgeted.store,
-      {
-        colorForChunk: lighting.colorForChunk,
-        observeUploads,
-        partialRemesh: true,
-        renderDistance: levelOfDetailDistance(levelOfDetail.renderDistance()),
-        cameraChunk: levelOfDetail.cameraChunk,
-      },
+      { colorForChunk: lighting.colorForChunk, observeUploads, partialRemesh: true },
     )
     const context: DimensionChunkContext = {
       dimension,
