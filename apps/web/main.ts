@@ -1489,6 +1489,7 @@ const bootGame = async (
     isOverlayOpen: gameplayOverlay.isOpen,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
+    creativeView,
     craftingTableView,
     furnaceView,
     mountScreen,

@@ -242,7 +242,7 @@ export type MultiplayerClientContext = {
   }
   readonly state: {
     readonly inventoryOpen: MutableState<boolean>
-    inventoryMode: 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+    inventoryMode: 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
     readonly tradeOpen: MutableState<boolean>
     activeVillagerId: string | undefined
     readonly brewingOpen: MutableState<boolean>
