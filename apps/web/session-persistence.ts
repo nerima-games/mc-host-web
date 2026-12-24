@@ -572,6 +572,16 @@ const encodeHostileMobBehaviour = (behaviour: unknown): unknown => {
   return { ...record, behaviour: record['behaviour'] ?? null }
 }
 
+// A dropped item's `itemComponents` holds `undefined` for every absent
+// component, which mc-save's integrity checksum rejects, and
+// `normalizePersistedEntityBehaviour` does not read it back.
+const omitDroppedItemComponents = (behaviour: unknown): unknown => {
+  const record = asRecord(behaviour)
+  if (record === undefined || record['_tag'] !== 'DroppedItem') return behaviour
+  const { itemComponents: _itemComponents, ...saved } = record
+  return saved
+}
+
 const encodePersistedEntityRosters = (rosters: unknown): unknown => {
   if (rosters === null || typeof rosters !== 'object') return rosters
   const encodeRoster = (roster: unknown): unknown => {
@@ -584,7 +594,7 @@ const encodePersistedEntityRosters = (rosters: unknown): unknown => {
       entities: entities.map((entity: unknown) => {
         if (entity === null || typeof entity !== 'object') return entity
         const entityRecord = entity as Record<string, unknown>
-        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(entityRecord['behaviour']) ?? null }
+        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(omitDroppedItemComponents(entityRecord['behaviour'])) ?? null }
       }),
     }
   }
