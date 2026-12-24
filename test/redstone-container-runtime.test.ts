@@ -746,6 +746,104 @@ describe('redstone container runtime', () => {
     }
   })
 
+  describe('a comparator beside a container', () => {
+    const chest = { x: 8, y: 64, z: 9 }
+    const hopper = { x: 8, y: 65, z: 9 }
+    const lamp = { x: 8, y: 64, z: 7 }
+    const lampCell = `${lamp.x},${lamp.y},${lamp.z}`
+    const dirt = (count: number) => ({ ...itemStack('dirt', count), durability: null })
+
+    const makeCircuit = async (stored: { readonly chest: number; readonly hopper: number }) => {
+      const harness = await makeRuntimeHarness()
+      await placeBlocks(harness, [
+        [{ x: 8, y: 64, z: 8 }, 'comparator'],
+        [chest, 'chest'],
+        [hopper, 'hopper'],
+        [lamp, 'redstone_lamp'],
+      ])
+      const slotsOf = (kind: 'chest' | 'hopper') => Array.from(
+        { length: containerCapacity(kind) },
+        (_, slot) => slot === 0 && stored[kind] > 0 ? dirt(stored[kind]) : null,
+      )
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [
+          { id: containerIdAt(harness.dimension, chest), kind: 'chest', slots: slotsOf('chest') },
+          { id: containerIdAt(harness.dimension, hopper), kind: 'hopper', slots: slotsOf('hopper') },
+        ],
+      }))
+      // The host rescans when asked to, and otherwise re-reads the watched parts.
+      const frame = async () => {
+        if (harness.redstoneDirty.at(-1) !== false) harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
+        else harness.runtime.refreshWatchedParts(harness.dimensionContext)
+        return tickRedstone(harness)
+      }
+      return { harness, frame }
+    }
+
+    it('follows items a hopper moves into it', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 1 })
+      try {
+        expect((await frame()).lit).toEqual([])
+        harness.runtime.applyHopperTransfer(harness.dimension, hopper, { elapsedRedstoneTicks: NonNegativeTickCount(1), powered: false })
+        expect((await frame()).lit).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it('follows items the player puts in and takes out', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 0 })
+      const move = (direction: 'PlayerToContainer' | 'ContainerToPlayer') =>
+        Effect.runPromise(harness.world.inventory.transferContainerItem({
+          direction, containerId: containerIdAt(harness.dimension, chest), playerSlot: 0, containerSlot: 0, count: 1,
+        }))
+      try {
+        await Effect.runPromise(harness.world.inventory.add('dirt', 1))
+        expect((await frame()).lit).toEqual([])
+        expect((await move('PlayerToContainer'))._tag).toBe('Transferred')
+        expect((await frame()).lit).toEqual([lampCell])
+        expect((await move('ContainerToPlayer'))._tag).toBe('Transferred')
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it.each(['dispenser', 'dropper'] as const)('follows items a %s ejects', async (kind) => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 0 })
+      try {
+        await placeBlocks(harness, [[chest, kind]])
+        await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+          version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+          containers: [{
+            id: containerIdAt(harness.dimension, chest),
+            kind,
+            slots: [dirt(1), ...Array.from({ length: containerCapacity(kind) - 1 }, () => null)],
+          }],
+        }))
+        expect((await frame()).lit).toEqual([lampCell])
+        const eject = kind === 'dispenser' ? harness.runtime.applyDispenserTrigger : harness.runtime.applyDropperTrigger
+        Effect.runSync(eject(harness.dimension, chest))
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it('goes dark when the container is broken and its items spill', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 1, hopper: 0 })
+      try {
+        expect((await frame()).lit).toEqual([lampCell])
+        await placeBlocks(harness, [[chest, 'air']])
+        expect(Effect.runSync(harness.world.inventory.drainContainer(containerIdAt(harness.dimension, chest)))._tag).toBe('Drained')
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+  })
+
   it('wires hopper transfers to world inventory and metadata operations', async () => {
     const harness = await makeRuntimeHarness()
     try {
