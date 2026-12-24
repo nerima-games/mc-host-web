@@ -179,7 +179,9 @@ export const LANE_A: readonly ScreenEntry[] = [
     await page.clock.install()
     await openJoin(page, 'example.test:25565')
     await page.evaluate(() => {
-      Reflect.set(window, 'WebSocket', class extends EventTarget { close(): void {} })
+      Reflect.set(window, 'WebSocket', class extends EventTarget {
+        close(): void { this.dispatchEvent(new Event('close')) }
+      })
     })
     // The check gives up after 10 seconds, which is less than the captures take.
     await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000)
