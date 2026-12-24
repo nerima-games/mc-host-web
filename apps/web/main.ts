@@ -141,13 +141,9 @@ import {
   EYE_LEVEL_OFFSET,
   GAMEPLAY_BREWING_OWNER_ID,
   GAMEPLAY_CROPS_OWNER_ID,
-  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_MAPS_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
-  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
-  GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
-  GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
   getPlayerMovementSpeedMultiplier,
   enchantmentLevel,
@@ -313,10 +309,7 @@ import {
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
 import { cellSolidity } from './tick/basic-controls'
-import {
-  makeHostServiceContext,
-  type GameplayCommitServices,
-} from './host-modules'
+import { makeHostServiceContext } from './host-modules'
 import { makeHostGameplayBlockStateWorld } from './gameplay-block-state-world'
 import {
   handleLocalPlayerDeath as handleLocalPlayerDeathUi,
