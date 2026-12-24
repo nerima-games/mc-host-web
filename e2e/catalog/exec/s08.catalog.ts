@@ -7,7 +7,7 @@ import { autopilotObservation, countOf } from '../../drivers/exec/observation.ts
 import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
-import { openSave } from './save-fixture'
+import { openSave } from './sky-scene'
 
 const FEET = { x: 8.5, y: 200, z: 8.5 }
 const SOIL = { x: 8, y: 199, z: 6 }
