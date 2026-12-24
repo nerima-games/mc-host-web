@@ -2071,25 +2071,14 @@ const extendRevision = (
     return Option.none()
   })
 
-const rejectDuplicateCoordinates = (
-  input: SessionRevisionInput,
-  chunks: ReadonlyArray<DeferredDimensionChunk>,
-): Effect.Effect<void, SessionManifestError> =>
-  Effect.suspend(() => {
-    const duplicate = duplicateManifestEntry(chunks.map((chunk) => chunkManifestEntry(input, chunk)))
-    return duplicate === undefined
-      ? Effect.void
-      : Effect.fail(new SessionManifestError({ reason: 'duplicate-coordinate', ...duplicate }))
-  })
-
 /**
  * Replace the stored session with `chunks` in one batch, keeping the previous
  * healthy live revision as its checkpoint. A live head or chunk written by an
  * incompatible build fails the save before anything is written.
  *
  * The fiber yields to the event loop between chunks, so `input.chunks` must not
- * change while the save runs; the save coordinator passes views of its archived
- * chunks, which are never written into.
+ * change while the save runs; world export passes views of the archived chunks,
+ * which are never written into.
  */
 export const saveSession = (
   input: SaveSessionInput,
@@ -2097,7 +2086,7 @@ export const saveSession = (
   Effect.gen(function* () {
     const chunks = input.chunks.map(({ dimension, chunk }): DeferredDimensionChunk =>
       ({ dimension, coord: chunk.coord, restore: () => chunk }))
-    yield* rejectDuplicateCoordinates(input, chunks)
+    yield* rejectDuplicateCoordinates(sessionHeadOf(input, chunks.map((chunk) => chunkManifestEntry(input, chunk))))
     return yield* replaceRevision(yield* StoragePort, input, chunks)
   })
 
@@ -2112,7 +2101,7 @@ export const saveSessionChanges = (
 ): Effect.Effect<SessionHead, SessionPersistenceError, StoragePort> =>
   Effect.gen(function* () {
     const chunks = [...input.unchanged, ...input.changed]
-    yield* rejectDuplicateCoordinates(input, chunks)
+    yield* rejectDuplicateCoordinates(sessionHeadOf(input, chunks.map((chunk) => chunkManifestEntry(input, chunk))))
     const storage = yield* StoragePort
     const extended = input.baseRevision === undefined ? Option.none() : yield* extendRevision(storage, input)
     return Option.isSome(extended) ? extended.value : yield* replaceRevision(storage, input, chunks)
