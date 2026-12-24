@@ -41,6 +41,15 @@ test('blocked browser storage is announced before play and can be accepted', asy
   await failure.getByTestId('btn-S30-playWithoutSaving').click()
   await expect(failure).toBeHidden()
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.getByTestId('text-S28-notSaving')).toHaveText('保存されません')
+  await expect(page.getByTestId('text-S28-notSaving')).toBeVisible()
+})
+
+test('a session that saves shows no not-saving marker', async ({ page }) => {
+  await startGameSession(page, 'storage-available-e2e')
+
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.getByTestId('text-S28-notSaving')).toBeHidden()
 })
 
 test('a framed page starts nothing and opens the game in its own tab', async ({ page, baseURL }) => {
