@@ -298,6 +298,8 @@ import {
 import {
   makePlatformAdapters,
 } from './platform-adapters'
+import { createHostPerspective } from './perspective-camera'
+import { cellSolidity } from './tick/basic-controls'
 import {
   makeHostServiceContext,
   type GameplayCommitServices,
@@ -1220,11 +1222,13 @@ const bootGame = async (
   // -------------------------------------------------------------------------
 
   const screenshotDrawPort = makeScreenshotDrawPort(adapters.worldRenderer, screenshots.runtime)
+  const perspective = createHostPerspective(canvas)
+  adapters.bindPerspectiveToggle(perspective.cycle)
 
   const composed = await composeHostStages({
         services,
         renderQuality: adapters.renderQuality,
-        draw: screenshotDrawPort,
+        draw: perspective.drawPort(screenshotDrawPort, cellSolidity(isGameplayBlockSolid)),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
         simState,
@@ -1274,7 +1278,11 @@ const bootGame = async (
     return heldToolScale
   })
   let heldToolView: HeldToolViewEncoded = { kind: 'none' }
-  adapters.setReadHeldTool(() => ({ view: heldToolView, spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS }))
+  adapters.setReadHeldTool(() => ({
+    // The held tool is drawn on the camera, so only the first-person view has a hand to hold it.
+    view: perspective.current() === 'first' ? heldToolView : { kind: 'none' },
+    spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS,
+  }))
   const refreshHeldTool = Effect.gen(function* () {
     const player = yield* world.player.snapshot
     const storage = yield* world.inventory.storageSnapshot

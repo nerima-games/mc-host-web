@@ -10,7 +10,9 @@ import {
   drainBlockUseResults,
   drainBowKnockbacks,
   drainItemUseResults,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  DroppedItemOwnerSnapshotSchema,
   drainMobDrops,
   drainMobExperience,
   isBucketItem,
@@ -28,7 +30,6 @@ import {
   resolveTargetedBlock,
   DEFAULT_BLOCK_REACH,
   resolveBedSleep,
-  spawnMobDrops,
   targetedRightClickRoute,
   useBucket,
   type FishingRod,
@@ -1278,9 +1279,31 @@ export const runTickPostFrameGameplay = (
   const mobDrops = multiplayer === undefined
     ? Effect.runSync(drainMobDrops(gameplayState))
     : []
-  if (mobDrops.length > 0) {
-    Effect.runSync(spawnMobDrops(entityManager, mobDrops))
-    markSessionDirty()
+  // Gameplay appends every drop to this owner, including the mob loot it also
+  // publishes above, so items enter the world from the owner alone.
+  if (multiplayer === undefined) {
+    const dropped = yield* targeting.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema).pipe(Effect.orDie)
+    if (dropped.state.items.length > 0) {
+      // Clear first: every spawn commits the entities owner and moves the world revision.
+      yield* targeting.coordinator.commit({
+        expectedRevision: dropped.revision,
+        expectedDimensions: [],
+        changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { items: [] } }],
+      }).pipe(Effect.orDie)
+      yield* spawnDroppedItems(entityManager, dropped.state.items.map(
+        ({ feetPosition, dimension, behaviour: { item, count, durability, customName, itemComponents, enchantments } }) => ({
+          item,
+          count,
+          durability,
+          ...(customName === undefined ? {} : { customName }),
+          ...(itemComponents === undefined ? {} : { itemComponents }),
+          ...(enchantments === undefined ? {} : { enchantments }),
+          at: feetPosition,
+          ...(dimension === undefined ? {} : { dimension }),
+        }),
+      )).pipe(Effect.orDie)
+      markSessionDirty()
+    }
   }
   for (const drop of mobDrops) {
     increment(state.nextMobDropId)
