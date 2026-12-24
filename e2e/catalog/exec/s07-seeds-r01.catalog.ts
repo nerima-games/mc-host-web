@@ -1,6 +1,8 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { Result } from 'effect'
 import { tsImport } from 'tsx/esm/api'
+
+import { test } from '../cases/measured'
 
 /**
  * Catalog case t4/R-01: 1,000 seeds x 8 items.

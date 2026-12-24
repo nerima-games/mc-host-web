@@ -6,5 +6,8 @@ test('an empty hand draws the first-person arm', async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
-  await expect(page.locator('#game-canvas')).toHaveAttribute('data-first-person-hand', 'arm')
+  const canvas = page.locator('#game-canvas')
+  await expect(canvas).toHaveAttribute('data-first-person-hand', 'arm')
+  await page.keyboard.press('F5')
+  await expect(canvas).toHaveAttribute('data-first-person-hand', 'hidden')
 })

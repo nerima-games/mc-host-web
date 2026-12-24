@@ -50,6 +50,7 @@ import {
   RedstoneWorldRuntimeLayer,
   type RedstoneWorldRuntimeService,
 } from '@nerima-games/mx-redstone'
+import { atlasMipLevels } from './atlas-mipmaps'
 import {
   horizontalListenerForward,
   makePlacementAudioLatch,
@@ -76,7 +77,7 @@ import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './
 import type { SessionRoute } from './session-navigation'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 
-type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number }>
+type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean }>
 
 /**
  * The boot-level constants the browser host and the platform-adapters factory
@@ -177,6 +178,7 @@ export type PlatformAdapters = {
   readonly worldRenderer: WorldRenderer
   readonly advanceRenderFrame: (frame: RenderFrameInput) => Effect.Effect<void>
   readonly bindDebugOverlayToggle: (toggle: () => void) => () => void
+  readonly bindPerspectiveToggle: (toggle: () => void) => () => void
 }
 
 type RenderFrameInput = Readonly<{
@@ -325,6 +327,21 @@ export const makePlatformAdapters = async (deps: {
     return () => canvas.removeEventListener('keydown', handleKey)
   }
 
+  // F5 reloads the page, so it is only taken over while the game holds the input.
+  // It is read on the window because closing a screen leaves the focus off the
+  // canvas, and Shift or Control may be held to sneak or sprint.
+  const bindPerspectiveToggle = (toggle: () => void): (() => void) => {
+    const handleKey = (event: KeyboardEvent): void => {
+      if (event.code !== 'F5' || event.altKey || event.metaKey) return
+      if (!allowsPointerLock()) return
+      // A held key repeats, and a repeat would reload the page too.
+      event.preventDefault()
+      if (!event.repeat) toggle()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }
+
   // Built ONCE, into a Context, and then provided as a Context rather than as a
   // Layer. `mx-multiplayer/stages/registration.ts` records why this matters:
   // "providing `Layer.effect` twice builds two services" — and two
@@ -370,11 +387,12 @@ export const makePlatformAdapters = async (deps: {
   )
   atlasTexture.magFilter = THREE.NearestFilter
   atlasTexture.minFilter = THREE.NearestMipmapLinearFilter
-  atlasTexture.generateMipmaps = true
+  atlasTexture.mipmaps = atlasMipLevels({ data: atlasData, width: terrainAtlas.width, height: terrainAtlas.height })
+  atlasTexture.generateMipmaps = false
   atlasTexture.needsUpdate = true
   canvas.setAttribute(
     'data-atlas-filtering',
-    atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.generateMipmaps
+    atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.mipmaps.length > 1
       ? 'nearest-mipmap-linear'
       : 'nearest',
   )
@@ -445,13 +463,13 @@ export const makePlatformAdapters = async (deps: {
       object.renderOrder = ARM_RENDER_ORDER
     })
   }
-  let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0 })
+  let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0, firstPerson: true })
   const drawHeldTool = () => Effect.suspend(() => {
     const { clientWidth, clientHeight } = canvas
-    const held = readHeldTool()
-    const showsArm = held.view.kind === 'none'
+    const { firstPerson: isFirstPerson, ...held } = readHeldTool()
+    const showsArm = isFirstPerson && held.view.kind === 'none'
     firstPerson.cameraObject.visible = showsArm
-    const hand = showsArm ? 'arm' : held.view.kind
+    const hand = !isFirstPerson ? 'hidden' : showsArm ? 'arm' : held.view.kind
     if (canvas.getAttribute('data-first-person-hand') !== hand) canvas.setAttribute('data-first-person-hand', hand)
     return Effect.fromResult(heldTool.update({
       ...held,
@@ -577,5 +595,6 @@ export const makePlatformAdapters = async (deps: {
     worldRenderer,
     advanceRenderFrame,
     bindDebugOverlayToggle,
+    bindPerspectiveToggle,
   }
 }

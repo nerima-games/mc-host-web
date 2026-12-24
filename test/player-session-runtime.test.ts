@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { decodeRenderEntities, resolveEntityModel } from '@nerima-games/mc-render'
@@ -133,6 +133,9 @@ describe('player session runtime', () => {
   })
 
   it('turns and walks a moving mob toward its model front and holds the walk between ticks', () => {
+    let nowMs = 1_000
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => nowMs)
+    onTestFinished(() => { clock.mockRestore() })
     let at = point(0, 65, 0)
     let synced: Parameters<PlayerSessionRuntimeContext['syncEntities']>[0] = []
     const runtime = createPlayerSessionRuntime(sessionContext({
@@ -160,8 +163,11 @@ describe('player session runtime', () => {
     expect(tnt).not.toHaveProperty('animation')
     expect(tnt).not.toHaveProperty('facingRadians')
 
-    for (let unmoved = 1; unmoved < 12; unmoved += 1) sync()
-    expect(synced[0]).toHaveProperty('animation')
+    // The hold is time, so the number of frames drawn within it changes nothing.
+    for (let frame = 0; frame < 100; frame += 1) sync()
+    nowMs += 199
+    expect(sync()[0]).toHaveProperty('animation')
+    nowMs += 1
     expect(sync()[0]).not.toHaveProperty('animation')
     expect(synced[0]).toMatchObject({ facingRadians: -Math.PI / 2 })
   })

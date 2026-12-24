@@ -109,6 +109,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   const owners = await Effect.runPromise(Effect.fromResult(gameplay.gameplayOwnerRegistrations({
     playerPose: Effect.runSync(generated.player.pose),
@@ -342,6 +344,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     canUse: false,
     useTriggered: false,
     useHeld: false,
+    dropRequest: undefined,
     looked: false,
   }
   const movement: H5aMovementResult = {

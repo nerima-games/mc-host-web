@@ -75,8 +75,9 @@ jobs:
     strategy:
       # A failing shard must not cancel the others, or its results are lost.
       fail-fast: false
-      # One shard per S group, and `other` for every remaining spec. S02a alone
-      # outlasts one job, so its tests are dealt across several.
+      # One shard per S group, `t1-*` for the lanes under exec/t1, and `other`
+      # for every remaining spec. S02a alone outlasts one job, so its tests are
+      # dealt across several; the T1 lanes are dealt across several by file.
       # test/catalog-shards.test.ts checks that each spec is run exactly once.
       matrix:
         include:
@@ -107,8 +108,20 @@ jobs:
           - shard: s12-s17
             specs: "catalog/exec/s1[2-7]"
             options: ""
+          - shard: t1-1
+            specs: "catalog/exec/t1/"
+            options: "--shard=1/4"
+          - shard: t1-2
+            specs: "catalog/exec/t1/"
+            options: "--shard=2/4"
+          - shard: t1-3
+            specs: "catalog/exec/t1/"
+            options: "--shard=3/4"
+          - shard: t1-4
+            specs: "catalog/exec/t1/"
+            options: "--shard=4/4"
           - shard: other
-            specs: "catalog/exec/(?!s0[1-9]|s1[0-7])"
+            specs: "catalog/exec/(?!s0[1-9]|s1[0-7]|t1/)"
             options: ""
     steps:
       - name: Checkout
@@ -286,7 +299,7 @@ jobs:
           reports=(
             reports/nightly-report-nightly/nightly.json
           )
-          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s01-s08 s09-s11 s12-s17 other; do
+          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s01-s08 s09-s11 s12-s17 t1-1 t1-2 t1-3 t1-4 other; do
             reports+=("reports/nightly-report-catalog-${shard}/catalog.json")
           done
           for shard in 1 2 3 4; do
