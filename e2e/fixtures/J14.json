@@ -752,13 +752,14 @@
       "seq": 2,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-j14",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J14 At The Portal Frames",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -974,8 +975,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2201,
-          "checksum": "039790a7"
+          "byteLength": 2223,
+          "checksum": "3515541c"
         }
       }
     }

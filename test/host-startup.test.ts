@@ -110,7 +110,7 @@ describe('host startup', () => {
     expect({ x: feet.x, z: feet.z }).toEqual({ x: 0.5, z: 0.5 })
   })
   it('keeps the origin column as the start of a saved world', async () => {
-    const loaded = Option.some({ state: { seed: DEFAULT_SEED, entities: EMPTY_ENTITY_ROSTERS } })
+    const loaded = Option.some({ state: { seed: DEFAULT_SEED, entities: EMPTY_ENTITY_ROSTERS }, chunks: [] })
     expect(await startingFeetPosition(loaded as Parameters<typeof initializeHostWorld>[0]['loadedSession'], DEFAULT_SEED))
       .toEqual({ x: 0.5, y: surfaceHeightAt(NoiseSeed(DEFAULT_SEED), BlockAxis(0), BlockAxis(0)) + 1, z: 0.5 })
   })
