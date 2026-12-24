@@ -1,11 +1,19 @@
 import {
   PROJECTILE_REPLICATED_OWNER_ID,
   ProjectileServiceSnapshotSchema,
+  type ReplicatedOwnerUnknown,
   type WorldCommitCoordinatorApi,
 } from '@nerima-games/mc-sim'
-import { Effect } from 'effect'
+import { Effect, type Schema } from 'effect'
 
 type MobProjectileVisual = Readonly<{ kind: string; itemId?: 'fire_charge' | 'potion_of_poison' | 'shulker_shell' }>
+
+type MobProjectileDescriptor = MobProjectileVisual & Readonly<{
+  id: string
+  category: 'item'
+  feetPosition: Readonly<{ x: number; y: number; z: number }>
+  facingRadians: number
+}>
 
 // The third segment of an mx-gameplay mob projectile id names what was fired.
 const VISUALS: Readonly<Record<string, MobProjectileVisual>> = {
@@ -24,7 +32,7 @@ const VISUALS: Readonly<Record<string, MobProjectileVisual>> = {
 export const mobProjectileRenderDescriptors = (
   coordinator: Pick<WorldCommitCoordinatorApi, 'snapshot'>,
   dimension: string,
-) => Effect.map(
+): Effect.Effect<ReadonlyArray<MobProjectileDescriptor>, Schema.SchemaError | ReplicatedOwnerUnknown> => Effect.map(
   coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema),
   ({ state }) => state.projectiles.flatMap((record) => {
     const [namespace, group, type] = String(record.id).split(':')
