@@ -1431,6 +1431,7 @@ const bootGame = async (
     swimmingHud,
     documentBody: document.body,
     touchAvailable,
+    getLanguage: () => playerSettingsWrites.applied.language,
     isOverlayOpen: gameplayOverlay.isOpen,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
