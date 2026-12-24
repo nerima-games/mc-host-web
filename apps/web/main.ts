@@ -211,6 +211,7 @@ import { makeStructureChunkLoader } from './structure-markers'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
 import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
+import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
@@ -1378,11 +1379,13 @@ const bootGame = async (
     return heldToolScale
   })
   let heldToolView: HeldToolViewEncoded = { kind: 'none' }
+  let interactionView: InteractionView = { heldItem: undefined, target: undefined }
   adapters.setReadHeldTool(() => ({
     // The held tool is drawn on the camera, so only the first-person view has a hand to hold it.
     view: perspective.current() === 'first' ? heldToolView : { kind: 'none' },
     spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS,
     firstPerson: perspective.current() === 'first',
+    interaction: interactionView,
   }))
   const refreshHeldTool = Effect.gen(function* () {
     const player = yield* world.player.snapshot
@@ -1400,6 +1403,15 @@ const bootGame = async (
       getWorldSpawn: getCompassSpawn,
     }))
     const presentation = heldToolPresentation(observation, dimension)
+    const targeted = yield* targetedBlock()
+    interactionView = {
+      heldItem: heldSlotIndex === undefined ? undefined : storage.inventory.slots[heldSlotIndex]?.item,
+      target: targeted === undefined ? undefined : interactionTargetOf(
+        yield* Effect.fromResult(blockPositionOfPosition(targeted.position)),
+        BlockId(targeted.block),
+        inputState.miningProgress.get(),
+      ),
+    }
     heldToolView = presentation.render
     heldToolScale = presentation.fovScale
     heldToolSensitivityScale = presentation.sensitivityScale

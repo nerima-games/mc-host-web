@@ -1,0 +1,99 @@
+import { expect, test, type Page } from '@playwright/test'
+import { PNG } from 'pngjs'
+
+import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
+import { callQa } from '../helpers/qa'
+import { startGameSession } from '../helpers/session'
+import { recordStateChanges, setBlock, startWorld, stateChangesOf, travel } from '../helpers/world'
+
+// The front face of a block 1.5 blocks away, seen by the 75 degree camera on a 1280x720 canvas.
+const FACE = { x: 470, y: 230, width: 340, height: 340 }
+// mc-render draws the outline in #fff5d6.
+const OUTLINE = [255, 245, 214] as const
+const EDGE_PIXELS = 313
+
+const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await page.screenshot({ clip: FACE }))
+
+const countPixels = (image: PNG, matches: (offset: number) => boolean): number => {
+  let count = 0
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      const besideCrosshair = Math.abs(FACE.x + x - 640) < 60 && Math.abs(FACE.y + y - 360) < 60
+      if (!besideCrosshair && matches((y * image.width + x) * 4)) count += 1
+    }
+  }
+  return count
+}
+
+const outlinePixels = (image: PNG): number => countPixels(image, (offset) =>
+  OUTLINE.every((level, channel) => Math.abs(image.data[offset + channel]! - level) <= 12))
+
+/** Stands the player above the terrain, 1.5 blocks in front of one block. */
+const faceBlock = async (page: Page, block: string): Promise<{ readonly look: (yawRadians: number) => Promise<void> }> => {
+  const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
+  const x = Math.floor(pose.feetPosition.x / 16) * 16 + 8
+  const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
+  await setBlock(page, { block: 'stone', x, y: 200, z })
+  await setBlock(page, { block, x, y: 202, z: z - 2 })
+  const look = (yawRadians: number): Promise<void> =>
+    travel(page, { x: x + 0.5, z: z + 0.5, pose: { y: 201, yawRadians, pitchRadians: 0 } })
+  await look(0)
+  return { look }
+}
+
+test.use({ baseURL: E2E_DEBUG_BASE_URL })
+
+test('outlines the block under the crosshair and nothing else', { tag: '@audit:RN4/block-outline' }, async ({ page }, testInfo) => {
+  await startWorld(page, `outline-${crypto.randomUUID()}`)
+  const { look } = await faceBlock(page, 'end_stone')
+
+  await expect.poll(async () => outlinePixels(await faceOf(page)), { message: 'the four edges of the face are drawn' })
+    .toBeGreaterThan(EDGE_PIXELS * 2)
+  await testInfo.attach('aimed', { body: await page.screenshot(), contentType: 'image/png' })
+
+  await look(Math.PI)
+  await expect.poll(async () => outlinePixels(await faceOf(page)), { message: 'no outline without a target' })
+    .toBeLessThan(EDGE_PIXELS / 4)
+
+  recordStateChanges(testInfo, await stateChangesOf(page))
+})
+
+test('the cracks grow while the block is mined and leave when the mining stops', { tag: '@audit:RN4/break-cracks' }, async ({ page }, testInfo) => {
+  await startGameSession(page, `cracks-${crypto.randomUUID()}`)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await faceBlock(page, 'end_stone')
+  const canvas = page.locator('#game-canvas')
+  await expect.poll(async () => outlinePixels(await faceOf(page))).toBeGreaterThan(EDGE_PIXELS * 2)
+  await expect(canvas).toHaveAttribute('data-crack-stage', '0')
+  const whole = await faceOf(page)
+  const crackPixels = async (): Promise<number> => {
+    const image = await faceOf(page)
+    return countPixels(image, (offset) =>
+      [0, 1, 2].some((channel) => Math.abs(image.data[offset + channel]! - whole.data[offset + channel]!) > 24))
+  }
+
+  await canvas.hover()
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => document.querySelector('#game-canvas') })
+    document.dispatchEvent(new Event('pointerlockchange'))
+  })
+  await page.mouse.down({ button: 'left' })
+  let previous = 0
+  try {
+    for (const stage of [2, 4, 6]) {
+      await expect.poll(async () => Number(await canvas.getAttribute('data-crack-stage')), { intervals: [50], timeout: 60_000 })
+        .toBeGreaterThanOrEqual(stage)
+      const drawn = await crackPixels()
+      expect(drawn, `more cracks at stage ${String(stage)}`).toBeGreaterThan(previous)
+      previous = drawn
+      await testInfo.attach(`stage ${String(stage)}`, { body: await page.screenshot(), contentType: 'image/png' })
+    }
+  } finally {
+    await page.mouse.up({ button: 'left' })
+  }
+
+  await expect(canvas).toHaveAttribute('data-crack-stage', '0')
+  await expect.poll(crackPixels).toBeLessThan(previous / 4)
+
+  recordStateChanges(testInfo, await stateChangesOf(page))
+})
