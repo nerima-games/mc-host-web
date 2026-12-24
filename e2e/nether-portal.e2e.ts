@@ -127,10 +127,12 @@ type FortressSnapshot = Readonly<{
 test('spawns blazes and wither skeletons in a generated fortress', { tag: CATALOG_TAGS.concat('@ledger:worldgen/nether') }, async ({ page }) => {
   // Hard, for the largest hostile population: mobs of the open Nether take places from it too.
   await startWorld(page, `fortress-${crypto.randomUUID()}`, 'hard')
-  // The north corridor of the fortress centred on (80, 159) in the host's fixed world seed, more than 16 blocks
-  // from its spawner, whose blazes would otherwise fill the population. `enterNether` keeps the coordinates,
-  // and the same cell is solid rock in the Overworld, so the player cannot fall first.
-  await travel(page, { x: 80, z: 140, pose: { y: 49, yawRadians: 0, pitchRadians: 0 } })
+  // The east corridor of the fortress centred on (80, 159). A software renderer loads one chunk
+  // around the player: from here that holds the chest and the spawner's marker, while the spawner
+  // is more than 16 blocks away and stays asleep. Its blazes would fill the hostile population.
+  // `enterNether` keeps the coordinates, and the same cell is solid rock in the Overworld, so the
+  // player cannot fall first.
+  await travel(page, { x: 100, z: 159, pose: { y: 49, yawRadians: 0, pitchRadians: 0 } })
   await callQa(page, 'gameplay.enterNether')
 
   const seen = new Set<string>()
