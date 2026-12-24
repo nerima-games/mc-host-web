@@ -20,7 +20,6 @@ export const leverKeyOf = (lever: Pick<PersistedLeverState, 'dimension' | 'posit
 export type HostRedstoneState = {
   readonly redstoneDirty: MutableState<boolean>
   readonly leverStates: Map<string, PersistedLeverState>
-  readonly comparatorModes: Map<string, 'compare' | 'subtract'>
   readonly observerInputs: Map<string, number>
   readonly observerPulses: Map<string, number>
   readonly poweredRails: Set<string>
@@ -39,7 +38,6 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
     (Option.isSome(loadedSession) ? loadedSession.value.state.redstone.levers : [])
       .map((lever) => [leverKeyOf(lever), lever]),
   )
-  const comparatorModes = new Map<string, 'compare' | 'subtract'>()
   const observerInputs = new Map<string, number>()
   const observerPulses = new Map<string, number>()
   const poweredRails = new Set<string>()
@@ -65,7 +63,6 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
   return {
     redstoneDirty: createMutableState(true),
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     poweredRails,

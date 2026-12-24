@@ -164,7 +164,6 @@ export type H5cTickContext = {
       readonly position: SessionPosition
     }>
     readonly leverStates: Map<string, PersistedLeverState>
-    readonly comparatorModes: Map<string, 'compare' | 'subtract'>
     readonly poweredRails: Set<string>
     readonly redstoneLampTransitionLog: Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
     readonly pressurePlateObservation: PressurePlateObservation
