@@ -15,6 +15,8 @@ import {
   makeWeatherService,
   maxStackCountForItem,
   witherSkullProjectile,
+  containerIdAt,
+  CONTAINER_STORAGE_SNAPSHOT_VERSION,
   itemStack,
   EntityKind,
   PlayerServiceSnapshotSchema,
@@ -38,6 +40,7 @@ import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { trackChunkLightColor } from '../apps/web/render-lighting'
 import { isDroppedItemPickupEligible } from '../apps/web/dropped-item-pickup'
 import { droppedItemMetadataFromBehaviour } from '../apps/web/dropped-item-metadata'
+import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import { IDLE_BOW_USE, advanceBowUse } from '../apps/web/bow-use'
 import { advanceEyeOfEnderRuntime, initialEyeOfEnderRuntimeState } from '../apps/web/eye-of-ender-runtime'
 import { advanceFootstepRuntime, initialFootstepRuntimeState } from '../apps/web/footstep-runtime'
@@ -1236,6 +1239,36 @@ describe('tick post-frame processing', () => {
       expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
     },
   )
+
+  it('spills a broken chest with the effect of its book', async () => {
+    const harness = await makeContext(cell(false))
+    const world = harness.context.h5a.world
+    const at = blockPosition(1, 64, 1)
+    Effect.runSync(world.inventory.restoreContainerStorage({
+      version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+      containers: [{
+        id: containerIdAt('overworld', at),
+        kind: 'chest',
+        slots: [{ ...mendingBook(), durability: null }, ...Array.from({ length: 26 }, () => null)],
+      }],
+    }))
+    harness.context.h5a.pendingBlockBreakConfirmations.push({
+      dimension: 'overworld',
+      position: at,
+      blockId: Option.getOrThrow(blockIdOf('chest')),
+      slotsBefore: [],
+    })
+
+    runTickPostFrame(inOverworld({ ...harness.context, h5a: { ...harness.context.h5a, containerIdAt } }), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(Effect.runSync(world.entities.snapshot).entities.map((entity) => entity.behaviour)).toMatchObject([
+      { item: 'enchanted_book', itemComponents: { storedEnchantments: STORED_MENDING } },
+    ])
+  })
 
   describe('metadata of emptied inventory slots', () => {
     const sharpSword: gameplay.EnchantedItem = {

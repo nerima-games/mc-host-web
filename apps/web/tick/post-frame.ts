@@ -6,6 +6,7 @@ import { addExperience as addVitalsExperience, changed, ExperienceDelta, type It
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { playAudioEvent } from '../audio-runtime'
+import { droppedItemComponentsOf } from '../dropped-item-metadata'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
@@ -386,6 +387,7 @@ export const runTickPostFrame = (
               entityManager,
               drained.items.map((stack, index) => ({
                 ...stack,
+                ...droppedItemComponentsOf(stack),
                 at,
                 ...(slotMetadata[index]?.customName === undefined
                     && slotMetadata[index]?.enchantedItem === undefined

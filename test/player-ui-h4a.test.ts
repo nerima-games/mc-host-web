@@ -28,7 +28,7 @@ import {
   type EnchantedItem,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
-import type { DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
+import { droppedItemComponentsOf, type DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
 import { StorageError } from '@nerima-games/mc-save'
 import { DEFAULT_PLAYER_SETTINGS } from '../apps/web/settings'
 import { SESSION_SAVE_FAILURE_MESSAGE, SESSION_SAVE_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-save-coordinator'
@@ -994,6 +994,7 @@ describe('H4a player UI', () => {
         at: { x: 4.5, y: 65, z: -2.25 },
         durability: { current: 1500, max: 1561 },
         eligibleFromFrame: 41,
+        ...droppedItemComponentsOf(Result.getOrThrow(itemStack('diamond_pickaxe', 1))),
       },
       {
         item: 'stone',
@@ -1001,6 +1002,7 @@ describe('H4a player UI', () => {
         at: { x: 4.5, y: 65, z: -2.25 },
         durability: null,
         eligibleFromFrame: 41,
+        ...droppedItemComponentsOf(Result.getOrThrow(itemStack('stone', 1))),
       },
     ])
     expect([...droppedItemMetadata.entries()]).toStrictEqual([

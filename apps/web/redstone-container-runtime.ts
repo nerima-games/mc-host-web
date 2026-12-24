@@ -43,7 +43,7 @@ import {
 } from '@nerima-games/mx-gameplay'
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
-import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { droppedItemComponentsOf, type DroppedItemMetadata } from './dropped-item-metadata'
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
@@ -502,6 +502,7 @@ export const makeRedstoneContainerRuntime = (
       spawnDroppedItems(world.entities, [
         {
           ...extracted.stack,
+          ...droppedItemComponentsOf(extracted.stack),
           at: worldPosition(PositionAxis(position.x + 0.5), PositionAxis(position.y + 0.5), PositionAxis(position.z - 0.25)),
           ...(metadata.customName === undefined &&
           metadata.enchantedItem === undefined

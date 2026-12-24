@@ -51,6 +51,7 @@ import {
   type RedstoneDimensionChunkContext,
 } from '../apps/web/redstone-container-runtime'
 import type { DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
+import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import type { PersistedLeverState } from '../apps/web/session-persistence'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
 
@@ -825,6 +826,36 @@ describe('redstone container runtime', () => {
       }
       expect(deleted).toEqual(count === 1 ? [metadataKey] : [])
       expect(harness.sessionDirtyCalls()).toBe(1)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each(['dispenser', 'dropper'] as const)('%s keeps the effect of an ejected book', async (kind) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const position = { x: 8, y: 64, z: 8 }
+      const runtime = makeRedstoneContainerRuntime(harness.runtimeContext)
+      await Effect.runPromise(harness.world.chunkStore.setBlock(
+        blockPosition(position.x, position.y, position.z),
+        blockIdOf(kind),
+      ))
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [{
+          id: containerIdAt(harness.dimension, position),
+          kind,
+          slots: [{ ...mendingBook(), durability: null }, ...Array.from({ length: 8 }, () => null)],
+        }],
+      }))
+
+      if (kind === 'dispenser') runtime.applyDispenserTrigger(harness.dimension, position)
+      else runtime.applyDropperTrigger(harness.dimension, position)
+
+      const roster = await Effect.runPromise(harness.world.entities.snapshot)
+      expect(roster.entities.map((entity) => entity.behaviour)).toMatchObject([
+        { item: 'enchanted_book', itemComponents: { storedEnchantments: STORED_MENDING } },
+      ])
     } finally {
       await harness.close()
     }

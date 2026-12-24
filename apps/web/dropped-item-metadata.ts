@@ -1,13 +1,23 @@
 import {
   isDroppedItemBehaviour,
+  type DroppedItemSpawn,
   type EnchantedItem,
 } from '@nerima-games/mx-gameplay'
+import type { ItemStack } from '@nerima-games/mc-sim'
 
 import { persistedItemDropMetadata } from './session-persistence'
 
 export type DroppedItemMetadata = {
   readonly customName?: string
   readonly enchantedItem?: EnchantedItem
+}
+
+/** A spawn takes `customName` and `enchantments` as its own fields, so they are not part of `itemComponents`. */
+export const droppedItemComponentsOf = (
+  { components }: Pick<ItemStack, 'components'>,
+): Required<Pick<DroppedItemSpawn, 'itemComponents'>> => {
+  const { customName: _customName, enchantments: _enchantments, ...itemComponents } = components
+  return { itemComponents }
 }
 
 export const droppedItemMetadataFromBehaviour = (behaviour: unknown): DroppedItemMetadata => {
