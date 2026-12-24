@@ -276,6 +276,7 @@ export const createPlayerUiRuntimeHarness = (
     swimmingHud: swimmingHud as unknown as HTMLElement,
     documentBody: body as unknown as HTMLElement,
     touchAvailable: false,
+    getLanguage: () => 'ja',
     isOverlayOpen: () => false,
     inventoryPresentations: {
       player: { label: 'Player inventory', width: 2, height: 2 },

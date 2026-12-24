@@ -1,5 +1,6 @@
 import type { BlockReading } from './block-reading'
 import { endPortalClearance } from './end-portal-clearance'
+import { itemDisplayNameOptionsFor } from './item-icons'
 import { type MutableState } from './mutable-state'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
@@ -107,6 +108,7 @@ import {
   type ChestStorageSlotTarget,
   type FurnaceSlotId,
   type InventoryInteractionTarget,
+  type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { chestStorageSlotCount } from './redstone-container-runtime'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
@@ -252,6 +254,7 @@ export type PlayerUiRuntimeContext = {
   readonly swimmingHud: HTMLElement
   readonly documentBody: Pick<HTMLElement, 'setAttribute'>
   readonly touchAvailable: boolean
+  readonly getLanguage: () => UiLanguage
   readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
@@ -628,6 +631,7 @@ export const createPlayerUiRuntime = (
     context.inventoryView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? 'none' : '')
     context.furnaceView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? '' : 'none')
     const selectedHotbarIndex = context.getSelectedHotbarIndex()
+    const itemNames = itemDisplayNameOptionsFor(context.getLanguage())
     const selectedStack = storage.inventory.slots[selectedHotbarIndex]
     const selectedSlotKey = String(selectedHotbarIndex)
     const selectedSlot = selectedStack == null
@@ -689,7 +693,7 @@ export const createPlayerUiRuntime = (
         name: anvilName,
         levelCost,
         rejectionReason,
-      }), { focusedTarget: 'name', status: context.getAnvilStatus() })
+      }, itemNames), { focusedTarget: 'name', status: context.getAnvilStatus() })
       return
     }
     if (context.getInventoryMode() === 'enchanting') {
@@ -728,7 +732,7 @@ export const createPlayerUiRuntime = (
         lapis: lapis > 0 ? { itemId: 'lapis_lazuli', count: lapis } : undefined,
         offers: offerSnapshots,
       }
-      context.enchantingView.render(enchantingTableViewModel(snapshot), {
+      context.enchantingView.render(enchantingTableViewModel(snapshot, itemNames), {
         focusedTarget: 'offer-1',
         status: Result.isFailure(offers)
           ? offers.failure._tag
@@ -765,7 +769,7 @@ export const createPlayerUiRuntime = (
         playerInventory: playerSlots,
         cursor: selectedStack,
         selectedSlot: chestSelected,
-      }), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
+      }, itemNames), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
       return
     }
     if (context.getInventoryMode() === 'furnace') {
@@ -795,7 +799,7 @@ export const createPlayerUiRuntime = (
         burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
           ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
           : 0,
-      }), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
+      }, itemNames), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
     const inventoryModel = inventoryViewModel({
@@ -816,7 +820,7 @@ export const createPlayerUiRuntime = (
         result: draft.preview,
       },
       mergeableSlotIndices: undefined,
-    })
+    }, itemNames)
     const interaction = {
       focused: context.getInventoryFocus(),
       status: interactionStatus(),
