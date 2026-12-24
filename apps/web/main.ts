@@ -2096,7 +2096,7 @@ const bootGame = async (
   // they can be picked up (`eligibleFromFrame`, named before the split).
   hostLoading.onStart((event) => {
     markHostRunning(document.body)
-    if (multiplayer === undefined) worldVisit.begin(hostDifficulty.sessionMetadata, storageContext)
+    if (multiplayer === undefined) worldVisit.begin(hostDifficulty.sessionMetadata(), storageContext)
     if (!event.isTrusted) return
     canvas.focus({ preventScroll: true })
     adapters.enterGame(event)

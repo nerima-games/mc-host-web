@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 
-import { startWorld } from '../../helpers/screens'
+import { freezeScreen, startWorld } from '../../helpers/screens'
 import { autoStartSessions } from '../../helpers/session'
 import { createWorldFromTitle, HOST_WORLD_SEED, openWorldList, worldRow } from '../../helpers/title'
 import type { ScreenEntry } from '../catalog'
@@ -172,6 +172,7 @@ export const LANE_A: readonly ScreenEntry[] = [
   entryScreen('S04', 'default', 'Create a world and wait until it is ready to start.', async (page) => {
     await createWorld(page)
     await expect(page.getByTestId('btn-S04-start')).toBeVisible({ timeout: 30_000 })
+    await freezeScreen(page)
   }, { root: '[data-screen="S04"][data-screen-state="ready"]' }),
   entryScreen('S15', 'idle', 'Open Multiplayer and fill in a server and a name.', (page) => openJoin(page, 'example.test:25565'), { tweaks: { status: 'idle' } }),
   entryScreen('S15', 'connecting', 'Join a server that never answers.', async (page) => {
