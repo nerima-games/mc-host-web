@@ -50,10 +50,10 @@ describe('multiplayer WebSocket URL validation', () => {
 
 describe('multiplayer server addresses', () => {
   it.each([
-    ['play.example:8787', 'https://game.example', 'wss://play.example:8787/'],
-    ['localhost:8787', 'https://game.example', 'wss://localhost:8787/'],
-    ['localhost:8787', 'http://127.0.0.1:5173', 'ws://localhost:8787/'],
-    [' play.example ', 'http://localhost:5173', 'wss://play.example/'],
+    ['play.example:8787', 'https://game.example', 'wss://play.example:8787/ws'],
+    ['localhost:8787', 'https://game.example', 'wss://localhost:8787/ws'],
+    ['localhost:8787', 'http://127.0.0.1:5173', 'ws://localhost:8787/ws'],
+    [' play.example ', 'http://localhost:5173', 'wss://play.example/ws'],
   ])('reads %s typed on %s as %s', (address, page, expected) => {
     const result = multiplayerServerUrl(address, page)
     expect(result.ok && result.url.href).toBe(expected)
