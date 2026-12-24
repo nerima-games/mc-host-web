@@ -942,6 +942,7 @@ const bootGame = async (
   const {
     syncRedstoneSnapshot,
     containerIdForStorageBlock,
+    transferContainerItem,
     applyHopperTransfer,
     applyDispenserTrigger,
     applyDropperTrigger,
@@ -1595,7 +1596,7 @@ const bootGame = async (
     getFurnaceStatus: storageFocusState.furnaceStatus.get,
     getInventoryFocus: inventoryInteractionState.inventoryFocus.get,
     getActiveChestContainer: (containerId) => Effect.runSync(world.inventory.containerSnapshot(containerId)),
-    transferContainerItem: (request) => world.inventory.transferContainerItem(request),
+    transferContainerItem,
     containerMetadataKey,
     sameItemMetadata,
     copyItemMetadata,

@@ -415,6 +415,7 @@ export const runTickPostFrame = (
             })
           }
           deleteContainerMetadata(id)
+          h5aState.redstoneDirty.set(true)
           markSessionDirty()
         }
         if (activeChestId === id && h5aState.inventoryOpen.get() && readInventoryMode() === 'chest') {

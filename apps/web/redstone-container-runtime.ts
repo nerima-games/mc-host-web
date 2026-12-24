@@ -269,6 +269,11 @@ export const makeRedstoneContainerRuntime = (
     leverKeyOf,
   } = deps
 
+  let comparatorContainers: ReadonlySet<string> = new Set()
+  const containerContentsChanged = (containerId: string): void => {
+    if (comparatorContainers.has(containerId)) setRedstoneDirty(true)
+  }
+
   const syncRedstoneSnapshot = (context: RedstoneDimensionChunkContext): void => {
     const residents = Effect.runSync(snapshotResidentChunks(context.worldgenChunkStore))
     const components: Array<RedstoneComponentSnapshot> = []
@@ -432,6 +437,10 @@ export const makeRedstoneContainerRuntime = (
         pressurePlateOccupancy.delete(key)
       }
     }
+    comparatorContainers = new Set(components.flatMap((component) =>
+      component.kind === 'comparator' && component.inputFrom !== undefined
+        ? [containerIdAt(context.dimension, component.inputFrom)]
+        : []))
     const redstoneRuntime = conductingRedstoneRuntime(deps.redstoneRuntime, context.chunkStore)
     Effect.runSync(redstoneRuntime.syncSnapshot({ dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension), components }))
     setRedstoneDirty(false)
@@ -462,17 +471,26 @@ export const makeRedstoneContainerRuntime = (
   const moveOneContainerItem = (
     sourceContainerId: string,
     destinationContainerId: string,
-  ): boolean => transferOneContainerItem(sourceContainerId, destinationContainerId, {
-    snapshot: (containerId) => Effect.runSync(world.inventory.containerSnapshot(containerId)),
-    move: (input) => Effect.runSync(world.inventory.moveContainerItem(input)),
-    metadataKey: containerMetadataKey,
-    copyMetadata: copyItemMetadata,
-    deleteMetadata: deleteItemMetadata,
-    markSessionDirty,
-  })
+  ): boolean => {
+    const moved = transferOneContainerItem(sourceContainerId, destinationContainerId, {
+      snapshot: (containerId) => Effect.runSync(world.inventory.containerSnapshot(containerId)),
+      move: (input) => Effect.runSync(world.inventory.moveContainerItem(input)),
+      metadataKey: containerMetadataKey,
+      copyMetadata: copyItemMetadata,
+      deleteMetadata: deleteItemMetadata,
+      markSessionDirty,
+    })
+    if (moved) {
+      containerContentsChanged(sourceContainerId)
+      containerContentsChanged(destinationContainerId)
+    }
+    return moved
+  }
 
   const transferContainerItem: RedstoneContainerRuntime['transferContainerItem'] = (request) =>
-    world.inventory.transferContainerItem(request)
+    Effect.tap(world.inventory.transferContainerItem(request), (result) => Effect.sync(() => {
+      if (result._tag === 'Transferred') containerContentsChanged(request.containerId)
+    }))
 
   const applyHopperTransfer = (
     dimension: Dimension,
@@ -512,6 +530,7 @@ export const makeRedstoneContainerRuntime = (
       }),
     )
     if (extraction._tag !== 'Extracted') return
+    containerContentsChanged(containerId)
     const extracted = { ...extraction, stack: withDroppedItemComponents(extraction.stack) }
 
     const metadata = {
