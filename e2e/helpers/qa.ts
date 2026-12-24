@@ -4,13 +4,16 @@ type QaResult =
   | { readonly _tag: 'Success'; readonly value: unknown }
   | { readonly _tag: 'Failure'; readonly error: unknown }
 
+/** Operation input as the transport accepts it: nothing, a count, or a block position. */
+type QaInput = null | number | Readonly<{ x: number; y: number; z: number }>
+
 declare global {
   interface Window {
     __NERIMA_GAMES_QA__?: {
       readonly dispatch: (
         namespace: string,
         operation: string,
-        input: null | number,
+        input: QaInput,
       ) => Promise<QaResult>
       readonly stateChangingQaCommands: number
     }
@@ -20,7 +23,7 @@ declare global {
 export const callQa = <A>(
   page: Page,
   command: string,
-  input: null | number = null,
+  input: QaInput = null,
 ): Promise<A> => page.evaluate(async ({ commandName, commandInput }) => {
   const transport = window.__NERIMA_GAMES_QA__
   if (transport === undefined) throw new Error('missing QA transport')
@@ -44,7 +47,7 @@ export const callQa = <A>(
 export const callQaWithFrames = <A>(
   page: Page,
   command: string,
-  input: null | number = null,
+  input: QaInput = null,
   afterFrames = -1,
 ): Promise<{ frames: number; value: A }> => page.evaluate(async ({ commandName, commandInput, seenFrames }) => {
   while (Number(document.body.getAttribute('data-frames')) <= seenFrames) {

@@ -29,6 +29,20 @@ export const travel = async (
   }, destination)
 }
 
+/** Writes one block of a loaded chunk; only the server at `E2E_DEBUG_BASE_URL` has the command. */
+export const setBlock = async (
+  page: Page,
+  input: { readonly block: string; readonly x: number; readonly y: number; readonly z: number },
+): Promise<void> => {
+  await page.evaluate(async (block) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: { _tag?: string }; error?: unknown }>
+    }
+    const result = await qa.dispatch('world.debug', 'setBlock', block)
+    if (result._tag !== 'Success' || result.value?._tag !== 'Written') throw new Error(`setBlock failed: ${JSON.stringify(result)}`)
+  }, input)
+}
+
 /** Moves the player to a column and reads the chunks loaded around it. */
 export const observeAt = async (page: Page, x: number, z: number): Promise<ReadonlyArray<ObservedColumn>> => {
   await travel(page, { x, z })
