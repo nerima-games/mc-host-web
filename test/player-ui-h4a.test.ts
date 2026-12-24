@@ -616,6 +616,14 @@ describe('pointer lock pause menu', () => {
     expect(state.getPaused()).toBe(true)
   })
 
+  it('shows why a hold paused the session until it is released', () => {
+    const state = makePauseMenu()
+    const release = state.menu.hold('restoring-display')
+    expect(state.errorText()).toBe('画面を復元しています')
+    release()
+    expect(state.errorText()).toBe('')
+  })
+
   it('keeps the world paused after a failed save and allows a successful retry', async () => {
     const state = makePauseMenu(false)
     const cause = new StorageError({ operation: 'put', key: 'mc-compose/session/w/head' })

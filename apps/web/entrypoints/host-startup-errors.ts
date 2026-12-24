@@ -23,7 +23,7 @@ export type HostSessionHooks = {
   /** Fails with the message to show the player. */
   readonly exportWorld: () => Promise<Result.Result<void, string>>
   /** Pauses the game and refuses its input until the returned release is called. */
-  readonly hold: () => () => void
+  readonly hold: (notice?: 'restoring-display') => () => void
 }
 
 export type HostStartupContext = {
@@ -288,10 +288,16 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
 
   const watchContextLoss = (canvas: HTMLCanvasElement): void => {
     let deadline: number | undefined
+    let release: (() => void) | undefined
     canvas.addEventListener('webglcontextlost', () => {
+      release = session?.hold('restoring-display')
       deadline = window.setTimeout(() => crash('context-lost'), CONTEXT_RESTORE_DEADLINE_MS)
     })
-    canvas.addEventListener('webglcontextrestored', () => window.clearTimeout(deadline))
+    canvas.addEventListener('webglcontextrestored', () => {
+      window.clearTimeout(deadline)
+      release?.()
+      release = undefined
+    })
   }
 
   const watchVersion = (): void => {

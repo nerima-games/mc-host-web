@@ -233,6 +233,28 @@ describe('host startup errors', () => {
     expect(late.hold).toHaveBeenCalledOnce()
   })
 
+  it('pauses while the graphics context is lost and crashes only if it stays lost', () => {
+    vi.useFakeTimers()
+    const { startup } = makeStartup()
+    const session = hooks(async () => {})
+    startup.attachSession(session)
+    const canvas = new EventTarget()
+    startup.watchContextLoss(canvas as HTMLCanvasElement)
+
+    canvas.dispatchEvent(new Event('webglcontextlost'))
+    expect(session.hold).toHaveBeenCalledExactlyOnceWith('restoring-display')
+    canvas.dispatchEvent(new Event('webglcontextrestored'))
+    expect(session.release).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(60_000)
+    expect(views.startup?.render).not.toHaveBeenCalled()
+
+    canvas.dispatchEvent(new Event('webglcontextlost'))
+    vi.advanceTimersByTime(60_000)
+    expect(views.startup?.render).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'crash', details: expect.objectContaining({ error: 'context-lost' }),
+    }))
+  })
+
   it.each([
     ['starting', 0],
     ['running', 1],

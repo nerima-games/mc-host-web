@@ -232,6 +232,11 @@ export type PauseSaveQuitFailure = {
   readonly cause: ReadonlyArray<unknown>
 }
 
+const RESTORING_DISPLAY_MESSAGE: Readonly<Record<PlayerSettingsV1['language'], string>> = {
+  ja: '画面を復元しています',
+  en: 'Restoring the display',
+}
+
 type PauseButton = DomInteractiveElement & Pick<HTMLElement, 'getAttribute' | 'hasAttribute'>
 
 export type PlayerPauseContext<Button extends PauseButton> = {
@@ -289,7 +294,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
    * is released, for while a screen covers the game. Releasing leaves the
    * session paused.
    */
-  readonly hold: () => () => void
+  readonly hold: (notice?: 'restoring-display') => () => void
   readonly destroy: () => void
 } => {
   let disposed = false
@@ -534,7 +539,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     },
     reportError,
     clearError,
-    hold: () => {
+    hold: (notice) => {
       if (disposed) return () => {}
       holds += 1
       resumePending = false
@@ -548,11 +553,14 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
         context.pointer.send({ _tag: 'ReleaseForUi' })
         context.document.exitPointerLock()
       }
+      const message = notice === undefined ? undefined : RESTORING_DISPLAY_MESSAGE[context.getPlayerSettings().language]
+      if (message !== undefined) reportError(message)
       let released = false
       return () => {
         if (released) return
         released = true
         holds -= 1
+        if (message !== undefined) clearError()
         context.parent.inert = holds > 0
       }
     },

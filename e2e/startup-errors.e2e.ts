@@ -97,3 +97,23 @@ test('a crash releases the pointer, stops the game, and leads through the save t
   await crash.getByTestId('btn-S30-toTitle').click()
   await expect(page.getByTestId('title-screen')).toBeVisible()
 })
+
+test('a lost graphics context pauses the game until the display is restored', async ({ page }) => {
+  await openFixture(page, 'F03')
+  await lockPointer(page)
+  const lose = await page.evaluateHandle(() => {
+    const extension = document.querySelector<HTMLCanvasElement>('#game-canvas')?.getContext('webgl2')?.getExtension('WEBGL_lose_context')
+    if (extension === null || extension === undefined) throw new Error('WEBGL_lose_context is unavailable')
+    extension.loseContext()
+    return extension
+  })
+
+  await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
+  await expect(page.locator('[data-pause-error]')).toHaveText('画面を復元しています')
+
+  await lose.evaluate((extension) => extension.restoreContext())
+  await expect(page.locator('[data-pause-error]')).toHaveText('')
+  await page.getByTestId('resume-button').click()
+  await expect(page.getByTestId('pause-overlay')).toBeHidden()
+  await expect(page.locator('[data-screen="S30"]')).toBeHidden()
+})
