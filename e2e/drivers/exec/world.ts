@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import type { AutopilotIntent, AutopilotOutcome } from '@nerima-games/mx-gameplay'
+import type { AutopilotIntent, AutopilotObservation, AutopilotOutcome } from '@nerima-games/mx-gameplay'
 
 import { EYE_HEIGHT, ensurePointerLock, feet, horizontalDistance, lookAtPoint, walkTo, type Point } from '../navigate'
 import { autopilotObservation, totalItems } from './observation'
@@ -124,7 +124,17 @@ export const useBlock = async (page: Page, intent: Intent<'UseBlock'>): Promise<
   return { _tag: 'Completed' }
 }
 
-export const useItem = async (page: Page): Promise<AutopilotOutcome> => {
+export type Acted = Readonly<{ outcome: AutopilotOutcome; seen?: AutopilotObservation }>
+
+/** The autopilot takes a thrown eye's bearing from a position it has left the thrower by. */
+const showsThrownEye = ({ entities, pose }: AutopilotObservation): boolean =>
+  entities.some(({ kind, position }) => kind === 'eye_of_ender' && horizontalDistance(pose.feetPosition, position) > 0)
+
+/**
+ * A thrown eye leaves sight within a second, so the observation that shows it is
+ * returned for the next decision instead of being taken again after the click.
+ */
+export const useItem = async (page: Page): Promise<Acted> => {
   await ensurePointerLock(page)
   const here = await feet(page)
   // Aim above the horizon so the click uses the item and not a block behind it.
@@ -132,9 +142,15 @@ export const useItem = async (page: Page): Promise<AutopilotOutcome> => {
   const held = totalItems(await autopilotObservation(page))
   // Food is consumed only while the button stays down.
   await page.mouse.down({ button: 'right' })
-  const used = await eventually(page, async () => totalItems(await autopilotObservation(page)) < held, EFFECT_TIMEOUT_MS)
+  let seen: AutopilotObservation | undefined
+  const used = await eventually(page, async () => {
+    const now = await autopilotObservation(page)
+    if (showsThrownEye(now)) seen = now
+    return totalItems(now) < held
+  }, EFFECT_TIMEOUT_MS)
   await page.mouse.up({ button: 'right' })
-  return used ? { _tag: 'Completed' } : { _tag: 'Failed', reason: 'Unavailable' }
+  const outcome: AutopilotOutcome = used ? { _tag: 'Completed' } : { _tag: 'Failed', reason: 'Unavailable' }
+  return seen === undefined ? { outcome } : { outcome, seen }
 }
 
 /** `Completed` means one swing was made; the autopilot observes again to see what it hit. */
