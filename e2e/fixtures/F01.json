@@ -7,13 +7,14 @@
       "seq": 0,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-f01",
           "revision": "fixture-r1",
           "metadata": {
             "name": "F01 First Steps",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -208,8 +209,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 1844,
-          "checksum": "e741b1c9"
+          "byteLength": 1866,
+          "checksum": "b60d1aca"
         }
       }
     }

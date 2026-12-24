@@ -1,17 +1,73 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Effect, Option, Result, Schema } from 'effect'
-import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldWriteConflict } from '@nerima-games/mc-kernel'
-import { advanceFurnace, emptyFurnaceState, itemStack, type InventoryServiceApi } from '@nerima-games/mc-sim'
+import { Deferred, Effect, Fiber, Option, Result, Schema } from 'effect'
+import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldId, WorldWriteConflict } from '@nerima-games/mc-kernel'
+import {
+  advanceFurnace,
+  emptyFurnaceState,
+  itemStack,
+  makeWorldCommitCoordinator,
+  PlayerServiceSnapshotSchema,
+  type InventoryServiceApi,
+} from '@nerima-games/mc-sim'
 import { advanceTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import {
   createPlayerUiRuntimeHarness,
   FakeElement,
   type PlayerUiRuntimeHarness,
 } from './helpers/player-ui-runtime-harness'
+import {
+  GAMEPLAY_ENTITIES_OWNER_ID,
+  GAMEPLAY_PLAYER_OWNER_ID,
+  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  GAMEPLAY_VITALS_OWNER_ID,
+  gameplayOwnerRegistrations,
+  makeInMemoryWorld,
+  type MobBehaviour,
+} from '@nerima-games/mx-gameplay'
+import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('H4b player UI runtime input paths', () => {
+  // An error screen and a lost graphics context hold the game from DOM events.
+  it('syncs the touch controls while a frame holds the world commit permit', async () => {
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: WorldId('touch-controls-hold-test'),
+      owners: gameplayOwnerRegistrations(),
+    }))
+    const view = await Effect.runPromise(makeOwnerBackedWorld({
+      coordinator,
+      world: await Effect.runPromise(makeInMemoryWorld<MobBehaviour>()),
+      ownerIds: {
+        player: GAMEPLAY_PLAYER_OWNER_ID,
+        playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+        vitals: GAMEPLAY_VITALS_OWNER_ID,
+        entities: GAMEPLAY_ENTITIES_OWNER_ID,
+      },
+    }))
+    // The two health readers as main.ts wires them.
+    const harness = createPlayerUiRuntimeHarness({
+      getPlayerHealthPoints: () => Effect.runSync(view.vitals.view).healthPoints,
+      getSyncedPlayerHealthPoints: () => Effect.runSync(view.syncedVitals).healthPoints,
+    })
+    const reached = Effect.runSync(Deferred.make<void>())
+    const resume = Effect.runSync(Deferred.make<void>())
+    const held = Effect.runFork(coordinator.commitFromSnapshot(
+      GAMEPLAY_PLAYER_OWNER_ID,
+      PlayerServiceSnapshotSchema,
+      () => Effect.andThen(
+        Deferred.succeed(reached, undefined),
+        Effect.andThen(Deferred.await(resume), Effect.fail('released')),
+      ),
+    ))
+    await Effect.runPromise(Deferred.await(reached))
+
+    expect(() => harness.runtime.syncTouchControls()).not.toThrow()
+
+    Effect.runSync(Deferred.succeed(resume, undefined))
+    await Effect.runPromise(Fiber.await(held))
+  })
+
   it('clears active touch look and held input when the window loses focus', () => {
     const harness = createPlayerUiRuntimeHarness()
     const started = advanceTouchLook(TOUCH_LOOK_CONTROLLER_IDLE, 'start', { identifier: 7, clientX: 100, clientY: 80 })

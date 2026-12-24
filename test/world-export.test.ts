@@ -14,6 +14,7 @@ import {
   type SaveSessionInput,
   type SessionState,
 } from '../apps/web/session-persistence'
+import { savedArchive } from './helpers/chunk-archive'
 import {
   exportSession,
   exportSessionSnapshot,
@@ -34,7 +35,7 @@ const newStorage = (): Promise<StorageService> => Effect.runPromise(makeInMemory
 const session = (sessionId: string, revision = 'r1', seed = 42): SaveSessionInput => ({
   sessionId,
   revision,
-  metadata: { name: `World ${sessionId}`, mode: 'survival' },
+  metadata: { name: `World ${sessionId}`, mode: 'survival', difficulty: 'normal' },
   state: sessionState(seed),
   chunks: [dimensionChunk('overworld', 0, 0, 1), dimensionChunk('nether', -1, 2, 2)],
 })
@@ -130,7 +131,7 @@ describe('world export', () => {
     const refusing: StorageService = { ...storage, put: refuse, remove: refuse, commitBatch: refuse }
     let seed = 42
     const coordinator = createSessionSaveCoordinator<SessionState>({
-      initialKnownChunks: session('alpha').chunks,
+      archive: savedArchive(...session('alpha').chunks),
       snapshotResidents: async () => [dimensionChunk('overworld', 0, 0, 7)],
       currentGeneration: () => 0,
       snapshotState: async () => sessionState(seed),
@@ -201,7 +202,7 @@ describe('in-game export action', () => {
     const exportWorldFile = createHostWorldExport({
       capture,
       sessionId: 'alpha',
-      metadata: { name: 'Alpha', mode: 'survival' },
+      metadata: { name: 'Alpha', mode: 'survival', difficulty: 'normal' },
       language: () => 'ja',
       exportedAt: () => exportedAt,
       download,

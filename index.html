@@ -938,6 +938,34 @@
           grid-template-columns: 1fr;
         }
       }
+
+      #quit-root {
+        position: fixed;
+        inset: 0;
+        z-index: 900;
+        overflow: auto;
+      }
+
+      #startup-root,
+      #startup-fallback {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        overflow: auto;
+      }
+
+      #quit-root[hidden],
+      #startup-root[hidden],
+      #startup-fallback[hidden] {
+        display: none;
+      }
+
+      #startup-fallback {
+        padding: 32px 16px;
+        background: #1a1214;
+        color: #f2efe6;
+        text-align: center;
+      }
     </style>
   </head>
   <body data-mc-compose-boot="starting">
@@ -1000,6 +1028,14 @@
     <div id="settings-root" data-testid="settings-root" hidden></div>
     <div id="loading-root"></div>
     <div id="boot-status" role="status" aria-live="polite"></div>
+    <div id="quit-root" hidden></div>
+    <div id="startup-root" hidden></div>
+    <!-- Plain HTML for the one failure mx-ui cannot draw: the game's own script did not load. -->
+    <div id="startup-fallback" role="alert" hidden>
+      <h1>ゲームを読み込めませんでした</h1>
+      <p>ページを再読み込みしてください。 / The game could not be loaded. Please reload the page.</p>
+    </div>
+    <script src="/startup-fallback.js"></script>
     <script type="module" src="/apps/web/main.ts"></script>
   </body>
 </html>
