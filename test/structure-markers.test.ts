@@ -1,11 +1,15 @@
+import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { ChunkCapacity, generatedChunkSource, makeChunkStore, NoiseSeed, type ChunkSource } from '@nerima-games/mc-worldgen'
-import { Effect, Option } from 'effect'
+import { rollStructureLootSlots, structureLootName, structureLootSeed } from '@nerima-games/mc-sim'
+import { ChunkCapacity, generatedChunkSource, makeChunkStore, NoiseSeed, type ChunkSource, type ChunkStoreApi, type Dimension } from '@nerima-games/mc-worldgen'
+import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
+import { Effect, Option, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { createChunkArchive } from '../apps/web/chunk-archive'
 import { makeSessionChunkSource, openSession, saveSession } from '../apps/web/session-persistence'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
+import { fillNewContainer, makeStructureChunkLoader } from '../apps/web/structure-markers'
 import { coordOf, sessionState } from './fixtures/session-state'
 
 const SEED = 20260728
@@ -53,5 +57,136 @@ describe('structure markers', () => {
 
     // The chunk format fills in the End feature fields an overworld chunk is generated without.
     expect(reopened).toEqual({ ...generated, endFeatureIds: [], endFeatureMarkers: [] })
+  })
+})
+
+const CHEST = blockPosition(BlockAxis(135), BlockAxis(6), BlockAxis(200))
+const CHEST_LOOT = rollStructureLootSlots(
+  Result.getOrThrow(structureLootName('stronghold')),
+  Result.getOrThrow(structureLootSeed(`${STRONGHOLD_ID}:135:6:200`)),
+)
+
+const chestWorld = async (options: { readonly saved?: boolean; readonly multiplayer?: boolean } = {}) => {
+  const { inventory } = await Effect.runPromise(makeGeneratedWorld({ seed: SEED, spawnX: 0.5, spawnZ: 0.5 }))
+  const store = await Effect.runPromise(makeChunkStore(generatedChunkSource(NoiseSeed(SEED)), ChunkCapacity(1)))
+  const events: string[] = []
+  const saved = new Set<Dimension>(options.saved === true ? ['overworld'] : [])
+  const loadChunk = makeStructureChunkLoader({
+    inventory,
+    hasSavedChunk: (dimension) => saved.has(dimension),
+    isMultiplayer: () => options.multiplayer === true,
+    markSessionDirty: () => { events.push('dirty') },
+  })
+  const context = (dimension: Dimension, chunkStore: Pick<ChunkStoreApi, 'load'> = store) => ({
+    dimension,
+    chunkStore: { load: (coord: typeof STRONGHOLD_CHUNK) => Effect.suspend(() => {
+      events.push('load')
+      return chunkStore.load(coord)
+    }) },
+  })
+  const load = (dimension: Dimension = 'overworld') => Effect.runPromise(loadChunk(context(dimension), STRONGHOLD_CHUNK))
+  const chest = () => Effect.runPromise(inventory.containerSnapshotAt('overworld', CHEST))
+  return { inventory, store, events, saved, loadChunk, context, load, chest }
+}
+
+describe('stronghold chests', () => {
+  it('are filled when their chunk is generated, after the session is marked dirty', async () => {
+    const world = await chestWorld()
+
+    await world.load()
+
+    expect(CHEST_LOOT.some((slot) => slot !== null)).toBe(true)
+    expect((await world.chest())?.slots).toEqual(CHEST_LOOT)
+    expect(world.events).toEqual(['dirty', 'load'])
+  })
+
+  it('are not refilled once the chunk is saved', async () => {
+    const world = await chestWorld()
+    await world.load()
+    await Effect.runPromise(world.inventory.drainContainer('overworld', CHEST))
+    await Effect.runPromise(world.store.unload(STRONGHOLD_CHUNK))
+    world.saved.add('overworld')
+
+    await world.load()
+
+    expect(await world.chest()).toBeUndefined()
+  })
+
+  it('keep the contents a container already has', async () => {
+    const world = await chestWorld()
+    const slots = CHEST_LOOT.map(() => null)
+    await Effect.runPromise(fillNewContainer(world.inventory, 'overworld', CHEST, slots))
+
+    await world.load()
+
+    expect((await world.chest())?.slots).toEqual(slots)
+  })
+
+  it.each([
+    ['a saved chunk', { saved: true }, 'overworld'],
+    ['a multiplayer world', { multiplayer: true }, 'overworld'],
+    ['the Nether', {}, 'nether'],
+    ['the End', {}, 'end'],
+  ] as const)('are left to the chunk load alone in %s', async (_case, options, dimension) => {
+    const world = await chestWorld(options)
+    const before = await Effect.runPromise(world.inventory.containerStorageSnapshot)
+
+    await world.load(dimension)
+
+    expect(await Effect.runPromise(world.inventory.containerStorageSnapshot)).toEqual(before)
+    expect(world.events).toEqual(['load'])
+  })
+
+  it('ignore the chests of other structures and refuse an unknown loot table', async () => {
+    const world = await chestWorld()
+    const before = await Effect.runPromise(world.inventory.containerStorageSnapshot)
+    const chunk = await Effect.runPromise(world.store.load(STRONGHOLD_CHUNK))
+    const marked = (change: { readonly structureKind?: 'desert-temple'; readonly lootTable?: string }) =>
+      world.context('overworld', { load: () => Effect.succeed({
+        ...chunk,
+        naturalStructureMarkers: chunk.naturalStructureMarkers.map((marker) => ({ ...marker, ...change })),
+      }) })
+
+    await Effect.runPromise(world.loadChunk(marked({ structureKind: 'desert-temple' }), STRONGHOLD_CHUNK))
+    const unknown = await Effect.runPromise(Effect.result(
+      world.loadChunk(marked({ lootTable: 'unknown' }), STRONGHOLD_CHUNK),
+    ))
+
+    expect(Result.isFailure(unknown)).toBe(true)
+    expect(await Effect.runPromise(world.inventory.containerStorageSnapshot)).toEqual(before)
+  })
+
+  it('are saved with their chunk when it loads while a save is being captured', async () => {
+    const world = await chestWorld()
+    let generation = 0
+    const loadChunk = makeStructureChunkLoader({
+      inventory: world.inventory,
+      hasSavedChunk: () => false,
+      isMultiplayer: () => false,
+      markSessionDirty: () => { generation += 1 },
+    })
+    const published: Array<{ readonly containers: number; readonly chunks: number }> = []
+    let loaded = false
+    const coordinator = createSessionSaveCoordinator({
+      initialKnownChunks: [],
+      currentGeneration: () => generation,
+      snapshotState: () => Effect.runPromise(world.inventory.containerStorageSnapshot),
+      // The frame that streams the chunk runs after the state was captured.
+      snapshotResidents: async () => {
+        if (!loaded) {
+          loaded = true
+          await Effect.runPromise(loadChunk(world.context('overworld'), STRONGHOLD_CHUNK))
+        }
+        const chunk = await Effect.runPromise(world.store.snapshot(STRONGHOLD_CHUNK))
+        return chunk === undefined ? [] : [{ dimension: 'overworld' as const, chunk }]
+      },
+      publish: async ({ state, chunks }) => {
+        published.push({ containers: state.containers.length, chunks: chunks.length })
+      },
+    })
+
+    await coordinator.requestSave()
+
+    expect(published).toEqual([{ containers: 1, chunks: 1 }])
   })
 })

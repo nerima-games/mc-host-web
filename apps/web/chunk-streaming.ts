@@ -33,6 +33,7 @@ import type { YieldableError } from 'effect/Cause'
 import { snapshotResidentChunks, type PersistedVillager } from './session-persistence'
 import type { SessionSaveCoordinator } from './session-save-coordinator'
 import type { RenderLightingSnapshot } from './render-lighting'
+import type { StructureChunkLoader, StructureChunkLoadFailure } from './structure-markers'
 
 export type ChunkStreamingContext<
   ChunkStore extends Pick<ChunkStoreApi, 'load' | 'unload'> = Pick<ChunkStoreApi, 'load' | 'unload'>,
@@ -58,6 +59,7 @@ export type DimensionChunkContext = ChunkStreamingContext<ChunkStoreApi, ChunkSt
 export type ChunkStreamingDependencies = {
   readonly streamRadiusChunks: () => number
   readonly activeSeed: number
+  readonly loadChunk: StructureChunkLoader
   readonly canvas: Pick<HTMLCanvasElement, 'setAttribute'>
   readonly coordinator: WorldCommitCoordinatorApi
   readonly villagerResidents: Map<string, PersistedVillager>
@@ -72,7 +74,7 @@ export type ChunkStreamingDependencies = {
 
 // ChunkStoreError covers the unload's ChunkPersistenceError and the village
 // spawn lookup's InvalidNaturalStructureCoordinate.
-export type ChunkStreamingFailure = WorldCommitCoordinatorError | ChunkStoreError
+export type ChunkStreamingFailure = WorldCommitCoordinatorError | ChunkStoreError | StructureChunkLoadFailure
 
 /** How many of the chunks wanted around a position are resident. */
 export type ChunkStreamingProgress = {
@@ -139,7 +141,7 @@ export const makeChunkStreaming = (
           })
 
         for (const chunk of changed.slice(0, loadLimit)) {
-          yield* context.chunkStore.load(chunkCoord(chunk.cx, chunk.cz))
+          yield* dependencies.loadChunk(context, chunkCoord(chunk.cx, chunk.cz))
           let discovered = false
           if (context.dimension === 'overworld') {
             const initial = yield* dependencies.coordinator.snapshot(
