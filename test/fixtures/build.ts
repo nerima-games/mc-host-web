@@ -34,6 +34,7 @@ import {
 import {
   NoiseSeed,
   blockIndex,
+  END_PORTAL_FRAME_OFFSETS,
   generatedChunkSource,
   surfaceHeightAt,
   type ChunkWithBlockStates,
@@ -42,6 +43,7 @@ import {
   SPAWN_PLAYER_VITALS,
   emptyStatusEffectState,
   initialBehaviourOfKind,
+  initialEnderDragonEncounter,
   maxHealthOfKind,
 } from '@nerima-games/mx-gameplay'
 
@@ -69,7 +71,7 @@ const STAGE_MIN_FLOOR_Y = 66
 const REVISION = 'fixture-r1'
 const WORLD_HEIGHT = 256
 
-export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05' | 'J06' | 'J07' | 'J08' | 'J10' | 'J11' | 'J12'
+export type FixtureId = 'F01' | 'F02' | 'F03' | 'F12' | 'F15' | 'F16' | 'J01' | 'J04' | 'J05' | 'J06' | 'J07' | 'J08' | 'J10' | 'J11' | 'J12' | 'J13' | 'J14' | 'J15' | 'J16'
 
 /** One IndexedDB record of the `saves` store, exactly as mc-save's adapter writes it. */
 export type FixtureRecord = {
@@ -108,7 +110,7 @@ export type FixtureManifest = {
 
 type Cell = readonly [x: number, y: number, z: number]
 
-type SceneDimension = 'overworld' | 'nether'
+type SceneDimension = 'overworld' | 'nether' | 'end'
 
 type World = {
   /** Writes one block, in world coordinates, into the edited chunk set. */
@@ -149,13 +151,21 @@ const generatedChunk = (cx: number, cz: number): ChunkWithBlockStates => {
   return { ...generated, blocks, blockStates: Uint32Array.from(blocks, defaultStateCode) }
 }
 
+/** An End chunk with nothing in it: the End sections build their own footing. */
+const emptyChunk = (cx: number, cz: number): ChunkWithBlockStates => {
+  const chunk = generatedChunk(cx, cz)
+  chunk.blocks.fill(blockId('air'))
+  chunk.blockStates.fill(defaultStateCode(blockId('air')))
+  return chunk
+}
+
 export const makeWorld = (originX: number, originZ: number, dimension: SceneDimension = 'overworld'): World => {
   const edited = new Map<string, ChunkWithBlockStates>()
   const chunkAt = (cx: number, cz: number): ChunkWithBlockStates => {
     const key = `${String(cx)},${String(cz)}`
     const known = edited.get(key)
     if (known !== undefined) return known
-    const created = generatedChunk(cx, cz)
+    const created = dimension === 'end' ? emptyChunk(cx, cz) : generatedChunk(cx, cz)
     edited.set(key, created)
     return created
   }
@@ -258,6 +268,9 @@ type Scene = {
   readonly dimension?: SceneDimension
   /** Blocks the scene's floor is raised above the ground; 0 when omitted. */
   readonly lift?: number
+  /** The floor height of a scene built away from the surface. */
+  readonly floorY?: number
+  readonly end?: SessionState['end']
   readonly build: (world: World, floorY: number) => void
 }
 
@@ -303,7 +316,7 @@ const stateOf = (scene: Scene, floorY: number): SessionState => {
       : EMPTY_VILLAGER_STATE,
     brewing: Result.getOrThrow(emptyBrewingState()),
     statusEffects: emptyStatusEffectState(),
-    end: EMPTY_END_STATE,
+    end: scene.end ?? EMPTY_END_STATE,
     ...(scene.bed === undefined ? {} : {
       workstations: {
         enchantmentSeed: 0,
@@ -343,6 +356,25 @@ const F12_PLACED_KINDS: ReadonlyArray<string> = [...MOB_EXHIBIT_KINDS, 'villager
 const CLIFF_HEIGHT = 30
 /** mc-sim counts tick 0 as midnight; this is well after dawn. */
 const MORNING_TICKS = 7_200
+
+/** The centre of the stronghold portal nearest the origin for `WORLD_SEED`; its frames stand at y 6. */
+const STRONGHOLD = { x: 126, y: 6, z: 199 } as const
+
+/** A lit-free hall around the portal: a stone floor under `from`..`to`, and air above it. */
+const hall = (world: World, floorY: number, from: readonly [number, number], to: readonly [number, number]): void => {
+  world.fill([from[0], floorY, from[1]], [to[0], floorY, to[1]], blockId('stone'))
+  world.fill([from[0], floorY + 1, from[1]], [to[0], floorY + 6, to[1]], blockId('air'))
+}
+
+const emptyPortalFrames = (world: World): void => {
+  for (const { dx, dz } of END_PORTAL_FRAME_OFFSETS) {
+    world.set(STRONGHOLD.x + dx, STRONGHOLD.y, STRONGHOLD.z + dz, blockId('end_portal_frame'))
+  }
+}
+
+const endPlatform = (world: World, floorY: number): void => {
+  world.fill([-8, floorY, -8], [8, floorY, 8], blockId('obsidian'))
+}
 
 const SCENES: Readonly<Record<FixtureId, Scene>> = {
   F01: {
@@ -601,6 +633,73 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
       world.fill([5, floorY + 4, 5], [11, floorY + 4, 11], blockId('cobblestone'))
     },
   },
+  // J13 to J16 are built at their real places: the host resolves eye throws and frame
+  // insertions against the stronghold nearest the player.
+  J13: {
+    sessionName: 'J13 Toward The Stronghold',
+    player: { x: 126.5, z: 171.5, yawRadians: Math.PI },
+    items: [stack('ender_pearl', 16), stack('blaze_powder', 16)],
+    entities: [],
+    furnaces: [],
+    ticks: 1000,
+    villagers: false,
+    pad: false,
+    floorY: STRONGHOLD.y - 1,
+    build: (world, floorY) => {
+      hall(world, floorY, [122, 167], [130, 203])
+      emptyPortalFrames(world)
+    },
+  },
+  J14: {
+    sessionName: 'J14 At The Portal Frames',
+    player: { x: 126.5, z: 195.5, yawRadians: Math.PI },
+    items: [stack('eye_of_ender', 13)],
+    entities: [],
+    furnaces: [],
+    ticks: 1000,
+    villagers: false,
+    pad: false,
+    floorY: STRONGHOLD.y - 1,
+    build: (world, floorY) => {
+      hall(world, floorY, [120, 193], [132, 205])
+      emptyPortalFrames(world)
+    },
+  },
+  J15: {
+    sessionName: 'J15 Under The Dragon',
+    player: { x: 0.5, z: 0.5, yawRadians: 0 },
+    items: [stack('diamond_sword', 1)],
+    entities: [],
+    furnaces: [],
+    ticks: 1000,
+    villagers: false,
+    pad: false,
+    dimension: 'end',
+    floorY: 64,
+    build: endPlatform,
+  },
+  J16: {
+    sessionName: 'J16 By The Exit Portal',
+    player: { x: 0.5, z: 3.5, yawRadians: 0 },
+    items: [],
+    entities: [],
+    furnaces: [],
+    ticks: 1000,
+    villagers: false,
+    pad: false,
+    dimension: 'end',
+    floorY: 64,
+    end: {
+      ...EMPTY_END_STATE,
+      dragon: { ...initialEnderDragonEncounter(), phase: 'dead', health: 0, rewardEmitted: true } as SessionState['end']['dragon'],
+      exitPortalMaterialized: true,
+      dragonEggRewarded: true,
+    },
+    build: (world, floorY) => {
+      endPlatform(world, floorY)
+      world.fill([-1, floorY, -1], [1, floorY, 1], blockId('end_portal'))
+    },
+  },
 }
 
 const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
@@ -619,6 +718,10 @@ const USED_BY: Readonly<Record<FixtureId, ReadonlyArray<string>>> = {
   J10: ['J10'],
   J11: ['J11'],
   J12: ['J12'],
+  J13: ['J13'],
+  J14: ['J14'],
+  J15: ['J15'],
+  J16: ['J16'],
 }
 
 const sessionIdOf = (id: FixtureId): string => `fixture-${id.toLowerCase()}`
@@ -652,7 +755,7 @@ const buildFixture = (id: FixtureId): FixtureFile => {
   const world = makeWorld(origin.x, origin.z, scene.dimension ?? 'overworld')
   const groundY = scene.pad
     ? levelPad(world)
-    : surfaceHeightAt(NoiseSeed(WORLD_SEED), BlockAxis(Math.floor(scene.player.x)), BlockAxis(Math.floor(scene.player.z)))
+    : scene.floorY ?? surfaceHeightAt(NoiseSeed(WORLD_SEED), BlockAxis(Math.floor(scene.player.x)), BlockAxis(Math.floor(scene.player.z)))
   const floorY = groundY + (scene.lift ?? 0)
   scene.build(world, floorY)
   const sessionId = sessionIdOf(id)
@@ -660,7 +763,7 @@ const buildFixture = (id: FixtureId): FixtureFile => {
   const records = recordsOf({
     sessionId,
     revision: REVISION,
-    metadata: { name: scene.sessionName, mode: 'survival' },
+    metadata: { name: scene.sessionName, mode: 'survival', difficulty: 'normal' },
     state,
     chunks: world.chunks(),
   })
@@ -672,7 +775,7 @@ const render = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05', 'J06', 'J07', 'J08', 'J10', 'J11', 'J12']
+export const FIXTURE_IDS: ReadonlyArray<FixtureId> = ['F01', 'F02', 'F03', 'F12', 'F15', 'F16', 'J01', 'J04', 'J05', 'J06', 'J07', 'J08', 'J10', 'J11', 'J12', 'J13', 'J14', 'J15', 'J16']
 
 const hostPackages = (): Readonly<Record<string, string>> => {
   const manifest = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {

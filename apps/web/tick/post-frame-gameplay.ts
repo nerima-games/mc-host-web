@@ -72,6 +72,9 @@ import type {
 import { runTickDebugOverlayFrame } from './debug-overlay-frame'
 import type { PersistedVillager } from '../session-persistence'
 
+/** Transitions kept per lamp; a clocked lamp would otherwise grow its log without bound. */
+export const REDSTONE_LAMP_LOG_LIMIT = 8
+
 type Dimension = import('../session-persistence').SessionState['dimension']
 type GameplayItemType = Parameters<typeof import('@nerima-games/mx-gameplay').isPlaceableItem>[0]
 
@@ -992,7 +995,7 @@ export const runTickPostFrameGameplay = (
       const confirmedRead = Effect.runSync(context.chunkStore.getBlock(lampPosition))
       const transitionKey = leverKeyOf({ dimension: transition.dimension as Dimension, position: transition.position })
       redstoneLampTransitionLog.set(transitionKey, [
-        ...(redstoneLampTransitionLog.get(transitionKey) ?? []),
+        ...(redstoneLampTransitionLog.get(transitionKey) ?? []).slice(1 - REDSTONE_LAMP_LOG_LIMIT),
         { lit: transition.lit, writtenBlock: confirmedRead._tag === 'Block' ? confirmedRead.block : null },
       ])
       markSessionDirty()

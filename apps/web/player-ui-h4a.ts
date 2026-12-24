@@ -1,5 +1,6 @@
 import { type MutableState } from './mutable-state'
 import type { SessionModal } from './entrypoints/host-session-overlays'
+import type { HostQuit } from './entrypoints/host-quit'
 import { Result } from 'effect'
 import { type BlockRegistryResolutionFailure, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { addExperience as addVitalsExperience, EQUIPMENT_SLOTS, ExperienceDelta } from '@nerima-games/mc-sim'
@@ -259,6 +260,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly refuseUnsavedQuit: () => boolean
   readonly requestFlush: () => Promise<void>
   readonly drainSettingsWrites: () => Promise<void>
+  readonly quit: Pick<HostQuit, 'start' | 'sessionSaved' | 'abort'>
   readonly document: {
     createElement(tag: 'button'): Button
     createElement(tag: 'input'): DomInputElement
@@ -394,21 +396,51 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     if (Result.isFailure(requested)) failResume(requested.failure)
     else if (requested.success !== undefined) void requested.success.catch(failResume)
   }
+  const hold = (notice?: 'restoring-display'): (() => void) => {
+    if (disposed) return () => {}
+    holds += 1
+    resumePending = false
+    if (context.settingsView.isOpen()) context.settingsView.close()
+    // Not `pause`: it would close an open gameplay screen instead of pausing,
+    // and it refuses a dead player, while a covered game has to stop either way.
+    if (!context.getPaused()) applyPaused(true)
+    render()
+    context.parent.inert = true
+    if (context.document.pointerLockElement === context.canvas) {
+      context.pointer.send({ _tag: 'ReleaseForUi' })
+      context.document.exitPointerLock()
+    }
+    const message = notice === undefined ? undefined : RESTORING_DISPLAY_MESSAGE[context.getPlayerSettings().language]
+    if (message !== undefined) reportError(message)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      holds -= 1
+      if (message !== undefined) clearError()
+      context.parent.inert = holds > 0
+    }
+  }
   const saveAndQuit = (): void => {
     if (disposed || !context.getPaused() || settingsOpen || saveQuitButton.getAttribute('aria-busy') === 'true') return
     if (context.refuseUnsavedQuit()) return
     saveQuitButton.setAttribute('aria-busy', 'true')
     saveQuitButton.setAttribute('disabled', '')
     clearError()
+    // The quit screen covers the menu, and the save must not race the game.
+    const release = hold()
+    context.quit.start()
     // allSettled keeps one result per write: the message names each failed write,
     // and the button stays busy until both have settled.
-    void Promise.allSettled([context.requestFlush(), context.drainSettingsWrites()])
+    void Promise.allSettled([context.requestFlush().then(context.quit.sessionSaved), context.drainSettingsWrites()])
       .then(([session, settings]) => {
         if (disposed) return
         if (session.status === 'fulfilled' && settings.status === 'fulfilled') {
           context.window.location.assign('./')
           return
         }
+        context.quit.abort()
+        release()
         reportError([
           ...(session.status === 'rejected' ? [sessionSaveFailureMessage(session.reason)] : []),
           ...(settings.status === 'rejected' ? [SAVE_AND_QUIT_SETTINGS_FAILURE_MESSAGE] : []),
@@ -495,10 +527,9 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   const handleTab: EventListener = (event) => {
     if (disposed || holds > 0 || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
       || !('code' in event) || event.code !== 'Tab') return
-    const actions = [resumeButton, settingsButton, saveQuitButton].filter((button) => !button.hasAttribute('disabled'))
-    const first = actions[0]
-    const last = actions.at(-1)
-    if (first === undefined || last === undefined) return
+    const actions = [resumeButton, settingsButton, saveQuitButton]
+    const first = resumeButton
+    const last = saveQuitButton
     const active = context.document.activeElement
     const backwards = 'shiftKey' in event && event.shiftKey === true
     const isAction = actions.some((button) => button === active)
@@ -540,31 +571,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     },
     reportError,
     clearError,
-    hold: (notice) => {
-      if (disposed) return () => {}
-      holds += 1
-      resumePending = false
-      if (context.settingsView.isOpen()) context.settingsView.close()
-      // Not `pause`: it would close an open gameplay screen instead of pausing,
-      // and it refuses a dead player, while a covered game has to stop either way.
-      if (!context.getPaused()) applyPaused(true)
-      render()
-      context.parent.inert = true
-      if (context.document.pointerLockElement === context.canvas) {
-        context.pointer.send({ _tag: 'ReleaseForUi' })
-        context.document.exitPointerLock()
-      }
-      const message = notice === undefined ? undefined : RESTORING_DISPLAY_MESSAGE[context.getPlayerSettings().language]
-      if (message !== undefined) reportError(message)
-      let released = false
-      return () => {
-        if (released) return
-        released = true
-        holds -= 1
-        if (message !== undefined) clearError()
-        context.parent.inert = holds > 0
-      }
-    },
+    hold,
     destroy: () => {
       disposed = true
       context.document.removeEventListener('pointerlockchange', pointerLockChanged)
