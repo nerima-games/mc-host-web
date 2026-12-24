@@ -48,6 +48,7 @@ import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
 import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
+import { makeHopperCooldowns, type HopperTick } from './redstone-hopper'
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
@@ -133,6 +134,7 @@ export type RedstoneContainerRuntimeContext = {
   readonly containerMetadataKey: (containerId: string, slot: number) => string
   readonly copyItemMetadata: (source: string, target: string) => void
   readonly deleteItemMetadata: (key: string) => void
+  readonly sameItemMetadata: (left: string, right: string) => boolean
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
   readonly getFramesTotal: () => number
   readonly asBlockPosition: (position: RedstoneBlockPosition) => BlockPosition
@@ -145,7 +147,7 @@ export type RedstoneContainerRuntime = {
     dimension: Dimension,
     position: RedstoneBlockPosition,
   ) => string | undefined
-  readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition) => void
+  readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition, tick: HopperTick) => void
   readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems>>>
   readonly applyDropperTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems>>>
   readonly applyPoweredPistonTransition: (transition: PoweredPistonTransition) => void
@@ -190,6 +192,7 @@ export type ContainerTransferOperations = {
   readonly copyMetadata: (source: string, destination: string) => void
   readonly deleteMetadata: (key: string) => void
   readonly markSessionDirty: () => void
+  readonly sameMetadata: (left: string, right: string) => boolean
 }
 
 export const transferOneContainerItem = (
@@ -201,28 +204,36 @@ export const transferOneContainerItem = (
   const destination = operations.snapshot(destinationContainerId)
   if (source === null || destination === null) return false
 
-  const sourceSlot = source.slots.findIndex((stack) => stack !== null)
-  const destinationSlot = destination.slots.findIndex((stack) => stack === null)
-  if (sourceSlot < 0 || destinationSlot < 0) return false
+  for (const [sourceSlot, stack] of source.slots.entries()) {
+    if (stack === null) continue
+    const sourceMetadataKey = operations.metadataKey(sourceContainerId, sourceSlot)
+    for (const [destinationSlot, occupant] of destination.slots.entries()) {
+      const destinationMetadataKey = operations.metadataKey(destinationContainerId, destinationSlot)
+      const fits = occupant === null || (
+        occupant.item === stack.item
+        && occupant.count < maxStackCountForItem(occupant.item)
+        && operations.sameMetadata(sourceMetadataKey, destinationMetadataKey)
+      )
+      if (!fits) continue
+      const moved = operations.move({
+        sourceContainerId,
+        sourceSlot,
+        destinationContainerId,
+        destinationSlot,
+        count: 1,
+      })
+      if (moved._tag !== 'Moved') continue
 
-  const sourceMetadataKey = operations.metadataKey(sourceContainerId, sourceSlot)
-  const destinationMetadataKey = operations.metadataKey(destinationContainerId, destinationSlot)
-  const moved = operations.move({
-    sourceContainerId,
-    sourceSlot,
-    destinationContainerId,
-    destinationSlot,
-    count: 1,
-  })
-  if (moved._tag !== 'Moved') return false
-
-  operations.copyMetadata(sourceMetadataKey, destinationMetadataKey)
-  const updatedSource = operations.snapshot(sourceContainerId)
-  if (updatedSource?.slots[sourceSlot] === null) {
-    operations.deleteMetadata(sourceMetadataKey)
+      operations.copyMetadata(sourceMetadataKey, destinationMetadataKey)
+      const updatedSource = operations.snapshot(sourceContainerId)
+      if (updatedSource?.slots[sourceSlot] === null) {
+        operations.deleteMetadata(sourceMetadataKey)
+      }
+      operations.markSessionDirty()
+      return true
+    }
   }
-  operations.markSessionDirty()
-  return true
+  return false
 }
 
 export type HopperTransferOperations = {
@@ -243,26 +254,28 @@ const neighbourOf = (position: RedstoneBlockPosition, facing: PistonFacing): Red
   z: position.z + FACING_OFFSET[facing].z,
 })
 
+/** Pushes one item out and pulls one in, as one hopper cycle does; `true` when either moved. */
 export const transferHopperItem = (
   dimension: Dimension,
   position: RedstoneBlockPosition,
   operations: HopperTransferOperations,
   facing: PistonFacing = 'down',
-): void => {
-  if (operations.isMultiplayer()) return
+): boolean => {
+  if (operations.isMultiplayer()) return false
 
   const hopperId = operations.resolveContainerId(dimension, position)
-  if (hopperId === undefined) return
+  if (hopperId === undefined) return false
 
   const outputId = operations.resolveContainerId(dimension, neighbourOf(position, facing))
-  if (outputId !== undefined && operations.moveOneContainerItem(hopperId, outputId)) return
+  const pushed = outputId !== undefined && operations.moveOneContainerItem(hopperId, outputId)
 
   const aboveId = operations.resolveContainerId(dimension, {
     x: position.x,
     y: position.y + 1,
     z: position.z,
   })
-  if (aboveId !== undefined) operations.moveOneContainerItem(aboveId, hopperId)
+  const pulled = aboveId !== undefined && operations.moveOneContainerItem(aboveId, hopperId)
+  return pushed || pulled
 }
 
 export const makeRedstoneContainerRuntime = (
@@ -286,6 +299,7 @@ export const makeRedstoneContainerRuntime = (
     containerMetadataKey,
     copyItemMetadata,
     deleteItemMetadata,
+    sameItemMetadata,
     droppedItemMetadataKey,
     getFramesTotal,
     asBlockPosition,
@@ -294,6 +308,7 @@ export const makeRedstoneContainerRuntime = (
 
   // Which way each hopper, dispenser and dropper pointed at the last sync: their events carry only a cell.
   const outputFacings = new Map<string, PistonFacing>()
+  const runHopper = makeHopperCooldowns()
   const containerSnapshotOf = (containerId: string) => Effect.runSync(world.inventory.containerSnapshot(containerId))
 
   const syncRedstoneSnapshot = (context: RedstoneDimensionChunkContext): void => {
@@ -508,17 +523,22 @@ export const makeRedstoneContainerRuntime = (
     metadataKey: containerMetadataKey,
     copyMetadata: copyItemMetadata,
     deleteMetadata: deleteItemMetadata,
+    sameMetadata: sameItemMetadata,
     markSessionDirty,
   })
 
   const applyHopperTransfer = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
-  ): void => transferHopperItem(dimension, position, {
-    isMultiplayer,
-    resolveContainerId: containerIdForStorageBlock,
-    moveOneContainerItem,
-  }, outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })))
+    tick: HopperTick,
+  ): void => {
+    const key = leverKeyOf({ dimension, position: asBlockPosition(position) })
+    runHopper(key, tick, () => transferHopperItem(dimension, position, {
+      isMultiplayer,
+      resolveContainerId: containerIdForStorageBlock,
+      moveOneContainerItem,
+    }, outputFacings.get(key)))
+  }
 
   const applyItemDropperTrigger = (
     dimension: Dimension,

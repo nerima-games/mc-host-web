@@ -933,6 +933,7 @@ const bootGame = async (
     containerMetadataKey,
     copyItemMetadata,
     deleteItemMetadata,
+    sameItemMetadata,
     droppedItemMetadataKey,
     getFramesTotal: () => hostFrame.ticksTotal.get(),
     asBlockPosition,

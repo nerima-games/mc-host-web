@@ -1,4 +1,4 @@
-import { BlockAxis, BlockId, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DimensionIdSchema, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
+import { BlockAxis, BlockId, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DimensionIdSchema, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
 import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
 import {
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
@@ -136,6 +136,7 @@ const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) 
     droppedItemMetadata: new Map<string, DroppedItemMetadata>(),
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     copyItemMetadata: () => {},
+    sameItemMetadata: () => true,
     deleteItemMetadata: () => {},
     droppedItemMetadataKey: (worldDimension, entityId) => `${worldDimension}:${entityId}`,
     getFramesTotal: () => 0,
@@ -400,6 +401,7 @@ describe('redstone container runtime', () => {
       copyMetadata: (source, destination) => events.push(`copy:${source}:${destination}`),
       deleteMetadata: (key) => events.push(`delete:${key}`),
       markSessionDirty: () => events.push('dirty'),
+      sameMetadata: () => true,
     }
 
     expect(transferOneContainerItem('hopper', 'chest', operations)).toBe(true)
@@ -428,13 +430,47 @@ describe('redstone container runtime', () => {
       copyMetadata: () => events.push('copy'),
       deleteMetadata: () => events.push('delete'),
       markSessionDirty: () => events.push('dirty'),
+      sameMetadata: () => true,
     }
 
     expect(transferOneContainerItem('hopper', 'chest', operations)).toBe(false)
     expect(events).toEqual(['move'])
   })
 
-  it('checks the hopper output below before considering the container above', () => {
+  it.each([
+    { name: 'tops up a matching stack', target: [itemStack('stone', 64), itemStack('dirt', 63)], same: true, slot: 1 },
+    { name: 'skips a full stack', target: [itemStack('dirt', 64), null], same: true, slot: 1 },
+    { name: 'keeps items with other metadata apart', target: [itemStack('dirt', 1), null], same: false, slot: 1 },
+    { name: 'finds no room', target: [itemStack('dirt', 64), itemStack('stone', 1)], same: true, slot: undefined },
+  ])('$name when moving one item', ({ target, same, slot }) => {
+    const movedTo: Array<number> = []
+    expect(transferOneContainerItem('hopper', 'chest', {
+      snapshot: (containerId) => ({ slots: containerId === 'hopper' ? [itemStack('dirt', 2)] : target }),
+      move: (input) => { movedTo.push(input.destinationSlot); return { _tag: 'Moved' } },
+      metadataKey: (containerId, index) => `${containerId}:${String(index)}`,
+      copyMetadata: () => {},
+      deleteMetadata: () => {},
+      markSessionDirty: () => {},
+      sameMetadata: () => same,
+    })).toBe(slot !== undefined)
+    expect(movedTo).toEqual(slot === undefined ? [] : [slot])
+  })
+
+  it('moves a later stack when the first one has no room', () => {
+    const moves: Array<readonly [number, number]> = []
+    expect(transferOneContainerItem('hopper', 'chest', {
+      snapshot: (containerId) => ({ slots: containerId === 'hopper' ? [itemStack('stone', 1), itemStack('dirt', 1)] : [itemStack('dirt', 3)] }),
+      move: (input) => { moves.push([input.sourceSlot, input.destinationSlot]); return { _tag: 'Moved' } },
+      metadataKey: (containerId, index) => `${containerId}:${String(index)}`,
+      copyMetadata: () => {},
+      deleteMetadata: () => {},
+      markSessionDirty: () => {},
+      sameMetadata: () => true,
+    })).toBe(true)
+    expect(moves).toEqual([[1, 0]])
+  })
+
+  it('pushes below before it pulls from above, both in one cycle', () => {
     const positions: Array<RedstoneBlockPosition> = []
     const transfers: Array<[string, string]> = []
     const operations: HopperTransferOperations = {
@@ -451,10 +487,10 @@ describe('redstone container runtime', () => {
       },
     }
 
-    transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)
+    expect(transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)).toBe(true)
 
-    expect(positions.map(({ y }) => y)).toEqual([64, 63])
-    expect(transfers).toEqual([['hopper', 'below']])
+    expect(positions.map(({ y }) => y)).toEqual([64, 63, 65])
+    expect(transfers).toEqual([['hopper', 'below'], ['above', 'hopper']])
   })
 
   it('falls back from a failed lower transfer to the container above', () => {
@@ -474,7 +510,7 @@ describe('redstone container runtime', () => {
       },
     }
 
-    transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)
+    expect(transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)).toBe(false)
 
     expect(positions.map(({ y }) => y)).toEqual([64, 63, 65])
     expect(transfers).toEqual([['hopper', 'below'], ['above', 'hopper']])
@@ -525,6 +561,7 @@ describe('redstone container runtime', () => {
           copyMetadata: (from, to) => events.push(`copy:${from}:${to}`),
           deleteMetadata: (key) => events.push(`delete:${key}`),
           markSessionDirty: () => events.push('dirty'),
+          sameMetadata: () => true,
         })
         expect(moved).toBe(canMove && accepted)
         expect(events).toEqual(!canMove ? [] : !accepted ? ['move'] : [
@@ -548,7 +585,7 @@ describe('redstone container runtime', () => {
     {
       name: 'output below succeeds', multiplayer: false,
       containers: [[64, 'hopper'], [63, 'below'], [65, 'above']], moves: [['hopper:below', true]],
-      expected: ['resolve:64', 'resolve:63', 'move:hopper:below'],
+      expected: ['resolve:64', 'resolve:63', 'move:hopper:below', 'resolve:65', 'move:above:hopper'],
     },
     {
       name: 'output fails and input above succeeds', multiplayer: false,
@@ -733,7 +770,7 @@ describe('redstone container runtime', () => {
         deleteItemMetadata: () => events.push('delete'),
       }, () => markSessionDirty)
       markSessionDirty = () => { events.push('dirty') }
-      runtime.applyHopperTransfer(harness.dimension, { x: 8, y: 64, z: 8 })
+      runtime.applyHopperTransfer(harness.dimension, { x: 8, y: 64, z: 8 }, { elapsedRedstoneTicks: NonNegativeTickCount(1), powered: false })
       const sourceSnapshot = await Effect.runPromise(harness.world.inventory.containerSnapshot(sourceId))
       const destinationSnapshot = await Effect.runPromise(harness.world.inventory.containerSnapshot(destinationId))
       expect(sourceSnapshot?.kind).toBe(source)
@@ -1536,7 +1573,7 @@ describe('redstone parts read their block state', () => {
         containers: [{ id: containerIdAt(harness.dimension, centre), kind: 'hopper', slots }],
       }))
       const { runtime } = componentsOf(harness)
-      runtime.applyHopperTransfer(harness.dimension, centre)
+      runtime.applyHopperTransfer(harness.dimension, centre, { elapsedRedstoneTicks: NonNegativeTickCount(1), powered: false })
       const target = await Effect.runPromise(harness.world.inventory.containerSnapshot(containerIdAt(harness.dimension, towards('east'))))
       expect(target?.slots[0]).toMatchObject({ item: 'dirt', count: 1 })
     } finally {

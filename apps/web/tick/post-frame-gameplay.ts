@@ -1023,7 +1023,7 @@ export const runTickPostFrameGameplay = (
       markSessionDirty()
     }
     for (const event of Effect.runSync(redstoneRuntime.drainHopperTransferEvents)) {
-      applyHopperTransfer(event.dimension as Dimension, event.position)
+      applyHopperTransfer(event.dimension as Dimension, event.position, event)
     }
     for (const transition of Effect.runSync(redstoneRuntime.drainPoweredComponentTransitions)) {
       const context = dimensionContexts.get(transition.dimension as Dimension)
