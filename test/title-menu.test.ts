@@ -1,7 +1,7 @@
 import { Brand, Effect, Layer, Result, Schema } from 'effect'
 import { InputAction, KeyCode } from '@nerima-games/mc-kernel'
 import { defineFormat, makeInMemoryStorage, SaveKey, saveTo, StorageError, StoragePort } from '@nerima-games/mc-save'
-import type { DomNode } from '@nerima-games/mx-ui'
+import { decodeWorldNameText, parseWorldSeed, type DomNode } from '@nerima-games/mx-ui'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -17,16 +17,19 @@ import {
   PLAYER_SETTINGS_KEY,
   type PlayerSettingsV1,
 } from '../apps/web/settings'
+import { listWorldRecords, openWorldRecord } from '../apps/web/world-record'
 import type { HostStorage } from '../apps/web/host-storage'
 import { SessionIncompatibleError, type UnavailableSession } from '../apps/web/session-persistence'
 import { SESSION_FUTURE_VERSION_MESSAGE, SESSION_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-restoration'
 
 const mocks = vi.hoisted(() => ({
-  sessions: [{ sessionId: 'saved-world', metadata: { name: 'Saved World' } }],
+  sessions: [{ sessionId: 'saved-world', metadata: { name: 'Saved World', mode: 'survival', difficulty: 'normal' }, state: { time: { ticks: 0, dayLengthTicks: 24_000 } } }],
   unavailable: [] as Array<UnavailableSession>,
   listFailure: { error: undefined as StorageError | undefined },
   storage: { layer: undefined as Layer.Layer<StoragePort> | undefined },
-  createMainMenuView: vi.fn(() => ({ render: vi.fn() })),
+  createHostTitleScreens: vi.fn((
+    _context: Parameters<typeof import('../apps/web/entrypoints/host-title-screens')['createHostTitleScreens']>[0],
+  ) => ({ refresh: vi.fn(), reopen: vi.fn(), dispose: vi.fn() })),
   createSettingsView: vi.fn((
     _document: Document,
     _root: HTMLElement,
@@ -51,10 +54,9 @@ vi.mock('@nerima-games/mc-save', async (importOriginal) => {
   }
 })
 
-vi.mock('@nerima-games/mx-ui', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@nerima-games/mx-ui')>()
-  return { ...actual, createMainMenuView: mocks.createMainMenuView }
-})
+vi.mock('../apps/web/entrypoints/host-title-screens', () => ({
+  createHostTitleScreens: mocks.createHostTitleScreens,
+}))
 
 vi.mock('../apps/web/session-persistence', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../apps/web/session-persistence')>()
@@ -189,6 +191,7 @@ const makeTitleMenuContext = () => {
   }
   const window = {
     location,
+    navigator: {},
     sessionStorage,
     localStorage: { getItem: vi.fn(() => null), setItem: vi.fn() },
     addEventListener: vi.fn(),
@@ -214,6 +217,7 @@ const makeTitleMenuContext = () => {
       enqueueSettingsWrite: vi.fn<TitleMenuContext['enqueueSettingsWrite']>(),
       drainSettingsWrites: vi.fn(async () => {}),
       multiplayerRegistrationTokenKey: vi.fn(() => 'registration-key'),
+      download: vi.fn(),
       hot: { dispose },
       startMusic: () => () => {},
     },
@@ -297,7 +301,7 @@ describe('title menu boot', () => {
 
   it('leaves a stored session with a blank id out of the saved worlds and reports it', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    mocks.sessions.push({ sessionId: '   ', metadata: { name: 'Blank Id World' } })
+    mocks.sessions.push({ ...mocks.sessions[0]!, sessionId: '   ' })
     const state = makeTitleMenuContext()
 
     await bootTitleMenu(state.context)
@@ -429,6 +433,102 @@ describe('title menu boot', () => {
       bindings: { ...DEFAULT_PLAYER_SETTINGS.bindings, jump: 'KeyJ' },
     })
     expect(jump?.children[1]?.textContent).toBe('J')
+  })
+})
+
+describe('title menu worlds', () => {
+  afterEach(() => {
+    mocks.sessions.splice(1)
+    mocks.storage.layer = undefined
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+  })
+
+  const bootedScreens = async (state = makeTitleMenuContext()) => {
+    await bootTitleMenu(state.context)
+    const context = mocks.createHostTitleScreens.mock.calls.at(-1)?.[0]
+    const screens = mocks.createHostTitleScreens.mock.results.at(-1)?.value
+    if (context === undefined || screens === undefined) throw new Error('the title screens were not created')
+    return { state, context, screens }
+  }
+
+  const request = {
+    name: Result.getOrThrow(decodeWorldNameText('New World')), mode: 'creative', difficulty: 'hard', seed: { kind: 'random' },
+  } as const
+
+  it('creates a world with every chosen option in its URL', async () => {
+    const { state, context } = await bootedScreens()
+    const seed = Result.getOrThrow(parseWorldSeed('-42'))
+
+    context.createWorld({ ...request, seed, bonusChest: true })
+
+    await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+    expect(state.location.assign).toHaveBeenCalledWith(
+      './?session=new-world-12345678-abcd-1234-abcd-12345678abcd&create=1&name=New+World&mode=creative&difficulty=hard&bonusChest=true&seed=-42',
+    )
+  })
+
+  it('draws a random seed when none was typed', async () => {
+    const { state, context } = await bootedScreens()
+
+    context.createWorld(request)
+
+    await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+    expect(state.location.assign).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`&seed=${String(0x12345678)}$`, 'u')))
+  })
+
+  it('opens the screen anew when the settings cannot be saved before leaving', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { state, context, screens } = await bootedScreens()
+    state.context.drainSettingsWrites.mockRejectedValueOnce(new Error('quota exceeded'))
+
+    context.openWorld({ sessionId: 'saved-world' })
+
+    await vi.waitFor(() => expect(screens.reopen).toHaveBeenCalledOnce())
+    expect(state.location.assign).not.toHaveBeenCalled()
+    expect(state.titleStatus.textContent).toBe('Could not finish saving settings. Please try again.')
+  })
+
+  it('removes a deleted world from the list and from storage', async () => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    mocks.storage.layer = Layer.succeed(StoragePort, storage)
+    await Effect.runPromise(Effect.provideService(openWorldRecord({
+      sessionId: 'saved-world', metadata: { name: 'Saved World', mode: 'survival', difficulty: 'normal' }, now: 1,
+    }), StoragePort, storage))
+    const { state, context } = await bootedScreens()
+    const [world] = context.worlds()
+    expect(world).toMatchObject({ sessionId: 'saved-world', access: 'needs-recovery' })
+
+    context.removeWorld(world!)
+
+    await vi.waitFor(() => expect(context.worlds()).toEqual([]))
+    await vi.waitFor(() => expect(state.multiplayerJoinButton.disabled).toBe(true))
+    expect(await Effect.runPromise(Effect.provideService(listWorldRecords(), StoragePort, storage))).toEqual(new Map())
+  })
+
+  it('keeps a world another tab has open', async () => {
+    const state = makeTitleMenuContext()
+    const locks = {
+      query: async () => ({ held: [{ name: 'tsumiki-lands:world:saved-world' }], pending: [] }),
+      request: async (_name: string, _options: LockOptions, callback: (lock: null) => unknown) => callback(null),
+    }
+    Object.assign(state.window.navigator, { locks })
+    const { context } = await bootedScreens(state)
+    const [world] = context.worlds()
+    expect(world?.access).toBe('locked')
+
+    context.removeWorld(world!)
+
+    await vi.waitFor(() => expect(state.titleStatus.textContent).toBe('別のタブで開かれています'))
+    expect(context.worlds()).toHaveLength(1)
+  })
+
+  it('saves the language chosen on the title and draws the screen again', async () => {
+    const { state, context, screens } = await bootedScreens()
+    context.changeLanguage('en')
+    expect(state.context.enqueueSettingsWrite).toHaveBeenCalledOnce()
+    expect(screens.refresh).toHaveBeenCalled()
+    expect(context.worlds()[0]?.description).toBe('Survival · Normal')
   })
 })
 

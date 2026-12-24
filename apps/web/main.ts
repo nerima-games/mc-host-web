@@ -170,6 +170,7 @@ import {
   WorldId,
   type AuthoritativeEntityState,
 } from '@nerima-games/mx-multiplayer'
+import { createHostWorldVisit } from './entrypoints/host-world-visit'
 import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
@@ -363,7 +364,8 @@ const startup = createHostStartup({
   version: __APP_VERSION__,
   worldSeed: WORLD_SEED,
 })
-const { reportLoading, failBoot, startLoading, renderLoading } = createHostLoading(() => startup.crash('unexpected'))
+const hostLoading = createHostLoading(() => startup.crash('unexpected'))
+const { reportLoading, failBoot, renderLoading } = hostLoading
 
 // The capture harness switches the language on the title and startup screens too, where no game has registered its QA surface.
 const disposeStartupQa = ((): (() => void) | undefined => {
@@ -422,7 +424,8 @@ const bootGame = async (
     disposeEarlyQa = installQaDispatch(globalThis, bridge.success.qaBridge)
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
-  startHostSessionDisplay(gameShell, sessionId, { startLoading, reportLoading, failBoot, renderLoading })
+  startHostSessionDisplay(gameShell, route, hostLoading)
+  const worldVisit = createHostWorldVisit({ window, sessionId })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
@@ -451,6 +454,7 @@ const bootGame = async (
     saveSession: async () => {
       await flushHold?.wait()
       await requestFlush()
+      await worldVisit.finish()
     },
     saveSettings: (again) => again
       ? retrySettingsWrites({ settingsWrites, runStorage, storageContext, getPlayerSettingsWrites: () => playerSettingsWrites })
@@ -592,6 +596,7 @@ const bootGame = async (
     softwareRenderer,
     worldRenderer,
   } = adapters
+  hostLoading.describeWorld(sessionMetadata)
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.25 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.25')
   let playerSettingsWrites = initialPlayerSettingsWrites(adapters.playerSettings)
@@ -2089,6 +2094,12 @@ const bootGame = async (
   const fixedStep = Effect.runSync(makeFixedStepFrameLoop())
   // Fixed ticks run this session. Dropped items record the tick from which
   // they can be picked up (`eligibleFromFrame`, named before the split).
+  hostLoading.onStart((event) => {
+    if (multiplayer === undefined) worldVisit.begin(hostDifficulty.sessionMetadata, storageContext)
+    if (!event.isTrusted) return
+    canvas.focus({ preventScroll: true })
+    adapters.enterGame(event)
+  })
   markHostRunning(document.body)
 
   const tick = (() => {
@@ -2121,7 +2132,7 @@ const bootGame = async (
         isLockedToCanvas: () => document.pointerLockElement === canvas,
         exit: () => document.exitPointerLock(),
       },
-      paused: () => paused,
+      paused: () => paused || hostLoading.startPending(),
       multiplayer,
       syncRedstoneSnapshot: () => Effect.runSync(syncRedstoneSnapshot(currentChunkContext)),
       refreshWatchedParts: () => Effect.runSync(redstoneContainerRuntime.refreshWatchedParts(currentChunkContext)),

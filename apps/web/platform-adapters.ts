@@ -140,6 +140,8 @@ export const makeSettingsWriteQueue = (): SettingsWriteQueue => ({
  * binding later through the setters without rebuilding the runtime.
  */
 export type PlatformAdapters = {
+  /** Asks for the pointer lock and sound with the user gesture of `event`. */
+  readonly enterGame: (event: { readonly isTrusted: boolean }) => void
   readonly storageContext: Context.Context<StoragePort>
   readonly runStorage: <A, E>(effect: Effect.Effect<A, E, never>) => Promise<A>
   readonly playerSettings: PlayerSettingsV1
@@ -319,13 +321,14 @@ export const makePlatformAdapters = async (deps: {
     touchControls,
   })
 
-  canvas.addEventListener('click', createCanvasPointerLockClick({
+  const enterGame = createCanvasPointerLockClick({
     canvas,
     document,
     pointer,
     uiModalOpen,
     unlockAudio: () => audio.unlock(),
-  }))
+  })
+  canvas.addEventListener('click', enterGame)
   canvas.addEventListener('keydown', (event) => {
     if (event.isTrusted) audio.unlock()
   })
@@ -558,6 +561,7 @@ export const makePlatformAdapters = async (deps: {
   })
 
   return {
+    enterGame,
     storageContext,
     runStorage,
     playerSettings,

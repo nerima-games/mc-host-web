@@ -5,6 +5,16 @@ export type MultiplayerUrlValidation =
 const isLoopbackHostname = (hostname: string): boolean =>
   hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
 
+/**
+ * The URL of a server typed as `host:port`. Encryption is left out only where a browser
+ * allows that: between a page and a server on this computer.
+ */
+export const multiplayerServerUrl = (address: string, pageUrl: string | URL): MultiplayerUrlValidation => {
+  const typed = address.trim()
+  const plain = validateMultiplayerUrl(`ws://${typed}`, pageUrl)
+  return plain.ok ? plain : validateMultiplayerUrl(`wss://${typed}`, pageUrl)
+}
+
 export const validateMultiplayerUrl = (
   value: string,
   pageUrl: string | URL,
