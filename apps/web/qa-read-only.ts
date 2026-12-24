@@ -15,6 +15,7 @@ export const READ_ONLY_QA = [
   'audio.snapshot',
   'audio.scene',
   'pointer.state',
+  'redstone.powerAt',
   'ui.visibleText',
   'world.terrain',
   'world.chunks',

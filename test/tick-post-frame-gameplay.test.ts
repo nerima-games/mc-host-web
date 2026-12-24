@@ -1161,14 +1161,14 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
-  const aimAtSupport = (harness: Harness, support: ReturnType<typeof blockPosition>, type: BlockType) => {
+  const aimAtSupport = (harness: Harness, support: ReturnType<typeof blockPosition>, type: BlockType, yaw = 0) => {
     // Stairs take their shape from the neighbours, which cross into the adjacent chunks.
     for (const [cx, cz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
       Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(cx, cz)))
     }
     Effect.runSync(harness.world.player.restore({
       feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
-      yawRadians: AngleRadians(0),
+      yawRadians: AngleRadians(yaw),
       pitchRadians: AngleRadians(0),
     }, 'overworld'))
     Effect.runSync(harness.syncPlayerOwner())
@@ -1185,19 +1185,30 @@ describe('tick post-frame gameplay processing', () => {
     })
   }
 
+  // The player looks east, so that no expected facing is also the state's default.
   it.each([
-    'piston', 'sticky_piston', 'repeater', 'comparator', 'observer', 'dispenser', 'dropper', 'hopper',
-    'door', 'oak_stairs', 'purpur_stairs',
-  ] as const)('places %s through the use button', async (item) => {
+    { item: 'piston', facing: 'west' },
+    { item: 'sticky_piston', facing: 'west' },
+    { item: 'repeater', facing: 'east' },
+    { item: 'comparator', facing: 'east' },
+    { item: 'observer', facing: 'east' },
+    { item: 'dispenser', facing: 'west' },
+    { item: 'dropper', facing: 'west' },
+    { item: 'hopper', facing: 'east' },
+    { item: 'door', facing: 'east' },
+    { item: 'oak_stairs', facing: 'east' },
+    { item: 'purpur_stairs', facing: 'east' },
+  ] as const)('places $item through the use button facing $facing', async ({ item, facing }) => {
     await withHarness({ useTriggered: true, selectedItem: item }, async (harness) => {
-      aimAtSupport(harness, blockPosition(0, 65, -2), 'stone')
-      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 64, -1), Option.getOrThrow(blockIdOf('stone'))))
+      aimAtSupport(harness, blockPosition(2, 65, 0), 'stone', -Math.PI / 2)
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(1, 64, 0), Option.getOrThrow(blockIdOf('stone'))))
 
       useBlock(harness)
       await Effect.runPromise(harness.runInteractions())
 
-      expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(0, 65, -1)))).toMatchObject({
+      expect(Effect.runSync(harness.world.chunkStore.getBlockWithState(blockPosition(1, 65, 0)))).toMatchObject({
         block: Option.getOrThrow(blockIdOf(item)),
+        state: { facing },
       })
     })
   })
@@ -1521,6 +1532,30 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(result).toMatchObject({ _tag: 'Failure', failure: { _tag: 'UnknownTargetBlockId', blockId: 65535 } })
       expect(harness.streamCalls).toEqual([])
+    })
+  })
+
+  it.each([
+    { block: 'wheat_crop', resyncs: false },
+    { block: 'sapling', resyncs: false },
+    { block: 'door', resyncs: false },
+    { block: 'repeater', resyncs: true },
+    { block: 'comparator', resyncs: true },
+  ] as const)('resyncs the circuit after a $block state change: $resyncs', async ({ block, resyncs }) => {
+    await withHarness({}, (harness) => {
+      Effect.runSync(Ref.set(harness.context.h5a.gameplayState.blockStateRuleResults, [{
+        requestId: 'changed',
+        outcome: {
+          _tag: 'Applied',
+          edits: [{ position: blockPosition(1, 64, 1), block: Option.getOrThrow(blockIdOf(block)), state: {} }],
+        },
+      }]))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.context.h5a.state.redstoneDirty.get()).toBe(resyncs)
     })
   })
 

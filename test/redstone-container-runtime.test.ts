@@ -1673,6 +1673,37 @@ describe('redstone parts read their block state', () => {
     }
   })
 
+  it.each(['east', 'west'] as const)('an observer facing %s watches the cell in front of it', async (facing) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, centre, 'observer', { facing, powered: false })
+      await placeStated(harness, towards(facing), 'dirt')
+      expect(componentsOf(harness).components).toMatchObject([
+        { kind: 'observer', observedBlock: String(blockIdOf('dirt')) },
+      ])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each(['east', 'west', 'south'] as const)('a comparator facing %s reads the container behind it', async (facing) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, centre, 'comparator', { facing, powered: false, mode: 'compare' })
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [{
+          id: containerIdAt(harness.dimension, towards(behind[facing])), kind: 'hopper',
+          slots: [{ ...itemStack('dirt', 32), durability: null }, null, null, null, null],
+        }],
+      }))
+      expect(componentsOf(harness).components.find((component) => component.kind === 'comparator')?.containerSlots?.[0])
+        .toEqual({ count: 32, maxStack: 64 })
+    } finally {
+      await harness.close()
+    }
+  })
+
   it.each([
     { facing: undefined, at: [8.5, 64.5, 7.75] },
     { facing: 'south', at: [8.5, 64.5, 9.25] },
@@ -1802,6 +1833,8 @@ describe('redstone parts read their block state', () => {
         expect(await Effect.runPromise(harness.world.chunkStore.getBlockWithState(beyond))).toMatchObject({
           block: blockIdOf('observer'), state: { facing: 'west' },
         })
+        expect(componentsOf(harness).components.find((component) => component.kind === 'piston'))
+          .toMatchObject({ pistonState: 'extended' })
       } finally {
         await harness.close()
       }

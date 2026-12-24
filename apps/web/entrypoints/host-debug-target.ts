@@ -24,6 +24,8 @@ export type DebugTargetObservation = Readonly<{
   /** Completed share of the mining of this very block, when one is in progress. */
   miningFraction: number | undefined
   comparatorMode: 'compare' | 'subtract'
+  /** 0 to 15, or undefined when the block is not a redstone component. */
+  signalLevel: number | undefined
   crop: CropState | undefined
   endFrame: Readonly<{ facing: Facing | undefined; filledInRoom: number | undefined }>
 }>
@@ -126,6 +128,12 @@ const stateLines = (observation: DebugTargetObservation, type: string): readonly
   return []
 }
 
+const signalLines = ({ language, signalLevel }: DebugTargetObservation, type: string): readonly string[] => {
+  if (signalLevel === undefined) return []
+  const label = type === 'comparator' ? { en: 'output', ja: '出力' } : { en: 'signal', ja: '信号' }
+  return [`${label[language]} ${String(signalLevel)}`]
+}
+
 export const debugTarget = (observation: DebugTargetObservation): DebugTarget | undefined => {
   const type = Result.getOrUndefined(blockTypeOfId(observation.block))
   if (type === undefined) return undefined
@@ -139,6 +147,7 @@ export const debugTarget = (observation: DebugTargetObservation): DebugTarget | 
       `${String(Math.floor(x))} ${String(Math.floor(y))} ${String(Math.floor(z))}`,
       ...miningLines(observation),
       ...stateLines(observation, type),
+      ...signalLines(observation, type),
     ].map((line) => text(line)),
   }
 }
