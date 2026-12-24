@@ -11,6 +11,9 @@ const FACE = { x: 470, y: 230, width: 340, height: 340 }
 // mc-render draws the outline in #fff5d6.
 const OUTLINE = [255, 245, 214] as const
 const EDGE_PIXELS = 313
+// mc-render draws the cracks in #3b2722, with an opacity of 0.16 + 0.064 per stage.
+const CRACK = [59, 39, 34] as const
+const STAGE_TWO_OPACITY = 0.288
 
 const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await page.screenshot({ clip: FACE }))
 
@@ -68,8 +71,14 @@ test('the cracks grow while the block is mined and leave when the mining stops',
   const whole = await faceOf(page)
   const crackPixels = async (): Promise<number> => {
     const image = await faceOf(page)
-    return countPixels(image, (offset) =>
-      [0, 1, 2].some((channel) => Math.abs(image.data[offset + channel]! - whole.data[offset + channel]!) > 24))
+    return countPixels(image, (offset) => {
+      const distances = CRACK.map((level, channel) => whole.data[offset + channel]! - level)
+      const farthest = distances.reduce((best, distance, channel) =>
+        Math.abs(distance) > Math.abs(distances[best]!) ? channel : best, 0)
+      const distance = distances[farthest]!
+      const shift = (whole.data[offset + farthest]! - image.data[offset + farthest]!) * Math.sign(distance)
+      return shift > Math.abs(distance) * STAGE_TWO_OPACITY / 2
+    })
   }
 
   await canvas.hover()
@@ -83,8 +92,11 @@ test('the cracks grow while the block is mined and leave when the mining stops',
     for (const stage of [2, 4, 6]) {
       await expect.poll(async () => Number(await canvas.getAttribute('data-crack-stage')), { intervals: [50], timeout: 60_000 })
         .toBeGreaterThanOrEqual(stage)
-      const drawn = await crackPixels()
-      expect(drawn, `more cracks at stage ${String(stage)}`).toBeGreaterThan(previous)
+      let drawn = 0
+      await expect.poll(async () => {
+        drawn = await crackPixels()
+        return drawn
+      }, { message: `more cracks at stage ${String(stage)}` }).toBeGreaterThan(previous)
       previous = drawn
       await testInfo.attach(`stage ${String(stage)}`, { body: await page.screenshot(), contentType: 'image/png' })
     }
