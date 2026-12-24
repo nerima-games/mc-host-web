@@ -69,7 +69,7 @@ import type { PointerStateController } from './pointer-state'
 import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
-import { createSessionHref, sessionHref, type SessionRoute } from './session-navigation'
+import { createSessionHref, keepMultiplayerQuery, sessionHref, type SessionRoute } from './session-navigation'
 import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
@@ -291,9 +291,9 @@ export const makePlatformAdapters = async (deps: {
   }
   // Until a first save exists, the URL is the only record of how to create this world.
   if (route.kind === 'create') {
-    window.history.replaceState(null, '', Option.isSome(loadedSession)
+    window.history.replaceState(null, '', keepMultiplayerQuery(Option.isSome(loadedSession)
       ? sessionHref(sessionId)
-      : createSessionHref(sessionId, route.metadata, route.bonusChest))
+      : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), window.location.search))
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
