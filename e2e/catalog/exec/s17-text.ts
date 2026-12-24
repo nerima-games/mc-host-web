@@ -90,7 +90,8 @@ export const readTargets = (page: Page): Promise<TargetReading[]> => page.evalua
     if (!hits(0, 0)) continue
     const reach = (dx: number, dy: number): number => {
       let distance = 0
-      while (distance < 200 && hits(dx * (distance + 0.5), dy * (distance + 0.5))) distance += 0.5
+      // The middle of each half pixel, so that a 44 px control reads as 44 whichever edge belongs to it.
+      while (distance < 200 && hits(dx * (distance + 0.25), dy * (distance + 0.25))) distance += 0.5
       return distance
     }
     found.push({

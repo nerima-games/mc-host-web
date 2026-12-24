@@ -4,7 +4,7 @@ import { PNG } from 'pngjs'
 import { readFixture } from '../../helpers/open-fixture'
 import { annotateQaStateChanges, test, watchQaStateChanges } from '../cases/measured'
 import { lockPointer, lookAt } from '../../drivers/input'
-import { GoalStageId } from '@nerima-games/mx-gameplay'
+import { GoalStageId, NIGHT_END_FRACTION, NIGHT_START_FRACTION } from '@nerima-games/mx-gameplay'
 import { runAutopilot } from '../../drivers/autopilot'
 import { driveNovice, type NoviceProgress } from '../../drivers/novice/drive'
 import { novicePhrases } from '../../drivers/novice-phrases'
@@ -163,16 +163,17 @@ test('sensory 03: mining time and crack stages', { tag: '@catalog:sensory/03' },
   const clip = { x: viewport.width / 2 - 60, y: viewport.height / 2 - 60, width: 120, height: 120 }
   const shoot = async (): Promise<PNG> => PNG.sync.read(await page.screenshot({ clip, style: '#hud-root, #game-shell > :not(canvas) { visibility: hidden !important }' }))
   const measured: unknown[] = []
-  // 40-gameplay-journeys J1 gives the log. completion-criteria gives an unsuitable tool five
-  // times the time, which the scope calls 1.5 s for bare-handed stone before the penalty.
-  for (const [block, expected] of [['oak_log', 60], ['stone', 150]] as const) {
+  // 40-gameplay-journeys J1 gives the log 3.0 s. An unsuitable tool takes five times as long,
+  // of the 1.25 s in completion-criteria or of stone's hardness of 1.5 (S2): the documents do
+  // not say which, so only a time outside both readings fails.
+  for (const [block, least, most] of [['oak_log', 60, 60], ['stone', 125, 150]] as const) {
     const blocks: SceneBlock[] = [{ dimension: 'overworld', at, block }]
     await onPad(page, { blocks }, pitch)
     const still = [await shoot(), await shoot(), await shoot()]
     const noise = Math.max(meanDifference(still[0]!, still[1]!), meanDifference(still[1]!, still[2]!))
     await takeRecording(page)
     await page.mouse.down()
-    await advance(page, expected * TICK_SECS + 1)
+    await advance(page, most * TICK_SECS + 1)
     await page.mouse.up()
     const recording = await takeRecording(page)
     const input = inputOf(recording, 'mousedown')
@@ -182,12 +183,12 @@ test('sensory 03: mining time and crack stages', { tag: '@catalog:sensory/03' },
       after: ticksBetween(input.secs, recording.samples[Math.max(0, broken - 1)]!.secs),
       by: ticksBetween(input.secs, recording.samples[broken]!.secs),
     }
-    measured.push({ block, expected, ticks, progress, noise })
+    measured.push({ block, least, most, ticks, progress, noise })
     // A frame can run several ticks, so the break is known to lie in (after, by]; the press itself may take one tick.
     expect.soft(ticks, `${block} breaks`).not.toBeNull()
     if (ticks !== null) {
-      expect.soft(ticks.by, `${block}: broken within ${String(ticks.by)} ticks, expected ${String(expected)}`).toBeGreaterThanOrEqual(expected)
-      expect.soft(ticks.after, `${block}: unbroken after ${String(ticks.after)} ticks, expected ${String(expected)}`).toBeLessThanOrEqual(expected + 1)
+      expect.soft(ticks.by, `${block}: broken within ${String(ticks.by)} ticks, expected ${String(least)} or more`).toBeGreaterThanOrEqual(least)
+      expect.soft(ticks.after, `${block}: unbroken after ${String(ticks.after)} ticks, expected ${String(most)} or less`).toBeLessThanOrEqual(most + 1)
     }
   }
 
@@ -203,9 +204,12 @@ test('sensory 03: mining time and crack stages', { tag: '@catalog:sensory/03' },
   const steps = pictures.slice(1).map((picture, index) => meanDifference(pictures[index]!, picture))
   await testInfo.attach('uncracked', { contentType: 'image/png', body: PNG.sync.write(pictures[0]!) })
   await testInfo.attach('cracked', { contentType: 'image/png', body: PNG.sync.write(pictures.at(-2)!) })
-  await record(testInfo, 'mining', { measured, crackSteps: steps })
+  const noise = steps[0]!
+  const cracked = Math.max(...pictures.slice(2, -1).map((picture) => meanDifference(pictures[0]!, picture)))
+  await record(testInfo, 'mining', { measured, crackSteps: steps, noise, cracked })
+  expect.soft(cracked, 'the block looks different while it is mined').toBeGreaterThan(noise)
   expect(testInfo.errors).toEqual([])
-  notJudged('the 10 crack stages (the pictures and their differences are attached)')
+  notJudged('the exact time of bare-handed stone (the documents allow 6.25 s and 7.5 s) and the 10 crack stages (the pictures and their differences are attached)')
 })
 
 const ZOMBIE = 'zombie'
@@ -242,7 +246,9 @@ const punchZombie = async (page: Page): Promise<Recording> => {
     if (now === undefined || zombie === undefined) break
     const [dx, dy, dz] = [zombie.feet.x - now.feet.x, zombie.feet.y + 1 - now.feet.y - EYE_HEIGHT, zombie.feet.z - now.feet.z]
     await lookAt(page, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)))
-    await page.mouse.click(640, 360)
+    // Not `click(x, y)`: moving there would turn the view away again.
+    await page.mouse.down()
+    await page.mouse.up()
     await advance(page, 0.6)
     await collect()
     if (whole.samples.some((sample) => (zombieIn(sample)?.health ?? 20) < 20)) break
@@ -281,7 +287,9 @@ test('sensory 04: hit response, knockback and damage flash', { tag: '@catalog:se
   await advance(page, 1)
   taken.push(...(await takeRecording(page)).samples)
   const hurt = taken.find(({ health }) => health < 20)
-  const flash = hurt === undefined ? [] : taken.filter(({ secs, damageEdge }) => secs >= hurt.secs && damageEdge !== null)
+  const shown = taken.findIndex(({ secs, damageEdge }) => hurt !== undefined && secs >= hurt.secs && damageEdge !== null)
+  const hidden = taken.findIndex(({ damageEdge }, index) => index > shown && damageEdge === null)
+  const flash = shown < 0 ? [] : taken.slice(shown, hidden < 0 ? undefined : hidden)
   const flashSecs = flash.length === 0 ? 0 : flash.at(-1)!.secs - flash[0]!.secs
 
   const response = hitResponse(await punchZombie(page))
@@ -306,20 +314,22 @@ test('sensory 05: a still view does not flicker and the HUD does not overlap', {
   const shots: Buffer[] = []
   for (let shot = 0; shot < 6; shot += 1) shots.push(await page.screenshot())
   const differences = shots.slice(1).map((shot, index) => compareImages(shot, shots[index]!).fraction)
-  const overlaps = await page.evaluate((names) => {
+  const { shown, overlaps } = await page.evaluate((names) => {
     const boxes = names.flatMap((name) => {
       const element = document.querySelector(`#game-shell [data-mx-ui="${name}"], [data-mx-ui="${name}"]`)
       return element === null || element.getClientRects().length === 0 ? [] : [{ name, box: element.getBoundingClientRect() }]
     })
-    return boxes.flatMap((left, index) => boxes.slice(index + 1).filter(({ box }) =>
+    const pairs = boxes.flatMap((left, index) => boxes.slice(index + 1).filter(({ box }) =>
       Math.min(box.right, left.box.right) - Math.max(box.left, left.box.left) > 0.5
       && Math.min(box.bottom, left.box.bottom) - Math.max(box.top, left.box.top) > 0.5)
       .map((right) => `${left.name} and ${right.name}`))
+    return { shown: boxes.map(({ name }) => name), overlaps: pairs }
   }, HUD)
   await testInfo.attach('view', { contentType: 'image/png', body: shots[0]! })
-  await record(testInfo, 'still-view', { differences, overlaps })
+  await record(testInfo, 'still-view', { differences, shown, overlaps })
   // The limit the approved screens are compared with.
   expect.soft(Math.max(...differences), 'change between two pictures of a still view').toBeLessThanOrEqual(MAX_DIFFERENCE)
+  expect.soft(shown).toEqual(expect.arrayContaining(['hotbar', 'heart-row', 'shank-row', 'crosshair']))
   expect.soft(overlaps).toEqual([])
   expect(testInfo.errors).toEqual([])
   notJudged('likeness to a reference picture, tile identification, holes and transparency (no approved baseline of a world view)')
@@ -440,7 +450,7 @@ test.describe('reduced motion', () => {
     // 30-screens-interrupt S12, screen tab.
     for (const label of ['歩くときの画面の揺れ', '視野角']) expect.soft(settings, `the settings offer ${label}`).toContain(label)
     expect(testInfo.errors).toEqual([])
-    notJudged('the sway amplitude (no read-only observation of the camera, and no document gives a value)')
+    notJudged('the sway amplitude and any motion the renderer adds by itself (no read-only observation of the camera, and no document gives an amplitude)')
   })
 })
 
@@ -488,6 +498,7 @@ const PROGRESSION = [
   ['first log', /_log$/, 30],
   ['wooden pickaxe', /^wooden_pickaxe$/, 150],
   ['stone tools', /^stone_(pickaxe|sword|axe|shovel)$/, 240],
+  ['first cooked food', /^cooked_/, 420],
   ['first iron', /^(raw_iron|iron_ore|iron_ingot)$/, 900],
 ] as const
 
@@ -534,8 +545,8 @@ test('sensory 10: progression from a new world', { tag: '@catalog:sensory/10' },
 })
 
 const HOSTILE = /^(zombie|skeleton|creeper|spider|enderman|witch|drowned|zombie_villager)$/
-/** completion-criteria: night runs from 0.55 to 0.95 of a day of 24,000 ticks. */
-const NIGHT = { from: 0.55 * 24_000, to: 0.95 * 24_000 }
+/** The first dusk and the dawn after it on the host's clock, where tick 0 is midnight and a day has 24,000 ticks. */
+const NIGHT = { from: NIGHT_START_FRACTION * 24_000, to: (1 + NIGHT_END_FRACTION) * 24_000 }
 
 test('sensory 11: one night in the open without equipment', { tag: '@catalog:sensory/11' }, async ({ page }, testInfo) => {
   test.setTimeout(60 * 60_000)
@@ -564,7 +575,7 @@ test('sensory 11: one night in the open without equipment', { tag: '@catalog:sen
   await record(testInfo, 'night', { nightEnds, elapsed, health, damage: losses.reduce((sum, { lost }) => sum + lost, 0), died: health.at(-1)?.health === 0 })
   // completion-criteria: no hostile damage before the first dusk.
   expect(losses.filter(({ tick, near }) => tick < NIGHT.from && near.length > 0)).toEqual([])
-  // 30 to 50 percent of players die; about 96 nights are needed to know a rate to 10 points, and one night is 8 minutes.
+  // 30 to 50 percent of players die; about 96 nights are needed to know a rate to 10 points, and one run is 19 minutes.
   notJudged('the 30-50% death rate without shelter (one night was played; a rate within 10 points needs about 96)')
 })
 

@@ -84,8 +84,14 @@ const install = (): void => {
   requestAnimationFrame(tick)
 }
 
-/** Call before the page loads the game. */
-export const installRecorder = (page: Page): Promise<unknown> => page.addInitScript(install)
+const recorded = new WeakSet<Page>()
+
+/** Call before the page loads the game. A page keeps its recorder over reloads. */
+export const installRecorder = async (page: Page): Promise<void> => {
+  if (recorded.has(page)) return
+  recorded.add(page)
+  await page.addInitScript(install)
+}
 
 /** Everything recorded since the last call. */
 export const takeRecording = (page: Page): Promise<Recording> => page.evaluate(() => {
