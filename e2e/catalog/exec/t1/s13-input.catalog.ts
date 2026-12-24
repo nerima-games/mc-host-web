@@ -2,12 +2,14 @@ import { expect, type Page } from '@playwright/test'
 
 import { escapePointerLock, lockPointer, lookAt } from '../../../drivers/input'
 import { observe } from '../../../drivers/observe'
-import { openFixture } from '../../../helpers/open-fixture'
+import { openFixture, readFixture } from '../../../helpers/open-fixture'
 import { waitForSimulationProgress } from '../../../helpers/simulation-wait'
 import { compareImages } from '../../../screens/compare'
 import { test } from '../../cases/measured'
+import { savedWorld } from '../../../../test/fixtures/catalog-save'
 import { STAGE_SESSION_ID } from '../../../../test/fixtures/s13-input-save'
 import { readSave } from '../read-save'
+import { openScene } from '../save-fixture'
 import { openStage } from './s13-input-scene'
 
 // docs/ux and the verification catalog give the speeds; 0.01 b/s is the tolerance cat-t1-design fixes.
@@ -536,14 +538,22 @@ test('B-18 W, Ctrl and Space together run and jump', { tag: ['@catalog:t1/B-18']
 })
 
 test('B-18 mining finishes while walking', { tag: ['@catalog:t1/B-18'] }, async ({ page }) => {
-  // F03 faces its furnace, which holds the walker in place while the forward key stays down.
-  // F02's animals crowd the wall ahead and would take the press as an attack.
-  await fixture(page, 'F03')
-  await lookAt(page, Math.PI, -0.66)
-  await down(page, ['KeyW'])
-  await advance(page, 1)
+  // Leaves at eye height just behind F03's start. Walking backward away from them keeps the crosshair
+  // on them, and nothing stops the walker while they break.
+  const { records, sessionId } = readFixture('F03')
+  const start = savedWorld(records, sessionId).state.player.feetPosition
+  const at = { x: Math.floor(start.x), y: Math.floor(start.y) + 1, z: Math.floor(start.z) + 1 }
+  await enter(page, () => openScene(page, 'F03', { blocks: [{ dimension: 'overworld', at, block: 'oak_leaves' }] }))
+  // F03 starts facing +z, toward the leaves.
+  await lookAt(page, Math.PI, 0)
+  await down(page, ['KeyS'])
+  const from = (await advance(page, 0.2)).pose.feetPosition
   await mineUntil(page, 1)
-  await up(page, ['KeyW'])
+  const broken = (await snapshot(page)).pose.feetPosition
+  const after = (await advance(page, 0.2)).pose.feetPosition
+  await up(page, ['KeyS'])
+  expect(from.z - broken.z, 'walked while the block broke').toBeGreaterThan(0.3)
+  expect(broken.z - after.z, 'still walking once it broke').toBeGreaterThan(0.3)
 })
 
 test('B-19 movement follows the physical key under an IME and a JIS layout', { tag: ['@catalog:t1/B-19'] }, async ({ page, context }) => {
