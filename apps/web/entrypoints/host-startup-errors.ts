@@ -22,6 +22,8 @@ export type HostSessionHooks = {
   readonly worldName: () => string
   /** Fails with the message to show the player. */
   readonly exportWorld: () => Promise<Result.Result<void, string>>
+  /** Pauses the game and refuses its input until the returned release is called. */
+  readonly hold: () => () => void
 }
 
 export type HostStartupContext = {
@@ -78,6 +80,8 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   let crashed = false
   /** True once the player plays on the in-memory layer, which a navigation discards. */
   let ephemeral = false
+  /** True while an error screen covers the page. */
+  let covered = false
   let acceptPlayWithoutSaving: (() => void) | undefined
   let saveFailed = false
   /** Settles when the save the crash started has succeeded or failed. */
@@ -120,6 +124,10 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     }
     await running.save()
   }
+  const cover = (): void => {
+    covered = true
+    session?.hold()
+  }
   const saveThenReload = async (): Promise<void> => {
     try {
       if (session !== undefined) await persist(session)
@@ -142,6 +150,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     leave()
   }
   const renderQuit = (phase: 'running' | 'failed', reason: string): void => {
+    cover()
     view.render(undefined)
     parent.hidden = false
     saveFailure.render({
@@ -186,6 +195,8 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (saveFailed) saveFailure.render(undefined)
     parent.hidden = model === undefined
     view.render(model)
+    if (model === undefined) covered = false
+    else cover()
   }
 
   const rememberedChoice = (): boolean => Result.getOrElse(
@@ -297,6 +308,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   const attachSession = (hooks: HostSessionHooks): void => {
     session = hooks
     // The page can crash while a session is still loading, before there is anything to stop.
+    if (covered) hooks.hold()
     if (crashed) hooks.stop()
   }
 

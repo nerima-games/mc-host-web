@@ -2308,6 +2308,7 @@ const bootGame = async (
     lastSavedAtMillis: hostSaveIndicator.lastSavedAt,
     worldName: () => sessionMetadata.name,
     exportWorld,
+    hold: pauseMenu.hold,
   })
   } finally {
     disposeEarlyQa?.()

@@ -573,6 +573,49 @@ describe('pointer lock pause menu', () => {
     expect(quit.hasAttribute('disabled')).toBe(false)
   })
 
+  it('takes no input for the pause menu while held, and stays paused once released', () => {
+    const state = makePauseMenu()
+    const release = state.menu.hold()
+    const other = state.menu.hold()
+    expect(state.getPaused()).toBe(true)
+    expect(state.parent.inert).toBe(true)
+    expect(state.document.exitPointerLock).toHaveBeenCalledOnce()
+
+    state.click('resume')
+    state.frame()
+    state.menu.handleEscape()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+    expect(state.canvas.requestPointerLock).not.toHaveBeenCalled()
+    // Tab is left to the screen that covers the game.
+    expect(state.tab().defaultPrevented).toBe(false)
+
+    release()
+    release()
+    expect(state.parent.inert).toBe(true)
+    other()
+    expect(state.parent.inert).toBe(false)
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('keeps a session held when a resume was already on its way', () => {
+    const state = makePauseMenu(false)
+    state.menu.handleEscape()
+    state.click('resume')
+    state.menu.hold()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('closes settings and keeps the menu closed to input when a hold begins', () => {
+    const state = makePauseMenu(false)
+    state.menu.handleEscape()
+    state.click('settings')
+    state.menu.hold()
+    expect(state.parent.inert).toBe(true)
+    expect(state.getPaused()).toBe(true)
+  })
+
   it('keeps the world paused after a failed save and allows a successful retry', async () => {
     const state = makePauseMenu(false)
     const cause = new StorageError({ operation: 'put', key: 'mc-compose/session/w/head' })

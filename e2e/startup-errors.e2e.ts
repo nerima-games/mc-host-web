@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { lockPointer } from './drivers/input'
+import { openFixture } from './helpers/open-fixture'
 import { startGameSession } from './helpers/session'
 
 const FRAME_HOST = '/__e2e__/frame-host'
@@ -70,6 +72,7 @@ test('a new version while playing without saving offers the world as a file inst
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
 
   await page.evaluate(() => { window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })) })
+  await expect(body).toHaveAttribute('data-session-paused', 'true')
   await page.getByTestId('btn-S30-saveAndReload').click()
   const failure = page.locator('[data-screen="S13"][data-screen-state="failed"]')
   await expect(failure).toContainText('保存されません')
@@ -77,5 +80,20 @@ test('a new version while playing without saving offers the world as a file inst
   const download = page.waitForEvent('download')
   await page.getByTestId('btn-S13-export').click()
   expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(page.getByTestId('title-screen')).toBeVisible()
+})
+
+test('a crash releases the pointer, stops the game, and leads through the save to the title', async ({ page }) => {
+  await openFixture(page, 'F03')
+  await lockPointer(page)
+
+  await page.evaluate(() => { setTimeout(() => { throw new Error('thrown by the test') }) })
+
+  const crash = page.locator('[data-screen="S30"][data-screen-state="crash"]')
+  await expect(crash).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement === null)).toBe(true)
+  await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
+
+  await crash.getByTestId('btn-S30-toTitle').click()
   await expect(page.getByTestId('title-screen')).toBeVisible()
 })

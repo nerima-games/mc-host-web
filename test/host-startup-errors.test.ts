@@ -220,6 +220,19 @@ describe('host startup errors', () => {
     expect(views.startup?.render).not.toHaveBeenCalled()
   })
 
+  it('holds the game under an error screen, also for a session attached afterwards', () => {
+    const made = makeStartup()
+    const running = hooks(async () => {})
+    made.startup.attachSession(running)
+    made.emit(new Event('vite:preloadError'))
+    expect(running.hold).toHaveBeenCalledOnce()
+    expect(running.release).not.toHaveBeenCalled()
+
+    const late = hooks(async () => {})
+    made.startup.attachSession(late)
+    expect(late.hold).toHaveBeenCalledOnce()
+  })
+
   it.each([
     ['starting', 0],
     ['running', 1],
