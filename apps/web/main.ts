@@ -312,6 +312,7 @@ import {
   type SessionState,
 } from './session-persistence'
 import {
+  keepMultiplayerQuery,
   sessionHref,
   type SessionRoute,
 } from './session-navigation'
@@ -631,7 +632,7 @@ const bootGame = async (
   const sessionWorld = await initializeHostWorld({
     loadedSession,
     initialDimension,
-    worldSeed: WORLD_SEED,
+    worldSeed: (route.kind === 'create' ? route.seed : undefined) ?? WORLD_SEED,
     bonusChestEnabled: route.kind === 'create' && route.bonusChest === true,
     serverSeed: worldHandshake.seed,
     storageContext,
@@ -869,7 +870,7 @@ const bootGame = async (
     baseRevision: liveRevision,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
-    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', sessionHref(sessionId)) } : {}),
+    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search)) } : {}),
   })
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
   clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))

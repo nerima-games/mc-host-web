@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   createSessionHref,
   createUniqueSessionId,
+  keepMultiplayerQuery,
+  multiplayerHref,
   readSessionId,
   readSessionRoute,
   sessionHref,
@@ -75,6 +77,31 @@ describe('session navigation', () => {
     for (const value of ['false', '1', '']) {
       expect(readSessionRoute(`${route}&bonusChest=${value}`)).toBeUndefined()
     }
+  })
+
+  it('writes a creation URL that reads back with the same seed', () => {
+    const metadata = { name: 'World', mode: 'survival', difficulty: 'hard' } as const
+    for (const seed of [0, -42, 20_260_728, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]) {
+      expect(readSessionRoute(createSessionHref('world-123', metadata, false, seed).slice(2))).toStrictEqual({
+        kind: 'create', sessionId: 'world-123', metadata, seed,
+      })
+    }
+  })
+
+  it('rejects a seed that is not a safe integer or has no creation metadata', () => {
+    const route = '?session=world-123&create=1&name=World&mode=survival'
+    for (const value of ['', '-0', '1.5', '1e3', '007', 'abc', '9007199254740992']) {
+      expect(readSessionRoute(`${route}&seed=${value}`)).toBeUndefined()
+    }
+    expect(readSessionRoute('?session=world-123&seed=1')).toBeUndefined()
+  })
+
+  it('keeps only the multiplayer query when a creation URL is rewritten', () => {
+    const join = { url: 'wss://game.example/a?b=1&c=2', player: 'player-1', name: 'アレックス' }
+    const created = multiplayerHref(createSessionHref('world-123', { name: 'World', mode: 'survival', difficulty: 'hard' }), join)
+    const rewritten = keepMultiplayerQuery(sessionHref('world-123'), new URL(created, 'https://example.test').search)
+    expect(rewritten).toBe(multiplayerHref(sessionHref('world-123'), join))
+    expect(keepMultiplayerQuery(sessionHref('world-123'), '?session=world-123&loadError=x')).toBe(sessionHref('world-123'))
   })
 
   it('accepts Creative creation routes', () => {
