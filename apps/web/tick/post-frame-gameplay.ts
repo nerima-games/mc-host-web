@@ -40,6 +40,7 @@ import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
+import { useAimedBlock } from './block-use'
 import { advanceEating, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
@@ -647,6 +648,21 @@ export const runTickPostFrameGameplay = (
           setInventoryOpen(true, 'chest')
         }
       }
+    } else if (multiplayer === undefined && (yield* useAimedBlock({
+      gameplayState,
+      chunkStore: currentChunkStore,
+      targeting,
+      dimension: currentChunkContext().dimension,
+      nextRequestId: () => {
+        increment(state.nextBlockUseRequestId)
+        return `block-use-${String(state.nextBlockUseRequestId.get())}`
+      },
+      expectLever: (requestId, position) => {
+        pendingBlockUses.set(requestId, { dimension: currentChunkContext().dimension, position })
+      },
+      pressButton: (position) => redstoneRuntime.pressButton(asDimensionId(currentChunkContext().dimension), position),
+    }))) {
+      markSessionDirty()
     } else {
       const inventoryBeforeUse = Effect.runSync(world.inventory.snapshot)
       const selected = inventoryBeforeUse.slots[h5aState.selectedHotbarIndex.get()]
@@ -785,42 +801,25 @@ export const runTickPostFrameGameplay = (
             heldItem,
           )
           if (Option.isSome(target)) {
-            const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(target.value.position.x, target.value.position.y, target.value.position.z)))
-            if (reading._tag === 'Block' && reading.block === 76) {
-              pendingBlockUses.set(requestId, {
-                dimension: currentChunkContext().dimension,
-                position: target.value.position,
-              })
-            } else if (reading._tag === 'Block' && reading.block === 77) {
-              Effect.runSync(redstoneRuntime.pressButton(
-                Schema.decodeUnknownSync(DimensionIdSchema)(currentChunkContext().dimension),
-                blockPosition(target.value.position.x, target.value.position.y, target.value.position.z),
-              ))
-            } else {
-              // A comparator or repeater click queues a state rule and no placement.
-              const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
-              const clicked = reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
-              if (clicked !== 'comparator' && clicked !== 'repeater') {
-                increment(state.nextBlockPlacementRequestId)
-                const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
-                yield* requestBlockPlacementCommand(gameplayState, {
-                  requestId: placementRequestId,
-                  positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
-                  heldItem,
-                  mode: isCreativeMode ? 'creative' : 'survival',
-                  // Stateful blocks are placed facing the way the player aimed.
-                  ...(requested?.targeting === undefined ? {} : { targeting: requested.targeting }),
-                })
-                pendingBlockPlacements.set(placementRequestId, {
-                  dimension: currentChunkContext().dimension,
-                  item: heldItem,
-                  position: target.value.adjacentPosition,
-                })
-                increment(state.placementsRequested)
-                placementAudio.request(target.value.adjacentPosition)
-                canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
-              }
-            }
+            const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
+            increment(state.nextBlockPlacementRequestId)
+            const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
+            yield* requestBlockPlacementCommand(gameplayState, {
+              requestId: placementRequestId,
+              positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
+              heldItem,
+              mode: isCreativeMode ? 'creative' : 'survival',
+              // Stateful blocks are placed facing the way the player aimed.
+              ...(requested?.targeting === undefined ? {} : { targeting: requested.targeting }),
+            })
+            pendingBlockPlacements.set(placementRequestId, {
+              dimension: currentChunkContext().dimension,
+              item: heldItem,
+              position: target.value.adjacentPosition,
+            })
+            increment(state.placementsRequested)
+            placementAudio.request(target.value.adjacentPosition)
+            canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
             markSessionDirty()
           }
         }

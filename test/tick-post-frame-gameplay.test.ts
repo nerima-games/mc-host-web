@@ -1203,10 +1203,11 @@ describe('tick post-frame gameplay processing', () => {
   })
 
   it.each([
-    { block: 'repeater', changed: { delay: 2 } },
-    { block: 'comparator', changed: { mode: 'subtract' } },
-  ] as const)('clicking a $block changes its state, places nothing and resyncs the circuit', async ({ block, changed }) => {
-    await withHarness({ useTriggered: true, selectedItem: 'stone' }, async (harness) => {
+    { block: 'repeater' as const, changed: { delay: 2 } },
+    { block: 'comparator' as const, changed: { mode: 'subtract' } },
+  ].flatMap((part) => (['stone', 'flint_and_steel', undefined] as const).map((selectedItem) => ({ ...part, selectedItem }))))(
+    'clicking a $block while holding $selectedItem changes its state, places nothing and resyncs the circuit', async ({ block, changed, selectedItem }) => {
+    await withHarness({ useTriggered: true, ...(selectedItem === undefined ? {} : { selectedItem }) }, async (harness) => {
       const target = blockPosition(0, 65, -2)
       aimAtSupport(harness, target, block)
 
@@ -1226,6 +1227,19 @@ describe('tick post-frame gameplay processing', () => {
       expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(0, 65, -1)))).toMatchObject({
         block: Option.getOrThrow(blockIdOf('air')),
       })
+    })
+  })
+
+  it.each(['stone', 'flint_and_steel', undefined] as const)('asks for the aimed lever while holding %s', async (selectedItem) => {
+    await withHarness({ useTriggered: true, ...(selectedItem === undefined ? {} : { selectedItem }) }, async (harness) => {
+      const target = blockPosition(0, 65, -2)
+      aimAtSupport(harness, target, 'lever')
+
+      useBlock(harness)
+
+      expect([...harness.context.services.pendingBlockUses.values()]).toEqual([{ dimension: 'overworld', position: target }])
+      expect(harness.context.services.pendingBlockPlacements.size).toBe(0)
+      expect(harness.context.services.pendingItemUses.size).toBe(0)
     })
   })
 
