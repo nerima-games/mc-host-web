@@ -132,6 +132,7 @@ jobs:
           - shard: s12-s17
             specs: "catalog/exec/s1[2-7]"
             options: ""
+            browsers: "firefox webkit"
           - shard: t1-1
             specs: "catalog/exec/t1/"
             options: "--shard=1/4"
@@ -170,8 +171,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+      # The S15 spec launches Firefox and WebKit itself; no other shard needs them.
+      - name: Install browsers
+        env:
+          BROWSERS: chromium ${{ matrix.browsers }}
+        shell: bash
+        run: |
+          read -ra browsers <<< "$BROWSERS"
+          pnpm exec playwright install --with-deps "${browsers[@]}"
 
       # A job with no spec yet is a valid, empty run.
       - name: Run catalog tests
