@@ -242,7 +242,7 @@ describe('dynamic entity persistence', () => {
   })
 })
 
-const defaultMetadata: SessionMetadata = { name: 'Test World', mode: 'survival' }
+const defaultMetadata: SessionMetadata = { name: 'Test World', mode: 'survival', difficulty: 'normal' }
 
 // loadSession opens through openSession, so an unreadable live head without a
 // checkpoint fails as corrupt; the decode failure itself is its live failure.
@@ -470,6 +470,18 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
+  it.effect.each([19, 20])('reads a v%i save, which records no difficulty, as normal', (version) => {
+    const storage = controlledStorage()
+    storage.setEnvelope(sessionHeadKey('v19-world'), {
+      format: SESSION_FORMAT_NAME, version,
+      payload: { sessionId: 'v19-world', revision: 'r1', metadata: { name: 'Old', mode: 'creative' }, state: storedRecord(sessionState(42)), chunks: [] },
+    })
+    return Effect.gen(function* () {
+      const loaded = Option.getOrThrow(yield* openSession('v19-world'))
+      expect(loaded.head.metadata).toEqual({ name: 'Old', mode: 'creative', difficulty: 'normal' })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('round-trips session state and its revision manifest', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
@@ -517,14 +529,14 @@ describe('session persistence', () => {
       const saved = yield* saveSession({
         sessionId: 'primary world',
         revision: 'r1',
-        metadata: { name: 'Primary / 世界', mode: 'creative' },
+        metadata: { name: 'Primary / 世界', mode: 'creative', difficulty: 'normal' },
         state,
         chunks: [dimensionChunk('overworld', 0, 0, 3), dimensionChunk('overworld', -1, 2, 7)],
       })
       const loaded = yield* loadSession('primary world')
 
       expect(Option.getOrThrow(loaded)).toEqual(saved)
-      expect(saved.metadata).toEqual({ name: 'Primary / 世界', mode: 'creative' })
+      expect(saved.metadata).toEqual({ name: 'Primary / 世界', mode: 'creative', difficulty: 'normal' })
       expect(saved.state.vitals).toEqual(sessionState(42).vitals)
       expect(saved.state.time).toEqual(sessionState(42).time)
       expect(saved.state.weather).toEqual(sessionState(42).weather)
@@ -660,7 +672,7 @@ describe('session persistence', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'unsupported-version',
           storedVersion: version,
-          currentVersion: 20,
+          currentVersion: 21,
         })
       }
     }).pipe(Effect.provide(storage.layer))
@@ -911,8 +923,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 21,
-        currentVersion: 20,
+        storedVersion: 22,
+        currentVersion: 21,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -1059,7 +1071,7 @@ describe('session persistence', () => {
         payload: {
           sessionId,
           revision: 'r1',
-          metadata: { name, mode: 'survival' },
+          metadata: { name, mode: 'survival', difficulty: 'normal' },
           state: storedRecord(sessionState(index)),
           chunks: [],
         },
@@ -1093,7 +1105,7 @@ describe('session persistence', () => {
       yield* saveSession({
         sessionId: 'alpha',
         revision: 'r2',
-        metadata: { name: 'Alpha Display', mode: 'creative' },
+        metadata: { name: 'Alpha Display', mode: 'creative', difficulty: 'normal' },
         state: sessionState(1),
         chunks: [],
       })
@@ -1146,7 +1158,7 @@ describe('session persistence', () => {
       ])
       expect(sessions.map(({ revision }) => revision)).toEqual(['r2', 'r1'])
       expect(sessions.map(({ metadata }) => metadata)).toEqual([
-        { name: 'Alpha Display', mode: 'creative' },
+        { name: 'Alpha Display', mode: 'creative', difficulty: 'normal' },
         defaultMetadata,
       ])
     }).pipe(Effect.provide(storage.layer))
@@ -2202,13 +2214,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 21,
-      currentVersion: 20,
+      storedVersion: 22,
+      currentVersion: 21,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 21))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 22))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2234,7 +2246,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 20,
+      currentVersion: 21,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {
@@ -2678,7 +2690,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks, (yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(20)
+      expect(storage.envelope(headKey)?.version).toBe(21)
       expect(storage.envelope(checkpointHeadKey)).toEqual(previous)
       expect(storage.keys.filter((key) => key.includes('/revision/r1/') && !key.includes('/checkpoint/'))).toEqual([])
 
@@ -2702,7 +2714,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([(yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(20)
+      expect(storage.envelope(headKey)?.version).toBe(21)
     }).pipe(Effect.provide(storage.layer))
   })
 

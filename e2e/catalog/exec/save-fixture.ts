@@ -1,17 +1,18 @@
 import type { Page } from '@playwright/test'
 
 import { STORAGE_NAMESPACE } from '../../../apps/web/storage-namespace'
-import { CATALOG_SESSION_ID, catalogRecords, type CatalogSave, type SlotSpec } from '../../../test/fixtures/catalog-save'
+import { CATALOG_SESSION_ID, catalogRecords, type CatalogSave, type Scene } from '../../../test/fixtures/catalog-save'
 import { clearDatabase } from '../../helpers/database'
+import type { FixtureId } from '../../../test/fixtures/build'
 import { readFixture } from '../../helpers/open-fixture'
 import { autoStartSessions } from '../../helpers/session'
 
 /**
- * Replaces the host's IndexedDB with a world carrying `slots` and opens it. Like
+ * Replaces the host's IndexedDB with `base` changed by `scene` and opens it. Like
  * `openFixture`, it writes from outside the game, so no QA command runs.
  */
-export const openSave = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<CatalogSave['refused']> => {
-  const { records, refused } = catalogRecords(readFixture('F01'), slots)
+export const openScene = async (page: Page, base: FixtureId, scene: Scene): Promise<CatalogSave['refused']> => {
+  const { records, refused } = catalogRecords(readFixture(base), scene)
   await clearDatabase(page)
   await page.evaluate(({ databaseName, entries }) =>
     new Promise<void>((resolve, reject) => {

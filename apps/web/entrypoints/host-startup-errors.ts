@@ -1,5 +1,5 @@
 import { Brand, Result, Schema } from 'effect'
-import { createQuitView, createStartupErrorView, ScreenIndexSchema, UiMessageTextSchema, type StartupErrorModel } from '@nerima-games/mx-ui'
+import { createQuitView, createStartupErrorView, SCREEN_STRINGS, ScreenIndexSchema, UiMessageTextSchema, type StartupErrorModel } from '@nerima-games/mx-ui'
 import type { HostStorage } from '../host-storage'
 import { ASSET_MISSING_EVENT } from '../music-assets'
 import { namespacedKey, STORAGE_NAMESPACE } from '../storage-namespace'
@@ -23,6 +23,8 @@ export type HostSessionHooks = {
   readonly worldName: () => string
   /** Fails with the message to show the player. */
   readonly exportWorld: () => Promise<Result.Result<void, string>>
+  /** Pauses the game and refuses its input until the returned release is called. */
+  readonly hold: (notice?: 'restoring-display') => () => void
 }
 
 export type HostStartupContext = {
@@ -38,6 +40,8 @@ export type HostStartup = {
   readonly check: () => Promise<HostStorage>
   readonly crash: (cause: 'unexpected' | 'context-lost') => void
   readonly attachSession: (hooks: HostSessionHooks) => void
+  /** True when quitting would discard the world; the failed save with its export is then shown. */
+  readonly refuseUnsavedQuit: () => boolean
   readonly watchUncaughtErrors: () => void
   readonly watchContextLoss: (canvas: HTMLCanvasElement) => void
   readonly watchVersion: () => void
@@ -77,13 +81,17 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   const { document, window, parent } = context
   let session: HostSessionHooks | undefined
   let crashed = false
+  /** True once the player plays on the in-memory layer, which a navigation discards. */
+  let ephemeral = false
+  /** True while an error screen covers the page. */
+  let covered = false
   let acceptPlayWithoutSaving: (() => void) | undefined
   let saveFailed = false
   /** Settles when the save the crash started has succeeded or failed. */
   let crashSave: Promise<boolean> | undefined
-  let destination: 'reload' | 'title' = 'reload'
   let exporting = false
   let savedDuringExport = false
+  let saveError: unknown
 
   // docs/ux 00 §11: closing the page asks first while a save these screens started has not succeeded.
   const confirmUnload = (event: BeforeUnloadEvent): void => { event.preventDefault() }
@@ -94,7 +102,8 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     stopConfirmingUnload()
     // A crashed session keeps running until nothing more has to be read from it.
     if (crashed) session?.stop()
-    if (destination === 'title') window.location.assign('./')
+    // S13 ends on the title. A world held in memory also has nothing to reload.
+    if (crashed || ephemeral) window.location.assign('./')
     else window.location.reload()
   }
   const view = createStartupErrorView(document, parent, {
@@ -113,12 +122,23 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   })
   const saveFailure = createQuitView(document, parent, {
     retry: () => { void saveThenReload() },
-    exportThenQuit: () => { void exportThenReload() },
+    exportThenQuit: () => { void exportThenStay() },
     quitWithoutSaving: () => leave(),
     // These belong to the cleanup and done phases, which this view never renders.
     reload: () => {},
     toTitle: () => {},
   })
+  // A save into the in-memory layer succeeds and is lost with the document, so
+  // it must not let the page be left.
+  const notSaved = (): Error => new Error(SCREEN_STRINGS['error.storage.badge'][document.documentElement.lang === 'en' ? 'en' : 'ja'])
+  const persist = async (running: HostSessionHooks): Promise<void> => {
+    if (ephemeral) throw notSaved()
+    await running.save()
+  }
+  const cover = (): void => {
+    covered = true
+    session?.hold()
+  }
   /** Past the deadline the failure choices appear; the save keeps running, and its success still leaves. */
   const showFailureWhenSlow = async <Saved>(save: Promise<Saved>): Promise<Saved> => {
     const deadline = window.setTimeout(() => {
@@ -135,7 +155,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (saveFailed) renderQuit('running', '—')
     startConfirmingUnload()
     try {
-      await showFailureWhenSlow(session?.save() ?? Promise.resolve())
+      await showFailureWhenSlow(session === undefined ? Promise.resolve() : persist(session))
     } catch (error: unknown) {
       console.error('[mc-compose] the session could not be saved, so the page was not reloaded', error)
       showSaveFailure(error)
@@ -145,7 +165,9 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (exporting) savedDuringExport = true
     else leave()
   }
-  const exportThenReload = async (): Promise<void> => {
+  // The page cannot tell whether the download reached the disk, so it stays on
+  // the failure after an export; the player leaves with "quit without saving".
+  const exportThenStay = async (): Promise<void> => {
     if (session === undefined) return
     const crashedBefore = crashed
     exporting = true
@@ -155,14 +177,11 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     // A crash that arrived during the export keeps its screen.
     if (crashed !== crashedBefore) return
     exporting = false
-    if (Result.isFailure(exported) && !savedDuringExport) {
-      showSaveFailure(new Error(exported.failure))
-      return
-    }
-    leave()
+    if (savedDuringExport) leave()
+    else showSaveFailure(Result.isFailure(exported) ? new Error(exported.failure) : saveError)
   }
-  /** Only the failed phase shows its reason. */
   const renderQuit = (phase: 'running' | 'failed', reason: string): void => {
+    cover()
     view.render(undefined)
     parent.hidden = false
     saveFailure.render({
@@ -177,16 +196,24 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     })
   }
   const showSaveFailure = (error: unknown): void => {
+    saveError = error
     // The export decides what comes next: it leaves, or shows its own failure.
     if (exporting) return
     saveFailed = true
     renderQuit('failed', error instanceof Error ? error.message : String(error))
   }
+  const refuseUnsavedQuit = (): boolean => {
+    if (ephemeral) {
+      startConfirmingUnload()
+      showSaveFailure(notSaved())
+    }
+    return ephemeral
+  }
   const saveAfterCrash = async (): Promise<boolean> => {
     if (session === undefined) return true
     startConfirmingUnload()
     try {
-      await session.save()
+      await persist(session)
     } catch (error: unknown) {
       console.error('[mc-compose] the crashed session could not be saved', error)
       showSaveFailure(error)
@@ -198,8 +225,8 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     return true
   }
   const leaveForTitle = async (): Promise<void> => {
-    destination = 'title'
     if (crashSave !== undefined) {
+      // The em dash is never shown: only the failed phase prints a reason.
       if (session !== undefined && !saveFailed) renderQuit('running', '—')
       if (!await showFailureWhenSlow(crashSave)) return
     }
@@ -216,6 +243,8 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (saveFailed) saveFailure.render(undefined)
     parent.hidden = model === undefined
     view.render(model)
+    if (model === undefined) covered = false
+    else cover()
   }
 
   const rememberedChoice = (): boolean => Result.getOrElse(
@@ -231,22 +260,27 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
       show({ kind: 'webgl' })
       return new Promise(() => {})
     }
-    if (rememberedChoice()) return { kind: 'memory' }
+    // Storage that works again wins over the choice made while it did not.
     const factory = await openProbe(window)
     if (factory !== undefined) return { kind: 'indexeddb', factory }
+    const playInMemory = (): HostStorage => {
+      ephemeral = true
+      return { kind: 'memory' }
+    }
+    if (rememberedChoice()) return playInMemory()
     show({ kind: 'storage' })
     return new Promise((resolve) => {
       acceptPlayWithoutSaving = () => {
         const remembered = Result.try(() => window.sessionStorage.setItem(PLAY_WITHOUT_SAVING_KEY, 'true'))
         if (Result.isFailure(remembered)) console.error('[mc-compose] the choice lasts for this page only', remembered.failure)
         show(undefined)
-        resolve({ kind: 'memory' })
+        resolve(playInMemory())
       }
     })
   }
 
   const lastSave = (): string => {
-    const millis = session?.lastSavedAtMillis()
+    const millis = ephemeral ? undefined : session?.lastSavedAtMillis()
     return millis === undefined ? '—' : new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(millis)
   }
   const crash = (cause: 'unexpected' | 'context-lost'): void => {
@@ -303,10 +337,16 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
 
   const watchContextLoss = (canvas: HTMLCanvasElement): void => {
     let deadline: number | undefined
+    let release: (() => void) | undefined
     canvas.addEventListener('webglcontextlost', () => {
+      release = session?.hold('restoring-display')
       deadline = window.setTimeout(() => crash('context-lost'), CONTEXT_RESTORE_DEADLINE_MS)
     })
-    canvas.addEventListener('webglcontextrestored', () => window.clearTimeout(deadline))
+    canvas.addEventListener('webglcontextrestored', () => {
+      window.clearTimeout(deadline)
+      release?.()
+      release = undefined
+    })
   }
 
   const watchVersion = (): void => {
@@ -323,8 +363,9 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   const attachSession = (hooks: HostSessionHooks): void => {
     session = hooks
     // The page can crash while a session is still loading, before there is anything to stop.
+    if (covered) hooks.hold()
     if (crashed) hooks.stop()
   }
 
-  return { check, crash, attachSession, watchUncaughtErrors, watchContextLoss, watchVersion }
+  return { check, crash, attachSession, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
 }

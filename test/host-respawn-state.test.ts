@@ -1,10 +1,11 @@
 import { StackCount, blockIdOf, chunkCoordOfBlock, defaultBlockState, encodeBlockState, itemStack, type BlockId, type BlockType } from '@nerima-games/mc-kernel'
 import { CropSnapshotSchema, EntitySerial, emptyBrewingState } from '@nerima-games/mc-sim'
 import { castFishing, emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { NoiseSeed, chunkSnapshotOf, generatedChunkSource, type ChunkWithBlockStates } from '@nerima-games/mc-worldgen'
+import { NoiseSeed, generatedChunkSource } from '@nerima-games/mc-worldgen'
 import { PlayerId, WorldId, type NetworkMessage } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+import { createChunkArchive } from '../apps/web/chunk-archive'
 import { createHostRespawn, restoreHostRespawnLocation } from '../apps/web/entrypoints/host-respawn'
 import { createHostFishingState } from '../apps/web/entrypoints/host-fishing'
 import { createHostVehicleState } from '../apps/web/entrypoints/host-vehicles'
@@ -89,7 +90,7 @@ const makeRespawn = (bedBlock: BlockId) => {
 type Cell = Readonly<{ x: number; y: number; z: number }>
 
 const reopenHost = async (dimension: SessionState['dimension']) => {
-  // Built like the host builds it, which pins a new world's spawn to the origin column.
+  // Built like the host builds a loaded session: a save with no recorded spawn keeps the origin column.
   const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension, spawnX: 0.5, spawnZ: 0.5 }))
   const loadedSessionState: SessionState = {
     ...emptySessionFields, seed: 8675309, dimension,
@@ -111,11 +112,11 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
 }
 
 const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>['bed']['bedPosition'], block: BlockId) => {
-  const savedChunks = new Map<string, ChunkWithBlockStates>()
+  const archive = createChunkArchive()
   const seed = 8675309
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
     seed, dimension: 'overworld',
-    chunkSource: makeSessionChunkSourceFor('overworld', savedChunks, generatedChunkSource(NoiseSeed(seed))),
+    chunkSource: makeSessionChunkSourceFor('overworld', archive.restore, generatedChunkSource(NoiseSeed(seed))),
     spawnX: 0.5,
     spawnZ: 0.5,
   }))
@@ -125,7 +126,7 @@ const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>[
   await Effect.runPromise(store.setBlock(bedPosition, block))
   const snapshot = await Effect.runPromise(store.snapshot(coord))
   if (snapshot === undefined) throw new Error('bed chunk was not resident')
-  savedChunks.set(`overworld:${coord.cx},${coord.cz}`, chunkSnapshotOf(snapshot))
+  archive.put('overworld', snapshot)
   await Effect.runPromise(store.unload(coord))
   return { world, store, coord }
 }
@@ -146,11 +147,11 @@ describe('host respawn state', () => {
   })
   it.each(['overworld', 'nether', 'end'] as const)('respawns at the overworld spawn after reopening a save made in the %s', async (dimension) => {
     const reopened = await reopenHost(dimension)
-    const newWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const originWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const host = makeRespawn(Option.getOrThrow(blockIdOf('stone')))
     host.sleep.respawnLocation.set(null)
     createHostRespawn({ ...host.context, initialSpawnPose: reopened.initialSpawnPose, initialSpawnDimension: reopened.initialSpawnDimension })()
-    expect(host.restore).toHaveBeenCalledExactlyOnceWith(await Effect.runPromise(newWorld.player.pose), 'overworld')
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith(await Effect.runPromise(originWorld.player.pose), 'overworld')
   })
 
   it.each(['nether', 'end'] as const)('keeps the bed after reopening a save made in the %s', async (dimension) => {

@@ -1,10 +1,9 @@
 import { Array as Arr, Option, Result } from 'effect'
 import { BlockAxis } from '@nerima-games/mc-kernel'
 import { bonusChestChunkSource, bonusChestPlan } from './bonus-chest'
+import { createChunkArchive, type ChunkArchive } from './chunk-archive'
 import {
-  chunkSnapshotOf,
   NoiseSeed,
-  type ChunkWithBlockStates,
   type ChunkSource,
   type Dimension,
 } from '@nerima-games/mc-worldgen'
@@ -75,11 +74,12 @@ export type SessionWorldInitialization<World> = {
    * host must not write this world over the saved one.
    */
   readonly savingSuspended: boolean
-  readonly initialKnownChunks: ReadonlyArray<DimensionChunk>
-  readonly restored: { readonly chunks: ReadonlyArray<DimensionChunk> } | undefined
+  /** Whether the saved chunks were read into `archive`. */
+  readonly restored: boolean
+  /** Saved chunks and, later, every chunk that left the render distance. */
+  readonly archive: ChunkArchive
   readonly world: World
   readonly chunkSourceFor: (dimension: Dimension) => ChunkSource
-  readonly rememberRetainedChunk: (chunk: DimensionChunk) => void
   /**
    * Every dimension's saved roster as one roster, each entity carrying its
    * dimension: the entities owner's initial state.
@@ -100,13 +100,12 @@ export const initializeSessionWorld = async <
   readonly initialDimension: Dimension
   readonly worldSeed: number
   readonly bonusChestEnabled?: boolean
+  /** The column a new world spawns in over this terrain; the bonus chest is placed beside it. */
+  readonly locateNewWorldSpawn: (input: { readonly seed: number; readonly chunkSource: ChunkSource }) => Promise<{ readonly x: BlockAxis; readonly z: BlockAxis }>
   /** The seed a multiplayer server announced; it owns the world and wins over a saved seed. */
   readonly serverSeed?: number | undefined
-  readonly loadSavedChunks: (
-    session: Head,
-    dimension: Dimension,
-    fallback: ChunkSource,
-  ) => Promise<{ readonly chunks: ReadonlyArray<DimensionChunk> }>
+  /** Hands over the saved chunks one at a time. */
+  readonly loadSavedChunks: (session: Head, accept: (saved: DimensionChunk) => void) => Promise<void>
   readonly makeWorld: (input: {
     readonly seed: number
     readonly chunkSource: ChunkSource
@@ -122,10 +121,10 @@ export const initializeSessionWorld = async <
   const savedSeed = Option.isSome(context.loadedSession) ? context.loadedSession.value.state.seed : undefined
   const savingSuspended = context.serverSeed !== undefined && savedSeed !== undefined && savedSeed !== context.serverSeed
   const activeSeed = context.serverSeed ?? savedSeed ?? context.worldSeed
-  const bonusChest = context.bonusChestEnabled === true && Option.isNone(context.loadedSession) && context.serverSeed === undefined
-    ? bonusChestPlan(activeSeed, { x: BlockAxis(0), z: BlockAxis(0) })
-    : Option.none()
   const terrain = makeSessionTerrainSources(NoiseSeed(activeSeed))
+  const bonusChest = context.bonusChestEnabled === true && Option.isNone(context.loadedSession) && context.serverSeed === undefined
+    ? bonusChestPlan(activeSeed, await context.locateNewWorldSpawn({ seed: activeSeed, chunkSource: terrain.overworld }))
+    : Option.none()
   const sources = {
     overworld: Option.isSome(bonusChest) ? bonusChestChunkSource(activeSeed, bonusChest.value) : terrain.overworld,
     // A multiplayer server (mc-server 0.2.0) generates its Nether with the
@@ -133,24 +132,15 @@ export const initializeSessionWorld = async <
     nether: context.serverSeed === undefined ? terrain.nether : terrain.overworld,
     end: terrain.end,
   }
+  const archive = createChunkArchive()
   const restored = Option.isSome(context.loadedSession) && !savingSuspended
-    ? await context.loadSavedChunks(context.loadedSession.value, context.initialDimension, sources[context.initialDimension])
-    : undefined
-  const initialKnownChunks = (restored?.chunks ?? []).map(({ dimension, chunk }) => ({
-    dimension,
-    chunk: chunkSnapshotOf(chunk),
-  }))
-  const persistedChunks = new Map<string, ChunkWithBlockStates>(
-    (restored?.chunks ?? []).map(({ dimension, chunk }) => [
-      `${dimension}:${String(chunk.coord.cx)},${String(chunk.coord.cz)}`,
-      chunk,
-    ]),
-  )
-  const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    makeSessionChunkSourceFor(dimension, persistedChunks, sources[dimension])
-  const rememberRetainedChunk = ({ dimension, chunk }: DimensionChunk): void => {
-    persistedChunks.set(`${dimension}:${String(chunk.coord.cx)},${String(chunk.coord.cz)}`, chunkSnapshotOf(chunk))
+  if (Option.isSome(context.loadedSession) && !savingSuspended) {
+    await context.loadSavedChunks(context.loadedSession.value, ({ dimension, chunk }) => {
+      archive.putSaved(dimension, chunk)
+    })
   }
+  const chunkSourceFor = (dimension: Dimension): ChunkSource =>
+    makeSessionChunkSourceFor(dimension, archive.restore, sources[dimension])
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),
@@ -252,9 +242,8 @@ export const initializeSessionWorld = async <
     bonusChest,
     activeSeed,
     savingSuspended,
-    initialKnownChunks,
-    rememberRetainedChunk,
     restored,
+    archive,
     world,
     chunkSourceFor,
     entities: {

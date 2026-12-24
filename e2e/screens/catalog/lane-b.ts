@@ -1,8 +1,14 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 
 import { E2E_MULTIPLAYER_PORT, E2E_MULTIPLAYER_URL } from '../../../playwright.config'
+import { claimsFor, joinOverSocket, startServer, stopServer } from '../../helpers/multiplayer-server'
 import { callQa } from '../../helpers/qa'
 import { freezeScreen, lockOnCanvas, startWorld, useTargetedBlock, type CanvasPoint } from '../../helpers/screens'
+import { E2E_SESSION_ID } from '../../helpers/session'
 import { observeAt } from '../../helpers/world'
 import type { ScreenEntry } from '../catalog'
 
@@ -83,39 +89,75 @@ export const finishDragon = async (
   await useTargetedBlock(page, aim)
 }
 
-/**
- * A floating player marks the session dirty again on the next frame, and a slow frame is all a
- * later query sees. The observer is armed before the flush so it sees `saved` when it is written.
- */
-export const flushToDisk = async (page: Page): Promise<void> => {
-  const saved = await page.evaluate(async () => {
-    let seen = false
-    const observer = new MutationObserver(() => {
-      seen ||= document.body.getAttribute('data-session-persistence') === 'saved'
-    })
-    observer.observe(document.body, { attributeFilter: ['data-session-persistence'] })
-    const result = await window.__NERIMA_GAMES_QA__?.dispatch('persistence', 'flush', null)
-    observer.disconnect()
-    return result?._tag === 'Success' && seen
-  })
-  expect(saved).toBe(true)
-}
-
-/** Joins the world over a socket the capture can tamper with. */
-export const joinThrough = async (page: Page, player: string, route: (socket: WebSocketRoute) => void): Promise<void> => {
-  await page.routeWebSocket(new RegExp(`:${String(E2E_MULTIPLAYER_PORT)}`), route)
+const joinServer = async (page: Page, serverUrl: string, player: string, name: string, registrationToken?: string): Promise<void> => {
   await startWorld(page)
   // Joining reloads the page, which needs the world on disk.
-  await flushToDisk(page)
+  // The world can change again after a flush, which leaves it dirty until the next one.
+  await expect(async () => {
+    await callQa(page, 'persistence.flush')
+    await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved', { timeout: 5_000 })
+  }).toPass(WAIT)
+  if (registrationToken !== undefined) {
+    await page.evaluate(({ key, token }) => { window.sessionStorage.setItem(key, token) }, {
+      key: `tsumiki-lands:multiplayer-registration:${JSON.stringify([serverUrl, E2E_SESSION_ID, player])}`,
+      token: registrationToken,
+    })
+  }
   const url = new URL(page.url())
-  url.searchParams.set('multiplayer', E2E_MULTIPLAYER_URL)
-  // A player id the server has seen needs that visit's resume token.
-  url.searchParams.set('player', `${player}-${String(Date.now())}`)
-  url.searchParams.set('multiplayerName', 'Steve')
+  url.searchParams.set('multiplayer', serverUrl)
+  url.searchParams.set('player', player)
+  url.searchParams.set('multiplayerName', name)
   await page.goto(url.href)
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-connection', 'connected', WAIT)
   // The reload's loading screen would cover the capture.
   await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden(WAIT)
+}
+
+/** Joins the shared world over a socket the capture can tamper with. */
+export const joinThrough = async (page: Page, player: string, route: (socket: WebSocketRoute) => void): Promise<void> => {
+  await page.routeWebSocket(new RegExp(`:${String(E2E_MULTIPLAYER_PORT)}`), route)
+  // A player id the server has seen needs that visit's resume token.
+  await joinServer(page, E2E_MULTIPLAYER_URL, `${player}-${String(Date.now())}`, 'Steve')
+}
+
+const HOST_WORLD_SEED = 20_260_728
+const SLEEPER = 'screens-sleeper'
+const SLEEPER_SECRET = 'screens-sleeper-registration-secret'
+
+/**
+ * Sleeping waits for everyone, so this needs a night server of its own holding a bed, with a second
+ * player who stays up. The server only accepts a bed within reach of the position it has saved, hence
+ * the seeded position. Both the server and the second player last as long as `page`.
+ */
+const sleepBesideSomeoneAwake = async (page: Page): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'mc-host-web-screens-sleep-'))
+  const stateFile = join(directory, 'state.json')
+  const claimsFile = join(directory, 'claims.json')
+  await writeFile(stateFile, JSON.stringify({
+    format: 1,
+    worldId: 'overworld',
+    seed: HOST_WORLD_SEED,
+    state: {
+      revision: 4,
+      // Night for both: the server from tick 12542, the client outside 6000 to 18000.
+      timeWeather: { timeOfDay: 19_000, weather: 'clear' },
+      blocks: [{ at: { x: 8, y: 63, z: 8 }, block: 'bed' }],
+      playerPositions: [{ player: SLEEPER, at: { x: 8.5, y: 64.5, z: 8.5 }, facing: { yawRadians: 0, pitchRadians: 0 } }],
+    },
+  }))
+  await writeFile(claimsFile, JSON.stringify(claimsFor({ [SLEEPER]: SLEEPER_SECRET })))
+  const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
+  // Without a game client of its own: a second one rendering beside the capture runs it out of time.
+  const awake = await joinOverSocket(server.url, 'screens-awake', 'Alex')
+  page.once('close', () => {
+    awake.close()
+    void stopServer(server.process).then(() => rm(directory, { recursive: true, force: true }))
+  })
+  await joinServer(page, server.url, SLEEPER, 'Steve', SLEEPER_SECRET)
+  await expect(page.locator('body')).toHaveAttribute('data-sleep-required', '2', WAIT)
+  await callQa(page, 'gameplay.setPose', BED_BLOCK_ID)
+  await lockOnCanvas(page)
+  await useTargetedBlock(page)
 }
 
 const entry = (
@@ -145,6 +187,13 @@ export const LANE_B: readonly ScreenEntry[] = [
   entry('S18', 'blocked', 'S18-Sleep', 'Use a bed by day.', async (page) => {
     await useBed(page, 'day')
     await freezeOn(page, state('S18', 'blocked'))
+  }),
+  entry('S18', 'waiting', 'S18-Sleep', 'Two players share a server at night, and one of them uses a bed.', async (page) => {
+    await sleepBesideSomeoneAwake(page)
+    const waiting = page.locator(state('S18', 'waiting'))
+    await expect(waiting).toContainText('1 / 2', WAIT)
+    await expect(waiting).toContainText('Alex')
+    await freezeOn(page, state('S18', 'waiting'))
   }),
   entry('S19', 'typing', 'S19-Chat', 'Press T.', async (page) => {
     await startWorld(page)

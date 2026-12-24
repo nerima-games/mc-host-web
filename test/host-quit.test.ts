@@ -152,9 +152,7 @@ describe('quit transitions', () => {
 describe('host quit', () => {
   it('shows the failure 10 seconds after the start and not a millisecond earlier', async () => {
     const { quit, leave, parent } = makeQuit()
-    expect(quit.active()).toBe(false)
     quit.start()
-    expect(quit.active()).toBe(true)
     expect(parent.hidden).toBe(false)
 
     await vi.advanceTimersByTimeAsync(9_999)

@@ -72,8 +72,6 @@ export const transitionHostQuit = (state: HostQuitState, event: HostQuitEvent): 
 
 export type HostQuit = {
   readonly start: () => void
-  /** True from `start` on: the quit screen covers the pause menu until the page goes. */
-  readonly active: () => boolean
   readonly progress: (chunk: number, total: number) => void
   /** The page no longer leaves, whatever the running save does. */
   readonly dispose: () => void
@@ -198,7 +196,6 @@ export const createHostQuit = (context: {
       const failure = context.saveFailure()
       dispatch({ type: 'start', failure: failure === undefined ? undefined : sessionSaveFailureMessage(failure.error) })
     },
-    active: () => state.phase !== 'idle',
     progress: (done, total) => {
       chunks = { done, total }
       if (state.phase === 'saving') render()

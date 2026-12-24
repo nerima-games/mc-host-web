@@ -2,7 +2,24 @@ import { expect, type Page } from '@playwright/test'
 
 import { startWorld } from '../../helpers/screens'
 import type { ScreenEntry } from '../catalog'
-import { flushToDisk } from './lane-b'
+
+/**
+ * A floating player marks the session dirty again on the next frame, and a slow frame is all a
+ * later query sees. The observer is armed before the flush so it sees `saved` when it is written.
+ */
+const flushToDisk = async (page: Page): Promise<void> => {
+  const saved = await page.evaluate(async () => {
+    let seen = false
+    const observer = new MutationObserver(() => {
+      seen ||= document.body.getAttribute('data-session-persistence') === 'saved'
+    })
+    observer.observe(document.body, { attributeFilter: ['data-session-persistence'] })
+    const result = await window.__NERIMA_GAMES_QA__?.dispatch('persistence', 'flush', null)
+    observer.disconnect()
+    return result?._tag === 'Success' && seen
+  })
+  expect(saved).toBe(true)
+}
 
 const openTitle = async (page: Page): Promise<void> => {
   await page.goto('/')
