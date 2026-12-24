@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
+import { titleSettingsButton } from '../helpers/title'
 
 test('title and settings structure only; all screens and fonts are checked by S3-CAP and S3-FONT', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   const structure = () => page.evaluate(() => {
     const roots = [document.querySelector('#title-screen'), document.querySelector('#settings-root')]
     return roots.map((root) => Array.from(root!.querySelectorAll('*'), (element) => ({

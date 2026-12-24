@@ -2095,12 +2095,12 @@ const bootGame = async (
   // Fixed ticks run this session. Dropped items record the tick from which
   // they can be picked up (`eligibleFromFrame`, named before the split).
   hostLoading.onStart((event) => {
+    markHostRunning(document.body)
     if (multiplayer === undefined) worldVisit.begin(hostDifficulty.sessionMetadata, storageContext)
     if (!event.isTrusted) return
     canvas.focus({ preventScroll: true })
     adapters.enterGame(event)
   })
-  markHostRunning(document.body)
 
   const tick = (() => {
     const h5aTickContext: H5aTickContext = {
