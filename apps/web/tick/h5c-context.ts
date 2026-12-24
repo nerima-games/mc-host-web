@@ -90,6 +90,7 @@ export type H5cTickContext = {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
     readonly setTradeOpen: (open: boolean, villagerId?: string) => void
     readonly pickBlock: import('./pick-block').HostPickBlock
+    readonly heldItemUse: import('./held-item-use').HostHeldItemUse
     readonly targetedBlock: () => Effect.Effect<{
       readonly position: import('@nerima-games/mc-kernel').Position
       readonly adjacentPosition: import('@nerima-games/mc-kernel').Position
@@ -165,7 +166,6 @@ export type H5cTickContext = {
       readonly position: SessionPosition
     }>
     readonly leverStates: Map<string, PersistedLeverState>
-    readonly comparatorModes: Map<string, 'compare' | 'subtract'>
     readonly poweredRails: Set<string>
     readonly redstoneLampTransitionLog: Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
     readonly pressurePlateObservation: PressurePlateObservation

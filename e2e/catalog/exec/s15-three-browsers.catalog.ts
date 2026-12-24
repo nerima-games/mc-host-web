@@ -20,7 +20,8 @@ const ENGINES: ReadonlyArray<Engine> = [
   // The project's Chromium channel and flags are merged into every launch unless
   // overridden: Chromium keeps them, the other engines replace them.
   { id: 'Z-01', type: chromium, device: 'Desktop Chrome', options: {} },
-  { id: 'Z-02', type: firefox, device: 'Desktop Firefox', options: { channel: undefined as never, args: [], firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
+  // On Linux, Firefox refuses WebGL2 without a display, so it opens a window where there is one.
+  { id: 'Z-02', type: firefox, device: 'Desktop Firefox', options: { channel: undefined as never, args: [], headless: process.env['DISPLAY'] === undefined, firefoxUserPrefs: { 'media.volume_scale': '0.0' } } },
   { id: 'Z-03', type: webkit, device: 'Desktop Safari', options: { channel: undefined as never, args: [] } },
 ]
 
@@ -44,8 +45,45 @@ const muteAudio = (): void => {
 
 type Snapshot = { readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }
 
-const booted = async (page: Page): Promise<void> => {
-  await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 60_000 }).toBeGreaterThan(0)
+/** What a page that drew no frame says about itself, and whether the engine offers WebGL2 at all. */
+const bootState = (page: Page) => page.evaluate(() => {
+  const canvas = document.createElement('canvas')
+  let refusal = ''
+  canvas.addEventListener('webglcontextcreationerror', (event) => { refusal = (event as WebGLContextEvent).statusMessage })
+  const gl = canvas.getContext('webgl2')
+  return {
+    boot: document.body.getAttribute('data-mc-compose-boot'),
+    error: document.querySelector('[data-boot-error]')?.getAttribute('data-boot-error') ?? null,
+    text: document.body.innerText.slice(0, 2_000),
+    webgl2: gl === null ? `refused: ${refusal}` : String(gl.getParameter(gl.RENDERER)),
+  }
+})
+
+const booted = async (page: Page, messages: readonly string[]): Promise<void> => {
+  try {
+    await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 60_000 }).toBeGreaterThan(0)
+  } catch (error) {
+    const state = { ...await bootState(page), messages }
+    await test.info().attach('boot', { contentType: 'application/json', body: JSON.stringify(state) })
+    await test.info().attach('screen', { contentType: 'image/png', body: await page.screenshot() })
+    throw error
+  }
+}
+
+/**
+ * Saves, and tells whether the page then showed itself saved. The next movement of the
+ * player marks it dirty again, as soon as one frame later, so the page itself watches.
+ */
+const flushed = async (page: Page): Promise<boolean> => {
+  const seen = await page.evaluateHandle(() => {
+    const watch = { saved: false }
+    new MutationObserver(() => {
+      if (document.body.getAttribute('data-session-persistence') === 'saved') watch.saved = true
+    }).observe(document.body, { attributeFilter: ['data-session-persistence'] })
+    return watch
+  })
+  await callQa(page, 'persistence.flush')
+  return seen.evaluate(({ saved }) => saved)
 }
 
 const distinctColours = async (page: Page): Promise<number> => {
@@ -77,9 +115,11 @@ for (const engine of ENGINES) {
       await context.addInitScript(muteAudio)
       const page = await context.newPage()
       const errors: string[] = []
+      const messages: string[] = []
       page.on('pageerror', (error) => errors.push(String(error)))
+      page.on('console', (message) => { if (message.type() === 'error') messages.push(message.text().slice(0, 500)) })
       await startGameSession(page, `s15-${engine.id.toLowerCase()}`)
-      await booted(page)
+      await booted(page, messages)
 
       const frames = async () => Number(await page.locator('body').getAttribute('data-frames'))
       const before = await frames()
@@ -96,11 +136,10 @@ for (const engine of ENGINES) {
       await page.keyboard.up('KeyW')
       await page.waitForTimeout(1_000)
 
-      await callQa(page, 'persistence.flush')
-      await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
+      expect(await flushed(page), 'the page showed itself saved').toBe(true)
       const saved = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
       await page.reload()
-      await booted(page)
+      await booted(page, messages)
       const restored = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
       expect(Math.hypot(restored.x - saved.x, restored.z - saved.z)).toBeLessThan(0.5)
       expect(errors).toEqual([])

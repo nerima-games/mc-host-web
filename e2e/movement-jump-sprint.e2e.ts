@@ -28,11 +28,13 @@
  * walking alone.
  */
 import { expect, type Page } from '@playwright/test'
-import { test } from './catalog/cases/measured'
+import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+
+const CATALOG_TAGS = catalogTags('movement-jump-sprint')
 
 type GameplaySnapshot = {
   readonly pose: {
@@ -80,7 +82,7 @@ const horizontalDistance = (
   b: GameplaySnapshot['pose']['feetPosition'],
 ): number => Math.hypot(b.x - a.x, b.z - a.z)
 
-test('jumping reaches the intended height and lands without fall damage', async ({ page }) => {
+test('jumping reaches the intended height and lands without fall damage', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const seeded = await settleOnFlatGround(page)
@@ -139,6 +141,14 @@ test('jumping reaches the intended height and lands without fall damage', async 
 // wall-clock duration — see the helper.
 const SPEED_SAMPLE_SIMULATED_SECS = 1.0
 
+// Ground friction leaves 0.546 of the gap to the steady speed after each tick, so
+// 10 ticks leave under 0.3% of it.
+const ACCELERATION_SIMULATED_SECS = 0.5
+
+// Blocks per second. Sneaking is mc-physics's 0.3 of the walking speed.
+const REFERENCE_SPEEDS = { walk: 4.317, sprint: 5.612, sneak: 1.295 } as const
+const SPEED_TOLERANCE = 0.01
+
 /**
  * Holds forward (optionally with Sprint) until `simulationElapsedSecs` — the
  * sum of every frame's CLAMPED delta, `apps/web/main.ts`'s own accumulator —
@@ -185,7 +195,7 @@ const holdForwardForSimulatedSpan = async (
   // of it. Gating the span on simulated time fixed the earlier wall-clock
   // confound but not this one, and it showed up the same way — as a walk
   // speed that came in below its own constant and varied run to run (3.46
-  // and 3.85 against a real 4.3) while sprint, running second, sat stable at
+  // and 3.85 against a real 4.317) while sprint, running second, sat stable at
   // its own value. Measuring only between two samples that are both already
   // in motion removes the dead time from both phases instead of hoping it is
   // equal.
@@ -195,7 +205,15 @@ const holdForwardForSimulatedSpan = async (
     (current) => horizontalDistance(settled.pose.feetPosition, current.pose.feetPosition) > 0.5,
     { description: `${gait} phase reaches steady motion` },
   )
-  const startElapsed = moving.environmentalContact.simulationElapsedSecs
+  // The player accelerates over the first ticks, so the span starts once that is over.
+  const steady = await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.environmentalContact.simulationElapsedSecs
+      - moving.environmentalContact.simulationElapsedSecs >= ACCELERATION_SIMULATED_SECS,
+    { description: `${gait} phase reaches its steady speed` },
+  )
+  const startElapsed = steady.environmentalContact.simulationElapsedSecs
   const after = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
@@ -204,12 +222,12 @@ const holdForwardForSimulatedSpan = async (
   )
   await page.keyboard.up('KeyW')
   if (modifier !== undefined) await page.keyboard.up(modifier)
-  const distance = horizontalDistance(moving.pose.feetPosition, after.pose.feetPosition)
+  const distance = horizontalDistance(steady.pose.feetPosition, after.pose.feetPosition)
   const elapsedSecs = after.environmentalContact.simulationElapsedSecs - startElapsed
   return { distance, elapsedSecs, speed: distance / elapsedSecs }
 }
 
-test('holding the bound Sprint key increases movement speed over walking alone', async ({ page }) => {
+test('holding the bound Sprint key increases movement speed over walking alone', { tag: CATALOG_TAGS }, async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.locator('#game-canvas').click()
@@ -227,22 +245,24 @@ test('holding the bound Sprint key increases movement speed over walking alone',
   // ratio, not only that the bracket below was satisfied.
   console.log(`walkSpeed=${String(walk.speed)} sprintSpeed=${String(sprint.speed)} ratio=${String(ratio)} walkElapsedSecs=${String(walk.elapsedSecs)} sprintElapsedSecs=${String(sprint.elapsedSecs)}`)
 
-  // Speed, not distance, is now the measured quantity, and both phases are
-  // measured over an equal simulated-time span — so unlike a distance-over-
-  // wall-clock ratio, this one carries no frame-rate confound to leave room
-  // for. Measured repeatedly (8 reps, host load average 72-84 at the time)
-  // the ratio landed at exactly 1.3051162790697735 — 5.612/4.3 to floating-
-  // point precision — every single time: no acceleration ramp exists on this
-  // path (mc-sim's stage sets vx/vz directly from config.walkSpeed, not
-  // through mc-physics's unused `approach()`), so speed is exact from the
-  // first frame and the ratio carries no measurement noise to speak of. The
-  // band below is still well clear of exact equality to allow for a
-  // differently-shaped single frame of overshoot on a much slower runner.
+  // Both phases cover an equal simulated span at a steady speed, so the ratio
+  // carries no frame-rate confound. The reference speeds give 1.300.
   expect(ratio).toBeGreaterThan(1.27)
   expect(ratio).toBeLessThan(1.34)
 })
 
-test('holding the bound Sneak key slows the player and keeps them on a ledge', { tag: ['@ledger:survival/movement'] }, async ({ page }) => {
+test('walks, sprints and sneaks at the reference speeds', { tag: CATALOG_TAGS }, async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await page.locator('#game-canvas').click()
+
+  for (const gait of ['walk', 'sprint', 'sneak'] as const) {
+    const { speed } = await holdForwardForSimulatedSpan(page, gait)
+    expect(Math.abs(speed - REFERENCE_SPEEDS[gait]), `${gait} speed ${String(speed)}`).toBeLessThanOrEqual(SPEED_TOLERANCE)
+  }
+})
+
+test('holding the bound Sneak key slows the player and keeps them on a ledge', { tag: CATALOG_TAGS.concat('@ledger:survival/movement') }, async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.locator('#game-canvas').click()

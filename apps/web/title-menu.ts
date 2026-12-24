@@ -385,10 +385,10 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     if (Result.isFailure(remembered)) console.error('[mc-compose] the multiplayer player id lasts for this visit only', remembered.failure)
     void navigateAfterSettingsSaved(`${href.pathname}${href.search}`)
   })
-  const createWorld = async ({ name, mode }: CreateWorldRequest): Promise<void> => {
+  const createWorld = async ({ name, mode, difficulty }: CreateWorldRequest): Promise<void> => {
     titleStatus.textContent = ''
     const sessionId = createUniqueSessionId(name, existingIds)
-    await navigateAfterSettingsSaved(createSessionHref(sessionId, { name, mode, difficulty: 'normal' }))
+    await navigateAfterSettingsSaved(createSessionHref(sessionId, { name, mode, difficulty }))
   }
 
   menuView = createMainMenuView(document, menuParent, {

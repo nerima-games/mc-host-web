@@ -43,7 +43,7 @@ export type WalkOptions = Readonly<{
 }>
 
 const STRIDE_MS = 200
-const WALK_METRES_PER_SECOND = 4.3
+const WALK_METRES_PER_SECOND = 4.317
 const STALLED_METRES = 0.05
 const HOLD_KEY_BEYOND_METRES = 4
 
