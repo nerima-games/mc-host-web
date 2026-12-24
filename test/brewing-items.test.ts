@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Effect, Ref } from 'effect'
+import { Effect, Ref, Result } from 'effect'
+import { itemStack, StackCount } from '@nerima-games/mc-kernel'
 import { BREWING_INGREDIENTS, makeGameplayFrameState, POTION_TYPES, potionItem } from '@nerima-games/mx-gameplay'
 import type { BrewingIntent, BrewingScreenModel } from '@nerima-games/mx-ui'
 
@@ -73,7 +74,9 @@ const openStand = async (held: string | undefined, bottleItem?: string) => {
     }),
     isMultiplayer: () => false,
     getLanguage: () => 'en',
-    inventory: { snapshot: Effect.succeed({ slots: held === undefined ? [] : [{ item: held, count: 1 }] }) },
+    inventory: {
+      snapshot: Effect.succeed({ slots: held === undefined ? [] : [Result.getOrThrow(itemStack(held, StackCount(1)))] }),
+    },
     setPendingBrewingUse,
     renderPlayerUi: () => {},
     renderCrosshair: () => {},
