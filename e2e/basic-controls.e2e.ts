@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { callQa } from './helpers/qa'
-import { startGameSession } from './helpers/session'
+import { refusePointerLock, startGameSession } from './helpers/session'
 
 type InventorySnapshot = {
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
@@ -11,12 +11,17 @@ const heldCount = async (snapshot: Promise<InventorySnapshot>): Promise<number> 
   (await snapshot).inventory.slots[0]?.count ?? 0
 
 test('Q drops one held item and Control+Q drops the rest of the stack', async ({ page }) => {
+  await refusePointerLock(page)
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-  const seed = () => heldCount(callQa<InventorySnapshot>(page, 'gameplay.seedCreativePlacementEncounter'))
+  // The platform has no wall ahead, so a thrown item lands beyond pickup reach.
+  const seed = async (): Promise<number> => {
+    await callQa(page, 'gameplay.seedCreativePlacementEncounter')
+    return heldCount(callQa<InventorySnapshot>(page, 'gameplay.seedSmokeGroundingEncounter'))
+  }
   const held = () => heldCount(callQa<InventorySnapshot>(page, 'gameplay.snapshot'))
   expect(await seed()).toBe(2)
-  await page.locator('#game-canvas').click()
+  await page.locator('#game-canvas').focus()
 
   await page.keyboard.press('KeyQ')
   await expect.poll(held).toBe(1)
