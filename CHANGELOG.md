@@ -1,5 +1,11 @@
 # @nerima-games/mc-host-web
 
+## 0.2.1
+
+### Patch Changes
+
+- Decide whether a lost pointer lock may pause from the already-loaded vitals, so losing the lock while a frame holds the world commit no longer throws `AsyncFiberError`.
+
 ## 0.2.0
 
 ### Minor Changes
