@@ -33,6 +33,12 @@ describe('host graphics quality', () => {
     expect(chosen.graphics.quality()).toBe(QUALITY_PRESETS.medium)
   })
 
+  it('draws ultra without the god rays that brighten the whole picture', () => {
+    const { graphics } = setup({ adaptiveQuality: false, graphicsQuality: 'ultra' })
+    expect(graphics.quality()).toEqual({ ...QUALITY_PRESETS.ultra, godRaysEnabled: false })
+    expect(graphics.quality()).toBe(graphics.quality())
+  })
+
   it('lowers one preset at a time while frames stay slow', () => {
     const f = setup({ adaptiveQuality: true })
     expect(f.graphics.adaptive()).toEqual({ enabled: true, step: 0, lastChangeAtMs: null, reason: null })

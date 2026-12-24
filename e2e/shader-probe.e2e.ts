@@ -157,7 +157,7 @@ test.describe('post-processing of the game\'s own draw', () => {
     expect(await drawn()).toEqual({ preset: 'low', passes: [], composite: undefined })
     const plain = await groundColor(page, testInfo, 'low')
 
-    for (const [quality, composite] of [['high', ['bloom']], ['ultra', ['bloom', 'bokeh', 'godRays']]] as const) {
+    for (const [quality, composite] of [['high', ['bloom']], ['ultra', ['bloom', 'bokeh']]] as const) {
       await changeGraphics(page, { quality })
       await expect.poll(drawn, { timeout: EFFECTS_MS, message: quality })
         .toEqual({ preset: quality, passes: ['gtao', 'composite', 'smaa'], composite })

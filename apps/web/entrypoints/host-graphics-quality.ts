@@ -32,6 +32,13 @@ export type HostGraphicsQuality = {
 // Half the run of slow frames that lowers the preset, so one long stall cannot lower it alone.
 const AVERAGED_FRAMES = ADAPTIVE_QUALITY_POLICY.sustainedFrames / 2
 
+// mc-render 0.20.0 has no bright pass or sun position for its god rays: they add the picture to
+// itself around the centre of the screen, which brightens everything, at night too.
+const PRESETS: Readonly<Record<QualityPreset, GraphicsQuality>> = {
+  ...QUALITY_PRESETS,
+  ultra: { ...QUALITY_PRESETS.ultra, godRaysEnabled: false },
+}
+
 const UNCHANGED = { step: 0, lastChangeAtMs: null, reason: null } as const
 
 /**
@@ -62,7 +69,7 @@ export const createHostGraphicsQuality = (
 
   return {
     preset: () => preset,
-    quality: () => QUALITY_PRESETS[preset],
+    quality: () => PRESETS[preset],
     adaptive: () => ({ enabled, ...change }),
     apply: (settings) => {
       if (settings.graphicsQuality === chosen && settings.adaptiveQuality === enabled) return
