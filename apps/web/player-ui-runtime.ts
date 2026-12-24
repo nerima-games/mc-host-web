@@ -574,6 +574,8 @@ export const createPlayerUiRuntime = (
   }
   const playerIsDead = (): boolean => context.getPlayerHealthPoints() <= 0
   const coordinateKey = (x: number, y: number, z: number): string => `${x},${y},${z}`
+  const itemNameOf = (item: ItemStack['item']): string =>
+    Result.getOrThrow(getDisplayName({ id: item, kind: 'item', language: context.getLanguage() }))
   const interactionStatus = (): string => {
     const equipmentActionStatus = context.getEquipmentActionStatus()
     if (equipmentActionStatus !== '') return equipmentActionStatus
@@ -581,7 +583,7 @@ export const createPlayerUiRuntime = (
     if (status === undefined) return ''
     switch (status._tag) {
       case 'Crafted':
-        return `Crafted ${String(status.output.count)} ${status.output.item}`
+        return `Crafted ${String(status.output.count)} ${itemNameOf(status.output.item)}`
       case 'MissingIngredients':
         return 'Missing ingredients'
       case 'NoRoom':
@@ -1179,8 +1181,6 @@ export const createPlayerUiRuntime = (
   const updateActiveFurnace = (state: FurnaceState): void => {
     if (context.updateActiveFurnaceState(state)) context.markSessionDirty()
   }
-  const itemNameOf = (item: ItemStack['item']): string =>
-    Result.getOrThrow(getDisplayName({ id: item, kind: 'item', language: context.getLanguage() }))
   const activateChestSlot = (target: ChestStorageSlotTarget): void => {
     const activeChestId = context.getActiveChestId()
     if (playerIsDead() || context.getBowInteractionLocked() || activeChestId === undefined) return

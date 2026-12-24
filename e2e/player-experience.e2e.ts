@@ -85,7 +85,7 @@ test.describe('player inventory experience', () => {
     await expect.poll(() => selectedSlotIndex(hudHotbar)).toBe(4)
   })
 
-  test('lists what the held items can and cannot craft', { tag: CATALOG_TAGS.concat('@ledger:crafting/grid-2x2') }, async ({ page }) => {
+  test('lists what the held items can and cannot craft', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedCraftingLog')
@@ -104,7 +104,7 @@ test.describe('player inventory experience', () => {
     await expect(entries('craftable', /^ダイヤモンドのつるはし ×/)).toHaveCount(0)
   })
 
-  test('crafts four planks through the service and clears a draft on close', { tag: CATALOG_TAGS }, async ({ page }) => {
+  test('crafts four planks through the service and clears a draft on close', { tag: CATALOG_TAGS.concat('@ledger:crafting/grid-2x2') }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedCraftingLog')
@@ -125,7 +125,7 @@ test.describe('player inventory experience', () => {
 
     await output.click()
     await expect(inventory.locator('[data-mx-ui="inventory-status"]')).toContainText(
-      'Crafted 4 oak_planks',
+      'Crafted 4 オークの板材',
     )
     await expect(hotbarSlot).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', /dirty|saved/)

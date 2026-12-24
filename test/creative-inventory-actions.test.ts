@@ -10,9 +10,9 @@ const hotbar = Schema.decodeUnknownSync(CreativeHotbarIndexSchema)
 const operation = (itemId: CreativeTakeItemOperation['itemId']): CreativeTakeItemOperation => ({ kind: 'take-item', itemId })
 const stack = (item: Parameters<typeof itemStack>[0], count: number) => Result.getOrThrow(itemStack(item, count))
 
-const setup = () => {
+const setup = (held: ReadonlyArray<ReturnType<typeof stack> | undefined> = [stack('dirt', 5), stack('stone', 7)]) => {
   const inventory = Effect.runSync(makeInventoryService({
-    slots: [stack('dirt', 5), stack('stone', 7), ...emptyInventory().slots.slice(2)],
+    slots: [...held, ...emptyInventory().slots.slice(held.length)],
   }))
   const metadata = createItemMetadataStore()
   const onChange = vi.fn()
@@ -43,6 +43,30 @@ describe('creative inventory actions', () => {
     expect(slot(3)).toMatchObject({ item: 'diamond_pickaxe', count: 1 })
     expect(slot(4)).toBeUndefined()
     expect(onChange).toHaveBeenCalledTimes(3)
+  })
+
+  it('replaces the selected slot when the hotbar is full', () => {
+    const { actions, metadata, slot } = setup(Array.from({ length: 9 }, () => stack('stone', 64)))
+    metadata.customNames.set('1', 'Mine')
+
+    actions.onTake(operation('dirt'))
+
+    expect([slot(0)?.item, slot(1), slot(9)]).toMatchObject(['stone', { item: 'dirt', count: 1 }, undefined])
+    expect(metadata.customNames.has('1')).toBe(false)
+    actions.onTakeStack(operation('dirt'))
+    expect(slot(1)).toMatchObject({ item: 'dirt', count: 64 })
+    actions.onTake(operation('dirt'))
+    expect(slot(1)).toMatchObject({ item: 'dirt', count: 64 })
+    expect(slot(9)).toBeUndefined()
+  })
+
+  it('puts an item in the hotbar even when a hidden slot holds the same item', () => {
+    const { actions, slot } = setup([stack('stone', 7), ...Array.from({ length: 8 }, () => undefined), stack('dirt', 5)])
+
+    actions.onTake(operation('dirt'))
+
+    expect(slot(1)).toMatchObject({ item: 'dirt', count: 1 })
+    expect(slot(9)).toMatchObject({ item: 'dirt', count: 5 })
   })
 
   it('selects the hotbar slot that is pressed', () => {
