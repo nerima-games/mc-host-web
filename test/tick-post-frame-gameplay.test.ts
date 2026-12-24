@@ -372,6 +372,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     placementAudio: { request: () => undefined, confirm: () => undefined },
   }
   const services = {
+    heldItemUse: { useOnAnimal: () => Effect.succeed(false), useBoneMeal: Effect.void, settle: () => Effect.succeed(false) },
     observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,
     setTradeOpen: (open: boolean, villagerId?: string) => tradeOpenCalls.push({
