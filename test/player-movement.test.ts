@@ -6,7 +6,7 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockAxis, blockIdOf, blockPosition, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EpochMillis, FixedClockLayer, itemStack, InterpolationFraction, MonotonicTimeSecs, position, PositionAxis, StackCount, VehicleVelocityComponent } from '@nerima-games/mc-kernel'
 import { BlockLength, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import type { InputAction } from '@nerima-games/mc-render'
-import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, makeCropService, simStages, type FurnaceState, type SimPhysicsConfig, type Vehicle } from '@nerima-games/mc-sim'
+import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, makeCropService, simStages, HungerPoints, type FurnaceState, type SimPhysicsConfig, type Vehicle, type Vitals } from '@nerima-games/mc-sim'
 import { BIOMES, CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { advanceFishing, cancelFishing, castFishing, enderPearlDisplacement, EnderPearlOutcomeSchema, isDroppedItemBehaviour, makeGameplayFrameState, makeGeneratedWorld, spawnDroppedItems, type FishingSession, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { PlayerId, PlayerName, WorldId } from '@nerima-games/mx-multiplayer'
@@ -30,6 +30,7 @@ import {
   advancePlayerSwimmingRuntime,
   initialPlayerSwimmingRuntimeState,
 } from '../apps/web/player-swimming-runtime'
+import { createPlayerUiRuntimeHarness, type PlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
 
 const runTickPlayerMovement = (...args: Parameters<typeof runTickPlayerMovementEffect>) => Effect.runSync(runTickPlayerMovementEffect(...args))
 
@@ -79,6 +80,8 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   const simState = await Effect.runPromise(makeSimFrameState)
   const gameplayState = await Effect.runPromise(makeGameplayFrameState)
@@ -103,7 +106,7 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
   const inventorySlots: Array<Readonly<{ item: string; count: number }> | undefined> = []
   const canvasAttributes = new Map<string, string>()
   const drainOrder: Array<string> = []
-  const damageEvents: Array<{ readonly amount: number; readonly cause: 'generic' }> = []
+  const damageEvents: Array<Parameters<H5aMovementContext['applyPlayerDamage']>[0]> = []
   const failureEvents: Array<{ readonly message: string; readonly error: unknown }> = []
   const moveToCalls: Array<{ readonly x: number; readonly y: number; readonly z: number }> = []
   const fishingResults: Array<string> = []
@@ -155,6 +158,7 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
       moveTo: (position) => Effect.sync(() => { moveToCalls.push(position) }),
     },
     simState,
+    isCreativeMode: false,
     currentChunkStore: world.chunkStore,
     blockPosition: (x, y, z) => blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)),
     eyeLevelOffset: 1.62,
@@ -264,6 +268,28 @@ describe('tick player movement input', () => {
   })
 })
 
+describe('tick player movement abilities', () => {
+  it('does not sprint while sneaking', async () => {
+    const harness = await makeHarness()
+    const sprintWith = (actions: ReadonlyArray<InputAction>) => runTickPlayerMovement(harness.context, {
+      ...makeFrame(),
+      held: (action) => actions.includes(action) ? 1 : 0,
+    })?.sprinting
+
+    expect(sprintWith(['moveForward', 'sprint'])).toBe(true)
+    expect(sprintWith(['moveForward', 'sprint', 'sneak'])).toBe(false)
+    expect(Effect.runSync(Ref.get(harness.simState.sneakIntent))).toBe(true)
+  })
+
+  it('allows flight in creative mode', async () => {
+    const harness = await makeHarness()
+
+    runTickPlayerMovement({ ...harness.context, isCreativeMode: true }, makeFrame())
+
+    expect(Effect.runSync(Ref.get(harness.simState.flightAllowed))).toBe(true)
+  })
+})
+
 describe('tick player movement walking speed', () => {
   it('walks over flat ground at the reference steady speed', async () => {
     const harness = await makeHarness()
@@ -355,6 +381,47 @@ describe('tick player movement hunger outcome', () => {
   })
 })
 
+describe('save status while the hunger tick runs', () => {
+  // A flush spans several frames, and each frame of sprinting or swimming adds exhaustion.
+  const statusAfterFlushDuring = async (change: (vitals: Vitals) => Partial<Vitals>) => {
+    const harness = await makeHarness()
+    harness.setFrameRunner(() => Effect.gen(function* () {
+      const vitals = yield* harness.world.vitals.snapshot
+      yield* harness.world.vitals.restore({ ...vitals, ...change(vitals) })
+    }).pipe(Effect.orDie))
+    const ui: PlayerUiRuntimeHarness = createPlayerUiRuntimeHarness({
+      saveSession: async () => {
+        const captured = ui.state.dirtyGeneration
+        runTickPlayerMovement({ ...harness.context, markSessionDirty: ui.runtime.markSessionDirty }, makeFrame())
+        ui.state.savedGeneration = captured
+      },
+    })
+    ui.runtime.markSessionDirty()
+    await ui.runtime.requestFlush()
+    expect(ui.state.dirtyGeneration).toBeGreaterThan(ui.state.savedGeneration)
+    return ui.elements.body.getAttribute('data-session-persistence')
+  }
+
+  const exhausting = (perFrame: number) => (vitals: Vitals) => ({
+    exhaustion: ExhaustionAmount(vitals.exhaustion + perFrame),
+    foodTimerSecs: FoodTimerSecs(vitals.foodTimerSecs + 0.025),
+  })
+
+  it.each([
+    ['sprinting', 0.1 * 5.612 * 0.025],
+    ['swimming horizontally', 0.01 * 2 * 0.025],
+  ])('reports saved while the player keeps %s', async (_movement, perFrame) => {
+    await expect(statusAfterFlushDuring(exhausting(perFrame))).resolves.toBe('saved')
+  })
+
+  it.each([
+    ['health', (vitals: Vitals) => ({ healthPoints: EntityHealthPoints(vitals.healthPoints - 1) })],
+    ['hunger', (vitals: Vitals) => ({ hungerPoints: HungerPoints(vitals.hungerPoints - 1) })],
+  ])('stays dirty when %s changes during the flush', async (_value, change) => {
+    await expect(statusAfterFlushDuring(change)).resolves.toBe('dirty')
+  })
+})
+
 describe('tick player movement branches', () => {
   it('propagates an invalid time fraction before running the frame', async () => {
     const harness = await makeHarness()
@@ -398,7 +465,7 @@ describe('tick player movement branches', () => {
       drowningElapsedSecs: 0.75,
     })
     expect(Effect.runSync(Ref.get(simState.movementIntent))).toEqual({ forward: 0, strafe: 0 })
-    expect(harness.damageEvents).toEqual([{ amount: 2, cause: 'generic' }])
+    expect(harness.damageEvents).toEqual([{ amount: 2, cause: 'drowning' }])
     expect(harness.dirtyCount()).toBe(1)
     expect(harness.presentedSwimmingStateCount()).toBe(1)
     expect(pose.feetPosition).toEqual({ x: 1.2, y: 64.3, z: -2.1 })

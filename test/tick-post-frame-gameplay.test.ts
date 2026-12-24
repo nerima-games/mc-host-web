@@ -24,6 +24,7 @@ import type { Eating } from '../apps/web/tick/eating'
 import type { H5bPostFrameResult } from '../apps/web/tick/h5b-context'
 import type { H5cTickContext } from '../apps/web/tick/h5c-context'
 import { runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
+import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { type ChunkStreamingFailure, type DimensionChunkContext } from '../apps/web/chunk-streaming'
@@ -99,12 +100,17 @@ type HarnessOptions = Readonly<{
     readonly lit: boolean
   }>
   dimension?: 'overworld' | 'end'
+  /** Spawn through the coordinator-committing entity manager that main.ts wires. */
+  ownerBackedEntities?: boolean
 }>
 
 const makeHarness = async (options: HarnessOptions = {}) => {
+  const dirtyMarks: Array<'continuous' | undefined> = []
   const world = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: options.dimension ?? 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   if (options.fullInventory) {
     const slots = Effect.runSync(world.inventory.snapshot).slots.length
@@ -267,6 +273,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     canUse: false,
     useTriggered: options.useTriggered ?? false,
     useHeld: false,
+    dropRequest: undefined,
     looked: false,
   }
   const movement: H5aMovementResult = {
@@ -296,9 +303,21 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     fishingWater: cell(undefined).state,
     multiplayerHandshakeComplete: cell(false).state,
   }
+  const entityManager = options.ownerBackedEntities === true
+    ? (await Effect.runPromise(makeOwnerBackedHost({
+        coordinator,
+        world,
+        ownerIds: {
+          player: gameplay.GAMEPLAY_PLAYER_OWNER_ID,
+          playerStorage: gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+          vitals: gameplay.GAMEPLAY_VITALS_OWNER_ID,
+          entities: gameplay.GAMEPLAY_ENTITIES_OWNER_ID,
+        },
+      }))).entityManager
+    : world.entities
   const h5a = {
     world,
-    entityManager: world.entities,
+    entityManager,
     targeting,
     playerApi: world.player,
     eyeLevelOffset: 1.62,
@@ -312,7 +331,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     setInventoryOpen: () => undefined,
     setBrewingOpen: () => undefined,
     setFishingResult: (result: string) => fishingResults.push(result),
-    markSessionDirty: () => undefined,
+    markSessionDirty: (change?: 'continuous') => { dirtyMarks.push(change) },
     sendVitalsCommand: () => undefined,
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
@@ -336,7 +355,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     applyWorldExplosion: () => Result.succeed(undefined),
     endDragonPosition: () => ({ x: 0, y: 64, z: 0 }),
     spawnDroppedItems: gameplay.spawnDroppedItems,
-    spawnMobDrops: () => Effect.void,
     containerIdAt: () => '',
     furnaceKeyOf: () => '',
     drainPlayerHeals: gameplay.drainPlayerHeals,
@@ -354,6 +372,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     placementAudio: { request: () => undefined, confirm: () => undefined },
   }
   const services = {
+    observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,
     setTradeOpen: (open: boolean, villagerId?: string) => tradeOpenCalls.push({
       open,
@@ -478,6 +497,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   }
 
   return {
+    dirtyMarks,
     context,
     coordinator,
     worldWriteBatches,
@@ -589,6 +609,7 @@ describe('tick post-frame gameplay processing', () => {
       expect(brewing.brewProgressSecs).toBeCloseTo(5.05)
       expect(brewing.fuelCharges).toBe(2)
       expect(brewing.bottles[0]?.item).toBe('water_bottle')
+      expect(harness.dirtyMarks).toEqual(['continuous'])
     })
   })
 
@@ -781,6 +802,7 @@ describe('tick post-frame gameplay processing', () => {
     const cropPosition = blockPosition(0, 64, 1)
     await withHarness({
       fullInventory,
+      ownerBackedEntities: true,
       crops: { crops: [{ dimension: 'overworld', position: cropPosition, crop: 'potato_crop', growthSecs: POTATO_MATURITY_SECS }] },
     }, (harness) => {
       Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, 0)))
@@ -806,18 +828,46 @@ describe('tick post-frame gameplay processing', () => {
       expect(dropped.state.items).toHaveLength(fullInventory ? 1 : 0)
       if (fullInventory) expect(dropped.state.items[0]?.behaviour).toMatchObject({ item: 'potato', count: 3 })
       expect(Effect.runSync(gameplay.drainGameplayEntityStageFaults(harness.context.h5a.gameplayState))).toEqual([])
-      const committedRevision = Effect.runSync(harness.coordinator.revision)
-      const liveStorage = Effect.runSync(harness.world.inventory.storageSnapshot)
-      const liveEntities = Effect.runSync(harness.world.entities.snapshot)
 
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+
+      // What did not fit in the inventory is now an item in the world.
+      expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
+        .toMatchObject(fullInventory ? [{ _tag: 'DroppedItem', item: 'potato', count: 3 }] : [])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state.items).toEqual([])
+      const committedRevision = Effect.runSync(harness.coordinator.revision)
+      const liveStorage = Effect.runSync(harness.world.inventory.storageSnapshot)
+      const liveEntities = Effect.runSync(harness.context.h5a.entityManager.snapshot)
+
       Effect.runSync(harness.runInteractions())
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
 
       expect(Effect.runSync(harness.coordinator.revision)).toBe(committedRevision)
       expect(Effect.runSync(harness.world.inventory.storageSnapshot)).toEqual(liveStorage)
-      expect(Effect.runSync(harness.world.entities.snapshot)).toEqual(liveEntities)
+      expect(Effect.runSync(harness.context.h5a.entityManager.snapshot)).toEqual(liveEntities)
       expect(harness.context.services.pendingItemUses.size).toBe(0)
+    })
+  })
+
+  it('keeps the wear and name of an item that enters the world from the dropped owner', async () => {
+    await withHarness({ ownerBackedEntities: true }, (harness) => {
+      Effect.runSync(harness.coordinator.commit({
+        expectedRevision: Effect.runSync(harness.coordinator.revision),
+        expectedDimensions: [],
+        changes: [{
+          ownerId: gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+          state: { items: [{
+            id: 'drop-worn-hoe',
+            feetPosition: { x: 0, y: 64, z: 1 },
+            behaviour: { _tag: 'DroppedItem', item: 'wooden_hoe', count: 1, durability: { current: 7, max: 59 }, customName: 'Old hoe' },
+          }] },
+        }],
+      }))
+
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+
+      expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
+        .toMatchObject([{ _tag: 'DroppedItem', item: 'wooden_hoe', count: 1, durability: { current: 7, max: 59 }, customName: 'Old hoe' }])
     })
   })
 
@@ -1476,6 +1526,29 @@ describe('tick post-frame gameplay processing', () => {
         }
       }
       expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
+    })
+  })
+
+  it.each(['mobDrops', 'mobExperience'] as const)('sounds the death of a casualty reported by %s', async (outbox) => {
+    await withHarness({}, (harness) => {
+      const state = harness.context.h5a.gameplayState
+      const casualty = {
+        source: 'mob:1',
+        kind: EntityKind('zombie'),
+        at: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)),
+      }
+      Effect.runSync(outbox === 'mobDrops'
+        ? Ref.set(state.mobDrops, [{ ...casualty, item: 'rotten_flesh', count: 1 }] as never)
+        : Ref.set(state.mobExperience, [{ ...casualty, amount: 5 }] as never))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.playedCues.filter((cue) => cue === 'mobDeath')).toHaveLength(1)
     })
   })
 

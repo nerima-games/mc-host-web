@@ -33,9 +33,9 @@ export const shoreHeights = (columns: ReadonlyArray<ObservedColumn>): number[] =
   })
 }
 
-/** Columns with air at least `depth` blocks under the ground. */
-export const caveColumns = (columns: ReadonlyArray<ObservedColumn>, depth: number): number =>
-  columns.map(cellsOf).filter((cells) => cells.slice(1, groundOf(cells) - depth).includes('air')).length
+/** Columns with `block` at least `depth` blocks under the ground. */
+export const buriedColumns = (columns: ReadonlyArray<ObservedColumn>, block: string, depth: number): number =>
+  columns.map(cellsOf).filter((cells) => cells.slice(1, groundOf(cells) - depth).includes(block)).length
 
 /** Columns cut at least `drop` blocks below the ground `reach` blocks away on both sides. */
 export const ravineColumns = (columns: ReadonlyArray<ObservedColumn>, reach: number, drop: number): number => {
