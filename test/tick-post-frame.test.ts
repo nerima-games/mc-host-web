@@ -1273,6 +1273,7 @@ describe('tick post-frame processing', () => {
     expect(Effect.runSync(world.entities.snapshot).entities.map((entity) => entity.behaviour)).toMatchObject([
       { item: 'enchanted_book', itemComponents: { storedEnchantments: STORED_MENDING } },
     ])
+    expect(harness.context.h5a.state.redstoneDirty.get()).toBe(true)
 
     await Effect.runPromise(world.player.restore({
       feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)),

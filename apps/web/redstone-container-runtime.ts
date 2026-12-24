@@ -84,7 +84,7 @@ export type RedstoneContainerRuntimeContext = {
   readonly world: {
     readonly inventory: Pick<
       World['inventory'],
-      'containerSnapshotAt' | 'createContainer' | 'containerSnapshot' | 'moveContainerItem' | 'extractContainerItem'
+      'containerSnapshotAt' | 'createContainer' | 'containerSnapshot' | 'moveContainerItem' | 'extractContainerItem' | 'transferContainerItem'
     >
     readonly entities: World['entities']
   }
@@ -121,6 +121,8 @@ export type RedstoneContainerRuntime = {
     dimension: Dimension,
     position: RedstoneBlockPosition,
   ) => string | undefined
+  /** Moves a stack between the player and a container, as the storage screens do. */
+  readonly transferContainerItem: World['inventory']['transferContainerItem']
   readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition) => void
   readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => void
   readonly applyDropperTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => void
@@ -469,6 +471,9 @@ export const makeRedstoneContainerRuntime = (
     markSessionDirty,
   })
 
+  const transferContainerItem: RedstoneContainerRuntime['transferContainerItem'] = (request) =>
+    world.inventory.transferContainerItem(request)
+
   const applyHopperTransfer = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
@@ -609,6 +614,7 @@ export const makeRedstoneContainerRuntime = (
   return {
     syncRedstoneSnapshot,
     containerIdForStorageBlock,
+    transferContainerItem,
     applyHopperTransfer,
     applyDispenserTrigger,
     applyDropperTrigger,

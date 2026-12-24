@@ -711,6 +711,103 @@ describe('redstone container runtime', () => {
     }
   })
 
+  describe('a comparator beside a container', () => {
+    const chest = { x: 8, y: 64, z: 9 }
+    const hopper = { x: 8, y: 65, z: 9 }
+    const lamp = { x: 8, y: 64, z: 7 }
+    const dirt = (count: number) => ({ ...itemStack('dirt', count), durability: null })
+
+    const makeCircuit = async (stored: { readonly chest: number; readonly hopper: number }) => {
+      const harness = await makeRuntimeHarness()
+      await placeBlocks(harness, [
+        [{ x: 8, y: 64, z: 8 }, 'comparator'],
+        [chest, 'chest'],
+        [hopper, 'hopper'],
+        [lamp, 'redstone_lamp'],
+      ])
+      const slotsOf = (kind: 'chest' | 'hopper') => Array.from(
+        { length: containerCapacity(kind) },
+        (_, slot) => slot === 0 && stored[kind] > 0 ? dirt(stored[kind]) : null,
+      )
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [
+          { id: containerIdAt(harness.dimension, chest), kind: 'chest', slots: slotsOf('chest') },
+          { id: containerIdAt(harness.dimension, hopper), kind: 'hopper', slots: slotsOf('hopper') },
+        ],
+      }))
+      // The host rescans only when asked to, at the start of a frame.
+      const frame = async () => {
+        if (harness.redstoneDirty.at(-1) !== false) harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
+        return tickRedstone(harness)
+      }
+      return { harness, frame }
+    }
+    const lampCell = `${lamp.x},${lamp.y},${lamp.z}`
+
+    it('follows items a hopper moves into it', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 1 })
+      try {
+        expect((await frame()).lit).toEqual([])
+        harness.runtime.applyHopperTransfer(harness.dimension, hopper)
+        expect((await frame()).lit).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it('follows items the player puts in and takes out', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 0 })
+      const move = (direction: 'PlayerToContainer' | 'ContainerToPlayer') =>
+        Effect.runPromise(harness.runtime.transferContainerItem({
+          direction, containerId: containerIdAt(harness.dimension, chest), playerSlot: 0, containerSlot: 0, count: 1,
+        }))
+      try {
+        await Effect.runPromise(harness.world.inventory.add('dirt', 1))
+        expect((await frame()).lit).toEqual([])
+        expect((await move('PlayerToContainer'))._tag).toBe('Transferred')
+        expect((await frame()).lit).toEqual([lampCell])
+        expect((await move('ContainerToPlayer'))._tag).toBe('Transferred')
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it.each(['dispenser', 'dropper'] as const)('follows items a %s ejects', async (kind) => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 0 })
+      try {
+        await placeBlocks(harness, [[chest, kind]])
+        await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+          version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+          containers: [{
+            id: containerIdAt(harness.dimension, chest),
+            kind,
+            slots: [dirt(1), ...Array.from({ length: containerCapacity(kind) - 1 }, () => null)],
+          }],
+        }))
+        expect((await frame()).lit).toEqual([lampCell])
+        if (kind === 'dispenser') harness.runtime.applyDispenserTrigger(harness.dimension, chest)
+        else harness.runtime.applyDropperTrigger(harness.dimension, chest)
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it('asks for no rescan when no comparator reads the changed container', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 1 })
+      try {
+        await placeBlocks(harness, [[{ x: 8, y: 64, z: 8 }, 'air']])
+        await frame()
+        harness.runtime.applyHopperTransfer(harness.dimension, hopper)
+        expect(harness.redstoneDirty).toEqual([false])
+      } finally {
+        await harness.close()
+      }
+    })
+  })
+
   it('wires hopper transfers to world inventory and metadata operations', async () => {
     const harness = await makeRuntimeHarness()
     try {
