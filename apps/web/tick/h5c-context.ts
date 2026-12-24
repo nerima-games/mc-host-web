@@ -94,6 +94,7 @@ export type H5cTickContext = {
       readonly adjacentPosition: import('@nerima-games/mc-kernel').Position
       readonly block: number
     } | undefined, TargetedBlockFailure>
+    readonly bucketTargetedBlock: import('../player-ui-runtime').PlayerUiRuntime['bucketTargetedBlock']
     readonly fishingEnvironmentAt: (position: import('@nerima-games/mc-kernel').Position, isRaining: boolean) => Effect.Effect<{
       readonly hasWater: boolean
       readonly hasSkyAccess: boolean

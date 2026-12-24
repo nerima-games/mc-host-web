@@ -548,11 +548,18 @@ const decodeNetworkVillagerTrade = (state: NetworkVillagerTradeState) =>
     return { villagerId: state.villagerId, offers }
   }), invalidServerState('villager trade'))
 
+// The server counts tick 0 as sunrise; the host clock counts fraction 0 as midnight.
+const SERVER_SUNRISE_ON_HOST_CLOCK = 0.25
+
 const decodeNetworkTimeWeather = (state: NetworkTimeWeatherState) =>
   Result.gen(function* () {
+    const serverDay = yield* Result.mapError(
+      InterpolationFraction.result(state.timeOfDay / 24_000),
+      invalidServerState('time of day'),
+    )
     return {
       timeOfDay: yield* Result.mapError(
-        InterpolationFraction.result(state.timeOfDay / 24_000),
+        InterpolationFraction.result((serverDay + SERVER_SUNRISE_ON_HOST_CLOCK) % 1),
         invalidServerState('time of day'),
       ),
       weather: yield* Result.mapError(

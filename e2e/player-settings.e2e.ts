@@ -183,8 +183,12 @@ test('rapid setting changes finish saving before title navigation', { tag: CATAL
     confirm.click()
   })
 
-  await expect(page).toHaveURL(/\?session=rapid-settings-[^&]+$/u)
+  // The title screen also reports `running`, so wait for the navigation first.
+  await page.waitForURL(/\?session=rapid-settings-/u)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  // The URL stops being a creation URL once the first save exists.
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL(/\?session=rapid-settings-[^&]+$/u)
   await page.keyboard.press('Escape')
   await page.getByTestId('options-button').click()
   await expect(page.locator('[data-sensitivity]')).toHaveValue('245')
@@ -194,6 +198,8 @@ test('settings write failures block navigation until a later save succeeds', { t
   await installSettingsWriteFault(page)
   await startGameSession(page, 'settings-write-failure')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL(/\?session=settings-write-failure$/u)
 
   await page.keyboard.press('Escape')
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
