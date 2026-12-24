@@ -133,6 +133,7 @@ import {
   heldToolHidesHud,
   makeUiFrameState,
   applyUiLanguage,
+  createNotSavingBadge,
 } from '@nerima-games/mx-ui'
 import {
   advanceFishing,
@@ -420,6 +421,7 @@ const bootGame = async (
     frozenInput: () => ({ input: inputApi, nativeInputQueue: inputState.nativeInputQueue, touchLook: inputState.touchLook }),
     refreshSettingsPersistence: () => settingsView.refreshPersistence(),
   })
+  const notSavingBadge = createNotSavingBadge(document, gameShell)
   const hostSaveIndicator = createHostSaveIndicator({
     render: saveIndicator.render,
     language: () => playerSettingsWrites.applied.language,
@@ -1935,7 +1937,7 @@ const bootGame = async (
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
     requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
-    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose() },
+    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notSavingBadge.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
     closeFrameBoundary: frameBoundary.close,
@@ -2252,7 +2254,10 @@ const bootGame = async (
       readNow,
       isFrozen: captureFreeze.isFrozen,
       renderLoading,
-      renderSaveIndicator: hostSaveIndicator.render,
+      renderSaveIndicator: (now) => {
+        hostSaveIndicator.render(now)
+        notSavingBadge.render(storage.kind === 'memory', playerSettingsWrites.applied.language)
+      },
       renderNetwork,
       pollGamepad: hostGamepad.poll,
       input: inputApi,
