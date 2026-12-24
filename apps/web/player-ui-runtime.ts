@@ -301,6 +301,8 @@ export type PlayerUiRuntimeContext = {
   readonly audio: Parameters<typeof announceInventoryTransition>[0]
   readonly getMultiplayer: () => boolean
   readonly getPlayerHealthPoints: () => number
+  /** Health as of the last vitals operation, read without the commit permit so a DOM handler can run it. */
+  readonly getSyncedPlayerHealthPoints: () => number
   readonly getVitalsDamageSnapshot: () => PlayerVitals
   readonly applyVitalsDamage: (damage: PlayerDamage) => void
   readonly restoreVitalsDamage: (vitals: PlayerVitals) => void
@@ -574,7 +576,7 @@ export const createPlayerUiRuntime = (
     const presentation = touchControlsPresentation({
       touchAvailable: context.touchAvailable,
       playing: true,
-      dead: playerIsDead(),
+      dead: context.getSyncedPlayerHealthPoints() <= 0,
       inventoryOpen: context.inventoryOpen.get() || context.tradeOpen.get() || context.brewingOpen.get(),
       overlayOpen: context.isOverlayOpen(),
       paused: context.getPaused(),

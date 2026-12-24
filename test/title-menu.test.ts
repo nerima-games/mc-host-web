@@ -17,6 +17,7 @@ import {
   PLAYER_SETTINGS_KEY,
   type PlayerSettingsV1,
 } from '../apps/web/settings'
+import type { HostStorage } from '../apps/web/host-storage'
 import { SessionIncompatibleError, type UnavailableSession } from '../apps/web/session-persistence'
 import { SESSION_FUTURE_VERSION_MESSAGE, SESSION_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-restoration'
 
@@ -203,7 +204,7 @@ const makeTitleMenuContext = () => {
     context: {
       document: document as unknown as Document,
       window: window as unknown as Window & typeof globalThis,
-      indexedDB: {} as IDBFactory,
+      storage: { kind: 'indexeddb', factory: {} as IDBFactory } satisfies HostStorage,
       crypto: { randomUUID: (): ReturnType<Crypto['randomUUID']> => '12345678-abcd-1234-abcd-12345678abcd' },
       requireElement: (id: string) => {
         const element = elements.get(id)
