@@ -873,6 +873,7 @@ const bootGame = async (
     runStorage,
     storageContext,
     baseRevision: liveRevision,
+    onPublished: worldVisit.saved,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
     ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search)) } : {}),
@@ -2096,7 +2097,7 @@ const bootGame = async (
   // they can be picked up (`eligibleFromFrame`, named before the split).
   hostLoading.onStart((event) => {
     markHostRunning(document.body)
-    if (multiplayer === undefined) worldVisit.begin(hostDifficulty.sessionMetadata(), storageContext)
+    if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
     if (!event.isTrusted) return
     canvas.focus({ preventScroll: true })
     adapters.enterGame(event)

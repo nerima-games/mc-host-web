@@ -493,7 +493,7 @@ describe('title menu worlds', () => {
     const storage = Effect.runSync(makeInMemoryStorage)
     mocks.storage.layer = Layer.succeed(StoragePort, storage)
     await Effect.runPromise(Effect.provideService(openWorldRecord({
-      sessionId: 'saved-world', metadata: { name: 'Saved World', mode: 'survival', difficulty: 'normal' }, now: 1,
+      sessionId: 'saved-world', metadata: { name: 'Saved World', mode: 'survival', difficulty: 'normal' }, savedBefore: false, now: 1,
     }), StoragePort, storage))
     const { state, context } = await bootedScreens()
     const [world] = context.worlds()
