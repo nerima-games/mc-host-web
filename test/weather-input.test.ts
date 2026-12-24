@@ -1,14 +1,18 @@
 import {
   BlockAxis,
   ChunkAxis,
+  ClockPort,
   DeltaTimeSecs,
   EntityHealthPoints,
   EntityKind,
+  EpochMillis,
   MonotonicTimeSecs,
+  NonNegativeTickCount,
   PositionAxis,
   blockIdOf,
   blockPosition,
   chunkCoord,
+  fixedClock,
   position,
 } from '@nerima-games/mc-kernel'
 import { describe, expect, it } from '@effect/vitest'
@@ -44,6 +48,7 @@ type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard'
 const id = (name: Parameters<typeof blockIdOf>[0]) => Option.getOrThrow(blockIdOf(name))
 const at = (x: number, y: number, z: number) => position(PositionAxis(x), PositionAxis(y), PositionAxis(z))
 const PLAYER_FEET = at(8.5, 64, 8.5)
+const CLOCK = fixedClock({ monotonicSecs: MonotonicTimeSecs(10), wallClockEpochMillis: EpochMillis(10_000) })
 
 const plains: ChunkSource = (coord) => Effect.succeed({
   coord,
@@ -98,10 +103,10 @@ const makeHarness = Effect.gen(function* () {
   const tick = Effect.gen(function* () {
     yield* submitWeatherInput(context, conditions.dead)
     const { entities } = yield* Ref.get(gameplayState.weatherGameplayInput)
-    yield* time.advance(1)
+    yield* time.advance(NonNegativeTickCount(1))
     yield* Ref.update(gameplayState.tickCount, (count) => count + 1)
     yield* Ref.set(gameplayState.weather, { weather: conditions.weather, remainingSecs: 300 })
-    yield* stage.run(DeltaTimeSecs(0.05))
+    yield* Effect.provideService(stage.run(DeltaTimeSecs(0.05)), ClockPort, CLOCK)
     yield* applyWeatherEvents(context, MonotonicTimeSecs(10), conditions.dimensionChanged)
     return entities
   })

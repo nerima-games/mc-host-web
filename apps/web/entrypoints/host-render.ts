@@ -127,13 +127,17 @@ export const makeScreenshotDrawPort = (
   setPostProcessingChain: (chain) => worldRenderer.setPostProcessingChain(chain),
 })
 
-/** The climate temperature of the column `feet` stands in; an unloaded chunk or an old save's biome is temperate. */
-export const temperatureAt = (store: Pick<DimensionChunkContext['worldgenChunkStore'], 'peek'>, feet: Vec3) =>
+/** The climate temperature of the column `feet` stands in; outside loaded chunks, or in an old save's biome, it is temperate. */
+export const temperatureAt = (
+  store: Pick<DimensionChunkContext['worldgenChunkStore'], 'peek'>,
+  feet: Vec3,
+): Effect.Effect<number> =>
   Effect.gen(function* () {
-    const block = yield* Effect.fromResult(blockPositionOfPosition(feet))
-    const chunk = yield* store.peek(chunkCoordOfBlock(block))
+    const block = blockPositionOfPosition(feet)
+    if (Result.isFailure(block)) return BIOME_PROPERTY_DEFAULTS.temperature
+    const chunk = yield* store.peek(chunkCoordOfBlock(block.success))
     if (chunk === undefined) return BIOME_PROPERTY_DEFAULTS.temperature
-    const { lx, lz } = localCoordOfBlock(block)
+    const { lx, lz } = localCoordOfBlock(block.success)
     return Result.match(propertiesOfBiome(biomeAt(chunk, lx, lz)), {
       onFailure: () => BIOME_PROPERTY_DEFAULTS.temperature,
       onSuccess: ({ temperature }) => temperature,

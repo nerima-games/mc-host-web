@@ -21,7 +21,7 @@ export const LIGHTNING_INTERVAL_TICKS = 480
 const LIGHTNING_VISIBLE_SECS = 0.35
 const FULL_SKY_LIGHT = 15
 
-export const LIGHTNING_PLAYER_ID = EntityId('weather-player')
+export const LIGHTNING_PLAYER_ID: EntityId = EntityId('weather-player')
 const PLAYER_KIND = EntityKind('player')
 
 export type LightningStrike = Readonly<{ sequence: number; at: Position; expiresAtSecs: number }>
@@ -52,6 +52,15 @@ export type WeatherTickContext = {
   readonly showLightning: (strike: LightningStrike) => void
 }
 
+type WeatherInputFailure = Effect.Error<
+  | WeatherTickContext['time']['snapshot']
+  | WeatherTickContext['h5a']['playerApi']['dimension' | 'pose']
+  | WeatherTickContext['h5a']['entityManager']['snapshot']
+  | WeatherTickContext['h5a']['survivalHunger']['snapshot']
+  | WeatherTickContext['h5a']['weather']['snapshot']
+  | ReturnType<WeatherTickContext['h5a']['currentChunkStore']['getLight']>
+>
+
 // Half a block above the feet, because farmland and slabs fill the cell the feet are in.
 const isExposedToSky = (h5a: WeatherTickContext['h5a'], feet: Position) =>
   Effect.map(
@@ -79,7 +88,10 @@ const lightningCandidates = (h5a: WeatherTickContext['h5a'], dead: boolean) => E
  * Hands mx-gameplay this tick's weather input. It strikes on every tick that lists
  * an entity under the open sky and keeps the last input, so every tick submits one.
  */
-export const submitWeatherInput = (context: WeatherTickContext, dead: boolean) => Effect.gen(function* () {
+export const submitWeatherInput = (
+  context: WeatherTickContext,
+  dead: boolean,
+): Effect.Effect<void, WeatherInputFailure> => Effect.gen(function* () {
   const { h5a } = context
   const dimension = yield* h5a.playerApi.dimension
   const strikes = h5a.multiplayer === undefined
@@ -99,7 +111,7 @@ export const applyWeatherEvents = (
   context: WeatherTickContext,
   nowSecs: MonotonicTimeSecs,
   dimensionChanged: boolean,
-) => Effect.gen(function* () {
+): Effect.Effect<void, Effect.Error<WeatherTickContext['time']['snapshot'] | ReturnType<typeof resolveBowHits>>> => Effect.gen(function* () {
   const { h5a } = context
   const damaged: string[] = []
   for (const event of yield* drainWeatherGameplayEvents(h5a.gameplayState)) {
