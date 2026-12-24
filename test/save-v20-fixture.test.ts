@@ -3,17 +3,15 @@ import { gunzipSync } from 'node:zlib'
 
 import { describe, expect, it } from '@effect/vitest'
 import { blockIdOf } from '@nerima-games/mc-kernel'
+import { SaveFormatName, SaveFormatVersion, SaveKey, sealSaveEnvelope, StoragePort, type SaveEnvelope, type StorageService } from '@nerima-games/mc-save'
 import {
-  encodeSave,
-  SaveFormatName,
-  SaveFormatVersion,
-  SaveKey,
-  sealSaveEnvelope,
-  StoragePort,
-  type SaveEnvelope,
-  type StorageService,
-} from '@nerima-games/mc-save'
-import { blockIndex, CHUNK_FORMAT, CHUNK_SIZE_XZ, type Chunk, type ChunkSource, type NaturalStructureChunk } from '@nerima-games/mc-worldgen'
+  blockIndex,
+  CHUNK_SIZE_XZ,
+  type Chunk,
+  type ChunkSource,
+  type EndFeatureChunk,
+  type NaturalStructureChunk,
+} from '@nerima-games/mc-worldgen'
 import { Effect, Layer, Option, Result } from 'effect'
 
 import {
@@ -34,6 +32,79 @@ import {
 const records = new Map(JSON.parse(gunzipSync(
   readFileSync(new URL('./fixtures/save-v20-session.json.gz', import.meta.url)),
 ).toString('utf8')) as ReadonlyArray<readonly [string, SaveEnvelope]>)
+
+// The v3 payload keeps blocks as little-endian u16 and blockStates as
+// little-endian u32, each base64-encoded. Decoding them here makes the check
+// compare values, not v3 bytes with v4 bytes.
+type V3ChunkPayload = {
+  readonly biomes: ReadonlyArray<string>
+  readonly blocks: string
+  readonly blockStates: string
+  readonly coord: { readonly cx: number; readonly cz: number }
+  readonly endFeatureIds: ReadonlyArray<string>
+  readonly endFeatureMarkers: ReadonlyArray<unknown>
+  readonly naturalStructureIds: ReadonlyArray<string>
+  readonly naturalStructureMarkers: ReadonlyArray<unknown>
+}
+
+const decodeU16 = (base64: string): Uint16Array => {
+  const bytes = Buffer.from(base64, 'base64')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const values = new Uint16Array(bytes.byteLength / 2)
+  for (let index = 0; index < values.length; index++) values[index] = view.getUint16(index * 2, true)
+  return values
+}
+
+const decodeU32 = (base64: string): Uint32Array => {
+  const bytes = Buffer.from(base64, 'base64')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const values = new Uint32Array(bytes.byteLength / 4)
+  for (let index = 0; index < values.length; index++) values[index] = view.getUint32(index * 4, true)
+  return values
+}
+
+const v3ChunkValues = (payload: V3ChunkPayload) => ({
+  biomes: [...payload.biomes],
+  blocks: decodeU16(payload.blocks),
+  blockStates: decodeU32(payload.blockStates),
+  coord: { cx: payload.coord.cx, cz: payload.coord.cz },
+  endFeatureIds: [...payload.endFeatureIds],
+  endFeatureMarkers: [...payload.endFeatureMarkers],
+  naturalStructureIds: [...payload.naturalStructureIds],
+  naturalStructureMarkers: [...payload.naturalStructureMarkers],
+})
+
+// The decoded chunk type of CHUNK_FORMAT (mc-worldgen chunk-format.d.ts): the
+// end-feature and structure fields are optional in the type, and a loaded chunk
+// that lacks one must fail the comparison rather than read as an empty list.
+type LoadedChunk = Chunk
+  & Partial<Pick<EndFeatureChunk, 'endFeatureIds' | 'endFeatureMarkers'>>
+  & Partial<Pick<NaturalStructureChunk, 'naturalStructureIds' | 'naturalStructureMarkers'>>
+
+const present = <T>(value: T | undefined, field: string): T => {
+  if (value === undefined) throw new Error(`the loaded chunk has no ${field}`)
+  return value
+}
+
+// The block arrays are 65,536 entries per chunk; comparing them element by
+// element with toEqual dominates the test's run time. The same bytes are
+// compared directly instead, and the array type must match too.
+const bytesOf = (view: ArrayBufferView): Buffer => Buffer.from(view.buffer, view.byteOffset, view.byteLength)
+const expectSameArray = (actual: Uint16Array | Uint32Array, expected: Uint16Array | Uint32Array, field: string): void => {
+  expect(actual.constructor, field).toBe(expected.constructor)
+  expect(bytesOf(actual).equals(bytesOf(expected)), field).toBe(true)
+}
+
+const loadedChunkValues = (chunk: LoadedChunk) => ({
+  biomes: [...chunk.biomes],
+  blocks: chunk.blocks,
+  blockStates: chunk.blockStates,
+  coord: { cx: chunk.coord.cx, cz: chunk.coord.cz },
+  endFeatureIds: [...present(chunk.endFeatureIds, 'endFeatureIds')],
+  endFeatureMarkers: [...present(chunk.endFeatureMarkers, 'endFeatureMarkers')],
+  naturalStructureIds: [...present(chunk.naturalStructureIds, 'naturalStructureIds')],
+  naturalStructureMarkers: [...present(chunk.naturalStructureMarkers, 'naturalStructureMarkers')],
+})
 
 const SESSION_ID = 'save-v20'
 const storedHead = records.get(`mc-compose/session/${SESSION_ID}/head`)!
@@ -89,13 +160,17 @@ describe('a world saved at session format v20', () => {
     for (const { coord, key } of head.chunks) {
       const stored = records.get(key)!
       expect(stored.version).toBe(3)
-      const loaded: Chunk & Partial<NaturalStructureChunk> = yield* source(coord)
-      const reencoded = yield* encodeSave(CHUNK_FORMAT, loaded)
-      expect(reencoded.payload).toMatchObject(stored.payload as object)
+      const loaded: LoadedChunk = yield* source(coord)
+      const actual = loadedChunkValues(loaded)
+      const expected = v3ChunkValues(stored.payload as V3ChunkPayload)
+      expect({ ...actual, blocks: undefined, blockStates: undefined })
+        .toEqual({ ...expected, blocks: undefined, blockStates: undefined })
+      expectSameArray(actual.blocks, expected.blocks, 'blocks')
+      expectSameArray(present(actual.blockStates, 'blockStates'), expected.blockStates, 'blockStates')
       if (loaded.naturalStructureIds?.includes('village:20260728:2:5') === true) {
         structureChunks.push(`${String(coord.cx)},${String(coord.cz)}`)
       }
-      for (const marker of loaded.naturalStructureMarkers ?? []) {
+      for (const marker of present(loaded.naturalStructureMarkers, 'naturalStructureMarkers')) {
         markers.push(marker)
         if (marker.kind !== 'loot-chest') continue
         const local = (value: number): number => value - Math.floor(value / CHUNK_SIZE_XZ) * CHUNK_SIZE_XZ

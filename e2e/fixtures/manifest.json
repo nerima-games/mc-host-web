@@ -12,7 +12,7 @@
     "@nerima-games/mc-save": "0.9.1",
     "@nerima-games/mc-server": "0.2.0",
     "@nerima-games/mc-sim": "0.19.0",
-    "@nerima-games/mc-worldgen": "0.13.0",
+    "@nerima-games/mc-worldgen": "0.14.0",
     "@nerima-games/mx-gameplay": "0.22.0",
     "@nerima-games/mx-multiplayer": "0.17.0",
     "@nerima-games/mx-redstone": "0.8.0",
@@ -38,8 +38,8 @@
     "F02": {
       "file": "F02.json",
       "sessionId": "fixture-f02",
-      "sha256": "9f96090c383ad050d4def8d63fb0c1a5d0ba49c8165199cc5c36df3f6ee4d105",
-      "bytes": 545461,
+      "sha256": "47a4709f27ef798e198548ca75a916df68c509fc3773cdc18669b4fea40ed1cc",
+      "bytes": 32278,
       "records": 2,
       "usedBy": [
         "W3"
@@ -48,8 +48,8 @@
     "F03": {
       "file": "F03.json",
       "sessionId": "fixture-f03",
-      "sha256": "78799abcff09c0b74e6269dc56a8e38b5f5a135133a8ad0c17aada109cb7abf2",
-      "bytes": 538681,
+      "sha256": "630707b07f291bd5a910ec5c682db92d43277f53f329cf9b17daa2b017f38a6a",
+      "bytes": 25270,
       "records": 2,
       "usedBy": [
         "C3"
@@ -58,8 +58,8 @@
     "F12": {
       "file": "F12.json",
       "sessionId": "fixture-f12",
-      "sha256": "e5f7840a64155f7b0864c802c836937a29d6a6c7c6c651c3e1676133d27231e3",
-      "bytes": 548176,
+      "sha256": "93cbfc0e7321269b4f432b3fc4927f53fc363e3b7e2db55b0a916cb9e7c99e8a",
+      "bytes": 35913,
       "records": 2,
       "usedBy": [
         "3.9",
@@ -84,8 +84,8 @@
     "F15": {
       "file": "F15.json",
       "sessionId": "fixture-f15",
-      "sha256": "21092f58bc8572acf608012ae0dd06d0859cf6321bd76a8e36977d2590e52ccd",
-      "bytes": 538259,
+      "sha256": "aeaafc31bac9823649382d049fdc937c9c4d4e7e9315c100d260c054af8b1c76",
+      "bytes": 24852,
       "records": 2,
       "usedBy": [
         "UX#9"
@@ -94,8 +94,8 @@
     "F16": {
       "file": "F16.json",
       "sessionId": "fixture-f16",
-      "sha256": "1e56a2e818c071fde6fe58ad8ea31a5c545b8dbf1e697ea0857352aadc4382e9",
-      "bytes": 539479,
+      "sha256": "56851e431042c55d8a328de8a659674c6cf59056644e40e252f684b3694af153",
+      "bytes": 26068,
       "records": 2,
       "usedBy": [
         "UX#10"
@@ -104,8 +104,8 @@
     "J01": {
       "file": "J01.json",
       "sessionId": "fixture-j01",
-      "sha256": "800e6b6e7e91862eb9e10bde94ecaf7619a949882cec79f93739f076756352f1",
-      "bytes": 537758,
+      "sha256": "e6d7bdaff17a0b463a2a3dd7d29d11d25de9ee887893a961db14508aa7d2796e",
+      "bytes": 24351,
       "records": 2,
       "usedBy": [
         "J1",
@@ -116,8 +116,8 @@
     "J04": {
       "file": "J04.json",
       "sessionId": "fixture-j04",
-      "sha256": "32433815a2eefbce3397dda702f7cb47d329235f63ea97614ea1d74467eab238",
-      "bytes": 538097,
+      "sha256": "c501cbf2a9ccb33c23d66440298d2a0bb50a5c3a43251e2a37adf78b0aec86ee",
+      "bytes": 24702,
       "records": 2,
       "usedBy": [
         "J4"
@@ -126,8 +126,8 @@
     "J05": {
       "file": "J05.json",
       "sessionId": "fixture-j05",
-      "sha256": "bb0105c767ba9c96bbe9ef89b3ce5d49050ea83630b10f985edc0e90a0a4151d",
-      "bytes": 539330,
+      "sha256": "625bddce225a3b024e27950ead930fd628853f754d91c1cb22b8f4de45a2e668",
+      "bytes": 26047,
       "records": 2,
       "usedBy": [
         "J5"
@@ -136,8 +136,8 @@
     "J06": {
       "file": "J06.json",
       "sessionId": "fixture-j06",
-      "sha256": "7ac468c7c6f36326b099996ef92b53dfa4f7ca828475665a49a49ff2800e36c3",
-      "bytes": 541027,
+      "sha256": "de7e5689bd7b5bcf2ada2637c0971fed3e97d57f10dd8d3637b60a264b795c70",
+      "bytes": 27760,
       "records": 2,
       "usedBy": [
         "J6"
@@ -146,8 +146,8 @@
     "J07": {
       "file": "J07.json",
       "sessionId": "fixture-j07",
-      "sha256": "eb2a6aad893ea5ead3cc174cfd0dfba85b5dd0c7c5896666dbd9c0b76bd55288",
-      "bytes": 538142,
+      "sha256": "0e88b29eb3e9ebcd50b68c986457c6a7b0ee3d4f88a3168e2511ed669ea519c5",
+      "bytes": 24731,
       "records": 2,
       "usedBy": [
         "J7"
@@ -156,8 +156,8 @@
     "J08": {
       "file": "J08.json",
       "sessionId": "fixture-j08",
-      "sha256": "2c6899b7b6dafbbf6f278882f100132cc5244cfe56aeb25d1b1dfa5707200190",
-      "bytes": 538745,
+      "sha256": "e8ee75b09adafb1d23e2e81d72f115fd29cf2661b9450b1a5e4dadad8558b746",
+      "bytes": 25354,
       "records": 2,
       "usedBy": [
         "J8"
@@ -166,8 +166,8 @@
     "J10": {
       "file": "J10.json",
       "sessionId": "fixture-j10",
-      "sha256": "22d0f3fa142feeee5c9652b83d5e64439445b4f40b5f4d3403b0174f2250d09e",
-      "bytes": 538362,
+      "sha256": "d9b9ba2d971bc868822c93a1cf8bd972b02eed6d4903923194f3efc82c1361da",
+      "bytes": 24967,
       "records": 2,
       "usedBy": [
         "J10"
@@ -176,8 +176,8 @@
     "J11": {
       "file": "J11.json",
       "sessionId": "fixture-j11",
-      "sha256": "748842606fc73c4dc964179f83ba500abfc3639d2f7a7c9c7ed66657c00e594d",
-      "bytes": 545206,
+      "sha256": "e01a0f82f7d644cf5c7e526a933b917189b38378bdbd089b4f152be16c827237",
+      "bytes": 32183,
       "records": 2,
       "usedBy": [
         "J11"
@@ -186,8 +186,8 @@
     "J12": {
       "file": "J12.json",
       "sessionId": "fixture-j12",
-      "sha256": "4d84e42a339406dc76ffe83fff3c2ad2695e7c542460964547db9c5aa9ae0b0e",
-      "bytes": 543479,
+      "sha256": "e439ab1e9ae101e0ec81b36e2e2fee45bd2653eb38a8bead613395b3e65b9fa7",
+      "bytes": 30852,
       "records": 2,
       "usedBy": [
         "J12"
@@ -196,8 +196,8 @@
     "J13": {
       "file": "J13.json",
       "sessionId": "fixture-j13",
-      "sha256": "4942f914748a70f9fa7b828d1caf41631e9668b7c0b127c5df5213c6c7ef42f8",
-      "bytes": 3201363,
+      "sha256": "c5c1bac2088e849174e69b2f2e29814885017f7dd11bb6d41922253ee6d6bf41",
+      "bytes": 119902,
       "records": 7,
       "usedBy": [
         "J13"
@@ -206,8 +206,8 @@
     "J14": {
       "file": "J14.json",
       "sessionId": "fixture-j14",
-      "sha256": "51eef49bd31586da7aff3a94ada5a37df388fedb9d1d418bd99cf9b7772a0c7c",
-      "bytes": 1075330,
+      "sha256": "677343a116fdad6169269dcac4a46301d57a516634220b260016cfddfbd1cc86",
+      "bytes": 48757,
       "records": 3,
       "usedBy": [
         "J14"
@@ -216,8 +216,8 @@
     "J15": {
       "file": "J15.json",
       "sessionId": "fixture-j15",
-      "sha256": "519caa4290aa672e8c3aa8db16f28afc806f981dce7a284c4023120a482802cf",
-      "bytes": 2130686,
+      "sha256": "b2a0e09913f5262368085e3f0b7e2c388461edcf7f8be22b4809a1dcb35eacb1",
+      "bytes": 34278,
       "records": 5,
       "usedBy": [
         "J15"
@@ -226,8 +226,8 @@
     "J16": {
       "file": "J16.json",
       "sessionId": "fixture-j16",
-      "sha256": "bfd1298475aa43831e504e526dfb79430fed7ad26ecfd2714684fce43e5d8362",
-      "bytes": 2130466,
+      "sha256": "2b7f1f16d6b605864bef85018ed8dc16efc1d0cd11e4931470da221467352ba1",
+      "bytes": 34058,
       "records": 5,
       "usedBy": [
         "J16"
