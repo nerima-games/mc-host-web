@@ -1,5 +1,6 @@
 import { type MutableState } from './mutable-state'
 import type { SessionModal } from './entrypoints/host-session-overlays'
+import type { HostQuit } from './entrypoints/host-quit'
 import { Result } from 'effect'
 import { type BlockRegistryResolutionFailure, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { addExperience as addVitalsExperience, EQUIPMENT_SLOTS, ExperienceDelta } from '@nerima-games/mc-sim'
@@ -19,6 +20,7 @@ import {
   type MiningProgressState,
 } from '@nerima-games/mx-gameplay'
 import type { DeathSite } from './death-marker'
+import type { DeathSummary } from './death-summary'
 import { deathDropsFromPlayerStorage, recordDroppedItemMetadata } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
@@ -119,6 +121,8 @@ export type H4aDeathContext = {
   readonly setDeathDropDimension: (dimension: Dimension) => void
   readonly markSessionDirty: () => void
   readonly recordDeathSite: (site: DeathSite) => void
+  readonly getExperienceLevel: () => number
+  readonly recordDeathSummary: (summary: Omit<DeathSummary, 'diedAtSecs'>) => void
 }
 
 export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
@@ -128,6 +132,11 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     customNames: Object.fromEntries(context.customNames),
     enchantedItems: Object.fromEntries(context.enchantedItems),
   })
+  const summary = {
+    items: drops.reduce((total, drop) => total + drop.count, 0),
+    kinds: new Set(drops.map((drop) => drop.item)).size,
+    lostLevels: context.getExperienceLevel(),
+  }
   if (drops.length > 0) {
     const dropped = context.spawnDroppedItems(drops.map(({ customName: _customName, enchantments: _enchantments, ...drop }) => ({
       ...drop,
@@ -145,6 +154,7 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
       recordDroppedItemMetadata(context.droppedItemMetadata, context.droppedItemMetadataKey(dimension, String(entity.id)), drop)
     })
   }
+  context.recordDeathSummary(summary)
   storage.inventory.slots.forEach((_stack, index) => {
     context.customNames.delete(String(index))
     context.enchantedItems.delete(String(index))
@@ -221,6 +231,11 @@ export type PauseSaveQuitFailure = {
   readonly cause: ReadonlyArray<unknown>
 }
 
+const RESTORING_DISPLAY_MESSAGE: Readonly<Record<PlayerSettingsV1['language'], string>> = {
+  ja: '画面を復元しています',
+  en: 'Restoring the display',
+}
+
 type PauseButton = DomInteractiveElement & Pick<HTMLElement, 'getAttribute' | 'hasAttribute'>
 
 export type PlayerPauseContext<Button extends PauseButton> = {
@@ -241,8 +256,11 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly resetBowUse: () => void
   readonly renderCrosshair: () => void
   readonly syncTouchControls: () => void
+  /** True when the host keeps the player here because quitting would discard the world. */
+  readonly refuseUnsavedQuit: () => boolean
   readonly requestFlush: () => Promise<void>
   readonly drainSettingsWrites: () => Promise<void>
+  readonly quit: Pick<HostQuit, 'start' | 'sessionSaved' | 'abort'>
   readonly document: {
     createElement(tag: 'button'): Button
     createElement(tag: 'input'): DomInputElement
@@ -273,6 +291,12 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   readonly closeSettings: () => void
   readonly reportError: (message: string) => void
   readonly clearError: () => void
+  /**
+   * Pauses the session and takes no input for the pause menu until every hold
+   * is released, for while a screen covers the game. Releasing leaves the
+   * session paused.
+   */
+  readonly hold: (notice?: 'restoring-display') => () => void
   readonly destroy: () => void
 } => {
   let disposed = false
@@ -281,6 +305,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   if (pointerLockUsed) context.pointer.send({ _tag: 'LockChanged', locked: true })
   let resumePending = false
   let settingsOpen = false
+  let holds = 0
   const createdButtons: Array<Button> = []
   function createElement(tag: 'button'): Button
   function createElement(tag: 'input'): DomInputElement
@@ -359,7 +384,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   }
   const resume = (): void => {
     render()
-    if (resumePending || !context.getPaused()) return
+    if (holds > 0 || resumePending || !context.getPaused()) return
     resumePending = true
     if (!pointerLockUsed || context.document.pointerLockElement === context.canvas) {
       context.deferToFrameBoundary(finishResume)
@@ -371,20 +396,51 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     if (Result.isFailure(requested)) failResume(requested.failure)
     else if (requested.success !== undefined) void requested.success.catch(failResume)
   }
+  const hold = (notice?: 'restoring-display'): (() => void) => {
+    if (disposed) return () => {}
+    holds += 1
+    resumePending = false
+    if (context.settingsView.isOpen()) context.settingsView.close()
+    // Not `pause`: it would close an open gameplay screen instead of pausing,
+    // and it refuses a dead player, while a covered game has to stop either way.
+    if (!context.getPaused()) applyPaused(true)
+    render()
+    context.parent.inert = true
+    if (context.document.pointerLockElement === context.canvas) {
+      context.pointer.send({ _tag: 'ReleaseForUi' })
+      context.document.exitPointerLock()
+    }
+    const message = notice === undefined ? undefined : RESTORING_DISPLAY_MESSAGE[context.getPlayerSettings().language]
+    if (message !== undefined) reportError(message)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      holds -= 1
+      if (message !== undefined) clearError()
+      context.parent.inert = holds > 0
+    }
+  }
   const saveAndQuit = (): void => {
     if (disposed || !context.getPaused() || settingsOpen || saveQuitButton.getAttribute('aria-busy') === 'true') return
+    if (context.refuseUnsavedQuit()) return
     saveQuitButton.setAttribute('aria-busy', 'true')
     saveQuitButton.setAttribute('disabled', '')
     clearError()
+    // The quit screen covers the menu, and the save must not race the game.
+    const release = hold()
+    context.quit.start()
     // allSettled keeps one result per write: the message names each failed write,
     // and the button stays busy until both have settled.
-    void Promise.allSettled([context.requestFlush(), context.drainSettingsWrites()])
+    void Promise.allSettled([context.requestFlush().then(context.quit.sessionSaved), context.drainSettingsWrites()])
       .then(([session, settings]) => {
         if (disposed) return
         if (session.status === 'fulfilled' && settings.status === 'fulfilled') {
           context.window.location.assign('./')
           return
         }
+        context.quit.abort()
+        release()
         reportError([
           ...(session.status === 'rejected' ? [sessionSaveFailureMessage(session.reason)] : []),
           ...(settings.status === 'rejected' ? [SAVE_AND_QUIT_SETTINGS_FAILURE_MESSAGE] : []),
@@ -412,7 +468,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
         }
       } else if (settingsOpen) {
         settingsOpen = false
-        context.parent.inert = false
+        context.parent.inert = holds > 0
       } else if (!context.getPaused()) {
         // Escape is handled in the frame tick; the overlay must never be visible before paused.
         pause(false)
@@ -469,12 +525,11 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     failResume(event)
   }
   const handleTab: EventListener = (event) => {
-    if (disposed || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
+    if (disposed || holds > 0 || !context.getPaused() || context.settingsView.isOpen() || settingsOpen
       || !('code' in event) || event.code !== 'Tab') return
-    const actions = [resumeButton, settingsButton, saveQuitButton].filter((button) => !button.hasAttribute('disabled'))
-    const first = actions[0]
-    const last = actions.at(-1)
-    if (first === undefined || last === undefined) return
+    const actions = [resumeButton, settingsButton, saveQuitButton]
+    const first = resumeButton
+    const last = saveQuitButton
     const active = context.document.activeElement
     const backwards = 'shiftKey' in event && event.shiftKey === true
     const isAction = actions.some((button) => button === active)
@@ -489,7 +544,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   render()
   return {
     handleEscape: () => {
-      if (disposed) return
+      if (disposed || holds > 0) return
       // Keyboard Escape never gets here while settings is open: the dialog's
       // capture listener stops it before the input service's window listener.
       // A gamepad Escape does, and closes the dialog; its onClose calls
@@ -510,12 +565,13 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       view.handleEscape()
     },
     closeSettings: () => {
-      context.parent.inert = false
+      context.parent.inert = holds > 0
       if (settingsOpen) view.handleEscape()
       else render()
     },
     reportError,
     clearError,
+    hold,
     destroy: () => {
       disposed = true
       context.document.removeEventListener('pointerlockchange', pointerLockChanged)

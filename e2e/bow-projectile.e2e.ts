@@ -209,15 +209,15 @@ const holdFramesAndClock = async (page: Page): Promise<() => Promise<void>> => {
   }, FIXED_TICK_SECS * 1_000)
 }
 
-// Forces every animation frame to cost at least `stallMs` of real wall-clock
+// Forces every animation frame requested from now on to cost at least `stallMs` of real wall-clock
 // time, well past MAX_FRAME_SECS (apps/web/main.ts), by busy-waiting inside a
-// wrapped requestAnimationFrame installed before the game's own script runs.
+// wrapped requestAnimationFrame.
 // A CPU-throttled CDP session does not reliably reproduce this on a fast
 // host — a fixture this cheap per frame stays under the clamp threshold even
 // at the DevTools Protocol's 20x throttling ceiling — so this simulates the
 // stall directly instead of relying on CPU throttling to induce one.
 const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<void> => {
-  await page.addInitScript((ms: number) => {
+  await page.evaluate((ms: number) => {
     const request = window.requestAnimationFrame.bind(window)
     window.requestAnimationFrame = (callback) => request((time) => {
       const stallUntil = performance.now() + ms
@@ -308,8 +308,6 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   // before the first frame count was read, and one that may start before the
   // release is delivered. Do not lengthen the hold: every extra frame eats that
   // margin.
-  await stallEachAnimationFrame(page, 600)
-
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {
@@ -324,6 +322,17 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   const initialArrowCount = itemCount(seeded, 'arrow')
   expect(initialArrowCount).toBeGreaterThan(0)
 
+  // The first frames after boot and after the fixture moves the player build the
+  // surrounding chunks. Let them finish before stalling, so every stalled frame
+  // costs the stall rather than the loading.
+  const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
+  const framesAtSeed = await framesDrawn()
+  await waitForSimulationProgress(page, async () => {
+    const frames = await framesDrawn()
+    return { frames, value: frames }
+  }, (frames) => frames > framesAtSeed + 30, { description: 'frames after seeding the encounter' })
+  await stallEachAnimationFrame(page, 600)
+
   // Same order as the test above, for consistency; this test does
   // not assert aim, so it was never sensitive to the bug.
   await page.locator('#game-canvas').hover()
@@ -331,7 +340,6 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   await page.mouse.down({ button: 'right' })
   // A release that arrives before any frame has read the press is a zero-charge
   // tap, however long the button was down.
-  const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
   const framesAtPress = await framesDrawn()
   await expect.poll(framesDrawn, { intervals: [20] }).toBeGreaterThan(framesAtPress)
   await page.mouse.up({ button: 'right' })

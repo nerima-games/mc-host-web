@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Layer, Option, Result, Scope } from 'effect'
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
-import { IndexedDbDatabaseName, indexedDbStorageLayer } from '@nerima-games/mc-save'
+import { IndexedDbDatabaseName } from '@nerima-games/mc-save'
 import {
   createMainMenuView,
   createOnboardingView,
@@ -16,6 +16,7 @@ import {
   type QuickControlHint,
 } from '@nerima-games/mx-ui'
 
+import { hostStorageLayer, type HostStorage } from './host-storage'
 import { validateMultiplayerUrl } from './multiplayer-url'
 import {
   PLAYER_BINDING_ACTIONS,
@@ -119,7 +120,7 @@ export const installPlayerOnboarding = (context: {
 export type TitleMenuContext = {
   readonly document: Document
   readonly window: Window & typeof globalThis
-  readonly indexedDB: IDBFactory
+  readonly storage: HostStorage
   readonly crypto: Pick<Crypto, 'randomUUID'>
   readonly requireElement: (id: string) => HTMLElement
   readonly enqueueSettingsWrite: (
@@ -145,7 +146,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   const {
     document,
     window,
-    indexedDB,
+    storage,
     crypto,
     requireElement,
     enqueueSettingsWrite,
@@ -190,7 +191,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   const scope = Effect.runSync(Scope.make())
   const storageContext = await Effect.runPromise(
     Effect.provideService(
-      Layer.build(indexedDbStorageLayer({ factory: indexedDB, databaseName })),
+      Layer.build(hostStorageLayer(storage, databaseName)),
       Scope.Scope,
       scope,
     ),
@@ -387,7 +388,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   const createWorld = async ({ name, mode }: CreateWorldRequest): Promise<void> => {
     titleStatus.textContent = ''
     const sessionId = createUniqueSessionId(name, existingIds)
-    await navigateAfterSettingsSaved(createSessionHref(sessionId, { name, mode }))
+    await navigateAfterSettingsSaved(createSessionHref(sessionId, { name, mode, difficulty: 'normal' }))
   }
 
   menuView = createMainMenuView(document, menuParent, {

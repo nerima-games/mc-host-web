@@ -7,7 +7,7 @@ import { lockPointer } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
 import type { SlotSpec } from '../../../test/fixtures/catalog-save'
-import { openSave } from './save-fixture'
+import { openScene } from './save-fixture'
 
 /** Vanilla tool speeds by material (Minecraft Wiki "Breaking"). `hand` holds a stick. */
 const TIERS = [
@@ -112,7 +112,9 @@ const mine = async (page: Page, block: BlockType, slot: number, limitTicks: numb
     while (broke && ticks(settled) - ticks(current) < 4) settled = await snapshot(page)
     return {
       broke,
-      atLeast: Math.max(0, ticks(present) - ticks(started)),
+      // The break is applied a frame after mining completes. Only a block that takes no time needs
+      // that tick back: elsewhere it would also hide mining that is one tick slow.
+      atLeast: Math.max(0, ticks(present) - ticks(started) - (hardnessOf(block) === 0 ? 1 : 0)),
       atMost: ticks(current) - ticks(before),
       drops: gained(before, settled),
     }
@@ -175,7 +177,7 @@ const noteWindow = (mined: Mined): void => {
 }
 
 const open = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<ReadonlyMap<number, string>> => {
-  const refused = await openSave(page, slots)
+  const refused = await openScene(page, 'F01', { slots })
   await lockPointer(page)
   return refused
 }

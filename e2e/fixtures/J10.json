@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 20,
+        "version": 21,
         "payload": {
           "sessionId": "fixture-j10",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J10 Obsidian And Flint",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -541,8 +542,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2196,
-          "checksum": "57467bfd"
+          "byteLength": 2218,
+          "checksum": "30d9797a"
         }
       }
     }
