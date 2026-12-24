@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Context, Effect, Layer, Option, Result, Scope } from 'effect'
+import { Context, Effect, Layer, Option, Result, Schema, Scope } from 'effect'
 import {
   AudioEventId,
   AudioFrequencyHz,
@@ -12,11 +12,19 @@ import {
   type WeatherAudioController,
   type WebAudioBackend,
 } from '@nerima-games/mc-audio'
-import { AngleRadians, PositionAxis, type Position as Vec3 } from '@nerima-games/mc-kernel'
+import {
+  AngleRadians,
+  DeltaTimeSecs,
+  PositionAxis,
+  type MonotonicTimeSecs,
+  type Position as Vec3,
+} from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName, StoragePort } from '@nerima-games/mc-save'
 import {
+  AnimationClockInputSchema,
   browserInputLayer,
   CAMERA_FOV_DEGREES,
+  CHUNK_SHADER_UNIFORMS,
   createHeldToolRenderer,
   generateTerrainAtlas,
   InputService,
@@ -33,10 +41,16 @@ import {
   type WorldRenderer,
 } from '@nerima-games/mc-render'
 import {
+  createInteractionRenderer,
+  InteractionFrameInputSchema,
+  type InteractionRendererError,
+} from '@nerima-games/mc-render/browser'
+import {
   RedstoneWorldRuntime,
   RedstoneWorldRuntimeLayer,
   type RedstoneWorldRuntimeService,
 } from '@nerima-games/mx-redstone'
+import { atlasMipLevels } from './atlas-mipmaps'
 import {
   horizontalListenerForward,
   makePlacementAudioLatch,
@@ -64,7 +78,7 @@ import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './
 import { createSessionHref, sessionHref, type SessionRoute } from './session-navigation'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 
-type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number }>
+type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean }>
 
 /**
  * The boot-level constants the browser host and the platform-adapters factory
@@ -95,9 +109,9 @@ export class RequestedSessionUnavailableError extends Error {
  */
 export class PlatformAdapterBootFailure extends Error {
   readonly _tag: 'PlatformAdapterBootFailure' = 'PlatformAdapterBootFailure'
-  readonly failure: OriginalSampleBankFailure | AtlasCoordinateError
+  readonly failure: OriginalSampleBankFailure | AtlasCoordinateError | InteractionRendererError
 
-  constructor(failure: OriginalSampleBankFailure | AtlasCoordinateError) {
+  constructor(failure: OriginalSampleBankFailure | AtlasCoordinateError | InteractionRendererError) {
     super(`Platform adapter construction failed: ${failure._tag}`)
     this.failure = failure
   }
@@ -163,9 +177,21 @@ export type PlatformAdapters = {
   readonly softwareRenderer: boolean
   readonly renderQuality: GraphicsQuality | undefined
   readonly worldRenderer: WorldRenderer
+  readonly advanceRenderFrame: (frame: RenderFrameInput) => Effect.Effect<void>
   readonly bindDebugOverlayToggle: (toggle: () => void) => () => void
   readonly bindPerspectiveToggle: (toggle: () => void) => () => void
 }
+
+type RenderFrameInput = Readonly<{
+  nowSecs: MonotonicTimeSecs
+  camera: Vec3
+  /** Fraction of a day in [0, 1], as mc-sim's `timeOfDay` reports it. */
+  timeOfDay: number
+}>
+
+const RENDER_TICKS_PER_SEC = 20
+const DAY_LENGTH_TICKS = 24_000
+const ARM_RENDER_ORDER = 1_000
 
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
@@ -363,8 +389,16 @@ export const makePlatformAdapters = async (deps: {
     THREE.RGBAFormat,
   )
   atlasTexture.magFilter = THREE.NearestFilter
-  atlasTexture.minFilter = THREE.NearestFilter
+  atlasTexture.minFilter = THREE.NearestMipmapLinearFilter
+  atlasTexture.mipmaps = atlasMipLevels({ data: atlasData, width: terrainAtlas.width, height: terrainAtlas.height })
+  atlasTexture.generateMipmaps = false
   atlasTexture.needsUpdate = true
+  canvas.setAttribute(
+    'data-atlas-filtering',
+    atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.mipmaps.length > 1
+      ? 'nearest-mipmap-linear'
+      : 'nearest',
+  )
   canvas.setAttribute('data-atlas-size', `${String(terrainAtlas.width)}x${String(terrainAtlas.height)}`)
   // The first getContext call fixes the context attributes, so they are passed here.
   const glContextAttributes: WebGLContextAttributes = { antialias: false }
@@ -402,11 +436,48 @@ export const makePlatformAdapters = async (deps: {
     THREE.LineBasicMaterial,
     THREE.PointsMaterial
   >(THREE)
-  let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0 })
+  const firstPerson = createInteractionRenderer<
+    THREE.Texture,
+    THREE.BufferGeometry,
+    THREE.MeshBasicMaterial,
+    THREE.LineBasicMaterial,
+    THREE.PointsMaterial
+  >(THREE)
+  // One idle frame puts the arm in its resting pose.
+  const armPose = firstPerson.update(Schema.decodeUnknownSync(InteractionFrameInputSchema)({
+    action: 'idle',
+    actionProgress: 0,
+    damageDirection: { x: 0, y: 0 },
+    damageIntensity: 0,
+    gaitPhaseRadians: 0,
+    miningProgress: 0,
+    movementIntensity: 0,
+    reducedMotion: false,
+  }))
+  if (Result.isFailure(armPose)) {
+    throw new PlatformAdapterBootFailure(armPose.failure)
+  }
+  // mc-render depth-tests the arm, so a wall closer than the arm would cut it off.
+  // Draw it over the world as the held tool is drawn.
+  if (firstPerson.cameraObject instanceof THREE.Object3D) {
+    firstPerson.cameraObject.children[0]?.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshBasicMaterial)) return
+      object.material.depthTest = false
+      object.material.depthWrite = false
+      object.material.transparent = true
+      object.renderOrder = ARM_RENDER_ORDER
+    })
+  }
+  let readHeldTool: () => HeldToolDrawing = () => ({ view: { kind: 'none' }, spinRadians: 0, firstPerson: true })
   const drawHeldTool = () => Effect.suspend(() => {
     const { clientWidth, clientHeight } = canvas
+    const { firstPerson: isFirstPerson, ...held } = readHeldTool()
+    const showsArm = isFirstPerson && held.view.kind === 'none'
+    firstPerson.cameraObject.visible = showsArm
+    const hand = !isFirstPerson ? 'hidden' : showsArm ? 'arm' : held.view.kind
+    if (canvas.getAttribute('data-first-person-hand') !== hand) canvas.setAttribute('data-first-person-hand', hand)
     return Effect.fromResult(heldTool.update({
-      ...readHeldTool(),
+      ...held,
       effectiveFov: CAMERA_FOV_DEGREES * readFovScale(),
       // The renderer keeps drawing a collapsed canvas with a square aspect, so the tool does too.
       aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
@@ -416,6 +487,7 @@ export const makePlatformAdapters = async (deps: {
   let redraw: ReturnType<WorldRenderer['draw']> = Effect.void
   const withHeldTool = <R extends WorldRenderer, E>(build: Effect.Effect<R, E>) => build.pipe(
     Effect.tap((renderer) => renderer.attachCameraObject(heldTool.object)),
+    Effect.tap((renderer) => renderer.attachCameraObject(firstPerson.cameraObject)),
     Effect.map((renderer) => ({
       ...renderer,
       draw: (camera: Parameters<WorldRenderer['draw']>[0]): ReturnType<WorldRenderer['draw']> => renderer.draw(camera).pipe(
@@ -424,7 +496,10 @@ export const makePlatformAdapters = async (deps: {
       resize: (width: number, height: number): ReturnType<WorldRenderer['resize']> => renderer.resize(width, height).pipe(
         Effect.andThen(Effect.suspend(() => Effect.orDie(redraw))),
       ),
-      dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(heldTool.dispose))),
+      dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(() => {
+        heldTool.dispose()
+        firstPerson.dispose()
+      }))),
     })),
   )
   const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
@@ -433,7 +508,7 @@ export const makePlatformAdapters = async (deps: {
   const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
     ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
   ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
-  const worldRenderer = webGlAvailable
+  const productionRenderer = webGlAvailable
     ? await Effect.runPromise(makeProductionWorldRenderer<
       HTMLCanvasElement,
       THREE.BufferGeometry,
@@ -447,14 +522,43 @@ export const makePlatformAdapters = async (deps: {
       atlasTexture,
       { dimension: initialDimension },
     ))
-    : await Effect.runPromise(
-        makeWorldRenderer<HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial>(
-          THREE,
-          canvas,
-          { width: canvas.clientWidth, height: canvas.clientHeight },
-          { dimension: initialDimension },
-        ),
+    : undefined
+  const worldRenderer: WorldRenderer = productionRenderer ?? await Effect.runPromise(
+    makeWorldRenderer<HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial>(
+      THREE,
+      canvas,
+      { width: canvas.clientWidth, height: canvas.clientHeight },
+      { dimension: initialDimension },
+    ),
+  )
+
+  let previousFrameSecs: number | undefined
+  const advanceRenderFrame = ({ nowSecs, camera, timeOfDay }: RenderFrameInput): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      if (productionRenderer === undefined) return Effect.void
+      const deltaSecs = previousFrameSecs === undefined ? 0 : Math.max(0, nowSecs - previousFrameSecs)
+      previousFrameSecs = nowSecs
+      const ticks = Math.max(0, nowSecs * RENDER_TICKS_PER_SEC)
+      const clock = Schema.decodeUnknownSync(AnimationClockInputSchema)({
+        simulationTick: Math.floor(ticks),
+        partialTick: ticks - Math.floor(ticks),
+        timeOfDayTicks: Math.floor(timeOfDay * DAY_LENGTH_TICKS) % DAY_LENGTH_TICKS,
+      })
+      return productionRenderer.advanceFrame({
+        ...clock,
+        deltaSecs: DeltaTimeSecs(deltaSecs),
+        cameraPosition: { worldX: camera.x, worldY: camera.y, worldZ: camera.z },
+      }).pipe(
+        // Every input is built above, so a rejection is a host defect.
+        Effect.orDie,
+        Effect.andThen(Effect.sync(() => {
+          canvas.setAttribute(
+            'data-texture-animation-secs',
+            String(productionRenderer.chunkMaterial.uniforms[CHUNK_SHADER_UNIFORMS.time]?.value),
+          )
+        })),
       )
+    })
 
   // The canvas is the host's element and its SIZE is the host's business, so
   // the resize listener is here rather than in mc-render — mc-render ships no
@@ -494,6 +598,7 @@ export const makePlatformAdapters = async (deps: {
     softwareRenderer,
     renderQuality,
     worldRenderer,
+    advanceRenderFrame,
     bindDebugOverlayToggle,
     bindPerspectiveToggle,
   }

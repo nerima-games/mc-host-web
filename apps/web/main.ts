@@ -1343,6 +1343,7 @@ const bootGame = async (
     // The held tool is drawn on the camera, so only the first-person view has a hand to hold it.
     view: perspective.current() === 'first' ? heldToolView : { kind: 'none' },
     spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS,
+    firstPerson: perspective.current() === 'first',
   }))
   const refreshHeldTool = Effect.gen(function* () {
     const player = yield* world.player.snapshot

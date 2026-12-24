@@ -121,7 +121,7 @@ export type HostWeatherPresentationContext = {
   readonly time: Pick<TimeService, 'snapshot' | 'timeOfDay'>
   readonly worldRenderer: Pick<WorldRenderer, 'weather'>
   readonly weatherAudio: PlatformAdapters['weatherAudio']
-  readonly adapters: Pick<PlatformAdapters, 'getReadAudioListenerForward'>
+  readonly adapters: Pick<PlatformAdapters, 'advanceRenderFrame' | 'getReadAudioListenerForward'>
   readonly activeSeed: number
   readonly getAuthoritativeLightning: () => Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
   readonly getDimension: () => Dimension
@@ -166,10 +166,13 @@ export const createHostWeatherPresentation = (
       yield* Effect.fromResult(PositionAxis.result(pose.feetPosition.y + EYE_LEVEL_OFFSET)),
       pose.feetPosition.z,
     )
+    const timeOfDay = yield* time.timeOfDay
+    // Runs before the entity sync, so entity animation reads this frame's clock.
+    yield* adapters.advanceRenderFrame({ nowSecs, camera, timeOfDay })
     const renderPlan = yield* worldRenderer.weather.frame({
       mode: state.weather,
       intensity,
-      daylight: weatherDaylight(yield* time.timeOfDay),
+      daylight: weatherDaylight(timeOfDay),
       temperature: 1,
       seed: activeSeed,
       // The renderer plans sky, sun and fog from this every frame — see
