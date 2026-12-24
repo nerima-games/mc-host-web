@@ -91,6 +91,7 @@ test('redstone components place, activate, tick, and emit host transitions', { t
     document.dispatchEvent(new Event('pointerlockchange'))
   })
   // The stone button is targeted, so F3 reads its level through the host's own wiring.
+  await canvas.focus()
   await page.keyboard.press('F3')
   const overlay = page.locator('[data-mx-ui="debug-overlay"]')
   await expect(overlay).toContainText('信号 0')
