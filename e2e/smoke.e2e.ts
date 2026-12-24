@@ -411,6 +411,8 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'perf.memory',
       'perf.columns',
       'perf.gpu',
+      'perf.adaptive',
+      'perf.graphics',
       'world.terrain',
       'world.chunks',
       'world.travel',

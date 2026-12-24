@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
+import type { AdaptiveObservation } from '../apps/web/entrypoints/host-graphics-quality'
+import { changeGraphics, chooseGraphics, waitForFrames } from './helpers/graphics'
+import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 
 const CATALOG_TAGS = catalogTags('performance-budget')
@@ -133,4 +136,25 @@ test('every stage of the running game leaves a timing entry, for one frame at a 
   expect(seen.totalMs).toBeGreaterThan(0)
   // A frame catches up at most ten ticks; more runs than that means entries outlive their frame.
   expect(seen.mostRuns).toBeLessThanOrEqual(10)
+})
+
+test('slow frames lower the graphics by one preset, and the setting turns that off', {
+  tag: ['@ledger:perf/fr-1.2', '@ledger:ux/graphics-presets-adaptive'],
+}, async ({ page }) => {
+  test.setTimeout(120_000)
+  const canvas = page.locator('#game-canvas')
+  // Software WebGL stays far below the 50 FPS that every preset is held to.
+  await chooseGraphics(page, { quality: 'medium', adaptive: true })
+  await startGameSession(page, `adaptive-${crypto.randomUUID()}`)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(canvas).toHaveAttribute('data-render-quality', 'low', { timeout: 30_000 })
+  const lowered = await callQa<AdaptiveObservation>(page, 'perf.adaptive')
+  expect(lowered).toMatchObject({ enabled: true, step: 1, reason: 'downgrade' })
+  expect(lowered.lastChangeAtMs).toBeGreaterThan(0)
+
+  await changeGraphics(page, { adaptive: false })
+  await expect(canvas).toHaveAttribute('data-render-quality', 'medium')
+  await waitForFrames(page, 60, 30_000)
+  await expect(canvas).toHaveAttribute('data-render-quality', 'medium')
+  expect(await callQa<AdaptiveObservation>(page, 'perf.adaptive')).toEqual({ enabled: false, step: 0, lastChangeAtMs: null, reason: null })
 })
