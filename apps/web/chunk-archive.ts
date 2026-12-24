@@ -37,6 +37,8 @@ export type ChunkArchive = {
   readonly put: (dimension: Dimension, chunk: ReadonlyChunkWithBlockStates) => void
   /** `put` for a chunk that storage already holds. */
   readonly putSaved: (dimension: Dimension, chunk: ReadonlyChunkWithBlockStates) => void
+  /** Whether the coordinate is held, without expanding its content. */
+  readonly has: (dimension: Dimension, coord: ChunkCoord) => boolean
   readonly restore: (dimension: Dimension, coord: ChunkCoord) => ChunkWithBlockStates | undefined
   readonly capture: () => ReadonlyArray<ChunkArchiveEntry>
   /** Record that a save published `captured`; later changes stay unsaved. */
@@ -173,6 +175,7 @@ export const createChunkArchive = (): ChunkArchive => {
     putSaved: (dimension, chunk) => {
       setSaved(dimension, chunk.coord, store(dimension, chunk))
     },
+    has: (dimension, coord) => slots.has(coordKey(dimension, coord)),
     restore: (dimension, coord) => {
       const slot = slots.get(coordKey(dimension, coord))
       return slot === undefined ? undefined : restoreArchivedChunk(slot.archived)

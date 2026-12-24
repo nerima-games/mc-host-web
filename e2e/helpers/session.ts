@@ -27,6 +27,7 @@ export const refusePointerLock = (page: Page): Promise<unknown> => page.addInitS
 export const startGameSession = async (
   page: Page,
   sessionId: string = E2E_SESSION_ID,
+  difficulty?: 'peaceful',
 ): Promise<unknown> => {
   await autoStartSessions(page)
   return page.goto(`/?${new URLSearchParams({
@@ -34,5 +35,6 @@ export const startGameSession = async (
     create: '1',
     name: sessionId,
     mode: 'survival',
+    ...(difficulty === undefined ? {} : { difficulty }),
   }).toString()}`)
 }

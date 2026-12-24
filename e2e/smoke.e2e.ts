@@ -325,6 +325,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'gameplay.setWeather',
       'gameplay.setPose',
       'gameplay.seedSmokeGroundingEncounter',
+      'gameplay.seedLongWalkStart',
       'gameplay.setMultiplayerInvalidPose',
       'gameplay.seedCreativeBreakEncounter',
       'gameplay.seedCreativePlacementEncounter',
