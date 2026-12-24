@@ -6,6 +6,7 @@ import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { startWorld, travel } from './helpers/world'
 
 const CATALOG_TAGS = catalogTags('nether-portal')
 
@@ -47,7 +48,7 @@ const snapshot = (page: Page): Promise<GameplaySnapshot> => callQa(page, 'gamepl
 const readGameplayWithFrames = (page: Page): Promise<{ frames: number; value: GameplaySnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
 
-test('grounds the player after a Nether portal arrival lands inside solid ground', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('grounds the player after a Nether portal arrival lands inside solid ground', { tag: CATALOG_TAGS.concat('@ledger:worldgen/nether') }, async ({ page }) => {
   const faults = watchForFaults(page)
 
   await startGameSession(page)
@@ -115,4 +116,33 @@ test('grounds the player after a Nether portal arrival lands inside solid ground
 
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])
+})
+
+type FortressSnapshot = Readonly<{
+  dimension: Dimension
+  entities: ReadonlyArray<Readonly<{ kind: string }>>
+  containerStorage: Readonly<{ containers: ReadonlyArray<Readonly<{ id: string; slots: ReadonlyArray<unknown> }>> }>
+}>
+
+test('spawns blazes and wither skeletons in a generated fortress', { tag: CATALOG_TAGS.concat('@ledger:worldgen/nether') }, async ({ page }) => {
+  await startWorld(page, `fortress-${crypto.randomUUID()}`)
+  // The north corridor of the fortress centred on (80, 159) in the host's fixed world seed. `enterNether`
+  // keeps the coordinates, and the same cell is solid rock in the Overworld, so the player cannot fall first.
+  await travel(page, { x: 80, z: 145, pose: { y: 49, yawRadians: 0, pitchRadians: 0 } })
+  await callQa(page, 'gameplay.enterNether')
+
+  const seen = new Set<string>()
+  const fortress = await waitForSimulationProgress(
+    page,
+    () => callQaWithFrames<FortressSnapshot>(page, 'gameplay.snapshot'),
+    ({ entities }) => {
+      for (const { kind } of entities) seen.add(kind)
+      return seen.has('blaze') && seen.has('wither_skeleton')
+    },
+    { description: 'fortress mobs spawning' },
+  )
+
+  expect(fortress.dimension).toBe('nether')
+  const chest = fortress.containerStorage.containers.find(({ id }) => id === 'nether:80,49,160')
+  expect(chest?.slots.filter((slot) => slot !== null).length).toBeGreaterThan(0)
 })

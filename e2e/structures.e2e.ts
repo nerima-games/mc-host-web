@@ -114,24 +114,29 @@ const STRUCTURES = [
   },
 ] as const
 
-// Untagged: `worldgen/structures` asks for loot in every structure chest, and only the stronghold's is filled.
-for (const { name, chests, bounds, slice } of STRUCTURES) {
-  test(`loads the ${name} with its chests`, async ({ page }) => {
-    await startWorld(page, `structure-${crypto.randomUUID()}`)
-
-    const columns = await observeAt(page, Math.floor((bounds.minX + bounds.maxX) / 2), bounds.z)
-
-    expect(sliceOf(columns, LEGEND, bounds)).toEqual(slice)
-    expect(columns.flatMap(cellsOf).filter((block) => block === 'chest')).toHaveLength(chests)
-  })
-}
-
 type ChestSnapshot = {
   containerStorage: { containers: Array<{ id: string; slots: Array<{ item: string; count: number } | null> }> }
 }
 
 const chestsOf = async (page: Page) =>
   (await callQa<ChestSnapshot>(page, 'gameplay.snapshot')).containerStorage.containers
+
+for (const { name, chests, bounds, slice } of STRUCTURES) {
+  test(`loads the ${name} with loot in its chests`, { tag: ['@ledger:worldgen/structures'] }, async ({ page }) => {
+    await startWorld(page, `structure-${crypto.randomUUID()}`)
+
+    const columns = await observeAt(page, Math.floor((bounds.minX + bounds.maxX) / 2), bounds.z)
+
+    expect(sliceOf(columns, LEGEND, bounds)).toEqual(slice)
+    const chestIds = columns.flatMap((column) => cellsOf(column).flatMap((block, y) =>
+      block === 'chest' ? [`overworld:${String(column.x)},${String(y)},${String(column.z)}`] : []))
+    expect(chestIds).toHaveLength(chests)
+    const filled = (await chestsOf(page))
+      .filter(({ slots }) => slots.some((slot) => slot !== null))
+      .map(({ id }) => id)
+    expect(filled).toEqual(expect.arrayContaining(chestIds))
+  })
+}
 
 const reload = async (page: Page): Promise<void> => {
   await callQa(page, 'persistence.flush')
