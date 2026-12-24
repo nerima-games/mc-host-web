@@ -1296,7 +1296,12 @@ export const makeQaSurface = (
         chunks: frameEffectOperation('chunks', Schema.Null, () => observeChunksAroundPlayer()),
       },
       command: {
-        travel: frameEffectOperation('travel', Schema.Struct({ x: Schema.Number, z: Schema.Number }), ({ x, z }) => travelTo(x, z)),
+        travel: frameEffectOperation('travel', Schema.Struct({
+          x: Schema.Number,
+          z: Schema.Number,
+          /** Stands at this height facing this way instead of on the surface, to reach a block underground. */
+          pose: Schema.optionalKey(Schema.Struct({ y: Schema.Finite, yawRadians: Schema.Finite, pitchRadians: Schema.Finite })),
+        }), ({ x, z, pose }) => travelTo(x, z, pose)),
       },
     },
     {
@@ -2438,13 +2443,17 @@ export const makeQaSurface = (
   })
 
   // Stands the player above the surface (or the sea) of an overworld column and streams its chunks.
-  const travelTo = (x: number, z: number) => Effect.gen(function* () {
+  const travelTo = (
+    x: number,
+    z: number,
+    pose?: { readonly y: number; readonly yawRadians: number; readonly pitchRadians: number },
+  ) => Effect.gen(function* () {
     yield* streamAround(getCurrentChunkContext(), x, z)
     const surfaceY = surfaceHeightAt(NoiseSeed(getActiveSeed()), BlockAxis(x), BlockAxis(z))
     yield* restorePlayer({
-      feetPosition: { x: x + 0.5, y: Math.max(surfaceY, DEFAULT_TERRAIN_LEVELS.seaLevel) + 2, z: z + 0.5 },
-      yawRadians: 0,
-      pitchRadians: 0,
+      feetPosition: { x: x + 0.5, y: pose?.y ?? Math.max(surfaceY, DEFAULT_TERRAIN_LEVELS.seaLevel) + 2, z: z + 0.5 },
+      yawRadians: pose?.yawRadians ?? 0,
+      pitchRadians: pose?.pitchRadians ?? 0,
     }, 'overworld')
     alignActiveDimension('overworld')
     resetSimState(true)
