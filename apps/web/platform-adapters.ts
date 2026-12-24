@@ -19,7 +19,7 @@ import {
   type MonotonicTimeSecs,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
-import { IndexedDbDatabaseName, indexedDbStorageLayer, StoragePort } from '@nerima-games/mc-save'
+import { IndexedDbDatabaseName, StoragePort } from '@nerima-games/mc-save'
 import {
   AnimationClockInputSchema,
   browserInputLayer,
@@ -69,6 +69,7 @@ import {
   type PlayerSettingsPersistenceError,
   type PlayerSettingsV1,
 } from './settings'
+import { hostStorageLayer, type HostStorage } from './host-storage'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
 import { readMultiplayerQuery } from './multiplayer-client'
@@ -199,6 +200,7 @@ export const makePlatformAdapters = async (deps: {
   readonly allowsPointerLock: () => boolean
   readonly uiModalOpen: () => boolean
   readonly pointer: Pick<PointerStateController, 'send'>
+  readonly storage: HostStorage
 }): Promise<PlatformAdapters> => {
   const { route, canvas, touchControls, allowsPointerLock, uiModalOpen, pointer } = deps
   const { sessionId } = route
@@ -210,7 +212,7 @@ export const makePlatformAdapters = async (deps: {
   const scope = Effect.runSync(Scope.make())
   const storageContext = await Effect.runPromise(
     Effect.provideService(
-      Layer.build(indexedDbStorageLayer({ factory: indexedDB, databaseName: DATABASE_NAME })),
+      Layer.build(hostStorageLayer(deps.storage, DATABASE_NAME)),
       Scope.Scope,
       scope,
     ),
@@ -397,7 +399,9 @@ export const makePlatformAdapters = async (deps: {
       : 'nearest',
   )
   canvas.setAttribute('data-atlas-size', `${String(terrainAtlas.width)}x${String(terrainAtlas.height)}`)
-  const glContext = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+  // The first getContext call fixes the context attributes, so they are passed here.
+  const glContextAttributes: WebGLContextAttributes = { antialias: false }
+  const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
   const webGlAvailable = glContext !== null
   // mc-render 0.3.0's post-processing chain (GTAO/SSAO, bloom via the
   // composite pass, SMAA) is newly wired into `makeProductionWorldRenderer`,

@@ -37,6 +37,7 @@ describe('opening the routed session', () => {
     vi.stubGlobal('window', { location: { search } })
 
     await expect(makePlatformAdapters({
+      storage: { kind: 'indexeddb', factory: {} as IDBFactory },
       route: { kind: 'load', sessionId: 'world' },
       canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
       touchControls: [],
