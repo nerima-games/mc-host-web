@@ -46,7 +46,20 @@ const MarkedChunkSchema = Schema.Struct({
   })),
 })
 
-export const decodeMarkedChunk = Schema.decodeUnknownEffect(MarkedChunkSchema)
+type MarkedChunk = {
+  readonly naturalStructureMarkers: ReadonlyArray<{
+    readonly kind: string
+    readonly structureKind: string
+    readonly structureId: string
+    readonly x: number
+    readonly y: number
+    readonly z: number
+    readonly lootTable?: string | undefined
+  }>
+}
+
+export const decodeMarkedChunk: (chunk: unknown) => Effect.Effect<MarkedChunk, Schema.SchemaError> =
+  Schema.decodeUnknownEffect(MarkedChunkSchema)
 
 export type StructureChunkLoadFailure = ChunkStoreError | Schema.SchemaError | ContainerFillFailure
 

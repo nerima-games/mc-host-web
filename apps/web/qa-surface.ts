@@ -215,6 +215,7 @@ import {
 } from './qa-fixtures'
 import { qaHostileEncounterDespawnIds, qaNaturalHostileDespawnIds } from './qa-hostile-encounter'
 import { type ChunkStreamingFailure } from './chunk-streaming'
+import type { StructureChunkLoadFailure } from './structure-markers'
 import { type RenderLightingSnapshot } from './render-lighting'
 import {
   initialPlayerSwimmingRuntimeState,
@@ -397,6 +398,7 @@ type QaSurfaceDeps = {
       | WorldWriteConflict
       | ChunkStoreError
       | WorldWriteInvalidBatch
+      | StructureChunkLoadFailure
     >
     readonly registerPortal: (portal: PersistedPortalState) => boolean
     readonly syncPortalCandidatesFor: (dimension: Dimension) => Effect.Effect<void>

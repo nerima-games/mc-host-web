@@ -1243,7 +1243,7 @@ describe('tick post-frame processing', () => {
   it('spills a broken chest with the effect of its book', async () => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
-    const at = blockPosition(1, 64, 1)
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
     Effect.runSync(world.inventory.restoreContainerStorage({
       version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
       containers: [{
@@ -1252,14 +1252,14 @@ describe('tick post-frame processing', () => {
         slots: [{ ...mendingBook(), durability: null }, ...Array.from({ length: 26 }, () => null)],
       }],
     }))
-    harness.context.h5a.pendingBlockBreakConfirmations.push({
+    harness.context.pendingBlockBreakConfirmations.push({
       dimension: 'overworld',
       position: at,
       blockId: Option.getOrThrow(blockIdOf('chest')),
       slotsBefore: [],
     })
 
-    runTickPostFrame(inOverworld({ ...harness.context, h5a: { ...harness.context.h5a, containerIdAt } }), {
+    runTickPostFrame(inOverworld({ ...harness.context, containerIdAt }), {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
       ticksTotal: 5,
