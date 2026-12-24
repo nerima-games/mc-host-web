@@ -1,3 +1,4 @@
+import { FixedDurationSecs } from '@nerima-games/mc-kernel'
 import { emptyFurnaceState, itemStack } from '@nerima-games/mc-sim'
 import { ENCHANTMENT_IDS, enchantmentOffers } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
@@ -12,18 +13,18 @@ const furnace = Result.getOrThrow(emptyFurnaceState())
 
 describe('furnace readings', () => {
   it('counts the items the burning and the waiting fuel can still cook', () => {
-    expect(furnaceReadings({ ...furnace, fuel: stack('coal', 2), fuelTimeRemainingSecs: 5 }, 10))
+    expect(furnaceReadings({ ...furnace, fuel: stack('coal', 2), fuelTimeRemainingSecs: FixedDurationSecs(5) }, 10))
       .toEqual({ fuelItemsRemaining: 16.5, cookingSecondsRemaining: 10 })
   })
 
   it('never reports an empty furnace while a little fuel still burns', () => {
-    expect(furnaceReadings({ ...furnace, fuelTimeRemainingSecs: 0.01 }, 10).fuelItemsRemaining).toBe(0.1)
+    expect(furnaceReadings({ ...furnace, fuelTimeRemainingSecs: FixedDurationSecs(0.01) }, 10).fuelItemsRemaining).toBe(0.1)
     expect(furnaceReadings(furnace, 10).fuelItemsRemaining).toBe(0)
   })
 
   it('counts down the item now cooking and shows zero without a recipe', () => {
-    expect(furnaceReadings({ ...furnace, cookProgressSecs: 3.2 }, 10).cookingSecondsRemaining).toBe(7)
-    expect(furnaceReadings({ ...furnace, cookProgressSecs: 12 }, 10).cookingSecondsRemaining).toBe(0)
+    expect(furnaceReadings({ ...furnace, cookProgressSecs: FixedDurationSecs(3.2) }, 10).cookingSecondsRemaining).toBe(7)
+    expect(furnaceReadings({ ...furnace, cookProgressSecs: FixedDurationSecs(12) }, 10).cookingSecondsRemaining).toBe(0)
     expect(furnaceReadings(furnace, undefined).cookingSecondsRemaining).toBe(0)
   })
 })

@@ -440,10 +440,10 @@ export const makeRedstoneContainerRuntime = (
     setRedstoneDirty(false)
   }
 
-  const containerIdForStorageBlock = (
+  const containerForStorageBlock = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
-  ): string | undefined => {
+  ): { readonly id: string; readonly kind: ContainerKind } | undefined => {
     const context = dimensionContexts.get(dimension)
     if (context === undefined) return undefined
 
@@ -459,8 +459,13 @@ export const makeRedstoneContainerRuntime = (
     const id = containerIdAt(dimension, position)
     const created = Effect.runSync(world.inventory.createContainer(id, kind))
     if (created._tag === 'Created') markSessionDirty()
-    return created._tag === 'InvalidContainerId' ? undefined : id
+    return created._tag === 'InvalidContainerId' ? undefined : { id, kind }
   }
+
+  const containerIdForStorageBlock = (
+    dimension: Dimension,
+    position: { readonly x: number; readonly y: number; readonly z: number },
+  ): string | undefined => containerForStorageBlock(dimension, position)?.id
 
   const moveOneContainerItem = (
     sourceContainerId: string,
@@ -487,8 +492,7 @@ export const makeRedstoneContainerRuntime = (
     if (isMultiplayer()) return
     const hopperId = containerIdForStorageBlock(dimension, position)
     if (hopperId === undefined) return
-    const targetId = containerIdForStorageBlock(dimension, { x: position.x, y: position.y - 1, z: position.z })
-    const target = targetId === undefined ? null : Effect.runSync(world.inventory.containerSnapshot(targetId))?.kind ?? null
+    const target = containerForStorageBlock(dimension, { x: position.x, y: position.y - 1, z: position.z })?.kind ?? null
     containerMachineStatus.recordHopper(hopperId, { powered, target })
   }
 

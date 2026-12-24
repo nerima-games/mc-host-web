@@ -23,8 +23,10 @@ const setup = () => {
     deleteItemMetadata: metadata.deleteItemMetadata,
     getSelectedHotbarIndex: () => selected,
     setSelectedHotbarIndex: (index) => { selected = index },
-    defer: (work) => work(),
-    onChange,
+    commit: (change) => {
+      Effect.runSync(change)
+      onChange()
+    },
   })
   return { actions, metadata, onChange, selected: () => selected, slot: (index: number) => Effect.runSync(inventory.getSlot(index)) }
 }

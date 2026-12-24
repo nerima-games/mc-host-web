@@ -77,7 +77,7 @@ export const machineReadings = (
   }
 }
 
-export const screenIndex = Schema.decodeUnknownSync(ScreenIndexSchema)
+export const screenIndex: (value: unknown) => typeof ScreenIndexSchema.Type = Schema.decodeUnknownSync(ScreenIndexSchema)
 
 const isMessageKey = (key: string): key is UiMessageKey => Object.hasOwn(UI_MESSAGES, key)
 

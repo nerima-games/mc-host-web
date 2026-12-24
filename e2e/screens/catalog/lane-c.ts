@@ -9,10 +9,12 @@ import { dismissOnboarding, freezeScreen, lockOnCanvas, startWorld, useTargetedB
 import type { ScreenEntry } from '../catalog'
 
 const setBlock = async (page: Page, block: BlockType, x: number, y: number, z: number): Promise<void> => {
-  const result = await page.evaluate(
-    (input) => window.__NERIMA_GAMES_QA__?.dispatch('world.debug', 'setBlock', input),
-    { block, x, y, z },
-  )
+  const result = await page.evaluate((input) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown>
+    }
+    return qa.dispatch('world.debug', 'setBlock', input)
+  }, { block, x, y, z })
   expect(result).toMatchObject({ _tag: 'Success', value: { _tag: 'Written' } })
 }
 

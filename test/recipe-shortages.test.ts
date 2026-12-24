@@ -25,9 +25,14 @@ describe('recipe shortages', () => {
       .toEqual([{ name: ITEM_DISPLAY_NAMES.stick, count: 1 }])
   })
 
-  it('adds up every item that an ingredient accepts', () => {
-    expect(missingFor('crafting_table', holding(['oak_planks', 1], ['birch_planks', 1]))?.map(({ count }) => count))
-      .toEqual([2])
+  it('adds up the stacks of one item', () => {
+    expect(missingFor('crafting_table', holding(['oak_planks', 1], ['oak_planks', 1])))
+      .toEqual([{ name: ITEM_DISPLAY_NAMES.oak_planks, count: 2 }])
+  })
+
+  it('accepts any of the items an ingredient allows', () => {
+    expect(missingFor('torch', holding(['charcoal', 1])))
+      .toEqual([{ name: ITEM_DISPLAY_NAMES.stick, count: 1 }])
   })
 
   it('reports a shortage for every recipe that cannot be crafted', () => {

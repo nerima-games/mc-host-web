@@ -1379,8 +1379,11 @@ const bootGame = async (
       deleteItemMetadata,
       getSelectedHotbarIndex: () => inventoryInteractionState.selectedHotbarIndex.get(),
       setSelectedHotbarIndex: (index) => inventoryInteractionState.selectedHotbarIndex.set(index),
-      defer: deferToFrameBoundary,
-      onChange: () => { markSessionDirty(); renderPlayerUi() },
+      commit: (change) => deferToFrameBoundary(() => {
+        Effect.runSync(change)
+        markSessionDirty()
+        renderPlayerUi()
+      }),
     }),
     getLanguage: () => playerSettingsWrites.applied.language,
   })
