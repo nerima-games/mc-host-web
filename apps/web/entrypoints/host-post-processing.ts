@@ -28,11 +28,13 @@ void main() {
 }
 
 /** three compiles one program per output colour space, so the canvas keeps the shader without the conversion's cost. */
+const convertForLinearTarget = (program: THREE.WebGLProgramParametersWithUniforms): void => {
+  if (program.outputColorSpace === THREE.SRGBColorSpace) return
+  program.fragmentShader = withOutputColor(program.fragmentShader)
+}
+
 class WorldShaderMaterial extends THREE.ShaderMaterial {
-  override onBeforeCompile(program: THREE.WebGLProgramParametersWithUniforms): void {
-    if (program.outputColorSpace === THREE.SRGBColorSpace) return
-    program.fragmentShader = withOutputColor(program.fragmentShader)
-  }
+  override readonly onBeforeCompile = convertForLinearTarget
 }
 
 /** three as mc-render's world renderer receives it. */
