@@ -94,14 +94,82 @@ const faults = (page: Page): Promise<ReadonlyArray<string>> => page.evaluate(() 
   return [...new Set(found)]
 })
 
+/**
+ * What the notices around the HUD cover when they are all up at once. The frame loop rewrites
+ * them, so they are shown, measured and restored in one task.
+ */
+const noticeFaults = (page: Page): Promise<ReadonlyArray<string>> => page.evaluate(() => {
+  const found: Array<string> = []
+  const hotbarTop = (): number => {
+    const hotbar = document.querySelector('[data-mx-ui="hotbar"]')
+    if (hotbar === null) throw new Error('missing the hotbar')
+    return Math.round(hotbar.getBoundingClientRect().top)
+  }
+  const texts = {
+    'projectile-hud': 'Arrows 1',
+    'swimming-hud': '8 / 10',
+    'status-effects-hud': 'speed: 4s | regeneration: 1s',
+    'multiplayer-status': 'Connected to multiplayer server (overworld)',
+    'fps-counter': 'FPS: 60',
+  }
+  const notices = Object.entries(texts).map(([id, text]) => {
+    const element = document.getElementById(id)
+    if (element === null) throw new Error(`missing #${id}`)
+    return { id, element, text, hidden: element.hidden, content: [...element.childNodes] }
+  })
+  for (const notice of notices) notice.element.hidden = true
+  const before = hotbarTop()
+  for (const notice of notices) {
+    notice.element.textContent = notice.text
+    notice.element.hidden = false
+  }
+  if (hotbarTop() !== before) found.push(`hotbar moved ${String(hotbarTop() - before)}`)
+  const others = [...document.querySelectorAll([
+    '[data-mx-ui="hotbar"]',
+    '[data-mx-ui="heart-row"] [data-mx-ui="icon"]',
+    '[data-mx-ui="shank-row"] [data-mx-ui="icon"]',
+    '[data-mx-ui="experience"]',
+    '[data-mx-ui="time-cue"]',
+    '[data-mx-ui="crosshair"]',
+    '[data-mx-ui="goal-tracker"]',
+    '#session-onboarding [data-mx-ui="onboarding"]',
+    '#session-onboarding [data-session-action="show-controls"]',
+    '.touch-control',
+  ].join(', '))].filter((element) => element.getClientRects().length > 0)
+  const name = (element: Element): string => element.id !== ''
+    ? element.id
+    : element.getAttribute('data-mx-ui') ?? element.getAttribute('data-touch-action') ?? 'show-controls'
+  for (const [index, notice] of notices.entries()) {
+    const own = notice.element.getBoundingClientRect()
+    if (own.left < 0 || own.top < 0 || own.right > window.innerWidth || own.bottom > window.innerHeight) found.push(`${notice.id} off screen`)
+    for (const other of [...others, ...notices.slice(index + 1).map((later) => later.element)]) {
+      const box = other.getBoundingClientRect()
+      const width = Math.min(own.right, box.right) - Math.max(own.left, box.left)
+      const height = Math.min(own.bottom, box.bottom) - Math.max(own.top, box.top)
+      if (width > 0 && height > 0) found.push(`${notice.id} covers ${name(other)} ${String(Math.round(width))}x${String(Math.round(height))}`)
+    }
+  }
+  for (const notice of notices) {
+    notice.element.replaceChildren(...notice.content)
+    notice.element.hidden = notice.hidden
+  }
+  return [...new Set(found)]
+})
+
 const expectPlaced = async (page: Page, sizes: ReadonlyArray<Size>): Promise<void> => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('[data-mx-ui="heart-row"] [data-mx-ui="icon"]').first()).toBeVisible()
+  for (const size of sizes) {
+    await page.setViewportSize(size)
+    expect.soft(await noticeFaults(page), `${String(size.width)}x${String(size.height)}, guide open`).toEqual([])
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.locator('#session-onboarding [data-onboarding-action="PersistQuickControlsDismissal"]').click()
   for (const size of sizes) {
     await page.setViewportSize(size)
     expect.soft(await faults(page), `${String(size.width)}x${String(size.height)}`).toEqual([])
+    expect.soft(await noticeFaults(page), `${String(size.width)}x${String(size.height)}, guide dismissed`).toEqual([])
   }
 }
 
@@ -111,6 +179,7 @@ test('the HUD sits at the bottom centre', async ({ page }) => {
     { width: 1280, height: 720 },
     { width: 800, height: 320 },
     { width: 568, height: 320 },
+    { width: 480, height: 640 },
     { width: 320, height: 568 },
   ])
 })
@@ -121,7 +190,10 @@ test.describe('with touch controls', () => {
   test('the HUD sits between or above the touch buttons', async ({ page }) => {
     await expectPlaced(page, [
       { width: 844, height: 390 },
+      { width: 736, height: 414 },
       { width: 667, height: 375 },
+      { width: 640, height: 360 },
+      { width: 600, height: 340 },
       { width: 568, height: 320 },
       { width: 390, height: 844 },
       { width: 320, height: 568 },

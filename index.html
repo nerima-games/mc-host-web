@@ -225,14 +225,17 @@
         display: none;
       }
 
+      /* A strip above the goal panel and the Controls button, between the pause button
+         and the FPS counter. */
       #multiplayer-status {
         position: fixed;
-        top: 42px;
+        top: 2px;
         left: 10px;
-        max-width: calc(50vw - 20px);
+        max-width: calc(100vw - 140px);
         overflow-wrap: anywhere;
-        z-index: 26;
-        padding: 5px 9px;
+        z-index: 37;
+        padding: 1px 6px;
+        font-size: 11px;
         background: rgba(0, 0, 0, 0.7);
         pointer-events: none;
       }
@@ -392,12 +395,17 @@
         width: min(536px, 100%);
       }
 
-      #hud-root [data-mx-ui="time-cue"],
-      #hud-root #swimming-hud {
+      /* Whatever the host appends beside the HUD stacks above it. */
+      #hud-root > [data-mx-ui="hud"] {
+        order: 1;
+      }
+
+      #hud-root [data-mx-ui="time-cue"] {
         order: -1;
       }
 
       #hud-root [data-mx-ui="vitals"] {
+        container-type: inline-size;
         display: grid;
         grid-template-columns: 1fr 1fr;
         grid-template-areas:
@@ -412,8 +420,27 @@
       #hud-root [data-mx-ui="oxygen-row"] { grid-area: oxygen; justify-self: end; }
       #hud-root [data-mx-ui="shank-row"] { grid-area: shank; justify-self: end; }
 
+      /* Ten 32px icons have to fit in half of the HUD, however wide the HUD is. */
       #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
-        zoom: 0.5625;
+        zoom: 0.25;
+      }
+
+      @container (min-width: 220px) {
+        #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
+          zoom: 0.34375;
+        }
+      }
+
+      @container (min-width: 320px) {
+        #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
+          zoom: 0.5;
+        }
+      }
+
+      @container (min-width: 360px) {
+        #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
+          zoom: 0.5625;
+        }
       }
 
       #hud-root [data-mx-ui="hotbar-radio-group"] {
@@ -478,15 +505,13 @@
         width: min(340px, calc(100% - 440px));
       }
 
-      /* Ten icons have to fit in half of the narrower touch HUD. */
-      @media (min-width: 700px) {
-        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
-          zoom: 0.5;
-        }
-      }
-
       body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="hotbar"] [data-mx-ui="slot"] {
         height: 36px;
+      }
+
+      body:has(#touch-controls:not([hidden])) #multiplayer-status {
+        left: 90px;
+        max-width: calc(100vw - 220px);
       }
 
       body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
@@ -500,12 +525,6 @@
 
         body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="hud"] {
           width: 100%;
-        }
-      }
-
-      @media (max-width: 699px) {
-        #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
-          zoom: 0.34375;
         }
       }
 
@@ -536,6 +555,13 @@
         }
       }
 
+      /* A narrow window wraps the multiplayer status onto a second line. */
+      @media (max-width: 599px) {
+        body:has(#multiplayer-status:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          top: 64px !important;
+        }
+      }
+
       /* Too narrow for the panel beside the button that reopens the guide. */
       @media (max-width: 439px) {
         #hud-root [data-mx-ui="goal-tracker"],
@@ -550,10 +576,6 @@
         body:has(#touch-controls:not([hidden])) #hud-root {
           padding: 0 calc(max(18px, env(safe-area-inset-right)) + 130px) 4px
             calc(max(18px, env(safe-area-inset-left)) + 176px);
-        }
-
-        #hud-root [data-mx-ui="vitals"] [data-mx-ui="icon"] {
-          zoom: 0.25;
         }
       }
 
@@ -709,14 +731,12 @@
       }
 
       #status-effects-hud {
-        position: fixed;
-        top: 18px;
-        right: 18px;
-        padding: 8px 11px;
+        padding: 2px 8px;
         border: 1px solid rgba(238, 223, 174, 0.55);
         background: rgba(28, 24, 16, 0.78);
         color: #f2dfae;
-        font-size: 13px;
+        font-size: 11px;
+        text-align: center;
         text-transform: capitalize;
       }
 
@@ -759,9 +779,11 @@
         pointer-events: none;
       }
 
+      /* Above the button that reopens the control guide. */
       #fps-counter {
-        top: 10px;
+        top: 2px;
         right: 10px;
+        padding-block: 1px;
       }
 
       #boot-status {
@@ -846,8 +868,14 @@
 
       @media (max-width: 599px) and (min-height: 500px) {
         body:has(#touch-controls:not([hidden])) #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) {
+          --guide-top: 64px;
           top: 64px;
         }
+      }
+
+      /* The open guide starts under the multiplayer status. */
+      body:has(#multiplayer-status:not([hidden])):has(#touch-controls:not([hidden])) #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) {
+        top: max(42px, var(--guide-top, 0px));
       }
 
       #session-onboarding [data-mx-ui="onboarding"] {
