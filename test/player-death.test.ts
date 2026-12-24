@@ -85,6 +85,17 @@ describe('deathDropsFromPlayerStorage', () => {
     expect(drops.map((drop) => drop.itemComponents?.storedEnchantments)).toStrictEqual([carried, carried])
   })
 
+  it('adds no item components to a stack that only has its defaults', () => {
+    const empty = emptyPlayerStorage()
+    const inventorySlots = [...empty.inventory.slots]
+    inventorySlots[0] = stackOf('potato', 2)
+
+    const drops = deathDropsFromPlayerStorage({ ...empty, inventory: { slots: inventorySlots } }, positionOf(0, 64, 0))
+
+    expect(drops).toHaveLength(1)
+    expect(drops[0]).not.toHaveProperty('itemComponents')
+  })
+
   it('ignores empty inventory and equipment slots', () => {
     expect(deathDropsFromPlayerStorage(emptyPlayerStorage(), positionOf(0, 64, 0)))
       .toStrictEqual([])
