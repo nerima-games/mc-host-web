@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { startWorld, travel } from './helpers/world'
+import { recordStateChanges, startWorld, stateChangesOf, travel } from './helpers/world'
 
 const LEDGER_TAGS = ['@ledger:worldgen/weather']
 const STRUCK_PLAYER = 'weather-player'
@@ -19,7 +19,7 @@ const healthOf = ({ vitals, entities }: WeatherSnapshot): ReadonlyMap<string, nu
 const struckIds = async (page: Page): Promise<ReadonlyArray<string>> =>
   (await page.locator('#game-canvas').getAttribute('data-weather-damaged'))?.split(' ') ?? []
 
-test('lightning flashes and hurts what stands under the open sky', { tag: LEDGER_TAGS }, async ({ page }) => {
+test('lightning flashes and hurts what stands under the open sky', { tag: LEDGER_TAGS }, async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   await startGameSession(page, `lightning-${crypto.randomUUID()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -49,9 +49,10 @@ test('lightning flashes and hurts what stands under the open sky', { tag: LEDGER
     expect(before.get(id), `${id} was alive before the strike`).toBeGreaterThan(0)
     expect(after.get(id) ?? 0, `${id} lost health`).toBeLessThan(before.get(id)!)
   }
+  recordStateChanges(testInfo, await stateChangesOf(page))
 })
 
-test('rains over the ocean and snows over snowy plains', { tag: LEDGER_TAGS }, async ({ page }) => {
+test('rains over the ocean and snows over snowy plains', { tag: LEDGER_TAGS }, async ({ page }, testInfo) => {
   await startWorld(page, `precipitation-${crypto.randomUUID()}`)
   await callQa(page, 'gameplay.setWeather')
   const canvas = page.locator('#game-canvas')
@@ -61,4 +62,5 @@ test('rains over the ocean and snows over snowy plains', { tag: LEDGER_TAGS }, a
     await expect(canvas).toHaveAttribute('data-weather-precipitation', falls)
     await expect(canvas).toHaveAttribute('data-weather-particles', /^[1-9]\d*$/u)
   }
+  recordStateChanges(testInfo, await stateChangesOf(page))
 })

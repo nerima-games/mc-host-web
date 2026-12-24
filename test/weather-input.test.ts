@@ -139,13 +139,14 @@ describe('lightning timing', () => {
 
 describe('weather input', () => {
   it.effect('strikes twice in 960 thunder ticks, numbered like the flash', () => Effect.gen(function* () {
-    const { playerDamage, strikes, ticks } = yield* makeHarness
+    const { playerDamage, strikes, ticks, time } = yield* makeHarness
+    const start = lightningSequenceAt((yield* time.snapshot).ticks)
 
     yield* ticks(960)
 
     expect(strikes).toEqual([
-      { sequence: 1, at: PLAYER_FEET, expiresAtSecs: 10.35 },
-      { sequence: 2, at: PLAYER_FEET, expiresAtSecs: 10.35 },
+      { sequence: start + 1, at: PLAYER_FEET, expiresAtSecs: 10.35 },
+      { sequence: start + 2, at: PLAYER_FEET, expiresAtSecs: 10.35 },
     ])
     expect(playerDamage).toEqual([5, 5])
   }))
