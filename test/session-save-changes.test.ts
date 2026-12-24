@@ -399,3 +399,29 @@ describe('writing every chunk when the stored session is not the base', () => {
       expect(yield* storage.dump).toEqual(before)
     }))
 })
+
+describe('yielding during a save', () => {
+  it.live('lets a frame run only once the budget is spent, and reads it before each chunk', () =>
+    Effect.gen(function* () {
+      const storage = yield* makeRecordingStorage
+      let budget = Number.MAX_SAFE_INTEGER
+      let frameRan = false
+      const frameRanAfterChunk: Array<boolean> = []
+
+      yield* saveSession({
+        sessionId: SESSION,
+        revision: 'r1',
+        metadata,
+        state: sessionState(1),
+        chunks: [0, 1, 2, 3].map((cx) => dimensionChunk('overworld', cx, 0, 1)),
+        yieldBudgetMillis: () => budget,
+        onProgress: (completed) => {
+          if (completed === 0) setImmediate(() => { frameRan = true })
+          else frameRanAfterChunk.push(frameRan)
+          if (completed === 2) budget = 0
+        },
+      }).pipe(Effect.provideService(StoragePort, storage.service))
+
+      expect(frameRanAfterChunk).toEqual([false, false, true, true])
+    }))
+})

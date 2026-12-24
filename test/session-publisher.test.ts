@@ -15,7 +15,7 @@ import { chunk, sessionState } from './fixtures/session-state'
 import { batchCounts, makeRecordingStorage, type BatchCounts, type RecordingStorage } from './helpers/recording-storage'
 
 const SESSION = 'world'
-const metadata: SessionMetadata = { name: 'World', mode: 'survival' }
+const metadata: SessionMetadata = { name: 'World', mode: 'survival', difficulty: 'normal' }
 
 type Page = {
   readonly archive: ChunkArchive
@@ -41,16 +41,18 @@ let revisions = 0
 const newRevision = (): string => `revision-${String(revisions += 1)}`
 
 /** What the host does when it opens the session: fill the archive, then save from it. */
-const openPage = (storage: RecordingStorage): Effect.Effect<Page, unknown> =>
+const openPage = (
+  storage: RecordingStorage,
+  currentMetadata: () => SessionMetadata = () => metadata,
+): Effect.Effect<Page, unknown> =>
   Effect.gen(function* () {
     const { opened, markers } = yield* readWorld(storage)
     const archive = createChunkArchive()
     for (const [cx, marker] of markers) archive.putSaved('overworld', chunk(cx, 0, marker ?? 0))
     const publish = createSessionPublisher({
       sessionId: SESSION,
-      metadata,
+      metadata: currentMetadata,
       baseRevision: openedLiveRevision(opened),
-      archive,
       storageContext: Context.make(StoragePort, storage.service),
       runStorage: Effect.runPromise,
       newRevision,
@@ -59,7 +61,12 @@ const openPage = (storage: RecordingStorage): Effect.Effect<Page, unknown> =>
       archive,
       edit: (cx, marker) => { archive.put('overworld', chunk(cx, 0, marker)) },
       save: (seed) => Effect.tryPromise({
-        try: () => publish(sessionState(seed), archive.capture()),
+        // As the coordinator does: the captured chunks count as saved only once published.
+        try: async () => {
+          const captured = archive.capture()
+          await publish(sessionState(seed), captured)
+          archive.markSaved(captured)
+        },
         catch: (cause) => cause,
       }),
     }
@@ -122,6 +129,21 @@ describe('publishing a captured archive', () => {
       const batches = storage.batches.length
       yield* page.save(2)
       expect(storage.batches).toHaveLength(batches)
+    }))
+
+  it.effect('saves the metadata the page holds at each publication', () =>
+    Effect.gen(function* () {
+      const storage = yield* makeRecordingStorage
+      let current = metadata
+      const page = yield* openPage(storage, () => current)
+      page.edit(0, 1)
+      yield* page.save(1)
+
+      current = { ...metadata, difficulty: 'hard' }
+      yield* page.save(1)
+
+      const { opened } = yield* readWorld(storage)
+      expect(Option.getOrThrow(opened).head.metadata).toEqual(current)
     }))
 
   it.effect('writes only what changed after opening a live revision', () =>

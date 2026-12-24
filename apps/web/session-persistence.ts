@@ -91,6 +91,7 @@ import {
   type SurvivalDifficulty,
 } from '@nerima-games/mx-gameplay'
 
+import { browserClock } from './clock'
 import {
   makeSessionTerrainSources,
   protectedTerrainChunks,
@@ -1806,6 +1807,8 @@ type SessionRevisionInput = {
   readonly metadata: SessionMetadata
   readonly state: SessionState
   readonly onProgress?: (chunk: number, total: number) => void
+  /** How long the save may work before a frame runs; 2 ms when omitted. */
+  readonly yieldBudgetMillis?: () => number
 }
 
 export type SaveSessionInput = SessionRevisionInput & {
@@ -1865,6 +1868,25 @@ const readReplaceableHead = (
 
 type KeyedRecord = { readonly key: SaveKey; readonly envelope: SaveEnvelope }
 
+/** The longest a save works before it lets a frame run, unless the caller allows more. */
+const DEFAULT_YIELD_BUDGET_MILLIS = 2
+
+/**
+ * Yields to a macrotask once the work since the last yield has used up the
+ * budget, which is read anew each time so a running save can be hurried.
+ * Effect's own yield every 2048 operations cannot split a single encode.
+ */
+const makeSliceYield = (budgetMillis: () => number = () => DEFAULT_YIELD_BUDGET_MILLIS): Effect.Effect<void> => {
+  let sliceStart: number | undefined
+  const restart = browserClock.monotonicSecs.pipe(Effect.map((now) => { sliceStart = now }))
+  return Effect.gen(function* () {
+    if (sliceStart === undefined) return yield* restart
+    if (((yield* browserClock.monotonicSecs) - sliceStart) * 1000 < budgetMillis()) return
+    yield* Effect.yieldNow
+    yield* restart
+  })
+}
+
 /**
  * The named live records under their checkpoint keys, or `None` when one is
  * absent or damaged: an incomplete revision never replaces the checkpoint.
@@ -1872,6 +1894,7 @@ type KeyedRecord = { readonly key: SaveKey; readonly envelope: SaveEnvelope }
 const copyLiveRecords = (
   storage: StorageService,
   keys: ReadonlyArray<SessionChunkKeys>,
+  pause: Effect.Effect<void>,
 ): Effect.Effect<Option.Option<ReadonlyArray<KeyedRecord>>, StorageError | SessionIncompatibleError> =>
   Effect.gen(function* () {
     const records = Arr.zip(keys, yield* storage.readBatch(keys.map(({ live }) => live)))
@@ -1882,7 +1905,7 @@ const copyLiveRecords = (
     }
     const copies: Array<KeyedRecord> = []
     for (const [{ checkpoint }, record] of records) {
-      yield* Effect.yieldNow
+      yield* pause
       if (Option.isNone(record) || !(yield* chunkRecordIntact(record.value))) return Option.none()
       copies.push({ key: checkpoint, envelope: record.value })
     }
@@ -1899,20 +1922,17 @@ const sessionHeadOf = (
   chunks: ReadonlyArray<SessionChunkManifestEntry>,
 ): SessionHead => ({ sessionId, revision, metadata, state, chunks })
 
-/**
- * Encoding a chunk is synchronous CPU work, so the fiber yields to a macrotask
- * before each one and the frame loop can render in between. Effect's own yield
- * every 2048 operations cannot split a single encode.
- */
+/** Encoding a chunk is synchronous CPU work, so `pause` lets the frame loop render in between. */
 const sealChunks = (
   input: SessionRevisionInput,
   chunks: ReadonlyArray<DeferredDimensionChunk>,
+  pause: Effect.Effect<void>,
 ): Effect.Effect<ReadonlyArray<KeyedRecord>, SaveDecodeError> =>
   Effect.suspend(() => {
     let completed = 0
     input.onProgress?.(0, chunks.length)
     return Effect.forEach(chunks, (chunk) =>
-      Effect.yieldNow.pipe(
+      pause.pipe(
         Effect.flatMap(() => sealedRecord(CHUNK_FORMAT, chunk.restore())),
         Effect.map((envelope) => {
           input.onProgress?.(++completed, chunks.length)
@@ -1981,14 +2001,15 @@ const replaceRevision = (
   contents: ReadonlyArray<DeferredDimensionChunk>,
 ): Effect.Effect<SessionHead, StorageError | SaveDecodeError | SessionIncompatibleError> =>
   Effect.gen(function* () {
+    const pause = makeSliceYield(input.yieldBudgetMillis)
     const live = yield* readReplaceableHead(storage, input.sessionId)
     const copies = Option.isNone(live.decoded)
       ? Option.none<ReadonlyArray<KeyedRecord>>()
-      : yield* copyLiveRecords(storage, live.decoded.value.keys)
+      : yield* copyLiveRecords(storage, live.decoded.value.keys, pause)
     const checkpoint = yield* readStoredHead(storage, input.sessionId, sessionCheckpointHeadKey(input.sessionId))
     const head = sessionHeadOf(input, contents.map((chunk) => chunkManifestEntry(input, chunk)))
     const envelope = yield* sealedRecord(SESSION_FORMAT, head)
-    const chunks = yield* sealChunks(input, contents)
+    const chunks = yield* sealChunks(input, contents, pause)
     yield* commitRevision(storage, { next: { head, envelope }, live, checkpoint, copies, chunks })
     return head
   })
@@ -2030,12 +2051,13 @@ const extendRevision = (
       onNone: (): ReadonlyArray<SaveKey> => [],
       onSome: ({ keys }) => keys.map((key) => key.live),
     }))
-    const copies = yield* copyLiveRecords(storage, base.keys.filter((key) => !copied.has(key.live)))
+    const pause = makeSliceYield(input.yieldBudgetMillis)
+    const copies = yield* copyLiveRecords(storage, base.keys.filter((key) => !copied.has(key.live)), pause)
     if (Option.isNone(copies)) return Option.none()
 
     const head = sessionHeadOf(input, [...kept, ...input.changed.map((chunk) => chunkManifestEntry(input, chunk))])
     const envelope = yield* sealedRecord(SESSION_FORMAT, head)
-    const chunks = yield* sealChunks(input, input.changed)
+    const chunks = yield* sealChunks(input, input.changed, pause)
     const committed = yield* Effect.result(
       commitRevision(storage, { next: { head, envelope }, live, checkpoint, copies, chunks }),
     )

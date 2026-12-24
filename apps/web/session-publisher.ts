@@ -1,12 +1,13 @@
 import { Effect, Option, type Context } from 'effect'
 import type { StoragePort } from '@nerima-games/mc-save'
 
-import { restoreArchivedChunk, type ChunkArchive, type ChunkArchiveEntry } from './chunk-archive'
+import { restoreArchivedChunk, type ChunkArchiveEntry } from './chunk-archive'
 import {
   saveSessionChanges,
   type DeferredDimensionChunk,
   type OpenedSession,
   type SaveSessionInput,
+  type SessionMetadata,
   type SessionState,
 } from './session-persistence'
 
@@ -37,15 +38,16 @@ export const createSessionPublisher = ({
   sessionId,
   metadata,
   baseRevision,
-  archive,
   storageContext,
   runStorage,
   newRevision,
   onProgress,
-}: Pick<SaveSessionInput, 'sessionId' | 'metadata' | 'onProgress'> & {
+  yieldBudgetMillis,
+}: Pick<SaveSessionInput, 'sessionId' | 'onProgress' | 'yieldBudgetMillis'> & {
+  /** Read at each save: the difficulty can change while the page is open. */
+  readonly metadata: () => SessionMetadata
   /** `openedLiveRevision` of the session this page opened. */
   readonly baseRevision: string | undefined
-  readonly archive: Pick<ChunkArchive, 'markSaved'>
   readonly storageContext: Context.Context<StoragePort>
   readonly runStorage: <A, E>(effect: Effect.Effect<A, E, never>) => Promise<A>
   /** A new id on every call. */
@@ -57,16 +59,16 @@ export const createSessionPublisher = ({
       saveSessionChanges({
         sessionId,
         revision: newRevision(),
-        metadata,
+        metadata: metadata(),
         state,
         baseRevision: base,
         changed: captured.filter(({ unsaved }) => unsaved).map(deferredChunk),
         unchanged: captured.filter(({ unsaved }) => !unsaved).map(deferredChunk),
         ...(onProgress === undefined ? {} : { onProgress }),
+        ...(yieldBudgetMillis === undefined ? {} : { yieldBudgetMillis }),
       }),
       storageContext,
     ))
     base = head.revision
-    archive.markSaved(captured)
   }
 }

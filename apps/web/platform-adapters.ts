@@ -62,6 +62,7 @@ import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
 import type { SessionRoute } from './session-navigation'
+import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 
 type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number }>
@@ -151,6 +152,8 @@ export type PlatformAdapters = {
   readonly queueEndAudio: (kind: EndAudioEvent['kind'], position: Vec3) => void
   readonly placementAudio: PlacementAudioLatch
   readonly loadedSession: Option.Option<SessionHead>
+  /** `openedLiveRevision` of that session. */
+  readonly liveRevision: string | undefined
   // Set when the session opened from its checkpoint; the host shows it at boot.
   readonly sessionOpenNotice: Option.Option<string>
   readonly sessionMetadata: SessionMetadata
@@ -249,6 +252,7 @@ export const makePlatformAdapters = async (deps: {
     throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
   }
   const loadedSession = Option.map(opened.success, ({ head }) => head)
+  const liveRevision = openedLiveRevision(opened.success)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
     throw new RequestedSessionNotFoundError(MISSING_SESSION_ERROR)
   }
@@ -482,6 +486,7 @@ export const makePlatformAdapters = async (deps: {
     queueEndAudio,
     placementAudio,
     loadedSession,
+    liveRevision,
     sessionOpenNotice: Option.flatMap(opened.success, sessionOpenNotice),
     sessionMetadata,
     isCreativeMode,

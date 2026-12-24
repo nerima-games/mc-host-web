@@ -190,6 +190,7 @@ import { createPointerStateController } from './pointer-state'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
+import { createMutableState } from './mutable-state'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
@@ -548,6 +549,7 @@ const bootGame = async (
     queueEndAudio,
     placementAudio,
     loadedSession,
+    liveRevision,
     sessionMetadata,
     isCreativeMode,
     initialDimension,
@@ -788,6 +790,7 @@ const bootGame = async (
   // defect that stops the loop like any other frame defect.
   const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
+  const quitting = createMutableState(false)
   const saveCoordinator = createHostSessionSave({
     archive,
     onProgress: (chunk, total) => {
@@ -830,6 +833,9 @@ const bootGame = async (
     sessionMetadata: hostDifficulty.sessionMetadata,
     runStorage,
     storageContext,
+    baseRevision: liveRevision,
+    // Save and Quit waits on the save, so it takes longer slices; 100 ms stays under the 200 ms long-task limit.
+    yieldBudgetMillis: () => quitting.get() ? 100 : 2,
   })
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
   clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
@@ -1930,7 +1936,14 @@ const bootGame = async (
       getMultiplayerHandshakeComplete: () => multiplayerHandshakeComplete,
     },
     persistence: {
-      requestFlush,
+      requestFlush: async () => {
+        quitting.set(true)
+        try {
+          await requestFlush()
+        } finally {
+          quitting.set(false)
+        }
+      },
     },
     audio: {
       audio,
