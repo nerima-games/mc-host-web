@@ -97,6 +97,7 @@ describe('QA state change count', () => {
     }
     expect(() => makeQaSurface(context)).toThrow(stop)
     const observations = [...registered, ...makePerfNamespace({}, {
+      frameStatistics: Effect.die(stop),
       get pose(): never { throw stop },
       distance: () => 0,
       attachment: (): never => { throw stop },

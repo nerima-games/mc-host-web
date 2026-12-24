@@ -2,7 +2,7 @@ import { BrowserClockLayer } from '../clock'
 import { createDebugOverlayRuntime, type DebugOverlayRuntime } from '../debug-overlay-runtime'
 import type { DebugTarget } from './host-debug-target'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
-import { type ChunkCoord, type MonotonicTimeSecs, type Position as Vec3, position as worldPosition, PositionAxis } from '@nerima-games/mc-kernel'
+import { type ChunkCoord, type MonotonicTimeSecs, type Position as Vec3, position as worldPosition, PositionAxis, RenderDistanceChunks } from '@nerima-games/mc-kernel'
 import { makeTimeService, type WeatherState } from '@nerima-games/mc-sim'
 import {
   attachChunkStoreRenderer,
@@ -34,8 +34,8 @@ export type HostLevelOfDetail = {
 
 // mc-render simplifies from half this distance, and a simplified edge is visibly off when it is near.
 // The floor keeps the first tier at 4 chunks or more, however short the render distance is.
-const levelOfDetailDistance = (renderDistance: number | undefined): number =>
-  Math.max(LOD2_DISTANCE_CHUNKS, renderDistance ?? 0)
+const levelOfDetailDistance = (renderDistance: number | undefined): RenderDistanceChunks =>
+  RenderDistanceChunks(Math.max(LOD2_DISTANCE_CHUNKS, renderDistance ?? 0))
 
 // One mc-render attachment per dimension ChunkStore; the host keeps each
 // context once, so no store is attached twice.

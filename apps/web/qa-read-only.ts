@@ -2,6 +2,8 @@ export const READ_ONLY_QA = [
   'runtime.qaCatalog',
   'perf.memory',
   'perf.columns',
+  'perf.chunks',
+  'perf.meshes',
   'render.snapshotLighting',
   'gameplay.snapshot',
   'gameplay.autopilotObservation',
