@@ -506,6 +506,7 @@ describe('session persistence', () => {
       const loaded = Option.getOrThrow(yield* loadSession('dropped-book'))
 
       expect(loaded.state.entities.overworld.entities[0]?.behaviour).toMatchObject({ item: 'enchanted_book', count: 1 })
+      expect(loaded.state.entities.overworld.entities[0]?.behaviour).toHaveProperty('itemComponents') // PROBE
     }).pipe(Effect.provide(storage.layer))
   })
 
