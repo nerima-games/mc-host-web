@@ -1,6 +1,6 @@
 import {
-  applyUiLanguage, createAnvilView, createCaptionView, createChestStorageView, createCraftingTableView, createEnchantingTableView, createCrosshairView,
-  createFurnaceView, createHudView, createInventoryView, type HudPresentationSnapshot, type UiLanguage,
+  applyUiLanguage, createAnvilView, createCaptionView, createChestStorageContainerView, createChestStorageMachineView, createCraftingTableView,
+  createEnchantingTableView, createCrosshairView, createFurnaceScreen, createHudView, createInventoryView, type HudPresentationSnapshot, type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
@@ -86,9 +86,10 @@ export const createHostScreenViews = (context: {
   readonly hud: ReturnType<typeof createHudView>
   readonly inventoryView: ReturnType<typeof createInventoryView>
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
-  readonly furnaceView: ReturnType<typeof createFurnaceView>
-  readonly mountScreen: (mode: InventoryMode) => void
-  readonly chestView: ReturnType<typeof createChestStorageView>
+  readonly furnaceView: ReturnType<typeof createFurnaceScreen>
+  readonly mountScreen: PlayerUiRuntimeContext['mountScreen']
+  readonly chestView: ReturnType<typeof createChestStorageContainerView>
+  readonly machineView: ReturnType<typeof createChestStorageMachineView>
   readonly anvilView: ReturnType<typeof createAnvilView>
   readonly enchantingView: ReturnType<typeof createEnchantingTableView>
   readonly crosshair: ReturnType<typeof createCrosshairView>
@@ -109,13 +110,12 @@ export const createHostScreenViews = (context: {
     },
   })
   const screenHost = (): HTMLElement => document.createElement('div')
-  // The furnace view shares the player screen's host so the hidden player inventory stays in the DOM.
-  const playerHost = screenHost()
-  const screenHosts: Readonly<Record<InventoryMode, HTMLElement>> = {
-    player: playerHost,
+  const screenHosts: Readonly<Record<InventoryMode | 'machine', HTMLElement>> = {
+    player: screenHost(),
     craftingTable: screenHost(),
-    furnace: playerHost,
+    furnace: screenHost(),
     chest: screenHost(),
+    machine: screenHost(),
     anvil: screenHost(),
     enchanting: screenHost(),
   }
@@ -125,13 +125,14 @@ export const createHostScreenViews = (context: {
   })
   const inventoryView = createInventoryView(document, screenHosts.player)
   const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen })
-  const furnaceView = createFurnaceView(document, screenHosts.furnace)
-  const chestView = createChestStorageView(document, screenHosts.chest)
+  const furnaceView = createFurnaceScreen(document, screenHosts.furnace, { furnace: { onClose: onCloseScreen } })
+  const chestView = createChestStorageContainerView(document, screenHosts.chest)
+  const machineView = createChestStorageMachineView(document, screenHosts.machine)
   const anvilView = createAnvilView(document, screenHosts.anvil)
   const enchantingView = createEnchantingTableView(document, screenHosts.enchanting)
   // A detached view misses `applyUiLanguage(document.body, ...)`, so mounting re-applies the current language.
-  const mountScreen = (mode: InventoryMode): void => {
-    const host = screenHosts[mode]
+  const mountScreen: PlayerUiRuntimeContext['mountScreen'] = (screen) => {
+    const host = screenHosts[screen]
     if (host.parentElement === inventoryParent) return
     inventoryParent.replaceChildren(host)
     Result.getOrThrow(applyUiLanguage(host, getLanguage()))
@@ -165,5 +166,5 @@ export const createHostScreenViews = (context: {
   brewingParent.setAttribute('aria-label', 'Brewing stand')
   setHostBrewingDialogAttributes(brewingParent, false)
 
-  return { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud }
+  return { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud }
 }

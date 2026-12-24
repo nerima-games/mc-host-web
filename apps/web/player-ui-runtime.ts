@@ -53,6 +53,7 @@ import {
   type ItemStack,
   itemStack,
   maxStackCountForItem,
+  type ContainerKind,
   type PlayerStorage,
   type ItemStackFailure,
   type PlayerStorageFailure,
@@ -84,13 +85,15 @@ import {
 import {
   anvilViewModel,
   chestStorageCloseIntent,
+  chestStorageMachineViewModel,
   chestStorageSlotClickIntent,
   chestStorageViewModel,
   createAnvilView,
-  createChestStorageView,
+  createChestStorageContainerView,
+  createChestStorageMachineView,
   createCraftingTableView,
   createEnchantingTableView,
-  createFurnaceView,
+  createFurnaceScreen,
   createInventoryView,
   enchantingTableViewModel,
   furnaceViewModel,
@@ -110,7 +113,9 @@ import {
   type InventoryInteractionTarget,
   type UiLanguage,
 } from '@nerima-games/mx-ui'
+import type { ContainerMachineStatus } from './container-machine-status'
 import { chestStorageSlotCount } from './redstone-container-runtime'
+import { containerScreenOf, furnaceReadings, machineReadings } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
 import { applyAnvilOperation, enchantedItemFromAnvilOutput, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
@@ -216,6 +221,7 @@ type InventoryPresentation = {
 }
 
 type ContainerSnapshot = {
+  readonly kind: ContainerKind
   readonly slots: ReadonlyArray<(ItemStack & {
     readonly durability?: { readonly current: number; readonly max: number } | null
   }) | null>
@@ -261,10 +267,12 @@ export type PlayerUiRuntimeContext = {
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
   readonly inventoryView: ReturnType<typeof createInventoryView>
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
-  readonly furnaceView: ReturnType<typeof createFurnaceView>
+  readonly furnaceView: ReturnType<typeof createFurnaceScreen>
   /** Attaches the view of one screen to the inventory root and detaches every other one. */
-  readonly mountScreen: (mode: InventoryMode) => void
-  readonly chestView: ReturnType<typeof createChestStorageView>
+  readonly mountScreen: (screen: InventoryMode | 'machine') => void
+  readonly chestView: ReturnType<typeof createChestStorageContainerView>
+  readonly machineView: ReturnType<typeof createChestStorageMachineView>
+  readonly containerMachineStatus: Pick<ContainerMachineStatus, 'hopper' | 'dispensedItem' | 'forgetDispensed'>
   readonly anvilView: ReturnType<typeof createAnvilView>
   readonly enchantingView: ReturnType<typeof createEnchantingTableView>
   readonly inventoryService: InventoryInteractionInventory
@@ -630,9 +638,12 @@ export const createPlayerUiRuntime = (
     const equipment = storage.equipment.slots
     const draft = inventoryInteraction.state()
     context.renderHud(storage, durabilityBySlot)
-    context.mountScreen(context.getInventoryMode())
-    context.inventoryView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? 'none' : '')
-    context.furnaceView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? '' : 'none')
+    const activeChestId = context.getActiveChestId()
+    const container = activeChestId === undefined ? null : context.getActiveChestContainer(activeChestId)
+    const containerScreen = containerScreenOf(container?.kind)
+    context.mountScreen(context.getInventoryMode() === 'chest' && containerScreen.screen === 'machine'
+      ? 'machine'
+      : context.getInventoryMode())
     const selectedHotbarIndex = context.getSelectedHotbarIndex()
     const itemNames = itemDisplayNameOptionsFor(context.getLanguage())
     const selectedStack = storage.inventory.slots[selectedHotbarIndex]
@@ -640,6 +651,29 @@ export const createPlayerUiRuntime = (
     const selectedSlot = selectedStack == null
       ? undefined
       : { itemId: selectedStack.item, count: selectedStack.count }
+    const inventoryModel = inventoryViewModel({
+      inventory: storage.inventory,
+      selectedHotbarIndex,
+      durabilityBySlot,
+      carried: draft.inventoryCarried ?? draft.carried,
+      armour: [
+        equipment.head ?? undefined,
+        equipment.chest ?? undefined,
+        equipment.legs ?? undefined,
+        equipment.feet ?? undefined,
+      ],
+      offhand: equipment.offhand,
+      crafting: {
+        gridWidth: draft.grid.width,
+        grid: draft.grid.cells,
+        result: draft.preview,
+      },
+      mergeableSlotIndices: undefined,
+    }, itemNames)
+    const interaction = {
+      focused: context.getInventoryFocus(),
+      status: interactionStatus(),
+    }
     if (context.getInventoryMode() === 'anvil') {
       const selectedDurability = storage.inventoryDurability[selectedHotbarIndex] ?? null
       const currentName = context.customNames.get(selectedSlotKey) ?? null
@@ -744,8 +778,6 @@ export const createPlayerUiRuntime = (
       return
     }
     if (context.getInventoryMode() === 'chest') {
-      const activeChestId = context.getActiveChestId()
-      const container = activeChestId === undefined ? null : context.getActiveChestContainer(activeChestId)
       const slotSnapshot = (
         stack: ItemStack | null | undefined,
         durability: { readonly current: number; readonly max: number } | null | undefined,
@@ -766,13 +798,28 @@ export const createPlayerUiRuntime = (
         : chestSelected.region === 'chest'
           ? chestSlots[chestSelected.slot]
           : playerSlots[chestSelected.slot]
-      context.chestView.render(chestStorageViewModel({
+      const snapshot = {
         chest: chestSlots,
-        chestSlotCount: chestStorageSlotCount(container?.slots.length),
         playerInventory: playerSlots,
         cursor: selectedStack,
         selectedSlot: chestSelected,
-      }, itemNames), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
+      }
+      const chestInteraction = { focusedSlot: context.getChestFocus(), status: context.getChestStatus() }
+      if (containerScreen.screen === 'machine' && activeChestId !== undefined) {
+        context.machineView.render(chestStorageMachineViewModel({
+          ...snapshot,
+          kind: containerScreen.kind,
+          ...machineReadings(containerScreen.kind, activeChestId, context.containerMachineStatus),
+        }, itemNames), chestInteraction)
+        return
+      }
+      context.chestView.render({
+        kind: containerScreen.screen === 'container' ? containerScreen.kind : 'chest',
+        storage: chestStorageViewModel({
+          ...snapshot,
+          chestSlotCount: chestStorageSlotCount(container?.slots.length),
+        }, itemNames),
+      }, chestInteraction)
       return
     }
     if (context.getInventoryMode() === 'furnace') {
@@ -792,7 +839,7 @@ export const createPlayerUiRuntime = (
         || VANILLA_FUEL_RULES.some((candidate) => candidate.fuel === state.fuel?.item)
       const slot = (stack: Slot): FurnaceSnapshot['input'] =>
         stack === undefined ? undefined : { itemId: stack.item, count: stack.count }
-      context.furnaceView.render(furnaceViewModel({
+      context.furnaceView.render({ inventory: inventoryModel, ...furnaceReadings(state, cookDurationSecs), furnace: furnaceViewModel({
         input: slot(state.input),
         fuel: slot(state.fuel),
         output: slot(state.output),
@@ -802,33 +849,9 @@ export const createPlayerUiRuntime = (
         burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
           ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
           : 0,
-      }, itemNames), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
+      }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
-    const inventoryModel = inventoryViewModel({
-      inventory: storage.inventory,
-      selectedHotbarIndex,
-      durabilityBySlot,
-      carried: draft.inventoryCarried ?? draft.carried,
-      armour: [
-        equipment.head ?? undefined,
-        equipment.chest ?? undefined,
-        equipment.legs ?? undefined,
-        equipment.feet ?? undefined,
-      ],
-      offhand: equipment.offhand,
-      crafting: {
-        gridWidth: draft.grid.width,
-        grid: draft.grid.cells,
-        result: draft.preview,
-      },
-      mergeableSlotIndices: undefined,
-    }, itemNames)
-    const interaction = {
-      focused: context.getInventoryFocus(),
-      status: interactionStatus(),
-    }
-    // The furnace screen keeps this view in the DOM, so crafting table changes reach it too.
     context.inventoryView.render(inventoryModel, interaction)
     const craftingSignature = JSON.stringify([inventoryModel, interaction])
     // mx-ui rewrites every recipe card on each render, so an unchanged table is not rendered again.
@@ -2262,6 +2285,8 @@ export const createPlayerUiRuntime = (
         context.setChestFocus({ region: 'chest', slot: 0 })
         context.setChestSelected(undefined)
         context.setChestStatus('')
+        const openedId = context.getActiveChestId()
+        if (openedId !== undefined) context.containerMachineStatus.forgetDispensed(openedId)
       } else if (mode === 'anvil') {
         context.setAnvilName(context.customNames.get(String(context.getSelectedHotbarIndex())) ?? '')
         context.setAnvilStatus('')

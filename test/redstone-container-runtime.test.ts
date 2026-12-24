@@ -37,6 +37,7 @@ import {
 } from '@nerima-games/mx-redstone'
 import { InMemoryStorageLayer } from '@nerima-games/mc-save'
 import { describe, expect, it } from 'vitest'
+import { createContainerMachineStatus } from '../apps/web/container-machine-status'
 import {
   chestStorageSlotCount,
   containerKindForStorageBlock,
@@ -138,6 +139,7 @@ const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) 
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     copyItemMetadata: () => {},
     deleteItemMetadata: () => {},
+    containerMachineStatus: createContainerMachineStatus(),
     droppedItemMetadataKey: (worldDimension, entityId) => `${worldDimension}:${entityId}`,
     getFramesTotal: () => 0,
     asBlockPosition: (position) => blockPosition(position.x, position.y, position.z),
@@ -743,6 +745,56 @@ describe('redstone container runtime', () => {
       expect(sourceSnapshot?.slots[0]).toEqual({ ...itemStack('dirt', 1), durability: null })
       expect(destinationSnapshot?.slots[0]).toEqual({ ...itemStack('dirt', 1), durability: null })
       expect(events).toEqual(['copy', 'dirty'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('records whether a hopper is powered and which container is below it', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const at = { x: 8, y: 64, z: 8 }
+      const hopperId = containerIdAt(harness.dimension, at)
+      const status = createContainerMachineStatus()
+      const runtime = makeRedstoneContainerRuntime({ ...harness.runtimeContext, containerMachineStatus: status })
+
+      runtime.observeHopper(harness.dimension, at, true)
+      expect(status.hopper(hopperId)).toBeUndefined()
+
+      await Effect.runPromise(harness.world.chunkStore.setBlock(blockPosition(8, 64, 8), blockIdOf('hopper')))
+      runtime.observeHopper(harness.dimension, at, true)
+      expect(status.hopper(hopperId)).toEqual({ powered: true, target: null })
+
+      await Effect.runPromise(harness.world.chunkStore.setBlock(blockPosition(8, 63, 8), blockIdOf('chest')))
+      runtime.observeHopper(harness.dimension, at, false)
+      expect(status.hopper(hopperId)).toEqual({ powered: false, target: 'chest' })
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each(['dispenser', 'dropper'] as const)('records the released item for the screen of a %s only when it is a dispenser', async (kind) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const at = { x: 8, y: 64, z: 8 }
+      const id = containerIdAt(harness.dimension, at)
+      await Effect.runPromise(harness.world.chunkStore.setBlock(blockPosition(8, 64, 8), blockIdOf(kind)))
+      const status = createContainerMachineStatus()
+      const runtime = makeRedstoneContainerRuntime({ ...harness.runtimeContext, containerMachineStatus: status })
+      const trigger = kind === 'dispenser' ? runtime.applyDispenserTrigger : runtime.applyDropperTrigger
+
+      trigger(harness.dimension, at)
+      expect(status.dispensedItem(id)).toBeUndefined()
+
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [{ id, kind, slots: [{ ...itemStack('dirt', 1), durability: null }, ...Array.from({ length: 8 }, () => null)] }],
+      }))
+      trigger(harness.dimension, at)
+      expect(status.dispensedItem(id)).toBe(kind === 'dispenser' ? 'dirt' : undefined)
+
+      status.forgetDispensed(id)
+      expect(status.dispensedItem(id)).toBeUndefined()
     } finally {
       await harness.close()
     }

@@ -188,6 +188,7 @@ import { hostHudPresentation } from './hud-presentation'
 import { secondsUntilHostileSpawns } from './spawn-window'
 import { readVisibleText } from './visible-text'
 import { createPointerStateController } from './pointer-state'
+import { createContainerMachineStatus } from './container-machine-status'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
@@ -914,7 +915,9 @@ const bootGame = async (
     setChunksDropped: (count) => { chunksDropped = count },
   })
 
+  const containerMachineStatus = createContainerMachineStatus()
   const redstoneContainerRuntime = makeHostRedstoneContainerRuntime({
+    containerMachineStatus,
     dimensionContexts,
     world: { inventory: world.inventory, entities: ownerBacked.entityManager },
     writeBlocks: writeBlocksThroughPort,
@@ -943,6 +946,7 @@ const bootGame = async (
     syncRedstoneSnapshot,
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,
@@ -1362,7 +1366,7 @@ const bootGame = async (
   //
   // mx-ui exposes UiMount, but this host also owns specialized furnace, chest,
   // anvil, enchanting, and trade overlays, so it composes those screens here.
-  const { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
+  const { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
@@ -1478,6 +1482,8 @@ const bootGame = async (
     furnaceView,
     mountScreen,
     chestView,
+    machineView,
+    containerMachineStatus,
     anvilView,
     enchantingView,
     inventoryService: world.inventory,
@@ -2262,6 +2268,7 @@ const bootGame = async (
           syncRedstoneSnapshot,
           containerIdForStorageBlock,
           applyHopperTransfer,
+          observeHopper,
           applyDispenserTrigger,
           applyDropperTrigger,
           applyPoweredPistonTransition,

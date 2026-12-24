@@ -6,12 +6,14 @@ import {
   emptyPlayerStorage,
   itemStack,
   SPAWN_VITALS,
+  type ContainerKind,
   type FurnaceState,
   type InventoryServiceApi,
   type ItemStack,
   type PlayerStorage,
 } from '@nerima-games/mc-sim'
 import type { ChestStorageSlotTarget } from '@nerima-games/mx-ui'
+import { createContainerMachineStatus } from '../../apps/web/container-machine-status'
 import type { InventoryInteractionInventory } from '../../apps/web/inventory-interaction'
 import { initialPlayerSwimmingRuntimeState } from '../../apps/web/player-swimming-runtime'
 import { TOUCH_LOOK_CONTROLLER_IDLE } from '../../apps/web/touch-input'
@@ -31,7 +33,7 @@ type PlayerUiRuntimeHarnessState = {
   inventoryOpen: boolean
   inventoryMode: InventoryMode
   activeChestId: string | undefined
-  activeChestContainer: { readonly slots: ReadonlyArray<ItemStack | null> } | null
+  activeChestContainer: { readonly kind: ContainerKind; readonly slots: ReadonlyArray<ItemStack | null> } | null
   selectedChest: ChestStorageSlotTarget | undefined
   chestFocus: ChestStorageSlotTarget
   chestStatus: string
@@ -76,6 +78,7 @@ export type PlayerUiRuntimeHarness = {
     readonly furnaceView: PlayerUiRuntimeContext['furnaceView']
     readonly mountScreen: Mock
     readonly chestView: PlayerUiRuntimeContext['chestView']
+    readonly machineView: PlayerUiRuntimeContext['machineView']
     readonly anvilView: PlayerUiRuntimeContext['anvilView']
     readonly enchantingView: PlayerUiRuntimeContext['enchantingView']
     readonly renderHud: Mock
@@ -200,7 +203,7 @@ export const createPlayerUiRuntimeHarness = (
     inventoryOpen: false,
     inventoryMode: 'player' as InventoryMode,
     activeChestId: 'chest-42' as string | undefined,
-    activeChestContainer: null as { readonly slots: ReadonlyArray<ItemStack | null> } | null,
+    activeChestContainer: null as { readonly kind: ContainerKind; readonly slots: ReadonlyArray<ItemStack | null> } | null,
     selectedChest: undefined as ChestStorageSlotTarget | undefined,
     chestFocus: { region: 'chest', slot: 0 } as ChestStorageSlotTarget,
     chestStatus: '',
@@ -248,6 +251,8 @@ export const createPlayerUiRuntimeHarness = (
   const furnaceView = makeView() as unknown as HarnessContext['furnaceView']
   const mountScreen = vi.fn()
   const chestView = makeView() as unknown as HarnessContext['chestView']
+  const machineView = makeView() as unknown as HarnessContext['machineView']
+  const containerMachineStatus = createContainerMachineStatus()
   const anvilView = makeView() as unknown as HarnessContext['anvilView']
   const enchantingView = makeView() as unknown as HarnessContext['enchantingView']
   const renderHud = vi.fn()
@@ -291,6 +296,8 @@ export const createPlayerUiRuntimeHarness = (
     furnaceView,
     mountScreen,
     chestView,
+    machineView,
+    containerMachineStatus,
     anvilView,
     enchantingView,
     inventoryService,
@@ -478,7 +485,7 @@ export const createPlayerUiRuntimeHarness = (
     context,
     runtime,
     elements: { body, document, inventoryParent, touchControlsParent, swimmingHud, canvas, requestedFrames },
-    views: { inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, renderHud },
+    views: { inventoryView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, renderHud },
     calls: { sendFacilityCommand, sendInventoryCommand, requestCrafting, writeBlocks },
     addPlayerStack,
     makeSlot,

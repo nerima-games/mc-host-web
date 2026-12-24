@@ -99,6 +99,12 @@ type HarnessOptions = Readonly<{
     readonly position: SessionPosition
     readonly lit: boolean
   }>
+  hopperEvents?: ReadonlyArray<{
+    readonly dimension: string
+    readonly position: SessionPosition
+    readonly elapsedRedstoneTicks: number
+    readonly powered: boolean
+  }>
   dimension?: 'overworld' | 'end'
   /** Spawn through the coordinator-committing entity manager that main.ts wires. */
   ownerBackedEntities?: boolean
@@ -224,6 +230,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   const tradeOpenCalls: Array<{ readonly open: boolean; readonly villagerId?: string }> = []
   const fishingResults: string[] = []
   const streamCalls: Array<{ readonly dimension: string; readonly x: number; readonly z: number }> = []
+  const hopperCalls: string[] = []
   const damageCalls: Array<unknown> = []
   const endAudioCalls: Array<{ readonly cue: string; readonly position: SessionPosition }> = []
   const endFeatureCalls = cell(0)
@@ -404,7 +411,8 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     weather,
     redstoneContainerRuntime: {
       containerIdForStorageBlock: () => undefined,
-      applyHopperTransfer: () => undefined,
+      applyHopperTransfer: () => { hopperCalls.push('transfer') },
+      observeHopper: (_dimension: string, _position: unknown, powered: boolean) => { hopperCalls.push(`observe:${String(powered)}`) },
       applyDispenserTrigger: () => undefined,
       applyDropperTrigger: () => undefined,
       applyPoweredPistonTransition: () => undefined,
@@ -413,7 +421,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
       drainLampTransitions: Effect.succeed(options.lampTransitions ?? []),
       drainPistonTransitions: emptyEvents,
       drainTriggerEvents: emptyEvents,
-      drainHopperTransferEvents: emptyEvents,
+      drainHopperTransferEvents: Effect.succeed(options.hopperEvents ?? []),
       drainPoweredComponentTransitions: emptyEvents,
     },
     leverKeyOf: () => '',
@@ -514,6 +522,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     tradeOpenCalls,
     fishingResults,
     streamCalls,
+    hopperCalls,
     endAudioCalls,
     endFeatureCalls,
     playerUiCalls,
@@ -1449,6 +1458,22 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(result).toEqual(Result.fail(failure))
       expect(harness.canvasAttributes.has('data-player-feet')).toBe(false)
+    })
+  })
+
+  it.each([
+    { powered: false, calls: ['observe:false', 'transfer'] },
+    { powered: true, calls: ['observe:true'] },
+  ])('moves hopper items only without a signal (powered: $powered)', async ({ powered, calls }) => {
+    const hopperEvents = [{ dimension: 'overworld', position: { x: 1, y: 63, z: 1 }, elapsedRedstoneTicks: 1, powered }]
+    await withHarness({ hopperEvents }, (harness) => {
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(harness.hopperCalls).toEqual(calls)
     })
   })
 

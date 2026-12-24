@@ -148,7 +148,7 @@ describe('H4b player UI runtime input paths', () => {
 
   it('moves a selected chest stack to the player inventory through the facility command', () => {
     const harness = createPlayerUiRuntimeHarness()
-    harness.state.activeChestContainer = { slots: [Result.getOrThrow(itemStack('diamond', 2))] }
+    harness.state.activeChestContainer = { kind: 'chest', slots: [Result.getOrThrow(itemStack('diamond', 2))] }
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'chest')
     const chestSlot = harness.makeChestSlot('chest', 0)
