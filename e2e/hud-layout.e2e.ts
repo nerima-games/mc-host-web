@@ -139,11 +139,22 @@ const noticeFaults = (page: Page): Promise<ReadonlyArray<string>> => page.evalua
   const name = (element: Element): string => element.id !== ''
     ? element.id
     : element.getAttribute('data-mx-ui') ?? element.getAttribute('data-touch-action') ?? 'show-controls'
+  // The open guide scrolls inside its container, so only the part inside it is on screen.
+  const visible = (element: Element): DOMRect => {
+    const box = element.getBoundingClientRect()
+    if (element.getAttribute('data-mx-ui') !== 'onboarding') return box
+    const clip = element.closest('#session-onboarding')
+    if (clip === null) throw new Error('missing the guide container')
+    const frame = clip.getBoundingClientRect()
+    const left = Math.max(box.left, frame.left)
+    const top = Math.max(box.top, frame.top)
+    return new DOMRect(left, top, Math.min(box.right, frame.right) - left, Math.min(box.bottom, frame.bottom) - top)
+  }
   for (const [index, notice] of notices.entries()) {
     const own = notice.element.getBoundingClientRect()
     if (own.left < 0 || own.top < 0 || own.right > window.innerWidth || own.bottom > window.innerHeight) found.push(`${notice.id} off screen`)
     for (const other of [...others, ...notices.slice(index + 1).map((later) => later.element)]) {
-      const box = other.getBoundingClientRect()
+      const box = visible(other)
       const width = Math.min(own.right, box.right) - Math.max(own.left, box.left)
       const height = Math.min(own.bottom, box.bottom) - Math.max(own.top, box.top)
       if (width > 0 && height > 0) found.push(`${notice.id} covers ${name(other)} ${String(Math.round(width))}x${String(Math.round(height))}`)
