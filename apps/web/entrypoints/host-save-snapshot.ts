@@ -4,7 +4,7 @@ import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
-import { peekResidentChunks, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
+import { peekResidentChunks, sweepSessionRecords, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { ChunkArchive } from '../chunk-archive'
 import { createSessionPublisher } from '../session-publisher'
 import type { DimensionChunkContext } from '../chunk-streaming'
@@ -83,6 +83,7 @@ export const createHostSessionSave = (context: {
     currentGeneration: context.currentGeneration,
     snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
     publish: ({ state }, captured) => publish(state, captured),
+    sweep: () => context.runStorage(Effect.provide(sweepSessionRecords(context.sessionId), context.storageContext)),
     onPublished: (generation) => {
       advanceHostSavedGeneration(context.savedGeneration, generation)
       onFirstPublished?.()

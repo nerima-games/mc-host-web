@@ -44,7 +44,7 @@ import {
 } from '@nerima-games/mx-gameplay'
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
-import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 
 // These built-in blocks must exist in the kernel registry used by this host.
@@ -499,14 +499,15 @@ export const makeRedstoneContainerRuntime = (
     if (slot < 0) return
 
     const metadataKey = containerMetadataKey(containerId, slot)
-    const extracted = Effect.runSync(
+    const extraction = Effect.runSync(
       world.inventory.extractContainerItem({
         containerId,
         containerSlot: slot,
         count: 1,
       }),
     )
-    if (extracted._tag !== 'Extracted') return
+    if (extraction._tag !== 'Extracted') return
+    const extracted = { ...extraction, stack: withDroppedItemComponents(extraction.stack) }
 
     const metadata = {
       customName: customNames.get(metadataKey),

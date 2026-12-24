@@ -189,7 +189,9 @@
       "ref": "D-01",
       "title": "歩行4.317、ダッシュ5.612、しゃがみ1.295 b/s（台帳の実測は4.18/6.0） (movement-jump-sprint)",
       "method": "数",
-      "specs": [],
+      "specs": [
+        "movement-jump-sprint"
+      ],
       "stream": "S01"
     },
     {

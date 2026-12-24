@@ -6,6 +6,7 @@ import { addExperience as addVitalsExperience, changed, ExperienceDelta, type It
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { playAudioEvent } from '../audio-runtime'
+import { withDroppedItemComponents } from '../dropped-item-metadata'
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
@@ -254,7 +255,13 @@ export const runTickPostFrame = (
         if (slots[slot] !== undefined) continue
         const accepted = Math.min(maxCount, remaining)
         // Accepted is positive and bounded by this item's stack limit.
-        slots[slot] = Result.getOrThrow(itemStack(entity.behaviour.item, accepted))
+        slots[slot] = Result.getOrThrow(itemStack(
+          entity.behaviour.item,
+          accepted,
+          behaviour.itemComponents === undefined
+            ? {}
+            : { components: { ...behaviour.itemComponents, customName: undefined, enchantments: undefined } },
+        ))
         durability[slot] = behaviour.durability ?? null
         destinations.push(slot)
         remaining -= accepted
@@ -371,7 +378,10 @@ export const runTickPostFrame = (
               customName: customNames.get(containerMetadataKey(id, slot)),
               enchantedItem: enchantedItems.get(containerMetadataKey(id, slot)),
             }]) ?? []
-        const drained = Effect.runSync(world.inventory.drainContainer(id))
+        const drainage = Effect.runSync(world.inventory.drainContainer(id))
+        const drained = drainage._tag === 'Drained'
+          ? { ...drainage, items: drainage.items.map(withDroppedItemComponents) }
+          : drainage
         if (drained._tag === 'Drained') {
           const at = position(
             PositionAxis(pending.position.x + 0.5),

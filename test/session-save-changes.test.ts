@@ -19,6 +19,7 @@ import {
   SESSION_FORMAT,
   sessionChunkKey,
   sessionHeadKey,
+  sweepSessionRecords,
   type DeferredDimensionChunk,
   type SessionHead,
   type SessionMetadata,
@@ -397,6 +398,202 @@ describe('writing every chunk when the stored session is not the base', () => {
 
       expect(failure).toMatchObject({ _tag: 'SessionManifestError', reason: 'duplicate-coordinate', dimension: 'overworld' })
       expect(yield* storage.dump).toEqual(before)
+    }))
+})
+
+const sweep = (storage: StorageService) =>
+  sweepSessionRecords(SESSION).pipe(Effect.provideService(StoragePort, storage))
+
+/** Records no head names, as a save an older build never finished leaves them. */
+const addLeftovers = ({ records }: RecordingStorage, revisions: ReadonlyArray<string> = ['r0']) =>
+  Effect.gen(function* () {
+    const envelope = Option.getOrThrow(yield* records.get(sessionHeadKey(SESSION)))
+    const keys = revisions.flatMap((revision) => {
+      const live = sessionChunkKey(SESSION, revision, 'overworld', coordOf(0, 0))
+      return [live, SaveKey(live.replace('/revision/', '/checkpoint/revision/'))]
+    })
+    yield* Effect.forEach(keys, (key) => records.put(key, envelope), { discard: true })
+    return keys
+  })
+
+const storedAmong = ({ records }: RecordingStorage, keys: ReadonlyArray<SaveKey>) =>
+  records.keys.pipe(Effect.map((stored) => keys.filter((key) => stored.includes(key))))
+
+describe('removing the records neither head names', () => {
+  it.effect('removes them and keeps every chunk of the live revision and the checkpoint', () =>
+    Effect.gen(function* () {
+      const storage = yield* makeRecordingStorage
+      yield* saveAll(storage.service, 'r1', [1, 2])
+      yield* saveChanges(storage.service, { base: 'r1', revision: 'r2', markers: [3, 2], changed: [0], seed: 2 })
+      // Not a chunk record, so not the sweep's to judge.
+      const unrelated = SaveKey('mc-compose/session/world/unrelated')
+      yield* storage.records.put(unrelated, Option.getOrThrow(yield* storage.records.get(sessionHeadKey(SESSION))))
+      const before = yield* storage.dump
+      yield* addLeftovers(storage)
+
+      yield* sweep(storage.service)
+
+      expect(yield* storage.dump).toEqual(before)
+      expect(yield* readWorld(storage.service)).toEqual({ _tag: 'Live', revision: 'r2', seed: 2, markers: [3, 2] })
+      yield* breakLiveHead(storage)
+      expect(yield* readWorld(storage.service)).toEqual({ _tag: 'Checkpoint', revision: 'r1', seed: 1, markers: [1, 2] })
+    }))
+
+  it.effect('removes them in a world that has no checkpoint yet', () =>
+    Effect.gen(function* () {
+      const storage = yield* makeRecordingStorage
+      yield* saveAll(storage.service, 'r1', [1, 2])
+      const before = yield* storage.dump
+      yield* addLeftovers(storage)
+
+      yield* sweep(storage.service)
+
+      expect(yield* storage.dump).toEqual(before)
+    }))
+
+  // Each id is a prefix of the other world's id or of its own record keys.
+  for (const other of ['world-2', 'wor', 'world/revision']) {
+    it.effect(`keeps every record of the world "${other}"`, () =>
+      Effect.gen(function* () {
+        const storage = yield* makeRecordingStorage
+        yield* saveAll(storage.service, 'r1', [1])
+        yield* saveSession({
+          sessionId: other,
+          revision: 'r1',
+          metadata,
+          state: sessionState(1),
+          chunks: [dimensionChunk('overworld', 0, 0, 7)],
+        }).pipe(Effect.provideService(StoragePort, storage.service))
+        const othersLeftover = sessionChunkKey(other, 'r0', 'overworld', coordOf(0, 0))
+        yield* storage.records.put(
+          othersLeftover,
+          Option.getOrThrow(yield* storage.records.get(sessionHeadKey(other))),
+        )
+        const before = yield* storage.dump
+        yield* addLeftovers(storage)
+
+        yield* sweep(storage.service)
+
+        expect(yield* storage.dump).toEqual(before)
+      }))
+  }
+
+  const damage = (key: SaveKey) => ({ records }: RecordingStorage) =>
+    Effect.gen(function* () {
+      const envelope = Option.getOrThrow(yield* records.get(key))
+      yield* records.put(key, { ...envelope, payload: { damaged: true } })
+    })
+  const fromNewerBuild = (key: SaveKey) => ({ records }: RecordingStorage) =>
+    Effect.gen(function* () {
+      const { payload } = Option.getOrThrow(yield* records.get(key))
+      yield* records.put(key, Result.getOrThrow(sealSaveEnvelope({
+        format: SaveFormatName(SESSION_FORMAT.name),
+        version: SaveFormatVersion(SESSION_FORMAT.version + 1),
+        payload,
+      })))
+    })
+  for (const { name, head, spoil } of [
+    { name: 'the live head is absent', head: sessionHeadKey(SESSION), spoil: undefined },
+    { name: 'the live head is damaged', head: sessionHeadKey(SESSION), spoil: damage },
+    { name: 'the live head is from a newer build', head: sessionHeadKey(SESSION), spoil: fromNewerBuild },
+    { name: 'the checkpoint head is damaged', head: checkpointHeadKey, spoil: damage },
+    { name: 'the checkpoint head is from a newer build', head: checkpointHeadKey, spoil: fromNewerBuild },
+  ]) {
+    it.effect(`removes nothing when ${name}`, () =>
+      Effect.gen(function* () {
+        const storage = yield* makeRecordingStorage
+        yield* saveAll(storage.service, 'r1', [1])
+        yield* saveChanges(storage.service, { base: 'r1', revision: 'r2', markers: [2], changed: [0] })
+        const leftovers = yield* addLeftovers(storage)
+        const intact = Option.getOrThrow(yield* storage.records.get(head))
+        yield* spoil === undefined ? storage.records.remove(head) : spoil(head)(storage)
+        const before = yield* storage.dump
+        const batches = storage.batches.length
+
+        yield* sweep(storage.service)
+
+        expect(storage.batches).toHaveLength(batches)
+        expect(yield* storage.dump).toEqual(before)
+        yield* storage.records.put(head, intact)
+        yield* sweep(storage.service)
+        expect(yield* storedAmong(storage, leftovers)).toEqual([])
+      }))
+  }
+
+  it.effect('removes nothing when another save lands between reading the heads and listing the keys', () =>
+    Effect.gen(function* () {
+      const storage = yield* makeRecordingStorage
+      yield* saveAll(storage.service, 'r1', [1, 2])
+      const leftovers = yield* addLeftovers(storage)
+      let afterSave: ReadonlyArray<unknown> = []
+      const listingAfterASave: StorageService = {
+        ...storage.service,
+        keys: Effect.gen(function* () {
+          yield* Effect.orDie(saveAll(storage.records, 'other-page', [8, 9]))
+          afterSave = yield* storage.dump
+          return yield* storage.records.keys
+        }),
+      }
+
+      const failure = yield* Effect.flip(sweep(listingAfterASave))
+
+      expect(failure._tag).toBe('StorageError')
+      expect(yield* storage.dump).toEqual(afterSave)
+      expect(yield* readWorld(storage.service)).toMatchObject({ _tag: 'Live', revision: 'other-page', markers: [8, 9] })
+      yield* sweep(storage.service)
+      expect(yield* storedAmong(storage, leftovers)).toEqual([])
+    }))
+
+  // A save always moves the live head; each guard is also held on its own.
+  for (const { name, saved, change } of [
+    { name: 'the live head', saved: ['r2'], change: sessionHeadKey(SESSION) },
+    { name: 'the checkpoint head', saved: ['r2'], change: checkpointHeadKey },
+    { name: 'a first checkpoint head', saved: [], change: checkpointHeadKey },
+  ]) {
+    it.effect(`removes nothing when ${name} is written just before the removal`, () =>
+      Effect.gen(function* () {
+        const storage = yield* makeRecordingStorage
+        yield* saveAll(storage.service, 'r1', [1])
+        for (const revision of saved) {
+          yield* saveChanges(storage.service, { base: 'r1', revision, markers: [2], changed: [0] })
+        }
+        const leftovers = yield* addLeftovers(storage)
+        storage.beforeNextCommit = Effect.gen(function* () {
+          const envelope = Option.getOrThrow(yield* storage.records.get(sessionHeadKey(SESSION)))
+          yield* storage.records.put(change, { ...envelope, payload: { rewritten: true } })
+        })
+
+        const failure = yield* Effect.flip(sweep(storage.service))
+
+        expect(failure._tag).toBe('StorageError')
+        expect(yield* storedAmong(storage, leftovers)).toEqual(leftovers)
+      }))
+  }
+
+  it.effect('removes in bounded batches and stops at the first one another save beats', () =>
+    Effect.gen(function* () {
+      const storage = yield* makeRecordingStorage
+      yield* saveAll(storage.service, 'r1', [1])
+      const leftovers = yield* addLeftovers(storage, Array.from({ length: 300 }, (_, index) => `old-${String(index)}`))
+      const batches = storage.batches.length
+      storage.beforeNextCommit = Effect.sync(() => {
+        storage.beforeNextCommit = Effect.orDie(saveAll(storage.records, 'other-page', [8]))
+      })
+
+      const failure = yield* Effect.flip(sweep(storage.service))
+
+      expect(failure._tag).toBe('StorageError')
+      expect(storage.batches).toHaveLength(batches + 2)
+      expect(yield* storedAmong(storage, leftovers)).toHaveLength(leftovers.length - 256)
+
+      yield* sweep(storage.service)
+
+      expect(storage.batches.slice(batches + 2).map(batchCounts)).toEqual([
+        // Each batch puts both heads back.
+        { liveChunks: 0, checkpointChunks: 0, heads: 2, removed: 256 },
+        { liveChunks: 0, checkpointChunks: 0, heads: 2, removed: 88 },
+      ])
+      expect(yield* storedAmong(storage, leftovers)).toEqual([])
     }))
 })
 

@@ -72,6 +72,8 @@ import {
   type SessionMetadata,
   type SessionState,
 } from '../apps/web/session-persistence'
+import { droppedItemComponentsOf } from '../apps/web/dropped-item-metadata'
+import { mendingBook } from './fixtures/enchanted-book'
 import { isDroppedItemPickupEligible } from '../apps/web/dropped-item-pickup'
 import {
   sessionLoadErrorOf,
@@ -471,6 +473,39 @@ describe('session persistence', () => {
     return Effect.gen(function* () {
       const loaded = Option.getOrThrow(yield* openSession('v19-world'))
       expect(loaded.head.metadata).toEqual({ name: 'Old', mode: 'creative', difficulty: 'normal' })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('saves while a dropped book with item components lies on the ground', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      const state = {
+        ...sessionState(42),
+        entities: {
+          ...EMPTY_ENTITY_ROSTERS,
+          overworld: {
+            entities: [{
+              id: 'drop-3',
+              kind: 'dropped_item',
+              feetPosition: { x: 1.5, y: 64, z: -2.5 },
+              healthPoints: 1,
+              behaviour: {
+                _tag: 'DroppedItem',
+                item: 'enchanted_book',
+                count: 1,
+                durability: null,
+                ...droppedItemComponentsOf(mendingBook()),
+              },
+            }],
+            nextSerial: 4,
+          },
+        },
+      }
+
+      yield* saveSession({ sessionId: 'dropped-book', revision: 'r1', metadata: defaultMetadata, state, chunks: [] })
+      const loaded = Option.getOrThrow(yield* loadSession('dropped-book'))
+
+      expect(loaded.state.entities.overworld.entities[0]?.behaviour).toMatchObject({ item: 'enchanted_book', count: 1 })
     }).pipe(Effect.provide(storage.layer))
   })
 

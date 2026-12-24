@@ -216,8 +216,8 @@ importers:
         specifier: 0.18.0
         version: 0.18.0
       '@nerima-games/mx-redstone':
-        specifier: 0.7.1
-        version: 0.7.1
+        specifier: 0.8.0
+        version: 0.8.0
       '@nerima-games/mx-ui':
         specifier: 0.17.0
         version: 0.17.0
@@ -654,6 +654,10 @@ packages:
 
   '@nerima-games/mx-redstone@0.7.1':
     resolution: {integrity: sha512-+OVZW4c8ja9I9HaRTXMwVRWec/RJYWaEXLV81NuXLXd1JgJMnIoE77oA+xb6nj2wgDoEqILQU5pEBsCu/rjgpw==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-redstone/0.7.1/6a7595336be1159928b62b9e3f3a01a1ac7a126f}
+    engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
+
+  '@nerima-games/mx-redstone@0.8.0':
+    resolution: {integrity: sha512-hG1HL+uVJktjv2ohWhPbMFiOJxYvlT2h6TohsO0wX5yIrZ7jX+9wtWcU59JFUHqL/G7KyArjERM+wtUMa72CIA==, tarball: https://npm.pkg.github.com/download/@nerima-games/mx-redstone/0.8.0/58320a1aff8eaa10b89d1b51c691722de64bbaaa}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mx-ui@0.11.1':
@@ -1733,6 +1737,13 @@ snapshots:
       effect: 4.0.5
 
   '@nerima-games/mx-redstone@0.7.1':
+    dependencies:
+      '@nerima-games/mc-kernel': 0.21.0
+      '@nerima-games/mc-sim': 0.19.0
+      '@nerima-games/mc-worldgen': 0.13.0
+      effect: 4.0.5
+
+  '@nerima-games/mx-redstone@0.8.0':
     dependencies:
       '@nerima-games/mc-kernel': 0.21.0
       '@nerima-games/mc-sim': 0.19.0

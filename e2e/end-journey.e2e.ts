@@ -6,10 +6,17 @@ import { Result } from 'effect'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { ticksBetween } from './helpers/ticks'
 
 const CATALOG_TAGS = catalogTags('end-journey')
 
 const EYES_REQUIRED = 13
+
+// A sword attacks 1.6 times per second, so it is fully charged 12.5 ticks after a
+// swing. Swinging early weakens the hit and restarts the charge, and a mob ignores an
+// equal hit for 10 ticks after the last one: a diamond sword swung every 8 ticks needs
+// 19 swings to kill an enderman, and 6 when every swing is charged.
+const SWORD_CHARGE_TICKS = 13
 
 type EntitySnapshot = {
   readonly id: string
@@ -35,6 +42,7 @@ type EndSnapshot = {
     readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null>
   }
   readonly vitals: { readonly totalExperience: number }
+  readonly environmentalContact: { readonly simulationElapsedSecs: number }
   readonly entities: ReadonlyArray<EntitySnapshot>
   readonly renderedEntities: ReadonlyArray<RenderedEntitySnapshot>
   readonly eyesOfEnder: ReadonlyArray<{
@@ -112,6 +120,18 @@ const combatClick = (page: Page, canvas: Locator): (() => Promise<void>) => {
   }
 }
 
+const waitForSwordCharge = async (page: Page): Promise<void> => {
+  const swungAtSecs = (await snapshot(page)).environmentalContact.simulationElapsedSecs
+  await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => (
+      ticksBetween(swungAtSecs, current.environmentalContact.simulationElapsedSecs) >= SWORD_CHARGE_TICKS
+    ),
+    { description: 'sword charge' },
+  )
+}
+
 const failOnDeath = async (page: Page, work: () => Promise<void>): Promise<void> => {
   let finished = false
   const died = page.locator('#hud-root [data-mx-ui="death"]')
@@ -184,7 +204,7 @@ const collectMobDrop = async (
       }
       if (!targeted.entities.some((entity) => entity.id === seededMobId)) break
       await click()
-      await page.waitForTimeout(300)
+      await waitForSwordCharge(page)
     }
     await expect.poll(seededMobPresent).toBe(false)
     // Experience is drained after mob drops in the host frame, so this is the

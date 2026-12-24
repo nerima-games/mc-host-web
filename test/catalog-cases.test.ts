@@ -146,7 +146,6 @@ describe('verification catalog cases', () => {
     for (const id of Object.keys(SPEC_DOES_NOT_COVER)) {
       expect(catalog.cases.find((item) => item.id === id)?.specs).toEqual([])
     }
-    expect(catalog.cases.some((item) => item.specs.includes('movement-jump-sprint'))).toBe(false)
   })
 
   it('has every spec that calls catalogTags take its test from the measuring fixture', () => {
