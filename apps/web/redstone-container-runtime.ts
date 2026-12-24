@@ -9,6 +9,7 @@ import {
   PositionAxis,
   blockTypeOfId,
   capabilityOfBlockId,
+  decodeBlockState,
   type BlockPosition,
   type BlockType,
   type WorldWriteBlockEdit,
@@ -25,7 +26,6 @@ import {
 import { type Dimension } from '@nerima-games/mc-worldgen'
 import {
   applyPistonPlan,
-  componentForBlock,
   ContainerItemCountSchema,
   MaxStackSizeSchema,
   PistonBlockOffsetSchema,
@@ -34,7 +34,6 @@ import {
   type PistonMovementPlan,
   type PoweredPistonTransition,
   type RedstoneComponentSnapshot,
-  type RedstoneHostLookup,
   type RedstoneWorldRuntimeService,
 } from '@nerima-games/mx-redstone'
 import {
@@ -46,19 +45,13 @@ import {
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
 import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { isRedstoneConductor } from './redstone-conductivity'
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
 const pistonHeadOffset = Schema.decodeUnknownSync(PistonBlockOffsetSchema)(1)
-// componentForBlock requires a whole lookup, but a torch is built from its block state alone.
-const torchLookup: RedstoneHostLookup = {
-  isLeverActive: () => false,
-  isPoweredRailPowered: () => false,
-  readContainerSlots: () => undefined,
-  readHopperBlockId: () => null,
-  readHopperTransferContext: () => ({ powered: false, sourceAbove: null, destinationFacing: null }),
-  readPistonCell: () => ({ kind: 'missing' }),
-}
+const WallTorchFacingSchema = Schema.Literals(['north', 'south', 'west', 'east'])
+const WALL_TORCH_SUPPORT_SIDE = { north: 'south', south: 'north', west: 'east', east: 'west' } as const
 
 export type RedstoneBlockPosition = {
   readonly x: number
@@ -329,12 +322,12 @@ export const makeRedstoneContainerRuntime = (
               // A floor torch is attached to the block below: that block inverts it and is the one face it never powers.
               components.push({ position, kind, invertedBy: asBlockPosition({ x: position.x, y: y - 1, z: position.z }) })
             } else if (kind === 'wall-torch') {
-              // mx-redstone owns how the stored facing picks the block the torch hangs on.
-              const component = Result.getOrThrow(componentForBlock(torchLookup, 'redstone_wall_torch', {
-                position,
-                encodedState: chunk.blockStates[index],
-              }))
-              if (component !== undefined) components.push(component)
+              // `facing` points away from the block the torch hangs on. The stored `lit` is not passed as
+              // `active`: nothing writes it back, and an inactive torch never lights again.
+              const facing = Schema.decodeUnknownSync(WallTorchFacingSchema)(
+                Result.getOrThrow(decodeBlockState(blockIdOf('redstone_wall_torch'), chunk.blockStates[index])).facing,
+              )
+              components.push({ position, kind: 'torch', invertedBy: pistonPositionAt(position, WALL_TORCH_SUPPORT_SIDE[facing], pistonHeadOffset) })
             } else if (kind === 'piston') {
               const head = Effect.runSync(context.chunkStore.getBlock(
                 pistonPositionAt(position, 'north', pistonHeadOffset),
@@ -438,7 +431,16 @@ export const makeRedstoneContainerRuntime = (
         pressurePlateOccupancy.delete(key)
       }
     }
-    Effect.runSync(redstoneRuntime.syncSnapshot({ dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension), components }))
+    Effect.runSync(redstoneRuntime.syncSnapshot(
+      { dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension), components },
+      {
+        // Read on every query: placing or breaking a plain block does not resync the circuit.
+        isRedstoneConductiveAt: (position) => {
+          const reading = Effect.runSync(context.chunkStore.getBlock(position))
+          return reading._tag === 'Block' && isRedstoneConductor(reading.block)
+        },
+      },
+    ))
     setRedstoneDirty(false)
   }
 

@@ -179,9 +179,13 @@ const placeBlocks = async (harness: Harness, blocks: ReadonlyArray<readonly [Red
 
 /** Syncs the scanned world, runs enough game ticks to settle, and returns what the host would write. */
 const settleRedstone = async (harness: Harness) => {
+  harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
+  return tickRedstone(harness)
+}
+
+const tickRedstone = async (harness: Harness) => {
   const runtime = harness.runtimeContext.redstoneRuntime
   const stages = await Effect.runPromise(makeRuntimeRedstoneStages.pipe(Effect.provideService(RedstoneWorldRuntime, runtime)))
-  harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
   for (let tick = 0; tick < 8; tick += 1) {
     for (const stage of stages) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
   }
@@ -198,9 +202,9 @@ const settleRedstone = async (harness: Harness) => {
   }
 }
 
-const placeWallTorch = async (harness: Harness, { x, y, z }: RedstoneBlockPosition, facing: 'north' | 'south' | 'west' | 'east') => {
+const placeWallTorch = async (harness: Harness, { x, y, z }: RedstoneBlockPosition, facing: 'north' | 'south' | 'west' | 'east', lit = true) => {
   for (const store of [harness.world.worldgenChunkStore, harness.world.chunkStore]) {
-    await Effect.runPromise(store.setBlock(blockPosition(x, y, z), blockIdOf('redstone_wall_torch'), { facing, lit: true }))
+    await Effect.runPromise(store.setBlock(blockPosition(x, y, z), blockIdOf('redstone_wall_torch'), { facing, lit }))
   }
 }
 
@@ -1107,36 +1111,140 @@ describe('redstone container runtime', () => {
     }
   })
 
+  // A lever and wire on the far side of a plain block, a torch on it, and a lamp the block does not touch.
+  const floorTorchCircuit = async (harness: Harness, support: BlockType) => {
+    const lever = { x: 6, y: 64, z: 8 }
+    await placeBlocks(harness, [
+      [lever, 'lever'],
+      [{ x: 7, y: 64, z: 8 }, 'redstone_wire'],
+      [{ x: 8, y: 64, z: 8 }, support],
+      [{ x: 8, y: 65, z: 8 }, 'redstone_torch'],
+      [{ x: 9, y: 65, z: 8 }, 'redstone_lamp'],
+    ])
+    return lever
+  }
+
+  it('turns a floor torch off while the plain block under it is powered and on again after', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const lever = await floorTorchCircuit(harness, 'stone')
+
+      expect((await settleRedstone(harness)).lit).toEqual(['9,65,8'])
+      setLever(harness, lever, true)
+      expect((await settleRedstone(harness)).darkened).toEqual(['9,65,8'])
+      setLever(harness, lever, false)
+      expect((await settleRedstone(harness)).lit).toEqual(['9,65,8'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('leaves a torch on glass alight while the wire beside the glass is powered', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      setLever(harness, await floorTorchCircuit(harness, 'glass'), true)
+
+      expect((await settleRedstone(harness)).lit).toEqual(['9,65,8'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('follows a support block that is broken or placed without a resync', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      setLever(harness, await floorTorchCircuit(harness, 'stone'), true)
+      expect((await settleRedstone(harness)).lit).toEqual([])
+
+      await placeBlocks(harness, [[{ x: 8, y: 64, z: 8 }, 'air']])
+      expect((await tickRedstone(harness)).lit).toEqual(['9,65,8'])
+
+      await placeBlocks(harness, [[{ x: 8, y: 64, z: 8 }, 'stone']])
+      expect((await tickRedstone(harness)).darkened).toEqual(['9,65,8'])
+    } finally {
+      await harness.close()
+    }
+  })
+
   // `facing` points away from the block a wall torch hangs on.
   it.each([
     { facing: 'north', dx: 0, dz: -1 },
     { facing: 'south', dx: 0, dz: 1 },
     { facing: 'west', dx: -1, dz: 0 },
     { facing: 'east', dx: 1, dz: 0 },
-  ] as const)('a wall torch facing $facing goes out while its support is powered and relights after', async ({ facing, dx, dz }) => {
+  ] as const)('a wall torch facing $facing goes out while its plain block is powered and relights after', async ({ facing, dx, dz }) => {
     const harness = await makeRuntimeHarness()
     try {
-      const lever = { x: 8, y: 63, z: 8 }
-      const support = '8,64,8'
+      const lever = { x: 8 - 2 * dx, y: 64, z: 8 - 2 * dz }
       const consumer = `${8 + 2 * dx},64,${8 + 2 * dz}`
       await placeBlocks(harness, [
         [lever, 'lever'],
-        [{ x: 8, y: 64, z: 8 }, 'redstone_lamp'],
+        [{ x: 8 - dx, y: 64, z: 8 - dz }, 'redstone_wire'],
+        [{ x: 8, y: 64, z: 8 }, 'stone'],
         [{ x: 8 + 2 * dx, y: 64, z: 8 + 2 * dz }, 'redstone_lamp'],
       ])
       await placeWallTorch(harness, { x: 8 + dx, y: 64, z: 8 + dz }, facing)
 
       expect((await settleRedstone(harness)).lit).toEqual([consumer])
-
       setLever(harness, lever, true)
-      const powered = await settleRedstone(harness)
-      expect(powered.lit).toEqual([support])
-      expect(powered.darkened).toEqual([consumer])
-
+      expect((await settleRedstone(harness)).darkened).toEqual([consumer])
       setLever(harness, lever, false)
-      const released = await settleRedstone(harness)
-      expect(released.lit).toEqual([consumer])
-      expect(released.darkened).toEqual([support])
+      expect((await settleRedstone(harness)).lit).toEqual([consumer])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('a wall torch lights every neighbour except the lamp it hangs on', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const neighbours = [[10, 64, 8], [9, 65, 8], [9, 63, 8], [9, 64, 7], [9, 64, 9]] as const
+      await placeBlocks(harness, [
+        [{ x: 8, y: 64, z: 8 }, 'redstone_lamp'],
+        ...neighbours.map(([x, y, z]) => [{ x, y, z }, 'redstone_lamp'] as const),
+      ])
+      await placeWallTorch(harness, { x: 9, y: 64, z: 8 }, 'east')
+
+      expect((await settleRedstone(harness)).lit.toSorted()).toEqual(neighbours.map((cell) => cell.join(',')).toSorted())
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('lights a wall torch saved as unlit when nothing powers its block', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeBlocks(harness, [
+        [{ x: 8, y: 64, z: 8 }, 'stone'],
+        [{ x: 10, y: 64, z: 8 }, 'redstone_lamp'],
+      ])
+      await placeWallTorch(harness, { x: 9, y: 64, z: 8 }, 'east', false)
+
+      expect((await settleRedstone(harness)).lit).toEqual(['10,64,8'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('a powered plain block drives the lamp and door beside it but not the wire', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const lever = { x: 6, y: 64, z: 8 }
+      await placeBlocks(harness, [
+        [lever, 'lever'],
+        [{ x: 7, y: 64, z: 8 }, 'redstone_wire'],
+        [{ x: 8, y: 64, z: 8 }, 'stone'],
+        [{ x: 9, y: 64, z: 8 }, 'redstone_lamp'],
+        [{ x: 8, y: 65, z: 8 }, 'door'],
+        [{ x: 8, y: 64, z: 9 }, 'redstone_wire'],
+        [{ x: 8, y: 64, z: 10 }, 'redstone_lamp'],
+      ])
+      setLever(harness, lever, true)
+
+      const settled = await settleRedstone(harness)
+
+      expect(settled.lit).toEqual(['9,64,8'])
+      expect(settled.opened).toEqual(['8,65,8'])
     } finally {
       await harness.close()
     }
