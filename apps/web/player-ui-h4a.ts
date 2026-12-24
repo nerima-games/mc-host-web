@@ -246,6 +246,8 @@ export type PlayerPauseContext<Button extends PauseButton> = {
   readonly resetBowUse: () => void
   readonly renderCrosshair: () => void
   readonly syncTouchControls: () => void
+  /** True when the host keeps the player here because quitting would discard the world. */
+  readonly refuseUnsavedQuit: () => boolean
   readonly requestFlush: () => Promise<void>
   readonly drainSettingsWrites: () => Promise<void>
   readonly document: {
@@ -385,6 +387,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
   }
   const saveAndQuit = (): void => {
     if (disposed || !context.getPaused() || settingsOpen || saveQuitButton.getAttribute('aria-busy') === 'true') return
+    if (context.refuseUnsavedQuit()) return
     saveQuitButton.setAttribute('aria-busy', 'true')
     saveQuitButton.setAttribute('disabled', '')
     clearError()

@@ -87,6 +87,25 @@ test('a new version while playing without saving offers the world as a file inst
   await expect(page.getByTestId('title-screen')).toBeVisible()
 })
 
+test('save and quit while playing without saving offers the world as a file', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => { throw new DOMException('blocked by the test', 'SecurityError') }
+  })
+  await startGameSession(page, 'memory-quit-e2e')
+  await page.getByTestId('btn-S30-playWithoutSaving').click()
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+
+  await page.keyboard.press('Escape')
+  await page.locator('[data-pause-action="save-and-quit"]').click()
+
+  const failure = page.locator('[data-screen="S13"][data-screen-state="failed"]')
+  await expect(failure).toContainText('保存されません')
+  const download = page.waitForEvent('download')
+  await page.getByTestId('btn-S13-export').click()
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(failure).toBeVisible()
+})
+
 test('a crash releases the pointer, stops the game, and leads through the save to the title', async ({ page }) => {
   await openFixture(page, 'F03')
   await lockPointer(page)

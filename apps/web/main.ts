@@ -1728,6 +1728,7 @@ const bootGame = async (
     syncTouchControls,
     requestFlush: flushHold === undefined ? requestFlush : async () => { await flushHold.wait(); await requestFlush() },
     drainSettingsWrites: () => drainSettingsWrites(settingsWrites),
+    refuseUnsavedQuit: startup.refuseUnsavedQuit,
     canPause: () => !playerIsDead(),
     clearGameplayInput: () => clearHostPauseInput(
       inputApi,

@@ -213,6 +213,26 @@ describe('host startup errors', () => {
     expect(made.reload).not.toHaveBeenCalled()
   })
 
+  it('refuses to quit a world held in memory and offers the export', async () => {
+    const made = await playInMemory()
+    const session = hooks(async () => {})
+    made.startup.attachSession(session)
+
+    expect(made.startup.refuseUnsavedQuit()).toBe(true)
+
+    expect(views.quit?.render).toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed', reason: '保存されません' }))
+    expect(session.hold).toHaveBeenCalled()
+    expect(made.assign).not.toHaveBeenCalled()
+  })
+
+  it('lets a world in browser storage be quit', () => {
+    const made = makeStartup()
+    made.startup.attachSession(hooks(async () => {}))
+
+    expect(made.startup.refuseUnsavedQuit()).toBe(false)
+    expect(views.quit?.render).not.toHaveBeenCalled()
+  })
+
   it('says why a world held in memory cannot be saved in the page language', async () => {
     const { startup } = await playInMemory({ language: 'en' })
     startup.attachSession(hooks(async () => {}))

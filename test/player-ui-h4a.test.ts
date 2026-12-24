@@ -160,6 +160,7 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
   const requestFlush = vi.fn<() => Promise<void>>().mockResolvedValue()
   const drainSettingsWrites = vi.fn<() => Promise<void>>().mockResolvedValue()
   const assign = vi.fn()
+  const refuseUnsavedQuit = vi.fn<() => boolean>().mockReturnValue(false)
   // The real settings view's close() hides the dialog, calls its onClose, which
   // the host wires to closeSettings, and then restores focus.
   const closeSettings = (): void => {
@@ -192,11 +193,12 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
     syncTouchControls: () => order.push('touch'),
     requestFlush,
     drainSettingsWrites,
+    refuseUnsavedQuit,
     onFailure,
   })
   return {
     menu, pointer, advance, document, parent, canvas, body, gameShell, order,
-    clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, assign,
+    clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, refuseUnsavedQuit, assign,
     getPaused: () => paused,
     getFocused: () => focused,
     setCanPause: (next: boolean) => { canPause = next },
@@ -622,6 +624,19 @@ describe('pointer lock pause menu', () => {
     expect(state.errorText()).toBe('画面を復元しています')
     release()
     expect(state.errorText()).toBe('')
+  })
+
+  it('neither saves nor leaves when the host refuses a quit that would discard the world', () => {
+    const state = makePauseMenu(false)
+    state.refuseUnsavedQuit.mockReturnValue(true)
+    state.menu.handleEscape()
+    state.frame()
+
+    state.click('save-and-quit')
+
+    expect(state.refuseUnsavedQuit).toHaveBeenCalledOnce()
+    expect(state.requestFlush).not.toHaveBeenCalled()
+    expect(state.assign).not.toHaveBeenCalled()
   })
 
   it('keeps the world paused after a failed save and allows a successful retry', async () => {
