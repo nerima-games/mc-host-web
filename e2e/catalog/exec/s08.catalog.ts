@@ -7,7 +7,8 @@ import { autopilotObservation, countOf } from '../../drivers/exec/observation.ts
 import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
-import { openSave } from './sky-scene'
+import { openScene } from './save-fixture'
+import { openSave, waitForWorld } from './sky-scene'
 
 const FEET = { x: 8.5, y: 200, z: 8.5 }
 const SOIL = { x: 8, y: 199, z: 6 }
@@ -61,3 +62,70 @@ for (const type of CROP_TYPES) {
     }
   })
 }
+
+/** A day is 24000 ticks here and noon is half way through it. */
+const TIMES = { morning: 6000, noon: 12_000, evening: 18_000, night: 0 } as const
+const WEATHERS = ['clear', 'rain', 'thunder'] as const
+
+/** High enough that the upper half of the screen is sky alone. */
+const openSky = async (page: Page, ticks: number, weather: typeof WEATHERS[number]): Promise<void> => {
+  await openScene(page, 'F01', {
+    blocks: [{ dimension: 'overworld', at: { x: 8, y: 229, z: 8 }, block: 'stone' }],
+    state: {
+      player: { feetPosition: { x: 8.5, y: 230, z: 8.5 }, yawRadians: 0, pitchRadians: 0 },
+      time: { ticks, dayLengthTicks: 24_000 },
+      weather: { weather, remainingSecs: 600 },
+    },
+  })
+  await waitForWorld(page)
+}
+
+/** Mean brightness, 0 to 255, of a strip of sky below the HUD's top edge. */
+const skyBrightness = async (page: Page): Promise<number> => {
+  const size = page.viewportSize()!
+  const png = await page.screenshot({ clip: { x: 0, y: Math.floor(size.height * 0.2), width: size.width, height: Math.floor(size.height * 0.2) } })
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const { data } = context.getImageData(0, 0, image.width, image.height)
+    let sum = 0
+    for (let index = 0; index < data.length; index += 4) sum += data[index]! + data[index + 1]! + data[index + 2]!
+    return sum / (data.length / 4) / 3
+  }, png.toString('base64'))
+}
+
+const brightnessOfWeather = async (page: Page): Promise<number> =>
+  (await callQa<{ readonly weatherBrightness: number }>(page, 'render.snapshotLighting')).weatherBrightness
+
+for (const [time, ticks] of Object.entries(TIMES)) {
+  for (const weather of WEATHERS) {
+    test(`t2/M-08 ${weather} at ${time}: light, particles, lightning and sound`, { tag: '@catalog:t2/M-08' }, async ({ page }) => {
+      await openSky(page, ticks, weather)
+      const canvas = page.locator('canvas[data-weather]')
+      await expect(canvas).toHaveAttribute('data-weather', weather)
+      await expect(canvas).toHaveAttribute('data-weather-audio-mode', weather)
+      await expect(canvas).toHaveAttribute('data-weather-particles', weather === 'clear' ? /^0$/ : /^[1-9]\d*$/)
+      if (weather === 'clear') expect(await brightnessOfWeather(page)).toBe(1)
+      else expect(await brightnessOfWeather(page)).toBeLessThan(1)
+      if (weather === 'thunder') await expect(canvas).toHaveAttribute('data-weather-lightning', 'true', { timeout: 60_000 })
+      else await expect(canvas).toHaveAttribute('data-weather-lightning', 'false')
+    })
+  }
+}
+
+test('t2/M-08 the sky follows the time of day and dims in rain', { tag: '@catalog:t2/M-08' }, async ({ page }) => {
+  const seen: Record<string, number> = {}
+  for (const [time, ticks] of Object.entries(TIMES)) {
+    await openSky(page, ticks, 'clear')
+    seen[time] = await skyBrightness(page)
+  }
+  expect(seen['noon'], JSON.stringify(seen)).toBeGreaterThan(seen['night']! + 30)
+  for (const time of ['morning', 'evening']) {
+    expect(seen[time], JSON.stringify(seen)).toBeLessThan(seen['noon']!)
+    expect(seen[time], JSON.stringify(seen)).toBeGreaterThanOrEqual(seen['night']!)
+  }
+  await openSky(page, TIMES.noon, 'rain')
+  expect(await skyBrightness(page), JSON.stringify(seen)).toBeLessThan(seen['noon']!)
+})

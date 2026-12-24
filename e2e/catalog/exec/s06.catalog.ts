@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { blockIdOf } from '@nerima-games/mc-kernel'
+import { blockIdOf, ENTITY_TYPES } from '@nerima-games/mc-kernel'
 import {
   ENDERMITE_KIND,
   initialBehaviourOfKind,
@@ -47,8 +47,9 @@ const NEAR: Start = { player: APART.player, mob: { x: 8.5, y: FLOOR_Y + 1, z: 9.
 const APPROACH: Start = { player: APART.player, mob: { x: 8.5, y: FLOOR_Y + 1, z: 5.5 } }
 /** Clear of the tallest mob, the ghast. */
 const CEILING = FLOOR_Y + 5
-const DAY = 6000
-const NIGHT = 18_000
+// A day is 24000 ticks here and noon is half way through it.
+const DAY = 12_000
+const NIGHT = 0
 
 /** Every kind the game spawns by itself, plus the endermite a thrown pearl leaves. */
 const MOB_KINDS = [...new Set([...PASSIVE_MOB_KINDS, ...Object.values(MOB_BIOME_SPAWN_TABLE).flat(), ENDERMITE_KIND].map(String))]
@@ -198,3 +199,11 @@ for (const kind of MOB_KINDS) {
 test('t2/G-10 spawn conditions, sound, saving and multiplayer', { tag: '@catalog:t2/G-10' }, () => {
   test.skip(true, 'not checked: spawn conditions, per-mob sound, survival across a reload and multiplayer sync have no judge here')
 })
+
+for (const type of ENTITY_TYPES.map(String)) {
+  test(`t2/G-11 ${type} appears in the game`, { tag: '@catalog:t2/G-11' }, async ({ page }) => {
+    test.skip(!MOB_KINDS.includes(type) || NEVER_SPAWNED.has(type), 'not checked: it never spawns by itself, and whether an action or a world event creates it is not judged here')
+    await openArena(page, type, 20, FIELD, APART)
+    await expect.poll(async () => (await snapshot(page)).renderedEntities.find((entity) => entity.id === MOB_ID)?.kind).toBe(type)
+  })
+}
