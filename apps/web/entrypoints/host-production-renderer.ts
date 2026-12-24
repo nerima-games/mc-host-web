@@ -4,7 +4,7 @@ import type * as THREE from 'three'
 
 import { worldThree } from './host-post-processing'
 
-const makeRenderer = makeProductionWorldRenderer<
+type MakeRenderer = typeof makeProductionWorldRenderer<
   HTMLCanvasElement,
   THREE.BufferGeometry,
   THREE.MeshBasicMaterial,
@@ -12,12 +12,14 @@ const makeRenderer = makeProductionWorldRenderer<
   THREE.ShaderMaterial
 >
 
-type Build = Effect.Effect<ProductionWorldRenderer<THREE.ShaderMaterial>, Effect.Error<ReturnType<typeof makeRenderer>>>
+type Build = Effect.Effect<ProductionWorldRenderer<THREE.ShaderMaterial>, Effect.Error<ReturnType<MakeRenderer>>>
+
+const makeRenderer: MakeRenderer = makeProductionWorldRenderer
 
 export const createProductionRenderer = (
   canvas: HTMLCanvasElement,
   atlasTexture: THREE.Texture,
-  settings: NonNullable<Parameters<typeof makeRenderer>[4]>,
+  settings: NonNullable<Parameters<MakeRenderer>[4]>,
   attachCameraObjects: (build: Build) => Effect.Effect<ProductionWorldRenderer<THREE.ShaderMaterial>, unknown>,
 ): Promise<ProductionWorldRenderer<THREE.ShaderMaterial>> =>
   Effect.runPromise(attachCameraObjects(
