@@ -71,6 +71,7 @@ export const initializeHostOwners = async (context: {
   readonly initialSpawnDimension: Effect.Success<HostWorld['player']['dimension']>
   readonly time: Effect.Success<ReturnType<typeof makeTimeService>>
   readonly worldSpawn: Effect.Success<ReturnType<typeof makeWorldSpawnService>>
+  readonly getCompassSpawn: Effect.Success<ReturnType<typeof makeWorldSpawnService>>['getWorldSpawn']
   readonly weather: Effect.Success<ReturnType<typeof makeWeatherService>>
   readonly hostChunkStores: ChunkStoreRegistryApi
   readonly hostWorldWrite: Effect.Success<ReturnType<typeof makeHostWorldWrite>>
@@ -91,6 +92,11 @@ export const initializeHostOwners = async (context: {
   } else {
     await Effect.runPromise(worldSpawn.restore(loadedSessionState.worldSpawn))
   }
+  // A server session still saves the world it loaded, spawn included, but the server places players at its own start.
+  const compassSpawn = context.serverSeed === undefined ? worldSpawn : await Effect.runPromise(Effect.tap(
+    makeWorldSpawnService(),
+    (service) => service.recordGeneratedSpawn({ dimension: initialSpawnDimension, position: initialSpawnPose.feetPosition }),
+  ))
   const weather = await Effect.runPromise(makeWeatherService())
   const ownerInitialState = gameplayOwnerInitialState(loadedSessionState, {
     pose: initialSpawnPose,
@@ -132,7 +138,7 @@ export const initializeHostOwners = async (context: {
     worldgenChunkStore: generatedWorld.worldgenChunkStore,
     ...ownerBacked.views,
   }
-  return { initialSpawnPose, initialSpawnDimension, time, worldSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world }
+  return { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn: compassSpawn.getWorldSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world }
 }
 
 export const restoreHostInitialWorld = async (

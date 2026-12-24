@@ -4,7 +4,7 @@ import { blockIndex, generatedChunkSource, NoiseSeed, SEA_LEVEL, surfaceHeightAt
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { Context, Deferred, Effect, Option, Ref, Result, Schema } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState, makeWorldSpawnService } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionState } from '../apps/web/session-persistence'
@@ -16,7 +16,7 @@ import { initializeHostOwners, initializeHostWorld, restoreHostPassiveSpawn } fr
 
 const DEFAULT_SEED = 20260728
 
-// The origin column is water and dry land is three blocks away, which keeps the search short.
+// The origin column is water and dry land is two blocks away, which keeps the search short.
 const OCEAN_ORIGIN_SEED = 7
 
 const startingFeetPosition = async (loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession'], worldSeed: number, serverSeed?: number) => {
@@ -88,6 +88,12 @@ describe('host startup', () => {
     expect(host.initialSpawnPose.feetPosition).toEqual(worldSpawn.kind === 'known'
       ? worldSpawn.position
       : (await Effect.runPromise(generatedWorld.player.pose)).feetPosition)
+    expect(await Effect.runPromise(host.getCompassSpawn)).toEqual(await Effect.runPromise(host.worldSpawn.getWorldSpawn))
+    if (onServer === undefined) return
+    expect(await Effect.runPromise(onServer.worldSpawn.snapshot)).toEqual(worldSpawn)
+    const serverSpawn = await Effect.runPromise(makeWorldSpawnService())
+    await Effect.runPromise(serverSpawn.recordGeneratedSpawn({ dimension: 'overworld', position: onServer.initialSpawnPose.feetPosition }))
+    expect(await Effect.runPromise(onServer.getCompassSpawn)).toEqual(await Effect.runPromise(serverSpawn.getWorldSpawn))
     expect(failBoot).not.toHaveBeenCalled()
   })
   it('spawns a new world on dry land, away from the ocean at the origin', async () => {
