@@ -70,6 +70,7 @@ describe('a world saved at session format v20', () => {
 
   it.effect('loads every chunk with its blocks and structure metadata', () => Effect.gen(function* () {
     const { head } = yield* openFixture
+    expect(head.chunks).toMatchObject((storedHead.payload as { readonly chunks: object[] }).chunks)
     const { source, chunks } = yield* makeSessionChunkSource(head, 'overworld', noGeneration)
     expect(chunks).toHaveLength(head.chunks.length)
 
