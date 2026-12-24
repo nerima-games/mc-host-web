@@ -4,7 +4,7 @@ import { StatusEffectStateSchema, initialBehaviourOfKind, restoreStatusEffects, 
 import type { ChunkStoreApi } from '@nerima-games/mc-worldgen'
 import type { GameplayCommitServices } from './host-modules'
 import { makeScreensDebugNamespaces } from './qa-screens-debug'
-import { makeQaNamespaces } from './qa-surface'
+import { jsonValue, makeQaNamespaces } from './qa-surface'
 
 type DebugDeps = Parameters<typeof makeScreensDebugNamespaces>[0] & {
   readonly chunkStore: ChunkStoreApi
@@ -20,7 +20,7 @@ export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNa
     name: string, input: Input, run: (value: Input['Type']) => Effect.Effect<unknown, unknown>,
   ): QaOperation<Input, typeof Schema.Unknown, unknown> => ({
     name: Schema.decodeUnknownSync(QaOperationNameSchema)(name), input, output: Schema.Unknown,
-    run: (value) => deps.atFrameBoundaryEffect(Effect.suspend(() => run(value))),
+    run: (value) => deps.atFrameBoundaryEffect(Effect.suspend(() => run(value))).pipe(Effect.map(jsonValue)),
   })
   return makeQaNamespaces([{
     namespace: 'world.debug', observe: {}, command: {
