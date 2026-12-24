@@ -15,7 +15,7 @@
     "@nerima-games/mc-worldgen": "0.13.0",
     "@nerima-games/mx-gameplay": "0.22.0",
     "@nerima-games/mx-multiplayer": "0.17.0",
-    "@nerima-games/mx-redstone": "0.7.1",
+    "@nerima-games/mx-redstone": "0.8.0",
     "@nerima-games/mx-ui": "0.17.0"
   },
   "fixtures": {

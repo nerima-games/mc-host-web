@@ -188,6 +188,7 @@ import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNames
 import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
+import { makeRedstoneNamespace } from './qa-redstone'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
@@ -238,6 +239,7 @@ import {
 } from './entrypoints/host-workstations'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
+import { observeSignalLevel } from '@nerima-games/mx-redstone'
 import { countFramesInRoom, debugTarget, type DebugTargetObservation } from './entrypoints/host-debug-target'
 import { projectEnchantedItem } from './enchanted-item-state'
 import { createHostDragonState, createHostEndPortalState, createHostGameEvents, createHostWitherState, createPortalStates, endPortalFrameKey, isHostBowInteractionLocked, portalKeyOf, queueHostPlayerDamage, resetHostBowUse, resolveHostExplosionEffects, snapshotHostEndState, type QueuedPlayerDamage } from './entrypoints/host-game-events'
@@ -685,6 +687,7 @@ const bootGame = async (
       efficiencyLevel: enchanted === null ? EnchantmentLevel(0) : enchantmentLevel(enchanted, 'efficiency'),
       miningFraction: mining !== null && mining.blockKey === blockPositionKeyOf(cell) ? miningProgressFraction(mining) : undefined,
       comparatorMode: comparatorModes.get(leverKeyOf({ dimension, position: cell })) ?? 'compare',
+      signalLevel: Option.getOrUndefined(yield* observeSignalLevel(redstoneRuntime, dimension, cell)),
       crop: cropState.crops.find((crop) => cropLocationKey(crop) === cropKey),
       endFrame: {
         facing: frame?.facing,
@@ -1859,7 +1862,11 @@ const bootGame = async (
       weather,
       getLightingSnapshot: () => currentChunkContext.lightingSnapshot(),
     },
-    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug, ...debug, ...perf, ...perfDebug]),
+    makeQaBridge: (namespaces) => createHostQaBridge(game.modules, [...namespaces, ...screensDebug, ...debug, ...perf, ...perfDebug, ...makeRedstoneNamespace({
+      redstoneRuntime,
+      dimension: Effect.map(world.player.dimension, (dimension) => dimensionIds[dimension]),
+      atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
+    })]),
     ui: { visibleText: () => readVisibleText(document.body) },
     gameplay: {
       spawnAllowedAtSecs,
