@@ -69,7 +69,7 @@ const arenaChunkSource = (floor: number): ChunkSource => (coord) => Effect.sync(
   return { coord, blocks, biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'plains' as const) }
 })
 
-const makeArena = (kind: string, distance: number) => Effect.gen(function* () {
+const makeArena = (kind: string, distance: number, isCreativeMode = false) => Effect.gen(function* () {
   const stone = yield* Effect.fromOption(blockIdOf('stone'))
   const chunkStore = yield* makeChunkStore(arenaChunkSource(stone), ChunkCapacity(64))
   const chunkStores: ChunkStoreRegistryApi = { forDimension: () => chunkStore }
@@ -138,7 +138,7 @@ const makeArena = (kind: string, distance: number) => Effect.gen(function* () {
     setMountedVehicleId: () => undefined,
     getVehicleControls: () => ({ throttle: 0, steering: 0 }),
     multiplayer: undefined,
-    isCreativeMode: false,
+    isCreativeMode,
   })
   const game = yield* composeGame(modules)
   const split = yield* Effect.fromResult(splitStages(collectStages(game.modules), game.plan.order, STANDARD_STAGE_SKELETON))
@@ -182,6 +182,11 @@ describe('mob projectiles through the host wiring', () => {
   ])('a $mob at range shoots something that is drawn and hurts', ({ mob, drawn }) => Effect.gen(function* () {
     const arena = yield* makeArena(mob, 12)
     assert.deepStrictEqual(yield* runUntilHurt(arena), { hurt: true, drawnKinds: [drawn] })
+  }))
+
+  it.effect('leaves a creative player unharmed', () => Effect.gen(function* () {
+    const arena = yield* makeArena('skeleton', 12, true)
+    assert.isFalse((yield* runUntilHurt(arena)).hurt)
   }))
 
   // With the owner id missing, a landed fireball aborts the whole mob stage on every later tick.
