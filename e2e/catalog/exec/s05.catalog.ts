@@ -5,12 +5,11 @@ import { HungerPoints } from '@nerima-games/mc-sim'
 import { StatusEffectStateSchema } from '@nerima-games/mx-gameplay'
 import { Option, Schema } from 'effect'
 
-import type { CatalogScene } from '../../../test/fixtures/catalog-save'
 import { autopilotObservation, countOf } from '../../drivers/exec/observation.ts'
 import { ensurePointerLock, feet, horizontalDistance, lookAtPoint } from '../../drivers/navigate.ts'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
-import { openSave } from './save-fixture'
+import { openSave, type CatalogScene } from './sky-scene'
 
 type Effect = { readonly type: StatusEffectName; readonly amplifier: number; readonly absorption?: number }
 type Block = readonly [number, number, number, BlockType]
