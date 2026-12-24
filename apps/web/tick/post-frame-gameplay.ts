@@ -353,6 +353,9 @@ export const runTickPostFrameGameplay = (
     const specialInventory = Effect.runSync(world.inventory.snapshot)
     const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
     const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
+    if (!usedSpecialItem && multiplayer === undefined && heldSlotIndex !== undefined) {
+      usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
+    }
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
       if (multiplayer !== undefined) {
         sendEntityCommand({ _tag: 'EnderPearlCommand' })
@@ -657,6 +660,9 @@ export const runTickPostFrameGameplay = (
       if (selected?.item === 'map' && multiplayer === undefined && heldSlotIndex !== undefined) {
         increment(h5aState.nextItemUseRequestId)
         yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
+        shouldAttemptPlacement = false
+      } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
+        yield* context.services.heldItemUse.useBoneMeal
         shouldAttemptPlacement = false
       } else if (selected !== undefined && isFoodItem(selected.item)) {
         const blockTarget = selected.item === 'potato'
@@ -1217,6 +1223,7 @@ export const runTickPostFrameGameplay = (
       continue
     }
     state.lastObservedItemUse.set(result)
+    if (yield* context.services.heldItemUse.settle(result)) continue
     const pending = pendingItemUses.get(result.requestId)
     pendingItemUses.delete(result.requestId)
     if (pending?.kind === 'brewing') {

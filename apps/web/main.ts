@@ -312,6 +312,8 @@ import {
   makePlatformAdapters,
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
+import { createHostHeldItemUse } from './tick/held-item-use'
+import { startEating } from './tick/eating'
 import { cellSolidity } from './tick/basic-controls'
 import { makeHostServiceContext } from './host-modules'
 import { makeHostGameplayBlockStateWorld } from './gameplay-block-state-world'
@@ -2210,6 +2212,20 @@ const bootGame = async (
       },
       spawnDroppedItems,
     }
+    const hostHeldItemUse = createHostHeldItemUse({
+      gameplayState,
+      mode: isCreativeMode ? 'creative' : 'survival',
+      store: currentChunkStore,
+      targeting: h5aTickContext.targeting,
+      entities: ownerBacked.entityManager.entities,
+      slots: world.inventory.snapshot.pipe(Effect.map((inventory) => inventory.slots), Effect.orDie),
+      deleteItemMetadata,
+      startEating: (slotIndex, item) => { eating = startEating(slotIndex, item) },
+      onApplied: () => {
+        markSessionDirty()
+        renderPlayerUi()
+      },
+    })
     const h5cTickContext: H5cTickContext = {
       h5a: h5aTickContext,
       h5b: h5bTickContext,
@@ -2238,6 +2254,7 @@ const bootGame = async (
         nearestVillagerForTrade,
         setTradeOpen,
         setInventoryOpen,
+        heldItemUse: hostHeldItemUse,
         targetedBlock,
         bucketTargetedBlock,
         fishingEnvironmentAt,
