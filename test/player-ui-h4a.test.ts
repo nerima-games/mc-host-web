@@ -1,13 +1,15 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hudViewModel, type DomNode } from '@nerima-games/mx-ui'
-import { Result } from 'effect'
-import { EnchantmentLevel, MonotonicTimeSecs, position, PositionAxis } from '@nerima-games/mc-kernel'
+import { Deferred, Effect, Fiber, Result } from 'effect'
+import { EnchantmentLevel, MonotonicTimeSecs, position, PositionAxis, WorldId } from '@nerima-games/mc-kernel'
 import {
   DamageCause,
   emptyPlayerStorage,
   EntityHealthPoints,
   ExhaustionAmount,
+  makeWorldCommitCoordinator,
+  PlayerServiceSnapshotSchema,
   FoodSaturation,
   FoodTimerSecs,
   HungerPoints,
@@ -16,7 +18,16 @@ import {
   type PlayerStorage,
   type Vitals,
 } from '@nerima-games/mc-sim'
-import type { EnchantedItem } from '@nerima-games/mx-gameplay'
+import {
+  GAMEPLAY_ENTITIES_OWNER_ID,
+  GAMEPLAY_PLAYER_OWNER_ID,
+  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  GAMEPLAY_VITALS_OWNER_ID,
+  gameplayOwnerRegistrations,
+  makeInMemoryWorld,
+  type EnchantedItem,
+  type MobBehaviour,
+} from '@nerima-games/mx-gameplay'
 import type { DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
 import { DEFAULT_PLAYER_SETTINGS } from '../apps/web/settings'
 
@@ -36,6 +47,7 @@ import {
   type H4aDeathContext,
 } from '../apps/web/player-ui-h4a'
 import { createPointerStateController, POINTER_COOLDOWN_MS } from '../apps/web/pointer-state'
+import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
 class FakeElement {
   value = ''
@@ -111,7 +123,11 @@ const emit = (target: FakeElement, type: string, event: Event): void => {
   else listener?.handleEvent(event)
 }
 
-const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETTINGS = DEFAULT_PLAYER_SETTINGS) => {
+const makePauseMenu = (
+  locked = true,
+  playerSettings: typeof DEFAULT_PLAYER_SETTINGS = DEFAULT_PLAYER_SETTINGS,
+  readCanPause?: () => boolean,
+) => {
   const timers: Array<{ at: number; run: () => void; live: boolean }> = []
   let now = 0
   const pointer = createPointerStateController((run, ms) => {
@@ -170,7 +186,7 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
     deferToFrameBoundary: (work) => { deferred.push(work) },
     getPaused: () => paused,
     setPaused,
-    canPause: () => canPause,
+    canPause: readCanPause ?? (() => canPause),
     clearGameplayInput,
     settingsView: { isOpen: () => settingsVisible, open: onOpenSettings, close: closeSettings },
     getPlayerSettings: () => playerSettings,
@@ -271,6 +287,44 @@ describe('pointer lock pause menu', () => {
     expect(state.setPaused).toHaveBeenCalledExactlyOnceWith(true)
     expect(state.clearGameplayInput).toHaveBeenCalledOnce()
     expect(state.parent.findAction('resume').attributes.has('hidden')).toBe(false)
+  })
+
+  it('pauses on a lock loss that arrives while a frame holds the world commit permit', async () => {
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: WorldId('pause-lock-loss-test'),
+      owners: gameplayOwnerRegistrations(),
+    }))
+    const view = await Effect.runPromise(makeOwnerBackedWorld({
+      coordinator,
+      world: await Effect.runPromise(makeInMemoryWorld<MobBehaviour>()),
+      ownerIds: {
+        player: GAMEPLAY_PLAYER_OWNER_ID,
+        playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+        vitals: GAMEPLAY_VITALS_OWNER_ID,
+        entities: GAMEPLAY_ENTITIES_OWNER_ID,
+      },
+    }))
+    // The host's canPause.
+    const state = makePauseMenu(true, DEFAULT_PLAYER_SETTINGS, () => Effect.runSync(view.syncedVitals).healthPoints > 0)
+    const reached = Effect.runSync(Deferred.make<void>())
+    const resume = Effect.runSync(Deferred.make<void>())
+    const held = Effect.runFork(coordinator.commitFromSnapshot(
+      GAMEPLAY_PLAYER_OWNER_ID,
+      PlayerServiceSnapshotSchema,
+      () => Effect.andThen(
+        Deferred.succeed(reached, undefined),
+        Effect.andThen(Deferred.await(resume), Effect.fail('released')),
+      ),
+    ))
+    await Effect.runPromise(Deferred.await(reached))
+
+    state.document.pointerLockElement = null
+    expect(() => state.lockChanged()).not.toThrow()
+
+    Effect.runSync(Deferred.succeed(resume, undefined))
+    await Effect.runPromise(Fiber.await(held))
+    state.frame()
+    expect(state.getPaused()).toBe(true)
   })
 
   it('ignores initial unlocked state and intentional modal or death unlocks', () => {

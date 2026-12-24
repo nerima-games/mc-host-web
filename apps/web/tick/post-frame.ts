@@ -2,12 +2,14 @@ import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, changed, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 
 import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
+import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
+import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -433,6 +435,15 @@ export const runTickPostFrame = (
         if (contents.length > 0) {
           Effect.runSync(spawnDroppedItems(entityManager, contents))
         }
+        // The server owns experience in multiplayer.
+        const { output } = furnace.state
+        if (multiplayer === undefined && output !== undefined) {
+          const vitals = yield* world.vitals.snapshot
+          yield* world.vitals.restore(addVitalsExperience(
+            vitals,
+            ExperienceDelta(furnaceExperience(output.item, output.count, Math.random())),
+          ))
+        }
         furnaceStates.delete(key)
         markSessionDirty()
       }
@@ -469,6 +480,28 @@ export const runTickPostFrame = (
       }
       if (damageResult._tag === 'Damaged' || damageResult._tag === 'Broken') {
         markSessionDirty()
+      }
+    }
+
+    // After the pending mining wear, so a tool is worn before it leaves the inventory.
+    if (frame.dropRequest !== undefined) {
+      const thrown = yield* throwSelectedItem({
+        slotIndex: h5aState.selectedHotbarIndex.get(),
+        storage: yield* world.inventory.storageSnapshot,
+        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+        pose: yield* playerApi.pose,
+        dimension: yield* playerApi.dimension,
+        currentTick: ticksTotal,
+        isSolid: cellSolidity(isGameplayBlockSolid),
+        customNames,
+        enchantedItems,
+        droppedItemMetadata,
+        droppedItemMetadataKey,
+        spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
+      }, frame.dropRequest)
+      if (thrown) {
+        markSessionDirty()
+        renderPlayerUi()
       }
     }
 
@@ -966,7 +999,8 @@ export const runTickPostFrame = (
     } else {
       footstepRuntimeState = initialFootstepRuntimeState()
     }
-    if (looked || moved) markSessionDirty()
+    if (dimensionChanged) markSessionDirty()
+    else if (looked || moved) markSessionDirty('continuous')
     Effect.runSync(Ref.set(gameplayState.targetPosition, postFramePose.feetPosition))
 
     if (attackTriggered && !primaryAttackGestureConsumed) {

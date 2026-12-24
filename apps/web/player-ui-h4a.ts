@@ -20,7 +20,7 @@ import {
   type MiningProgressState,
 } from '@nerima-games/mx-gameplay'
 import type { DeathSite } from './death-marker'
-import { deathDropsFromPlayerStorage } from './player-death'
+import { deathDropsFromPlayerStorage, recordDroppedItemMetadata } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
 import type { PointerStateController } from './pointer-state'
@@ -142,18 +142,7 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     dropped.forEach((entity, index) => {
       const drop = drops[index]
       if (drop === undefined) return
-      context.droppedItemMetadata.set(context.droppedItemMetadataKey(dimension, String(entity.id)), {
-        ...(drop.customName === undefined ? {} : { customName: drop.customName }),
-        ...(drop.enchantments === undefined
-          ? {}
-          : {
-              enchantedItem: {
-                item: drop.item,
-                durability: drop.durability ?? null,
-                enchantments: drop.enchantments,
-              },
-            }),
-      })
+      recordDroppedItemMetadata(context.droppedItemMetadata, context.droppedItemMetadataKey(dimension, String(entity.id)), drop)
     })
   }
   storage.inventory.slots.forEach((_stack, index) => {
