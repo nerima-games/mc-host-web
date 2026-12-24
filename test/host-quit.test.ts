@@ -48,10 +48,15 @@ const makeQuit = (overrides: Partial<Parameters<typeof createHostQuit>[0]> = {})
   const saveSession = vi.fn(() => session.promise)
   const saveSettings = vi.fn(async (_again: boolean): Promise<void> => {})
   const exportWorld = vi.fn(async (): Promise<Result.Result<void, string>> => Result.succeed(undefined))
-  const leave = vi.fn()
+  const page = new EventTarget()
+  // False once a beforeunload listener has asked the browser to confirm.
+  const closes = (): boolean => page.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  const closedFreelyOnLeave: boolean[] = []
+  const leave = vi.fn(() => { closedFreelyOnLeave.push(closes()) })
   const parent = { hidden: true } as unknown as HTMLElement
   const quit = createHostQuit({
     document: {} as Document,
+    window: page as Window,
     parent,
     worldName: () => 'World',
     multiplayer: () => false,
@@ -66,7 +71,7 @@ const makeQuit = (overrides: Partial<Parameters<typeof createHostQuit>[0]> = {})
     cancel: (timer) => { clearTimeout(timer) },
     ...overrides,
   })
-  return { quit, session, saveSession, saveSettings, exportWorld, leave, parent }
+  return { quit, session, saveSession, saveSettings, exportWorld, leave, parent, closes, closedFreelyOnLeave }
 }
 
 const settle = (): Promise<void> => vi.advanceTimersByTimeAsync(0).then(() => {})
@@ -306,6 +311,35 @@ describe('host quit', () => {
     await settle()
     expect(quitView.render).toHaveBeenCalledTimes(calls)
     expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('asks before the page closes from the start until it leaves', async () => {
+    const { quit, session, closes, closedFreelyOnLeave } = makeQuit()
+    expect(closes()).toBe(true)
+
+    quit.start()
+    expect(closes()).toBe(false)
+    await vi.advanceTimersByTimeAsync(SAVE_DEADLINE_MS)
+    expect(closes()).toBe(false)
+    quitView.callbacks?.exportThenQuit()
+    expect(closes()).toBe(false)
+
+    session.resolve()
+    await settle()
+    expect(closedFreelyOnLeave).toEqual([true])
+  })
+
+  it.each<[string, (quit: ReturnType<typeof makeQuit>) => void]>([
+    ['the player leaves without saving', () => quitView.callbacks?.quitWithoutSaving()],
+    ['it is disposed', ({ quit }) => quit.dispose()],
+  ])('stops asking once %s', async (_name, end) => {
+    const made = makeQuit()
+    made.quit.start()
+    await vi.advanceTimersByTimeAsync(SAVE_DEADLINE_MS)
+
+    end(made)
+
+    expect(made.closes()).toBe(true)
   })
 
   it('explains a slow save in the language of the player', () => {

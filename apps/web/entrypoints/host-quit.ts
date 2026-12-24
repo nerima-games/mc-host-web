@@ -81,6 +81,7 @@ export type HostQuit = {
 
 export const createHostQuit = (context: {
   readonly document: Document
+  readonly window: Pick<Window, 'addEventListener' | 'removeEventListener'>
   readonly parent: HTMLElement
   readonly worldName: () => string
   readonly multiplayer: () => boolean
@@ -111,6 +112,9 @@ export const createHostQuit = (context: {
   let saveRunning = false
   let deadline: number | undefined
   let disposed = false
+  // docs/ux 30 §S13: closing the page asks first from the click until the page leaves on its own.
+  const confirmUnload = (event: BeforeUnloadEvent): void => { event.preventDefault() }
+  const stopConfirmingUnload = (): void => { context.window.removeEventListener('beforeunload', confirmUnload) }
 
   const render = (): void => {
     if (state.phase === 'idle' || state.phase === 'leaving') return
@@ -180,7 +184,12 @@ export const createHostQuit = (context: {
         void save(event.type === 'retry')
       }
       if (state.phase === 'exporting') void exportThenLeave()
-      if (state.phase === 'leaving') context.leave()
+      if (state.phase === 'leaving') {
+        stopConfirmingUnload()
+        context.leave()
+      } else {
+        context.window.addEventListener('beforeunload', confirmUnload)
+      }
     }
     render()
   }
@@ -197,6 +206,7 @@ export const createHostQuit = (context: {
     dispose: () => {
       disposed = true
       clearDeadline()
+      stopConfirmingUnload()
     },
   }
 }

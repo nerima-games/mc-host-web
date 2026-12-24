@@ -53,6 +53,10 @@ const timeFailureAfterClick = (page: Page, testId: string): Promise<void> => pag
 
 const failureAfterMs = (page: Page): Promise<unknown> => page.evaluate(() => Reflect.get(window, '__failureAfterMs') as unknown)
 
+// Whether a close or reload would ask the player first.
+const asksBeforeUnload = (page: Page): Promise<boolean> =>
+  page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+
 test.beforeEach(async ({ page }) => {
   await clearDatabase(page)
   await startGameSession(page)
@@ -67,8 +71,10 @@ test('Save and Quit shows the failure 10 seconds after the click and leaves once
   await expect(page.getByTestId('save-quit-button')).toBeVisible()
   await timeFailureAfterClick(page, 'save-quit-button')
   await blockSaves(page)
+  expect(await asksBeforeUnload(page)).toBe(false)
 
   await page.getByTestId('save-quit-button').click()
+  expect(await asksBeforeUnload(page)).toBe(true)
 
   await expect(quitFailure(page)).toContainText(SLOW_SAVE_MESSAGE, { timeout: 15_000 })
   const elapsed = await failureAfterMs(page)
@@ -78,7 +84,9 @@ test('Save and Quit shows the failure 10 seconds after the click and leaves once
     await expect(quitFailure(page).getByTestId(`btn-S13-${action}`)).toBeEnabled()
   }
   await expect(page).toHaveURL(/\?session=e2e/u)
+  expect(await asksBeforeUnload(page)).toBe(true)
 
+  // The page leaves without a dialog: a listener still registered here would keep it.
   await unblockSaves(page)
   await expect(page).toHaveURL('/')
 })

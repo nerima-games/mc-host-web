@@ -421,6 +421,7 @@ const bootGame = async (
   })
   const hostQuit = createHostQuit({
     document,
+    window,
     parent: requireElement('quit-root'),
     worldName: () => sessionMetadata.name,
     multiplayer: () => multiplayer !== undefined,
