@@ -213,7 +213,7 @@ hopperEntry('hopperPowered'),
     const screen = page.locator('[data-screen="S31"]')
     await screen.locator('[data-region="player-hotbar"] [data-interaction-slot="0"]').click()
     await screen.locator('[data-region="chest"] [data-interaction-slot="0"]').click()
-    await expect(screen.getByText('Moved 1 diamond_pickaxe')).toBeVisible()
+    await expect(screen.getByText('Moved 1 ダイヤモンドのつるはし')).toBeVisible()
     await setBlock(page, 'redstone_torch', 9, 63, 8)
     await expect(page.locator('[data-screen="S31"][data-screen-state="dispenserPowered"]')).toBeVisible()
     await freezeScreen(page)

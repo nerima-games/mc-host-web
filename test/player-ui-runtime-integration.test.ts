@@ -157,7 +157,7 @@ describe('H4b player UI runtime input paths', () => {
     harness.elements.inventoryParent.dispatch('click', chestSlot)
 
     expect(harness.state.selectedChest).toEqual({ region: 'chest', slot: 0 })
-    expect(harness.state.chestStatus).toBe('Selected diamond')
+    expect(harness.state.chestStatus).toBe('Selected ダイヤモンド')
 
     harness.elements.inventoryParent.dispatch('click', playerSlot)
 

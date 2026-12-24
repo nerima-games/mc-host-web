@@ -15,6 +15,7 @@ import {
   blockPositionOfPosition,
   blockTypeOfId,
   chunkCoordOfBlock,
+  getDisplayName,
   position,
   PositionAxis,
   propertyOfBlockId,
@@ -1178,6 +1179,8 @@ export const createPlayerUiRuntime = (
   const updateActiveFurnace = (state: FurnaceState): void => {
     if (context.updateActiveFurnaceState(state)) context.markSessionDirty()
   }
+  const itemNameOf = (item: ItemStack['item']): string =>
+    Result.getOrThrow(getDisplayName({ id: item, kind: 'item', language: context.getLanguage() }))
   const activateChestSlot = (target: ChestStorageSlotTarget): void => {
     const activeChestId = context.getActiveChestId()
     if (playerIsDead() || context.getBowInteractionLocked() || activeChestId === undefined) return
@@ -1192,7 +1195,7 @@ export const createPlayerUiRuntime = (
         context.setChestStatus('Slot is empty')
       } else {
         context.setChestSelected(target)
-        context.setChestStatus(`Selected ${stack.item}`)
+        context.setChestStatus(`Selected ${itemNameOf(stack.item)}`)
       }
       renderPlayerUi()
       return
@@ -1274,7 +1277,7 @@ export const createPlayerUiRuntime = (
       context.copyItemMetadata(sourceMetadataKey, destinationMetadataKey)
       if (remainingSource == null) context.deleteItemMetadata(sourceMetadataKey)
       context.setChestSelected(undefined)
-      context.setChestStatus(`Moved ${String(result.count)} ${result.item}`)
+      context.setChestStatus(`Moved ${String(result.count)} ${itemNameOf(result.item)}`)
       context.markSessionDirty()
     } else if (result._tag === 'ContainerNotFound') {
       context.setActiveChestId(undefined)
