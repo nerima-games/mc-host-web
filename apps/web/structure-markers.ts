@@ -71,8 +71,11 @@ export type StructureChunkLoader = (
   coord: ChunkCoord,
 ) => Effect.Effect<void, StructureChunkLoadFailure>
 
+// `initializeBonusChest` fills this one, and only in a world created with it.
+const BONUS_CHEST_LOOT = 'bonus-chest'
+
 /**
- * Loads a chunk, and fills its stronghold chests when the chunk is new to this
+ * Loads a chunk, and fills its structure chests when the chunk is new to this
  * world. A saved chunk was filled when it was generated, so it is left alone.
  */
 export const makeStructureChunkLoader = (dependencies: {
@@ -83,7 +86,7 @@ export const makeStructureChunkLoader = (dependencies: {
 }): StructureChunkLoader => (context, coord) =>
   Effect.gen(function* () {
     const { dimension } = context
-    if (dimension !== 'overworld' || dependencies.isMultiplayer() || dependencies.hasSavedChunk(dimension, coord)) {
+    if (dependencies.isMultiplayer() || dependencies.hasSavedChunk(dimension, coord)) {
       yield* context.chunkStore.load(coord)
       return
     }
@@ -92,7 +95,7 @@ export const makeStructureChunkLoader = (dependencies: {
     dependencies.markSessionDirty()
     const { naturalStructureMarkers } = yield* decodeMarkedChunk(yield* context.chunkStore.load(coord))
     for (const marker of naturalStructureMarkers) {
-      if (marker.kind !== 'loot-chest' || marker.structureKind !== 'stronghold') continue
+      if (marker.kind !== 'loot-chest' || marker.lootTable === BONUS_CHEST_LOOT) continue
       const name = yield* Effect.fromResult(structureLootName(marker.lootTable))
       const seed = yield* Effect.fromResult(structureLootSeed(
         `${marker.structureId}:${String(marker.x)}:${String(marker.y)}:${String(marker.z)}`,

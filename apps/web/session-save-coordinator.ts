@@ -85,8 +85,8 @@ export type SessionSaveCoordinatorOptions<State> = {
   readonly publish: (publication: SessionSavePublication<State>, captured: ReadonlyArray<ChunkArchiveEntry>) => Promise<void>
   readonly onPublished?: (generation: number) => void
   /**
-   * Runs once, after the first successful publication; the next one waits for
-   * it. A rejection is logged, not reported as a failed save.
+   * Runs once, after the second successful publication; the save after it waits
+   * for it. A rejection is logged, not reported as a failed save.
    */
   readonly sweep?: () => Promise<void>
   readonly onFailure?: (error: unknown) => void
@@ -130,6 +130,8 @@ export const sessionSaveFailureMessage = (error: unknown): string => {
   return SESSION_SAVE_FAILURE_MESSAGE
 }
 
+const SWEEP_AFTER_PUBLICATIONS = 2
+
 export const createSessionSaveCoordinator = <State>(
   options: SessionSaveCoordinatorOptions<State>,
 ): SessionSaveCoordinator<State> => {
@@ -141,6 +143,7 @@ export const createSessionSaveCoordinator = <State>(
   let saveRunning = false
   let savePending = false
   let pendingSweep = options.sweep
+  let publications = 0
   let saveWaiters: Array<{ readonly resolve: () => void; readonly reject: (error: unknown) => void }> = []
 
   const retainChunk = ({ dimension, chunk }: DimensionChunk): void => {
@@ -196,6 +199,7 @@ export const createSessionSaveCoordinator = <State>(
     await options.publish(publication, entries)
 
     options.archive.markSaved(entries)
+    publications += 1
     knownKeys = new Set(entries.map(keyOf))
     for (const [key, version] of retainedCapture) {
       if (retainedVersions.get(key) === version) retainedVersions.delete(key)
@@ -224,7 +228,7 @@ export const createSessionSaveCoordinator = <State>(
         try {
           await publishOnce()
           for (const waiter of batch) waiter.resolve()
-          await sweepOnce()
+          if (publications >= SWEEP_AFTER_PUBLICATIONS) await sweepOnce()
         } catch (error: unknown) {
           options.onFailure?.(error)
           for (const waiter of batch) waiter.reject(error)

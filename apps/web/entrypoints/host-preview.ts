@@ -15,9 +15,8 @@ type HostPreviewContext = {
   readonly frameBoundary: FrameBoundary<never>
   readonly inbound: MultiplayerStages['multiplayerInboundStage']
   readonly outbound: MultiplayerStages['multiplayerOutboundStage']
-  readonly drainMultiplayerInbound: () => void
+  readonly drainMultiplayerInbound: () => Effect.Effect<void>
   readonly drainCraftingInbound: () => void
-  readonly drainBrewingInbound: () => void
   readonly drainAnvilInbound: () => void
   readonly drainEnchantingInbound: () => void
   readonly drainPlayerDamageInbound: () => void
@@ -56,9 +55,8 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
         if (inbound !== undefined && outbound !== undefined) {
           context.frameBoundary.enqueue(Effect.gen(function* () {
             yield* inbound.run(DeltaTimeSecs(0)).pipe(Effect.provide(BrowserClockLayer))
-            context.drainMultiplayerInbound()
+            yield* context.drainMultiplayerInbound()
             context.drainCraftingInbound()
-            context.drainBrewingInbound()
             context.drainAnvilInbound()
             context.drainEnchantingInbound()
             context.drainPlayerDamageInbound()
