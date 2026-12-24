@@ -10,7 +10,7 @@ type DropSnapshot = {
 
 const DEATH_DROPS = ['oak_planks', 'potato', 'stone_pickaxe', 'torch']
 
-// Untagged: the audit also needs the icon seen on screen, which nothing here observes yet.
+// Untagged: RN7-item-entities-drawn.e2e.ts sees the entities on screen.
 test('dropped stacks reach the renderer with their own item', async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
