@@ -162,7 +162,7 @@ const testMadeEntities = (
 
 const SAVE_STORE_NAME = 'saves'
 // One above the session format this build writes (SESSION_FORMAT_VERSION).
-const NEWER_SESSION_FORMAT_VERSION = 22
+const NEWER_SESSION_FORMAT_VERSION = 23
 
 const sessionHeadKey = (sessionId: string): string =>
   `mc-compose/session/${encodeURIComponent(sessionId)}/head`
@@ -914,34 +914,12 @@ test('reopens a world from its checkpoint when the latest save is unreadable', {
   expect(faults.consoleErrors).toEqual([])
 })
 
-// The message the Save and Quit handler wrote before #45's typed messages.
+// The message Save and Quit showed for every failure before #45's typed messages.
 const GENERIC_SAVE_FAILURE_MESSAGE = 'Save failed. Your world is still open; please try again.'
 
-// Clicks Save and Quit with every text written to the pause error line
-// recorded from before the click. The autosave keeps running while paused and
-// can overwrite the line, so the final text alone cannot show what the Save and
-// Quit handler wrote. With `armFault`, the storage write fault is armed in the
-// same evaluation, so no autosave runs between arming and the click.
-const clickSaveQuitRecordingErrors = (page: Page, armFault: boolean): Promise<void> =>
-  page.evaluate((arm) => {
-    const errorLine = document.querySelector('[data-pause-error]')
-    if (errorLine === null) throw new Error('missing pause error line')
-    const button = document.querySelector<HTMLButtonElement>('[data-testid="save-quit-button"]')
-    if (button === null) throw new Error('missing save-quit button')
-    const texts: Array<string> = []
-    ;(globalThis as unknown as { pauseErrorTexts: Array<string> }).pauseErrorTexts = texts
-    new MutationObserver(() => { texts.push(errorLine.textContent ?? '') })
-      .observe(errorLine, { childList: true, characterData: true, subtree: true })
-    if (arm) {
-      ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
-    }
-    button.click()
-  }, armFault)
-
-// The non-empty texts written to the pause error line since the click.
-const recordedPauseErrors = async (page: Page): Promise<ReadonlyArray<string>> =>
-  (await page.evaluate(() => [...(globalThis as unknown as { pauseErrorTexts: Array<string> }).pauseErrorTexts]))
-    .filter((text) => text !== '')
+// The crash screen keeps its own hidden copy of the quit screen.
+const quitFailure = (page: Page) =>
+  page.locator('[data-screen="S13"][data-screen-state="failed"]').filter({ visible: true })
 
 test('keeps the world open with the storage message when Save and Quit cannot write', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
@@ -954,19 +932,21 @@ test('keeps the world open with the storage message when Save and Quit cannot wr
   await waitForStoredRecord(page, sessionHeadKey(sessionId))
   await openPauseMenu(page)
 
-  const saveQuitButton = page.getByTestId('save-quit-button')
-  // The fault stays armed until this Save and Quit is seen failing, so an
-  // autosave already waiting to write cannot use it up first.
-  await clickSaveQuitRecordingErrors(page, true)
-  await expect(saveQuitButton).not.toHaveAttribute('aria-busy', 'true')
-  await expect(page.locator('[data-pause-error]')).toHaveText(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
-  const written = await recordedPauseErrors(page)
-  expect(written).not.toContain(GENERIC_SAVE_FAILURE_MESSAGE)
-  expect(written.at(-1)).toBe(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
+  // Armed and clicked in one evaluation, so no autosave fails in between. The
+  // fault stays armed until this Save and Quit is seen failing, so an autosave
+  // already waiting to write cannot use it up first.
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="save-quit-button"]')
+    if (button === null) throw new Error('missing save-quit button')
+    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
+    button.click()
+  })
+  await expect(quitFailure(page)).toContainText(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
+  await expect(quitFailure(page)).not.toContainText(GENERIC_SAVE_FAILURE_MESSAGE)
   await expect(page).toHaveURL(new RegExp(`\\?session=${sessionId}$`, 'u'))
   await setStorageWriteFault(page, false)
 
-  await saveQuitButton.click()
+  await quitFailure(page).getByTestId('btn-S13-retry').click()
   await expect(page).toHaveURL('/')
   expect(faults.pageErrors).toEqual([])
 })
@@ -991,14 +971,10 @@ test('keeps the world open with the incompatible-save message when Save and Quit
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'failed', { timeout: 7_000 })
   }).toPass({ timeout: 30_000 })
   expect((await requireStoredRecord(page, sessionHeadKey(sessionId))).envelope.version).toBe(NEWER_SESSION_FORMAT_VERSION)
-  const saveQuitButton = page.getByTestId('save-quit-button')
-  await clickSaveQuitRecordingErrors(page, false)
+  await page.getByTestId('save-quit-button').click()
 
-  await expect(saveQuitButton).not.toHaveAttribute('aria-busy', 'true')
-  await expect(page.locator('[data-pause-error]')).toHaveText(SESSION_SAVE_INCOMPATIBLE_MESSAGE)
-  const written = await recordedPauseErrors(page)
-  expect(written).not.toContain(GENERIC_SAVE_FAILURE_MESSAGE)
-  expect(written.at(-1)).toBe(SESSION_SAVE_INCOMPATIBLE_MESSAGE)
+  await expect(quitFailure(page)).toContainText(SESSION_SAVE_INCOMPATIBLE_MESSAGE)
+  await expect(quitFailure(page)).not.toContainText(GENERIC_SAVE_FAILURE_MESSAGE)
   await expect(page).toHaveURL(new RegExp(`\\?session=${sessionId}$`, 'u'))
   // No save replaced the newer head while the test wrote it.
   expect((await requireStoredRecord(page, sessionHeadKey(sessionId))).envelope.version).toBe(NEWER_SESSION_FORMAT_VERSION)

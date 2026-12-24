@@ -4,7 +4,7 @@ import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { decodeRenderEntities, resolveEntityModel } from '@nerima-games/mc-render'
 import { VehicleSchema } from '@nerima-games/mc-sim'
 import { createHostHotDispose } from '../apps/web/entrypoints/host-boot'
-import { LivingEntityState, PlayerName, PrimedTntEntityState, WorldId } from '@nerima-games/mx-multiplayer'
+import { ItemDropEntityState, LivingEntityState, PlayerName, PrimedTntEntityState, WorldId } from '@nerima-games/mx-multiplayer'
 import {
   createPlayerSessionRuntime,
   installPlayerLifecycle,
@@ -192,6 +192,35 @@ describe('player session runtime', () => {
     for (const kind of kinds) {
       expect(Result.isSuccess(resolveEntityModel(kind)), `unresolved kind: ${kind}`).toBe(true)
     }
+  })
+
+  it('names the item of each dropped stack and omits one the renderer cannot decode', () => {
+    const drop = (entityId: string, item: string) => [entityId, Schema.decodeUnknownSync(ItemDropEntityState)({
+      _tag: 'item-drop', entityId, at: { x: 3, y: 65, z: 4 }, stack: { item, count: 1 },
+    })] as const
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getLocalEntities: () => [
+        {
+          id: 'item:torch',
+          kind: 'dropped_item',
+          feetPosition: point(1, 65, 2),
+          behaviour: { _tag: 'DroppedItem', item: 'torch', count: 2, durability: null },
+        },
+        { id: 'zombie:1', kind: 'zombie', feetPosition: point(1, 65, 2), behaviour: undefined },
+      ],
+      getAuthoritativeEntities: () => [drop('drop:known', 'potato'), drop('drop:unknown', 'not_an_item')],
+    }))
+    const projection = runtime.entityRenderProjection()
+    if (Result.isFailure(projection)) throw new Error('entity projection failed')
+
+    expect(projection.success.map(({ id, itemId }) => [id, itemId])).toEqual([
+      ['item:torch', 'torch'],
+      ['zombie:1', undefined],
+      ['authoritative:drop:known', 'potato'],
+      ['authoritative:drop:unknown', undefined],
+    ])
+    expect(projection.success.filter((entity) => 'itemId' in entity)).toHaveLength(2)
+    expect(Result.isSuccess(decodeRenderEntities(projection.success))).toBe(true)
   })
 
   it('normalizes vehicle yaw into the renderer angle range when projecting entities', () => {

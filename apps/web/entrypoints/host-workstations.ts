@@ -45,6 +45,7 @@ import {
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 
 import { decodeProjectedEnchantedItem } from '../enchanted-item-state'
+import { itemDisplayNameOptionsFor } from '../item-icons'
 import type { ItemMetadataStore } from '../item-metadata-store'
 import { type MultiplayerClientApi } from '../multiplayer-client'
 import type { OwnerBackedInventory, OwnerBackedPlayer } from '../owner-backed-services'
@@ -378,7 +379,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         offhand: undefined,
         crafting: undefined,
         mergeableSlotIndices: undefined,
-      }),
+      }, itemDisplayNameOptionsFor(context.getLanguage())),
     }))
     const collect = host.querySelector<HTMLButtonElement>('[data-brewing-operation="collect-bottle"]')
     if (collect !== null) collect.disabled = brewing.brewProgressSecs > 0

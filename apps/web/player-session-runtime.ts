@@ -1,5 +1,6 @@
 import { Effect, Result, Schema } from 'effect'
 import {
+  isItemType,
   PositionAxis,
   position as worldPosition,
   type CoordinateConversionFailure,
@@ -14,6 +15,7 @@ import {
   MobAnimationInputSchema,
   type RenderEntity,
 } from '@nerima-games/mc-render'
+import { isDroppedItemBehaviour } from '@nerima-games/mx-gameplay'
 import type { AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import type { RemotePlayer } from './multiplayer-client'
 import type { PersistedVillager, SessionPosition } from './session-persistence'
@@ -84,7 +86,10 @@ type LocalEntityProjection = Readonly<{
   id: string
   kind: string
   feetPosition: Position
+  behaviour?: unknown
 }>
+
+const renderedItem = (item: string): Pick<RenderEntity, 'itemId'> => (isItemType(item) ? { itemId: item } : {})
 
 // Runtime projectile and wither descriptors carry plain string ids; the projection
 // decodes each one into the renderer's identifier like every other entity.
@@ -166,6 +171,9 @@ export const createPlayerSessionRuntime = (
           kind: catalogRenderKind(entity.kind),
           feetPosition: entity.feetPosition,
           category: entity.kind === 'dropped_item' ? 'item' : 'hostile',
+          ...(entity.kind === 'dropped_item' && isDroppedItemBehaviour(entity.behaviour)
+            ? renderedItem(entity.behaviour.item)
+            : {}),
         } satisfies RenderEntity)),
         ...context.getAuthoritativeEntities().map(([, entity]) => ({
           id: renderEntityId(`authoritative:${String(entity.entityId)}`),
@@ -180,6 +188,7 @@ export const createPlayerSessionRuntime = (
                   : 'dropped_item',
           feetPosition: entity.at,
           category: entity._tag === 'item-drop' || entity._tag === 'arrow' ? 'item' as const : 'hostile' as const,
+          ...(entity._tag === 'item-drop' ? renderedItem(entity.stack.item) : {}),
         } satisfies RenderEntity)),
         ...context.getProjectileEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getEyeOfEnderEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),

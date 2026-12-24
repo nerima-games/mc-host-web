@@ -3,7 +3,16 @@ import { gunzipSync } from 'node:zlib'
 
 import { describe, expect, it } from '@effect/vitest'
 import { blockIdOf } from '@nerima-games/mc-kernel'
-import { encodeSave, SaveKey, StoragePort, type SaveEnvelope, type StorageService } from '@nerima-games/mc-save'
+import {
+  encodeSave,
+  SaveFormatName,
+  SaveFormatVersion,
+  SaveKey,
+  sealSaveEnvelope,
+  StoragePort,
+  type SaveEnvelope,
+  type StorageService,
+} from '@nerima-games/mc-save'
 import { blockIndex, CHUNK_FORMAT, CHUNK_SIZE_XZ, type Chunk, type ChunkSource, type NaturalStructureChunk } from '@nerima-games/mc-worldgen'
 import { Effect, Layer, Option, Result } from 'effect'
 
@@ -11,6 +20,7 @@ import {
   listSessionEntries,
   makeSessionChunkSource,
   openSession,
+  SESSION_FORMAT_NAME,
   toStoredSessionState,
 } from '../apps/web/session-persistence'
 
@@ -101,4 +111,30 @@ describe('a world saved at session format v20', () => {
       { ...village, x: 340, y: 87, z: 847, kind: 'loot-chest', lootTable: 'village' },
     ])
   }).pipe(Effect.provide(fixtureStorage)))
+})
+
+// v21 added the difficulty to the v20 payload and changed nothing else.
+const v21Payload = storedHead.payload as { readonly metadata: object; readonly chunks: object[] }
+const v21Head = Result.getOrThrow(sealSaveEnvelope({
+  format: SaveFormatName(SESSION_FORMAT_NAME),
+  version: SaveFormatVersion(21),
+  payload: { ...v21Payload, metadata: { ...v21Payload.metadata, difficulty: 'hard' } },
+}))
+const v21Records = new Map(records).set(`mc-compose/session/${SESSION_ID}/head`, v21Head)
+const v21Storage = Layer.succeed(StoragePort, {
+  ...storage,
+  get: (key) => Effect.succeed(Option.fromNullishOr(v21Records.get(key))),
+  readBatch: (keys) => Effect.succeed(keys.map((key) => Option.fromNullishOr(v21Records.get(key)))),
+})
+
+describe('a world saved at session format v21', () => {
+  it.effect('opens from its live revision with its difficulty, state and chunks', () => Effect.gen(function* () {
+    const opened = yield* openFixture
+    expect(opened._tag).toBe('Live')
+    expect(opened.head.metadata).toEqual({ ...v21Payload.metadata, difficulty: 'hard' })
+    expect(Result.getOrThrow(toStoredSessionState(opened.head.state))).toMatchObject(storedState)
+    expect(opened.head.chunks).toMatchObject(v21Payload.chunks)
+    const { chunks } = yield* makeSessionChunkSource(opened.head, 'overworld', noGeneration)
+    expect(chunks).toHaveLength(opened.head.chunks.length)
+  }).pipe(Effect.provide(v21Storage)))
 })

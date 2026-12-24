@@ -149,6 +149,7 @@ export type H5bPostFrameContext = {
     minimumHealthPoints?: import('@nerima-games/mc-kernel').EntityHealthPoints,
     mitigation?: import('../player-ui-runtime').PlayerDamageMitigation,
   ) => void
+  readonly notify: import('../entrypoints/host-notifications').HostNotifications['push']
   readonly alignActiveDimension: (dimension: import('../session-persistence').SessionState['dimension']) => boolean
   readonly resetSimState: (physicsEnabled: boolean) => void
   readonly resolveFallDamage: typeof import('@nerima-games/mx-gameplay').resolveFallDamage

@@ -1,10 +1,12 @@
 import type { HostFishingState } from './host-fishing'
+import type { HostQuit } from './host-quit'
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
-import { peekResidentChunks, saveSession, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
+import { peekResidentChunks, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { ChunkArchive } from '../chunk-archive'
+import { createSessionPublisher } from '../session-publisher'
 import type { DimensionChunkContext } from '../chunk-streaming'
 import { createSessionSaveCoordinator, type SessionSaveCoordinator, type ResidentChunk, type SessionSavePublication, type snapshotOwnedSessionState } from '../session-save-coordinator'
 import { exportSessionSnapshot, worldExportFailureMessage } from '../world-export'
@@ -54,23 +56,33 @@ export const createHostSessionSave = (context: {
   readonly sessionMetadata: () => SessionMetadata
   readonly storageContext: PlatformAdapters['storageContext']
   readonly runStorage: PlatformAdapters['runStorage']
+  /** The live revision the page opened; `undefined` makes the next save write every chunk. */
+  readonly baseRevision: string | undefined
+  readonly quit: Pick<HostQuit, 'progress' | 'saving'>
   /** Runs once, after the first save of this page succeeds. */
   readonly onFirstPublished?: () => void
 }): SessionSaveCoordinator<SessionState> => {
   let onFirstPublished = context.onFirstPublished
+  const publish = createSessionPublisher({
+    sessionId: context.sessionId,
+    metadata: context.sessionMetadata,
+    baseRevision: context.baseRevision,
+    storageContext: context.storageContext,
+    runStorage: context.runStorage,
+    newRevision: () => crypto.randomUUID(),
+    onProgress: (chunk, total) => {
+      context.onProgress?.(chunk, total)
+      context.quit.progress(chunk, total)
+    },
+    // Save and Quit waits on the save, so it takes longer slices; 100 ms stays under the 200 ms long-task limit.
+    yieldBudgetMillis: () => context.quit.saving() ? 100 : 2,
+  })
   return createSessionSaveCoordinator<SessionState>({
     archive: context.archive,
     snapshotResidents: () => peekHostResidents(context.dimensionContexts()),
     currentGeneration: context.currentGeneration,
     snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
-    publish: ({ state, chunks }) => context.runStorage(Effect.provide(saveSession({
-      sessionId: context.sessionId,
-      revision: crypto.randomUUID(),
-      metadata: context.sessionMetadata(),
-      state,
-      chunks,
-      ...(context.onProgress === undefined ? {} : { onProgress: context.onProgress }),
-    }), context.storageContext)).then(() => undefined),
+    publish: ({ state }, captured) => publish(state, captured),
     onPublished: (generation) => {
       advanceHostSavedGeneration(context.savedGeneration, generation)
       onFirstPublished?.()
