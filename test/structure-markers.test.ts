@@ -103,13 +103,15 @@ describe('stronghold chests', () => {
   it('are not refilled once the chunk is saved', async () => {
     const world = await chestWorld()
     await world.load()
-    await Effect.runPromise(world.inventory.drainContainer('overworld', CHEST))
+    const filled = await world.chest()
+    if (filled === null) throw new Error('the chest was not filled')
+    expect(await Effect.runPromise(world.inventory.drainContainer(filled.id))).toMatchObject({ _tag: 'Drained' })
     await Effect.runPromise(world.store.unload(STRONGHOLD_CHUNK))
     world.saved.add('overworld')
 
     await world.load()
 
-    expect(await world.chest()).toBeUndefined()
+    expect(await world.chest()).toBeNull()
   })
 
   it('keep the contents a container already has', async () => {
