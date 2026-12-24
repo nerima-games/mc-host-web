@@ -45,6 +45,7 @@ test.describe('with items in the hotbar', () => {
   test('the hand draws another object for each kind of held item', { tag: '@audit:RN4/first-person-hand' }, async ({ page }, testInfo) => {
     await startGameSession(page, `hand-${crypto.randomUUID()}`)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
     const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
     const x = Math.floor(pose.feetPosition.x / 16) * 16 + 8
     const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8

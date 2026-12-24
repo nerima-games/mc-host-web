@@ -5,6 +5,7 @@ export const READ_ONLY_QA = [
   'perf.gpu',
   'perf.adaptive',
   'perf.graphics',
+  'hitFeedback.snapshot',
   'render.snapshotLighting',
   'gameplay.snapshot',
   'gameplay.autopilotObservation',
