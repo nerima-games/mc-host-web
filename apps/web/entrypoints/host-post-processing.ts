@@ -27,11 +27,11 @@ void main() {
 `
 }
 
+/** three compiles one program per output colour space, so the canvas keeps the shader without the conversion's cost. */
 class WorldShaderMaterial extends THREE.ShaderMaterial {
-  constructor(parameters?: THREE.ShaderMaterialParameters) {
-    super(parameters?.fragmentShader === undefined
-      ? parameters
-      : { ...parameters, fragmentShader: withOutputColor(parameters.fragmentShader) })
+  override onBeforeCompile(program: THREE.WebGLProgramParametersWithUniforms): void {
+    if (program.outputColorSpace === THREE.SRGBColorSpace) return
+    program.fragmentShader = withOutputColor(program.fragmentShader)
   }
 }
 

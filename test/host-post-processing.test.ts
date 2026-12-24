@@ -24,10 +24,20 @@ describe('world shaders under post-processing', () => {
     expect(() => withOutputColor('uniform sampler2D uRefractionMap;\nvoid main() { gl_FragColor = texture(uRefractionMap, uv); }')).toThrow('refraction map')
   })
 
-  it('stays a shader material of three, and a copy is converted once', () => {
-    const material = new worldThree.ShaderMaterial({ fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' })
+  it('converts for a linear target and leaves the shader alone for the canvas, in a copy too', () => {
+    const { fragmentShader } = chunkShaderSource()
+    const material = new worldThree.ShaderMaterial({ fragmentShader })
     expect(material).toBeInstanceOf(THREE.ShaderMaterial)
-    expect(material.clone().fragmentShader).toBe(material.fragmentShader)
+    const compiled = (of: THREE.Material, outputColorSpace: string): string => {
+      const program = { fragmentShader, outputColorSpace }
+      Reflect.apply(of.onBeforeCompile, of, [program])
+      return program.fragmentShader
+    }
+    for (const of of [material, material.clone()]) {
+      expect(of.fragmentShader).toBe(fragmentShader)
+      expect(compiled(of, THREE.SRGBColorSpace)).toBe(fragmentShader)
+      expect(compiled(of, THREE.LinearSRGBColorSpace)).toBe(withOutputColor(fragmentShader))
+    }
     material.dispose()
   })
 })
