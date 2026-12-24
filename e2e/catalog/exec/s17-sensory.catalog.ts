@@ -447,8 +447,8 @@ test.describe('reduced motion', () => {
     await record(testInfo, 'view', { fovScales: scales, heightRange: Math.max(...heights) - Math.min(...heights), settings })
     // 00-foundations section 10: "reduce motion" stops the view from moving on its own.
     expect.soft(scales, 'field of view scales while sprinting').toEqual([1])
-    // 30-screens-interrupt S12, screen tab.
-    for (const label of ['歩くときの画面の揺れ', '視野角']) expect.soft(settings, `the settings offer ${label}`).toContain(label)
+    // 30-screens-interrupt S12, screen tab. The screen follows the browser's language.
+    for (const label of [/歩くときの画面の揺れ|View bobbing/i, /視野角|Field of view/i]) expect.soft(settings, `the settings offer ${String(label)}`).toMatch(label)
     expect(testInfo.errors).toEqual([])
     notJudged('the sway amplitude and any motion the renderer adds by itself (no read-only observation of the camera, and no document gives an amplitude)')
   })
@@ -595,8 +595,9 @@ test('extra 15: a newcomer reaches the first log', { tag: '@catalog:extra/15' },
     await autoStartSessions(page)
     await page.goto('/')
     await page.locator('[data-menu-entry="single-player"]').click()
+    await page.locator('[data-menu-action="new-world"]').click()
     await page.locator('[data-mx-ui="menu-world-name"]').fill('First minute')
-    await page.locator('[data-mx-ui="menu-create-world"]').click()
+    await page.locator('[data-menu-action="confirm"]').click()
     await page.waitForFunction(() => Number(document.body.getAttribute('data-frames')) > 0, undefined, { timeout: 120_000 })
     const driver = driveNovice(page, await novicePhrases(), progress).then(() => 'the newcomer finished', (error: unknown) => `the newcomer stopped: ${String(error).slice(0, 300)}`)
     // Twice the limit: long enough to see whether the newcomer is late or lost.
