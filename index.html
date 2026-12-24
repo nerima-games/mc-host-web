@@ -137,17 +137,39 @@
         min-height: 100vh;
         max-height: 100vh;
         overflow-y: auto;
-        display: grid;
-        place-items: center;
-        padding: 24px;
         box-sizing: border-box;
-        background:
-          radial-gradient(circle at 20% 20%, rgba(82, 122, 72, 0.22), transparent 36%),
-          linear-gradient(155deg, #182018, #0c100d 58%, #14110d);
+        background: #0c100d;
       }
 
-      #main-menu-root {
-        width: min(520px, 100%);
+      /* mx-ui sizes and scrolls each screen by itself; here one scroller holds
+         the screen and the controls guide below it. */
+      #main-menu-root > [data-screen] {
+        height: auto !important;
+        min-height: 100vh !important;
+        overflow-y: visible !important;
+      }
+
+      #title-screen > :not(#main-menu-root) {
+        margin: 24px;
+      }
+
+      #title-screen > #title-status {
+        position: fixed;
+        inset: 16px 16px auto;
+        z-index: 1;
+        margin: 0 auto;
+        width: fit-content;
+        max-width: min(640px, 100%);
+        box-sizing: border-box;
+        padding: 10px 16px;
+        border: 2px solid #0a0b0e;
+        background: rgba(18, 20, 26, 0.95);
+        color: #f2efe6;
+        font-size: 14px;
+      }
+
+      #title-screen > #title-status:empty {
+        display: none;
       }
 
       #multiplayer-join {
@@ -624,15 +646,11 @@
         pointer-events: auto;
       }
 
-      /* mx-ui keeps the loading screen up for a minimum time even after the
-         world is ready, so it must not take clicks meant for the game. */
-      #loading-root [data-mx-ui="loading"] {
+      /* The world waits behind the loading screen until its start button. */
+      #loading-root > [data-mx-ui="S04"] {
         position: fixed;
         inset: 0;
         z-index: 40;
-        display: grid;
-        place-content: center;
-        pointer-events: none;
       }
 
       #inventory-root {

@@ -112,6 +112,16 @@ export const keepMultiplayerQuery = (href: string, search: string): string => {
   return kept.size === 0 ? href : `${href}&${kept.toString()}`
 }
 
+const SERVER_SESSION_PREFIX = 'mp--'
+
+/** One server keeps one session; a named world never gets two hyphens after its slug. */
+export const serverSessionId = (host: string): string => {
+  const encoded = host.toLowerCase().replace(/[^a-z0-9]/gu, (character) => `-${(character.codePointAt(0) ?? 0).toString(16)}-`)
+  return `${SERVER_SESSION_PREFIX}${encoded}`.slice(0, MAX_SESSION_ID_LENGTH)
+}
+
+export const isServerSessionId = (sessionId: string): boolean => sessionId.startsWith(SERVER_SESSION_PREFIX)
+
 export const createUniqueSessionId = (
   worldName: string,
   existingIds: Iterable<string>,

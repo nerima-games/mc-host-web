@@ -2,7 +2,7 @@ import { namespacedKey } from './storage-namespace'
 
 const LOCK_PREFIX = namespacedKey('world:')
 
-type WorldLocks = Pick<LockManager, 'request' | 'query'>
+export type WorldLocks = Pick<LockManager, 'request' | 'query'>
 
 /** Browsers expose `navigator.locks` only in a secure context. */
 export const worldLocksOf = (navigator: { readonly locks?: LockManager }): WorldLocks | undefined => navigator.locks
@@ -30,4 +30,21 @@ export const readWorldsOpenElsewhere = async (locks: WorldLocks | undefined): Pr
     console.warn('[mc-compose] worlds open in other tabs could not be read', error)
     return new Set()
   }
+}
+
+/** Runs `task` while no other tab can open the world; `false` when one already has it open. */
+export const withClosedWorld = async (
+  locks: WorldLocks | undefined,
+  sessionId: string,
+  task: () => Promise<void>,
+): Promise<boolean> => {
+  if (locks === undefined) {
+    await task()
+    return true
+  }
+  return locks.request(`${LOCK_PREFIX}${sessionId}`, { ifAvailable: true }, async (lock) => {
+    if (lock === null) return false
+    await task()
+    return true
+  })
 }

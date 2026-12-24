@@ -4,9 +4,11 @@ import {
   createSessionHref,
   createUniqueSessionId,
   keepMultiplayerQuery,
+  isServerSessionId,
   multiplayerHref,
   readSessionId,
   readSessionRoute,
+  serverSessionId,
   sessionHref,
   sessionIdFromSearch,
 } from '../apps/web/session-navigation'
@@ -151,6 +153,20 @@ describe('session navigation', () => {
       .toMatchObject({ metadata: { name: name128 } })
     expect(readSessionRoute(`?session=world-123&create=1&name=${name129}&mode=survival`))
       .toBeUndefined()
+  })
+
+  it('gives each server one session id that no named world can have', () => {
+    const hosts = ['localhost:8787', 'localhost-8787', 'play.example.com', 'play-example.com', '[::1]:8787']
+    const ids = hosts.map(serverSessionId)
+    expect(new Set(ids).size).toBe(hosts.length)
+    for (const id of [...ids, serverSessionId('a.'.repeat(100))]) {
+      expect(readSessionId(`?session=${id}`)).toBe(id)
+      expect(isServerSessionId(id)).toBe(true)
+    }
+    expect(serverSessionId('Play.Example.com')).toBe(serverSessionId('play.example.com'))
+    for (const name of ['mp', 'mp--', 'MP  x']) {
+      expect(isServerSessionId(createUniqueSessionId(name, [], () => '123e4567-e89b-12d3-a456-426614174000'))).toBe(false)
+    }
   })
 
   it('retries random ids that already exist', () => {
