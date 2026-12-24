@@ -1,7 +1,7 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import { EnchantmentLevel } from '@nerima-games/mc-kernel'
-import { itemStack, totalExperienceAtLevel, type InventoryServiceApi, type ItemStack, type PlayerStorage } from '@nerima-games/mc-sim'
+import { ExperienceLevel, itemStack, totalExperienceAtLevel, type InventoryServiceApi, type ItemStack, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { SlotView } from '@nerima-games/mx-ui'
 
 import { mendingBook } from './fixtures/enchanted-book'
@@ -65,7 +65,7 @@ describe('a book on the anvil', () => {
     readonly multiplayer?: boolean
     readonly prepare?: (harness: PlayerUiRuntimeHarness) => void
   }) => {
-    const totalExperience = totalExperienceAtLevel(START_LEVEL)
+    const totalExperience = totalExperienceAtLevel(ExperienceLevel(START_LEVEL))
     const restoreVitalsAtExperience = vi.fn(() => Result.succeed(undefined))
     const harness: PlayerUiRuntimeHarness = createPlayerUiRuntimeHarness({
       worldInventory: {
@@ -132,7 +132,7 @@ describe('a book on the anvil', () => {
     })
     expect(anvil.harness.context.customNames.get('0')).toBe('Digger')
     expect(anvil.harness.context.deleteItemMetadata).toHaveBeenCalledWith('5')
-    expect(anvil.restoreVitalsAtExperience).toHaveBeenCalledWith(totalExperienceAtLevel(START_LEVEL - 2))
+    expect(anvil.restoreVitalsAtExperience).toHaveBeenCalledWith(totalExperienceAtLevel(ExperienceLevel(START_LEVEL - 2)))
     expect(anvil.harness.context.setAnvilStatus).toHaveBeenLastCalledWith('Item enchanted')
     expect(anvil.harness.context.markSessionDirty).toHaveBeenCalled()
   })
