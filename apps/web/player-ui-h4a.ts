@@ -132,12 +132,10 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     enchantedItems: Object.fromEntries(context.enchantedItems),
   })
   const summary = {
-    dimension: context.getPlayerDimension(),
     items: drops.reduce((total, drop) => total + drop.count, 0),
     kinds: new Set(drops.map((drop) => drop.item)).size,
     lostLevels: context.getExperienceLevel(),
   }
-  let dropIds: ReadonlyArray<string> = []
   if (drops.length > 0) {
     const dropped = context.spawnDroppedItems(drops.map(({ customName: _customName, enchantments: _enchantments, ...drop }) => ({
       ...drop,
@@ -149,14 +147,13 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
       position: deathPosition,
       dropIds: new Set(dropped.map((entity) => String(entity.id))),
     })
-    dropIds = dropped.map((entity) => String(entity.id))
     dropped.forEach((entity, index) => {
       const drop = drops[index]
       if (drop === undefined) return
       recordDroppedItemMetadata(context.droppedItemMetadata, context.droppedItemMetadataKey(dimension, String(entity.id)), drop)
     })
   }
-  context.recordDeathSummary({ ...summary, dropIds })
+  context.recordDeathSummary(summary)
   storage.inventory.slots.forEach((_stack, index) => {
     context.customNames.delete(String(index))
     context.enchantedItems.delete(String(index))

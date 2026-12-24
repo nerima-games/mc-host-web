@@ -101,7 +101,8 @@ export const createHostScreenViews = (context: {
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
     onCopyCoordinates: (coordinates) => {
-      void navigator.clipboard.writeText(coordinates).catch((error: unknown) => {
+      // `navigator.clipboard` is missing outside a secure context, so the access itself can throw.
+      void Promise.resolve().then(() => navigator.clipboard.writeText(coordinates)).catch((error: unknown) => {
         console.warn('[mc-compose] the death coordinates could not be copied', error)
       })
     },

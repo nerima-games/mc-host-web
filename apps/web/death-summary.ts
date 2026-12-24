@@ -4,13 +4,10 @@ export const RESPAWN_DELAY_SECS = 1
 
 /** What the player lost, taken at the moment of death because the inventory is emptied right after. */
 export type DeathSummary = {
-  readonly dimension: string
-  /** The dropped entities. They are spawned together, so any one of them carries the shared age. */
-  readonly dropIds: ReadonlyArray<string>
   readonly items: number
   readonly kinds: number
   readonly lostLevels: number
-  /** Simulation time, so the respawn delay runs on the same clock as the drops. */
+  /** Simulation time: the clock the drops age by, so it also gives their remaining lifetime. */
   readonly diedAtSecs: number
 }
 
@@ -23,19 +20,16 @@ export type DeathScreenFields = {
 
 export const deathScreenFields = (
   death: DeathSummary,
-  clock: {
-    readonly nowSecs: number
-    readonly lifetimeElapsedSecs: (dimension: string, entityId: string) => number
-  },
+  nowSecs: number,
 ): DeathScreenFields => {
-  const respawnDelaySecs = Math.max(0, RESPAWN_DELAY_SECS - (clock.nowSecs - death.diedAtSecs))
-  const [first] = death.dropIds
-  if (first === undefined) return { respawnDelaySecs }
+  const elapsedSecs = nowSecs - death.diedAtSecs
+  const respawnDelaySecs = Math.max(0, RESPAWN_DELAY_SECS - elapsedSecs)
+  if (death.items === 0) return { respawnDelaySecs }
   return {
     respawnDelaySecs,
     deathDrops: { items: death.items, kinds: death.kinds },
     deathExpiry: {
-      remainingSecs: Math.max(0, DROPPED_ITEM_LIFETIME_SECS - clock.lifetimeElapsedSecs(death.dimension, first)),
+      remainingSecs: Math.max(0, DROPPED_ITEM_LIFETIME_SECS - elapsedSecs),
       lostLevels: death.lostLevels,
     },
     deathMarker: true,

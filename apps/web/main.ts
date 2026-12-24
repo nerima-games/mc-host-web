@@ -1474,10 +1474,7 @@ const bootGame = async (
         feetPosition: Effect.runSync(world.player.pose).feetPosition,
         effects: Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
         vitals: Effect.runSync(world.vitals.snapshot),
-        death: deathSummary === undefined ? undefined : deathScreenFields(deathSummary, {
-          nowSecs: simulationElapsedSecs,
-          lifetimeElapsedSecs: droppedItemLifetime.elapsed,
-        }),
+        death: deathSummary === undefined ? undefined : deathScreenFields(deathSummary, simulationElapsedSecs),
       }),
       getActiveEffects: () => Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
       statusEffectsHud,

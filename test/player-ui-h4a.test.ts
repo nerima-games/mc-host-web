@@ -877,11 +877,9 @@ describe('H4a player UI', () => {
     })
 
     expect(recordDeathSummary).toHaveBeenCalledExactlyOnceWith({
-      dimension: 'overworld',
       items: spawnedDrops.reduce((total, drop) => total + drop.count, 0),
       kinds: new Set(spawnedDrops.map((drop) => drop.item)).size,
       lostLevels: 4,
-      dropIds: ['drop-1', 'drop-2'],
     })
     expect(spawnedDrops).toStrictEqual([
       {
