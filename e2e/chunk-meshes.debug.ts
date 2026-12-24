@@ -61,16 +61,16 @@ test('the six face directions darken by the same rule', { tag: ['@ledger:perf/fr
     return directions.map((direction) => now[direction].map((count, level) => count - start[direction][level]!))
   }
 
-  // One block at each corner of the middle one: the shape looks the same from all six sides.
+  // One block at each edge of the middle one: the shape looks the same from all six sides.
   await setBlock(page, 'stone', [x, y, z])
-  for (const dx of [-1, 1]) for (const dy of [-1, 1]) for (const dz of [-1, 1]) {
-    await setBlock(page, 'stone', [x + dx, y + dy, z + dz])
+  for (const near of [-1, 1]) for (const far of [-1, 1]) {
+    await setBlock(page, 'stone', [x + near, y + far, z])
+    await setBlock(page, 'stone', [x + near, y, z + far])
+    await setBlock(page, 'stone', [x, y + near, z + far])
   }
-  // Nine blocks show nine faces each way.
-  await expect.poll(async () => (await added()).map((counts) => counts.reduce((sum, count) => sum + count, 0))).toEqual(directions.map(() => 9))
-  const counts = await added()
-  for (const [index, direction] of directions.entries()) expect(counts[index], direction).toEqual(counts[0])
-  expect(counts[0]!.slice(1).some((count) => count > 0), 'some faces are occluded').toBe(true)
+  // A face darkens by the blocks beside the cell in front of it, up to three. Each way, the four
+  // outermost faces have none, the four of the middle layer two, and the five facing inwards three or more.
+  await expect.poll(added).toEqual(directions.map(() => [4, 0, 4, 5]))
 })
 
 test('changing one block re-meshes only the box around it', { tag: ['@ledger:perf/fr-4.1'] }, async ({ page }) => {
