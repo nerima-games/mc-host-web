@@ -109,7 +109,7 @@ const expectSavedBlock = async (page: Page, cell: Vec, block: string): Promise<v
   expect(world.blockAt('overworld', cell), `the save at ${JSON.stringify(cell)}`).toMatchObject({ block })
 }
 
-const droppedStacks = async (page: Page): Promise<ReadonlyArray<{ readonly item: string; readonly count?: number }>> =>
+const droppedStacks = async (page: Page): Promise<ReadonlyArray<{ readonly item: string; readonly count: number | undefined }>> =>
   (await snapshot(page)).entities.flatMap(({ item, count }) => item === undefined ? [] : [{ item, count }])
 
 const breaks = async (page: Page): Promise<number> => Number(await canvas(page).getAttribute('data-breaks-completed') ?? 0)
