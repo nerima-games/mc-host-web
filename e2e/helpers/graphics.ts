@@ -6,7 +6,7 @@ type GraphicsChoice = { readonly quality?: QualityPreset; readonly adaptive?: bo
 
 const choose = async (page: Page, { quality, adaptive }: GraphicsChoice): Promise<void> => {
   if (quality !== undefined) await page.locator('[data-graphics-quality]').selectOption(quality)
-  if (adaptive !== undefined) await page.locator('[data-adaptive-quality]').setChecked(adaptive)
+  if (adaptive !== undefined) await page.locator('[data-adjust-graphics]').setChecked(adaptive)
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await page.locator('[data-settings-close]').click()
 }

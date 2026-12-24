@@ -140,7 +140,7 @@ export const createSettingsView = (
           <label>Reduced motion <select data-reduced-motion><option value="system">システムの設定に従う</option><option value="reduced">低減する</option><option value="full">低減しない</option></select></label>
           <label><input data-show-fps type="checkbox" /> Show FPS</label>
           <label>Graphics <select data-graphics-quality><option value="" disabled>Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
-          <label><input data-adaptive-quality type="checkbox" /> Adjust graphics automatically</label>
+          <label><input data-adjust-graphics type="checkbox" /> Adjust graphics automatically</label>
         </fieldset>
         <fieldset><legend>Audio &amp; captions</legend>
           <label class="settings-toggle"><input data-audio-enabled type="checkbox" /> Audio enabled</label>
@@ -179,7 +179,7 @@ export const createSettingsView = (
   const reducedMotion = required<HTMLSelectElement>('[data-reduced-motion]')
   const showFps = required<HTMLInputElement>('[data-show-fps]')
   const graphicsQuality = required<HTMLSelectElement>('[data-graphics-quality]')
-  const adaptiveQuality = required<HTMLInputElement>('[data-adaptive-quality]')
+  const adaptiveQuality = required<HTMLInputElement>('[data-adjust-graphics]')
   const bindingList = required<HTMLElement>('[data-binding-list]')
   const status = required<HTMLElement>('[data-settings-status]')
   const persistenceError = required<HTMLElement>('[data-settings-error]')

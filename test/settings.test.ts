@@ -409,6 +409,7 @@ describe('updatePlayerSettings', () => {
       audioEnabled: true,
       captionsEnabled: false,
       ...DISPLAY_DEFAULTS,
+      ...GRAPHICS_DEFAULTS,
     }))
   })
 

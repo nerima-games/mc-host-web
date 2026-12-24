@@ -170,7 +170,7 @@ const measureRun = async () => {
     await page.goto(baseUrl)
     await page.locator('[data-menu-entry="settings"]').click()
     await page.locator('[data-render-distance]').fill(String(DISTANCE))
-    await page.locator('[data-adaptive-quality]').uncheck()
+    await page.locator('[data-adjust-graphics]').uncheck()
     await page.locator('[data-settings-close]').click()
     const teleport = await probeTeleport(page)
     await inject(page, records)

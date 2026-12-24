@@ -75,7 +75,7 @@ try {
         await page.goto(baseUrl)
         await page.locator('[data-menu-entry="settings"]').click()
         await page.locator('[data-render-distance]').fill(String(distance))
-        await page.locator('[data-adaptive-quality]').uncheck()
+        await page.locator('[data-adjust-graphics]').uncheck()
         await page.locator('[data-settings-close]').click()
         const url = new URL(baseUrl)
         url.search = new URLSearchParams({ session: id, create: '1', name: id, mode: 'survival' }).toString()
