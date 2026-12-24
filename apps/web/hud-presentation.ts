@@ -2,12 +2,16 @@ import { HudPresentationSnapshotSchema, type HudPresentationSnapshot } from '@ne
 import { STATUS_EFFECT_DEFINITIONS, type StatusEffectName } from '@nerima-games/mc-kernel/domain/status-effect'
 import { Result, Schema } from 'effect'
 
+import type { DeathScreenFields } from './death-summary'
+
 type HostHudPresentationInput = {
   readonly time: { readonly ticks: number; readonly dayLengthTicks: number }
   readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
   readonly effects: ReadonlyArray<{ readonly type: StatusEffectName; readonly remainingSecs: number }>
   /** The death cause is read only while health is zero. */
   readonly vitals: { readonly healthPoints: number; readonly lastDamageCause: string | undefined }
+  /** The extra death-screen lines, read only while health is zero. */
+  readonly death?: DeathScreenFields | undefined
 }
 
 /**
@@ -28,7 +32,9 @@ const decode = Schema.decodeUnknownResult(HudPresentationSnapshotSchema)
  * host defect, so it throws. A death cause outside mx-ui's list is shown as `generic`.
  */
 export const hostHudPresentation = (input: HostHudPresentationInput): HudPresentationSnapshot => {
+  const dead = input.vitals.healthPoints <= 0
   const snapshot = (deathCause: string | undefined): unknown => ({
+    ...(dead ? input.death : {}),
     time: { ticks: mxUiTicks(input.time), dayLengthTicks: input.time.dayLengthTicks },
     position: { xCoordinate: input.feetPosition.x, yCoordinate: input.feetPosition.y, zCoordinate: input.feetPosition.z },
     statusEffects: input.effects
@@ -39,7 +45,7 @@ export const hostHudPresentation = (input: HostHudPresentationInput): HudPresent
       })),
     ...(deathCause === undefined ? {} : { deathCause }),
   })
-  const cause = input.vitals.healthPoints <= 0 ? input.vitals.lastDamageCause : undefined
+  const cause = dead ? input.vitals.lastDamageCause : undefined
   const decoded = decode(snapshot(cause))
   return Result.isFailure(decoded) && cause !== undefined
     ? Result.getOrThrow(decode(snapshot('generic')))

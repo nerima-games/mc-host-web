@@ -19,6 +19,7 @@ import {
   type MiningProgressState,
 } from '@nerima-games/mx-gameplay'
 import type { DeathSite } from './death-marker'
+import type { DeathSummary } from './death-summary'
 import { deathDropsFromPlayerStorage, recordDroppedItemMetadata } from './player-death'
 import { type DroppedItemMetadata } from './dropped-item-metadata'
 import { type PlayerSettingsV1 } from './settings'
@@ -119,6 +120,8 @@ export type H4aDeathContext = {
   readonly setDeathDropDimension: (dimension: Dimension) => void
   readonly markSessionDirty: () => void
   readonly recordDeathSite: (site: DeathSite) => void
+  readonly getExperienceLevel: () => number
+  readonly recordDeathSummary: (summary: Omit<DeathSummary, 'diedAtSecs'>) => void
 }
 
 export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
@@ -128,6 +131,13 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     customNames: Object.fromEntries(context.customNames),
     enchantedItems: Object.fromEntries(context.enchantedItems),
   })
+  const summary = {
+    dimension: context.getPlayerDimension(),
+    items: drops.reduce((total, drop) => total + drop.count, 0),
+    kinds: new Set(drops.map((drop) => drop.item)).size,
+    lostLevels: context.getExperienceLevel(),
+  }
+  let dropIds: ReadonlyArray<string> = []
   if (drops.length > 0) {
     const dropped = context.spawnDroppedItems(drops.map(({ customName: _customName, enchantments: _enchantments, ...drop }) => ({
       ...drop,
@@ -139,12 +149,14 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
       position: deathPosition,
       dropIds: new Set(dropped.map((entity) => String(entity.id))),
     })
+    dropIds = dropped.map((entity) => String(entity.id))
     dropped.forEach((entity, index) => {
       const drop = drops[index]
       if (drop === undefined) return
       recordDroppedItemMetadata(context.droppedItemMetadata, context.droppedItemMetadataKey(dimension, String(entity.id)), drop)
     })
   }
+  context.recordDeathSummary({ ...summary, dropIds })
   storage.inventory.slots.forEach((_stack, index) => {
     context.customNames.delete(String(index))
     context.enchantedItems.delete(String(index))
