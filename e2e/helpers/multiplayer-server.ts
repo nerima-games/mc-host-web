@@ -2,6 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
+import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
+import { tsImport } from 'tsx/esm/api'
+import { WebSocket } from 'ws'
+
 export type MultiplayerServer = { readonly process: ChildProcess; readonly url: string }
 
 export type MultiplayerClaims = { readonly format: 1; readonly players: Record<string, string> }
@@ -73,4 +77,36 @@ export const stopServer = (child: ChildProcess): Promise<void> => {
     })
     child.kill('SIGTERM')
   })
+}
+
+const received = (socket: WebSocket, tag: string): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const onMessage = (data: Buffer): void => {
+      const frame = JSON.parse(data.toString()) as { readonly _tag?: string; readonly message?: { readonly _tag?: string } }
+      if ((frame.message ?? frame)._tag !== tag) return
+      socket.off('message', onMessage)
+      resolve()
+    }
+    socket.on('message', onMessage)
+    socket.once('error', reject)
+    socket.once('close', () => reject(new Error(`the socket closed before ${tag}`)))
+  })
+
+/** A player with no game client, for a case that only needs someone else to be connected. */
+export const joinOverSocket = async (serverUrl: string, player: string, name: string): Promise<WebSocket> => {
+  const { encodeFrame } = await tsImport('@nerima-games/mx-multiplayer', import.meta.url) as typeof import('@nerima-games/mx-multiplayer')
+  const frame = encodeFrame({ _tag: 'PlayerJoin', player, name, at: { x: 0, y: 64, z: 0 } } as NetworkMessage)
+  if (frame._tag === 'Failure') throw frame.failure
+  const socket = new WebSocket(serverUrl)
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', resolve)
+    socket.once('error', reject)
+  })
+  const resumed = received(socket, 'PlayerResumeAccepted')
+  socket.send(JSON.stringify({ _tag: 'PlayerResume', player }))
+  await resumed
+  const joined = received(socket, 'WorldSnapshot')
+  socket.send(frame.success)
+  await joined
+  return socket
 }

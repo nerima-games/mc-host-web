@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 
 import { E2E_MULTIPLAYER_PORT, E2E_MULTIPLAYER_URL } from '../../../playwright.config'
-import { claimsFor, startServer, stopServer } from '../../helpers/multiplayer-server'
+import { claimsFor, joinOverSocket, startServer, stopServer } from '../../helpers/multiplayer-server'
 import { callQa } from '../../helpers/qa'
 import { freezeScreen, lockOnCanvas, startWorld, useTargetedBlock, type CanvasPoint } from '../../helpers/screens'
 import { E2E_SESSION_ID } from '../../helpers/session'
@@ -147,14 +147,12 @@ const sleepBesideSomeoneAwake = async (page: Page): Promise<void> => {
   }))
   await writeFile(claimsFile, JSON.stringify(claimsFor({ [SLEEPER]: SLEEPER_SECRET })))
   const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
-  const browser = page.context().browser()
-  if (browser === null) throw new Error('the capture page has no browser')
-  const awake = await browser.newContext()
+  // Without a game client of its own: a second one rendering beside the capture runs it out of time.
+  const awake = await joinOverSocket(server.url, 'screens-awake', 'Alex')
   page.once('close', () => {
-    void Promise.all([awake.close(), stopServer(server.process)])
-      .then(() => rm(directory, { recursive: true, force: true }))
+    awake.close()
+    void stopServer(server.process).then(() => rm(directory, { recursive: true, force: true }))
   })
-  await joinServer(await awake.newPage(), server.url, 'screens-awake', 'Alex')
   await joinServer(page, server.url, SLEEPER, 'Steve', SLEEPER_SECRET)
   await expect(page.locator('body')).toHaveAttribute('data-sleep-required', '2', WAIT)
   await callQa(page, 'gameplay.setPose', BED_BLOCK_ID)
