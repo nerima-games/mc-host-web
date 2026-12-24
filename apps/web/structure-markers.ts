@@ -33,6 +33,21 @@ export const fillNewContainer = (
     })
   }))
 
+// `ChunkStoreApi.load` is typed without the generation markers its chunks carry, so they are read by decoding.
+const MarkedChunkSchema = Schema.Struct({
+  naturalStructureMarkers: Schema.Array(Schema.Struct({
+    kind: Schema.String,
+    structureKind: Schema.String,
+    structureId: Schema.String,
+    x: Schema.Int,
+    y: Schema.Int,
+    z: Schema.Int,
+    lootTable: Schema.optional(Schema.String),
+  })),
+})
+
+export const decodeMarkedChunk = Schema.decodeUnknownEffect(MarkedChunkSchema)
+
 export type StructureChunkLoadFailure = ChunkStoreError | Schema.SchemaError | ContainerFillFailure
 
 export type StructureChunkLoader = (
@@ -62,8 +77,8 @@ export const makeStructureChunkLoader = (dependencies: {
     // Before the load: a save that already took the session state must retake
     // it, or it could publish this chunk without the chest contents.
     dependencies.markSessionDirty()
-    const chunk = yield* context.chunkStore.load(coord)
-    for (const marker of chunk.naturalStructureMarkers) {
+    const { naturalStructureMarkers } = yield* decodeMarkedChunk(yield* context.chunkStore.load(coord))
+    for (const marker of naturalStructureMarkers) {
       if (marker.kind !== 'loot-chest' || marker.structureKind !== 'stronghold') continue
       const name = yield* Effect.fromResult(structureLootName(marker.lootTable))
       const seed = yield* Effect.fromResult(structureLootSeed(

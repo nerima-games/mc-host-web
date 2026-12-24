@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { createChunkArchive } from '../apps/web/chunk-archive'
 import { makeSessionChunkSource, openSession, saveSession } from '../apps/web/session-persistence'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
-import { fillNewContainer, makeStructureChunkLoader } from '../apps/web/structure-markers'
+import { decodeMarkedChunk, fillNewContainer, makeStructureChunkLoader } from '../apps/web/structure-markers'
 import { coordOf, sessionState } from './fixtures/session-state'
 
 const SEED = 20260728
@@ -143,10 +143,11 @@ describe('stronghold chests', () => {
     const world = await chestWorld()
     const before = await Effect.runPromise(world.inventory.containerStorageSnapshot)
     const chunk = await Effect.runPromise(world.store.load(STRONGHOLD_CHUNK))
+    const { naturalStructureMarkers } = await Effect.runPromise(decodeMarkedChunk(chunk))
     const marked = (change: { readonly structureKind?: 'desert-temple'; readonly lootTable?: string }) =>
       world.context('overworld', { load: () => Effect.succeed({
         ...chunk,
-        naturalStructureMarkers: chunk.naturalStructureMarkers.map((marker) => ({ ...marker, ...change })),
+        naturalStructureMarkers: naturalStructureMarkers.map((marker) => ({ ...marker, ...change })),
       }) })
 
     await Effect.runPromise(world.loadChunk(marked({ structureKind: 'desert-temple' }), STRONGHOLD_CHUNK))

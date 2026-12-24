@@ -143,6 +143,7 @@ export type H5bPostFrameContext = {
     | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
     | import('@nerima-games/mc-worldgen').ChunkStoreError
     | import('@nerima-games/mc-kernel').WorldWriteInvalidBatch
+    | import('../structure-markers').StructureChunkLoadFailure
   >
   readonly applyPlayerDamage: (
     damage: Parameters<H5aTickContext['world']['vitals']['damage']>[0],
