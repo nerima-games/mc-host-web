@@ -65,12 +65,24 @@ describe('deathDropsFromPlayerStorage', () => {
     const storage: PlayerStorage = {
       ...empty,
       inventory: { slots: inventorySlots },
-      equipment: { slots: { ...empty.equipment.slots, offhand: equipmentItemOf(mendingBook(), null) } },
+      // Equipment holds only damageable items, so the equipped stack is a sword with the book's components.
+      equipment: {
+        slots: {
+          ...empty.equipment.slots,
+          offhand: equipmentItemOf(
+            { ...stackOf('iron_sword', 1), components: mendingBook().components },
+            { current: 140, max: 250 },
+          ),
+        },
+      },
     }
 
     const drops = deathDropsFromPlayerStorage(storage, positionOf(0, 64, 0))
 
-    expect(drops.map((drop) => drop.itemComponents?.storedEnchantments)).toStrictEqual([STORED_MENDING, STORED_MENDING])
+    // The stack's own component object, whose prototype differs from the constant's.
+    const carried = mendingBook().components.storedEnchantments
+    expect(carried).toEqual(STORED_MENDING)
+    expect(drops.map((drop) => drop.itemComponents?.storedEnchantments)).toStrictEqual([carried, carried])
   })
 
   it('ignores empty inventory and equipment slots', () => {

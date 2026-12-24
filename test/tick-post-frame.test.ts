@@ -1252,6 +1252,8 @@ describe('tick post-frame processing', () => {
         slots: [{ ...mendingBook(), durability: null }, ...Array.from({ length: 26 }, () => null)],
       }],
     }))
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
     harness.context.pendingBlockBreakConfirmations.push({
       dimension: 'overworld',
       position: at,
@@ -1259,7 +1261,12 @@ describe('tick post-frame processing', () => {
       slotsBefore: [],
     })
 
-    runTickPostFrame(inOverworld({ ...harness.context, containerIdAt }), {
+    const context = {
+      ...inOverworld({ ...harness.context, containerIdAt }),
+      dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
+    }
+
+    runTickPostFrame(context, {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
       ticksTotal: 5,
