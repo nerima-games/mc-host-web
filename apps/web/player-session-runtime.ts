@@ -3,12 +3,13 @@ import {
   isItemType,
   PositionAxis,
   position as worldPosition,
+  type BlockPosition,
   type CoordinateConversionFailure,
   type Position,
   type MonotonicTimeSecs,
 } from '@nerima-games/mc-kernel'
 import type { Vehicle } from '@nerima-games/mc-sim'
-import type { Dimension } from '@nerima-games/mc-worldgen'
+import type { Dimension, LightQueueUnderflowError, LightReading } from '@nerima-games/mc-worldgen'
 import {
   EntityRenderIdentifierSchema,
   MOB_VISUAL_KINDS,
@@ -17,6 +18,7 @@ import {
 } from '@nerima-games/mc-render'
 import { isDroppedItemBehaviour } from '@nerima-games/mx-gameplay'
 import type { AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
+import { lightEntities } from './entity-lighting'
 import type { RemotePlayer } from './multiplayer-client'
 import type { PersistedVillager, SessionPosition } from './session-persistence'
 import { makeQaSurface } from './qa-surface'
@@ -105,6 +107,7 @@ export type PlayerSessionRuntimeContext = {
   readonly getRemotePlayers: () => ReadonlyArray<readonly [string, RemotePlayer]>
   readonly getVillagerResidents: () => ReadonlyArray<PersistedVillager>
   readonly isCurrentChunkLoaded: (position: Position) => Result.Result<boolean, CoordinateConversionFailure>
+  readonly readLight: (cell: BlockPosition) => Effect.Effect<LightReading, LightQueueUnderflowError>
   readonly getEndDragonPhase: () => string
   readonly getEndDragonPosition: () => RenderEntity['feetPosition']
   readonly getVehicles: () => ReadonlyArray<Vehicle>
@@ -138,7 +141,10 @@ export type PlayerLifecycleContext = {
 
 export type PlayerSessionRuntime = {
   readonly entityRenderProjection: () => Result.Result<ReadonlyArray<RenderEntity>, CoordinateConversionFailure>
-  readonly syncRenderedEntities: () => Effect.Effect<void, CoordinateConversionFailure | Schema.SchemaError>
+  readonly syncRenderedEntities: () => Effect.Effect<
+    void,
+    CoordinateConversionFailure | LightQueueUnderflowError | Schema.SchemaError
+  >
   readonly nearestVillagerForTrade: (
     position: SessionPosition,
     dimension: Dimension,
@@ -246,10 +252,10 @@ export const createPlayerSessionRuntime = (
     gaits = next
     return animated
   }
-  const syncRenderedEntities = (): Effect.Effect<void, CoordinateConversionFailure | Schema.SchemaError> =>
-    Effect.suspend(() => Effect.flatMap(
-      Effect.fromResult(Result.map(entityRenderProjection(), animateWalkers)),
-      context.syncEntities,
+  const syncRenderedEntities: PlayerSessionRuntime['syncRenderedEntities'] = () =>
+    Effect.suspend(() => Effect.fromResult(Result.map(entityRenderProjection(), animateWalkers)).pipe(
+      Effect.flatMap((entities) => lightEntities(entities, context.readLight)),
+      Effect.flatMap(context.syncEntities),
     ))
   const nearestVillagerForTrade = (
     position: SessionPosition,
