@@ -163,6 +163,7 @@ export type PlatformAdapters = {
   readonly renderQuality: GraphicsQuality | undefined
   readonly worldRenderer: WorldRenderer
   readonly bindDebugOverlayToggle: (toggle: () => void) => () => void
+  readonly bindPerspectiveToggle: (toggle: () => void) => () => void
 }
 
 export const makePlatformAdapters = async (deps: {
@@ -298,6 +299,21 @@ export const makePlatformAdapters = async (deps: {
     }
     canvas.addEventListener('keydown', handleKey)
     return () => canvas.removeEventListener('keydown', handleKey)
+  }
+
+  // F5 reloads the page, so it is only taken over while the game holds the input.
+  // It is read on the window because closing a screen leaves the focus off the
+  // canvas, and Shift or Control may be held to sneak or sprint.
+  const bindPerspectiveToggle = (toggle: () => void): (() => void) => {
+    const handleKey = (event: KeyboardEvent): void => {
+      if (event.code !== 'F5' || event.altKey || event.metaKey) return
+      if (!allowsPointerLock()) return
+      // A held key repeats, and a repeat would reload the page too.
+      event.preventDefault()
+      if (!event.repeat) toggle()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
   }
 
   // Built ONCE, into a Context, and then provided as a Context rather than as a
@@ -474,5 +490,6 @@ export const makePlatformAdapters = async (deps: {
     renderQuality,
     worldRenderer,
     bindDebugOverlayToggle,
+    bindPerspectiveToggle,
   }
 }

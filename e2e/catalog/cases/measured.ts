@@ -32,8 +32,9 @@ const watchCounter = (key: string): void => {
 }
 
 const readCounter = (key: string): number => {
-  const win = window as CatalogWindow
-  const live = Math.max(0, ...(win.__catalogQaSeen ?? []).map((transport) => transport.stateChangingQaCommands ?? 0))
+  const seen = (window as CatalogWindow).__catalogQaSeen
+  if (seen === undefined) throw new Error('this page is not instrumented: call watchQaStateChanges on its context before it loads')
+  const live = Math.max(0, ...seen.map((transport) => transport.stateChangingQaCommands ?? 0))
   return Number(sessionStorage.getItem(key) ?? 0) + live
 }
 
@@ -42,12 +43,17 @@ type Annotation = { type: string; description?: string }
 
 /**
  * Adds the `qa-state-changes` annotation for the pages still open. A page whose
- * counter cannot be read (for example `about:blank` refuses `sessionStorage`)
- * gets no count at all: the converter then treats the test as unmeasured, where
- * a 0 would claim that no state change happened.
+ * counter cannot be read (it was never instrumented, or, like `about:blank`,
+ * refuses `sessionStorage`), and a context with no open page left, gets no count at all:
+ * the converter then treats the test as unmeasured, where a 0 would claim that no state change happened.
+ * The first verdict wins, whichever kind it is, so a later call cannot replace an unreadable one.
  */
 export const annotateQaStateChanges = async (pages: readonly Counted[], annotations: Annotation[]): Promise<void> => {
-  if (annotations.some((note) => note.type === 'qa-state-changes')) return
+  if (annotations.some((note) => note.type === 'qa-state-changes' || note.type === 'qa-state-changes-unreadable')) return
+  if (pages.length === 0) {
+    annotations.push({ type: 'qa-state-changes-unreadable', description: 'no page is open to read the counter from' })
+    return
+  }
   let total = 0
   for (const page of pages) {
     try {
@@ -62,7 +68,10 @@ export const annotateQaStateChanges = async (pages: readonly Counted[], annotati
 
 /**
  * Counts the QA state changes of every page a context opens. The `test` below
- * does this for the default context; a spec that opens its own calls it too.
+ * does this for the default context only. A spec that adds a context calls this
+ * before the context loads its first page, and calls `annotateQaStateChanges`
+ * itself with every page of every context before it closes any of them: the first
+ * annotation wins, so leaving it to `test` would count the default context alone.
  */
 export const watchQaStateChanges = async (context: BrowserContext): Promise<void> => {
   await context.addInitScript(watchCounter, COUNTER_KEY)

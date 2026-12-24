@@ -9,6 +9,7 @@ import { playAudioEvent } from '../audio-runtime'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
+import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
@@ -479,6 +480,28 @@ export const runTickPostFrame = (
       }
       if (damageResult._tag === 'Damaged' || damageResult._tag === 'Broken') {
         markSessionDirty()
+      }
+    }
+
+    // After the pending mining wear, so a tool is worn before it leaves the inventory.
+    if (frame.dropRequest !== undefined) {
+      const thrown = yield* throwSelectedItem({
+        slotIndex: h5aState.selectedHotbarIndex.get(),
+        storage: yield* world.inventory.storageSnapshot,
+        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+        pose: yield* playerApi.pose,
+        dimension: yield* playerApi.dimension,
+        currentTick: ticksTotal,
+        isSolid: cellSolidity(isGameplayBlockSolid),
+        customNames,
+        enchantedItems,
+        droppedItemMetadata,
+        droppedItemMetadataKey,
+        spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
+      }, frame.dropRequest)
+      if (thrown) {
+        markSessionDirty()
+        renderPlayerUi()
       }
     }
 
