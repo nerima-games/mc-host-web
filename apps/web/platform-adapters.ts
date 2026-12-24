@@ -363,7 +363,9 @@ export const makePlatformAdapters = async (deps: {
   atlasTexture.minFilter = THREE.NearestFilter
   atlasTexture.needsUpdate = true
   canvas.setAttribute('data-atlas-size', `${String(terrainAtlas.width)}x${String(terrainAtlas.height)}`)
-  const glContext = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+  // The first getContext call fixes the context attributes, so they are passed here.
+  const glContextAttributes: WebGLContextAttributes = { antialias: false }
+  const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
   const webGlAvailable = glContext !== null
   // mc-render 0.3.0's post-processing chain (GTAO/SSAO, bloom via the
   // composite pass, SMAA) is newly wired into `makeProductionWorldRenderer`,

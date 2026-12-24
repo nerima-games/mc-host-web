@@ -7,7 +7,7 @@ import { lockPointer } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
 import type { SlotSpec } from '../../../test/fixtures/catalog-save'
-import { openSave } from './save-fixture'
+import { openScene } from './save-fixture'
 
 /** Vanilla tool speeds by material (Minecraft Wiki "Breaking"). `hand` holds a stick. */
 const TIERS = [
@@ -175,7 +175,7 @@ const noteWindow = (mined: Mined): void => {
 }
 
 const open = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<ReadonlyMap<number, string>> => {
-  const refused = await openSave(page, slots)
+  const refused = await openScene(page, 'F01', { slots })
   await lockPointer(page)
   return refused
 }

@@ -1,0 +1,102 @@
+import { StoragePort } from '@nerima-games/mc-save'
+import { BlockId, ChunkAxis, blockTypeOfId, chunkCoord } from '@nerima-games/mc-kernel'
+import { NoiseSeed, blockIndex } from '@nerima-games/mc-worldgen'
+import { Effect, Option, Result } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import { loadSession, saveSession, sessionHeadKey } from '../apps/web/session-persistence'
+import { makeSessionTerrainSources } from '../apps/web/session-restoration'
+import { DEFAULT_PLAYER_SETTINGS, loadPlayerSettings } from '../apps/web/settings'
+import { buildFixtureFiles, type FixtureFile, type FixtureId } from './fixtures/build'
+import {
+  CATALOG_SESSION_ID,
+  catalogRecords,
+  memoryStorage,
+  savedWorld,
+  type CatalogRecord,
+  type Scene,
+} from './fixtures/catalog-save'
+
+const files = buildFixtureFiles()
+const fixture = (id: FixtureId): FixtureFile => JSON.parse(files[`${id}.json`]!) as FixtureFile
+const read = (id: FixtureId, scene: Scene) =>
+  savedWorld(catalogRecords(fixture(id), scene).records, CATALOG_SESSION_ID)
+
+const storageOf = (records: ReadonlyArray<CatalogRecord>) =>
+  memoryStorage(new Map(records.map((record) => [record.key, record.envelope])))
+
+describe('catalog save', () => {
+  it('keeps every value a scene passes', () => {
+    const feetPosition = { x: 3.5, y: 80, z: 4.5 }
+    const records = catalogRecords(fixture('F01'), {
+      state: { player: { feetPosition, yawRadians: 1, pitchRadians: -0.5 } },
+      slots: [{ item: 'stone', count: 7 }],
+      settings: { showFps: !DEFAULT_PLAYER_SETTINGS.showFps },
+    }).records
+
+    const world = savedWorld(records, CATALOG_SESSION_ID)
+
+    expect(world.state.player).toEqual({ feetPosition, yawRadians: 1, pitchRadians: -0.5 })
+    expect(world.state.storage.inventory.slots[0]).toMatchObject({ item: 'stone', count: 7 })
+    const settings = Effect.runSync(loadPlayerSettings().pipe(Effect.provideService(StoragePort, storageOf(records))))
+    expect(settings).toEqual({ ...DEFAULT_PLAYER_SETTINGS, showFps: !DEFAULT_PLAYER_SETTINGS.showFps })
+  })
+
+  it('refuses a save whose live revision only opens from the checkpoint', () => {
+    const { records } = catalogRecords(fixture('F01'), {})
+    const storage = storageOf(records)
+    const { metadata, state } = Option.getOrThrow(
+      Effect.runSync(loadSession(CATALOG_SESSION_ID).pipe(Effect.provideService(StoragePort, storage))),
+    )
+    // The second save turns the first revision into the checkpoint.
+    Effect.runSync(saveSession({ sessionId: CATALOG_SESSION_ID, revision: 'catalog-r2', metadata, state, chunks: [] })
+      .pipe(Effect.provideService(StoragePort, storage)))
+    const keys = Effect.runSync(storage.keys)
+    const stored = keys.map((key) => ({ key, envelope: Option.getOrThrow(Effect.runSync(storage.get(key))) }))
+    const broken = stored.map((record) => record.key === sessionHeadKey(CATALOG_SESSION_ID)
+      ? { ...record, envelope: { ...record.envelope, payload: null } }
+      : record)
+
+    expect(savedWorld(stored, CATALOG_SESSION_ID).revision).toBe('catalog-r2')
+    expect(() => savedWorld(broken, CATALOG_SESSION_ID)).toThrow('only the checkpoint opens')
+  })
+
+  it('shows one edited block and its orientation, over generated terrain', () => {
+    const at = { x: -3, y: 100, z: 20 }
+    const world = read('F01', {
+      blocks: [{ dimension: 'overworld', at, block: 'furnace', state: { facing: 'east', lit: false } }],
+    })
+
+    expect(world.blockAt('overworld', at)).toEqual({ block: 'furnace', state: { facing: 'east', lit: false } })
+    expect(world.blockAt('overworld', { ...at, y: 101 })).toMatchObject({ block: 'air' })
+    expect(world.blockAt('overworld', { x: 500, y: 100, z: 500 })).toBe('not-saved')
+    expect(world.blockAt('nether', at)).toBe('not-saved')
+  })
+
+  it('fills an edited Nether chunk with the Nether terrain', () => {
+    const world = read('F01', { blocks: [{ dimension: 'nether', at: { x: 0, y: 40, z: 0 }, block: 'stone' }] })
+    const sources = makeSessionTerrainSources(NoiseSeed(world.state.seed))
+    const coord = chunkCoord(ChunkAxis(0), ChunkAxis(0))
+    const generatedId = (dimension: 'nether' | 'overworld'): number =>
+      Effect.runSync(sources[dimension](coord)).blocks[blockIndex(1, 40, 1)]!
+    // The terrains differ at this block, so the check fails if the overworld generator fills the Nether.
+    expect(generatedId('nether')).not.toBe(generatedId('overworld'))
+
+    const expected = Result.getOrThrow(blockTypeOfId(BlockId(generatedId('nether'))))
+    expect(world.blockAt('nether', { x: 1, y: 40, z: 1 })).toMatchObject({ block: expected })
+  })
+
+  it('refuses a block coordinate that is not a whole number', () => {
+    expect(() => read('F01', { blocks: [{ dimension: 'overworld', at: { x: 1.5, y: 100, z: 20 }, block: 'stone' }] }))
+      .toThrow('x 1.5 is not a whole block coordinate')
+  })
+
+  it('keeps the chunks the fixture already holds', () => {
+    const before = savedWorld(fixture('F03').records, fixture('F03').sessionId)
+    const { x, y, z } = before.state.player.feetPosition
+    const at = { x: Math.floor(x), y: Math.floor(y) - 1, z: Math.floor(z) }
+
+    expect(read('F03', {}).blockAt('overworld', at)).toEqual(before.blockAt('overworld', at))
+    expect(before.blockAt('overworld', at)).not.toBe('not-saved')
+  })
+})
