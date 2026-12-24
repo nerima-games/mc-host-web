@@ -102,9 +102,12 @@ type HarnessOptions = Readonly<{
 }>
 
 const makeHarness = async (options: HarnessOptions = {}) => {
+  const dirtyMarks: Array<'continuous' | undefined> = []
   const world = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: options.dimension ?? 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   if (options.fullInventory) {
     const slots = Effect.runSync(world.inventory.snapshot).slots.length
@@ -312,7 +315,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     setInventoryOpen: () => undefined,
     setBrewingOpen: () => undefined,
     setFishingResult: (result: string) => fishingResults.push(result),
-    markSessionDirty: () => undefined,
+    markSessionDirty: (change?: 'continuous') => { dirtyMarks.push(change) },
     sendVitalsCommand: () => undefined,
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
@@ -354,6 +357,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     placementAudio: { request: () => undefined, confirm: () => undefined },
   }
   const services = {
+    observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,
     setTradeOpen: (open: boolean, villagerId?: string) => tradeOpenCalls.push({
       open,
@@ -478,6 +482,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   }
 
   return {
+    dirtyMarks,
     context,
     coordinator,
     worldWriteBatches,
@@ -589,6 +594,7 @@ describe('tick post-frame gameplay processing', () => {
       expect(brewing.brewProgressSecs).toBeCloseTo(5.05)
       expect(brewing.fuelCharges).toBe(2)
       expect(brewing.bottles[0]?.item).toBe('water_bottle')
+      expect(harness.dirtyMarks).toEqual(['continuous'])
     })
   })
 
@@ -1476,6 +1482,29 @@ describe('tick post-frame gameplay processing', () => {
         }
       }
       expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
+    })
+  })
+
+  it.each(['mobDrops', 'mobExperience'] as const)('sounds the death of a casualty reported by %s', async (outbox) => {
+    await withHarness({}, (harness) => {
+      const state = harness.context.h5a.gameplayState
+      const casualty = {
+        source: 'mob:1',
+        kind: EntityKind('zombie'),
+        at: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)),
+      }
+      Effect.runSync(outbox === 'mobDrops'
+        ? Ref.set(state.mobDrops, [{ ...casualty, item: 'rotten_flesh', count: 1 }] as never)
+        : Ref.set(state.mobExperience, [{ ...casualty, amount: 5 }] as never))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.playedCues.filter((cue) => cue === 'mobDeath')).toHaveLength(1)
     })
   })
 

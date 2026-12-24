@@ -21,6 +21,11 @@ export const vitalsChangedByHunger = (before: Vitals, after: Vitals): boolean =>
   || after.exhaustion !== before.exhaustion
   || after.foodTimerSecs < before.foodTimerSecs
 
+const vitalsChangedOnlyContinuously = (before: Vitals, after: Vitals): boolean =>
+  after.healthPoints === before.healthPoints
+  && after.hungerPoints === before.hungerPoints
+  && after.saturation === before.saturation
+
 export const movementInput = (
   mounted: boolean,
   held: (action: InputAction) => number,
@@ -237,7 +242,7 @@ export const runTickPlayerMovement = (
     Effect.runSync(Ref.set(context.simState.velocity, { x: BlocksPerSecond(0), y: BlocksPerSecond(0), z: BlocksPerSecond(0) }))
   }
   if (swimmingTick.drowningDamagePoints > 0) {
-    context.applyPlayerDamage({ amount: swimmingTick.drowningDamagePoints, cause: 'generic' })
+    context.applyPlayerDamage({ amount: swimmingTick.drowningDamagePoints, cause: 'drowning' })
     context.markSessionDirty()
   }
   if (mountedVehicle !== undefined) {
@@ -259,7 +264,9 @@ export const runTickPlayerMovement = (
   // entities stage (hostile contact, explosions). A death there has no other handler.
   if (multiplayer === undefined) {
     if (vitalsBeforeFrame.healthPoints > 0 && vitalsAfterFrame.healthPoints <= 0) context.handleLocalPlayerDeath()
-    if (vitalsChangedByHunger(vitalsBeforeFrame, vitalsAfterFrame)) context.markSessionDirty()
+    if (vitalsChangedByHunger(vitalsBeforeFrame, vitalsAfterFrame)) {
+      context.markSessionDirty(vitalsChangedOnlyContinuously(vitalsBeforeFrame, vitalsAfterFrame) ? 'continuous' : undefined)
+    }
   }
 
   const activeEntities = Effect.runSync(context.world.entities.entities)

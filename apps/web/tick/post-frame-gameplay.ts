@@ -61,7 +61,7 @@ import {
   type SleepCommand,
 } from '@nerima-games/mc-server/shared'
 import { REDSTONE_PLACEMENT_ITEMS } from '../qa-fixtures'
-import { playAudioEvent } from '../audio-runtime'
+import { playAudioEvent, playMobDeaths } from '../audio-runtime'
 import type {
   H5cFramePresentationContext,
   H5cFramePresentationInput,
@@ -1185,7 +1185,7 @@ export const runTickPostFrameGameplay = (
         }
         if (applied.changed) {
           furnaceStates.set(key, { ...furnace, state: applied.state })
-          markSessionDirty()
+          markSessionDirty(result.plan.smeltedCount > 0 || result.plan.fuelConsumed > 0 ? undefined : 'continuous')
           if (h5aState.inventoryOpen.get() && inventoryMode() === 'furnace') renderPlayerUi()
         }
       }
@@ -1269,7 +1269,8 @@ export const runTickPostFrameGameplay = (
       const advanced = yield* brewingService.advance(deltaSecs).pipe(
         Effect.provideService(WorldCommitCoordinator, targeting.coordinator),
       )
-      if (advanced.brewed > 0 || advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty()
+      if (advanced.brewed > 0 || advanced.state.fuelCharges !== before.fuelCharges) markSessionDirty()
+      else if (advanced.state.brewProgressSecs !== before.brewProgressSecs) markSessionDirty('continuous')
       renderBrewingUi()
     }
   }
@@ -1288,6 +1289,7 @@ export const runTickPostFrameGameplay = (
   const mobExperience = multiplayer === undefined
     ? Effect.runSync(drainMobExperience(gameplayState))
     : []
+  playMobDeaths(adapters.audio, [...mobDrops, ...mobExperience])
   for (const event of mobExperience) {
     const currentVitals = Effect.runSync(world.vitals.snapshot)
     Effect.runSync(world.vitals.restore(addVitalsExperience(currentVitals, ExperienceDelta(event.amount))))
