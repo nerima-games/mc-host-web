@@ -466,6 +466,7 @@ const bootGame = async (
     parent: requireElement('notification-root'),
     language: () => playerSettingsWrites.applied.language,
     now: () => performance.now(),
+    rejoined,
   })
   const netOverlay = createHostNetOverlay({
     factory: document,
@@ -1755,6 +1756,8 @@ const bootGame = async (
       applyDisplaySettings(document, playerSettingsWrites.applied)
       renderPlayerUi()
       hostSaveIndicator.relabel(language)
+      // The frame loop does not reach the notifications while the frame is frozen.
+      notifications.relabel()
       debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
     },
   }
@@ -1896,8 +1899,6 @@ const bootGame = async (
     },
   }, failBoot)
   if (!qaInstalled) return
-  // Pushed here because a notification's five seconds would run out behind the loading screen.
-  if (rejoined && multiplayer !== undefined) notifications.push('reconnected')
   const { disposeMultiplayer, disposeRuntime } = installPlayerLifecycle({
     document,
     window,
@@ -2223,7 +2224,7 @@ const bootGame = async (
       renderLoading,
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)
-        notifications.update()
+        notifications.update(multiplayerHandshakeComplete)
       },
       renderNetwork,
       pollGamepad: hostGamepad.poll,

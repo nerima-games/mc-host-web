@@ -17,29 +17,77 @@ const milliseconds = Schema.decodeUnknownSync(UiQaMillisecondsSchema)
 
 export type HostNotificationKind = 'spawnSet' | 'reconnected' | 'travelFailed'
 
+const LIFETIME_MS = 5000
+// mx-ui shows this many at once and replaces the oldest beyond it.
+const CAPACITY = 3
+
 export type HostNotifications = {
   readonly push: (kind: HostNotificationKind) => void
-  /** Once per animation frame, paused or not: expires the visible notifications. */
-  readonly update: () => void
+  /**
+   * Once per animation frame, paused or not: expires the visible notifications, and announces
+   * a rejoin the first time the multiplayer handshake is complete.
+   */
+  readonly update: (connected: boolean) => void
+  /** Redraws the visible notifications when the language has changed. */
+  readonly relabel: () => void
   readonly dispose: () => void
 }
 
 export const createHostNotifications = (context: {
   readonly factory: DomElementFactory
   readonly createHoverElement: () => DomHoverElement
-  readonly parent: DomElement
+  /** Holds nothing but the notification view, which is replaced on a language change. */
+  readonly parent: DomElement & { readonly replaceChildren: () => void }
   readonly language: () => UiLanguage
   readonly now: () => number
+  /** This boot follows a rejoin. */
+  readonly rejoined: boolean
 }): HostNotifications => {
-  const view = createNotificationView(context.factory, context.parent, {
+  let pushed: ReadonlyArray<{ readonly kind: HostNotificationKind; readonly at: number }> = []
+  // Set while redrawing, so that a redrawn notification keeps the time it has left.
+  let replayedAt: number | undefined
+  let announceRejoin = context.rejoined
+  const createView = (language: UiLanguage) => createNotificationView(context.factory, context.parent, {
     createHoverElement: context.createHoverElement,
-    clock: () => milliseconds(context.now()),
-    language: context.language(),
+    clock: () => milliseconds(replayedAt ?? context.now()),
+    language,
   })
+  let language = context.language()
+  let view = createView(language)
+  const show = (kind: HostNotificationKind): void =>
+    view.push({ kind, text: text(SCREEN_STRINGS[`toast.${kind}`][language]) })
+  const relabel = (): void => {
+    if (context.language() === language) return
+    view.dispose()
+    context.parent.replaceChildren()
+    language = context.language()
+    view = createView(language)
+    const now = context.now()
+    pushed = pushed.filter((notification) => now - notification.at < LIFETIME_MS)
+    for (const notification of pushed) {
+      replayedAt = notification.at
+      show(notification.kind)
+    }
+    replayedAt = undefined
+    view.update()
+  }
+  const push = (kind: HostNotificationKind): void => {
+    relabel()
+    pushed = [...pushed, { kind, at: context.now() }].slice(-CAPACITY)
+    show(kind)
+  }
   return {
-    push: (kind) => view.push({ kind, text: text(SCREEN_STRINGS[`toast.${kind}`][context.language()]) }),
-    update: view.update,
-    dispose: view.dispose,
+    push,
+    relabel,
+    update: (connected) => {
+      relabel()
+      if (announceRejoin && connected) {
+        announceRejoin = false
+        push('reconnected')
+      }
+      view.update()
+    },
+    dispose: () => view.dispose(),
   }
 }
 
