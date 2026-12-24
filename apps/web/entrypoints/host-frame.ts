@@ -19,6 +19,7 @@ import { runHostFrame } from '../tick/host-frame'
 import { runTickPlayerMovement } from '../tick/player-movement'
 import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
+import { applyWeatherEvents, submitWeatherInput, type LightningStrike } from '../tick/weather-input'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
 import { recordPressurePlateSample } from '../pressure-plate-observation'
 import type { MusicFrameResult } from '../music-runtime'
@@ -72,6 +73,7 @@ type HostFrameContext = {
   readonly h5a: H5aTickContext
   readonly h5b: H5bPostFrameContext
   readonly h5c: H5cTickContext
+  readonly showLightning: (strike: LightningStrike) => void
   readonly runFrameStages: (delta: DeltaTimeSecs) => Effect.Effect<unknown, unknown>
   readonly updateHeldToolInput: (frame: ReturnType<typeof runTickFrameInput>) => Effect.Effect<void>
   readonly drainChunkRenderFaults: () => Effect.Effect<void, unknown>
@@ -112,11 +114,19 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
         yield* context.updateHeldToolInput(frame)
         if (frame === undefined) return 'continue' as const
+        const weatherContext = {
+          h5a: context.h5a,
+          applyPlayerDamage: context.h5b.applyPlayerDamage,
+          time: context.h5c.services.time,
+          showLightning: context.showLightning,
+        }
+        yield* submitWeatherInput(weatherContext, frame.dead)
         const movement = yield* runTickPlayerMovement(context.h5a, frame)
         // A defected tick stage has already failed the boot; the frame stops there.
         if (movement === undefined) return 'halt' as const
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
+        yield* applyWeatherEvents(weatherContext, nowSecs, postFrame.dimensionChanged)
         recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,
           input.pressed.has('KeyD'), (dimension, plate, lamp) => {
             // The frame boundary excludes QA writes; both reads run synchronously after this tick's gameplay writes.

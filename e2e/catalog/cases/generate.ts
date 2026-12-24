@@ -45,7 +45,6 @@ const tierOfRef = (ref: string): CatalogTier => {
  * not-run until a spec does. Each value says what the named spec does not check.
  */
 export const SPEC_DOES_NOT_COVER: Readonly<Record<string, string>> = {
-  't1/D-01': 'movement-jump-sprint checks jump height and sprint faster than walk, not the walk and crouch speeds',
   't1/R-06': 'player-settings has no test for IndexedDB unavailable or quota exceeded',
 }
 
