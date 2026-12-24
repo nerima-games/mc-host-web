@@ -1,7 +1,7 @@
 import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
 import { rollStructureLootSlots, structureLootName, structureLootSeed } from '@nerima-games/mc-sim'
-import { ChunkCapacity, generatedChunkSource, makeChunkStore, NoiseSeed, type ChunkSource, type ChunkStoreApi, type Dimension } from '@nerima-games/mc-worldgen'
+import { ChunkCapacity, generatedChunkSource, generatedDimensionChunkSource, makeChunkStore, NoiseSeed, type ChunkSource, type ChunkStoreApi, type Dimension } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -127,8 +127,6 @@ describe('stronghold chests', () => {
   it.each([
     ['a saved chunk', { saved: true }, 'overworld'],
     ['a multiplayer world', { multiplayer: true }, 'overworld'],
-    ['the Nether', {}, 'nether'],
-    ['the End', {}, 'end'],
   ] as const)('are left to the chunk load alone in %s', async (_case, options, dimension) => {
     const world = await chestWorld(options)
     const before = await Effect.runPromise(world.inventory.containerStorageSnapshot)
@@ -139,24 +137,52 @@ describe('stronghold chests', () => {
     expect(world.events).toEqual(['load'])
   })
 
-  it('ignore the chests of other structures and refuse an unknown loot table', async () => {
+  it('ignore the bonus chest and refuse an unknown loot table', async () => {
     const world = await chestWorld()
     const before = await Effect.runPromise(world.inventory.containerStorageSnapshot)
     const chunk = await Effect.runPromise(world.store.load(STRONGHOLD_CHUNK))
     const { naturalStructureMarkers } = await Effect.runPromise(decodeMarkedChunk(chunk))
-    const marked = (change: { readonly structureKind?: 'desert-temple'; readonly lootTable?: string }) =>
+    const marked = (change: { readonly lootTable: string }) =>
       world.context('overworld', { load: () => Effect.succeed({
         ...chunk,
         naturalStructureMarkers: naturalStructureMarkers.map((marker) => ({ ...marker, ...change })),
       }) })
 
-    await Effect.runPromise(world.loadChunk(marked({ structureKind: 'desert-temple' }), STRONGHOLD_CHUNK))
+    await Effect.runPromise(world.loadChunk(marked({ lootTable: 'bonus-chest' }), STRONGHOLD_CHUNK))
     const unknown = await Effect.runPromise(Effect.result(
       world.loadChunk(marked({ lootTable: 'unknown' }), STRONGHOLD_CHUNK),
     ))
 
     expect(Result.isFailure(unknown)).toBe(true)
     expect(await Effect.runPromise(world.inventory.containerStorageSnapshot)).toEqual(before)
+  })
+
+  it.each([
+    ['desert temple', 'overworld', 'desert-pyramid', [[-603, 74, 2424], [-603, 74, 2428], [-599, 74, 2424], [-599, 74, 2428]]],
+    ['ocean monument', 'overworld', 'ocean-monument', [[-2353, 44, 4320]]],
+    ['woodland mansion', 'overworld', 'woodland-mansion', [[670, 87, 3767]]],
+    ['shipwreck', 'overworld', 'shipwreck', [[144, 58, 1367], [152, 58, 1367]]],
+    ['Nether fortress', 'nether', 'nether-fortress', [[80, 49, 160]]],
+  ] as const)('of a %s are filled from its own loot table', async (_name, dimension, table, chests) => {
+    const world = await chestWorld()
+    const store = await Effect.runPromise(makeChunkStore(
+      generatedDimensionChunkSource(NoiseSeed(SEED), dimension), ChunkCapacity(1),
+    ))
+    const contents = []
+
+    for (const [x, y, z] of chests) {
+      const coord = coordOf(Math.floor(x / 16), Math.floor(z / 16))
+      const { naturalStructureMarkers } = await Effect.runPromise(decodeMarkedChunk(await Effect.runPromise(store.load(coord))))
+      const marker = naturalStructureMarkers.find((entry) => entry.kind === 'loot-chest' && entry.x === x && entry.y === y && entry.z === z)
+      expect(marker?.lootTable).toBe(table)
+      await Effect.runPromise(world.loadChunk(world.context(dimension, store), coord))
+      const chest = await Effect.runPromise(world.inventory.containerSnapshotAt(
+        dimension, blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)),
+      ))
+      contents.push(chest?.slots.filter((slot) => slot !== null).length ?? 0)
+    }
+
+    expect(contents.every((filled) => filled > 0), String(contents)).toBe(true)
   })
 
   it('are saved with their chunk when it loads while a save is being captured', async () => {
