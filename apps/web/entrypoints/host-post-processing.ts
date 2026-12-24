@@ -36,7 +36,7 @@ class WorldShaderMaterial extends THREE.ShaderMaterial {
 }
 
 /** three as mc-render's world renderer receives it. */
-export const worldThree = { ...THREE, ShaderMaterial: WorldShaderMaterial }
+export const worldThree: typeof THREE = { ...THREE, ShaderMaterial: WorldShaderMaterial }
 
 export type PostProcessingObservation = {
   /** Every pass of the last frame besides drawing the scene and writing it out; empty when drawn directly. */

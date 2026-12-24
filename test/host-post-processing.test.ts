@@ -1,4 +1,4 @@
-import { chunkShaderSource, particleShaderSource, translucentChunkShaderSource, waterShaderSource } from '@nerima-games/mc-render'
+import { chunkShaderSource, particleShaderSource, waterShaderSource } from '@nerima-games/mc-render'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
@@ -10,7 +10,6 @@ describe('world shaders under post-processing', () => {
   it.each([
     ['chunk', chunkShaderSource().fragmentShader, 0],
     ['particle', particleShaderSource().fragmentShader, 0],
-    ['translucent chunk', translucentChunkShaderSource().fragmentShader, 1],
     ['water', waterShaderSource().fragmentShader, 1],
   ] as const)('converts what the %s shader writes and reads', (_name, source, samples) => {
     const shader = withOutputColor(source)

@@ -100,6 +100,9 @@ describe('QA state change count', () => {
       get pose(): never { throw stop },
       distance: () => 0,
       attachment: (): never => { throw stop },
+    }, (): never => { throw stop }, {
+      graphicsQuality: { preset: (): never => { throw stop }, adaptive: (): never => { throw stop } },
+      observePostProcessing: (): never => { throw stop },
     })].flatMap(({ name, observe }) =>
       Object.keys(observe).map((operation) => `${name}.${operation}`))
     expect(observations.length).toBeGreaterThan(0)

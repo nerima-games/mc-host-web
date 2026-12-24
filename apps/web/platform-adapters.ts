@@ -28,13 +28,11 @@ import {
   createHeldToolRenderer,
   generateTerrainAtlas,
   InputService,
-  makeProductionWorldRenderer as makeProductionRendererWithOptions,
   makeWorldRenderer as makeRendererWithOptions,
   type AtlasCoordinateError,
   type HeldToolViewEncoded,
   type TouchControlTarget,
   type ThreeBufferGeometry,
-  type ThreeInstancedBufferGeometry,
   type ThreeMaterial,
   type WorldRenderer,
 } from '@nerima-games/mc-render'
@@ -57,7 +55,8 @@ import {
 } from './audio-runtime'
 import { makeHostAudioRuntime } from './entrypoints/host-audio-runtime'
 import { createHostGraphicsQuality, type HostGraphicsQuality } from './entrypoints/host-graphics-quality'
-import { makeHostPostProcessing, worldThree, type PostProcessingObservation } from './entrypoints/host-post-processing'
+import { makeHostPostProcessing, type PostProcessingObservation } from './entrypoints/host-post-processing'
+import { createProductionRenderer } from './entrypoints/host-production-renderer'
 import {
   AMBIENT_LOOP_DURATION_SECS,
   CENTERED_PAN,
@@ -522,31 +521,17 @@ export const makePlatformAdapters = async (deps: {
       }))),
     })),
   )
-  const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, _M extends THREE.MeshBasicMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
-    ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, THREE.MeshBasicMaterial, I, S>>
-  ) => withHeldTool(makeProductionRendererWithOptions<C, G, THREE.MeshBasicMaterial, I, S>(args[0], args[1], args[2], args[3], {
-    ...args[4],
-    ...(itemIconAtlas === undefined ? {} : { itemIconAtlasTexture: itemIconAtlas }),
-    readFovScale: () => readFovScale(),
-    beforeDraw: drawHeldTool,
-  }))
   const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
     ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
   ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
   const productionRenderer = webGlAvailable
-    ? await Effect.runPromise(makeProductionWorldRenderer<
-      HTMLCanvasElement,
-      THREE.BufferGeometry,
-      THREE.MeshBasicMaterial,
-      THREE.InstancedBufferGeometry,
-      THREE.ShaderMaterial
-    >(
-      worldThree,
-      canvas,
-      { width: canvas.clientWidth, height: canvas.clientHeight },
-      atlasTexture,
-      { dimension: initialDimension, postProcessing: postProcessing.factory },
-    ))
+    ? await createProductionRenderer(canvas, atlasTexture, {
+      dimension: initialDimension,
+      postProcessing: postProcessing.factory,
+      ...(itemIconAtlas === undefined ? {} : { itemIconAtlasTexture: itemIconAtlas }),
+      readFovScale: () => readFovScale(),
+      beforeDraw: drawHeldTool,
+    }, withHeldTool)
     : undefined
   const worldRenderer: WorldRenderer = productionRenderer ?? await Effect.runPromise(
     makeWorldRenderer<HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial>(
