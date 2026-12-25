@@ -80,7 +80,7 @@ export const pauseAndReadExpectation = async (page: Page): Promise<SavedExpectat
 /** Leaves the game the way a player does and waits for the title screen. */
 export const saveAndQuit = async (page: Page): Promise<void> => {
   await page.locator('[data-pause-action="save-and-quit"]').click()
-  await page.locator('[data-menu-entry="settings"]').waitFor({ timeout: SCREEN_LIMIT_MS })
+  await page.locator('[data-testid="btn-S01-primary"]').waitFor({ timeout: SCREEN_LIMIT_MS })
 }
 
 const decodeRecord = (value: unknown): StoredRecord => {
