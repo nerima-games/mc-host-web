@@ -91,6 +91,7 @@ export const sessionState = (seed: number): SessionState => ({
       position: { x: -3, y: 71, z: 12 },
       active: true,
     }],
+    outputs: [],
   },
   furnaces: [],
   portals: [{

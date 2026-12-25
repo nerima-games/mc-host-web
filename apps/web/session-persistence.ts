@@ -100,7 +100,7 @@ import {
 } from './session-restoration'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 22
+export const SESSION_FORMAT_VERSION = 23
 // The first version whose Nether and End terrain comes from their own generators.
 const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
@@ -411,6 +411,13 @@ export type PersistedLeverState = {
   readonly active: boolean
 }
 
+/** The signal strength (0-15) a repeater, comparator or torch had when the world was saved. */
+export type PersistedRedstoneOutput = {
+  readonly dimension: Dimension
+  readonly position: SessionPosition
+  readonly level: number
+}
+
 export type PersistedFurnaceState = {
   readonly dimension: Dimension
   readonly position: SessionPosition
@@ -460,6 +467,12 @@ const BlockPositionSchema = Schema.Struct({
   z: BlockCoordinateSchema,
 })
 
+const RedstoneLevelSchema = Schema.Finite.check(
+  invariant<number>((value) => Number.isInteger(value) && value >= 0 && value <= 15
+    ? undefined
+    : 'Redstone level must be an integer from 0 to 15'),
+)
+
 export type SessionState = {
   readonly maps: MapSnapshot
   readonly worldSpawn: WorldSpawnSnapshot
@@ -477,6 +490,7 @@ export type SessionState = {
   readonly weather: WeatherState
   readonly redstone: {
     readonly levers: ReadonlyArray<PersistedLeverState>
+    readonly outputs: ReadonlyArray<PersistedRedstoneOutput>
   }
   readonly furnaces: ReadonlyArray<PersistedFurnaceState>
   readonly portals: ReadonlyArray<PersistedPortalState>
@@ -884,6 +898,11 @@ const SessionStateSchema = Schema.Struct({
       position: PositionSchema,
       active: Schema.Boolean,
     })),
+    outputs: Schema.Array(Schema.Struct({
+      dimension: DimensionSchema,
+      position: BlockPositionSchema,
+      level: RedstoneLevelSchema,
+    })),
   }),
   furnaces: PersistedFurnacesSchema,
   portals: PersistedPortalsSchema,
@@ -1219,13 +1238,26 @@ const SESSION_V21_MIGRATION: SaveFormatMigration = {
   migrate: Result.succeed,
 }
 
+const V22RedstoneHeadSchema = Schema.StructWithRest(Schema.Struct({
+  state: Schema.StructWithRest(Schema.Struct({ redstone: Schema.Record(Schema.String, Schema.Unknown) }), V17Rest),
+}), V17Rest)
+
+// A v22 build did not record the outputs, so its circuits start with them off once more.
+const SESSION_V22_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(22),
+  migrate: (payload) => Result.map(
+    Schema.decodeUnknownResult(V22RedstoneHeadSchema)(payload),
+    (head) => ({ ...head, state: { ...head.state, redstone: { ...head.state.redstone, outputs: [] } } }),
+  ),
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION],
 }))
 
 type SessionManifestErrorFields = {
