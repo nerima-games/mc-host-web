@@ -20,6 +20,7 @@ import {
 
 import type { DroppedItemLifetimeTracker } from './dropped-item-lifetime'
 import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { createServerBlockOverlay, type ServerBlockOverlay } from './server-block-overlay'
 import {
   normalizePersistedEntityRosters,
   persistedItemDropLifetime,
@@ -79,6 +80,8 @@ export type SessionWorldInitialization<World> = {
   readonly restored: boolean
   /** Saved chunks and, later, every chunk that left the render distance. */
   readonly archive: ChunkArchive
+  /** Blocks a multiplayer server reported, laid over every chunk `chunkSourceFor` serves. */
+  readonly serverBlocks: ServerBlockOverlay
   readonly world: World
   readonly chunkSourceFor: (dimension: Dimension) => ChunkSource
   /** Whether this world already holds the chunk: saved earlier, or unloaded in this session. */
@@ -142,8 +145,9 @@ export const initializeSessionWorld = async <
       archive.putSaved(dimension, chunk)
     })
   }
+  const serverBlocks = createServerBlockOverlay()
   const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    makeSessionChunkSourceFor(dimension, archive.restore, sources[dimension])
+    serverBlocks.over(dimension, makeSessionChunkSourceFor(dimension, archive.restore, sources[dimension]))
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),
@@ -248,6 +252,7 @@ export const initializeSessionWorld = async <
     hasSavedChunk: archive.has,
     restored,
     archive,
+    serverBlocks,
     world,
     chunkSourceFor,
     entities: {
