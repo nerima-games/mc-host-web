@@ -6,7 +6,7 @@ import {
   defaultBindings,
   INITIAL_INPUT_SEQUENCE,
 } from '@nerima-games/mc-render'
-import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, BIOMES, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
@@ -420,6 +420,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     networkFishingPhase: () => 'idle',
     vehicleService: {},
     vehicleList: () => [],
+    touchAvailable: false,
     localVehicleOccupant: 'player',
     replaceVehicle: () => undefined,
     multiplayerClient: {},
@@ -2190,6 +2191,91 @@ describe('eating by holding the use button', () => {
       holdUse(harness, TICKS_TO_EAT)
 
       expect(queuedItemUses(harness)).toMatchObject([{ action: 'PlantPotato' }])
+    })
+  })
+})
+
+describe('leaving a vehicle', () => {
+  const ride = async (
+    options: HarnessOptions & { readonly touchAvailable?: boolean; readonly mounted?: boolean },
+    run: (rider: {
+      readonly step: (input: { readonly sneak?: boolean; readonly use?: boolean }) => void
+      readonly mountedVehicle: () => string | undefined
+      readonly occupants: () => ReadonlyArray<string | undefined>
+      readonly dirtyMarks: Harness['dirtyMarks']
+      readonly boat: string
+    }) => void,
+  ): Promise<void> => {
+    await withHarness(options, (harness) => {
+      const { h5a, services, state } = harness.context
+      const vehicleService = Effect.runSync(makeVehicleService())
+      const vehicleList = () => Effect.runSync(vehicleService.vehicles)
+      const { feetPosition } = Effect.runSync(harness.world.player.pose)
+      const boat = Effect.runSync(vehicleService.spawn('boat', 'overworld', feetPosition, AngleRadians(0)))
+      // A second boat within reach, which must not be boarded from the first.
+      Effect.runSync(vehicleService.spawn('boat', 'overworld', feetPosition, AngleRadians(0)))
+      if (options.mounted !== false) {
+        Effect.runSync(vehicleService.mount(boat.id, services.localVehicleOccupant))
+        state.mountedVehicleId.set(String(boat.id))
+      }
+      const context: H5cTickContext = {
+        ...harness.context,
+        h5a: { ...h5a, vehicleById: (id) => vehicleList().find((vehicle) => String(vehicle.id) === id) },
+        services: { ...services, vehicleService, vehicleList, touchAvailable: options.touchAvailable ?? false },
+      }
+      run({
+        step: ({ sneak = false, use = false }) => runTickPostFrameGameplay(context, {
+          frame: { ...harness.frame, held: (action) => action === 'sneak' && sneak ? 1 : 0, useTriggered: use },
+          movement: harness.movement,
+          postFrame: harness.postFrame,
+          nowSecs: MonotonicTimeSecs(2),
+        }),
+        mountedVehicle: state.mountedVehicleId.get,
+        occupants: () => vehicleList().map(({ occupant }) => occupant === undefined ? undefined : String(occupant)),
+        dirtyMarks: harness.dirtyMarks,
+        boat: String(boat.id),
+      })
+    })
+  }
+
+  it('leaves with sneak, and saves the change', async () => {
+    await ride({}, ({ step, mountedVehicle, occupants, dirtyMarks }) => {
+      step({ sneak: true })
+      expect(mountedVehicle()).toBeUndefined()
+      expect(occupants()).toEqual([undefined, undefined])
+      expect(dirtyMarks).toContain(undefined)
+    })
+  })
+
+  it('keeps riding the same vehicle when use is pressed', async () => {
+    await ride({}, ({ step, mountedVehicle, occupants, boat }) => {
+      step({ use: true })
+      expect(mountedVehicle()).toBe(boat)
+      expect(occupants()).toEqual(['player', undefined])
+    })
+  })
+
+  it('leaves with use on a touch device, which has no sneak button', async () => {
+    await ride({ touchAvailable: true }, ({ step, mountedVehicle, occupants }) => {
+      step({ use: true })
+      expect(mountedVehicle()).toBeUndefined()
+      expect(occupants()).toEqual([undefined, undefined])
+    })
+  })
+
+  it('boards with use, but not while sneak is held', async () => {
+    await ride({ mounted: false }, ({ step, mountedVehicle }) => {
+      step({ sneak: true, use: true })
+      expect(mountedVehicle()).toBeUndefined()
+      step({ use: true })
+      expect(mountedVehicle()).toBeDefined()
+    })
+  })
+
+  it('stays mounted while the player is dead, whose respawn dismounts', async () => {
+    await ride({ deadAfterFrame: true }, ({ step, mountedVehicle, boat }) => {
+      step({ sneak: true })
+      expect(mountedVehicle()).toBe(boat)
     })
   })
 })

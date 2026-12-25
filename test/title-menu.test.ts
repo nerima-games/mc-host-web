@@ -336,6 +336,15 @@ describe('title menu boot', () => {
     expect(state.titleStatus.textContent).toBe(SESSION_FUTURE_VERSION_MESSAGE)
   })
 
+  it('says that the requested world is open in another tab', async () => {
+    const state = makeTitleMenuContext()
+    state.location.search = '?loadError=world-in-use'
+
+    await bootTitleMenu(state.context)
+
+    expect(state.titleStatus.textContent).toBe('別のタブで開かれています')
+  })
+
   it('shows nothing for a loadError value no redirect produces', async () => {
     const state = makeTitleMenuContext()
     state.location.search = '?loadError=toString'

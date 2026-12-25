@@ -39,6 +39,14 @@ test('the title continues the last world and warns after a session that was not 
   await openWorldList(second)
   await expect(worldRow(second, '続きの世界').getByRole('button', { name: '遊ぶ', exact: true })).toBeDisabled()
 
+  // The world's own address is refused like its row, and the first tab keeps saving.
+  await second.goto(`/?session=${encodeURIComponent(sessionId)}`)
+  await expect(second).toHaveURL('/?loadError=world-in-use', { timeout: 15_000 })
+  await expect(second.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')
+  await expect(second.locator('#title-status')).toHaveText('別のタブで開かれています')
+  await callQa(page, 'persistence.flush')
+  await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
+
   await page.close()
   await second.reload()
   await expect(title(second)).toHaveAttribute('data-screen-state', 'returningNeedsRecovery')
