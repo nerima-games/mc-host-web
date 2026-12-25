@@ -67,6 +67,7 @@ export type H5cTickContext = {
   readonly h5b: H5bPostFrameContext
   readonly state: {
     readonly framesTotal: MutableState<number>
+    readonly fpsCounter: MutableState<import('@nerima-games/mx-ui').FpsCounter>
     readonly nextFishingRoll: MutableState<number>
     readonly mountedVehicleId: MutableState<string | undefined>
     readonly activeBrewingStandAt: MutableState<SessionPosition | undefined>
@@ -108,6 +109,8 @@ export type H5cTickContext = {
     readonly playerSettings: () => PlayerSettingsV1
     readonly vehicleService: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeVehicleService>>
     readonly vehicleList: () => ReadonlyArray<Vehicle>
+    /** The touch controls have no sneak button, so a touch player leaves a vehicle with use. */
+    readonly touchAvailable: boolean
     readonly localVehicleOccupant: Parameters<typeof import('@nerima-games/mx-gameplay').boardVehicle>[1]
     readonly replaceVehicle: (vehicle: Vehicle) => void
     readonly multiplayerClient: Pick<
@@ -152,7 +155,6 @@ export type H5cTickContext = {
       PlatformAdapters,
       'audio' | 'endAudio' | 'getReadAudioListenerForward' | 'drainEndAudioEvents' | 'queueEndAudio' | 'placementAudio'
     >
-    readonly uiFrameState: EffectValue<typeof import('@nerima-games/mx-ui').makeUiFrameState>
     readonly fpsValue: Pick<HTMLElement, 'textContent'>
     readonly captionView: Pick<import('@nerima-games/mx-ui').CaptionView, 'render'>
     readonly observedMobDrops: Array<MobDropEvent & { readonly renderId: string }>

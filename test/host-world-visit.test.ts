@@ -10,13 +10,19 @@ const metadata = { name: 'World', mode: 'survival', difficulty: 'normal' } as co
 const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.runSync(makeInMemoryStorage)) => {
   const storage = Context.make(StoragePort, port)
   const remaining = [...times]
+  const page = new EventTarget()
+  const reload = vi.fn()
+  const releaseWorld = vi.fn()
   const visit = createHostWorldVisit({
-    window: { addEventListener: vi.fn(), navigator: {} as Navigator },
+    window: { addEventListener: page.addEventListener.bind(page), location: { reload } as unknown as Location },
     sessionId: 'a',
+    releaseWorld,
     now: () => remaining.shift() ?? 0,
   })
   const read = () => Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('a')), storage))
-  return { visit, storage, read }
+  const emit = (type: 'pagehide' | 'pageshow', persisted: boolean) =>
+    page.dispatchEvent(Object.assign(new Event(type), { persisted }))
+  return { visit, storage, read, emit, reload, releaseWorld }
 }
 
 describe('host world visit', () => {
@@ -142,6 +148,21 @@ describe('host world visit', () => {
     const { visit, read } = makeVisit([1_000])
     await visit.finish()
     expect(Option.isNone(await read())).toBe(true)
+  })
+
+  it('gives the world up with the page, and enters it anew when the browser brings the page back', () => {
+    const { visit, emit, reload, releaseWorld } = makeVisit([])
+    emit('pageshow', false)
+    expect(reload).not.toHaveBeenCalled()
+    expect(releaseWorld).not.toHaveBeenCalled()
+
+    emit('pagehide', true)
+    expect(releaseWorld).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(false)
+
+    emit('pageshow', true)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(true)
   })
 
   it('lets the player leave when the record cannot be written', async () => {

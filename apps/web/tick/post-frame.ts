@@ -969,7 +969,7 @@ export const runTickPostFrame = (
           shooterId: EntityId('player'),
         })
         const launched = projectileRuntimeState.projectiles.at(-1)
-        if (launched !== undefined) hitFeedback.observe(projectileLaunchedEvent(ticksTotal, launched))
+        if (launched !== undefined) hitFeedback.observe(projectileLaunchedEvent(ticksTotal, launched, postFramePose.yawRadians))
         markSessionDirty()
       }
     }

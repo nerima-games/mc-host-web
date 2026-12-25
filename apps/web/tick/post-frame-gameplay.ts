@@ -35,7 +35,7 @@ import {
   type FishingRod,
   type FishingSession,
 } from '@nerima-games/mx-gameplay'
-import { captionLines } from '@nerima-games/mx-ui'
+import { advanceFpsCounter, captionLines } from '@nerima-games/mx-ui'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
@@ -187,6 +187,7 @@ export const runTickPostFrameGameplay = (
     networkFishingPhase,
     vehicleService,
     vehicleList,
+    touchAvailable,
     localVehicleOccupant,
     replaceVehicle,
     multiplayerClient,
@@ -250,6 +251,17 @@ export const runTickPostFrameGameplay = (
 
   // A new press replaces the one being timed; only the item-use branch below starts a meal.
   if (useTriggered) state.eating.set(undefined)
+
+  const dismountVehicle = (): void => {
+    const mountedVehicleId = state.mountedVehicleId.get()
+    if (mountedVehicleId === undefined) return
+    const vehicle = vehicleById(mountedVehicleId)
+    if (vehicle?.occupant === localVehicleOccupant) Effect.runSync(vehicleService.dismount(vehicle.id, localVehicleOccupant))
+    state.mountedVehicleId.set(undefined)
+    markSessionDirty()
+  }
+  const sneakHeld = frame.held('sneak') > 0
+  if (sneakHeld && !deadAfterFrame) dismountVehicle()
 
   let nearbyVillager: PersistedVillager | undefined
   try {
@@ -336,13 +348,10 @@ export const runTickPostFrameGameplay = (
       }
       usedSpecialItem = true
     }
-    let currentMountedVehicleId: string | undefined
-    if (!usedSpecialItem && (currentMountedVehicleId = state.mountedVehicleId.get()) !== undefined) {
-      const vehicle = vehicleById(currentMountedVehicleId)
-      if (vehicle !== undefined) Effect.runSync(vehicleService.dismount(vehicle.id, localVehicleOccupant))
-      state.mountedVehicleId.set(undefined)
+    if (!usedSpecialItem && touchAvailable && state.mountedVehicleId.get() !== undefined) {
+      dismountVehicle()
       usedSpecialItem = true
-    } else if (!usedSpecialItem) {
+    } else if (!usedSpecialItem && !sneakHeld && state.mountedVehicleId.get() === undefined) {
       const pose = Effect.runSync(playerApi.pose)
       const nearbyVehicle = vehicleList()
         .filter((vehicle) => vehicle.dimension === currentChunkContext().dimension && vehicle.occupant === undefined)
@@ -367,6 +376,7 @@ export const runTickPostFrameGameplay = (
       usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
     }
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
+      dismountVehicle()
       if (multiplayer !== undefined) {
         sendEntityCommand({ _tag: 'EnderPearlCommand' })
       } else {
@@ -497,6 +507,7 @@ export const runTickPostFrameGameplay = (
         portalTarget.position,
         portalBlock === 'end_portal' ? 'EndPortalUseCommand' : 'NetherPortalUseCommand',
       )
+    if (usedMultiplayerPortal) dismountVehicle()
     const usedMultiplayerLever = portalTarget !== undefined
       && typeOfBlock(portalTarget.block) === 'lever'
     if (usedMultiplayerLever) sendToggleLeverCommand(portalTarget.position)
@@ -505,6 +516,8 @@ export const runTickPostFrameGameplay = (
       || specialSelected?.item === 'eye_of_ender'
     let usedEndFeature = usedSpecialItem || usedMultiplayerPortal
     if (!usedEndFeature && shouldAttemptEndFeature) {
+      const endTarget = state.mountedVehicleId.get() === undefined ? undefined : yield* targetedBlock()
+      if (endTarget !== undefined && typeOfBlock(endTarget.block) === 'end_portal') dismountVehicle()
       const result = yield* Effect.result(useEndFeature())
       if (Result.isFailure(result)) console.warn('Unable to use End feature', result.failure)
       usedEndFeature = yield* Effect.fromResult(result)
@@ -1063,6 +1076,8 @@ export const runTickPostFrameGameplay = (
       if (transition.kind === 'door') {
         // Writing the block alone would reset which way the door faces and which half it is.
         const door = yield* context.chunkStore.getBlockWithState(asBlockPosition(transition.position))
+        // The circuit also reports a powered door the first time it sees it, and that door may be open already.
+        if (transition.powered && door._tag === 'Block' && door.block === Option.getOrThrow(blockIdOf('door_open'))) continue
         // `door_open` is open by identity and has no `open` property.
         const { open: _, ...kept } = (door._tag === 'Block' ? door.state : undefined) ?? {}
         yield* writeBlocks(transition.dimension, [{
@@ -1479,7 +1494,6 @@ export const runFramePresentation = <DebugOverlayFailure>(
     renderBrewingUi,
     playerSettings,
     adapters: { audio },
-    uiFrameState,
     fpsValue,
     captionView,
   } = services
@@ -1502,7 +1516,8 @@ export const runFramePresentation = <DebugOverlayFailure>(
   Result.getOrThrow(captionView.render(captionLines(captions, KernelMonotonicTimeSecs(nowSecs))))
 
   state.framesTotal.set(state.framesTotal.get() + 1)
-  fpsValue.textContent = String(Math.round(Effect.runSync(Ref.get(uiFrameState.fpsCounter)).fps))
+  state.fpsCounter.set(advanceFpsCounter(state.fpsCounter.get(), raw))
+  fpsValue.textContent = String(Math.round(state.fpsCounter.get().fps))
 
   // Readable by a test without a QA command: the frame count IS the claim
   // that the loop is running, and docs/e2e-triage.md #4 is exactly that claim.

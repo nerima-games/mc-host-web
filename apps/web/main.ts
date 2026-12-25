@@ -411,6 +411,7 @@ const INVENTORY_PRESENTATIONS = {
 const bootGame = async (
   route: SessionRoute,
   storage: HostStorage,
+  releaseWorld: () => void,
 ): Promise<void> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
@@ -433,7 +434,7 @@ const bootGame = async (
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
   startHostSessionDisplay(gameShell, route, hostLoading)
-  const worldVisit = createHostWorldVisit({ window, sessionId })
+  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
@@ -891,6 +892,7 @@ const bootGame = async (
     runStorage,
     storageContext,
     baseRevision: liveRevision,
+    superseded: worldVisit.superseded,
     onPublished: worldVisit.saved,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
@@ -2362,6 +2364,7 @@ const bootGame = async (
         playerSettings: () => playerSettingsWrites.applied,
         vehicleService,
         vehicleList,
+        touchAvailable,
         localVehicleOccupant,
         replaceVehicle,
         multiplayerClient: {
@@ -2406,7 +2409,6 @@ const bootGame = async (
         },
         endDragonSnapshot,
         adapters: { ...adapters, placementAudio },
-        uiFrameState,
         fpsValue,
         captionView,
         observedMobDrops,
