@@ -200,7 +200,7 @@ const jump = async (page: Page, ...keys: string[]): Promise<{ readonly height: n
 }
 
 test('D-02 jump height and sprint jump distance', { tag: ['@catalog:t1/D-02'] }, async ({ page }) => {
-  // The band of e2e/movement-jump-sprint.e2e.ts. A jump must also clear one block, and the title's 1.25 is under one and a half.
+  // A jump must clear one block, and the title's 1.25 is under one and a half.
   const standing = await jump(page)
   expect(standing.height, `a standing jump rises ${standing.height.toFixed(3)}`).toBeGreaterThan(1)
   expect(standing.height, `a standing jump rises ${standing.height.toFixed(3)}`).toBeLessThan(1.5)
@@ -332,8 +332,8 @@ test('D-05 the body gathers speed and slows down', { tag: ['@catalog:t1/D-05'] }
 })
 
 test('D-05 the keys steer the body in the air, more weakly than on the ground', { tag: ['@catalog:t1/D-05'] }, async ({ page }) => {
-  /** Speed toward -z over the first fifth of a second after W is swapped for S. */
-  const afterTurning = async (airborne: boolean): Promise<{ readonly early: number; readonly last: number }> => {
+  /** Speed toward -z a fifth of a second after W is let go, and at the end; S goes down in its place when `turning`. */
+  const afterTurning = async (airborne: boolean, turning = true): Promise<{ readonly early: number; readonly last: number }> => {
     await openGrounded(page, { blocks: RUNWAY })
     await down(page, 'KeyW')
     await advance(page, RAMP_SECS)
@@ -344,9 +344,9 @@ test('D-05 the keys steer the body in the air, more weakly than on the ground', 
     }
     const recording = record(page, 1)
     await up(page, 'KeyW')
-    await down(page, 'KeyS')
+    if (turning) await down(page, 'KeyS')
     const samples = await recording
-    await up(page, 'KeyS')
+    if (turning) await up(page, 'KeyS')
     const steps = samples.slice(1).map((sample, index) => ({
       speed: (samples[index]!.z - sample.z) / (sample.secs - samples[index]!.secs),
       secs: sample.secs,
@@ -360,9 +360,12 @@ test('D-05 the keys steer the body in the air, more weakly than on the ground', 
   }
   const ground = await afterTurning(false)
   const air = await afterTurning(true)
+  const drifting = await afterTurning(true, false)
   expect(ground.early, 'on the ground the body has already turned back').toBeLessThan(0)
   expect(air.early, 'in the air it still flies on').toBeGreaterThan(0)
   expect(air.last, 'the air slows it and turns it before it lands').toBeLessThan(WALK * 0.5)
+  // The drag of the air slows a body with no key down too. S takes at least one more block a second off in a jump.
+  expect(air.last, `S in the air: ${air.last.toFixed(2)} b/s before the landing, no key: ${drifting.last.toFixed(2)} b/s`).toBeLessThan(drifting.last - 1)
 })
 
 test('D-07 lava slows a walk', { tag: ['@catalog:t1/D-07'] }, async ({ page }) => {
@@ -394,10 +397,11 @@ test('D-07 lava slows a walk', { tag: ['@catalog:t1/D-07'] }, async ({ page }) =
   expect(lava, `lava slows it: ${lava.toFixed(3)} b/s against ${dry.toFixed(3)}`).toBeLessThan(dry * 0.9)
 })
 
-test('D-08 a ladder is climbed and holds a descent', { tag: ['@catalog:t1/D-08'] }, async ({ page }) => {
+/** Five blocks of `block` on a wall lead a walking player onto the wall, and end a fall softly. */
+const expectClimbed = async (page: Page, block: BlockType, state: BlockStateValues): Promise<void> => {
   const ladder = [
     ...box([2, 14], [GROUND, GROUND + 4], [4, 9], 'stone'),
-    ...box([8, 8], [GROUND, GROUND + 4], [10, 10], 'ladder', { facing: 'south', waterlogged: false }),
+    ...box([8, 8], [GROUND, GROUND + 4], [10, 10], block, state),
   ]
   await openGrounded(page, { blocks: [...RUNWAY, ...ladder] })
   // The key goes up as soon as the body is over the blocks: a longer walk would cross them and fall off.
@@ -410,20 +414,25 @@ test('D-08 a ladder is climbed and holds a descent', { tag: ['@catalog:t1/D-08']
       highest = Math.max(highest, pose.feetPosition.y)
       return (pose.feetPosition.y >= GROUND + 5 && pose.feetPosition.z < 9.8) || environmentalContact.simulationElapsedSecs >= limit
     },
-    'standing above the ladder',
+    `standing above the ${block}`,
   )
   await up(page, 'KeyW')
-  expect(top.pose.feetPosition.z, `the ladder leads onto the blocks; the feet reached ${(highest - GROUND).toFixed(2)} of 5 blocks and ended at ${(top.pose.feetPosition.y - GROUND).toFixed(2)}`).toBeLessThan(9.8)
+  expect(top.pose.feetPosition.z, `the ${block} leads onto the blocks; the feet reached ${(highest - GROUND).toFixed(2)} of 5 blocks and ended at ${(top.pose.feetPosition.y - GROUND).toFixed(2)}`).toBeLessThan(9.8)
   expect((await advance(page, 1)).pose.feetPosition.y, 'the body stands on the top').toBeCloseTo(GROUND + 5, 1)
 
   await open(page, { blocks: [...RUNWAY, ...ladder], from: { x: 8.5, y: GROUND + 4.9, z: 10.55 } })
-  const landed = await until(page, (value) => value.fall.grounded && value.pose.feetPosition.y < GROUND + 0.1, 'reaching the ladder foot')
+  const landed = await until(page, (value) => value.fall.grounded && value.pose.feetPosition.y < GROUND + 0.1, `reaching the foot of the ${block}`)
   // A fall from here would take ceil(4.9 - 3) = 2 points.
-  expect(landed.vitals.healthPoints, 'a ladder breaks the fall').toBe(20)
+  expect(landed.vitals.healthPoints, `the ${block} breaks the fall`).toBe(20)
+}
+
+test('D-08 a ladder is climbed and holds a descent', { tag: ['@catalog:t1/D-08'] }, async ({ page }) => {
+  await expectClimbed(page, 'ladder', { facing: 'south', waterlogged: false })
 })
 
-test('D-08 vines are climbed', { tag: ['@catalog:t1/D-08'] }, async () => {
+test('D-08 vines are climbed', { tag: ['@catalog:t1/D-08'] }, async ({ page }) => {
   expect(BLOCK_TYPES as readonly string[], 'the kernel has no vine to climb').toContain('vine')
+  await expectClimbed(page, 'vine' as BlockType, { north: true, east: false, south: false, west: false, up: false })
 })
 
 test('D-08 soul sand slows, ice slides, and walking beside them changes nothing', { tag: ['@catalog:t1/D-08'] }, async ({ page }) => {
@@ -460,7 +469,8 @@ test('D-10 the void kills a body that falls out of the world', { tag: ['@catalog
   expect(last.vitals.lastDamageCause).toBe('void')
 })
 
-test('D-10 nothing is placed above the height limit', { tag: ['@catalog:t1/D-10'] }, async ({ page }) => {
+test('D-10 nothing is placed above the height limit, which is y 255 in this product', { tag: ['@catalog:t1/D-10'] }, async ({ page }) => {
+  // The world of this product is 256 blocks high from y 0. Java Edition builds up to y 319 since 1.18.
   const top = 255
   await openGrounded(page, {
     blocks: box([2, 14], [top - 1, top - 1], [0, 15], 'stone'),

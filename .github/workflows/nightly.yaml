@@ -61,6 +61,12 @@ jobs:
           - shard: s05-combat
             specs: "catalog/exec/t1/(zz-inv-)?s05-combat"
             options: "--retries=0 --grep=I-03"
+          - shard: s01-survival
+            specs: "catalog/exec/t1/(zz-inv-)?s01-survival"
+            options: "--retries=0 --grep=H-02|H-07|H-09|H-11"
+          - shard: s01-move
+            specs: "catalog/exec/t1/(zz-inv-)?s01-move"
+            options: "--retries=0 --grep=D-05|D-08|D-10"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
