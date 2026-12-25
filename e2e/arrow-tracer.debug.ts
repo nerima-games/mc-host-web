@@ -28,7 +28,7 @@ const freezeOnTracer = (page: Page, drawnBefore: number): Promise<boolean> => pa
       if ((await read()).tracersActive > 0) return true
       await qa.dispatch('screens.debug', 'unfreeze', null)
     }
-    if (tracersActive === 0 && tracersDrawn > drawnBefore) return false
+    if (tracersActive === 0 && tracersDrawn > drawn) return false
     await new Promise((resolve) => { requestAnimationFrame(resolve) })
   }
   return false

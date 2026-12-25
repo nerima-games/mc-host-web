@@ -1,4 +1,5 @@
-import { AngleRadians, BlocksPerSecond, DeltaTimeSecs, DomainEventSchema, EntityId, FixedDurationSecs, position, PositionAxis } from '@nerima-games/mc-kernel'
+import { AngleRadians, DeltaTimeSecs, DomainEventSchema, EntityId, FixedDurationSecs, position, PositionAxis } from '@nerima-games/mc-kernel'
+import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { advanceParticles, makeParticlePool, NO_DRAW_TARGET, type MirroredCameraState, type RenderEntity } from '@nerima-games/mc-render'
 import { Effect, Result, Schema, Stream } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
