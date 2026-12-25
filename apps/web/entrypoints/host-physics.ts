@@ -7,7 +7,13 @@ import type { DimensionChunkContext } from '../chunk-streaming'
 
 export const createHostPhysics = (
   currentChunkStore: DimensionChunkContext['chunkStore'],
-  { stepHeight, walkSpeed, jumpSpeed }: { readonly stepHeight: number; readonly walkSpeed: number; readonly jumpSpeed: number },
+  { stepHeight, walkSpeed, jumpSpeed, openBelowWorld }: {
+    readonly stepHeight: number
+    readonly walkSpeed: number
+    readonly jumpSpeed: number
+    /** Whether a body can leave through the bottom of the world. mc-server deals no void damage, so a multiplayer body would fall forever. */
+    readonly openBelowWorld: boolean
+  },
 ): { readonly isGameplayBlockSolid: ReturnType<typeof solidityFromStore>; readonly simPhysicsConfig: SimPhysicsConfig } => {
   const isGameplayBlockSolid = solidityFromStore(currentChunkStore)
   // mc-physics 0.2.1 replaced ResolveOptions.isBlockSolid (a boolean predicate)
@@ -16,10 +22,10 @@ export const createHostPhysics = (
   // `properties.collisionShape` — so returning the block's REAL resolved
   // properties (not a synthetic default) is what turns on per-shape collision
   // (cactus inset, slabs, the pressure-plate box) without touching mc-physics
-  // itself. This must still keep solidityFromStore's three-valued semantics:
-  // an unloaded chunk and out-of-world both read as SOLID (air there lets a
-  // player walk off a chunk edge and fall forever — see mx-gameplay's
-  // in-memory-world docstring), so both sentinel readings fall back to
+  // itself. An unloaded chunk and the space above the height limit read as
+  // SOLID, as in solidityFromStore (air there lets a player walk off a chunk
+  // edge and fall forever — see mx-gameplay's in-memory-world docstring). Below
+  // the world is open, so that a body reaches the void. The solid readings are
   // BLOCK_PROPERTY_DEFAULTS, kernel's "ordinary opaque solid cube"
   // (collisionShape: 'full') — exactly the box the pre-migration code used
   // for every solid cell. A loaded, non-air block resolves to its own
@@ -27,6 +33,7 @@ export const createHostPhysics = (
   // kernel-world.ts adapter uses.
   const blockPropertiesAt: SimPhysicsConfig['resolve']['blockPropertiesAt'] = (blockX, blockY, blockZ) => {
     const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(blockX, blockY, blockZ)))
+    if (openBelowWorld && reading._tag === 'OutOfWorld' && blockY < 0) return Result.succeed(null)
     if (reading._tag !== 'Block') return Result.succeed(BLOCK_PROPERTY_DEFAULTS)
     if (isEmpty(reading.block)) return Result.succeed(null)
     return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)

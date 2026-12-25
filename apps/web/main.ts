@@ -1025,6 +1025,7 @@ const bootGame = async (
     stepHeight: PLAYER_STEP_HEIGHT_M,
     walkSpeed: WALK_SPEED_M_PER_S,
     jumpSpeed: JUMP_SPEED_M_PER_S,
+    openBelowWorld: multiplayerConnection.multiplayer === undefined,
   })
   const { isStandingOnCell, environmentalContactCellsForPose, environmentalContactsForPose } =
     createHostEnvironmentalContacts(currentChunkStore)
