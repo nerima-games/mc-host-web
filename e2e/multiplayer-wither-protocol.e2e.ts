@@ -204,6 +204,17 @@ const playerOf = (message: WireRecord): string | undefined => {
   return typeof player === 'string' ? player : undefined
 }
 
+/** Waits until `observer`, another client, is told that `player` moved to `target`: a server need not echo a move to its sender. */
+const nextMoveOf = (observer: { readonly inbox: MessageInbox }, player: string, target: Position): Promise<WireMessage> =>
+  observer.inbox.next('PlayerMove', (message) => {
+    const at = positionOf(message)
+    return at !== undefined
+      && playerOf(message) === player
+      && at.x === target.x
+      && at.y === target.y
+      && at.z === target.z
+  })
+
 const requiredRevision = (message: WireRecord): number => {
   const revision = message['revision']
   if (typeof revision !== 'number') throw new Error('protocol message lacks a numeric revision')
@@ -398,20 +409,12 @@ test('serializes competing Wither damage and restores the canonical state on rej
         const phase = state['phase']
         return phase !== undefined && phase !== 'charging'
       }), 20_000)
-    for (const client of [alice, bob]) {
-      const player = client === alice ? 'wither-alice' : 'wither-bob'
+    const origin = { x: 0, y: 88, z: 0 }
+    for (const [client, player, observer] of [[alice, 'wither-alice', bob], [bob, 'wither-bob', alice]] as const) {
       client.socket.send(encodeProtocol({
-        _tag: 'PlayerMove', player,
-        at: { x: 0, y: 88, z: 0 }, facing: { yawRadians: 0, pitchRadians: 0 },
+        _tag: 'PlayerMove', player, at: origin, facing: { yawRadians: 0, pitchRadians: 0 },
       } as NetworkMessage))
-      await client.inbox.next('PlayerMove', (message) => {
-        const at = positionOf(message)
-        return at !== undefined
-          && playerOf(message) === player
-          && at.x === 0
-          && at.y === 88
-          && at.z === 0
-        })
+      await nextMoveOf(observer, player, origin)
     }
 
     const preAttackSnapshot = latestWitherSnapshot(alice.inbox)
@@ -422,14 +425,7 @@ test('serializes competing Wither damage and restores the canonical state on rej
       _tag: 'PlayerMove', player: 'wither-alice', at: preAttackPosition,
       facing: { yawRadians: 0, pitchRadians: 0 },
     } as NetworkMessage))
-    await alice.inbox.next('PlayerMove', (message) => {
-      const at = positionOf(message)
-      return at !== undefined
-        && playerOf(message) === 'wither-alice'
-        && at.x === preAttackPosition.x
-        && at.y === preAttackPosition.y
-        && at.z === preAttackPosition.z
-    })
+    await nextMoveOf(bob, 'wither-alice', preAttackPosition)
 
     const damage = (actor: string, requestId: string, revision: number): string => encodeWither({
       _tag: 'WitherCommand',
@@ -474,19 +470,12 @@ test('serializes competing Wither damage and restores the canonical state on rej
     const feetPosition = firstWitherState(latestSnapshot)?.['feetPosition']
     if (!isPosition(feetPosition)) throw new Error('Wither snapshot lacks feetPosition')
     const attackPosition = { x: feetPosition.x + 4, y: feetPosition.y, z: feetPosition.z }
-    for (const [client, player] of [[alice, 'wither-alice'], [bob, 'wither-bob']] as const) {
+    for (const [client, player, observer] of [[alice, 'wither-alice', bob], [bob, 'wither-bob', alice]] as const) {
       client.socket.send(encodeProtocol({
         _tag: 'PlayerMove', player, at: attackPosition,
         facing: { yawRadians: 0, pitchRadians: 0 },
       } as NetworkMessage))
-      await client.inbox.next('PlayerMove', (message) => {
-        const at = positionOf(message)
-        return at !== undefined
-          && playerOf(message) === player
-          && at.x === attackPosition.x
-          && at.y === attackPosition.y
-          && at.z === attackPosition.z
-      })
+      await nextMoveOf(observer, player, attackPosition)
     }
     const competingRevision = requiredRevision(latestSnapshot)
     alice.socket.send(damage('wither-alice', 'alice-hit', competingRevision))
