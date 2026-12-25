@@ -2516,13 +2516,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future-chunk/revision/r2/dimension/overworld/chunk/0/0',
-      storedVersion: 4,
-      currentVersion: 3,
+      storedVersion: 5,
+      currentVersion: 4,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future-chunk', 'r1', 1, [3])
       yield* saveRevision('future-chunk', 'r2', 2, [5])
-      seedChunkVersion(storage, 'mc-compose/session/future-chunk/revision/r2/dimension/overworld/chunk/0/0', 4)
+      seedChunkVersion(storage, 'mc-compose/session/future-chunk/revision/r2/dimension/overworld/chunk/0/0', 5)
 
       // The r1 checkpoint is readable, but must not stand in for the newer chunk.
       expect(yield* Effect.flip(openSession('future-chunk'))).toMatchObject(incompatible)
@@ -2545,7 +2545,7 @@ describe('session checkpoint and compatibility', () => {
         reason: 'unsupported-version',
         key: 'mc-compose/session/legacy-chunk/revision/r1/dimension/overworld/chunk/0/0',
         storedVersion: 2,
-        currentVersion: 3,
+        currentVersion: 4,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -2559,7 +2559,7 @@ describe('session checkpoint and compatibility', () => {
       seedChunkVersion(
         storage,
         'mc-compose/session/future-checkpoint-chunk/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
-        4,
+        5,
       )
 
       expect(yield* Effect.flip(openSession('future-checkpoint-chunk'))).toMatchObject({
@@ -2569,7 +2569,7 @@ describe('session checkpoint and compatibility', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'future-version',
           key: 'mc-compose/session/future-checkpoint-chunk/checkpoint/revision/r1/dimension/overworld/chunk/0/0',
-          storedVersion: 4,
+          storedVersion: 5,
         },
       })
     }).pipe(Effect.provide(storage.layer))
@@ -2656,6 +2656,94 @@ describe('session checkpoint and compatibility', () => {
       storage.setEnvelope(`${prefix}checkpoint/${key}`, envelope)
     }
   }
+
+  // The chunk record below is what the mc-worldgen 0.13.0 build wrote (format
+  // v3), captured through that build's `encodeSave` and `sealSaveEnvelope`. It
+  // is not produced by the code under test. Its blocks are stone at every third
+  // index and obsidian at every seventh, otherwise air.
+  it.effect('opens a world the 0.13.0 build saved, saves a change, and reopens it as v4 chunks', () => {
+    const storage = controlledStorage()
+    const v3Chunk = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(fixtureEnvelopeText('chunk-v3-envelope.json')))
+    const chunkBlocks = (head: SessionHead) =>
+      makeSessionChunkSource(head, 'overworld', (coord) => Effect.succeed(chunk(coord.cx, coord.cz, 99))).pipe(
+        Effect.map((loaded) => Effect.runSync(loaded.source(coordOf(0, 0))).blocks),
+      )
+    return Effect.gen(function* () {
+      expect(v3Chunk).toMatchObject({ format: CHUNK_FORMAT.name, version: 3 })
+      const saved = yield* saveRevision('v3-world', 'r1', 1, [3])
+      const [liveChunk] = saved.chunks
+      assert(liveChunk !== undefined)
+      storage.setEnvelope(liveChunk.key, v3Chunk)
+
+      const opened = Option.getOrThrow(yield* openSession('v3-world'))
+      assert(opened._tag === 'Live')
+      const loaded = yield* chunkBlocks(opened.head)
+      expect([loaded[0], loaded[1], loaded[3], loaded[7]]).toEqual([2, 0, 2, 40])
+
+      yield* saveRevision('v3-world', 'r2', 2, [7])
+      const reopened = Option.getOrThrow(yield* openSession('v3-world'))
+      assert(reopened._tag === 'Live')
+      expect((yield* chunkBlocks(reopened.head))[0]).toBe(7)
+      const [rewritten] = reopened.head.chunks
+      assert(rewritten !== undefined)
+      expect(storage.envelope(rewritten.key)).toMatchObject({ format: CHUNK_FORMAT.name, version: CHUNK_FORMAT.version })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  // The end-feature values are the ones the 0.13.0 capture wrote (two spikes:
+  // an end crystal and a cage), not values read back from this code. The
+  // rewritten record is checked against the same constants.
+  it.effect('opens a v3 chunk with end features, keeps them through a save, and reads them back as v4', () => {
+    const storage = controlledStorage()
+    const v3Chunk = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(fixtureEnvelopeText('chunk-v3-end-feature-envelope.json')))
+    const endFeatureIds = ['end:r08-capture:spike:0', 'end:r08-capture:spike:1']
+    const endFeatureMarkers = [
+      { kind: 'end-crystal', featureId: 'end:r08-capture:spike:0', at: { x: 4, y: 70, z: -9 }, block: 1, invulnerable: true },
+      {
+        kind: 'end-crystal-cage',
+        featureId: 'end:r08-capture:spike:1',
+        center: { x: -3, y: 72, z: 6 },
+        radius: 2,
+        minY: 70,
+        maxY: 76,
+        material: 'iron_bars',
+      },
+    ]
+    const loadOverworldChunk = (head: SessionHead) =>
+      makeSessionChunkSource(head, 'overworld', () => Effect.die(new Error('a saved chunk was generated again'))).pipe(
+        Effect.flatMap(({ source }) => source(coordOf(0, 0))),
+      )
+    return Effect.gen(function* () {
+      const saved = yield* saveRevision('v3-end-features', 'r1', 1, [3])
+      const [liveChunk] = saved.chunks
+      assert(liveChunk !== undefined)
+      storage.setEnvelope(liveChunk.key, v3Chunk)
+
+      const opened = Option.getOrThrow(yield* openSession('v3-end-features'))
+      assert(opened._tag === 'Live')
+      const loaded = yield* loadOverworldChunk(opened.head)
+      expect(loaded).toMatchObject({ endFeatureIds, endFeatureMarkers })
+      assert(loaded.blockStates !== undefined)
+      const loadedBlockStates = loaded.blockStates
+      const loadedValues = { blocks: loaded.blocks, blockStates: loadedBlockStates, biomes: loaded.biomes, coord: loaded.coord }
+
+      yield* saveSession({
+        sessionId: 'v3-end-features',
+        revision: 'r2',
+        state: sessionState(2),
+        chunks: [{ dimension: 'overworld', chunk: { ...loaded, blockStates: loadedBlockStates } }],
+      })
+      const reopened = Option.getOrThrow(yield* openSession('v3-end-features'))
+      assert(reopened._tag === 'Live')
+      const reread = yield* loadOverworldChunk(reopened.head)
+      expect(reread).toMatchObject({ endFeatureIds, endFeatureMarkers })
+      expect({ blocks: reread.blocks, blockStates: reread.blockStates, biomes: reread.biomes, coord: reread.coord })
+        .toEqual(loadedValues)
+      const [rewritten] = reopened.head.chunks
+      assert(rewritten !== undefined)
+      expect(storage.envelope(rewritten.key)).toMatchObject({ format: CHUNK_FORMAT.name, version: CHUNK_FORMAT.version })
+    }).pipe(Effect.provide(storage.layer))
+  })
 
   const checkpointDamage = [
     { name: 'removed', damage: (storage: ControlledStorage, key: string) => storage.removeEnvelope(key) },
