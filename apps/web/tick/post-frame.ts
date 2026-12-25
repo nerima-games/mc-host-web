@@ -151,11 +151,11 @@ export const runTickPostFrame = (
   let activeChestId = state.activeChestId.get()
   let activeFurnaceKey = state.activeFurnaceKey.get()
   let tradeStatus = state.tradeStatus.get()
-  const tireFromAttacks = (count: number): void => {
+  const tireFromAttacks = (count: number): Effect.Effect<void> => Effect.gen(function* () {
     if (isCreativeMode) return
-    if (multiplayer === undefined) Effect.runSync(survivalHunger.submit({ _tag: 'attack', count }))
+    if (multiplayer === undefined) yield* Effect.orDie(survivalHunger.submit({ _tag: 'attack', count }))
     else sendVitalsCommand({ _tag: 'activity', activity: 'attack', amount: count })
-  }
+  })
   const resetPrimaryAttackGesture = (): void => {
     try {
       resetPrimaryAttackGestureAction()
@@ -572,7 +572,7 @@ export const runTickPostFrame = (
     const meleeResults = yield* drainMeleeAttackResults(gameplayState)
     const meleeHits = meleeResults.filter((result) => result.success).length
     if (meleeHits > 0) {
-      tireFromAttacks(meleeHits)
+      yield* tireFromAttacks(meleeHits)
       state.lastMeleeHitAtSecs.set(nowSecs)
       playAudioEvent(audio, { kind: 'attack' })
     }
@@ -1022,9 +1022,9 @@ export const runTickPostFrame = (
       if (!isCreativeMode && horizontalDistance > 0) {
         const swimming = h5aState.swimmingState.get().active
         if (multiplayer === undefined) {
-          if (swimming) Effect.runSync(survivalHunger.submit({ _tag: 'swim', distance: horizontalDistance }))
-          else if (!sprinting) Effect.runSync(survivalHunger.submit({ _tag: 'walk', distance: horizontalDistance }))
-          else if (groundedAfterFrame) Effect.runSync(survivalHunger.submit({ _tag: 'sprint', distance: horizontalDistance }))
+          if (swimming) yield* Effect.orDie(survivalHunger.submit({ _tag: 'swim', distance: horizontalDistance }))
+          else if (!sprinting) yield* Effect.orDie(survivalHunger.submit({ _tag: 'walk', distance: horizontalDistance }))
+          else if (groundedAfterFrame) yield* Effect.orDie(survivalHunger.submit({ _tag: 'sprint', distance: horizontalDistance }))
         }
         // mx-multiplayer's PlayerVitalsCommand has no 'sprint' activity
         // literal (protocol.d.ts: Schema.Literal<['walk','swim','jump',
@@ -1081,7 +1081,7 @@ export const runTickPostFrame = (
           const survivor = result.state.withers.find((wither) => wither.id === target.wither.id)
           if (result.death !== undefined || (survivor !== undefined && survivor.state.healthPoints < target.wither.state.healthPoints)) {
             playAudioEvent(audio, { kind: 'attack' }, { position: target.wither.state.feetPosition })
-            tireFromAttacks(1)
+            yield* tireFromAttacks(1)
           }
           if (result.death !== undefined) {
             Effect.runSync(spawnDroppedItems(entityManager, [{
@@ -1102,7 +1102,7 @@ export const runTickPostFrame = (
             amount: Math.max(1, inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())),
             kind: 'melee',
           }))
-          tireFromAttacks(1)
+          yield* tireFromAttacks(1)
         }
         primaryAttackGestureConsumed = true
       }
@@ -1129,7 +1129,7 @@ export const runTickPostFrame = (
         const damage = inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())
         if (multiplayer === undefined) {
           const outcome = Effect.runSync(gameplayState.enderDragonEncounter.damageByPlayer(Math.max(1, damage)))
-          if (outcome._tag !== 'Rejected') tireFromAttacks(1)
+          if (outcome._tag !== 'Rejected') yield* tireFromAttacks(1)
         } else {
           nextEnderDragonCommand += 1
           Effect.runFork(multiplayer.transport.sendEnderDragon({
@@ -1138,7 +1138,7 @@ export const runTickPostFrame = (
             requestId: `ender-dragon:${nextEnderDragonCommand}`,
             expectedRevision: enderDragonRevision,
           }))
-          tireFromAttacks(1)
+          yield* tireFromAttacks(1)
         }
         primaryAttackGestureConsumed = true
         if (multiplayer === undefined) markSessionDirty()
