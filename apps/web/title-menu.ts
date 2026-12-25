@@ -35,6 +35,7 @@ import { readWorldsOpenElsewhere, withClosedWorld, worldLocksOf } from './world-
 import { worldListItems } from './world-record'
 import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypoints/host-join'
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
+import { createHostRecipePack } from './entrypoints/host-recipe-pack'
 import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
 import { createHostTitleScreens } from './entrypoints/host-title-screens'
 import {
@@ -318,7 +319,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     if (Result.isSuccess(onboarding)) onboarding.success.render()
     screens.refresh()
   }
+  const recipePack = createHostRecipePack(document, storageContext)
   settingsView = createSettingsView(document, settingsRoot, {
+    mountSection: recipePack.mount,
     onChange: (next) => changePlayerSettings(next),
     onClose: () => {
       titleScreen.inert = false
@@ -344,6 +347,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     setTitleNavigationPending(true)
     try {
       await drainSettingsWrites(settingsWrites)
+      await recipePack.settled()
       window.location.assign(href)
     } catch (error: unknown) {
       setTitleNavigationPending(false)
