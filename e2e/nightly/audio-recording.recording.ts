@@ -33,6 +33,8 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
     }
   })
   const scenes: number[] = []
+  /** The scene at the start, then the one after each time in `scenes`. Each names its bundled track. */
+  const tracks: string[] = []
   try {
     await startGameSession(page, 'audio-recording')
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -56,7 +58,8 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
     })
     const started = performance.now()
     let previous = await callQa<string | null>(page, 'audio.scene')
-    expect(previous).not.toBeNull()
+    if (previous === null) throw new Error('no scene is playing')
+    tracks.push(previous)
     let nextChange = SCENE_INTERVAL_MS
     let nextNight = true
     while (performance.now() - started < DURATION_MS) {
@@ -73,14 +76,16 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
         await expect.poll(() => callQa<string | null>(page, 'audio.scene')).toBe(expectedScene)
         expect(previous).not.toBe(expectedScene)
         scenes.push((performance.now() - started) / 1000)
+        tracks.push(expectedScene)
         previous = expectedScene
         nextNight = !nextNight
         nextChange += SCENE_INTERVAL_MS
       }
       const current = await callQa<string | null>(page, 'audio.scene')
-      expect(current).not.toBeNull()
+      if (current === null) throw new Error('no scene is playing')
       if (current !== previous) {
         scenes.push((performance.now() - started) / 1000)
+        tracks.push(current)
         previous = current
       }
       await page.waitForTimeout(SAMPLE_MS)
@@ -103,6 +108,7 @@ test('records and observes a 30-minute audio session', async ({ page }) => {
     if (encoded === undefined || encoded.length === 0) throw new Error('empty recording')
     writeFileSync('test-results/recording.webm', Buffer.from(encoded, 'base64'))
     writeFileSync('test-results/recording-scenes.json', JSON.stringify(scenes))
+    writeFileSync('test-results/recording-scene-tracks.json', JSON.stringify(tracks))
     expect(scenes.length).toBeGreaterThan(0)
   } finally {
     const count = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands?: number } | undefined)?.stateChangingQaCommands).catch(() => undefined)

@@ -85,6 +85,59 @@ describe('host world visit', () => {
     error.mockRestore()
   })
 
+  it('records a new world at its first save, before play starts', async () => {
+    const { visit, storage, read } = makeVisit([1_000])
+    visit.create({ metadata: () => metadata, storage })
+    visit.saved()
+    await vi.waitFor(async () => {
+      expect(Option.getOrThrow(await read())).toMatchObject({
+        createdAt: 1_000, lastPlayedAt: 1_000, playTimeMs: 0, teardownComplete: true,
+      })
+    })
+  })
+
+  it('counts play time from zero for a world left before it was first played', async () => {
+    const port = Effect.runSync(makeInMemoryStorage)
+    const first = makeVisit([1_000], port)
+    first.visit.create({ metadata: () => metadata, storage: first.storage })
+    first.visit.saved()
+    await vi.waitFor(async () => expect(Option.isSome(await first.read())).toBe(true))
+
+    const second = makeVisit([5_000, 8_000], port)
+    second.visit.begin({ metadata, savedBefore: true, storage: second.storage })
+    await second.visit.finish()
+    expect(Option.getOrThrow(await second.read())).toMatchObject({ createdAt: 1_000, playTimeMs: 3_000 })
+  })
+
+  it('records a new world at a later save when the first record could not be written', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const port = Effect.runSync(makeInMemoryStorage)
+    let denied = true
+    const flaky = new Proxy(port, {
+      get: (target, key) => {
+        if (denied) throw new Error('storage denied')
+        return Reflect.get(target, key)
+      },
+    })
+    const { visit, storage } = makeVisit([1_000, 2_000], flaky)
+    visit.create({ metadata: () => metadata, storage })
+    visit.saved()
+    await vi.waitFor(() => expect(error).toHaveBeenCalled())
+    denied = false
+    visit.saved()
+    await vi.waitFor(async () => {
+      expect(Option.getOrThrow(await makeVisit([], port).read()).createdAt).toBe(2_000)
+    })
+    error.mockRestore()
+  })
+
+  it('records nothing for a saved world the player never entered', async () => {
+    const { visit, read } = makeVisit([1_000])
+    visit.saved()
+    await visit.finish()
+    expect(Option.isNone(await read())).toBe(true)
+  })
+
   it('records nothing for a world the player never entered', async () => {
     const { visit, read } = makeVisit([1_000])
     await visit.finish()
