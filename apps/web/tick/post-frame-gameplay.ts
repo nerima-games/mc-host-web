@@ -41,6 +41,7 @@ import {
 import { advanceFpsCounter, captionLines } from '@nerima-games/mx-ui'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
+import { standingEndCrystals } from '../end-crystals'
 import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
@@ -1399,6 +1400,9 @@ export const runTickPostFrameGameplay = (
     if (absorbed || playerHeals.length > 0) markSessionDirty()
   }
 
+  if (multiplayer === undefined && dimensionAfterFrame === 'end') {
+    yield* gameplayState.enderDragonEncounter.setDragonPosition({ dimension: 'end', ...endDragonPosition() })
+  }
   const dragonEvents = multiplayer === undefined
     ? Effect.runSync(gameplayState.enderDragonEncounter.drainEvents)
     : []
@@ -1457,6 +1461,7 @@ export const runTickPostFrameGameplay = (
         }
         break
       case 'DragonDamagedByPlayer':
+      case 'DragonDamagedByCrystal':
         queueEndAudio('dragonHurt', endDragonWorldPosition())
         playAudioEvent(adapters.audio, { kind: 'attack' }, { position: endDragonWorldPosition() })
         break
@@ -1466,6 +1471,10 @@ export const runTickPostFrameGameplay = (
   const dragonSnapshot = endDragonSnapshot()
   canvas.setAttribute('data-end-dragon-phase', dragonSnapshot.phase)
   canvas.setAttribute('data-end-dragon-health', String(dragonSnapshot.health))
+  canvas.setAttribute(
+    'data-end-crystals-remaining',
+    String((yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie)).length),
+  )
   endAudio.update({
     dimension: dimensionAfterFrame,
     phase: dragonSnapshot.phase === 'dead' ? 'defeated' : 'active',

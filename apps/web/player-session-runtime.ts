@@ -105,6 +105,7 @@ export type PlayerSessionRuntimeContext = {
   readonly getExperienceOrbEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getEyeOfEnderEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getWitherEntities: () => ReadonlyArray<RenderEntityDescriptor>
+  readonly getEndCrystalEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getRemotePlayers: () => ReadonlyArray<readonly [string, RemotePlayer]>
   readonly getVillagerResidents: () => ReadonlyArray<PersistedVillager>
   readonly isCurrentChunkLoaded: (position: Position) => Result.Result<boolean, CoordinateConversionFailure>
@@ -201,6 +202,7 @@ export const createPlayerSessionRuntime = (
         ...context.getExperienceOrbEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getEyeOfEnderEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getWitherEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
+        ...context.getEndCrystalEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getRemotePlayers()
           .filter(([, player]) => player.world === context.getCurrentDimension())
           .map(([playerId, player]) => ({

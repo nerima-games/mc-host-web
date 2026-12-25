@@ -1,3 +1,4 @@
+import { standingEndCrystals } from './end-crystals'
 import { type MutableState } from './mutable-state'
 import { encodeAutopilotObservation } from './autopilot-observation-wire'
 import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
@@ -422,6 +423,7 @@ type QaSurfaceDeps = {
     readonly presentWeather: (state: WeatherState) => void
     readonly environmentalContactCellsForPose: (pose: { readonly feetPosition: Vec3 }) => ReadonlyArray<EnvironmentalContactCell>
     readonly endDragonSnapshot: () => EnderDragonEncounterSnapshot
+    readonly endCrystalsRemaining: () => number
     readonly endDragonPosition: () => SessionPosition
     readonly vehicleList: () => ReadonlyArray<Vehicle>
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
@@ -1302,8 +1304,9 @@ export const makeQaSurface = (
         targetNearestStrongholdFrame: makeQaOperation('targetNearestStrongholdFrame', Schema.Null, () => targetNearestStrongholdFrame()),
         seedEndPortalFinalFrame: frameOperation('seedEndPortalFinalFrame', Schema.Null, () => seedEndPortalFinalFrame()),
         targetCompletedEndPortal: frameOperation('targetCompletedEndPortal', Schema.Null, () => targetCompletedEndPortal()),
-        seedEndDragonFinalHit: frameOperation('seedEndDragonFinalHit', Schema.Null, () => seedEndDragonFinalHit()),
+        seedEndDragonFinalHit: frameEffectOperation('seedEndDragonFinalHit', Schema.Null, () => Effect.map(breakStandingEndCrystals, () => seedEndDragonFinalHit())),
         targetEndDragon: frameOperation('targetEndDragon', Schema.Null, () => targetEndDragon()),
+        targetNearestEndCrystal: frameEffectOperation('targetNearestEndCrystal', Schema.Null, () => targetNearestEndCrystal),
         targetEndExitPortal: {
           name: Schema.decodeUnknownSync(QaOperationNameSchema)('targetEndExitPortal'),
           input: Schema.Null,
@@ -1414,6 +1417,7 @@ export const makeQaSurface = (
     presentWeather,
     environmentalContactCellsForPose,
     endDragonSnapshot,
+    endCrystalsRemaining,
     endDragonPosition,
     vehicleList,
     nearestVillagerForTrade,
@@ -1579,6 +1583,7 @@ export const makeQaSurface = (
         dragon: endDragonSnapshot(),
         exitPortalMaterialized: getExitPortalMaterialized(),
         dragonEggRewarded: getDragonEggRewarded(),
+        crystalsRemaining: endCrystalsRemaining(),
       },
       entityCount: entities.length,
       renderedEntities: Effect.runSync(worldRenderer.entitySnapshot),
@@ -3027,6 +3032,28 @@ export const makeQaSurface = (
     resetSimState(true)
     return gameplaySnapshot()
   }
+
+  const targetNearestEndCrystal = Effect.gen(function* () {
+    const { feetPosition: from } = yield* playerApi.pose
+    const nearest = (yield* standingEndCrystals(commit.coordinator))
+      .map(({ position }) => ({ position, distance: Math.hypot(position.x - from.x, position.z - from.z) }))
+      .sort((left, right) => left.distance - right.distance)[0]
+    if (nearest === undefined) throw new Error('no End crystal is standing')
+    const { x, y, z } = nearest.position
+    // Every spike reaches at least two blocks from its middle, so this stands on obsidian.
+    yield* restorePlayer({ feetPosition: { x, y, z: z + 2 }, yawRadians: 0, pitchRadians: 0 }, 'end')
+    alignActiveDimension('end')
+    resetSimState(true)
+    yield* streamAround(getCurrentChunkContext(), x, z + 2)
+    return gameplaySnapshot()
+  })
+
+  const breakStandingEndCrystals = Effect.gen(function* () {
+    for (const { id } of yield* standingEndCrystals(commit.coordinator)) {
+      const broken = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(id)
+      if (broken._tag === 'Rejected') throw new Error(`End crystal ${id} was not broken: ${broken.reason}`)
+    }
+  })
 
   const seedEndDragonFinalHit = () => {
     Effect.runSync(gameplayState.enderDragonEncounter.restore({

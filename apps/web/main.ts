@@ -216,7 +216,7 @@ import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createHostLevelOfDetail, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
 import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, clearOnSaveStateChange, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
-import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
+import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostEndCrystals, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
 import { createHostDifficulty } from './entrypoints/host-difficulty'
 import { initializeBonusChest } from './bonus-chest'
 import { makeStructureChunkLoader } from './structure-markers'
@@ -271,6 +271,7 @@ import {
   projectileRenderDescriptors,
   launchRuntimeProjectile,
 } from './projectile-runtime'
+import { endCrystalRenderDescriptors, standingEndCrystals } from './end-crystals'
 import { experienceOrbRenderDescriptors, INITIAL_MOB_DEATH_MEMORY } from './experience-orbs'
 import { litTntRenderDescriptors } from './lit-tnt'
 import { mobProjectileRenderDescriptors } from './mob-projectiles'
@@ -792,6 +793,14 @@ const bootGame = async (
   })
   const villagerResidents = createHostVillagerResidents(loadedSession)
   await restoreHostWorldServices({ state: loadedSessionState, time, weather, gameplayState, gameplayCommit })
+  const hostEndCrystals = restoreHostEndCrystals({
+    state: loadedSessionState,
+    seed: activeSeed,
+    isMultiplayer: multiplayerConnection.multiplayer !== undefined,
+    gameplayState,
+    coordinator: hostWorldWrite.coordinator,
+  }, failBoot)
+  if (hostEndCrystals === undefined) return
   const hostEnd = createHostEndPortalState(loadedSession)
   const statistics = Effect.runSync(makeStatisticsService(loadedSessionState?.statistics))
   const achievements = Effect.runSync(createHostAchievements({
@@ -900,7 +909,7 @@ const bootGame = async (
       fishing: snapshotFishing,
       vehicles: vehicleList,
       mountedVehicleId: hostVehicle.mountedVehicleId.get,
-      end: () => snapshotHostEndState(hostEnd, endDragonSnapshot()),
+      end: () => snapshotHostEndState(hostEnd, endDragonSnapshot(), hostEndCrystals.destroyedIds()),
       statistics: statistics.snapshot,
       endingSeen: () => endingSeen,
       enchantmentSeed: () => enchantmentSeed,
@@ -1929,6 +1938,7 @@ const bootGame = async (
     getExperienceOrbEntities: () => Effect.runSync(experienceOrbRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
     getEyeOfEnderEntities: () => eyeOfEnderRenderDescriptors(hostEye.eyeOfEnderRuntimeState.get(), currentChunkContext.dimension),
     getWitherEntities: () => witherRenderDescriptors(hostWither.runtime.get(), currentChunkContext.dimension),
+    getEndCrystalEntities: () => Effect.runSync(endCrystalRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
     getRemotePlayers: () => [...(multiplayer?.players.entries() ?? [])],
     getVillagerResidents: () => [...villagerResidents.values()],
     isCurrentChunkLoaded: (position) => isHostChunkLoaded(currentChunkContext, position),
@@ -2042,6 +2052,7 @@ const bootGame = async (
       presentWeather,
       environmentalContactCellsForPose,
       endDragonSnapshot,
+      endCrystalsRemaining: () => Effect.runSync(standingEndCrystals(hostWorldWrite.coordinator)).length,
       endDragonPosition,
       vehicleList,
       nearestVillagerForTrade,

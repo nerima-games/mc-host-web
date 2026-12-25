@@ -441,6 +441,7 @@ export type PersistedEndState = {
   readonly dragon: EnderDragonEncounterSnapshot
   readonly exitPortalMaterialized: boolean
   readonly dragonEggRewarded: boolean
+  readonly destroyedCrystals?: ReadonlyArray<string>
 }
 
 export const EMPTY_END_STATE: PersistedEndState = {
@@ -851,6 +852,7 @@ const PersistedEndStateSchema = Schema.Struct({
   dragon: EnderDragonSnapshotSchema,
   exitPortalMaterialized: Schema.Boolean,
   dragonEggRewarded: Schema.Boolean,
+  destroyedCrystals: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 // Every optional field below uses `Schema.optionalKey`: mc-save's integrity

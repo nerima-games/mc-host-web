@@ -24,6 +24,7 @@ const sessionContext = (overrides: Partial<PlayerSessionRuntimeContext> = {}): P
   getExperienceOrbEntities: () => [],
   getEyeOfEnderEntities: () => [],
   getWitherEntities: () => [],
+  getEndCrystalEntities: () => [],
   getRemotePlayers: () => [],
   getVillagerResidents: () => [],
   isCurrentChunkLoaded: () => Result.succeed(true),
@@ -312,6 +313,16 @@ describe('player session runtime', () => {
 
     expect(Effect.runSync(Effect.result(runtime.syncRenderedEntities()))).toEqual(Result.fail(failure))
     expect(synced).toEqual([])
+  })
+
+  it('draws the End crystals it is given', () => {
+    const crystal = { id: 'end-crystal:42:0', kind: 'end_crystal', category: 'hostile' as const, feetPosition: { x: 42.5, y: 78, z: 0.5 } }
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getCurrentDimension: () => 'end',
+      getEndCrystalEntities: () => [crystal],
+    }))
+
+    expect(runtime.entityRenderProjection()).toEqual(Result.succeed([crystal]))
   })
 
   it('retains the live end dragon projection and nearest-villager tie breaking', () => {

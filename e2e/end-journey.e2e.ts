@@ -1,8 +1,13 @@
 import { getDisplayName } from '@nerima-games/mc-kernel'
+import { initialEnderDragonEncounter } from '@nerima-games/mx-gameplay'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 import { Result } from 'effect'
 
+import { EMPTY_END_STATE, type SessionState } from '../apps/web/session-persistence'
+import { savedWorld, type Scene } from '../test/fixtures/catalog-save'
+import { openScene } from './catalog/exec/save-fixture'
+import { readFixture } from './helpers/open-fixture'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
@@ -41,7 +46,7 @@ type EndSnapshot = {
   readonly inventory: {
     readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null>
   }
-  readonly vitals: { readonly totalExperience: number }
+  readonly vitals: { readonly totalExperience: number; readonly healthPoints: number }
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
   readonly entities: ReadonlyArray<EntitySnapshot>
   readonly renderedEntities: ReadonlyArray<RenderedEntitySnapshot>
@@ -55,6 +60,7 @@ type EndSnapshot = {
     readonly dragon: { readonly phase: string; readonly health: number }
     readonly exitPortalMaterialized: boolean
     readonly dragonEggRewarded: boolean
+    readonly crystalsRemaining: number
   }
 }
 
@@ -364,6 +370,7 @@ test('completes and persists a survival End journey without progression-state se
   await canvas.click({ button: 'right' })
   await expect.poll(async () => (await snapshot(page)).dimension).toBe('end')
   expect((await snapshot(page)).end.dragon.health).toBe(200)
+  expect((await snapshot(page)).end.crystalsRemaining).toBe(10)
   await selectHotbarItem(page, 'diamond_sword')
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
   const clickDragon = combatClick(page, canvas)
@@ -419,4 +426,103 @@ test('completes and persists a survival End journey without progression-state se
     (snap) => snap.dimension === 'overworld',
     { description: 'end exit portal dimension transition' },
   )
+})
+
+const BREATH_DAMAGE = 3
+
+/**
+ * Where the perching dragon is halfway through its three breaths. It circles the middle of
+ * the island at 0.35 radians per second, so all three land within two blocks of here.
+ */
+const PERCH = { x: 4 * Math.cos(0.7875), y: 68, z: 4 * Math.sin(0.7875) }
+
+/** Opens a save, written before crystals were stored, that has the player on a platform beside the perch. */
+const openEnd = async (
+  page: Page,
+  dragon: { readonly phase: 'circling' | 'perching'; readonly health: number },
+  scene: Pick<Scene, 'slots' | 'difficulty'>,
+): Promise<void> => {
+  const base = readFixture('F01')
+  const { state } = savedWorld(base.records, base.sessionId)
+  const platform = [1, 2, 3, 4].flatMap((x) => [1, 2, 3, 4].map((z) => ({
+    dimension: 'end' as const, at: { x, y: PERCH.y - 1, z }, block: 'end_stone' as const,
+  })))
+  const nobody = { entities: [], nextSerial: 0 }
+  await openScene(page, 'F01', {
+    ...scene,
+    blocks: platform,
+    state: {
+      dimension: 'end',
+      player: { feetPosition: PERCH, yawRadians: 0, pitchRadians: 0 },
+      // Seventeen of twenty: too little for the health to come back by itself.
+      vitals: { ...state.vitals, hungerPoints: 17, saturation: 0 } as SessionState['vitals'],
+      entities: { overworld: nobody, nether: nobody, end: nobody } as unknown as SessionState['entities'],
+      end: {
+        ...EMPTY_END_STATE,
+        dragon: { ...initialEnderDragonEncounter(), ...dragon } as SessionState['end']['dragon'],
+      },
+    },
+  })
+}
+
+test('breaks End crystals with an arrow and a sword, and keeps them broken after a reload', { tag: CATALOG_TAGS.concat('@ledger:worldgen/end-dragon') }, async ({ page }) => {
+  test.setTimeout(180_000)
+  await openEnd(page, { phase: 'circling', health: 100 }, {
+    difficulty: 'peaceful',
+    slots: [{ item: 'bow' }, { item: 'arrow', count: 16 }, { item: 'diamond_sword' }],
+  })
+  const canvas = page.locator('#game-canvas')
+  const crystalsLeft = (count: number): Promise<EndSnapshot> => waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.end.crystalsRemaining === count,
+    { description: `${String(count)} End crystals standing` },
+  )
+
+  expect((await snapshot(page)).end.crystalsRemaining).toBe(10)
+  await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.end.dragon.health > 100,
+    { description: 'a crystal heals the hurt dragon' },
+  )
+
+  await callQa(page, 'gameplay.targetNearestEndCrystal')
+  await canvas.hover()
+  await grantPointerLock(page)
+  await selectHotbarItem(page, 'bow')
+  await page.mouse.down({ button: 'right' })
+  await page.waitForTimeout(1_000)
+  await page.mouse.up({ button: 'right' })
+  await crystalsLeft(9)
+
+  await selectHotbarItem(page, 'diamond_sword')
+  await callQa(page, 'gameplay.targetNearestEndCrystal')
+  await canvas.click({ delay: 50 })
+  await crystalsLeft(8)
+
+  await callQa(page, 'persistence.flush')
+  await page.reload()
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  const restored = await snapshot(page)
+  expect(restored.dimension).toBe('end')
+  expect(restored.end.crystalsRemaining).toBe(8)
+  expect(restored.renderedEntities.filter(({ kind }) => kind === 'end_crystal')).toHaveLength(8)
+})
+
+test('hurts a player who stays beside the perching dragon with three breaths', { tag: CATALOG_TAGS.concat('@ledger:worldgen/end-dragon') }, async ({ page }) => {
+  await openEnd(page, { phase: 'perching', health: 200 }, { difficulty: 'normal', slots: [] })
+  const healths = new Set<number>()
+  const left = await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => {
+      healths.add(current.vitals.healthPoints)
+      return current.end.dragon.phase !== 'perching'
+    },
+    { description: 'the dragon leaves its perch' },
+  )
+  const breaths = [0, 1, 2, 3].map((count) => 20 - count * BREATH_DAMAGE)
+  expect(left.vitals.healthPoints).toBe(breaths.at(-1))
+  expect([...healths].filter((health) => !breaths.includes(health))).toEqual([])
 })
