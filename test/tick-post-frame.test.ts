@@ -289,6 +289,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     enqueueMultiplayerPlayerMove: () => undefined,
     sendEntityCommand: () => undefined,
     applyPortalTravels: () => Effect.void,
+    applyEndPortalTravels: () => Effect.void,
     notify: () => {},
     applyPlayerDamage: () => undefined,
     alignActiveDimension: () => true,
@@ -603,6 +604,31 @@ describe('tick post-frame processing', () => {
     expect(owner.state).toEqual(harness.ownerBeforeFrame.state)
     expect(owner.revision).toBeGreaterThan(harness.ownerBeforeFrame.revision)
     expect(alignActiveDimension).not.toHaveBeenCalled()
+  })
+
+  it('rolls the player back when the End arrival fails after the portal travels', async () => {
+    const harness = await makePortalContext()
+    const notify = vi.fn()
+    const order: Array<string> = []
+    const context: H5bPostFrameContext = {
+      ...harness.context,
+      notify,
+      applyPortalTravels: () => Effect.sync(() => { order.push('nether') }),
+      applyEndPortalTravels: () => Effect.gen(function* () {
+        order.push('end')
+        yield* harness.write(32)
+      }),
+    }
+
+    const exit = await Effect.runPromiseExit(runTickPostFrameEffect(context, {
+      frame: harness.input, movement: harness.movement, ticksTotal: 5,
+    }))
+
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(order).toEqual(['nether', 'end'])
+    expect(notify).toHaveBeenCalledExactlyOnceWith('travelFailed')
+    expect(await Effect.runPromise(context.h5a.playerApi.pose)).toEqual(harness.movement.poseBeforeFrame)
+    expect(await Effect.runPromise(context.h5a.playerApi.dimension)).toBe('overworld')
   })
 
   it('restores the player owner and view when a suspended portal application is interrupted', async () => {

@@ -139,6 +139,7 @@ import {
 import {
   advanceFishing,
   cancelFishing,
+  drainEndPortalTravels,
   EYE_LEVEL_OFFSET,
   GAMEPLAY_BREWING_OWNER_ID,
   GAMEPLAY_CROPS_OWNER_ID,
@@ -1383,6 +1384,7 @@ const bootGame = async (
         },
         getVehicleControls: hostVehicle.vehicleControls.get,
         multiplayer,
+        sendPortalUseCommand,
         isCreativeMode,
   }, failBoot)
   if (composed === undefined) return
@@ -1588,6 +1590,7 @@ const bootGame = async (
     getEndPortalComplete: hostEnd.complete.get,
     setEndPortalComplete: hostEnd.complete.set,
     getExitPortalMaterialized: hostEnd.exitPortalMaterialized.get,
+    drainEndPortalTravels: () => drainEndPortalTravels(gameplayState),
     getEyeOfEnderRuntimeState: hostEye.eyeOfEnderRuntimeState.get,
     setEyeOfEnderRuntimeState: hostEye.eyeOfEnderRuntimeState.set,
     getNextEyeOfEnderBreaks: () => nextEyeOfEnderBreaks,
@@ -1710,6 +1713,7 @@ const bootGame = async (
     targetedBlock,
     bucketTargetedBlock,
     fishingEnvironmentAt,
+    applyEndPortalTravels,
     useEndFeature,
     installInventoryListeners,
     applyPlayerDamage,
@@ -2275,6 +2279,7 @@ const bootGame = async (
       enqueueMultiplayerPlayerMove,
       sendEntityCommand,
       applyPortalTravels,
+      applyEndPortalTravels,
       applyPlayerDamage,
       alignActiveDimension,
       resetSimState,

@@ -1108,7 +1108,13 @@ export const runTickPostFrameGameplay = (
       ? undefined
       : { pose: movement.poseBeforeFrame, dimension: movement.dimensionBeforeFrame }
     overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z, departure })
-    if (dimensionAfterFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
+    if (movement.dimensionBeforeFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
+    const riddenVehicleId = state.mountedVehicleId.get()
+    const riddenVehicle = riddenVehicleId === undefined ? undefined : vehicleById(riddenVehicleId)
+    if (riddenVehicle?.occupant === localVehicleOccupant) {
+      yield* Effect.orDie(vehicleService.dismount(riddenVehicle.id, localVehicleOccupant))
+    }
+    state.mountedVehicleId.set(undefined)
   } else {
     yield* streamAround(
       currentChunkContext(),

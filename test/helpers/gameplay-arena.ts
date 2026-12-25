@@ -148,6 +148,7 @@ export const makeArena = (
     setMountedVehicleId: () => undefined,
     getVehicleControls: () => ({ throttle: 0, steering: 0 }),
     multiplayer: undefined,
+    sendPortalUseCommand: () => false,
     isCreativeMode,
   })
   const game = yield* composeGame(modules)
