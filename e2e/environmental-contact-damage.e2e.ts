@@ -287,9 +287,14 @@ test('resets lava cadence and preserves its half-second repeat interval', { tag:
 test('keeps running while fire resistance takes every lava hit', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   const lava = Option.getOrThrow(blockIdOf('lava'))
+  const stone = Option.getOrThrow(blockIdOf('stone'))
+  // A stone well as deep as the player is tall. Lava does not hold a player up, so its floor does.
+  const well = [200, 201].flatMap((y) => [
+    [8, y, 8, lava] as const,
+    ...([[7, 8], [9, 8], [8, 7], [8, 9]] as const).map(([x, z]) => [x, y, z, stone] as const),
+  ])
   await openSave(page, [], {
-    // Tall enough that floating up for the whole test does not leave the lava.
-    blocks: Array.from({ length: 50 }, (_, index) => [8, 200 + index, 8, lava] as const),
+    blocks: [[8, 199, 8, stone], ...well],
     feetPosition: { x: 8.5, y: 200, z: 8.5 },
     ticks: 6000,
     vitals: { healthPoints: EntityHealthPoints(20), hungerPoints: HungerPoints(20) },
