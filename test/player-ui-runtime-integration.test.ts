@@ -15,7 +15,7 @@ import {
   FakeElement,
   type PlayerUiRuntimeHarness,
 } from './helpers/player-ui-runtime-harness'
-import { createPlayerUiRuntime } from '../apps/web/player-ui-runtime'
+import type { PlayerUiRuntimeContext } from '../apps/web/player-ui-runtime'
 import {
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
@@ -24,8 +24,13 @@ import {
   applyStatusEffect,
   emptyStatusEffectState,
   gameplayOwnerRegistrations,
+  makeInMemoryVitals,
   makeInMemoryWorld,
+  type Damage,
   type MobBehaviour,
+  type StatusEffectApplication,
+  type ValidatedStatusEffectState,
+  ValidatedStatusEffectStateSchema,
 } from '@nerima-games/mx-gameplay'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
@@ -501,64 +506,103 @@ describe('player damage armour mitigation', () => {
   const IRON_ARMOUR_HIT = { amount: 3, cause: 'mob' } as const
   const ONE_HIT_AFTER_ARMOUR = 1.38
 
-  const makeDamageHarness = () => {
-    let healthPoints = 20
-    const equipment = {
-      slots: {
-        head: Result.getOrThrow(itemStack('iron_helmet', 1)),
-        chest: Result.getOrThrow(itemStack('iron_chestplate', 1)),
-        legs: Result.getOrThrow(itemStack('iron_leggings', 1)),
-        feet: Result.getOrThrow(itemStack('iron_boots', 1)),
-        offhand: null,
-      },
-    }
+  const IRON_ARMOUR = {
+    head: Result.getOrThrow(itemStack('iron_helmet', 1)),
+    chest: Result.getOrThrow(itemStack('iron_chestplate', 1)),
+    legs: Result.getOrThrow(itemStack('iron_leggings', 1)),
+    feet: Result.getOrThrow(itemStack('iron_boots', 1)),
+    offhand: null,
+  }
+  const NO_ARMOUR = { head: null, chest: null, legs: null, feet: null, offhand: null }
+
+  const makeDamageHarness = (
+    initialEffects: ValidatedStatusEffectState = emptyStatusEffectState(),
+    slots: typeof IRON_ARMOUR | typeof NO_ARMOUR = IRON_ARMOUR,
+  ) => {
+    const vitals = Effect.runSync(makeInMemoryVitals())
+    const health = () => Effect.runSync(vitals.view).healthPoints
+    let statusEffects = initialEffects
     const damageAt = vi.fn(() => Effect.succeed({ _tag: 'Damaged' }))
     const harness = createPlayerUiRuntimeHarness({
       getMultiplayer: () => false,
-      getPlayerHealthPoints: () => healthPoints,
-      applyVitalsDamage: vi.fn((damage: { readonly amount: number }) => {
-        healthPoints -= damage.amount
-      }),
-      worldInventory: { equipmentSnapshot: Effect.succeed(equipment), damageAt } as unknown as InventoryServiceApi,
+      getPlayerHealthPoints: health,
+      getVitalsDamageSnapshot: () => Effect.runSync(vitals.snapshot),
+      applyVitalsDamage: vi.fn<PlayerUiRuntimeContext['applyVitalsDamage']>((damage) => { Effect.runSync(vitals.damage(damage)) }),
+      restoreVitalsDamage: vi.fn<PlayerUiRuntimeContext['restoreVitalsDamage']>((state) => { Effect.runSync(vitals.restore(state)) }),
+      getStatusEffects: () => statusEffects,
+      setStatusEffects: vi.fn<PlayerUiRuntimeContext['setStatusEffects']>((state) => { statusEffects = state }),
+      worldInventory: { equipmentSnapshot: Effect.succeed({ slots }), damageAt } as unknown as InventoryServiceApi,
     })
-    return { harness, damageAt, health: () => healthPoints }
+    return { harness, damageAt, health, absorptionLeft: () => statusEffects.absorptionHealthPoints }
   }
 
-  const withEffect = (type: 'fire_resistance' | 'water_breathing' | 'slow_falling' | 'resistance' | 'absorption') =>
-    Result.getOrThrow(applyStatusEffect(emptyStatusEffectState(), { type, durationSecs: 60 })).state
+  const withEffect = (type: StatusEffectApplication['type'], amplifier = 0) =>
+    Result.getOrThrow(applyStatusEffect(emptyStatusEffectState(), { type, amplifier, durationSecs: 60 })).state
+  const withAbsorptionLeft = (points: number): ValidatedStatusEffectState =>
+    Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)({
+      ...withEffect('absorption'),
+      absorptionHealthPoints: points,
+    })
 
   it.each([
     ['lava', 'fire_resistance'],
     ['drowning', 'water_breathing'],
     ['fall', 'slow_falling'],
   ] as const)('takes no %s damage under %s', (cause, effect) => {
-    const { harness, health } = makeDamageHarness()
-    const context = { ...harness.context, getStatusEffects: () => withEffect(effect) }
+    const { harness, health } = makeDamageHarness(withEffect(effect))
 
-    createPlayerUiRuntime(context).applyPlayerDamage({ amount: 4, cause })
+    harness.runtime.applyPlayerDamage({ amount: 4, cause })
 
     expect(health()).toBe(20)
+  })
+
+  // The real vitals service refuses an amount of 0, and that refusal stops the game.
+  it.each<Damage & { under: string; effects: ValidatedStatusEffectState; absorptionLeft?: number }>([
+    { amount: 4, cause: 'lava', under: 'fire resistance', effects: withEffect('fire_resistance') },
+    { amount: 2, cause: 'drowning', under: 'water breathing', effects: withEffect('water_breathing') },
+    { amount: 5, cause: 'fall', under: 'slow falling', effects: withEffect('slow_falling') },
+    { amount: 4, cause: 'lava', under: 'resistance V', effects: withEffect('resistance', 4) },
+    { amount: 1, cause: 'cactus', under: '4 points of absorption', effects: withAbsorptionLeft(4), absorptionLeft: 3 },
+    { amount: 4, cause: 'lava', under: '4 points of absorption', effects: withAbsorptionLeft(4), absorptionLeft: 0 },
+  ])('leaves the vitals alone when $under takes all $amount $cause damage', ({ amount, cause, effects, absorptionLeft }) => {
+    const damaged = makeDamageHarness(effects, NO_ARMOUR)
+
+    damaged.harness.runtime.applyPlayerDamage({ amount, cause })
+
+    expect(damaged.health()).toBe(20)
+    expect(damaged.absorptionLeft()).toBe(absorptionLeft)
+    expect(damaged.harness.context.audio.play).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { under: '2 points of absorption', effects: withAbsorptionLeft(2), health: 18, absorptionLeft: 0 },
+    { under: 'no effect', effects: emptyStatusEffectState(), health: 16, absorptionLeft: undefined },
+  ])('takes what $under leaves of 4 lava damage from the health', ({ effects, health, absorptionLeft }) => {
+    const damaged = makeDamageHarness(effects, NO_ARMOUR)
+
+    damaged.harness.runtime.applyPlayerDamage({ amount: 4, cause: 'lava' })
+
+    expect(damaged.health()).toBe(health)
+    expect(damaged.absorptionLeft()).toBe(absorptionLeft)
+    expect(damaged.harness.context.audio.play).toHaveBeenCalledTimes(1)
   })
 
   it('reduces fall damage by resistance', () => {
     const unprotected = makeDamageHarness()
     unprotected.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
-    const resistant = makeDamageHarness()
-    createPlayerUiRuntime({ ...resistant.harness.context, getStatusEffects: () => withEffect('resistance') })
-      .applyPlayerDamage({ amount: 5, cause: 'fall' })
+    const resistant = makeDamageHarness(withEffect('resistance'))
+    resistant.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
 
     expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
   })
 
   it('spends absorption before health and stores what is left', () => {
-    const { harness, health } = makeDamageHarness()
-    const setStatusEffects = vi.fn()
+    const { harness, health } = makeDamageHarness(withEffect('absorption'))
 
-    createPlayerUiRuntime({ ...harness.context, getStatusEffects: () => withEffect('absorption'), setStatusEffects })
-      .applyPlayerDamage({ amount: 3, cause: 'cactus' })
+    harness.runtime.applyPlayerDamage({ amount: 3, cause: 'cactus' })
 
     expect(health()).toBe(20)
-    expect(setStatusEffects).toHaveBeenCalledTimes(1)
+    expect(harness.context.setStatusEffects).toHaveBeenCalledTimes(1)
   })
 
   it('reduces host-raised damage by armour once and wears the armour', () => {

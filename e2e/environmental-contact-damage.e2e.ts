@@ -1,5 +1,10 @@
 import { expect, type ConsoleMessage, type Page } from '@playwright/test'
+import { blockIdOf, EntityHealthPoints } from '@nerima-games/mc-kernel'
+import { HungerPoints } from '@nerima-games/mc-sim'
+import { StatusEffectStateSchema } from '@nerima-games/mx-gameplay'
+import { Option, Schema } from 'effect'
 import { catalogTags, test } from './catalog/cases/measured'
+import { openSave } from './catalog/exec/sky-scene'
 
 import { holdFrames } from './helpers/frame-step'
 import { callQa, callQaWithFrames } from './helpers/qa'
@@ -277,6 +282,39 @@ test('resets lava cadence and preserves its half-second repeat interval', { tag:
   expect(secondDamageElapsedSecs! - resetDamageElapsedSecs!).toBeGreaterThanOrEqual(0.5)
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])
+})
+
+test('keeps running while fire resistance takes every lava hit', { tag: CATALOG_TAGS }, async ({ page }) => {
+  const faults = watchForFaults(page)
+  const lava = Option.getOrThrow(blockIdOf('lava'))
+  await openSave(page, [], {
+    // Tall enough that floating up for the whole test does not leave the lava.
+    blocks: Array.from({ length: 50 }, (_, index) => [8, 200 + index, 8, lava] as const),
+    feetPosition: { x: 8.5, y: 200, z: 8.5 },
+    ticks: 6000,
+    vitals: { healthPoints: EntityHealthPoints(20), hungerPoints: HungerPoints(20) },
+    statusEffects: Schema.decodeUnknownSync(StatusEffectStateSchema)({
+      effects: [{ type: 'fire_resistance', amplifier: 0, remainingSecs: 60, pulseClockSecs: 0 }],
+    }),
+  })
+
+  const lastHitSecs = async (after: number, description: string): Promise<number> => {
+    const { environmentalContact } = await waitForSimulationProgress(
+      page,
+      () => snapshotWithFrames(page),
+      (current) => (current.environmentalContact.lastDamageElapsedSecs ?? Number.NEGATIVE_INFINITY) >= after,
+      { description },
+    )
+    return environmentalContact.lastDamageElapsedSecs!
+  }
+  const firstHitSecs = await lastHitSecs(0, 'first lava contact under fire resistance')
+  await lastHitSecs(firstHitSecs + 1, 'lava contact a second later under fire resistance')
+
+  const survived = await snapshot(page)
+  expect(survived.environmentalContact.cells.map(({ block }) => block)).toContain('lava')
+  expect(survived.vitals.healthPoints).toBe(20)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  expect(faults.pageErrors).toEqual([])
 })
 
 test('uses only the strongest simultaneous contact and preserves the lethal cause', { tag: CATALOG_TAGS }, async ({
