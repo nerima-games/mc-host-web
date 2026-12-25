@@ -33,7 +33,8 @@ export type HostHeldItemUseContext = Readonly<{
 export type HostHeldItemUse = Readonly<{
   /** True when the crosshair is on an animal the held item acts on, which spends the click. */
   useOnAnimal: (slotIndex: number) => Effect.Effect<boolean>
-  useBoneMeal: Effect.Effect<void>
+  /** True when the crosshair is on a block, which spends the click. */
+  useBoneMeal: Effect.Effect<boolean>
   /** Returns false for a result that does not answer a use queued here. */
   settle: (result: ItemUseResult) => Effect.Effect<boolean>
 }>
@@ -76,11 +77,12 @@ export const createHostHeldItemUse = (context: HostHeldItemUseContext): HostHeld
     }).pipe(Effect.orDie),
     useBoneMeal: Effect.gen(function* () {
       const target = yield* resolveTargetedBlock(context.store, context.targeting)
-      if (Option.isNone(target)) return
+      if (Option.isNone(target)) return false
       const { x, y, z } = target.value.position
       const requestId = nextRequestId()
       pending.set(requestId, { before: yield* context.slots })
       yield* requestBoneMeal(context.gameplayState, requestId, blockPosition(BlockAxis(Number(x)), BlockAxis(Number(y)), BlockAxis(Number(z))))
+      return true
     }).pipe(Effect.orDie),
     settle: (result) => Effect.gen(function* () {
       const use = pending.get(result.requestId)
