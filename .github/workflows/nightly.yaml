@@ -18,8 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: before, ref: 3c9fa53096ad41565e67c596cc79da19f81b700e }
-          - { name: after, ref: 89d0f9d921812d6366f958f6b32119cfcc9ec94f }
+          - { name: fixed, ref: 776cd4d4677943af1615e38348b74d40c4e35066 }
     name: j9 ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
