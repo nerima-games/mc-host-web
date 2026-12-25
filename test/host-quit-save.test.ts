@@ -53,6 +53,7 @@ describe('saving from the quit screen', () => {
       sessionId: 'quit-budget',
       sessionMetadata: () => ({ name: 'World', mode: 'survival', difficulty: 'normal' }),
       baseRevision: undefined,
+      superseded: () => false,
       storageContext,
       runStorage: (effect) => Effect.runPromise(effect),
     })

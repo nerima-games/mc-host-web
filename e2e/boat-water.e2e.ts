@@ -205,6 +205,29 @@ test('a boat placed on open water is driven by the real vehicle service and fram
   if (yawBefore === undefined || yawAfter === undefined) throw new Error('unreachable: asserted above')
   expect(Math.abs(yawAfter - yawBefore)).toBeGreaterThan(0.05)
 
+  // Spec 40, boat and minecart journey: Shift leaves the boat, and use does not.
+  await rightClick(page)
+  let ridingSamples = 0
+  const riding = await waitForSimulationProgress(
+    page,
+    () => boatSnapshotWithFrames(page),
+    () => {
+      ridingSamples += 1
+      return ridingSamples >= 15
+    },
+    { description: 'the player keeps riding after another right-click' },
+  )
+  expect(riding.boat?.mounted).toBe(true)
+  await page.keyboard.down('ShiftLeft')
+  const dismounted = await waitForSimulationProgress(
+    page,
+    () => boatSnapshotWithFrames(page),
+    (snapshot) => snapshot.boat?.mounted === false,
+    { description: 'Shift leaves the boat' },
+  )
+  await page.keyboard.up('ShiftLeft')
+  expect(dismounted.boat?.mounted).toBe(false)
+
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])
 })
