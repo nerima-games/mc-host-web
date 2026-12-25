@@ -198,6 +198,7 @@ import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa
 import { makeRedstoneNamespace } from './qa-redstone'
 import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
+import { createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
@@ -495,7 +496,6 @@ const bootGame = async (
   let enchantmentSeed = WORLD_SEED
   const {
     customNames,
-    enchantedItems,
     droppedItemMetadata,
     droppedItemMetadataKey,
     equipmentMetadataKey,
@@ -626,7 +626,7 @@ const bootGame = async (
   // store returned here wrap the same store instance, so a mined block cannot
   // disappear from collision while remaining visible (or vice versa).
   const workstations = restoreHostWorkstations(
-    loadedSession, { customNames, enchantedItems, containerMetadataLocation }, failBoot,
+    loadedSession, { customNames, containerMetadataLocation }, failBoot,
   )
   if (workstations === undefined) return
   const { restoredWorkstations } = workstations
@@ -697,7 +697,7 @@ const bootGame = async (
     const { dimension } = (yield* world.player.snapshot).state.pose.feetPosition
     const storage = yield* world.inventory.storageSnapshot
     const slot = inventoryInteractionState.selectedHotbarIndex.get()
-    const enchanted = projectEnchantedItem(storage.inventory.slots[slot], storage.inventoryDurability[slot], enchantedItems.get(String(slot)))
+    const enchanted = projectEnchantedItem(storage.inventory.slots[slot], storage.inventoryDurability[slot])
     const mining = inputState.miningProgress.get()
     const { state: cropState } = yield* gameplayCommit.coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)
     const cropKey = cropLocationKey({ dimension, position: cell })
@@ -877,7 +877,6 @@ const bootGame = async (
       endingSeen: () => endingSeen,
       enchantmentSeed: () => enchantmentSeed,
       customNames,
-      enchantedItems,
       deathDropDimension: () => deathDropDimension,
       respawn: hostSleep.respawnLocation.get,
     }),
@@ -958,7 +957,6 @@ const bootGame = async (
       },
     }),
     customNames,
-    enchantedItems,
     droppedItemMetadata,
     containerMetadataKey,
     copyItemMetadata,
@@ -1168,6 +1166,7 @@ const bootGame = async (
     readonly facing: { readonly yawRadians: number; readonly pitchRadians: number }
   } | undefined
 
+  const updatePlayerStorage = createPlayerStorageUpdate(world.inventory)
   const multiplayerClientContext: MultiplayerClientContext = {
     multiplayer,
     ui: {
@@ -1199,7 +1198,6 @@ const bootGame = async (
       get enchantingStatus() { return enchantingStatus },
       set enchantingStatus(value) { enchantingStatus = value },
       get customNames() { return customNames },
-      get enchantedItems() { return enchantedItems },
       get eyeOfEnderRuntimeState() { return hostEye.eyeOfEnderRuntimeState.get() },
       set eyeOfEnderRuntimeState(value) { hostEye.eyeOfEnderRuntimeState.set(value) },
       get sleepRuntimeState() { return hostSleep.sleepRuntimeState.get() },
@@ -1264,6 +1262,7 @@ const bootGame = async (
     services: {
       deferToFrameBoundary,
       world,
+      updatePlayerStorage,
       gameplayState,
       gameplayCommit,
       playerApi,
@@ -1539,6 +1538,7 @@ const bootGame = async (
     recipeTable: adapters.sessionRecipes.table,
     worldInventory: world.inventory,
     inventoryStorageSnapshot: world.inventory.storageSnapshot,
+    updatePlayerStorage,
     getPlayerPose: () => playerApi.pose,
     getPlayerDimension: () => playerApi.dimension,
     restorePlayerForDimension: (pose, dimension) => playerApi.restore(pose, dimension),
@@ -1547,7 +1547,6 @@ const bootGame = async (
     readBlockAt: (position) => readHostBlockAt(currentChunkStore, position),
     readBlockWithStateAt: (position) => currentChunkStore.getBlockWithState(position),
     customNames,
-    enchantedItems,
     audio,
     getMultiplayer: () => multiplayer !== undefined,
     getPlayerHealthPoints: () => Effect.runSync(world.vitals.view).healthPoints,
@@ -1754,7 +1753,6 @@ const bootGame = async (
       getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
       getStorageSnapshot: () => Effect.runSync(world.inventory.storageSnapshot),
       customNames,
-      enchantedItems,
       getFramesTotal: () => hostFrame.ticksTotal.get(),
       spawnDroppedItems: (drops) => Effect.runSync(spawnDroppedItems(ownerBacked.entityManager, drops)),
       getPlayerDimension: () => Effect.runSync(world.player.dimension),
@@ -1950,6 +1948,7 @@ const bootGame = async (
       targetingEntitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID,
       brewingService: gameplayBrewingService,
       world,
+      updatePlayerStorage,
       worldRenderer,
       gameplayState,
       simState,
@@ -1960,7 +1959,6 @@ const bootGame = async (
       saveCoordinator,
       multiplayer,
       customNames,
-      enchantedItems,
       villagerResidents,
       endPortalFrames,
       portalStates,
@@ -2254,7 +2252,6 @@ const bootGame = async (
       pendingBlockBreakConfirmations,
       pendingMiningToolDamage,
       customNames,
-      enchantedItems,
       containerMetadataKey,
       deleteContainerMetadata,
       containerIdAt,

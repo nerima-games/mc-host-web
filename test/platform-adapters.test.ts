@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { makePlatformAdapters, RequestedSessionUnavailableError } from '../apps/web/platform-adapters'
 
-const mocks = vi.hoisted(() => ({ openSession: vi.fn() }))
+const mocks = vi.hoisted(() => ({ openSession: vi.fn(), withLegacyEnchantedItems: vi.fn() }))
 
 vi.mock('@nerima-games/mc-save', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@nerima-games/mc-save')>()
@@ -23,7 +23,19 @@ vi.mock('../apps/web/session-persistence', async (importOriginal) => {
   return { ...actual, openSession: mocks.openSession }
 })
 
+vi.mock('../apps/web/legacy-enchanted-items', () => ({ withLegacyEnchantedItems: mocks.withLegacyEnchantedItems }))
+
 afterEach(() => { vi.unstubAllGlobals() })
+
+const openWorld = () => makePlatformAdapters({
+  storage: { kind: 'indexeddb', factory: {} as IDBFactory },
+  route: { kind: 'load', sessionId: 'world' },
+  canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
+  touchControls: [],
+  allowsPointerLock: () => false,
+  uiModalOpen: () => false,
+  pointer: {} as unknown as Parameters<typeof makePlatformAdapters>[0]['pointer'],
+})
 
 describe('opening the routed session', () => {
   it.each([
@@ -36,16 +48,22 @@ describe('opening the routed session', () => {
     vi.stubGlobal('indexedDB', {})
     vi.stubGlobal('window', { location: { search } })
 
-    await expect(makePlatformAdapters({
-      storage: { kind: 'indexeddb', factory: {} as IDBFactory },
-      route: { kind: 'load', sessionId: 'world' },
-      canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
-      touchControls: [],
-      allowsPointerLock: () => false,
-      uiModalOpen: () => false,
-      pointer: {} as unknown as Parameters<typeof makePlatformAdapters>[0]['pointer'],
-    })).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
+    await expect(openWorld()).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
 
     expect(mocks.openSession).toHaveBeenLastCalledWith('world', { multiplayer })
+  })
+
+  it('moves the enchantments of an older save onto its stacks', async () => {
+    const { Effect, Option } = await import('effect')
+    const state = { saved: 'state' }
+    const reached = new Error('stop here')
+    mocks.openSession.mockReturnValue(Effect.succeed(Option.some({ _tag: 'Live', head: { state } })))
+    mocks.withLegacyEnchantedItems.mockImplementation(() => { throw reached })
+    vi.stubGlobal('indexedDB', {})
+    vi.stubGlobal('window', { location: { search: '?session=world' } })
+
+    await expect(openWorld()).rejects.toBe(reached)
+
+    expect(mocks.withLegacyEnchantedItems).toHaveBeenCalledWith(state)
   })
 })
