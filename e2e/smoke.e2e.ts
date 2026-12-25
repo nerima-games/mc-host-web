@@ -21,6 +21,7 @@
  * #16 and #17 are OBSOLETE in the triage for exactly that reason, and nothing
  * here is allowed to reintroduce the shape.
  */
+import { QUALITY_PRESETS, type QualityPreset } from '@nerima-games/mc-render'
 import { expect, type ConsoleMessage, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
@@ -172,6 +173,8 @@ test.describe('smoke — the composed frame in a real browser', () => {
         bufferHeight: canvas.height,
         layoutWidth: canvas.clientWidth,
         layoutHeight: canvas.clientHeight,
+        devicePixelRatio: window.devicePixelRatio,
+        quality: canvas.dataset['renderQuality'],
         audioSamples: Number(canvas.dataset['audioSamples']),
         atlasSize: canvas.dataset['atlasSize'],
         hasWebgl2: gl !== null,
@@ -182,8 +185,10 @@ test.describe('smoke — the composed frame in a real browser', () => {
     expect(probe).toBeDefined()
     // The two that a test cannot satisfy for itself.
     expect(probe?.somebodyElseHoldsAContext).toBe(true)
-    expect(probe?.bufferWidth).toBe(probe?.layoutWidth)
-    expect(probe?.bufferHeight).toBe(probe?.layoutHeight)
+    const { pixelRatioCap } = QUALITY_PRESETS[probe?.quality as QualityPreset]
+    const pixelRatio = Math.min(pixelRatioCap, probe?.devicePixelRatio ?? Number.NaN)
+    expect(probe?.bufferWidth).toBe(Math.floor((probe?.layoutWidth ?? Number.NaN) * pixelRatio))
+    expect(probe?.bufferHeight).toBe(Math.floor((probe?.layoutHeight ?? Number.NaN) * pixelRatio))
     expect(probe?.layoutWidth).toBeGreaterThan(0)
     expect(probe?.audioSamples).toBeGreaterThan(0)
     // ATLAS_COLUMNS=32, ATLAS_ROWS=32, TILE_PIXELS=16, TILE_GUTTER_PIXELS=16: each axis is 32 * (16 + 2 * 16) = 1536.

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { PNG } from 'pngjs'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
+import { chooseGraphics } from '../helpers/graphics'
 import { callQa } from '../helpers/qa'
 import { startGameSession } from '../helpers/session'
 import { recordStateChanges, setBlock, startWorld, stateChangesOf, travel } from '../helpers/world'
@@ -18,14 +19,15 @@ const STAGE_TWO_OPACITY = 0.288
 const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await page.screenshot({ clip: FACE }))
 
 const countPixels = (image: PNG, matches: (offset: number) => boolean): number => {
+  const density = image.width / FACE.width
   let count = 0
   for (let y = 0; y < image.height; y += 1) {
     for (let x = 0; x < image.width; x += 1) {
-      const besideCrosshair = Math.abs(FACE.x + x - 640) < 60 && Math.abs(FACE.y + y - 360) < 60
+      const besideCrosshair = Math.abs(FACE.x + x / density - 640) < 60 && Math.abs(FACE.y + y / density - 360) < 60
       if (!besideCrosshair && matches((y * image.width + x) * 4)) count += 1
     }
   }
-  return count
+  return count / density ** 2
 }
 
 const outlinePixels = (image: PNG): number => countPixels(image, (offset) =>
@@ -62,6 +64,8 @@ test('outlines the block under the crosshair and nothing else', { tag: '@audit:R
 })
 
 test('the cracks grow while the block is mined and leave when the mining stops', { tag: '@audit:RN4/break-cracks' }, async ({ page }, testInfo) => {
+  // The pictures are compared pixel by pixel, so the resolution must not change between them.
+  await chooseGraphics(page, { quality: 'low', adaptive: false })
   await startGameSession(page, `cracks-${crypto.randomUUID()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await faceBlock(page, 'end_stone')

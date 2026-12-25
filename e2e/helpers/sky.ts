@@ -53,15 +53,16 @@ export const standAboveClouds = async (page: Page): Promise<(look: { yawRadians:
   return (look) => travel(page, { x, z, pose: { y: 201, ...look } })
 }
 
-/** Pixels brighter in red than the sky behind them, leaving out the crosshair. */
+/** The area, in CSS pixels, brighter in red than the sky behind it, leaving out the crosshair. */
 export const litPixels = async (page: Page, minimumRed: number, clip: Clip = VIEW): Promise<number> => {
   const { data, width, height } = PNG.sync.read(await page.screenshot({ clip }))
+  const density = width / clip.width
   let lit = 0
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const besideCrosshair = Math.abs(clip.x + x - 640) < 24 && Math.abs(clip.y + y - 360) < 24
+      const besideCrosshair = Math.abs(clip.x + x / density - 640) < 24 && Math.abs(clip.y + y / density - 360) < 24
       if (!besideCrosshair && data[(y * width + x) * 4]! > minimumRed) lit += 1
     }
   }
-  return lit
+  return lit / density ** 2
 }
