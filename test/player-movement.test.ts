@@ -767,6 +767,20 @@ describe('tick player movement branches', () => {
     expect(Option.isNone(Effect.runSync(Ref.get(harness.simState.physicsConfig)))).toBe(true)
   })
 
+  it('asks for a save once when an item appears in the world', async () => {
+    const harness = await makeHarness()
+    await Effect.runPromise(spawnDroppedItems(harness.world.entities, [{
+      item: 'stone',
+      count: 1,
+      at: harness.pose.feetPosition,
+    }]))
+
+    runTickPlayerMovement(harness.context, makeFrame(0.05))
+    expect(harness.dirtyCount()).toBe(1)
+    runTickPlayerMovement(harness.context, makeFrame(0.05))
+    expect(harness.dirtyCount()).toBe(1)
+  })
+
   it('despawns a dropped item at its fixed lifetime and removes metadata', async () => {
     const harness = await makeHarness()
     const spawned = await Effect.runPromise(spawnDroppedItems(harness.world.entities, [{

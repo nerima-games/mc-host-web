@@ -507,6 +507,34 @@ describe('owner initial state', () => {
       expect(initial.crops).toEqual(loaded.crops)
     }))
 
+  it.effect('starts the saved dropped items in their own owner, free to fall', () =>
+    Effect.gen(function* () {
+      const apple: MobEntity = {
+        id: mintEntityId(EntityKind('dropped_item'), 1),
+        kind: EntityKind('dropped_item'),
+        feetPosition: position(PositionAxis(1), PositionAxis(65), PositionAxis(1)),
+        healthPoints: EntityHealthPoints(1),
+        behaviour: { _tag: 'DroppedItem', item: 'apple', count: 2, durability: null, customName: 'Snack' },
+        dimension: 'nether',
+      }
+      const initial = yield* Effect.fromResult(gameplayOwnerInitialState(undefined, generatedOwnerState, {
+        entities: [{ ...zombie(0), dimension: 'overworld' }, apple],
+        nextSerial: EntitySerial(2),
+      }))
+
+      expect(initial.entities?.entities.map(({ id }) => id)).toEqual([zombie(0).id])
+      expect(initial.entities?.nextSerial).toBe(2)
+      expect(initial.droppedItems).toEqual({
+        items: [{
+          id: apple.id,
+          feetPosition: apple.feetPosition,
+          velocity: { x: 0, y: 0, z: 0 },
+          dimension: 'nether',
+          behaviour: apple.behaviour,
+        }],
+      })
+    }))
+
   it.effect('seeds a new session with the generated spawn rather than the registrations\' origin', () =>
     Effect.gen(function* () {
       const initial = yield* Effect.fromResult(

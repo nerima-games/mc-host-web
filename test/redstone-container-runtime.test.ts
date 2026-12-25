@@ -1022,6 +1022,7 @@ describe('redstone container runtime', () => {
           _tag: 'DroppedItem',
           item: 'dirt',
           count: 1,
+          ...(named ? { customName } : {}),
           ...(named || enchanted ? { eligibleFromFrame: 1 } : {}),
         },
       })
