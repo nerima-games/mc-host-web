@@ -112,7 +112,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: cat /proc/loadavg
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=firefox-webgl --project=chromium-webgl --repeat-each=2 --retries=0 --grep='G22PROBE-(gpu|hud|drag)'
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=firefox-webgl --project=chromium-webgl --repeat-each=2 --retries=0 --grep='G22PROBE-(gpu|hud|drag|flush)'
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

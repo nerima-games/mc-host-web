@@ -144,3 +144,44 @@ test('G22PROBE-drag events of an inventory drag', async ({ page }) => {
   await events('drag slow events')
   await label('drag after slow')
 })
+
+test('G22PROBE-flush time, frames and yields of a save', async ({ page }) => {
+  test.setTimeout(6 * 60_000)
+  await page.addInitScript(() => {
+    const original = window.setTimeout
+    const counts = { zeroTimers: 0, waitedMs: 0 }
+    Reflect.set(window, '__timers', counts)
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) => {
+      if (delay !== 0 || typeof handler !== 'function') return original(handler, delay, ...rest)
+      const asked = performance.now()
+      return original(() => {
+        counts.zeroTimers += 1
+        counts.waitedMs += performance.now() - asked
+        Reflect.apply(handler, window, rest)
+      }, 0)
+    }) as typeof window.setTimeout
+  })
+  await startGameSession(page)
+  await running(page)
+  const measure = async (when: string) => {
+    const read = () => page.evaluate(() => ({
+      at: performance.now(),
+      frames: Number(document.body.dataset['frames']),
+      quality: document.querySelector('#game-canvas')?.getAttribute('data-render-quality') ?? null,
+      ...(Reflect.get(window, '__timers') as { zeroTimers: number; waitedMs: number }),
+    }))
+    const before = await read()
+    await callQa(page, 'persistence.flush')
+    const after = await read()
+    say(`flush ${when}`, {
+      ms: Math.round(after.at - before.at),
+      frames: after.frames - before.frames,
+      zeroTimers: after.zeroTimers - before.zeroTimers,
+      waitedMs: Math.round(after.waitedMs - before.waitedMs),
+      quality: [before.quality, after.quality],
+    })
+  }
+  await measure('at the start')
+  await page.waitForTimeout(30_000)
+  await measure('after 30 s')
+})
