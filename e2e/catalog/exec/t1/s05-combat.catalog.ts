@@ -160,6 +160,14 @@ const advance = async (page: Page, secs: number): Promise<Snapshot> => {
   return until(page, (value) => value.environmentalContact.simulationElapsedSecs >= target, `${String(secs)} simulated seconds`)
 }
 
+/** Waits until `done` holds, and fails once `secs` simulated seconds have passed without it. */
+const inTime = async (page: Page, secs: number, done: (value: Snapshot) => boolean, description: string): Promise<Snapshot> => {
+  const limit = (await snapshot(page)).environmentalContact.simulationElapsedSecs + secs
+  const value = await until(page, (now) => done(now) || now.environmentalContact.simulationElapsedSecs >= limit, description)
+  expect(done(value), `${description} within ${String(secs)} simulated seconds`).toBe(true)
+  return value
+}
+
 /** The player and the target after every rendered frame for `secs` simulated seconds. Only reads the game. */
 const record = (page: Page, secs: number): Promise<ReadonlyArray<Sample>> =>
   page.evaluate(async (span) => {
@@ -370,7 +378,7 @@ test('I-06 a raised shield stops hits from the front and not from behind', { tag
     // A button pressed before the page hears that the pointer is locked is never counted as held.
     await advance(page, 0.5)
     if (raised) await page.mouse.down({ button: 'right' })
-    await until(page, ({ pose, entities }) => {
+    await inTime(page, 30, ({ pose, entities }) => {
       const zombie = entities.find(({ id }) => id === 'target')
       return zombie !== undefined && Math.abs(zombie.feetPosition.z - pose.feetPosition.z) < 2
     }, 'the zombie arrives')
@@ -391,17 +399,23 @@ test('I-07 sharpness and smite add damage', { tag: ['@catalog:t1/I-07'] }, async
 })
 
 test('I-07 fire aspect sets the target on fire', { tag: ['@catalog:t1/I-07'] }, async ({ page }) => {
-  const lost = async (enchantments: NonNullable<SlotSpec['enchantments']>): Promise<number> => {
+  const lost = async (enchantments: NonNullable<SlotSpec['enchantments']>): Promise<{ readonly total: number; readonly afterHit: number }> => {
     await openToStrike(page, { blocks: POCKET, slots: [{ item: 'wooden_sword', enchantments }], mob: SKELETON })
     const before = await mobHealth(page)
     await press(page)
-    await advance(page, 6)
-    return before - await mobHealth(page)
+    await advance(page, 0.5)
+    const struck = await mobHealth(page)
+    await advance(page, 5.5)
+    const end = await mobHealth(page)
+    return { total: before - end, afterHit: struck - end }
   }
   // Unbreaking changes nothing about a hit. Fire aspect I burns for four seconds, a point a second.
-  const burnt = await lost({ fire_aspect: 1 }) - await lost({ unbreaking: 1 })
+  const lit = await lost({ fire_aspect: 1 })
+  const plain = await lost({ unbreaking: 1 })
+  const burnt = lit.total - plain.total
   expect(burnt, 'the damage of the fire').toBeGreaterThanOrEqual(3)
   expect(burnt, 'the damage of the fire').toBeLessThanOrEqual(4)
+  expect(lit.afterHit - plain.afterHit, 'the target goes on burning after the hit').toBeGreaterThanOrEqual(2)
 })
 
 test('I-07 knockback throws the target farther', { tag: ['@catalog:t1/I-07'] }, async ({ page }) => {
@@ -425,7 +439,10 @@ test('I-07 power makes an arrow stronger', { tag: ['@catalog:t1/I-07'] }, async 
     await advance(page, 1.5)
     await page.mouse.up({ button: 'right' })
     await advance(page, 1)
-    return before - await mobHealth(page)
+    const after = await mobHealth(page)
+    // A dead target would hide how much too strong the arrow was.
+    expect(after, 'the target outlives the arrow').toBeGreaterThan(0)
+    return before - after
   }
   const plain = await shot()
   expect(plain, 'the arrow hits').toBeGreaterThan(0)
@@ -442,7 +459,7 @@ test('I-07 protection takes damage off a hit', { tag: ['@catalog:t1/I-07'] }, as
     const worn = Object.fromEntries(Object.entries(ARMOUR).map(([slot, item]) => [slot, { item, ...(enchantments === undefined ? {} : { enchantments }) }]))
     await show(page, { blocks: LANE, from: LANE_END, worn, mob: ZOMBIE })
     const before = await snapshot(page)
-    const after = await until(page, ({ vitals }) => vitals.healthPoints < before.vitals.healthPoints, 'the zombie hits')
+    const after = await inTime(page, 30, ({ vitals }) => vitals.healthPoints < before.vitals.healthPoints, 'the zombie hits')
     return before.vitals.healthPoints - after.vitals.healthPoints
   }
   const plain = await hurt()
@@ -458,7 +475,7 @@ test('I-07 feather falling softens a fall', { tag: ['@catalog:t1/I-07'] }, async
       from: { ...STRIKER, y: GROUND + 13 },
       worn: { feet: { item: 'iron_boots', ...(enchantments === undefined ? {} : { enchantments }) } },
     })
-    const landed = await until(page, ({ fall: { grounded }, vitals }) => grounded && vitals.healthPoints < 20, 'the player lands')
+    const landed = await inTime(page, 10, ({ fall: { grounded }, vitals }) => grounded && vitals.healthPoints < 20, 'the player lands')
     return 20 - landed.vitals.healthPoints
   }
   const plain = await fall()
@@ -476,7 +493,7 @@ test('I-07 mending repairs the held tool with experience', { tag: ['@catalog:t1/
       mob: { ...SKELETON, health: 1 },
     })
     await press(page)
-    await until(page, ({ entities }) => !entities.some(({ id }) => id === 'target'), 'the skeleton dies')
+    await inTime(page, 5, ({ entities }) => !entities.some(({ id }) => id === 'target'), 'the skeleton dies')
     // Up to the pocket, where the experience is.
     await page.keyboard.down('KeyW')
     await advance(page, 2)
