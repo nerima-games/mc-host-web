@@ -75,11 +75,13 @@ test('Q, F5, a double jump, and a middle click each change the running game', { 
   }).toPass({ intervals: [500], timeout: 30_000 })
   await page.keyboard.up('Space')
 
-  await callQa(page, 'gameplay.seedCreativePlacementEncounter')
+  // A locked pointer turns the view as it moves, so it reaches the canvas, and a frame takes the move,
+  // before the seed sets the aim.
+  await canvas.hover()
+  await callQaWithFrames(page, 'gameplay.seedCreativePlacementEncounter', null, (await read()).frames)
   await page.keyboard.press('Digit2')
   await expect.poll(() => selectedSlot(page)).toBe(1)
   await grantPointerLock(page)
-  await canvas.hover()
   await page.mouse.down({ button: 'middle' })
   await page.mouse.up({ button: 'middle' })
   await expect.poll(() => selectedSlot(page)).toBe(0)
