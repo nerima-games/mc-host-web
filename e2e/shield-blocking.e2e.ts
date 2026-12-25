@@ -136,6 +136,33 @@ test('keeps the shield down while the button that placed a block is held', { tag
   await page.mouse.up({ button: 'right' })
 })
 
+const lowersShield: ReadonlyArray<readonly [string, (page: Page) => Promise<void>]> = [
+  ['opening a screen', async (page) => {
+    await page.keyboard.press('KeyE')
+    await expect(page.locator('#inventory-root')).toBeVisible()
+  }],
+  ['entering another dimension', async (page) => {
+    await callQa(page, 'gameplay.enterNether')
+  }],
+]
+
+for (const [name, interrupt] of lowersShield) {
+  test(`${name} lowers the shield until the button is pressed again`, { tag: '@ledger:combat/shield' }, async ({ page }) => {
+    await startHoldingShield(page)
+    await page.mouse.down({ button: 'right' })
+    expectBlocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit on the raised shield'))
+
+    await interrupt(page)
+    // The scene respawns the player, which closes the screen and returns to the overworld.
+    expectUnblocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit with the button still held'))
+
+    await page.mouse.up({ button: 'right' })
+    await page.mouse.down({ button: 'right' })
+    expectBlocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit after pressing again'))
+    await page.mouse.up({ button: 'right' })
+  })
+}
+
 test('loses the shield for five seconds after blocking an axe', { tag: '@ledger:combat/shield' }, async ({ page }) => {
   await startHoldingShield(page)
 
