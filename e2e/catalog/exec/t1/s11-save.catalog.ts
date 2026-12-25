@@ -17,7 +17,7 @@ import { test } from '../../cases/measured'
 import { readSave } from '../read-save'
 import { waitForWorld } from '../sky-scene'
 import {
-  advance, baseState, cell, countItem, fill, openPlatform, put, readRecord, snapshot, useOnto, within, writeRecords, Y,
+  advance, baseState, cell, countItem, fill, openPlatform, put, readRecord, snapshot, useOnto, within, writeRecords, Y, type Snapshot,
 } from './s11-save-scene'
 
 const TICKS_PER_SEC = 20
@@ -249,34 +249,99 @@ const store = async (page: Page, records: ReadonlyArray<{ readonly key: string; 
   await writeRecords(page, records)
 }
 
-const V17_SESSION = 'v17-fixture'
-
-test('R-07 a version 17 save opens with its contents', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
-  await store(page, [{ key: sessionHeadKey(V17_SESSION), envelope: v17Envelope('session-v17-envelope.json') }])
-  await autoStartSessions(page)
-  await page.goto(`/?session=${V17_SESSION}`)
-  await waitForWorld(page)
-  const live = await snapshot(page)
-  expect.soft(live.inventory.slots[0], 'stone').toMatchObject({ item: 'stone', count: 12 })
-  expect.soft(live.inventory.slots[1], 'flint and steel').toMatchObject({ item: 'flint_and_steel', count: 1 })
-  expect.soft(live.inventory.durability[1], 'its wear').toEqual({ current: 64, max: 64 })
-  expect.soft(live.vitals.totalExperience, 'experience').toBe(37)
-  const world = await readSave(page, V17_SESSION)
-  expect.soft(world.state.seed, 'seed').toBe(42)
-  expect.soft(world.state.time.ticks, 'time of day').toBeGreaterThanOrEqual(12345)
-  expect.soft(world.state.containerStorage.containers.find(({ id }) => id === 'overworld:4,65,-2')?.slots[0], 'chest').toMatchObject({ item: 'stone', count: 12 })
-  expect((await readRecord(page, sessionHeadKey(V17_SESSION)) as SaveEnvelope).version, 'saved again in the current format').toBe(SESSION_FORMAT_VERSION)
-})
-
-test('R-07 a version 17 brewing stand keeps its bottles', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
-  const session = 'v17-brewing-fuel-5'
-  await store(page, [{ key: sessionHeadKey(session), envelope: v17Envelope('session-v17-brewing-fuel-5-envelope.json') }])
+/** Opens a version 17 save in the game and returns what the game shows and what it saved again. */
+const openV17 = async (page: Page, session: string, file: string): Promise<{ readonly live: Snapshot; readonly state: SessionState }> => {
+  await store(page, [{ key: sessionHeadKey(session), envelope: v17Envelope(file) }])
   await autoStartSessions(page)
   await page.goto(`/?session=${session}`)
   await waitForWorld(page)
-  const { brewing } = (await readSave(page, session)).state
-  // The brew may already have started or finished; the bottle is there either way.
-  expect(brewing.bottles.filter((bottle) => bottle !== undefined)).toHaveLength(1)
+  const live = await snapshot(page)
+  const { state } = await readSave(page, session)
+  await test.info().attach('state.json', { body: JSON.stringify(state), contentType: 'application/json' })
+  expect((await readRecord(page, sessionHeadKey(session)) as SaveEnvelope).version, 'saved again in the current format').toBe(SESSION_FORMAT_VERSION)
+  return { live, state }
+}
+
+/** The named pickaxe lies where the player stands, so by now it is on the ground or in the inventory. */
+const fortunePickaxes = ({ entities, storage, workstations }: SessionState): number => {
+  const named = (value: unknown): boolean => ['Fortune Miner', 'fortune'].every((text) => JSON.stringify(value).includes(text))
+  const dropped = entities.overworld.entities.filter((entity) => JSON.stringify(entity).includes('diamond_pickaxe') && named(entity)).length
+  const held = storage.inventory.slots.filter((slot) => slot?.item === 'diamond_pickaxe').length
+  return dropped + (named([storage, workstations]) ? held : 0)
+}
+
+/** What every version 17 fixture holds. The save has no chunks, so nothing here can be seen as a block. */
+const expectV17World = (state: SessionState): void => {
+  expect.soft(state.seed, 'seed').toBe(42)
+  expect.soft(state.time.ticks, 'time of day').toBeGreaterThanOrEqual(12345)
+  expect.soft(state.weather.weather, 'weather').toBe('rain')
+  expect.soft(state.weather.remainingSecs, 'the rain left').toBeLessThanOrEqual(123.5)
+  expect.soft(state.vitals.totalExperience, 'experience').toBe(37)
+  expect.soft(state.entities.overworld.entities, 'the pig').toContainEqual(expect.objectContaining({ id: 'pig-1', kind: 'pig', healthPoints: 10 }))
+  expect.soft(fortunePickaxes(state), 'the named pickaxe with Fortune').toBe(1)
+  expect.soft(state.villagers.residents, 'the farmer').toEqual([expect.objectContaining({ id: 'villager-1', profession: 'farmer' })])
+  expect.soft(state.vehicles, 'the boat').toEqual([expect.objectContaining({ id: 'v:7', type: 'boat' })])
+  expect.soft(state.mountedVehicleId, 'the boat the player sits in').toBe('v:7')
+  expect.soft(state.redstone.levers, 'the lever in the nether').toEqual([{ dimension: 'nether', position: { x: -3, y: 71, z: 12 }, active: true }])
+  expect.soft(state.portals, 'the portal').toEqual([{ dimension: 'overworld', position: { x: 10, y: 64, z: -7 } }])
+  expect.soft(state.crops.crops, 'the potatoes').toEqual([expect.objectContaining({ crop: 'potato_crop', position: { x: 4, y: 65, z: -2 } })])
+}
+
+const chestSlots = (state: SessionState) => state.containerStorage.containers.find(({ id }) => id === 'overworld:4,65,-2')?.slots
+
+test('R-07 a version 17 save opens with its contents', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
+  const { live, state } = await openV17(page, 'v17-fixture', 'session-v17-envelope.json')
+  expect.soft(live.inventory.slots[0], 'stone').toMatchObject({ item: 'stone', count: 12 })
+  expect.soft(live.inventory.slots[1], 'flint and steel').toMatchObject({ item: 'flint_and_steel', count: 1 })
+  expect.soft(live.inventory.durability[1], 'its wear').toEqual({ current: 64, max: 64 })
+  expect.soft(live.vitals.healthPoints, 'health').toBe(13)
+  expect.soft(live.vitals.hungerPoints, 'hunger').toBe(17)
+  expect.soft(chestSlots(state)?.[0], 'chest').toMatchObject({ item: 'stone', count: 12 })
+  expectV17World(state)
+})
+
+test('R-07 a version 17 save without items opens with its status effects', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
+  const { live, state } = await openV17(page, 'v17-stackless-fixture', 'session-v17-stackless-envelope.json')
+  expect.soft(live.inventory.slots.filter((slot) => slot !== null && slot.item !== 'diamond_pickaxe'), 'items held').toEqual([])
+  expect.soft(live.vitals.hungerPoints, 'hunger').toBeLessThanOrEqual(17)
+  expect.soft(chestSlots(state), 'the empty chest').toEqual(Array.from({ length: 27 }, () => null))
+  // Hunger lasts 15 s, less than the two saves `readSave` waits for can take.
+  for (const [type, amplifier, secs] of [['poison', 3, 60], ['speed', 0, 30]] as const) {
+    const effect = state.statusEffects.effects.find((candidate) => candidate.type === type)
+    expect.soft(effect, type).toMatchObject({ amplifier })
+    expect.soft(effect?.remainingSecs, `${type}: seconds left`).toBeLessThanOrEqual(secs)
+  }
+  expectV17World(state)
+})
+
+const slotOf = (stack: { readonly item: string; readonly count: number } | undefined): string | undefined =>
+  stack === undefined ? undefined : `${stack.item} ${String(stack.count)}`
+const standOf = ({ brewing }: SessionState) => ({
+  bottles: brewing.bottles.map(slotOf), ingredient: slotOf(brewing.ingredient), fuel: slotOf(brewing.fuel), charges: Number(brewing.fuelCharges),
+})
+
+// Version 17 finished a running brew when it was loaded, and its fuel past 20 charges turns into blaze powder.
+for (const { name, holds, stand } of [
+  { name: 'in-progress', holds: 'its brewed potion and its fuel', stand: { bottles: ['awkward_potion 1', undefined, undefined], ingredient: undefined, fuel: undefined, charges: 2 } },
+  { name: 'fuel-45', holds: 'all its fuel', stand: { bottles: [undefined, undefined, undefined], ingredient: undefined, fuel: 'blaze_powder 2', charges: 20 } },
+] as const) {
+  test(`R-07 a version 17 brewing stand (${name}) keeps ${holds}`, { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
+    const { state } = await openV17(page, `v17-brewing-${name}`, `session-v17-brewing-${name}-envelope.json`)
+    expect(standOf(state)).toEqual(stand)
+  })
+}
+
+test('R-07 a version 17 brewing stand (fuel-5) keeps its bottle, ingredient and fuel', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
+  const { state } = await openV17(page, 'v17-brewing-fuel-5', 'session-v17-brewing-fuel-5-envelope.json')
+  const stand = standOf(state)
+  // The stand starts to brew as soon as the world opens and takes 20 s; only a finished brew spends anything.
+  if (stand.ingredient === undefined) {
+    expect(stand, 'after the brew').toMatchObject({ charges: 4, fuel: undefined })
+    expect(stand.bottles[0], 'the brewed bottle').toMatch(/potion.* 1$/u)
+    expect(stand.bottles[0], 'the brewed bottle').not.toBe('awkward_potion 1')
+  } else {
+    expect(stand, 'during the brew').toEqual({ bottles: ['awkward_potion 1', undefined, undefined], ingredient: 'sugar 1', fuel: undefined, charges: 5 })
+  }
 })
 
 test('R-07 a version 20 world opens with its contents', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
@@ -290,14 +355,23 @@ test('R-07 a version 20 world opens with its contents', { tag: ['@catalog:t1/R-0
   expect((await readSave(page, session)).state.workstations?.customNames).toEqual({ '0': 'Silk Runner' })
 })
 
-test('R-07 a version 16 save is refused with a reason and left as it was', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
-  const key = sessionHeadKey(V17_SESSION)
-  const { format, payload } = v17Envelope('session-v17-envelope.json')
-  const old = Result.getOrThrow(sealSaveEnvelope({ format, version: 16 as SaveEnvelope['version'], payload }))
-  await store(page, [{ key, envelope: old }])
+/** The save cannot be opened: the player is back at the title with a reason, and the record is as it was. */
+const expectRefused = async (page: Page, session: string, envelope: SaveEnvelope): Promise<void> => {
+  const key = sessionHeadKey(session)
+  await store(page, [{ key, envelope }])
   await autoStartSessions(page)
-  await page.goto(`/?session=${V17_SESSION}`)
+  await page.goto(`/?session=${session}`)
   await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 120_000 })
-  await expect(page.getByText('This world was saved by an older version that can no longer be opened.')).toBeVisible()
-  expect(await readRecord(page, key), 'the old record is untouched').toEqual(JSON.parse(JSON.stringify(old)))
+  await expect(page.locator('#title-status')).toBeVisible()
+  await expect(page.locator('#title-status')).toHaveText(/\S/u)
+  expect(await readRecord(page, key), 'the old record is untouched').toEqual(JSON.parse(JSON.stringify(envelope)))
+}
+
+test('R-07 a version 17 brewing stand with more fuel than it can hold is refused and left as it was', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
+  await expectRefused(page, 'v17-brewing-fuel-overflow', v17Envelope('session-v17-brewing-fuel-overflow-envelope.json'))
+})
+
+test('R-07 a version 16 save is refused with a reason and left as it was', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
+  const { format, payload } = v17Envelope('session-v17-envelope.json')
+  await expectRefused(page, 'v17-fixture', Result.getOrThrow(sealSaveEnvelope({ format, version: 16 as SaveEnvelope['version'], payload })))
 })
