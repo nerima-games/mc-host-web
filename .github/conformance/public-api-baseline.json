@@ -1149,12 +1149,6 @@
     "count": 1,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(restorePlayer(poseLookingAt(water, 3), 'overworld'))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(restorePlayer({ ...QA_POSE, feetPosition: { ...QA_POSE.feetPosition, y: 66 }, }, dimension))"
   },
   {
