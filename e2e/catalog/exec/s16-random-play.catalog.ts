@@ -13,11 +13,13 @@ import { waitForWorld } from './sky-scene'
  * after every operation (no item appears that was not mined, crafted or dropped
  * by a mob, and no carried item vanishes without an operation that can consume
  * it), plus a save and reload comparison of a non-empty inventory at a fixed
- * interval. What was loaded is read before the game moves on. The comparison
- * covers pose, vitals, carried and stored items, and the top block of the few
- * columns `world.terrain` reads; no QA operation reads other blocks, so a lost
- * edit elsewhere is not detected. The seed of the operation sequence is
- * `S16_SEED`, so a failing run can be repeated.
+ * interval. The vitals are read before the loaded game moves on, since a mob can
+ * hit the player at once; everything else once the world is on screen, so a
+ * change shortly after loading is seen too. The comparison covers pose, vitals,
+ * carried and stored items, and the top block of the few columns `world.terrain`
+ * reads; no QA operation reads other blocks, so a lost edit elsewhere is not
+ * detected. The seed of the operation sequence is `S16_SEED`, so a failing run
+ * can be repeated.
  */
 
 const DURATION_MS = Number(process.env['S16_DURATION_MS'] ?? String(3 * 60_000))
@@ -32,6 +34,7 @@ type Position = { readonly x: number; readonly y: number; readonly z: number }
 
 type Snapshot = {
   readonly pose: { readonly feetPosition: Position }
+  readonly fall: { readonly grounded: boolean }
   readonly dimension: string
   readonly dead: boolean
   readonly vitals: { readonly healthPoints: number; readonly hungerPoints: number; readonly totalExperience: number }
@@ -347,23 +350,27 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     await waitForWorld(page)
     const first = await page.evaluate(() => (window as MonitorWindow).__s16?.first)
     if (first === undefined) throw new Error('the frame monitor took no sample of the loaded game')
-    const restored = first.snapshot as Snapshot
+    const loaded = first.snapshot as Snapshot
+    const restored = await observe<Snapshot>(page, 'gameplay.snapshot')
     const restoredColumns = await columnsOf(page)
     if (savedColumns.some((column, index) => !unloaded(column) && restoredColumns[index] !== column)) {
       violations.push(`reload changed the terrain: ${savedColumns.join(' ')} -> ${restoredColumns.join(' ')}`)
     }
     const vitals = ({ vitals: { healthPoints, hungerPoints, totalExperience } }: Snapshot) => JSON.stringify({ healthPoints, hungerPoints, totalExperience })
-    if (vitals(restored) !== vitals(saved)) violations.push(`reload changed the vitals: ${vitals(saved)} -> ${vitals(restored)} after ${String(first.gameFrames)} frames`)
+    if (vitals(loaded) !== vitals(saved)) violations.push(`reload changed the vitals: ${vitals(saved)} -> ${vitals(loaded)} after ${String(first.gameFrames)} frames`)
     const drift = Math.hypot(
       restored.pose.feetPosition.x - saved.pose.feetPosition.x,
       restored.pose.feetPosition.z - saved.pose.feetPosition.z,
     )
-    if (drift > 0.5) violations.push(`reload moved the player ${drift.toFixed(2)} blocks`)
+    const since = `vitals once on screen: ${vitals(restored)}; ${whereabouts(restored)}`
+    if (drift > 0.5) violations.push(`reload moved the player ${drift.toFixed(2)} blocks (${since})`)
     if (restored.dimension !== saved.dimension) violations.push(`reload changed dimension ${saved.dimension} -> ${restored.dimension}`)
-    const fall = Math.abs(restored.pose.feetPosition.y - saved.pose.feetPosition.y)
-    if (fall > 0.5) violations.push(`reload moved the player ${fall.toFixed(2)} blocks vertically`)
+    // A player saved afloat goes on sinking, so only the first height can be compared there.
+    const height = (saved.fall.grounded ? restored : loaded).pose.feetPosition.y
+    const fall = Math.abs(height - saved.pose.feetPosition.y)
+    if (fall > 0.5) violations.push(`reload moved the player ${fall.toFixed(2)} blocks vertically (${since})`)
     const state = ({ inventory, containerStorage }: Snapshot) => JSON.stringify([inventory.slots, inventory.equipment, containerStorage])
-    if (state(restored) !== state(saved)) violations.push(`reload changed the inventory or containers: ${state(saved)} -> ${state(restored)}`)
+    if (state(restored) !== state(saved)) violations.push(`reload changed the inventory or containers: ${state(saved)} -> ${state(restored)} (${since})`)
     return (await resume(page)) ? observe<Snapshot>(page, 'gameplay.snapshot') : restored
   }
 
