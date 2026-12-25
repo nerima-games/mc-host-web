@@ -11,7 +11,7 @@ import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
 import { openSave, type CatalogScene } from './sky-scene'
 
-type Effect = { readonly type: StatusEffectName; readonly amplifier: number; readonly absorption?: number }
+type Effect = { readonly type: StatusEffectName; readonly amplifier: number; readonly absorption?: number; readonly seconds?: number }
 type Block = readonly [number, number, number, BlockType]
 type World = {
   readonly items?: ReadonlyArray<ItemType>
@@ -38,7 +38,7 @@ const open = async (page: Page, effect: Effect | undefined, world: World = {}): 
     statusEffects: Schema.decodeUnknownSync(StatusEffectStateSchema)(effect === undefined
       ? { effects: [] }
       : {
-          effects: [{ type: effect.type, amplifier: effect.amplifier, remainingSecs: 600, pulseClockSecs: 0 }],
+          effects: [{ type: effect.type, amplifier: effect.amplifier, remainingSecs: effect.seconds ?? 600, pulseClockSecs: 0 }],
           ...(effect.absorption === undefined ? {} : { absorptionHealthPoints: effect.absorption }),
         }),
   }
@@ -185,5 +185,47 @@ for (const type of STATUS_EFFECT_NAMES) {
     const judge = JUDGES[type]
     test.skip(judge === undefined, 'not checked: no consequence of this effect is judged')
     await judge!(page)
+  })
+}
+
+const AMPLIFIERS = [0, 1]
+/** One that runs out while the test watches, and one that does not. */
+const DURATIONS = [8, 600]
+
+/** Seconds left on the HUD line for `type`, or undefined when it is not shown. */
+const shownSecs = async (page: Page, type: string): Promise<number | undefined> => {
+  const entry = (await page.locator('body').getAttribute('data-status-effects'))
+    ?.split(',')
+    .find((part) => part.startsWith(`${type}:`))
+  return entry === undefined ? undefined : Number(entry.slice(type.length + 1))
+}
+
+type Effects = {
+  readonly statusEffects: { readonly effects: ReadonlyArray<{ readonly type: string; readonly amplifier: number }> }
+}
+
+test('t3/X-07 effects at each strength', { tag: '@catalog:t3/X-07' }, () => {
+  test.skip(true, 'not checked: what each strength changes')
+})
+
+for (const type of STATUS_EFFECT_NAMES) {
+  test(`t3/X-07 ${type} is shown, counts down and runs out at both strengths and lengths`, { tag: '@catalog:t3/X-07' }, async ({ page }) => {
+    for (const amplifier of AMPLIFIERS) {
+      for (const seconds of DURATIONS) {
+        const label = `amplifier ${String(amplifier)}, ${String(seconds)}s`
+        await open(page, { type, amplifier, seconds })
+        await expect.poll(() => shownSecs(page, type), { message: `${label} is on the HUD` }).toBeLessThanOrEqual(seconds)
+        await expect(page.locator('#status-effects-hud'), label).toContainText(`${type}: `)
+        const { statusEffects } = await callQa<Effects>(page, 'gameplay.snapshot')
+        expect(statusEffects.effects.find((effect) => effect.type === type)?.amplifier, label).toBe(amplifier)
+        const first = (await shownSecs(page, type))!
+        if (seconds === DURATIONS[0]) {
+          await expect.poll(() => shownSecs(page, type), { message: `${label} runs out`, timeout: 60_000 }).toBeUndefined()
+          await expect(page.locator('#status-effects-hud'), label).toBeHidden()
+        } else {
+          await expect.poll(() => shownSecs(page, type), { message: `${label} counts down` }).toBeLessThan(first)
+        }
+      }
+    }
   })
 }

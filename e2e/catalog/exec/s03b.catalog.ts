@@ -2,8 +2,6 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import {
   ITEM_TYPES,
   PositionAxis,
-  VANILLA_FUEL_RULES,
-  VANILLA_SMELTING_RECIPES,
   blockIdOf,
   blockPositionOfPosition,
   maxStackCountForItem,
@@ -21,8 +19,8 @@ import { openSave } from './sky-scene'
 
 /**
  * Catalog case t3/X-04: every item, moved into each of nine containers in six ways.
- * An item the container takes must arrive, any other must stay where it was, and
- * neither may change how many of the item there are. What a container takes, and what
+ * An item the container takes must arrive, any other must stay out of it, and
+ * neither may change how many of the item there are, counting the player and the ground. What a container takes, and what
  * each gesture does, are vanilla's rules and not this game's.
  */
 
@@ -34,6 +32,9 @@ type Snapshot = {
   readonly inventory: { readonly slots: ReadonlyArray<Stack>; readonly equipment: Readonly<Record<string, Stack>> }
   readonly containerStorage: { readonly containers: ReadonlyArray<{ readonly slots: ReadonlyArray<Stack> }> }
   readonly chestUi: { readonly selectedSlot: unknown }
+  readonly brewing: { readonly bottles: ReadonlyArray<Stack>; readonly ingredient?: Stack; readonly fuel?: Stack; readonly fuelCharges: number }
+  /** Every entity of the world; one that lies on the ground as an item names it. */
+  readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number }>
 }
 
 type Container = {
@@ -44,7 +45,7 @@ type Container = {
   readonly slots: string
   /** The slot an item is put into, for the item at this place in the batch. */
   readonly target: (item: ItemType, place: number) => string
-  /** What the container holds, when the game's snapshot tells it. */
+  /** What the container holds, when the game's snapshot tells it; otherwise the counts on its screen do. */
   readonly stacks?: (snapshot: Snapshot) => ReadonlyArray<Stack>
   readonly takes: (item: ItemType, gesture: Gesture) => boolean
   /** The game puts in the item in hand, so it is selected before a left click. */
@@ -53,28 +54,56 @@ type Container = {
   readonly roomy?: true
 }
 
-const SMELTED = new Set<string>(VANILLA_SMELTING_RECIPES.map(({ input }) => input))
-const FUELS = new Set<string>(VANILLA_FUEL_RULES.map(({ fuel }) => fuel))
-const BREWED = new Set<string>([
-  'blaze_powder', 'nether_wart', 'redstone', 'glowstone_dust', 'fermented_spider_eye', 'gunpowder', 'dragon_breath',
-  'sugar', 'rabbit_foot', 'glistering_melon_slice', 'spider_eye', 'pufferfish', 'magma_cream', 'golden_carrot',
-  'ghast_tear', 'turtle_helmet', 'phantom_membrane', 'glass_bottle', 'potion', 'splash_potion', 'lingering_potion',
+/**
+ * What Java Edition 26.4.1 smelts, burns and brews, under this game's names and among the items it has:
+ * the smelting recipes (https://github.com/misode/mcmeta/tree/data/data/minecraft/recipe), the items with the
+ * `cooking_fuel` component (https://raw.githubusercontent.com/misode/mcmeta/summary/item_components/data.json), the
+ * brewing recipes under `recipe/brewing` and the tag `brewing_potion_inputs`.
+ */
+const SMELTED: ReadonlySet<ItemType> = new Set<ItemType>([
+  'beef', 'cactus', 'chicken', 'chorus_fruit', 'coal_ore', 'cobblestone', 'cod', 'copper_ore', 'deepslate_coal_ore',
+  'deepslate_copper_ore', 'deepslate_diamond_ore', 'deepslate_emerald_ore', 'deepslate_gold_ore',
+  'deepslate_iron_ore', 'deepslate_lapis_ore', 'deepslate_redstone_ore', 'diamond_ore', 'emerald_ore', 'gold_axe',
+  'gold_boots', 'gold_chestplate', 'gold_helmet', 'gold_hoe', 'gold_leggings', 'gold_ore', 'gold_pickaxe',
+  'gold_shovel', 'gold_sword', 'iron_axe', 'iron_boots', 'iron_chestplate', 'iron_helmet', 'iron_hoe',
+  'iron_leggings', 'iron_ore', 'iron_pickaxe', 'iron_shovel', 'iron_sword', 'kelp', 'lapis_ore', 'mutton',
+  'netherrack', 'oak_leaves', 'oak_log', 'porkchop', 'potato', 'rabbit', 'raw_copper', 'raw_gold', 'raw_iron',
+  'redstone_ore', 'salmon', 'sand', 'sandstone', 'stone',
+])
+const FUELS: ReadonlySet<ItemType> = new Set<ItemType>([
+  'black_banner', 'blaze_rod', 'blue_banner', 'bookshelf', 'bow', 'bowl', 'brown_banner', 'charcoal', 'chest',
+  'coal', 'coal_block', 'crafting_table', 'cyan_banner', 'door', 'fishing_rod', 'gray_banner', 'green_banner',
+  'ladder', 'lava_bucket', 'light_blue_banner', 'light_gray_banner', 'lime_banner', 'magenta_banner', 'oak_boat',
+  'oak_log', 'oak_planks', 'oak_stairs', 'orange_banner', 'pink_banner', 'purple_banner', 'red_banner', 'sapling',
+  'stick', 'white_banner', 'wooden_axe', 'wooden_hoe', 'wooden_pickaxe', 'wooden_shovel', 'wooden_sword', 'wool',
+  'yellow_banner',
+])
+const BREWING_INGREDIENTS: ReadonlySet<ItemType> = new Set<ItemType>([
+  'blaze_powder', 'dragon_breath', 'ghast_tear', 'glistering_melon_slice', 'glowstone_dust', 'golden_carrot',
+  'gunpowder', 'nether_wart', 'pufferfish', 'redstone_dust', 'spider_eye', 'stone', 'sugar',
+])
+const BOTTLES: ReadonlySet<ItemType> = new Set<ItemType>([
+  'awkward_potion', 'glass_bottle', 'potion_of_healing', 'potion_of_healing_ii', 'potion_of_poison',
+  'potion_of_regeneration', 'potion_of_swiftness', 'potion_of_swiftness_ii', 'potion_of_swiftness_long',
+  'water_bottle',
 ])
 const ARMOUR: ReadonlyArray<RegExp> = [
   /_helmet$|^carved_pumpkin$|_head$|_skull$/, /_chestplate$|^elytra$/, /_leggings$/, /_boots$/,
 ]
 const EQUIPMENT = ['head', 'chest', 'legs', 'feet'] as const
+/** A shift click in the player's own screen puts these on: https://minecraft.wiki/w/Controls. */
+const isWorn = (item: ItemType): boolean => item === 'shield' || ARMOUR.some((worn) => worn.test(item))
 
 const region = (name: string, index: number): string => `[data-region="${name}"] [data-slot-index="${String(index)}"]`
 const everything = (): boolean => true
 
 const CONTAINERS: ReadonlyArray<Container> = [
   {
-    name: 'hotbar', roomy: true, takes: everything, slots: '[data-region="hotbar"] [data-slot-index]',
+    name: 'hotbar', roomy: true, takes: (item, gesture) => gesture !== 'shift click' || !isWorn(item), slots: '[data-region="hotbar"] [data-slot-index]',
     target: (_, place) => region('hotbar', place), stacks: ({ inventory }) => inventory.slots.slice(0, 9),
   },
   {
-    name: 'inventory', roomy: true, takes: everything, slots: '[data-region="main"] [data-slot-index]',
+    name: 'inventory', roomy: true, takes: (item, gesture) => gesture !== 'shift click' || !isWorn(item), slots: '[data-region="main"] [data-slot-index]',
     target: (_, place) => region('main', place), stacks: ({ inventory }) => inventory.slots.slice(9),
   },
   {
@@ -95,12 +124,18 @@ const CONTAINERS: ReadonlyArray<Container> = [
   },
   {
     // Only what the furnace can use: by hand vanilla also lets the input slot hold items that never cook.
-    name: 'furnace', block: 'furnace', byHand: true, takes: (item) => SMELTED.has(item) || FUELS.has(item),
+    // The fuel slot takes an empty bucket as well: https://minecraft.wiki/w/Furnace.
+    name: 'furnace', block: 'furnace', byHand: true,
+    takes: (item, gesture) => SMELTED.has(item) || FUELS.has(item) || (item === 'bucket' && gesture !== 'shift click'),
     slots: '[data-furnace-slot]', target: (item) => `[data-furnace-slot="${SMELTED.has(item) ? 'input' : 'fuel'}"]`,
   },
   {
-    name: 'brewing stand', block: 'brewing_stand', byHand: true, takes: (item) => BREWED.has(item),
-    slots: '[data-mx-ui="brewing-screen-slot"]', target: () => ':nth-match([data-mx-ui="brewing-screen-slot"], 2)',
+    // On screen: the fuel, the ingredient and three bottles.
+    name: 'brewing stand', block: 'brewing_stand', byHand: true, takes: (item) => BREWING_INGREDIENTS.has(item) || BOTTLES.has(item),
+    slots: '[data-mx-ui="brewing-screen-slot"]',
+    target: (item) => `:nth-match([data-mx-ui="brewing-screen-slot"], ${BOTTLES.has(item) ? '3' : '2'})`,
+    // A powder that became charges is still in the stand.
+    stacks: ({ brewing }) => [...brewing.bottles, brewing.ingredient, brewing.fuel, brewing.fuelCharges > 0 ? { item: 'blaze_powder', count: 1 } : null],
   },
   { name: 'anvil', block: 'anvil', takes: everything, slots: '[data-anvil-slot]', target: () => '[data-anvil-slot="primary-input"]' },
   {
@@ -159,10 +194,10 @@ const closeContainer = async (page: Page, container: Container): Promise<void> =
   await expect(page.locator(screenOf(container))).toBeHidden()
 }
 
-/** Text and label of the container's slots, which change when an item enters one. */
-const shown = (page: Page, container: Container): Promise<string> =>
-  page.locator(screenOf(container)).locator(container.slots).evaluateAll((slots) =>
-    slots.map((slot) => `${slot.getAttribute('aria-label') ?? ''} ${slot.textContent}`).join('|'))
+/** How many items the container's slots show. Each world starts with an empty container, so they are all the item moved. */
+const shownCount = (page: Page, container: Container): Promise<number> =>
+  page.locator(screenOf(container)).locator(container.slots).evaluateAll((slots) => slots.reduce((sum, slot) =>
+    sum + (slot.hasAttribute('data-empty') ? 0 : Number(slot.querySelector('[data-mx-ui="slot-count"]')?.textContent || 1)), 0))
 
 const act = async (page: Page, gesture: Gesture, source: Locator, target: Locator, keys: { source: number; target: number }): Promise<void> => {
   // Forced, because a slot the screen has disabled is an answer and not something to wait for.
@@ -186,7 +221,26 @@ const act = async (page: Page, gesture: Gesture, source: Locator, target: Locato
   }
 }
 
-type Outcome = { readonly defect?: string; readonly dirty: boolean }
+type Outcome = {
+  readonly defect?: string
+  /** The world no longer is what the next item needs. */
+  readonly dirty: boolean
+}
+
+/** Where every one of an item is: in the container, elsewhere on the player, or on the ground. */
+type Whereabouts = { readonly inside: number; readonly outside: number; readonly ground: number }
+
+const whereIs = async (page: Page, container: Container, item: ItemType, snapshot: Snapshot): Promise<Whereabouts> => {
+  const inside = container.stacks === undefined ? await shownCount(page, container) : countIn(container.stacks(snapshot), item)
+  const { slots, equipment } = snapshot.inventory
+  const carried = countIn([...slots, ...Object.values(equipment)], item)
+  return {
+    inside,
+    // The player's own screen shows only what the player carries.
+    outside: carried - (container.block === undefined ? inside : 0),
+    ground: countIn(snapshot.entities.flatMap(({ item: lying, count }) => lying === undefined ? [] : [{ item: lying, ...(count === undefined ? {} : { count }) }]), item),
+  }
+}
 
 const tryItem = async (
   page: Page, container: Container, gesture: Gesture, item: ItemType, slot: number, place: number, count: number,
@@ -197,41 +251,40 @@ const tryItem = async (
   if (await source.count() === 0) return { defect: 'the screen shows no slot to take the item from', dirty: false }
   if (await target.count() === 0) return { defect: 'the screen shows no slot to put the item into', dirty: false }
 
-  const before = await settledSnapshot(page)
-  const labels = await shown(page, container)
-  const inside = (snapshot: Snapshot): number => countIn(container.stacks?.(snapshot) ?? [], item)
-  const outside = (snapshot: Snapshot): number =>
-    countIn(snapshot.inventory.slots, item) - (container.name === 'hotbar' || container.name === 'inventory' ? inside(snapshot) : 0)
+  const start = await settledSnapshot(page)
+  const before = await whereIs(page, container, item, start)
+  const total = before.inside + before.outside + before.ground
 
   await act(page, gesture, source, target, { source: slot, target: place })
-  let after = await settledSnapshot(page)
-  const arrived = async (): Promise<number> => {
-    if (container.stacks !== undefined) return inside(after) - inside(before)
-    return await shown(page, container) === labels ? 0 : outside(before) - outside(after)
-  }
+  let snapshot = await settledSnapshot(page)
+  let after = await whereIs(page, container, item, snapshot)
   // Whatever is still on the pointer goes back where it came from.
-  if (outside(before) - outside(after) !== await arrived() || after.chestUi.selectedSlot !== null) {
+  if (after.inside + after.outside + after.ground !== total || snapshot.chestUi.selectedSlot !== null) {
     await source.click({ force: true })
-    after = await settledSnapshot(page)
+    snapshot = await settledSnapshot(page)
+    after = await whereIs(page, container, item, snapshot)
   }
-  const moved = await arrived()
-  const lost = outside(before) - outside(after) - moved
-  const dirty = moved !== 0 || lost !== 0
-  if (lost !== 0) return { defect: lost > 0 ? 'items vanished' : 'items appeared', dirty }
-  if (!container.takes(item, gesture)) return moved === 0 ? { dirty } : { defect: 'the container took an item it must refuse', dirty }
-  if (moved === 0) return { defect: gesture === 'drop' ? 'nothing could be put in, so nothing could be dropped' : 'nothing moved', dirty }
-  if (gesture === 'right click' && count > 1 && moved !== 1) return { defect: 'a right click put in more than one', dirty }
-  if (gesture !== 'drop') return { dirty }
+  const moved = after.inside - before.inside
+  const change = after.inside + after.outside + after.ground - total
+  const worn = JSON.stringify(snapshot.inventory.equipment) !== JSON.stringify(start.inventory.equipment)
+  const dirty = moved !== 0 || change !== 0 || after.ground !== before.ground || worn
+  const roomLeft = container.roomy === true && change === 0 && !worn
+  const outcome = (defect?: string): Outcome => ({ ...(defect === undefined ? {} : { defect }), dirty: dirty && !roomLeft })
+  if (change < 0) return outcome('items vanished')
+  if (change > 0) return outcome(moved > 0 ? 'the container shows items the player still has' : 'items appeared')
+  if (after.ground !== before.ground) return outcome('items fell to the ground')
+  if (!container.takes(item, gesture)) return outcome(moved === 0 ? undefined : 'the container took an item it must refuse')
+  if (moved === 0) return outcome(gesture === 'drop' ? 'nothing could be put in, so nothing could be dropped' : 'nothing moved')
+  if (gesture === 'right click' && count > 1 && moved !== 1) return outcome('a right click put in more than one')
+  if (gesture !== 'drop') return outcome()
 
-  const held = await shown(page, container)
   await target.hover({ force: true })
   await page.keyboard.press('KeyQ')
-  const dropped = await settledSnapshot(page)
-  if (outside(dropped) !== outside(after)) return { defect: 'the drop key changed another slot', dirty }
-  const left = container.stacks === undefined
-    ? await shown(page, container) !== held
-    : inside(after) - inside(dropped) === 1
-  return left ? { dirty } : { defect: 'the drop key did not drop one', dirty }
+  const dropped = await whereIs(page, container, item, await settledSnapshot(page))
+  if (dropped.outside !== after.outside) return outcome('the drop key changed another slot')
+  if (after.inside - dropped.inside !== 1) return outcome('the drop key did not drop one')
+  if (dropped.ground - after.ground !== 1) return outcome('the dropped item did not reach the ground')
+  return outcome()
 }
 
 for (const container of CONTAINERS) {
@@ -261,7 +314,7 @@ for (const container of CONTAINERS) {
             if (container.byHand === true) await openContainer(page, container, first + place)
             const { defect, dirty } = await tryItem(page, container, gesture, item, first + place, place, count)
             if (defect !== undefined) defects.set(defect, [...(defects.get(defect) ?? []), item])
-            if (dirty && container.roomy !== true) break
+            if (dirty) break
             if (container.byHand === true) await closeContainer(page, container)
           }
         }

@@ -9,6 +9,7 @@ import {
   INPUT_ACTIONS,
   type Bindings,
   type InputAction,
+  type QualityPreset,
 } from '@nerima-games/mc-render'
 import {
   loadFrom,
@@ -47,6 +48,9 @@ export type PlayerSettingsV1 = {
   readonly reducedMotion: 'system' | 'full' | 'reduced'
   readonly colorVisionCorrection: 'off' | 'protanopia' | 'deuteranopia' | 'tritanopia'
   readonly showFps: boolean
+  /** Left out until the player chooses one; the host then picks by renderer. */
+  readonly graphicsQuality?: QualityPreset
+  readonly adaptiveQuality: boolean
 }
 
 // AudioVolume accepts every finite number in [0, 1] and 1 is inside it, so a
@@ -69,6 +73,7 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettingsV1 = {
   reducedMotion: 'system',
   colorVisionCorrection: 'off',
   showFps: false,
+  adaptiveQuality: true,
 }
 
 export type PlayerBindingRejected = {
@@ -132,6 +137,8 @@ const PlayerSettingsFieldsSchema = Schema.Struct({
   reducedMotion: Schema.Literals(['system', 'full', 'reduced']),
   colorVisionCorrection: Schema.Literals(['off', 'protanopia', 'deuteranopia', 'tritanopia']),
   showFps: Schema.Boolean,
+  graphicsQuality: Schema.optionalKey(Schema.Literals(['low', 'medium', 'high', 'ultra'])),
+  adaptiveQuality: Schema.Boolean,
 })
 
 // mc-sim owns the ranges of the settings it shares with the host, so the raw
@@ -175,12 +182,14 @@ const fillOmitted = (
 const migrateFromV1 = (record: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
   const bindings = record['bindings']
   const { language: _language, uiScale: _uiScale, reducedMotion: _reducedMotion,
-    colorVisionCorrection: _colorVisionCorrection, showFps: _showFps, ...v2Defaults } = DEFAULT_PLAYER_SETTINGS
+    colorVisionCorrection: _colorVisionCorrection, showFps: _showFps, adaptiveQuality: _adaptiveQuality, ...v2Defaults } = DEFAULT_PLAYER_SETTINGS
   return fillOmitted(
     isRecord(bindings) ? { ...record, bindings: fillOmitted(bindings, DEFAULT_BINDINGS) } : record,
     v2Defaults,
   )
 }
+
+const V2_KEYS = ['renderDistance', 'sensitivity', 'bindings', 'masterVolume', 'sfxVolume', 'audioEnabled', 'captionsEnabled']
 
 // defineFormatMigration only rejects an invalid fromVersion or a migrate that
 // is not a function, and defineFormat only rejects a blank name or a version
@@ -193,7 +202,7 @@ const formatDefinitionError = (problems: ReadonlyArray<string>): Error =>
 export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Result.getOrThrowWith(
   defineFormat({
     name: PLAYER_SETTINGS_FORMAT_NAME,
-    version: 3,
+    version: 4,
     schema: PlayerSettingsSchema,
     migrations: [
       Result.getOrThrowWith(
@@ -208,12 +217,23 @@ export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Res
         defineFormatMigration({
           fromVersion: 2,
           schema: withExactKeys(
-            ['renderDistance', 'sensitivity', 'bindings', 'masterVolume', 'sfxVolume', 'audioEnabled', 'captionsEnabled'],
+            V2_KEYS,
             Schema.declare(isRecord, { expected: 'Player settings v2 record' }),
           ),
           migrate: (record) => fillOmitted(record, {
             language: 'ja', uiScale: 1, reducedMotion: 'system', colorVisionCorrection: 'off', showFps: false,
           }),
+        }),
+        formatDefinitionError,
+      ),
+      Result.getOrThrowWith(
+        defineFormatMigration({
+          fromVersion: 3,
+          schema: withExactKeys(
+            [...V2_KEYS, 'language', 'uiScale', 'reducedMotion', 'colorVisionCorrection', 'showFps'],
+            Schema.declare(isRecord, { expected: 'Player settings v3 record' }),
+          ),
+          migrate: (record) => fillOmitted(record, { adaptiveQuality: true }),
         }),
         formatDefinitionError,
       ),

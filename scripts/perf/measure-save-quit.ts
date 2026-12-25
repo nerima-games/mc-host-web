@@ -83,7 +83,7 @@ const readPage = (page: Page) => page.evaluate(async () => {
     pose,
     commands: qa.stateChangingQaCommands,
     seed: canvas.getAttribute('data-world-seed'),
-    canvas: ['width', 'height', 'data-render-quality', 'data-stream-radius'].map((name) => canvas.getAttribute(name)),
+    canvas: ['width', 'height', 'data-render-quality', 'data-stream-radius', 'data-adaptive-quality'].map((name) => canvas.getAttribute(name)),
   }
 })
 
@@ -170,6 +170,7 @@ const measureRun = async () => {
     await page.goto(baseUrl)
     await page.locator('[data-menu-entry="settings"]').click()
     await page.locator('[data-render-distance]').fill(String(DISTANCE))
+    await page.locator('[data-adjust-graphics]').uncheck()
     await page.locator('[data-settings-close]').click()
     const teleport = await probeTeleport(page)
     await inject(page, records)
@@ -242,7 +243,7 @@ const measureRun = async () => {
       power: { overlap: power.overlap },
       conditions: {
         fixedPose: state(opened.seed === SEED && same),
-        freezeAdaptive: state(JSON.stringify(opened.canvas) === JSON.stringify(paused.canvas) && paused.canvas[2] === 'high' && paused.canvas[3] === String(DISTANCE)),
+        freezeAdaptive: state(JSON.stringify(opened.canvas) === JSON.stringify(paused.canvas) && paused.canvas[2] === 'high' && paused.canvas[3] === String(DISTANCE) && paused.canvas[4] === 'off'),
         teleport: state(teleport),
         realInput: state(isTrusted(input) && paused.commands === opened.commands),
       },

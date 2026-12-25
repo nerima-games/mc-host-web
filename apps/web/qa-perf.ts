@@ -1,8 +1,11 @@
 import { Effect, Result, Schema } from 'effect'
 import { BlockAxis, BlockId, PositionAxis, QaOperationNameSchema, blockPosition, defaultBlockState, encodeBlockState, type Position, type QaOperation } from '@nerima-games/mc-kernel'
-import type { ChunkMeshStatistics, ChunkUploadState, WorldRenderer, WorldRendererAttachment } from '@nerima-games/mc-render'
+import type { ChunkMeshStatistics, ChunkUploadState, QualityPreset, WorldRenderer, WorldRendererAttachment } from '@nerima-games/mc-render'
 import { blockIndex, chunkSnapshotOf } from '@nerima-games/mc-worldgen'
 import { desiredChunksAround, type DimensionChunkContext } from './chunk-streaming'
+import type { GpuObservation } from './entrypoints/host-frame-metrics'
+import type { HostGraphicsQuality } from './entrypoints/host-graphics-quality'
+import type { PostProcessingObservation } from './entrypoints/host-post-processing'
 import type { OwnerBackedWorld } from './owner-backed-services'
 import type { SessionSaveCoordinator } from './session-save-coordinator'
 import { makeQaNamespaces, makeQaOperation } from './qa-surface'
@@ -38,6 +41,13 @@ type ColumnSource = {
   readonly attachment: () => Pick<WorldRendererAttachment, 'observeChunk' | 'chunkStatistics'>
 }
 
+export type PerfGraphics = PostProcessingObservation & { readonly preset: QualityPreset }
+
+type GraphicsSource = {
+  readonly graphicsQuality: Pick<HostGraphicsQuality, 'preset' | 'adaptive'>
+  readonly observePostProcessing: () => PostProcessingObservation
+}
+
 const observeColumns = (source: ColumnSource): Effect.Effect<PerfColumns, unknown> => Effect.gen(function* () {
   const { feetPosition } = yield* source.pose
   const distance = source.distance()
@@ -71,14 +81,17 @@ const observeMeshes = (source: ColumnSource): Effect.Effect<PerfMeshes, unknown>
   }
 })
 
-export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSource): ReturnType<typeof makeQaNamespaces> => {
+export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSource, gpu: () => GpuObservation, { graphicsQuality, observePostProcessing }: GraphicsSource): ReturnType<typeof makeQaNamespaces> => {
   // Returned as an Effect so that only the dispatcher runs it.
   const reading = (name: string, run: () => Effect.Effect<unknown, unknown>): QaOperation<typeof Schema.Null, typeof Schema.Unknown, unknown> => ({
     name: Schema.decodeUnknownSync(QaOperationNameSchema)(name), input: Schema.Null, output: Schema.Unknown, run,
   })
   return makeQaNamespaces([{
     namespace: 'perf', command: {}, observe: {
+      adaptive: makeQaOperation('adaptive', Schema.Null, graphicsQuality.adaptive),
       columns: reading('columns', () => observeColumns(source)),
+      graphics: makeQaOperation('graphics', Schema.Null, (): PerfGraphics => ({ preset: graphicsQuality.preset(), ...observePostProcessing() })),
+      gpu: makeQaOperation('gpu', Schema.Null, gpu),
       memory: makeQaOperation('memory', Schema.Null, () => {
         const nowBytes = performance.memory?.usedJSHeapSize ?? null
         return { available: nowBytes !== null, startBytes: null, nowBytes, ratio: null }
