@@ -29,6 +29,8 @@ export type ProjectileImpact = Readonly<{
   damage: number
   knockback: number
   velocity: Readonly<{ x: number; y: number; z: number }>
+  /** Absent when no entity shot it, as from a dispenser. */
+  shooterId?: EntityId
 }>
 
 export const initialProjectileRuntimeState = (): ProjectileRuntimeState => ({
@@ -94,6 +96,7 @@ export const advanceProjectileRuntime = (
         damage: projectile.damage,
         knockback: projectile.knockback,
         velocity,
+        ...(projectile.arrow.shooterId === undefined ? {} : { shooterId: projectile.arrow.shooterId }),
       })
     }
     if (result.projectile.state !== 'despawned') {

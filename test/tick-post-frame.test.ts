@@ -112,6 +112,7 @@ const isLegacyGameplayItemType = (
 
 const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
   const playedCues: string[] = []
+  const activities: Array<Parameters<gameplay.SurvivalHungerRuntimeApi['submit']>[0]> = []
   const observedHits: Array<Parameters<HitFeedbackSink['observe']>[0]> = []
   const damageDirections: Array<Parameters<HitFeedbackSink['playerHurt']>[0]> = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
@@ -206,7 +207,13 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     gameplayState,
     multiplayer: undefined,
     isCreativeMode: false,
-    survivalHunger: gameplayState.survivalHunger,
+    survivalHunger: {
+      ...gameplayState.survivalHunger,
+      submit: (activity) => Effect.andThen(
+        Effect.sync(() => { activities.push(activity) }),
+        gameplayState.survivalHunger.submit(activity),
+      ),
+    },
     playerIsDead: () => false,
     setInventoryOpen: (open) => { inventoryOpenEvents.push(open) },
     markSessionDirty: () => { sessionDirtyCount += 1 },
@@ -372,6 +379,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   return {
     context,
     playedCues,
+    activities,
     observedHits,
     damageDirections,
     lastMeleeHitAtSecs,
@@ -963,6 +971,7 @@ describe('tick post-frame processing', () => {
 
     expect(harness.primaryAttackConsumed.get()).toBe(true)
     expect(harness.playedCues).toEqual(cues)
+    expect(harness.activities).toEqual(cues.map(() => ({ _tag: 'attack', count: 1 })))
   })
 
   it('persists advanced projectile state when targeting fails with a typed error', async () => {
@@ -1268,6 +1277,7 @@ describe('tick post-frame processing', () => {
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBeUndefined()
     expect(harness.playedCues).toEqual([])
+    expect(harness.activities).toEqual([])
     Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
       ...results,
       { requestId: 'melee-attack-2', success: true as const, target: { id: EntityId('mx-gameplay:test-target'), distance: 2 } },
@@ -1275,6 +1285,7 @@ describe('tick post-frame processing', () => {
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
     expect(harness.playedCues).toEqual(['entityHit'])
+    expect(harness.activities).toEqual([{ _tag: 'attack', count: 1 }])
   })
 
   it.each([['a miss before the hit', ['miss', 'hit']], ['a miss after the hit', ['hit', 'miss']]] as const)(
@@ -1794,6 +1805,92 @@ describe('tick post-frame processing', () => {
       ['arrow-2', { _tag: 'Block', address: { dimension: 'overworld', position: { x: 2, y: 65, z: 2 } } }],
       ['arrow-3', { _tag: 'Entity', entity: 'zombie-1' }],
     ])
+  })
+
+  it('hurts the player with an arrow no player shot', async () => {
+    const harness = await makeContext(cell(false))
+    const damages: Array<Parameters<H5bPostFrameContext['applyPlayerDamage']>> = []
+    const point = position(PositionAxis(0.5), PositionAxis(65), PositionAxis(0.2))
+    const shot = {
+      damage: 4,
+      knockback: 0,
+      velocity: { x: 0, y: 0, z: 4 },
+      hit: {
+        kind: 'entity', entityId: EntityId('player'), point,
+        normal: position(PositionAxis(0), PositionAxis(0), PositionAxis(-1)), flightTimeSeconds: FixedDurationSecs(0.05),
+      },
+    } as const
+
+    runTickPostFrame({
+      ...inOverworld(harness.context),
+      applyPlayerDamage: (...damage) => { damages.push(damage) },
+      advanceProjectileRuntime: (state) => ({
+        state,
+        impacts: [
+          { ...shot, projectileId: 'arrow-1', shooterId: EntityId('player') },
+          { ...shot, projectileId: 'arrow-2' },
+        ],
+      }),
+    }, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+
+    expect(damages).toEqual([[{ amount: 4, cause: 'projectile' }]])
+    expect(harness.damageDirections).toEqual(['front'])
+    expect(harness.observedHits).toEqual([])
+  })
+
+  it.each([
+    ['gold_pickaxe', 'stone', 31],
+    ['iron_axe', 'stone', 249],
+    ['wooden_shovel', 'stone', 58],
+    ['iron_sword', 'stone', 248],
+    ['gold_pickaxe', 'dandelion', 32],
+  ] as const)('leaves a %s that mined %s with %i durability', async (item, block, durability) => {
+    const harness = await makeContext(cell(false))
+    const { inventory } = harness.context.h5a.world
+    const { chunkStore } = harness.generated
+    const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
+    const aimed = position(PositionAxis(0), PositionAxis(64), PositionAxis(1))
+    Effect.runSync(inventory.add(item, 1))
+    Effect.runSync(chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(block))))
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
+      resolveTargetedPrimaryAttack: () => Effect.succeed({ _tag: 'Block', target: { position: aimed, adjacentPosition: aimed, distance: 1 } }),
+      advanceMiningProgress: () => ({ nextProgress: null, shouldBreak: true }),
+    }
+    const movement = inOverworldMovement(harness.movement)
+
+    runTickPostFrame(context, { frame: { ...harness.input, attackTriggered: true, attackHeld: true }, movement, ticksTotal: 5 })
+    Effect.runSync(chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    runTickPostFrame(context, { frame: harness.input, movement, ticksTotal: 6 })
+
+    expect(Effect.runSync(inventory.storageSnapshot).inventoryDurability[0]?.current).toBe(durability)
+    expect(harness.activities).toEqual([{ _tag: 'mine', blocks: 1 }])
+  })
+
+  it.each([
+    ['on the ground', true, [{ _tag: 'sprint', distance: 3 }]],
+    ['in the air', false, []],
+  ] as const)('charges the distance of a sprint only while %s', async (_name, grounded, expected) => {
+    const harness = await makeContext(cell(false))
+    const { poseBeforeFrame } = harness.movement
+    Effect.runSync(Ref.set(harness.context.h5a.simState.isGrounded, grounded))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: {
+        ...inOverworldMovement(harness.movement),
+        sprinting: true,
+        poseBeforeFrame: {
+          ...poseBeforeFrame,
+          feetPosition: { ...poseBeforeFrame.feetPosition, x: PositionAxis(poseBeforeFrame.feetPosition.x - 3) },
+        },
+      },
+      ticksTotal: 5,
+    })
+
+    expect(harness.activities).toEqual(expected)
   })
 
   it('reports the side of a hit that hurt, and nothing for blocked hits or damage without a source', async () => {

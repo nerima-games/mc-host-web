@@ -82,12 +82,13 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs' | 'wither_skeleton_skull'
   /** Durability points already worn off the selected item before the frame. */
   selectedItemWear?: number
   /** A zombie one block and a half in front of the player, at full health. */
   zombieAhead?: boolean
   brewingEventBusUnavailable?: boolean
+  isCreativeMode?: boolean
   nearbyVillager?: PersistedVillager
   endFeatureResult?: boolean
   deadAfterFrame?: boolean
@@ -357,13 +358,12 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     blockTypeOfId,
     gameplayState,
     multiplayer: undefined,
-    isCreativeMode: false,
+    isCreativeMode: options.isCreativeMode ?? false,
     survivalHunger: gameplayState.survivalHunger,
     setInventoryOpen: () => undefined,
     setBrewingOpen: (open: boolean) => brewingOpenCalls.push({ open, standAt: state.activeBrewingStandAt.get() }),
     setFishingResult: (result: string) => fishingResults.push(result),
     markSessionDirty: (change?: 'continuous') => { dirtyMarks.push(change) },
-    sendVitalsCommand: () => undefined,
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
     currentChunkContext: () => currentChunkContext,
@@ -480,7 +480,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     pendingItemUses: new Map(),
     pendingBlockUses: new Map(),
     pendingBlockPlacements: new Map(),
-    pendingWitherSummonChecks: [],
     leverStates: new Map(),
     poweredRails: new Set(),
     redstoneLampTransitionLog: new Map(),
@@ -1343,6 +1342,47 @@ describe('tick post-frame gameplay processing', () => {
         block: Option.getOrThrow(blockIdOf(item)),
         state: { facing },
       })
+    })
+  })
+
+  const placeLastSkull = async (harness: Harness, body: ReadonlyArray<ReturnType<typeof blockPosition>>) => {
+    aimAtSupport(harness, blockPosition(2, 65, 0), 'stone', -Math.PI / 2)
+    for (const cell of body) Effect.runSync(harness.world.chunkStore.setBlock(cell, Option.getOrThrow(blockIdOf('soul_sand'))))
+    for (const z of [-1, 1]) {
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(1, 65, z), Option.getOrThrow(blockIdOf('wither_skeleton_skull'))))
+    }
+
+    useBlock(harness)
+    await Effect.runPromise(harness.runInteractions())
+    runTickPostFrameGameplay(harness.context, {
+      frame: { ...harness.frame, useTriggered: false },
+      movement: harness.movement,
+      postFrame: harness.postFrame,
+      nowSecs: MonotonicTimeSecs(2.05),
+    })
+  }
+  const witherBody = [blockPosition(1, 63, 0), blockPosition(1, 64, -1), blockPosition(1, 64, 0), blockPosition(1, 64, 1)]
+  const witherSkulls = [blockPosition(1, 65, -1), blockPosition(1, 65, 0), blockPosition(1, 65, 1)]
+  const blocksAt = (harness: Harness, cells: ReadonlyArray<ReturnType<typeof blockPosition>>) => cells.map((cell) => {
+    const reading = Effect.runSync(harness.world.chunkStore.getBlock(cell))
+    return reading._tag === 'Block' ? Result.getOrThrow(blockTypeOfId(reading.block)) : reading._tag
+  })
+
+  it.each([true, false])('summons one wither when the last skull lands, in creative mode: %s', async (isCreativeMode) => {
+    await withHarness({ useTriggered: true, selectedItem: 'wither_skeleton_skull', isCreativeMode }, async (harness) => {
+      await placeLastSkull(harness, witherBody)
+
+      expect(harness.context.h5b.state.witherRuntimeState.get().withers).toMatchObject([{ dimension: 'overworld' }])
+      expect(blocksAt(harness, [...witherBody, ...witherSkulls])).toEqual(Array.from({ length: 7 }, () => 'air'))
+    })
+  })
+
+  it('summons nothing when a body block is missing', async () => {
+    await withHarness({ useTriggered: true, selectedItem: 'wither_skeleton_skull' }, async (harness) => {
+      await placeLastSkull(harness, witherBody.slice(1))
+
+      expect(harness.context.h5b.state.witherRuntimeState.get().withers).toEqual([])
+      expect(blocksAt(harness, witherSkulls)).toEqual(Array.from({ length: 3 }, () => 'wither_skeleton_skull'))
     })
   })
 
@@ -2339,6 +2379,23 @@ describe('eating by holding the use button', () => {
 
       expect(queuedItemUses(harness)).toEqual([])
       expect(harness.context.state.eating.get()).toBeUndefined()
+    })
+  })
+
+  it('drinks a potion on a full stomach once the hold reaches the consume time', async () => {
+    await withHarness({ selectedItem: 'potion_of_poison' }, (harness) => {
+      lookAt(harness, 'stone')
+      holdUse(harness, TICKS_TO_EAT - 1)
+      expect(queuedItemUses(harness)).toEqual([])
+
+      useTick(harness, false)
+      expect(queuedItemUses(harness)).toMatchObject([{ action: 'DrinkPotion', slotIndex: 0 }])
+
+      Effect.runSync(harness.runInteractions())
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.itemUseResults))).toMatchObject([
+        { action: 'DrinkPotion', success: true, outcome: { _tag: 'Consumed', item: 'potion_of_poison' } },
+      ])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots[0]?.item).toBe('glass_bottle')
     })
   })
 
