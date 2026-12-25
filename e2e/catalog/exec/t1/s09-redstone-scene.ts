@@ -88,6 +88,7 @@ export const openCircuit = async (page: Page, circuit: Circuit): Promise<void> =
       time: { ...state.time, ticks: NOON_TICKS },
       redstone: {
         levers: (circuit.on ?? []).map((position) => ({ dimension: 'overworld', position, active: true })) as SessionState['redstone']['levers'],
+        outputs: [],
       },
       containerStorage: {
         version: 3,
