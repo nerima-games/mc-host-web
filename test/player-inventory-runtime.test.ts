@@ -2,8 +2,10 @@ import { createMutableState, mutableState } from '../apps/web/mutable-state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Result } from 'effect'
 import { position, PositionAxis } from '@nerima-games/mc-kernel'
+import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 import { emptyPlayerStorage, SPAWN_VITALS, type InventoryServiceApi, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { ChestStorageSlotTarget } from '@nerima-games/mx-ui'
+import { createContainerMachineStatus } from '../apps/web/container-machine-status'
 import type { InventoryInteractionInventory } from '../apps/web/inventory-interaction'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
 import { TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
@@ -88,6 +90,7 @@ describe('player inventory runtime', () => {
     const craftingTableView = makeView() as unknown as PlayerUiRuntimeContext['craftingTableView']
     const furnaceView = makeView() as unknown as PlayerUiRuntimeContext['furnaceView']
     const chestView = makeView() as unknown as PlayerUiRuntimeContext['chestView']
+    const machineView = makeView() as unknown as PlayerUiRuntimeContext['machineView']
     const anvilView = makeView() as unknown as PlayerUiRuntimeContext['anvilView']
     const enchantingView = makeView() as unknown as PlayerUiRuntimeContext['enchantingView']
     const renderHud = vi.fn()
@@ -112,6 +115,7 @@ describe('player inventory runtime', () => {
       isOverlayOpen: () => false,
       inventoryPresentations: {
         player: { label: 'Player inventory', width: 2, height: 2 },
+        creative: { label: 'Creative inventory', width: 0, height: 0 },
         craftingTable: { label: 'Crafting', width: 3, height: 3 },
         furnace: { label: 'Furnace', width: 3, height: 1 },
         chest: { label: 'Chest', width: 9, height: 3 },
@@ -119,10 +123,13 @@ describe('player inventory runtime', () => {
         enchanting: { label: 'Enchanting', width: 3, height: 1 },
       },
       inventoryView,
+      creativeView: { render: vi.fn() },
       craftingTableView,
       furnaceView,
       mountScreen: vi.fn(),
       chestView,
+      machineView,
+      containerMachineStatus: createContainerMachineStatus(),
       anvilView,
       enchantingView,
       inventoryService,
@@ -165,6 +172,8 @@ describe('player inventory runtime', () => {
       getVitalsDamageSnapshot: () => SPAWN_VITALS,
       applyVitalsDamage: vi.fn(),
       restoreVitalsDamage: vi.fn(),
+      getStatusEffects: () => emptyStatusEffectState(),
+      setStatusEffects: vi.fn(),
       isCreativeMode: false,
       queuePlayerDamage: vi.fn(),
       handleLocalPlayerDeath: vi.fn(),

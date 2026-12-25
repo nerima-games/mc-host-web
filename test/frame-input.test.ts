@@ -611,6 +611,21 @@ describe('tick frame input branches', () => {
     ])
   })
 
+  it('opens the creative inventory in a creative single-player world', () => {
+    const fixture = makeFrameInputFixture({ triggeredActions: ['openInventory'], isCreativeMode: true })
+
+    runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(fixture.calls).toContain('inventory:true:creative')
+
+    runTickFrameInput(fixture.context, MonotonicTimeSecs(11), fixture.frameInput)
+
+    expect(fixture.calls.filter((call) => call.startsWith('inventory:'))).toEqual([
+      'inventory:true:creative',
+      'inventory:false:creative',
+    ])
+  })
+
   it('uses a direct hotbar key before wheel selection', () => {
     const fixture = makeFrameInputFixture({
       selectedHotbarIndex: 6,

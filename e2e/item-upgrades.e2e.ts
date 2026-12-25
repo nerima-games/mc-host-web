@@ -95,7 +95,7 @@ test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG
   await openTargetedStation(page)
   const enchanting = page.locator('[data-mx-ui="enchanting-table"]')
   await expect(enchanting).toBeVisible()
-  await enchanting.locator('[data-operation-target="offer-1"]').click()
+  await page.locator('[data-mx-ui="enchanting-screen-offer"][data-operation-target="offer-1"]').click()
   await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', /^Applied /)
   const enchanted = await snapshot(page)
   expect(enchanted.itemMetadata.enchantedItems['0']?.enchantments.length).toBeGreaterThan(0)

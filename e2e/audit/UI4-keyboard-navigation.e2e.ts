@@ -34,7 +34,7 @@ test('arrow keys move focus in inventory and upgrade stations', { tag: '@audit:U
   await openStation(page)
   const enchanting = page.locator('[data-mx-ui="enchanting-table"]')
   await expect(enchanting).toBeVisible()
-  const offer = enchanting.locator('[data-operation-target="offer-1"]')
+  const offer = page.locator('[data-mx-ui="enchanting-screen-offer"][data-operation-target="offer-1"]')
   await offer.focus()
   await page.keyboard.press('ArrowUp')
   await expect(enchanting.locator('[data-operation-target="item"]')).toBeFocused()

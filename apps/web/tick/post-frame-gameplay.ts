@@ -45,6 +45,7 @@ import { advanceEating, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
+import { targetsInteractiveBlock } from '../block-screen-target'
 import { requestPlacementFromSelectedSlot } from '../player-experience'
 import {
   advanceSleep,
@@ -228,6 +229,7 @@ export const runTickPostFrameGameplay = (
   const {
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,
@@ -270,10 +272,14 @@ export const runTickPostFrameGameplay = (
     const fishingHeld = fishingStorage.inventory.slots[h5aState.selectedHotbarIndex.get()]
     const fishingDurability = fishingStorage.inventoryDurability[h5aState.selectedHotbarIndex.get()]
     let currentFishingSession: FishingSession | undefined
+    // A line already out still reels in; only a new cast gives way to a workstation.
+    const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
+      && h5aState.fishingSession.get() === undefined
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose))
     if (
       multiplayer !== undefined
       && h5aState.multiplayerHandshakeComplete.get()
-      && (h5aState.fishingSession.get() !== undefined || fishingHeld?.item === 'fishing_rod')
+      && (h5aState.fishingSession.get() !== undefined || (fishingHeld?.item === 'fishing_rod' && !rodYieldsToBlock))
     ) {
       sendEntityCommand({ _tag: 'FishingCommand', action: networkFishingPhase() === 'idle' ? 'cast' : 'reel' })
       usedSpecialItem = true
@@ -296,6 +302,7 @@ export const runTickPostFrameGameplay = (
       renderPlayerUi()
       usedSpecialItem = true
     } else if (
+      !rodYieldsToBlock &&
       fishingHeld?.item === 'fishing_rod' &&
       fishingDurability !== null &&
       fishingDurability !== undefined
@@ -354,6 +361,9 @@ export const runTickPostFrameGameplay = (
     const specialInventory = Effect.runSync(world.inventory.snapshot)
     const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
     const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
+    if (!usedSpecialItem && multiplayer === undefined && heldSlotIndex !== undefined) {
+      usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
+    }
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
       if (multiplayer !== undefined) {
         sendEntityCommand({ _tag: 'EnderPearlCommand' })
@@ -673,6 +683,9 @@ export const runTickPostFrameGameplay = (
       if (selected?.item === 'map' && multiplayer === undefined && heldSlotIndex !== undefined) {
         increment(h5aState.nextItemUseRequestId)
         yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
+        shouldAttemptPlacement = false
+      } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
+        yield* context.services.heldItemUse.useBoneMeal
         shouldAttemptPlacement = false
       } else if (selected !== undefined && isFoodItem(selected.item)) {
         const blockTarget = selected.item === 'potato'
@@ -1017,7 +1030,8 @@ export const runTickPostFrameGameplay = (
     for (const transition of Effect.runSync(redstoneRuntime.drainPistonTransitions)) {
       applyPoweredPistonTransition(transition)
     }
-    for (const event of Effect.runSync(redstoneRuntime.drainTriggerEvents)) {
+    const triggerEvents = Effect.runSync(redstoneRuntime.drainTriggerEvents)
+    for (const event of triggerEvents) {
       canvas.setAttribute(
         'data-redstone-trigger',
         `${event.kind}:${event.dimension}:${event.position.x},${event.position.y},${event.position.z}`,
@@ -1029,8 +1043,13 @@ export const runTickPostFrameGameplay = (
       }
       markSessionDirty()
     }
-    for (const event of Effect.runSync(redstoneRuntime.drainHopperTransferEvents)) {
+    const hopperEvents = Effect.runSync(redstoneRuntime.drainHopperTransferEvents)
+    for (const event of hopperEvents) {
+      observeHopper(event.dimension as Dimension, event.position, event.powered)
       applyHopperTransfer(event.dimension as Dimension, event.position, event)
+    }
+    if (triggerEvents.length + hopperEvents.length > 0 && h5aState.inventoryOpen.get() && inventoryMode() === 'chest') {
+      renderPlayerUi()
     }
     for (const transition of Effect.runSync(redstoneRuntime.drainPoweredComponentTransitions)) {
       const context = dimensionContexts.get(transition.dimension as Dimension)
@@ -1220,6 +1239,7 @@ export const runTickPostFrameGameplay = (
       continue
     }
     state.lastObservedItemUse.set(result)
+    if (yield* context.services.heldItemUse.settle(result)) continue
     const pending = pendingItemUses.get(result.requestId)
     pendingItemUses.delete(result.requestId)
     if (pending?.kind === 'brewing') {

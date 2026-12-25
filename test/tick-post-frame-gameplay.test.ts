@@ -108,6 +108,12 @@ type HarnessOptions = Readonly<{
     readonly position: SessionPosition
     readonly lit: boolean
   }>
+  hopperEvents?: ReadonlyArray<{
+    readonly dimension: string
+    readonly position: SessionPosition
+    readonly elapsedRedstoneTicks: number
+    readonly powered: boolean
+  }>
   dimension?: 'overworld' | 'end'
   /** Spawn through the coordinator-committing entity manager that main.ts wires. */
   ownerBackedEntities?: boolean
@@ -247,6 +253,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   const brewingOpenCalls: Array<{ readonly open: boolean; readonly standAt: SessionPosition | undefined }> = []
   const fishingResults: string[] = []
   const streamCalls: Array<{ readonly dimension: string; readonly x: number; readonly z: number }> = []
+  const hopperCalls: string[] = []
   const damageCalls: Array<unknown> = []
   const endAudioCalls: Array<{ readonly cue: string; readonly position: SessionPosition }> = []
   const endFeatureCalls = cell(0)
@@ -395,6 +402,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     placementAudio: { request: () => undefined, confirm: () => undefined },
   }
   const services = {
+    heldItemUse: { useOnAnimal: () => Effect.succeed(false), useBoneMeal: Effect.void, settle: () => Effect.succeed(false) },
     observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,
     setTradeOpen: (open: boolean, villagerId?: string) => tradeOpenCalls.push({
@@ -427,7 +435,8 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     weather,
     redstoneContainerRuntime: {
       containerIdForStorageBlock: () => undefined,
-      applyHopperTransfer: () => undefined,
+      applyHopperTransfer: (_dimension: string, _position: unknown, tick: { readonly powered: boolean }) => { hopperCalls.push(`transfer:${String(tick.powered)}`) },
+      observeHopper: (_dimension: string, _position: unknown, powered: boolean) => { hopperCalls.push(`observe:${String(powered)}`) },
       applyDispenserTrigger: () => Effect.void,
       applyDropperTrigger: () => Effect.void,
       applyPoweredPistonTransition: () => undefined,
@@ -436,7 +445,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
       drainLampTransitions: Effect.succeed(options.lampTransitions ?? []),
       drainPistonTransitions: emptyEvents,
       drainTriggerEvents: emptyEvents,
-      drainHopperTransferEvents: emptyEvents,
+      drainHopperTransferEvents: Effect.succeed(options.hopperEvents ?? []),
       drainPoweredComponentTransitions: Effect.succeed(options.poweredComponentTransitions ?? []),
     },
     leverKeyOf: () => '',
@@ -538,6 +547,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     brewingOpenCalls,
     fishingResults,
     streamCalls,
+    hopperCalls,
     endAudioCalls,
     endFeatureCalls,
     playerUiCalls,
@@ -1040,6 +1050,39 @@ describe('tick post-frame gameplay processing', () => {
       })
 
       expect(harness.tradeOpenCalls).toEqual([{ open: true, villagerId: 'villager-7' }])
+    })
+  })
+
+  it.each([
+    ['crafting_table', [[true, 'craftingTable']]],
+    ['furnace', [[true, 'furnace']]],
+    ['enchanting_table', [[true, 'enchanting']]],
+    // The brewing stand opens through its own callback, not the inventory screen.
+    ['brewing_stand', []],
+  ] as const)('does not cast a rod aimed at a %s', async (block, screens) => {
+    await withHarness({ useTriggered: true, selectedItem: 'fishing_rod', fishingHasWater: true }, (harness) => {
+      const feet = Effect.runSync(harness.world.player.pose).feetPosition
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(
+        blockPosition(0, Math.floor(feet.y + 1.62), -1),
+        Option.getOrThrow(blockIdOf(block)),
+      ))
+
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        // The fixture's post-frame pose is elsewhere; aim from where the player stands.
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.fishingResults).toEqual([])
+      expect(opened).toEqual(screens)
     })
   })
 
@@ -1665,6 +1708,22 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(result).toEqual(Result.fail(failure))
       expect(harness.canvasAttributes.has('data-player-feet')).toBe(false)
+    })
+  })
+
+  it.each([
+    { powered: false, calls: ['observe:false', 'transfer:false'] },
+    { powered: true, calls: ['observe:true', 'transfer:true'] },
+  ])('observes every hopper event and hands it to the runtime with its signal (powered: $powered)', async ({ powered, calls }) => {
+    const hopperEvents = [{ dimension: 'overworld', position: { x: 1, y: 63, z: 1 }, elapsedRedstoneTicks: 1, powered }]
+    await withHarness({ hopperEvents }, (harness) => {
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(harness.hopperCalls).toEqual(calls)
     })
   })
 

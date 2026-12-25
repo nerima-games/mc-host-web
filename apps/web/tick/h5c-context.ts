@@ -44,7 +44,7 @@ type EndFeatureFailure =
   | import('@nerima-games/mc-sim').PlayerStorageFailure
   | import('../owner-backed-services').OwnerBackedPlayerWriteError
   | import('../owner-backed-services').OwnerBackedInventoryWriteError
-type H5cInventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+type H5cInventoryMode = 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
 type PendingItemUse =
   | { readonly kind: 'ignition'; readonly slotIndex: number; readonly heldItem: GameplayIgnitionItemType; readonly dimension: Dimension }
@@ -89,6 +89,7 @@ export type H5cTickContext = {
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
     readonly setTradeOpen: (open: boolean, villagerId?: string) => void
+    readonly heldItemUse: import('./held-item-use').HostHeldItemUse
     readonly targetedBlock: () => Effect.Effect<{
       readonly position: import('@nerima-games/mc-kernel').Position
       readonly adjacentPosition: import('@nerima-games/mc-kernel').Position
@@ -133,7 +134,9 @@ export type H5cTickContext = {
     ) => Effect.Effect<void, Brand.BrandError | Schema.SchemaError>
     readonly syncRenderedEntities: () => Effect.Effect<
       void,
-      import('@nerima-games/mc-kernel').CoordinateConversionFailure | Schema.SchemaError
+      | import('@nerima-games/mc-kernel').CoordinateConversionFailure
+      | import('@nerima-games/mc-worldgen').LightQueueUnderflowError
+      | Schema.SchemaError
     >
     readonly registerPortal: (portal: PersistedPortalState) => boolean
     readonly requiredSleepRatio: number

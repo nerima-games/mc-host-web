@@ -111,7 +111,10 @@ export const runTickFrameInput = (
     !context.bowInteractionLocked() &&
     Effect.runSync(inputApi.wasActionJustTriggered('openInventory', frameInput))
   ) {
-    context.setInventoryOpen(!state.inventoryOpen.get(), 'player')
+    context.setInventoryOpen(
+      !state.inventoryOpen.get(),
+      context.isCreativeMode && context.multiplayer === undefined ? 'creative' : 'player',
+    )
   }
 
   if (!dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get()) {

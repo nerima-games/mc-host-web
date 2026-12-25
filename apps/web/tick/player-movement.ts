@@ -1,4 +1,3 @@
-import { position, PositionAxis } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Exit, Option, Ref, Result } from 'effect'
@@ -8,6 +7,7 @@ import type { Vitals } from '@nerima-games/mc-sim'
 import type { H5aMovementContext, H5aMovementFrameInput, H5aMovementResult } from './h5a-context'
 import { hasJoinedAtBoot } from '../entrypoints/host-multiplayer'
 import { applyMovementAbilities } from './basic-controls'
+import { moveSwimmer } from '../swimming-collision'
 
 /**
  * Whether the vitals moved the way the survival-hunger tick reports work:
@@ -234,17 +234,17 @@ export const runTickPlayerMovement = (
   // Post-frame gameplay drains it later; old outcomes do not suppress movement.
   const pearlTeleported = pearlOutcomesAfterFrame.length > pearlOutcomesBeforeFrame.length
   if (context.state.swimmingState.get().active && mountedVehicle === undefined) {
-    Effect.runSync(Ref.set(context.simState.velocity, {
-      x: BlocksPerSecond(swimmingTick.state.velocity.x),
-      y: BlocksPerSecond(swimmingTick.state.velocity.y),
-      z: BlocksPerSecond(swimmingTick.state.velocity.z),
-    }))
+    const swim = Result.getOrThrow(moveSwimmer(
+      poseBeforeFrame.feetPosition,
+      swimmingTick.state.velocity,
+      deltaSecs,
+      context.simPhysicsConfig.resolve,
+    ))
+    // A blocked axis must not keep building up speed against the block.
+    context.state.swimmingState.set({ ...swimmingTick.state, velocity: swim.velocity })
+    yield* Ref.set(context.simState.velocity, swim.velocity)
     if (!pearlTeleported) {
-      Effect.runSync(context.playerApi.moveTo(position(
-        PositionAxis(poseBeforeFrame.feetPosition.x + swimmingTick.state.velocity.x * deltaSecs),
-        PositionAxis(poseBeforeFrame.feetPosition.y + swimmingTick.state.velocity.y * deltaSecs),
-        PositionAxis(poseBeforeFrame.feetPosition.z + swimmingTick.state.velocity.z * deltaSecs),
-      )))
+      yield* Effect.orDie(context.playerApi.moveTo(swim.feetPosition))
     }
   } else if (wasSwimming) {
     Effect.runSync(Ref.set(context.simState.velocity, { x: BlocksPerSecond(0), y: BlocksPerSecond(0), z: BlocksPerSecond(0) }))

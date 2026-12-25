@@ -46,6 +46,7 @@ import {
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
 import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
+import type { ContainerMachineStatus } from './container-machine-status'
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 import type { FireDispenser } from './redstone-dispense'
 import { makeHopperCooldowns, type HopperTick } from './redstone-hopper'
@@ -127,6 +128,7 @@ export type RedstoneContainerRuntimeContext = {
   readonly markSessionDirty: () => void
   readonly redstoneRuntime: RedstoneWorldRuntimeService
   readonly fireDispenser: FireDispenser
+  readonly containerMachineStatus: Pick<ContainerMachineStatus, 'recordHopper' | 'recordDispensed'>
   readonly customNames: Map<string, string>
   readonly enchantedItems: Map<string, EnchantedItem>
   readonly droppedItemMetadata: Map<string, DroppedItemMetadata>
@@ -152,6 +154,8 @@ export type RedstoneContainerRuntime = {
     position: RedstoneBlockPosition,
   ) => string | undefined
   readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition, tick: HopperTick) => void
+  /** Records what the screen of the hopper at `position` says about it. */
+  readonly observeHopper: (dimension: Dimension, position: RedstoneBlockPosition, powered: boolean) => void
   readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems> | ReturnType<FireDispenser>>>
   readonly applyDropperTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems> | ReturnType<FireDispenser>>>
   readonly applyPoweredPistonTransition: (transition: PoweredPistonTransition) => void
@@ -303,6 +307,7 @@ export const makeRedstoneContainerRuntime = (
     deleteItemMetadata,
     sameItemMetadata,
     droppedItemMetadataKey,
+    containerMachineStatus,
     getFramesTotal,
     asBlockPosition,
     leverKeyOf,
@@ -497,10 +502,10 @@ export const makeRedstoneContainerRuntime = (
     if (parts !== undefined) yield* installParts(context, parts)
   })
 
-  const containerIdForStorageBlock = (
+  const containerForStorageBlock = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
-  ): string | undefined => {
+  ): { readonly id: string; readonly kind: ContainerKind } | undefined => {
     const context = dimensionContexts.get(dimension)
     if (context === undefined) return undefined
 
@@ -516,8 +521,13 @@ export const makeRedstoneContainerRuntime = (
     const id = containerIdAt(dimension, position)
     const created = Effect.runSync(world.inventory.createContainer(id, kind))
     if (created._tag === 'Created') markSessionDirty()
-    return created._tag === 'InvalidContainerId' ? undefined : id
+    return created._tag === 'InvalidContainerId' ? undefined : { id, kind }
   }
+
+  const containerIdForStorageBlock = (
+    dimension: Dimension,
+    position: { readonly x: number; readonly y: number; readonly z: number },
+  ): string | undefined => containerForStorageBlock(dimension, position)?.id
 
   const moveOneContainerItem = (
     sourceContainerId: string,
@@ -543,6 +553,15 @@ export const makeRedstoneContainerRuntime = (
       resolveContainerId: containerIdForStorageBlock,
       moveOneContainerItem,
     }, outputFacings.get(key)))
+  }
+
+  const observeHopper: RedstoneContainerRuntime['observeHopper'] = (dimension, position, powered) => {
+    if (isMultiplayer()) return
+    const hopperId = containerIdForStorageBlock(dimension, position)
+    if (hopperId === undefined) return
+    const facing = outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })) ?? 'down'
+    const target = containerForStorageBlock(dimension, neighbourOf(position, facing))?.kind ?? null
+    containerMachineStatus.recordHopper(hopperId, { powered, target })
   }
 
   const applyItemDropperTrigger = (
@@ -575,6 +594,7 @@ export const makeRedstoneContainerRuntime = (
       }),
     )
     if (extraction._tag !== 'Extracted') return
+    if (kind === 'dispenser') containerMachineStatus.recordDispensed(containerId, extraction.stack.item)
     const extracted = { ...extraction, stack: withDroppedItemComponents(extraction.stack) }
 
     const facing = outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })) ?? 'north'
@@ -707,6 +727,7 @@ export const makeRedstoneContainerRuntime = (
     refreshWatchedParts,
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,
