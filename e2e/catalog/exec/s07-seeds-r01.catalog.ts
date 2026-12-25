@@ -1,7 +1,8 @@
 import { expect } from '@playwright/test'
-import { Effect, Result } from 'effect'
+import { Result } from 'effect'
 import { tsImport } from 'tsx/esm/api'
 
+import { newWorldSpawn } from '../../../test/helpers/new-world-spawn'
 import { test } from '../cases/measured'
 import { readSave } from './read-save'
 import { openScene } from './save-fixture'
@@ -27,18 +28,8 @@ const TAG = { tag: '@catalog:t4/R-01' }
 const load = async () => ({
   kernel: await tsImport('@nerima-games/mc-kernel', import.meta.url) as typeof import('@nerima-games/mc-kernel'),
   worldgen: await tsImport('@nerima-games/mc-worldgen', import.meta.url) as typeof import('@nerima-games/mc-worldgen'),
-  gameplay: await tsImport('@nerima-games/mx-gameplay', import.meta.url) as typeof import('@nerima-games/mx-gameplay'),
 })
 type Modules = Awaited<ReturnType<typeof load>>
-
-/** Where `locateNewWorldSpawn` in the host puts the player of a new world. */
-const spawnFeet = ({ gameplay, worldgen }: Modules, seed: number) =>
-  Effect.runPromise(Effect.gen(function* () {
-    const world = yield* gameplay.makeGeneratedWorld({
-      seed, chunkSource: worldgen.generatedChunkSource(worldgen.NoiseSeed(seed)), dimension: 'overworld',
-    })
-    return (yield* world.player.pose).feetPosition
-  }))
 
 const inspectSeed = async (modules: Modules, seed: number) => {
   const { kernel, worldgen } = modules
@@ -46,7 +37,7 @@ const inspectSeed = async (modules: Modules, seed: number) => {
   const failures: string[] = []
   const biomes = new Set<string>()
   let structures = 0
-  const spawn = await spawnFeet(modules, seed)
+  const spawn = await newWorldSpawn(seed)
   const [spawnCx, spawnCz] = [Math.floor(spawn.x / 16), Math.floor(spawn.z / 16)]
   const started = performance.now()
   const chunks: Array<import('@nerima-games/mc-worldgen').Chunk> = []
@@ -143,7 +134,7 @@ const BROWSER_SEEDS = 10
 
 for (let seed = 1; seed <= BROWSER_SEEDS; seed += 1) {
   test(`R-01 save and reload, seed ${String(seed)}`, TAG, async ({ page }) => {
-    const { x, y, z } = await spawnFeet(await load(), seed)
+    const { x, y, z } = await newWorldSpawn(seed)
     await openScene(page, 'F01', { state: { seed, player: { feetPosition: { x, y, z }, yawRadians: 0, pitchRadians: 0 } } })
     await waitForWorld(page)
     const before = await readSave(page)
