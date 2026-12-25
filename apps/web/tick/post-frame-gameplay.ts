@@ -1097,7 +1097,7 @@ export const runTickPostFrameGameplay = (
     const riddenVehicleId = state.mountedVehicleId.get()
     const riddenVehicle = riddenVehicleId === undefined ? undefined : vehicleById(riddenVehicleId)
     if (riddenVehicle?.occupant === localVehicleOccupant) {
-      Effect.runSync(vehicleService.dismount(riddenVehicle.id, localVehicleOccupant))
+      yield* Effect.orDie(vehicleService.dismount(riddenVehicle.id, localVehicleOccupant))
     }
     state.mountedVehicleId.set(undefined)
   } else {
