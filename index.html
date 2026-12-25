@@ -634,6 +634,22 @@
         font-size: 18px;
       }
 
+      [data-screen="S03"] > div > [role="progressbar"] {
+        grid-row: 5;
+      }
+
+      [data-screen="S03"] > div > [role="progressbar"] + p {
+        grid-row: 6;
+      }
+
+      [data-screen="S03"] > div > [role="progressbar"] + p + p {
+        grid-row: 7;
+      }
+
+      [data-screen="S03"] > div:has(> [role="progressbar"]:not([hidden])) > label + div {
+        max-height: calc(100vh - 364px) !important;
+      }
+
       #main-menu-root [data-screen="S03"] [role="dialog"] + button + button + button {
         grid-row: 1;
         grid-column: 3;
@@ -975,6 +991,18 @@
           grid-row: 5;
         }
 
+        [data-screen="S03"] > div > [role="progressbar"] {
+          grid-row: 6;
+        }
+
+        [data-screen="S03"] > div > [role="progressbar"] + p {
+          grid-row: 7;
+        }
+
+        [data-screen="S03"] > div > [role="progressbar"] + p + p {
+          grid-row: 8;
+        }
+
         [data-screen="S03"] article {
           display: flex;
           flex-wrap: wrap;
@@ -997,11 +1025,11 @@
       @media (max-height: 560px) {
         #main-menu-root :is([data-screen="S02"], [data-screen="S03"], [data-screen="S15"]) {
           --title-gap: 8px;
-          padding: 6px 16px !important;
+          padding: 4px 16px !important;
         }
 
         #main-menu-root :is([data-screen="S02"], [data-screen="S03"], [data-screen="S15"]) > div {
-          padding: 8px 16px !important;
+          padding: 4px 16px !important;
         }
 
         #main-menu-root :is([data-screen="S02"], [data-screen="S03"], [data-screen="S15"]) > div > h1 {
@@ -1076,7 +1104,11 @@
         }
 
         [data-screen="S03"] > div > label + div {
-          max-height: calc(100vh - 146px) !important;
+          max-height: calc(100vh - 152px) !important;
+        }
+
+        [data-screen="S03"] > div:has(> [role="progressbar"]:not([hidden])) > label + div {
+          max-height: calc(100vh - 228px) !important;
         }
 
         #main-menu-root [data-screen="S03"] [role="dialog"] + button,

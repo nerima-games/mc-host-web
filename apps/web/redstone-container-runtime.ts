@@ -499,8 +499,6 @@ export const makeRedstoneContainerRuntime = (
               const occupied = pressurePlateOccupancy.get(key)?.occupied ?? false
               pressurePlateOccupancy.set(key, { dimension: context.dimension, position, occupied })
               addPart({ position, kind, active: occupied })
-            } else if (kind === 'door') {
-              addPart({ position, kind, powered: block === blockIdOf('door_open') })
             } else if (kind === 'powered-rail') {
               const key = leverKeyOf({ dimension: context.dimension, position })
               addPart({ position, kind, powered: poweredRails.has(key) })

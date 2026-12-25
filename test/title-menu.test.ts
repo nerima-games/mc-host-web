@@ -1,4 +1,4 @@
-import { Brand, Effect, Layer, Result, Schema } from 'effect'
+import { Brand, Effect, Layer, Option, Result, Schema } from 'effect'
 import { InputAction, KeyCode } from '@nerima-games/mc-kernel'
 import { defineFormat, makeInMemoryStorage, SaveKey, saveTo, StorageError, StoragePort } from '@nerima-games/mc-save'
 import { decodeWorldNameText, parseWorldSeed, type DomNode } from '@nerima-games/mx-ui'
@@ -19,6 +19,7 @@ import {
 } from '../apps/web/settings'
 import { listWorldRecords, openWorldRecord } from '../apps/web/world-record'
 import type { HostStorage } from '../apps/web/host-storage'
+import { PERSISTENCE_ANSWER_LIMIT_MS } from '../apps/web/entrypoints/host-storage-usage'
 import { SessionIncompatibleError, type UnavailableSession } from '../apps/web/session-persistence'
 import { SESSION_FUTURE_VERSION_MESSAGE, SESSION_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-restoration'
 
@@ -337,6 +338,15 @@ describe('title menu boot', () => {
     expect(state.titleStatus.textContent).toBe(SESSION_FUTURE_VERSION_MESSAGE)
   })
 
+  it('says that the requested world is open in another tab', async () => {
+    const state = makeTitleMenuContext()
+    state.location.search = '?loadError=world-in-use'
+
+    await bootTitleMenu(state.context)
+
+    expect(state.titleStatus.textContent).toBe('別のタブで開かれています')
+  })
+
   it('shows nothing for a loadError value no redirect produces', async () => {
     const state = makeTitleMenuContext()
     state.location.search = '?loadError=toString'
@@ -469,6 +479,85 @@ describe('title menu worlds', () => {
     )
   })
 
+  describe('asks the browser to keep the saves', () => {
+    const bootedWith = async (persist: () => Promise<boolean>) => {
+      const state = makeTitleMenuContext()
+      state.window.navigator = { storage: { persist } }
+      return bootedScreens(state)
+    }
+
+    it('once, when a world is created and not at boot', async () => {
+      const persist = vi.fn(async () => true)
+      const { state, context } = await bootedWith(persist)
+      expect(persist).not.toHaveBeenCalled()
+
+      context.createWorld(request)
+      expect(persist).toHaveBeenCalledOnce()
+      context.createWorld(request)
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).toHaveBeenCalledOnce()
+    })
+
+    it('and waits for the answer before leaving the page', async () => {
+      const answer = Promise.withResolvers<boolean>()
+      const { state, context } = await bootedWith(() => answer.promise)
+
+      context.createWorld(request)
+      await new Promise((resolve) => { setTimeout(resolve, 0) })
+      expect(state.location.assign).not.toHaveBeenCalled()
+
+      answer.resolve(true)
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+    })
+
+    it('and creates the world when the browser refuses', async () => {
+      const persist = vi.fn(async () => false)
+      const { state, context } = await bootedWith(persist)
+
+      context.createWorld(request)
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).toHaveBeenCalledOnce()
+      expect(state.titleStatus.textContent).toBe('')
+    })
+
+    it('and creates the world when the request fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const persist = vi.fn(() => Promise.reject(new TypeError('not allowed')))
+      const { state, context } = await bootedWith(persist)
+
+      context.createWorld(request)
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).toHaveBeenCalledOnce()
+    })
+
+    it('and creates the world when the question stays unanswered', async () => {
+      const { state, context } = await bootedWith(() => new Promise<boolean>(() => {}))
+      vi.useFakeTimers()
+      try {
+        context.createWorld(request)
+        await vi.advanceTimersByTimeAsync(PERSISTENCE_ANSWER_LIMIT_MS - 1)
+        expect(state.location.assign).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(state.location.assign).toHaveBeenCalledOnce()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('but not when a saved world is opened', async () => {
+      const persist = vi.fn(async () => true)
+      const { state, context } = await bootedWith(persist)
+
+      context.openWorld({ sessionId: 'saved-world' })
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).not.toHaveBeenCalled()
+    })
+  })
+
   it('draws a random seed when none was typed', async () => {
     const { state, context } = await bootedScreens()
 
@@ -500,11 +589,46 @@ describe('title menu worlds', () => {
     const [world] = context.worlds()
     expect(world).toMatchObject({ sessionId: 'saved-world', access: 'needs-recovery' })
 
-    context.removeWorld(world!)
+    void context.removeWorld(world!)
 
     await vi.waitFor(() => expect(context.worlds()).toEqual([]))
     await vi.waitFor(() => expect(state.multiplayerJoinButton.disabled).toBe(true))
     expect(await Effect.runPromise(Effect.provideService(listWorldRecords(), StoragePort, storage))).toEqual(new Map())
+  })
+
+  it('reads how much the site and its worlds store', async () => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    mocks.storage.layer = Layer.succeed(StoragePort, storage)
+    const anything = Result.getOrThrow(defineFormat({ name: PLAYER_SETTINGS_FORMAT_NAME, version: 1, schema: Schema.Unknown }))
+    const worldKeys = [SaveKey('mc-compose/session/saved-world/head'), SaveKey('mc-compose/session/other/checkpoint/head')]
+    for (const key of [...worldKeys, SaveKey('mc-compose/elsewhere')]) {
+      await Effect.runPromise(saveTo(anything, key, { key }).pipe(Effect.provideService(StoragePort, storage)))
+    }
+    const sealed = await Effect.runPromise(storage.readBatch(worldKeys))
+    const worldBytes = sealed.reduce((sum, envelope) => sum + Option.getOrThrow(envelope).integrity.byteLength, 0)
+    const state = makeTitleMenuContext()
+    Object.assign(state.window.navigator, {
+      storage: { estimate: async () => ({ usage: 950, quota: 1000 }), persisted: async () => false },
+    })
+    const { context } = await bootedScreens(state)
+
+    expect(worldBytes).toBeGreaterThan(0)
+    expect(await context.storageUsage()).toEqual({ used: 950, total: 1000, worldBytes, persistenceGranted: false })
+  })
+
+  it('tells no storage usage when the browser has none or fails to read it', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { context } = await bootedScreens()
+    expect(await context.storageUsage()).toBeUndefined()
+    expect(reported).not.toHaveBeenCalled()
+
+    const state = makeTitleMenuContext()
+    Object.assign(state.window.navigator, {
+      storage: { estimate: async () => { throw new Error('blocked') }, persisted: async () => false },
+    })
+    const failing = await bootedScreens(state)
+    expect(await failing.context.storageUsage()).toBeUndefined()
+    expect(reported).toHaveBeenCalledOnce()
   })
 
   it('keeps a world another tab has open', async () => {
@@ -518,7 +642,7 @@ describe('title menu worlds', () => {
     const [world] = context.worlds()
     expect(world?.access).toBe('locked')
 
-    context.removeWorld(world!)
+    void context.removeWorld(world!)
 
     await vi.waitFor(() => expect(state.titleStatus.textContent).toBe('別のタブで開かれています'))
     expect(context.worlds()).toHaveLength(1)

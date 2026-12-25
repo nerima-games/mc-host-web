@@ -1687,12 +1687,6 @@
   },
   {
     "count": 1,
-    "file": "apps/web/tick/frame-input.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(context.survivalHunger.submit({ _tag: 'attack', count: 1 }))"
-  },
-  {
-    "count": 1,
     "file": "apps/web/tick/player-movement.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync( Ref.set(context.simState.physicsConfig, dead || mountedVehicle !== undefined || context.state.swimmingState.get().active ? Option.none() : Option.some({ ...context.simPhysicsConfig, walkSpeed: (sprinting ? context.sprintSpeedMPerSec : context.simPhysicsConfig.walkSpeed) * Effect.runSync(context.getPlayerMovementSpeedMultiplier(context.gameplayState)), })), )"
@@ -1846,12 +1840,6 @@
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Ref.get(gameplayState.weatherAdvanced))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Ref.get(uiFrameState.fpsCounter))"
   },
   {
     "count": 1,
@@ -2277,18 +2265,6 @@
     "count": 1,
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.vitals.heal(Math.min(event.amount, allowed)))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.vitals.view)"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(resolveBowHits(entityManager, [{ id: target.id, damage: impact.damage }]))"
   },
   {
@@ -2314,12 +2290,6 @@
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(spawnDroppedItems(entityManager, contents))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(survivalHunger.submit(h5aState.swimmingState.get().active ? { _tag: 'swim', distance: horizontalDistance } : sprinting ? { _tag: 'sprint', distance: horizontalDistance } : { _tag: 'walk', distance: horizontalDistance }))"
   },
   {
     "count": 1,

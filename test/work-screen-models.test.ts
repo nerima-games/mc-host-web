@@ -1,6 +1,6 @@
 import { FixedDurationSecs } from '@nerima-games/mc-kernel'
 import { emptyFurnaceState, itemStack } from '@nerima-games/mc-sim'
-import { ENCHANTMENT_IDS, enchantmentOffers } from '@nerima-games/mx-gameplay'
+import { ENCHANTMENT_IDS } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -59,14 +59,21 @@ describe('container screens', () => {
 })
 
 describe('enchanting offers', () => {
-  const [offer] = Result.getOrThrow(enchantmentOffers(0, 15))
+  const offer = { enchantments: [{ id: 'efficiency', level: 1 }], requiredPlayerLevel: 9, lapisCost: 1 } as const
 
   it('names every enchantment in both languages', () => {
     const unnamed = ENCHANTMENT_IDS.filter((id) => {
-      const { effect } = enchantingScreenOffer({ ...offer, enchantment: { ...offer.enchantment, id } }, undefined)
+      const { effect } = enchantingScreenOffer({ ...offer, enchantments: [{ id, level: 1 }] }, undefined)
       return effect.en.startsWith(`${id} `) || effect.ja === effect.en
     })
     expect(unnamed).toEqual([])
+  })
+
+  it('names every enchantment one offer adds', () => {
+    const both = enchantingScreenOffer({
+      ...offer, enchantments: [{ id: 'efficiency', level: 4 }, { id: 'unbreaking', level: 3 }],
+    }, undefined)
+    expect(both.effect).toEqual({ ja: '効率強化 4、耐久力 3', en: 'Efficiency 4, Unbreaking 3' })
   })
 
   it('tells the level an offer needs from the levels it takes', () => {

@@ -15,9 +15,10 @@ import {
   type UiMessageKey,
 } from '@nerima-games/mx-ui'
 import type { ItemType } from '@nerima-games/mc-kernel'
-import type { EnchantmentOffer, EnchantmentRejectionReason } from '@nerima-games/mx-gameplay'
+import type { EnchantmentRejectionReason } from '@nerima-games/mx-gameplay'
 import { Result, Schema } from 'effect'
 import type { ContainerMachineStatus } from './container-machine-status'
+import type { TableOffer } from './enchanting-offers'
 
 const DEFAULT_COOK_SECS = 10
 
@@ -90,11 +91,13 @@ const offerRejection = (reason: EnchantmentRejectionReason): NonNullable<Enchant
   reason === 'insufficient_level' ? 'level' : reason === 'insufficient_lapis' ? 'lapis' : 'item'
 
 export const enchantingScreenOffer = (
-  offer: Pick<EnchantmentOffer, 'enchantment' | 'requiredPlayerLevel' | 'lapisCost'>,
+  offer: Pick<TableOffer, 'enchantments' | 'requiredPlayerLevel' | 'lapisCost'>,
   rejection: EnchantmentRejectionReason | undefined,
 ): EnchantingScreenOffer => {
   const effect = (language: UiLanguage) => Schema.decodeUnknownSync(UiMessageTextSchema)(
-    `${enchantmentName(offer.enchantment.id, language)} ${String(offer.enchantment.level)}`,
+    offer.enchantments
+      .map(({ id, level }) => `${enchantmentName(id, language)} ${String(level)}`)
+      .join(language === 'ja' ? '、' : ', '),
   )
   return {
     effect: { ja: effect('ja'), en: effect('en') },

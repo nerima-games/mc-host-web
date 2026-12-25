@@ -112,7 +112,9 @@ export type H5bPostFrameContext = {
     readonly position: import('../session-persistence').SessionPosition
     readonly blockId: number
     readonly slotIndex: number
-    readonly item: 'wooden_pickaxe' | 'stone_pickaxe' | 'iron_pickaxe' | 'diamond_pickaxe'
+    readonly item: import('@nerima-games/mc-sim').ItemStack['item']
+    /** Durability points the block costs before Unbreaking. */
+    readonly wear: number
   }>
   readonly customNames: Map<string, string>
   readonly containerMetadataKey: (containerId: string, slot: number) => string
@@ -144,6 +146,7 @@ export type H5bPostFrameContext = {
     | import('@nerima-games/mc-kernel').WorldWriteInvalidBatch
     | import('../structure-markers').StructureChunkLoadFailure
   >
+  readonly applyEndPortalTravels: () => Effect.Effect<void, import('../player-ui-runtime').EndArrivalFailure>
   readonly applyPlayerDamage: (
     damage: Parameters<H5aTickContext['world']['vitals']['damage']>[0],
     minimumHealthPoints?: import('@nerima-games/mc-kernel').EntityHealthPoints,

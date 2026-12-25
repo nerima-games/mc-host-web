@@ -23,7 +23,7 @@ const titleButton = (page: Page, name: string | RegExp): Locator =>
 
 export const titleSettingsButton = (page: Page): Locator => titleButton(page, /^(設定|Settings)$/u)
 
-/** Creates a world from S01 through S02 and leaves the page navigating to it. */
+/** Creates a world from S01 through S02 and returns once its page has replaced the title screen. */
 export const createWorldFromTitle = async (page: Page, { name, mode = 'survival', difficulty = 'normal', seed }: NewWorld): Promise<void> => {
   await titleButton(page, '新しいワールド').click()
   const form = page.locator('[data-screen="S02"]')
@@ -39,6 +39,8 @@ export const createWorldFromTitle = async (page: Page, { name, mode = 'survival'
     await form.getByTestId('input-S02-seed').fill(String(seed))
   }
   await form.getByTestId('btn-S02-create').click()
+  // The title screen also reports `running`, so callers must not look at the page before it leaves.
+  await page.waitForURL(/\?session=/u, { waitUntil: 'commit' })
 }
 
 export const openWorldList = async (page: Page): Promise<void> => {
