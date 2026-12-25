@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import type { BlockType, ItemType } from '@nerima-games/mc-kernel'
 import {
-  INVENTORY_SLOT_COUNT, durabilityForItem, equip, equipmentItem, itemStack, storageFromInventory, type EntityKind, type EquipmentSlot,
+  EntityKind, INVENTORY_SLOT_COUNT, durabilityForItem, equip, equipmentItem, itemStack, storageFromInventory, type EquipmentSlot,
 } from '@nerima-games/mc-sim'
 import { StatusEffectStateSchema, initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
 import { Result, Schema } from 'effect'
@@ -73,7 +73,7 @@ type Stage = {
   readonly worn?: Partial<Record<EquipmentSlot, ItemType>>
   readonly vitals?: Partial<Vitals>
   readonly ticks?: number
-  readonly mob?: { readonly kind: EntityKind; readonly at: Vec; readonly health: number }
+  readonly mob?: { readonly kind: 'zombie'; readonly at: Vec; readonly health: number }
   readonly effects?: ReadonlyArray<{ readonly type: string; readonly amplifier: number; readonly remainingSecs: number }>
 }
 
@@ -107,7 +107,7 @@ const open = async (page: Page, stage: Stage): Promise<void> => {
       entities: {
         overworld: {
           entities: mob === undefined ? [] : [{
-            id: 'target', kind: mob.kind, feetPosition: mob.at, healthPoints: mob.health, behaviour: initialBehaviourOfKind(mob.kind),
+            id: 'target', kind: mob.kind, feetPosition: mob.at, healthPoints: mob.health, behaviour: initialBehaviourOfKind(EntityKind(mob.kind)),
           }],
           nextSerial: 1,
         },
