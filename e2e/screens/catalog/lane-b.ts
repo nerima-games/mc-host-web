@@ -127,7 +127,9 @@ const SLEEPER_SECRET = 'screens-sleeper-registration-secret'
 /**
  * Sleeping waits for everyone, so this needs a night server of its own holding a bed, with a second
  * player who stays up. The server only accepts a bed within reach of the position it has saved, hence
- * the seeded position. Both the server and the second player last as long as `page`.
+ * the seeded position. It faces the bed as `gameplay.setPose` does, because the server answers a move it
+ * refuses with this pose, and that answer can arrive after `setPose`.
+ * Both the server and the second player last as long as `page`.
  */
 const sleepBesideSomeoneAwake = async (page: Page): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'mc-host-web-screens-sleep-'))
@@ -142,7 +144,7 @@ const sleepBesideSomeoneAwake = async (page: Page): Promise<void> => {
       // Night on the server, which lets a player sleep from tick 12542.
       timeWeather: { timeOfDay: 19_000, weather: 'clear' },
       blocks: [{ at: { x: 8, y: 63, z: 8 }, block: 'bed' }],
-      playerPositions: [{ player: SLEEPER, at: { x: 8.5, y: 64.5, z: 8.5 }, facing: { yawRadians: 0, pitchRadians: 0 } }],
+      playerPositions: [{ player: SLEEPER, at: { x: 8.5, y: 64.5, z: 8.5 }, facing: { yawRadians: 0, pitchRadians: -Math.PI / 2 + 0.01 } }],
     },
   }))
   await writeFile(claimsFile, JSON.stringify(claimsFor({ [SLEEPER]: SLEEPER_SECRET })))

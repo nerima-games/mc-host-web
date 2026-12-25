@@ -56,7 +56,7 @@ export const makeDimensionChunkContext = (
     const renderAttachment = yield* attachChunkStoreRenderer(
       worldRenderer,
       budgeted.store,
-      { colorForChunk: lighting.colorForChunk, observeUploads },
+      { colorForChunk: lighting.colorForChunk, observeUploads, partialRemesh: true },
     )
     const context: DimensionChunkContext = {
       dimension,
