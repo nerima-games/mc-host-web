@@ -185,6 +185,7 @@ export const runTickPostFrameGameplay = (
     networkFishingPhase,
     vehicleService,
     vehicleList,
+    touchAvailable,
     localVehicleOccupant,
     replaceVehicle,
     multiplayerClient,
@@ -248,6 +249,17 @@ export const runTickPostFrameGameplay = (
 
   // A new press replaces the one being timed; only the item-use branch below starts a meal.
   if (useTriggered) state.eating.set(undefined)
+
+  const dismountVehicle = (): void => {
+    const mountedVehicleId = state.mountedVehicleId.get()
+    if (mountedVehicleId === undefined) return
+    const vehicle = vehicleById(mountedVehicleId)
+    if (vehicle?.occupant === localVehicleOccupant) Effect.runSync(vehicleService.dismount(vehicle.id, localVehicleOccupant))
+    state.mountedVehicleId.set(undefined)
+    markSessionDirty()
+  }
+  const sneakHeld = frame.held('sneak') > 0
+  if (sneakHeld && !deadAfterFrame) dismountVehicle()
 
   let nearbyVillager: PersistedVillager | undefined
   try {
@@ -334,13 +346,10 @@ export const runTickPostFrameGameplay = (
       }
       usedSpecialItem = true
     }
-    let currentMountedVehicleId: string | undefined
-    if (!usedSpecialItem && (currentMountedVehicleId = state.mountedVehicleId.get()) !== undefined) {
-      const vehicle = vehicleById(currentMountedVehicleId)
-      if (vehicle !== undefined) Effect.runSync(vehicleService.dismount(vehicle.id, localVehicleOccupant))
-      state.mountedVehicleId.set(undefined)
+    if (!usedSpecialItem && touchAvailable && state.mountedVehicleId.get() !== undefined) {
+      dismountVehicle()
       usedSpecialItem = true
-    } else if (!usedSpecialItem) {
+    } else if (!usedSpecialItem && !sneakHeld && state.mountedVehicleId.get() === undefined) {
       const pose = Effect.runSync(playerApi.pose)
       const nearbyVehicle = vehicleList()
         .filter((vehicle) => vehicle.dimension === currentChunkContext().dimension && vehicle.occupant === undefined)

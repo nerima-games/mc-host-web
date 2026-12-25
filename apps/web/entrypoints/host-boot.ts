@@ -11,6 +11,7 @@ import { downloadBlob } from './host-render'
 import type { HostStartup } from './host-startup-errors'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
 import type { SessionMetadata } from '../session-persistence'
+import { holdWorldLock, WORLD_IN_USE_LOAD_ERROR, worldLocksOf } from '../world-lock'
 import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from '../platform-adapters'
 
 export type HostBootFailure = (reason: string, detail?: unknown) => void
@@ -241,14 +242,19 @@ export const startHostSessionDisplay = (
 
 export const startHost = (
   startup: HostStartup,
-  bootGame: (route: SessionRoute, storage: HostStorage) => Promise<void>,
+  bootGame: (route: SessionRoute, storage: HostStorage, releaseWorld: () => void) => Promise<void>,
   failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
 ): void => {
   const route = readSessionRoute(window.location.search)
   const boot = startup.check().then(async (storage) => {
     startup.watchUncaughtErrors()
-    if (route !== undefined) return bootGame(route, storage)
+    if (route !== undefined) {
+      const releaseWorld = await holdWorldLock(worldLocksOf(window.navigator), route.sessionId)
+      if (releaseWorld !== undefined) return bootGame(route, storage, releaseWorld)
+      window.location.replace(`./?loadError=${WORLD_IN_USE_LOAD_ERROR}`)
+      return
+    }
     await bootTitle(storage, hot)
     startup.watchVersion()
   })

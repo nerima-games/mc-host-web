@@ -2,7 +2,6 @@ import type { StoragePort } from '@nerima-games/mc-save'
 import { Effect, type Context } from 'effect'
 
 import type { SessionMetadata } from '../session-persistence'
-import { holdWorldLock, worldLocksOf } from '../world-lock'
 import { closeWorldRecord, extendWorldRecord, openWorldRecord } from '../world-record'
 
 export type HostWorldVisit = {
@@ -16,19 +15,25 @@ export type HostWorldVisit = {
   readonly saved: () => void
   /** Records that everything was saved. The world index never blocks leaving. */
   readonly finish: () => Promise<void>
+  /** True once the page came back after giving the world up: what it holds may be older than the save. */
+  readonly superseded: () => boolean
 }
 
 export const createHostWorldVisit = (context: {
-  readonly window: Pick<Window, 'addEventListener' | 'navigator'>
+  readonly window: Pick<Window, 'addEventListener' | 'location'>
   readonly sessionId: string
+  /** Gives up the lock this tab entered the world with. */
+  readonly releaseWorld: () => void
   readonly now?: () => number
 }): HostWorldVisit => {
   const { sessionId, now = Date.now } = context
   // The title loads before a closed page's lock is reclaimed, so the page gives it up itself.
-  let release = holdWorldLock(worldLocksOf(context.window.navigator), sessionId)
-  context.window.addEventListener('pagehide', () => release())
+  context.window.addEventListener('pagehide', () => context.releaseWorld())
+  let superseded = false
   context.window.addEventListener('pageshow', (event) => {
-    if (event.persisted) release = holdWorldLock(worldLocksOf(context.window.navigator), sessionId)
+    if (!event.persisted) return
+    superseded = true
+    context.window.location.reload()
   })
   let visit: { readonly since: number; readonly storage: Context.Context<StoragePort> } | undefined
   let writes = Promise.resolve()
@@ -57,5 +62,6 @@ export const createHostWorldVisit = (context: {
     },
     saved: () => { void addInterval(extendWorldRecord) },
     finish: () => addInterval(closeWorldRecord),
+    superseded: () => superseded,
   }
 }
