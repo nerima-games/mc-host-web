@@ -2,6 +2,8 @@ import type { BlockReading } from './block-reading'
 import { endPortalClearance } from './end-portal-clearance'
 import { itemDisplayNameOptionsFor } from './item-icons'
 import { type MutableState } from './mutable-state'
+import type { PlayerInventoryScreen } from './player-inventory-screen'
+import { recipeShortages } from './recipe-shortages'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
@@ -13,6 +15,7 @@ import {
   blockPositionOfPosition,
   blockTypeOfId,
   chunkCoordOfBlock,
+  getDisplayName,
   position,
   PositionAxis,
   propertyOfBlockId,
@@ -53,6 +56,7 @@ import {
   type ItemStack,
   itemStack,
   maxStackCountForItem,
+  type ContainerKind,
   type PlayerStorage,
   type ItemStackFailure,
   type PlayerStorageFailure,
@@ -80,43 +84,52 @@ import {
   type EnchantmentOffer,
   type FishingSession,
   type Damage as PlayerDamage,
+  type ValidatedStatusEffectState,
 } from '@nerima-games/mx-gameplay'
 import {
   anvilViewModel,
   chestStorageCloseIntent,
+  chestStorageMachineViewModel,
   chestStorageSlotClickIntent,
   chestStorageViewModel,
-  createAnvilView,
-  createChestStorageView,
+  createAnvilScreen,
+  createChestStorageContainerView,
+  createChestStorageMachineView,
   createCraftingTableView,
-  createEnchantingTableView,
-  createFurnaceView,
-  createInventoryView,
+  createEnchantingTableScreen,
+  createFurnaceScreen,
   enchantingTableViewModel,
   furnaceViewModel,
   recipeBookViewModel,
   focusTargetForElement,
   moveFocusTarget,
-  inventoryViewModel,
   inventoryActionTarget,
   type InventoryAction,
   type InventoryActionTarget,
   type InventoryDragTarget,
+  type EnchantingScreenOffer,
   type EnchantingTableSnapshot,
   type EquipmentSlotId,
   type FurnaceSnapshot,
   type ChestStorageSlotTarget,
+  type ChestStorageViewModel,
   type FurnaceSlotId,
   type InventoryInteractionTarget,
   type UiLanguage,
 } from '@nerima-games/mx-ui'
+import type { ContainerMachineStatus } from './container-machine-status'
+import type { CreativeInventoryScreen } from './creative-inventory-screen'
 import { chestStorageSlotCount } from './redstone-container-runtime'
+import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
+import { planAnvilBook, withAnvilEnchantments, type AnvilBookOperation } from './anvil-book'
+import { inventoryScreenModel, withChestBooks } from './stored-enchantments'
 import { applyAnvilOperation, enchantedItemFromAnvilOutput, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
 import { announceInventoryTransition } from './audio-runtime'
 import { enchantedItemWithLevels, projectEnchantedItem } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
+import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
 import {
   resetTouchLook,
   touchControlsPresentation,
@@ -207,7 +220,7 @@ const uniqueEdits = (edits: ReadonlyArray<WorldWriteBlockEdit>): ReadonlyArray<W
   [...new Map(edits.map((edit) => [blockPositionKeyOf(edit.position), edit])).values()]
 
 
-export type InventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+export type InventoryMode = 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
 type InventoryPresentation = {
   readonly label: string
@@ -216,6 +229,7 @@ type InventoryPresentation = {
 }
 
 type ContainerSnapshot = {
+  readonly kind: ContainerKind
   readonly slots: ReadonlyArray<(ItemStack & {
     readonly durability?: { readonly current: number; readonly max: number } | null
   }) | null>
@@ -259,14 +273,17 @@ export type PlayerUiRuntimeContext = {
   readonly getLanguage: () => UiLanguage
   readonly isOverlayOpen: () => boolean
   readonly inventoryPresentations: Readonly<Record<InventoryMode, InventoryPresentation>>
-  readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly inventoryView: PlayerInventoryScreen
+  readonly creativeView: CreativeInventoryScreen
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
-  readonly furnaceView: ReturnType<typeof createFurnaceView>
+  readonly furnaceView: ReturnType<typeof createFurnaceScreen>
   /** Attaches the view of one screen to the inventory root and detaches every other one. */
-  readonly mountScreen: (mode: InventoryMode) => void
-  readonly chestView: ReturnType<typeof createChestStorageView>
-  readonly anvilView: ReturnType<typeof createAnvilView>
-  readonly enchantingView: ReturnType<typeof createEnchantingTableView>
+  readonly mountScreen: (screen: InventoryMode | 'machine') => void
+  readonly chestView: ReturnType<typeof createChestStorageContainerView>
+  readonly machineView: ReturnType<typeof createChestStorageMachineView>
+  readonly containerMachineStatus: Pick<ContainerMachineStatus, 'hopper' | 'dispensedItem' | 'forgetDispensed'>
+  readonly anvilView: ReturnType<typeof createAnvilScreen>
+  readonly enchantingView: ReturnType<typeof createEnchantingTableScreen>
   readonly inventoryService: InventoryInteractionInventory
   readonly worldInventory: Pick<
     OwnerBackedInventory,
@@ -317,6 +334,8 @@ export type PlayerUiRuntimeContext = {
   readonly getVitalsDamageSnapshot: () => PlayerVitals
   readonly applyVitalsDamage: (damage: PlayerDamage) => void
   readonly restoreVitalsDamage: (vitals: PlayerVitals) => void
+  readonly getStatusEffects: () => ValidatedStatusEffectState
+  readonly setStatusEffects: (state: ValidatedStatusEffectState) => void
   readonly isCreativeMode: boolean
   readonly queuePlayerDamage: (amount: number, minimumHealthPoints: number) => void
   readonly handleLocalPlayerDeath: () => void
@@ -561,6 +580,8 @@ export const createPlayerUiRuntime = (
   }
   const playerIsDead = (): boolean => context.getPlayerHealthPoints() <= 0
   const coordinateKey = (x: number, y: number, z: number): string => `${x},${y},${z}`
+  const itemNameOf = (item: ItemStack['item']): string =>
+    Result.getOrThrow(getDisplayName({ id: item, kind: 'item', language: context.getLanguage() }))
   const interactionStatus = (): string => {
     const equipmentActionStatus = context.getEquipmentActionStatus()
     if (equipmentActionStatus !== '') return equipmentActionStatus
@@ -568,7 +589,7 @@ export const createPlayerUiRuntime = (
     if (status === undefined) return ''
     switch (status._tag) {
       case 'Crafted':
-        return `Crafted ${String(status.output.count)} ${status.output.item}`
+        return `Crafted ${String(status.output.count)} ${itemNameOf(status.output.item)}`
       case 'MissingIngredients':
         return 'Missing ingredients'
       case 'NoRoom':
@@ -630,9 +651,12 @@ export const createPlayerUiRuntime = (
     const equipment = storage.equipment.slots
     const draft = inventoryInteraction.state()
     context.renderHud(storage, durabilityBySlot)
-    context.mountScreen(context.getInventoryMode())
-    context.inventoryView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? 'none' : '')
-    context.furnaceView.root.style.setProperty('display', context.getInventoryMode() === 'furnace' ? '' : 'none')
+    const activeChestId = context.getActiveChestId()
+    const container = activeChestId === undefined ? null : context.getActiveChestContainer(activeChestId)
+    const containerScreen = containerScreenOf(container?.kind)
+    context.mountScreen(context.getInventoryMode() === 'chest' && containerScreen.screen === 'machine'
+      ? 'machine'
+      : context.getInventoryMode())
     const selectedHotbarIndex = context.getSelectedHotbarIndex()
     const itemNames = itemDisplayNameOptionsFor(context.getLanguage())
     const selectedStack = storage.inventory.slots[selectedHotbarIndex]
@@ -640,172 +664,7 @@ export const createPlayerUiRuntime = (
     const selectedSlot = selectedStack == null
       ? undefined
       : { itemId: selectedStack.item, count: selectedStack.count }
-    if (context.getInventoryMode() === 'anvil') {
-      const selectedDurability = storage.inventoryDurability[selectedHotbarIndex] ?? null
-      const currentName = context.customNames.get(selectedSlotKey) ?? null
-      const enchantedItem = context.enchantedItems.get(selectedSlotKey)
-      const anvilName = context.getAnvilName()
-      const needsRepair = selectedDurability !== null && selectedDurability.current < selectedDurability.max
-      const iron = needsRepair
-        ? storage.inventory.slots.find((candidate, index) =>
-            index !== selectedHotbarIndex && candidate?.item === 'iron_ingot' && candidate.count > 0,
-          )
-        : undefined
-      const planned = selectedStack == null
-        ? undefined
-        : planAnvilOperation({
-            item: selectedStack.item,
-            durability: selectedDurability,
-            name: anvilName,
-            currentName,
-            ...(enchantedItem === undefined ? {} : { enchantedItem }),
-            ...(iron === undefined ? {} : { material: { item: iron.item, count: iron.count } }),
-          })
-      const anvilPlan = planned === undefined || Result.isFailure(planned) ? undefined : planned.success
-      const levelCost = anvilPlan?.ok === true ? anvilPlan.levelCost : 0
-      const materialCost = anvilPlan?.ok === true ? anvilPlan.materialCost : 0
-      const spent = anvilPlan?.ok === true
-        ? spendExperienceLevels(context.getTotalExperience(), anvilPlan.levelCost)
-        : undefined
-      const hasEnoughExperience = spent !== undefined && Result.isSuccess(spent) && spent.success !== undefined
-      const rejectionReason = planned === undefined
-        ? 'Select an item in the hotbar'
-        : Result.isFailure(planned)
-          ? planned.failure.message
-          : !planned.success.ok
-            ? planned.success.reason === 'incompatible-input' && needsRepair && iron === undefined
-              ? 'Requires one iron ingot'
-              : planned.success.reason === 'nothing-to-do'
-                ? 'Change the name or repair a damaged item'
-                : planned.success.reason === 'too-expensive'
-                  ? 'Anvil operation is too expensive'
-                  : 'Anvil operation is invalid'
-            : spent !== undefined && Result.isFailure(spent)
-              ? spent.failure.message
-              : !hasEnoughExperience
-                ? `Requires level ${levelCost}`
-                : undefined
-      context.anvilView.render(anvilViewModel({
-        primaryInput: selectedSlot,
-        secondaryInput: anvilPlan?.ok === true && materialCost > 0 && iron !== undefined
-          ? { itemId: iron.item, count: materialCost }
-          : undefined,
-        output: anvilPlan?.ok === true && hasEnoughExperience
-          ? selectedSlot
-          : undefined,
-        name: anvilName,
-        levelCost,
-        rejectionReason,
-      }, itemNames), { focusedTarget: 'name', status: context.getAnvilStatus() })
-      return
-    }
-    if (context.getInventoryMode() === 'enchanting') {
-      const lapis = storage.inventory.slots.reduce(
-        (count, slot) => count + (slot?.item === 'lapis_lazuli' ? slot.count : 0),
-        0,
-      )
-      const item = projectEnchantedItem(
-        selectedStack,
-        storage.inventoryDurability[selectedHotbarIndex],
-        context.enchantedItems.get(selectedSlotKey),
-      )
-      const playerLevel = context.getExperienceLevel()
-      const offerSnapshot = (offer: EnchantmentOffer) => {
-        const result = applyEnchantmentOffer({
-          seed: context.getEnchantmentSeed(),
-          bookshelfCount: 15,
-          playerLevel,
-          lapis,
-          item,
-        }, offer)
-        return {
-          enchantmentId: offer.enchantment.id,
-          enchantmentLevel: offer.enchantment.level,
-          levelCost: offer.requiredPlayerLevel,
-          lapisCost: offer.lapisCost,
-          rejectionReason: result.ok ? undefined : result.reason,
-        }
-      }
-      const offers = enchantmentOffers(context.getEnchantmentSeed(), 15)
-      const offerSnapshots: EnchantingTableSnapshot['offers'] = Result.isSuccess(offers)
-        ? [offerSnapshot(offers.success[0]), offerSnapshot(offers.success[1]), offerSnapshot(offers.success[2])]
-        : [undefined, undefined, undefined]
-      const snapshot: EnchantingTableSnapshot = {
-        item: selectedSlot,
-        lapis: lapis > 0 ? { itemId: 'lapis_lazuli', count: lapis } : undefined,
-        offers: offerSnapshots,
-      }
-      context.enchantingView.render(enchantingTableViewModel(snapshot, itemNames), {
-        focusedTarget: 'offer-1',
-        status: Result.isFailure(offers)
-          ? offers.failure._tag
-          : context.getEnchantingStatus(),
-      })
-      return
-    }
-    if (context.getInventoryMode() === 'chest') {
-      const activeChestId = context.getActiveChestId()
-      const container = activeChestId === undefined ? null : context.getActiveChestContainer(activeChestId)
-      const slotSnapshot = (
-        stack: ItemStack | null | undefined,
-        durability: { readonly current: number; readonly max: number } | null | undefined,
-      ) => stack == null
-        ? undefined
-        : {
-            item: stack.item,
-            count: stack.count,
-            durability: durability == null ? undefined : durability.current / durability.max,
-          }
-      const chestSlots = container?.slots.map((slot) =>
-        slotSnapshot(slot, slot?.durability)) ?? Array.from({ length: 27 }, () => undefined)
-      const playerSlots = storage.inventory.slots.map((slot, index) =>
-        slotSnapshot(slot, storage.inventoryDurability[index]))
-      const chestSelected = context.getChestSelected()
-      const selectedStack = chestSelected === undefined
-        ? undefined
-        : chestSelected.region === 'chest'
-          ? chestSlots[chestSelected.slot]
-          : playerSlots[chestSelected.slot]
-      context.chestView.render(chestStorageViewModel({
-        chest: chestSlots,
-        chestSlotCount: chestStorageSlotCount(container?.slots.length),
-        playerInventory: playerSlots,
-        cursor: selectedStack,
-        selectedSlot: chestSelected,
-      }, itemNames), { focusedSlot: context.getChestFocus(), status: context.getChestStatus() })
-      return
-    }
-    if (context.getInventoryMode() === 'furnace') {
-      const furnace = context.getActiveFurnaceState()
-      // emptyFurnaceState() with no argument builds a constant default furnace.
-      const state = furnace ?? Result.getOrThrow(emptyFurnaceState())
-      const recipe = Result.getOrUndefined(matchSmeltingRecipe(state.input, state.station))
-      const cookDurationSecs = recipe === undefined
-        ? undefined
-        : 'cookTimeSecs' in recipe
-          ? recipe.cookTimeSecsByStation[state.station] ?? recipe.cookTimeSecs
-          : recipe.cookDurationSecs
-      const fuelRule = VANILLA_FUEL_RULES.find(
-        (candidate) => candidate.fuel === state.fuel?.item,
-      ) ?? VANILLA_FUEL_RULES[0]
-      const canCook = state.fuelTimeRemainingSecs > 0
-        || VANILLA_FUEL_RULES.some((candidate) => candidate.fuel === state.fuel?.item)
-      const slot = (stack: Slot): FurnaceSnapshot['input'] =>
-        stack === undefined ? undefined : { itemId: stack.item, count: stack.count }
-      context.furnaceView.render(furnaceViewModel({
-        input: slot(state.input),
-        fuel: slot(state.fuel),
-        output: slot(state.output),
-        cookProgress: canCook && cookDurationSecs !== undefined
-          ? state.cookProgressSecs / cookDurationSecs
-          : 0,
-        burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
-          ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
-          : 0,
-      }, itemNames), { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
-      return
-    }
-    const inventoryModel = inventoryViewModel({
+    const inventoryModel = inventoryScreenModel({
       inventory: storage.inventory,
       selectedHotbarIndex,
       durabilityBySlot,
@@ -828,15 +687,227 @@ export const createPlayerUiRuntime = (
       focused: context.getInventoryFocus(),
       status: interactionStatus(),
     }
-    // The furnace screen keeps this view in the DOM, so crafting table changes reach it too.
-    context.inventoryView.render(inventoryModel, interaction)
+    if (context.getInventoryMode() === 'creative') {
+      context.creativeView.render(inventoryModel.regions.flatMap((region) =>
+        region.kind === 'slots' && region.id === 'hotbar' ? region.slots : []))
+      return
+    }
+    if (context.getInventoryMode() === 'anvil') {
+      const selectedDurability = storage.inventoryDurability[selectedHotbarIndex] ?? null
+      const currentName = context.customNames.get(selectedSlotKey) ?? null
+      const enchantedItem = context.enchantedItems.get(selectedSlotKey)
+      const anvilName = context.getAnvilName()
+      const needsRepair = selectedDurability !== null && selectedDurability.current < selectedDurability.max
+      const iron = needsRepair
+        ? storage.inventory.slots.find((candidate, index) =>
+            index !== selectedHotbarIndex && candidate?.item === 'iron_ingot' && candidate.count > 0,
+          )
+        : undefined
+      const planned = selectedStack == null
+        ? undefined
+        : planAnvilOperation({
+            item: selectedStack.item,
+            durability: selectedDurability,
+            name: anvilName,
+            currentName,
+            ...(enchantedItem === undefined ? {} : { enchantedItem }),
+            ...(iron === undefined ? {} : { material: { item: iron.item, count: iron.count } }),
+          })
+      const anvilPlan = planned === undefined || Result.isFailure(planned) ? undefined : planned.success
+      const book = anvilPlan?.ok === true
+        ? undefined
+        : anvilBookOperation(storage, selectedHotbarIndex, anvilName)
+      const levelCost = anvilPlan?.ok === true ? anvilPlan.levelCost : book?.levelCost ?? 0
+      const materialCost = anvilPlan?.ok === true ? anvilPlan.materialCost : 0
+      const hasOperation = anvilPlan?.ok === true || book !== undefined
+      const spent = hasOperation
+        ? spendExperienceLevels(context.getTotalExperience(), levelCost)
+        : undefined
+      const hasEnoughExperience = spent !== undefined && Result.isSuccess(spent) && spent.success !== undefined
+      const needsIron = needsRepair && iron === undefined
+      const invalidCombination = planned !== undefined && Result.isSuccess(planned) && !planned.success.ok
+        && planned.success.reason !== 'nothing-to-do' && planned.success.reason !== 'too-expensive'
+        && !(planned.success.reason === 'incompatible-input' && needsIron) && book === undefined
+      const rejectionReason = planned === undefined
+        ? 'Select an item in the hotbar'
+        : Result.isFailure(planned)
+          ? planned.failure.message
+          : !planned.success.ok && book === undefined
+            ? planned.success.reason === 'incompatible-input' && needsIron
+              ? 'Requires one iron ingot'
+              : planned.success.reason === 'nothing-to-do'
+                ? 'Change the name or repair a damaged item'
+                : planned.success.reason === 'too-expensive'
+                  ? 'Anvil operation is too expensive'
+                  : 'Anvil operation is invalid'
+            : spent !== undefined && Result.isFailure(spent)
+              ? spent.failure.message
+              : !hasEnoughExperience
+                ? `Requires level ${levelCost}`
+                : undefined
+      const anvilModel = anvilViewModel({
+        primaryInput: selectedSlot,
+        secondaryInput: anvilPlan?.ok === true && materialCost > 0 && iron !== undefined
+          ? { itemId: iron.item, count: materialCost }
+          : book === undefined
+            ? undefined
+            : { itemId: book.book.item, count: book.book.count },
+        output: hasOperation && hasEnoughExperience
+          ? selectedSlot
+          : undefined,
+        name: anvilName,
+        levelCost,
+        rejectionReason,
+      }, itemNames)
+      context.anvilView.render({
+        inventory: inventoryModel,
+        playerLevel: screenIndex(context.getExperienceLevel()),
+        invalidCombination,
+        anvil: withAnvilEnchantments(anvilModel, selectedStack, book),
+      }, { focusedTarget: 'name', status: context.getAnvilStatus() })
+      return
+    }
+    if (context.getInventoryMode() === 'enchanting') {
+      const lapis = storage.inventory.slots.reduce(
+        (count, slot) => count + (slot?.item === 'lapis_lazuli' ? slot.count : 0),
+        0,
+      )
+      const item = projectEnchantedItem(
+        selectedStack,
+        storage.inventoryDurability[selectedHotbarIndex],
+        context.enchantedItems.get(selectedSlotKey),
+      )
+      const playerLevel = context.getExperienceLevel()
+      const screenOffers: EnchantingScreenOffer[] = []
+      const offerSnapshot = (offer: EnchantmentOffer) => {
+        const result = applyEnchantmentOffer({
+          seed: context.getEnchantmentSeed(),
+          bookshelfCount: 15,
+          playerLevel,
+          lapis,
+          item,
+        }, offer)
+        const rejectionReason = result.ok ? undefined : result.reason
+        screenOffers.push(enchantingScreenOffer(offer, rejectionReason))
+        return {
+          enchantmentId: offer.enchantment.id,
+          enchantmentLevel: offer.enchantment.level,
+          levelCost: offer.requiredPlayerLevel,
+          lapisCost: offer.lapisCost,
+          rejectionReason,
+        }
+      }
+      const offers = enchantmentOffers(context.getEnchantmentSeed(), 15)
+      const offerSnapshots: EnchantingTableSnapshot['offers'] = Result.isSuccess(offers)
+        ? [offerSnapshot(offers.success[0]), offerSnapshot(offers.success[1]), offerSnapshot(offers.success[2])]
+        : [undefined, undefined, undefined]
+      const snapshot: EnchantingTableSnapshot = {
+        item: selectedSlot,
+        lapis: lapis > 0 ? { itemId: 'lapis_lazuli', count: lapis } : undefined,
+        offers: offerSnapshots,
+      }
+      context.enchantingView.render({
+        inventory: inventoryModel,
+        playerLevel: screenIndex(playerLevel),
+        offers: screenOffers,
+        enchanting: enchantingTableViewModel(snapshot, itemNames),
+      }, {
+        focusedTarget: 'offer-1',
+        status: Result.isFailure(offers)
+          ? offers.failure._tag
+          : context.getEnchantingStatus(),
+      })
+      return
+    }
+    if (context.getInventoryMode() === 'chest') {
+      const slotSnapshot = (
+        stack: ItemStack | null | undefined,
+        durability: { readonly current: number; readonly max: number } | null | undefined,
+      ) => stack == null
+        ? undefined
+        : {
+            item: stack.item,
+            count: stack.count,
+            durability: durability == null ? undefined : durability.current / durability.max,
+          }
+      const chestSlots = container?.slots.map((slot) =>
+        slotSnapshot(slot, slot?.durability)) ?? Array.from({ length: 27 }, () => undefined)
+      const playerSlots = storage.inventory.slots.map((slot, index) =>
+        slotSnapshot(slot, storage.inventoryDurability[index]))
+      const chestSelected = context.getChestSelected()
+      const selectedStack = chestSelected === undefined
+        ? undefined
+        : chestSelected.region === 'chest'
+          ? chestSlots[chestSelected.slot]
+          : playerSlots[chestSelected.slot]
+      const snapshot = {
+        chest: chestSlots,
+        playerInventory: playerSlots,
+        cursor: selectedStack,
+        selectedSlot: chestSelected,
+      }
+      const withBooks = (model: ChestStorageViewModel): ChestStorageViewModel =>
+        withChestBooks(model, chestSelected, ({ region, slot }) =>
+          region === 'chest' ? container?.slots[slot] : storage.inventory.slots[slot])
+      const chestInteraction = { focusedSlot: context.getChestFocus(), status: context.getChestStatus() }
+      if (containerScreen.screen === 'machine' && activeChestId !== undefined) {
+        const machineModel = chestStorageMachineViewModel({
+          ...snapshot,
+          kind: containerScreen.kind,
+          ...machineReadings(containerScreen.kind, activeChestId, context.containerMachineStatus),
+        }, itemNames)
+        context.machineView.render({ ...machineModel, storage: withBooks(machineModel.storage) }, chestInteraction)
+        return
+      }
+      context.chestView.render({
+        kind: containerScreen.screen === 'container' ? containerScreen.kind : 'chest',
+        storage: withBooks(chestStorageViewModel({
+          ...snapshot,
+          chestSlotCount: chestStorageSlotCount(container?.slots.length),
+        }, itemNames)),
+      }, chestInteraction)
+      return
+    }
+    if (context.getInventoryMode() === 'furnace') {
+      const furnace = context.getActiveFurnaceState()
+      // emptyFurnaceState() with no argument builds a constant default furnace.
+      const state = furnace ?? Result.getOrThrow(emptyFurnaceState())
+      const recipe = Result.getOrUndefined(matchSmeltingRecipe(state.input, state.station))
+      const cookDurationSecs = recipe === undefined
+        ? undefined
+        : 'cookTimeSecs' in recipe
+          ? recipe.cookTimeSecsByStation[state.station] ?? recipe.cookTimeSecs
+          : recipe.cookDurationSecs
+      const fuelRule = VANILLA_FUEL_RULES.find(
+        (candidate) => candidate.fuel === state.fuel?.item,
+      ) ?? VANILLA_FUEL_RULES[0]
+      const canCook = state.fuelTimeRemainingSecs > 0
+        || VANILLA_FUEL_RULES.some((candidate) => candidate.fuel === state.fuel?.item)
+      const slot = (stack: Slot): FurnaceSnapshot['input'] =>
+        stack === undefined ? undefined : { itemId: stack.item, count: stack.count }
+      context.furnaceView.render({ inventory: inventoryModel, ...furnaceReadings(state, cookDurationSecs), furnace: furnaceViewModel({
+        input: slot(state.input),
+        fuel: slot(state.fuel),
+        output: slot(state.output),
+        cookProgress: canCook && cookDurationSecs !== undefined
+          ? state.cookProgressSecs / cookDurationSecs
+          : 0,
+        burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
+          ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
+          : 0,
+      }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
+      return
+    }
+    context.inventoryView.render({ inventory: inventoryModel, items: storage.inventory }, interaction)
     const craftingSignature = JSON.stringify([inventoryModel, interaction])
     // mx-ui rewrites every recipe card on each render, so an unchanged table is not rendered again.
     if (context.getInventoryMode() === 'craftingTable' && craftingSignature !== renderedCraftingSignature) {
       renderedCraftingSignature = craftingSignature
+      const recipes = Result.getOrThrow(recipeBookViewModel(storage.inventory))
       context.craftingTableView.render({
         inventory: inventoryModel,
-        recipes: Result.getOrThrow(recipeBookViewModel(storage.inventory)),
+        recipes,
+        recipeDetails: recipeShortages(recipes.uncraftable, storage.inventory),
       }, interaction)
     }
     context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]')
@@ -1146,7 +1217,7 @@ export const createPlayerUiRuntime = (
         context.setChestStatus('Slot is empty')
       } else {
         context.setChestSelected(target)
-        context.setChestStatus(`Selected ${stack.item}`)
+        context.setChestStatus(`Selected ${itemNameOf(stack.item)}`)
       }
       renderPlayerUi()
       return
@@ -1228,7 +1299,7 @@ export const createPlayerUiRuntime = (
       context.copyItemMetadata(sourceMetadataKey, destinationMetadataKey)
       if (remainingSource == null) context.deleteItemMetadata(sourceMetadataKey)
       context.setChestSelected(undefined)
-      context.setChestStatus(`Moved ${String(result.count)} ${result.item}`)
+      context.setChestStatus(`Moved ${String(result.count)} ${itemNameOf(result.item)}`)
       context.markSessionDirty()
     } else if (result._tag === 'ContainerNotFound') {
       context.setActiveChestId(undefined)
@@ -1372,6 +1443,8 @@ export const createPlayerUiRuntime = (
   }
   const focusRenderedTarget = (): void => {
     const inventoryMode = context.getInventoryMode()
+    // Their inventory slots take no action, so the focus must not land on one.
+    if (inventoryMode === 'anvil' || inventoryMode === 'enchanting' || inventoryMode === 'creative') return
     const activeScreen = inventoryMode === 'furnace'
       ? 'furnace'
       : inventoryMode === 'chest'
@@ -1423,13 +1496,20 @@ export const createPlayerUiRuntime = (
       )
       return projected === null ? [] : [projected]
     })
-    const reducedDamage = mitigation === 'mitigated'
+    const armoredDamage = mitigation === 'mitigated'
       ? damage
       : armorDamageWithEnchantments(
           damage,
           armorPointsForEquipment(equipment),
           enchantedArmor,
         )
+    let reducedDamage = armoredDamage
+    if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {
+      const statusEffects = context.getStatusEffects()
+      const absorbed = damageAfterStatusEffects(statusEffects, armoredDamage)
+      if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      reducedDamage = { ...armoredDamage, amount: absorbed.damage }
+    }
     if (context.getMultiplayer()) {
       if (reducedDamage.amount > 0) {
         context.queuePlayerDamage(reducedDamage.amount, minimumHealthPoints)
@@ -1880,6 +1960,13 @@ export const createPlayerUiRuntime = (
     }
     return Result.succeed(remaining === 0)
   }
+  const anvilBookOperation = (storage: PlayerStorage, slotIndex: number, name: string): AnvilBookOperation | undefined => {
+    const itemKey = String(slotIndex)
+    const customName = context.customNames.get(itemKey) ?? null
+    return context.getMultiplayer() || name.trim() !== (customName ?? '')
+      ? undefined
+      : planAnvilBook(storage, slotIndex, { customName, enchantedItem: context.enchantedItems.get(itemKey) })
+  }
   const activateAnvilOutput = (): void => {
     if (context.getMultiplayer()) {
       context.setAnvilStatus(context.requestAnvil()
@@ -1908,7 +1995,10 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    const anvilResult = anvilOutcome?.success
+    const book = anvilOutcome?.success === undefined
+      ? anvilBookOperation(storage, selectedHotbarIndex, normalizedName)
+      : undefined
+    const anvilResult = anvilOutcome?.success ?? book
     const spent = anvilResult === undefined
       ? undefined
       : spendExperienceLevels(vitals.totalExperience, anvilResult.levelCost)
@@ -1953,11 +2043,14 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    if (outputEnchantment === undefined) context.enchantedItems.delete(itemKey)
+    if (book !== undefined) context.deleteItemMetadata(String(book.bookSlot))
+    if (outputEnchantment === undefined || outputEnchantment.item === 'enchanted_book') context.enchantedItems.delete(itemKey)
     else context.enchantedItems.set(itemKey, outputEnchantment)
     if (outputName === null) context.customNames.delete(itemKey)
     else context.customNames.set(itemKey, outputName)
-    const status = outputName === null ? 'Item repaired' : `Renamed to ${outputName}`
+    const status = book !== undefined
+      ? 'Item enchanted'
+      : outputName === null ? 'Item repaired' : `Renamed to ${outputName}`
     context.setAnvilStatus(status)
     context.documentBody.setAttribute('data-anvil-result', status)
     context.markSessionDirty()
@@ -2060,6 +2153,7 @@ export const createPlayerUiRuntime = (
     })
     context.inventoryParent.addEventListener('click', (event) => {
       const mode = context.getInventoryMode()
+      if (mode === 'creative') return
       if (mode === 'anvil') {
         const target = event.target instanceof Element
           ? event.target.closest('[data-operation-target]')?.getAttribute('data-operation-target')
@@ -2102,7 +2196,7 @@ export const createPlayerUiRuntime = (
     })
     context.inventoryParent.addEventListener('contextmenu', (event) => {
       const mode = context.getInventoryMode()
-      if (['furnace', 'chest', 'anvil', 'enchanting'].includes(mode)) return
+      if (['creative', 'furnace', 'chest', 'anvil', 'enchanting'].includes(mode)) return
       const target = targetOf(event.target)
       if (target === undefined) return
       event.preventDefault()
@@ -2150,7 +2244,7 @@ export const createPlayerUiRuntime = (
       const mode = context.getInventoryMode()
       const editable = event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null)
-      if (!editable && (mode === 'player' || mode === 'anvil' || mode === 'enchanting')) {
+      if (!editable && (mode === 'player' || mode === 'creative' || mode === 'anvil' || mode === 'enchanting')) {
         const direction = event.key === 'ArrowLeft' ? 'left'
           : event.key === 'ArrowRight' ? 'right'
             : event.key === 'ArrowUp' ? 'up'
@@ -2161,7 +2255,7 @@ export const createPlayerUiRuntime = (
         }
       }
       if (event.key !== 'Enter' && event.key !== ' ') return
-      if (mode === 'anvil' || mode === 'enchanting') return
+      if (mode === 'creative' || mode === 'anvil' || mode === 'enchanting') return
       if (mode === 'chest') {
         if (event.target instanceof Element && event.target.closest(
           '[data-interaction-target="chest-storage-close"]',
@@ -2262,6 +2356,8 @@ export const createPlayerUiRuntime = (
         context.setChestFocus({ region: 'chest', slot: 0 })
         context.setChestSelected(undefined)
         context.setChestStatus('')
+        const openedId = context.getActiveChestId()
+        if (openedId !== undefined) context.containerMachineStatus.forgetDispensed(openedId)
       } else if (mode === 'anvil') {
         context.setAnvilName(context.customNames.get(String(context.getSelectedHotbarIndex())) ?? '')
         context.setAnvilStatus('')

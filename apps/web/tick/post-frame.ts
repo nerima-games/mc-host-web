@@ -4,6 +4,7 @@ import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel,
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
+import { targetsInteractiveBlock } from '../block-screen-target'
 
 import { playAudioEvent } from '../audio-runtime'
 import { withDroppedItemComponents } from '../dropped-item-metadata'
@@ -882,9 +883,12 @@ export const runTickPostFrame = (
     // physics step, which is correct for physics but would make sustained
     // slow frames undercount real hold duration and silently drop the shot.
     // Do not fold this back into `deltaSecs` to "simplify" it.
+    // Aimed at a workstation, the press opens it and the bow does not draw.
+    const useOpensBlock = useTriggered && selectedBowItem === 'bow'
+      && (yield* Effect.orDie(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose)))
     const bowAdvance = advanceBowUse({
       state: bowUseState,
-      useTriggered,
+      useTriggered: useTriggered && !useOpensBlock,
       useHeld,
       cancelled: deadAfterFrame || dimensionChanged || h5aState.inventoryOpen.get(),
       selectedItem: selectedBowItem,

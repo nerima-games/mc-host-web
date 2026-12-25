@@ -1767,12 +1767,6 @@
     "count": 1,
     "file": "apps/web/tick/player-movement.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Ref.set(context.simState.velocity, { x: BlocksPerSecond(swimmingTick.state.velocity.x), y: BlocksPerSecond(swimmingTick.state.velocity.y), z: BlocksPerSecond(swimmingTick.state.velocity.z), }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/player-movement.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Ref.set(context.simState.velocity, { x: BlocksPerSecond(0), y: BlocksPerSecond(0), z: BlocksPerSecond(0) }))"
   },
   {
@@ -1804,12 +1798,6 @@
     "file": "apps/web/tick/player-movement.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.playerApi.moveTo(moved.position))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/player-movement.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(context.playerApi.moveTo(position( PositionAxis(poseBeforeFrame.feetPosition.x + swimmingTick.state.velocity.x * deltaSecs), PositionAxis(poseBeforeFrame.feetPosition.y + swimmingTick.state.velocity.y * deltaSecs), PositionAxis(poseBeforeFrame.feetPosition.z + swimmingTick.state.velocity.z * deltaSecs), )))"
   },
   {
     "count": 2,

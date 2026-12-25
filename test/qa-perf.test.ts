@@ -4,6 +4,7 @@ import { QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, chunk
 import { blockIndex } from '@nerima-games/mc-worldgen'
 import { makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { RenderedChunkCountSchema, type ChunkMeshStatistics, type FrameStatistics } from '@nerima-games/mc-render'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { makePerfDebugNamespace, makePerfNamespace } from '../apps/web/qa-perf'
@@ -23,14 +24,18 @@ const GRAPHICS = {
   observePostProcessing: () => ({ effects: [{ pass: 'smaa' as const, effects: [] }], refraction: REFRACTION }),
 }
 
-const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: boolean, chunkDeps: ChunkDeps = noChunks) => {
+const chunkCount = Schema.decodeUnknownSync(RenderedChunkCountSchema)
+const MESH = { lod: 1, remesh: { kind: 'full' }, quads: { opaque: 3, water: 2 } } as unknown as ChunkMeshStatistics
+
+const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: boolean, chunkDeps: ChunkDeps = noChunks, frames: FrameStatistics | undefined = undefined) => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: WorldId('perf-qa-test'), owners: gameplayOwnerRegistrations() }))
   const base = await Effect.runPromise(makeInMemoryWorld<MobBehaviour>())
   const world = await Effect.runPromise(makeOwnerBackedWorld({ coordinator, world: base, ownerIds: { player: GAMEPLAY_PLAYER_OWNER_ID, playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, vitals: GAMEPLAY_VITALS_OWNER_ID, entities: GAMEPLAY_ENTITIES_OWNER_ID } }))
   const source = {
+    frameStatistics: Effect.sync(() => frames),
     pose: world.player.pose,
     distance: () => 1,
-    attachment: () => ({ observeChunk: (chunk: { cx: number; cz: number }) => Effect.succeed({ state: chunk.cx === 0 ? 'meshed' as const : 'uploaded' as const, visible: true }) }),
+    attachment: () => ({ observeChunk: (chunk: { cx: number; cz: number }) => Effect.succeed({ state: chunk.cx === 0 ? 'meshed' as const : 'uploaded' as const, visible: true }), chunkStatistics: (chunk: { cx: number; cz: number }) => Effect.succeed(chunk.cx === 0 ? undefined : MESH) }),
   }
   const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source, () => GPU, GRAPHICS), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {}, ...chunkDeps }) : [])]
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
@@ -70,6 +75,22 @@ describe('performance QA', () => {
     expect(await f.dispatch('perf', 'graphics', null)).toMatchObject({ _tag: 'Success', value: { preset: 'high', effects: [{ pass: 'smaa' }], refraction: REFRACTION } })
     expect(await f.dispatch('perf', 'adaptive', null)).toMatchObject({ _tag: 'Success', value: { enabled: true, step: 1, lastChangeAtMs: 1_500, reason: 'downgrade' } })
     expect(f.transport.stateChangingQaCommands).toBe(0)
+  })
+  it.each([
+    ['before the first frame', undefined, null],
+    ['with nothing to draw', [0, 0], { meshed: 0, visible: 0, culled: 0, cullRatio: null }],
+    ['with some chunks out of view', [8, 6], { meshed: 8, visible: 6, culled: 2, cullRatio: 0.25 }],
+  ] as const)('reports the culled share %s', async (_name, counts, expected) => {
+    const f = await fixture(undefined, false, noChunks, counts === undefined ? undefined : { totalChunks: chunkCount(counts[0]), visibleChunks: chunkCount(counts[1]) })
+    expect(await f.dispatch('perf', 'chunks', null)).toMatchObject({ _tag: 'Success', value: expected })
+    expect(f.transport.stateChangingQaCommands).toBe(0)
+  })
+  it('reports the mesh statistics of the columns that have geometry', async () => {
+    const f = await fixture(undefined, false)
+    const result = await f.dispatch('perf', 'meshes', null) as { value: { meshes: Record<string, unknown> } }
+    expect(Object.keys(result.value.meshes).every((key) => !key.startsWith('0,'))).toBe(true)
+    expect(Object.keys(result.value.meshes)).toHaveLength(6)
+    expect(Object.values(result.value.meshes)[0]).toEqual(MESH)
   })
   it('moves relative to the current pose and counts every command', async () => {
     const f = await fixture(undefined, true)

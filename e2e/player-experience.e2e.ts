@@ -40,6 +40,14 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
+// While the faked lock still reads as held, the mouse travelling over an open screen turns the view.
+const releasePointerLock = async (page: Page): Promise<void> => {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null })
+    document.dispatchEvent(new Event('pointerlockchange'))
+  })
+}
+
 test.describe('player inventory experience', () => {
   test('keeps HUD selection and the interactive inventory overlay in sync', { tag: CATALOG_TAGS }, async ({ page }) => {
     await startGameSession(page)
@@ -77,7 +85,26 @@ test.describe('player inventory experience', () => {
     await expect.poll(() => selectedSlotIndex(hudHotbar)).toBe(4)
   })
 
-  test('crafts four planks through the service and clears a draft on close', { tag: CATALOG_TAGS }, async ({ page }) => {
+  test('lists what the held items can and cannot craft', { tag: CATALOG_TAGS }, async ({ page }) => {
+    await startGameSession(page)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await callQa(page, 'gameplay.seedCraftingLog')
+    await page.keyboard.press('KeyE')
+
+    const screen = page.locator('[data-screen="S08"]')
+    await expect(screen.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')).toHaveCount(4)
+    const entries = (state: 'craftable' | 'uncraftable', output: RegExp): Locator =>
+      screen.locator(`[data-mx-ui="recipe-book-${state}"] [data-mx-ui="recipe-book-entry"]:visible`)
+        .filter({ has: page.locator('[data-mx-ui="recipe-book-output"]', { hasText: output }) })
+    await expect(entries('craftable', /^オークの板材 ×/)).not.toHaveCount(0)
+    await expect(entries('uncraftable', /^オークの板材 ×/)).toHaveCount(0)
+    const pickaxe = entries('uncraftable', /^ダイヤモンドのつるはし ×/)
+    await expect(pickaxe).toHaveCount(1)
+    await expect(pickaxe).toHaveCSS('border-top-style', 'dashed')
+    await expect(entries('craftable', /^ダイヤモンドのつるはし ×/)).toHaveCount(0)
+  })
+
+  test('crafts four planks through the service and clears a draft on close', { tag: CATALOG_TAGS.concat('@ledger:crafting/grid-2x2') }, async ({ page }) => {
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await callQa(page, 'gameplay.seedCraftingLog')
@@ -98,7 +125,7 @@ test.describe('player inventory experience', () => {
 
     await output.click()
     await expect(inventory.locator('[data-mx-ui="inventory-status"]')).toContainText(
-      'Crafted 4 oak_planks',
+      'Crafted 4 オークの板材',
     )
     await expect(hotbarSlot).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', /dirty|saved/)
@@ -452,6 +479,7 @@ test.describe('player inventory experience', () => {
     const furnaceOutput = inventory.locator('[data-furnace-slot="output"]')
     const cookProgress = inventory.locator('[data-mx-ui="furnace-cook-progress"]')
     await expect(furnaceInput).toBeFocused()
+    await releasePointerLock(page)
     for (let inputCount = 1; inputCount <= 3; inputCount += 1) {
       await furnaceInput.click()
       await expect(furnaceInput).toHaveAttribute(
@@ -466,6 +494,7 @@ test.describe('player inventory experience', () => {
     await canvas.hover()
     await clickWorld()
     await expect(inventory).toBeVisible()
+    await releasePointerLock(page)
     const readFurnaceSlot = (
       slot: Locator,
     ): Promise<{ frames: number; value: string | null }> =>

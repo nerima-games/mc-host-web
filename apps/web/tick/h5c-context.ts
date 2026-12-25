@@ -44,7 +44,7 @@ type EndFeatureFailure =
   | import('@nerima-games/mc-sim').PlayerStorageFailure
   | import('../owner-backed-services').OwnerBackedPlayerWriteError
   | import('../owner-backed-services').OwnerBackedInventoryWriteError
-type H5cInventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+type H5cInventoryMode = 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
 type PendingItemUse =
   | { readonly kind: 'ignition'; readonly slotIndex: number; readonly heldItem: GameplayIgnitionItemType; readonly dimension: Dimension }

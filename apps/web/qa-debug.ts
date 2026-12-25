@@ -10,6 +10,7 @@ type DebugDeps = Parameters<typeof makeScreensDebugNamespaces>[0] & {
   readonly chunkStore: ChunkStoreApi
   readonly gameplayState: GameplayFrameState
   readonly commit: GameplayCommitServices
+  readonly markRedstoneDirty: () => void
 }
 
 export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNamespaces> => {
@@ -32,7 +33,10 @@ export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNa
         const position = yield* Effect.try({ try: () => blockPosition(BlockAxis(input.x), BlockAxis(input.y), BlockAxis(input.z)), catch: (error) => error })
         const outcome = yield* deps.chunkStore.setBlock(position, id)
         if (outcome._tag === 'ChunkNotLoaded' || outcome._tag === 'OutOfWorld') return yield* Effect.fail(new Error(outcome._tag))
-        if (outcome._tag === 'Written') deps.markSessionDirty()
+        if (outcome._tag === 'Written') {
+          deps.markRedstoneDirty()
+          deps.markSessionDirty()
+        }
         return outcome
       })),
       // Spawn coordinates are offsets from the player's feet.

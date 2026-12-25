@@ -1,6 +1,6 @@
 import { Effect, Result, Schema } from 'effect'
 import { BlockAxis, BlockId, PositionAxis, QaOperationNameSchema, blockPosition, defaultBlockState, encodeBlockState, type Position, type QaOperation } from '@nerima-games/mc-kernel'
-import type { ChunkUploadState, QualityPreset, WorldRendererAttachment } from '@nerima-games/mc-render'
+import type { ChunkMeshStatistics, ChunkUploadState, QualityPreset, WorldRenderer, WorldRendererAttachment } from '@nerima-games/mc-render'
 import { blockIndex, chunkSnapshotOf } from '@nerima-games/mc-worldgen'
 import { desiredChunksAround, type DimensionChunkContext } from './chunk-streaming'
 import type { GpuObservation } from './entrypoints/host-frame-metrics'
@@ -19,10 +19,26 @@ export type PerfColumns = {
   readonly columns: Readonly<Record<string, ChunkUploadState>>
 }
 
+/** The renderer's chunks in the last drawn frame. `null` before the first one. */
+export type PerfChunks = {
+  readonly meshed: number
+  readonly visible: number
+  readonly culled: number
+  /** `null` while there is no chunk to cull. */
+  readonly cullRatio: number | null
+} | null
+
+/** Keyed by `${cx},${cz}`; a column with no applied geometry is absent. */
+export type PerfMeshes = {
+  readonly center: PerfColumns['center']
+  readonly meshes: Readonly<Record<string, ChunkMeshStatistics>>
+}
+
 type ColumnSource = {
+  readonly frameStatistics: WorldRenderer['frameStatistics']
   readonly pose: Effect.Effect<{ readonly feetPosition: Position }, unknown>
   readonly distance: () => number
-  readonly attachment: () => Pick<WorldRendererAttachment, 'observeChunk'>
+  readonly attachment: () => Pick<WorldRendererAttachment, 'observeChunk' | 'chunkStatistics'>
 }
 
 export type PerfGraphics = PostProcessingObservation & { readonly preset: QualityPreset }
@@ -45,22 +61,43 @@ const observeColumns = (source: ColumnSource): Effect.Effect<PerfColumns, unknow
   }
 })
 
+const observeChunks = (source: ColumnSource): Effect.Effect<PerfChunks> =>
+  Effect.map(source.frameStatistics, (statistics) => {
+    if (statistics === undefined) return null
+    const { totalChunks: meshed, visibleChunks: visible } = statistics
+    const culled = meshed - visible
+    return { meshed, visible, culled, cullRatio: meshed === 0 ? null : culled / meshed }
+  })
+
+const observeMeshes = (source: ColumnSource): Effect.Effect<PerfMeshes, unknown> => Effect.gen(function* () {
+  const { feetPosition } = yield* source.pose
+  const attachment = source.attachment()
+  const meshes = yield* Effect.forEach(desiredChunksAround(source.distance(), feetPosition.x, feetPosition.z), (chunk) =>
+    Effect.map(attachment.chunkStatistics(chunk), (statistics) =>
+      statistics === undefined ? [] : [[`${chunk.cx},${chunk.cz}`, statistics] as const]))
+  return {
+    center: { cx: Math.floor(feetPosition.x / 16), cz: Math.floor(feetPosition.z / 16) },
+    meshes: Object.fromEntries(meshes.flat()),
+  }
+})
+
 export const makePerfNamespace = (performance: HeapPerformance, source: ColumnSource, gpu: () => GpuObservation, { graphicsQuality, observePostProcessing }: GraphicsSource): ReturnType<typeof makeQaNamespaces> => {
   // Returned as an Effect so that only the dispatcher runs it.
-  const columns: QaOperation<typeof Schema.Null, typeof Schema.Unknown, unknown> = {
-    name: Schema.decodeUnknownSync(QaOperationNameSchema)('columns'), input: Schema.Null, output: Schema.Unknown,
-    run: () => observeColumns(source),
-  }
+  const reading = (name: string, run: () => Effect.Effect<unknown, unknown>): QaOperation<typeof Schema.Null, typeof Schema.Unknown, unknown> => ({
+    name: Schema.decodeUnknownSync(QaOperationNameSchema)(name), input: Schema.Null, output: Schema.Unknown, run,
+  })
   return makeQaNamespaces([{
     namespace: 'perf', command: {}, observe: {
       adaptive: makeQaOperation('adaptive', Schema.Null, graphicsQuality.adaptive),
-      columns,
+      columns: reading('columns', () => observeColumns(source)),
       graphics: makeQaOperation('graphics', Schema.Null, (): PerfGraphics => ({ preset: graphicsQuality.preset(), ...observePostProcessing() })),
       gpu: makeQaOperation('gpu', Schema.Null, gpu),
       memory: makeQaOperation('memory', Schema.Null, () => {
         const nowBytes = performance.memory?.usedJSHeapSize ?? null
         return { available: nowBytes !== null, startBytes: null, nowBytes, ratio: null }
       }),
+      chunks: reading('chunks', () => observeChunks(source)),
+      meshes: reading('meshes', () => observeMeshes(source)),
     },
   }])
 }

@@ -255,6 +255,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
           // keeps the two from consuming the same inventory in one frame.
           droppedItemPickup: false,
           mobSimulation: multiplayer === undefined,
+          playerInvulnerable: isCreativeMode,
         },
         gameplayCommit,
         gameplayBlockStateWorld,

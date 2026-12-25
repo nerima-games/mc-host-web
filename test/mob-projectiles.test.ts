@@ -1,8 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import {
-  BlockAxis,
   blockIdOf,
-  blockPosition,
   ChunkAxis,
   chunkCoord,
   DimensionIdSchema,
@@ -27,7 +25,7 @@ import {
   makeTimeService,
   makeVehicleService,
 } from '@nerima-games/mc-sim'
-import { ChunkCapacity, generatedChunkSource, makeChunkStore, NoiseSeed, type ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
+import { blockIndex, CHUNK_HEIGHT, CHUNK_SIZE_XZ, ChunkCapacity, makeChunkStore, type ChunkSource, type ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
 import {
   ExperienceOrbVitalsOwnerSnapshotSchema,
   GAMEPLAY_BREWING_OWNER_ID,
@@ -54,24 +52,29 @@ import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { FIXED_TICK_SECS } from '../apps/web/tick/fixed-step-frame'
 import { makeHostWorldWrite } from '../apps/web/world-write-port'
 
-// An empty sky above the generated terrain, so only the arena floor can stop a shot.
+// Nothing but the arena floor exists, so only the floor can stop a shot.
 const FLOOR_Y = 180
 const PLAYER_Z = 2.5
 const MAX_TICKS = 400
 
 const clock = FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) })
 
-const makeArena = (kind: string, distance: number) => Effect.gen(function* () {
-  const chunkStore = yield* makeChunkStore(generatedChunkSource(NoiseSeed(1)), ChunkCapacity(64))
+const arenaChunkSource = (floor: number): ChunkSource => (coord) => Effect.sync(() => {
+  const blocks = new Uint16Array(CHUNK_SIZE_XZ * CHUNK_SIZE_XZ * CHUNK_HEIGHT)
+  if (Number(coord.cx) === 0 && (Number(coord.cz) === 0 || Number(coord.cz) === 1)) {
+    for (let x = 0; x < CHUNK_SIZE_XZ; x += 1) {
+      for (let z = 0; z < CHUNK_SIZE_XZ; z += 1) blocks[blockIndex(x, FLOOR_Y, z)] = floor
+    }
+  }
+  return { coord, blocks, biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'plains' as const) }
+})
+
+const makeArena = (kind: string, distance: number, isCreativeMode = false) => Effect.gen(function* () {
+  const stone = yield* Effect.fromOption(blockIdOf('stone'))
+  const chunkStore = yield* makeChunkStore(arenaChunkSource(stone), ChunkCapacity(64))
   const chunkStores: ChunkStoreRegistryApi = { forDimension: () => chunkStore }
   for (let cx = -2; cx <= 2; cx += 1) {
     for (let cz = -2; cz <= 2; cz += 1) yield* chunkStore.load(chunkCoord(ChunkAxis(cx), ChunkAxis(cz)))
-  }
-  const stone = yield* Effect.fromOption(blockIdOf('stone'))
-  for (let x = 0; x < 16; x += 1) {
-    for (let z = 0; z < 32; z += 1) {
-      yield* chunkStore.setBlock(blockPosition(BlockAxis(x), BlockAxis(FLOOR_Y), BlockAxis(z)), stone)
-    }
   }
   const hostWorldWrite = yield* makeHostWorldWrite({
     world: yield* Schema.decodeEffect(WorldIdSchema)('mob-projectiles-test'),
@@ -135,7 +138,7 @@ const makeArena = (kind: string, distance: number) => Effect.gen(function* () {
     setMountedVehicleId: () => undefined,
     getVehicleControls: () => ({ throttle: 0, steering: 0 }),
     multiplayer: undefined,
-    isCreativeMode: false,
+    isCreativeMode,
   })
   const game = yield* composeGame(modules)
   const split = yield* Effect.fromResult(splitStages(collectStages(game.modules), game.plan.order, STANDARD_STAGE_SKELETON))
@@ -179,6 +182,11 @@ describe('mob projectiles through the host wiring', () => {
   ])('a $mob at range shoots something that is drawn and hurts', ({ mob, drawn }) => Effect.gen(function* () {
     const arena = yield* makeArena(mob, 12)
     assert.deepStrictEqual(yield* runUntilHurt(arena), { hurt: true, drawnKinds: [drawn] })
+  }))
+
+  it.effect('leaves a creative player unharmed', () => Effect.gen(function* () {
+    const arena = yield* makeArena('skeleton', 12, true)
+    assert.isFalse((yield* runUntilHurt(arena)).hurt)
   }))
 
   // With the owner id missing, a landed fireball aborts the whole mob stage on every later tick.
