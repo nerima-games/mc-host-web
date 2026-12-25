@@ -35,7 +35,7 @@ import {
   type FishingRod,
   type FishingSession,
 } from '@nerima-games/mx-gameplay'
-import { captionLines } from '@nerima-games/mx-ui'
+import { advanceFpsCounter, captionLines } from '@nerima-games/mx-ui'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
@@ -1478,7 +1478,6 @@ export const runFramePresentation = <DebugOverlayFailure>(
     renderBrewingUi,
     playerSettings,
     adapters: { audio },
-    uiFrameState,
     fpsValue,
     captionView,
   } = services
@@ -1501,7 +1500,8 @@ export const runFramePresentation = <DebugOverlayFailure>(
   Result.getOrThrow(captionView.render(captionLines(captions, KernelMonotonicTimeSecs(nowSecs))))
 
   state.framesTotal.set(state.framesTotal.get() + 1)
-  fpsValue.textContent = String(Math.round(Effect.runSync(Ref.get(uiFrameState.fpsCounter)).fps))
+  state.fpsCounter.set(advanceFpsCounter(state.fpsCounter.get(), raw))
+  fpsValue.textContent = String(Math.round(state.fpsCounter.get().fps))
 
   // Readable by a test without a QA command: the frame count IS the claim
   // that the loop is running, and docs/e2e-triage.md #4 is exactly that claim.

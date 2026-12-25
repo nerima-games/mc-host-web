@@ -67,6 +67,7 @@ export type H5cTickContext = {
   readonly h5b: H5bPostFrameContext
   readonly state: {
     readonly framesTotal: MutableState<number>
+    readonly fpsCounter: MutableState<import('@nerima-games/mx-ui').FpsCounter>
     readonly nextFishingRoll: MutableState<number>
     readonly mountedVehicleId: MutableState<string | undefined>
     readonly activeBrewingStandAt: MutableState<SessionPosition | undefined>
@@ -151,7 +152,6 @@ export type H5cTickContext = {
       PlatformAdapters,
       'audio' | 'endAudio' | 'getReadAudioListenerForward' | 'drainEndAudioEvents' | 'queueEndAudio' | 'placementAudio'
     >
-    readonly uiFrameState: EffectValue<typeof import('@nerima-games/mx-ui').makeUiFrameState>
     readonly fpsValue: Pick<HTMLElement, 'textContent'>
     readonly captionView: Pick<import('@nerima-games/mx-ui').CaptionView, 'render'>
     readonly observedMobDrops: Array<MobDropEvent & { readonly renderId: string }>

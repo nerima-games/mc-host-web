@@ -13,7 +13,7 @@ import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import * as gameplay from '@nerima-games/mx-gameplay'
-import { makeUiFrameState, type CaptionLineView } from '@nerima-games/mx-ui'
+import { emptyFpsCounter, type CaptionLineView } from '@nerima-games/mx-ui'
 import { AudioCaptionText, SoundCueId, type CaptionEvent } from '@nerima-games/mc-audio'
 
 import { DEFAULT_PLAYER_SETTINGS } from '../apps/web/settings'
@@ -246,7 +246,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
       changes: [{ ownerId: player.ownerId, state: player.initialState }],
     })
   })
-  const uiFrameState = Effect.runSync(makeUiFrameState)
   const attributes = new Map<string, string>()
   const canvasAttributes = new Map<string, string>()
   const tradeOpenCalls: Array<{ readonly open: boolean; readonly villagerId?: string }> = []
@@ -468,7 +467,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     showFirstEnding: () => undefined,
     endDragonSnapshot: () => Effect.runSync(gameplayState.enderDragonEncounter.snapshot),
     adapters,
-    uiFrameState,
     fpsValue,
     captionView: {
       render: (lines: ReadonlyArray<CaptionLineView>) => {
@@ -490,6 +488,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   } as unknown as H5cTickContext['services']
   const state: H5cTickContext['state'] = {
     framesTotal: cell(41).state,
+    fpsCounter: cell(emptyFpsCounter).state,
     nextFishingRoll: cell(0).state,
     mountedVehicleId: cell<string | undefined>(undefined).state,
     activeBrewingStandAt: cell<SessionPosition | undefined>(undefined).state,
@@ -2176,6 +2175,21 @@ describe('frame presentation split from the tick', () => {
       // One arrow is in the player's dimension; the nether one is not counted.
       expect(harness.projectileHud).toEqual({ textContent: 'Arrows 1', hidden: false })
       expect(harness.debugOverlayUpdates).toEqual([0.016])
+    })
+  })
+
+  it.each([
+    { frameSecs: 0.2, frames: 5, shown: '5' },
+    { frameSecs: 0.5, frames: 2, shown: '2' },
+    { frameSecs: 0.02, frames: 51, shown: '50' },
+  ])('shows $shown frames per second when each frame takes $frameSecs s', async ({ frameSecs, frames, shown }) => {
+    await withHarness({}, (harness) => {
+      const slowFrame = { ...presentationFrame, raw: DeltaTimeSecs(frameSecs) }
+      for (let frame = 0; frame < frames; frame += 1) {
+        Effect.runSync(runFramePresentation(harness.presentationContext, slowFrame))
+      }
+
+      expect(harness.fpsValue.textContent).toBe(shown)
     })
   })
 

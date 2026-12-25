@@ -2384,7 +2384,6 @@ const bootGame = async (
         },
         endDragonSnapshot,
         adapters: { ...adapters, placementAudio },
-        uiFrameState,
         fpsValue,
         captionView,
         observedMobDrops,
