@@ -2633,7 +2633,7 @@ export const makeQaSurface = (
   // poseLookingAt centers the eye on the target's own middle, which for a
   // ground-level target drops the feet below the target's surface with
   // nothing guaranteed solid underneath — fine for a block the fixture
-  // already terraformed (fishing water, an end portal frame), but not for a
+  // already terraformed (an end portal frame), but not for a
   // live entity's feetPosition. spawnFullHealthHostile and
   // targetNearestHostile both reposition the player next to a mob, so both
   // go through here instead of calling restorePlayer(poseLookingAt(...))
@@ -2732,13 +2732,13 @@ export const makeQaSurface = (
     respawnPlayer()
     const water = { x: QA_IGNITION_HIT_BLOCK.x, y: QA_IGNITION_HIT_BLOCK.y, z: QA_IGNITION_HIT_BLOCK.z }
     Effect.runSync(streamAround(getCurrentChunkContext(), water.x, water.z))
+    restoreLookingAt(water, 3, 'overworld')
     for (let x = water.x - 2; x <= water.x + 2; x += 1) {
       for (let z = water.z - 2; z <= water.z + 2; z += 1) {
         Effect.runSync(currentChunkStore.setBlock(blockPosition(x, water.y, z), blockIdOf('water')))
         Effect.runSync(currentChunkStore.setBlock(blockPosition(x, water.y + 1, z), blockIdOf('air')))
       }
     }
-    Effect.runSync(restorePlayer(poseLookingAt(water, 3), 'overworld'))
     alignActiveDimension('overworld')
     resetSimState(true)
     Effect.runSync(world.inventory.reset)

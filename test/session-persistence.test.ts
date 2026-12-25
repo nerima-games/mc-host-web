@@ -1868,6 +1868,18 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
+  it.effect('round-trips a player who is falling below the world', () => {
+    const storage = controlledStorage()
+    const base = sessionState(42)
+    const state: SessionState = { ...base, player: { ...base.player, feetPosition: { x: 8.5, y: -70.25, z: 8.5 } } }
+
+    return Effect.gen(function* () {
+      yield* saveSession({ sessionId: 'below-world', revision: 'r1', state, chunks: [] })
+      const loaded = Option.getOrThrow(yield* loadSession('below-world'))
+      expect(loaded.state.player).toEqual(state.player)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('round-trips item stacks whose components differ from the item defaults', () => {
     const storage = controlledStorage()
     const sword = Result.getOrThrow(itemStack('diamond_sword', 1))

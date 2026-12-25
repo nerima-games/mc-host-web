@@ -6,14 +6,15 @@ import {
 } from '@nerima-games/mx-gameplay'
 
 /**
- * The damage the host deals itself (fall, block contact, drowning, arrows). Damage from
+ * The damage the host deals itself (fall, block contact, drowning, arrows, the void). Damage from
  * mx-gameplay's stages arrives with its effects already applied, so it must not
  * pass through here a second time.
  */
 export const isHostDealtDamage = (cause: string): boolean =>
-  cause === 'fall' || cause === 'lava' || cause === 'cactus' || cause === 'drowning' || cause === 'projectile'
+  cause === 'fall' || cause === 'lava' || cause === 'cactus' || cause === 'drowning'
+  || cause === 'projectile' || cause === 'void'
 
-/** Immunity, then resistance, then absorption. Call this after armour. */
+/** Immunity, then resistance (which the void ignores), then absorption. Call this after armour. */
 export const damageAfterStatusEffects = (
   state: ValidatedStatusEffectState,
   damage: Damage,
@@ -22,5 +23,6 @@ export const damageAfterStatusEffects = (
   const immune = (damage.cause === 'lava' && modifiers.fireResistance)
     || (damage.cause === 'drowning' && modifiers.waterBreathing)
     || (damage.cause === 'fall' && modifiers.slowFalling)
-  return absorbStatusEffectDamage(state, immune ? 0 : damage.amount * modifiers.damageTakenMultiplier)
+  const multiplier = damage.cause === 'void' ? 1 : modifiers.damageTakenMultiplier
+  return absorbStatusEffectDamage(state, immune ? 0 : damage.amount * multiplier)
 }
