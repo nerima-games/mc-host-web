@@ -18,7 +18,7 @@ const MAXIMUM_HEAP_GROWTH_BYTES = 192 * 1024 * 1024
 interface PerformanceSample {
   readonly frames: number
   readonly fps: number
-  readonly heapBytes: number | null
+  readonly heapBytes: number
   readonly observedAt: number
 }
 
@@ -30,11 +30,12 @@ const readSample = (page: Page): Promise<PerformanceSample> =>
       readonly memory?: { readonly usedJSHeapSize?: number }
     }
     const heapBytes = memory.memory?.usedJSHeapSize
+    if (heapBytes === undefined) throw new Error('performance.memory is unavailable, so heap growth cannot be measured')
 
     return {
       frames,
       fps,
-      heapBytes: typeof heapBytes === 'number' ? heapBytes : null,
+      heapBytes,
       observedAt: performance.now(),
     }
   })
@@ -83,9 +84,7 @@ const measureSustainedPerformance = async (page: Page): Promise<void> => {
   }
   expect(longestStallMs).toBeLessThanOrEqual(MAXIMUM_STALL_MS)
 
-  if (first.heapBytes !== null && last.heapBytes !== null) {
-    expect(last.heapBytes - first.heapBytes).toBeLessThanOrEqual(MAXIMUM_HEAP_GROWTH_BYTES)
-  }
+  expect(last.heapBytes - first.heapBytes).toBeLessThanOrEqual(MAXIMUM_HEAP_GROWTH_BYTES)
 }
 
 test.describe('browser performance budget', () => {
