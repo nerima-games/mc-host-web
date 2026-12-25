@@ -1,10 +1,13 @@
 import {
-  applyUiLanguage, createAnvilView, createCaptionView, createChestStorageView, createCraftingTableView, createEnchantingTableView, createCrosshairView,
-  createFurnaceView, createHudView, createInventoryView, defaultItemDisplayNameResolver, type HudPresentationSnapshot, type UiLanguage,
+  applyUiLanguage, createAnvilScreen, createCaptionView, createChestStorageContainerView, createChestStorageMachineView, createCraftingTableView,
+  createEnchantingTableScreen, createCrosshairView, createFurnaceScreen, createHudView, type HudPresentationSnapshot, type UiLanguage,
 } from '@nerima-games/mx-ui'
 import { addExperience as addVitalsExperience, ExperienceDelta } from '@nerima-games/mc-sim'
 import { Effect, Result } from 'effect'
+import { createCreativeInventoryScreen } from '../creative-inventory-screen'
+import { itemDisplayNameOptionsFor } from '../item-icons'
 import type { OwnerBackedVitals } from '../owner-backed-services'
+import { createPlayerInventoryScreen } from '../player-inventory-screen'
 import { renderPlayerHud, type H4aCrosshairContext, type H4aHudContext } from '../player-ui-h4a'
 import type { InventoryMode, PlayerUiRuntimeContext } from '../player-ui-runtime'
 import type { createHostInputState } from './host-input'
@@ -49,7 +52,7 @@ export const renderHostHud = (
     }),
     {
       selectedHotbarSlot: context.getSelectedHotbarIndex(),
-      itemDisplayNameOptions: { language: context.getLanguage(), resolver: defaultItemDisplayNameResolver },
+      itemDisplayNameOptions: itemDisplayNameOptionsFor(context.getLanguage()),
       presentation: context.getPresentation(),
       // Names the health and hunger rows with their current values.
       showVitalValues: true,
@@ -71,6 +74,21 @@ export const restoreHostVitalsAtExperience = (
   )
 }
 
+/** mx-ui marks its hidden offer list as the arrow-key targets and leaves the visible offer buttons unmarked. */
+const moveOfferFocusGroup = (host: HTMLElement): void => {
+  const hiddenOffers = host.querySelector<HTMLElement>('[data-mx-ui="enchanting-offers"]')
+  if (hiddenOffers === null) return
+  for (const button of host.querySelectorAll('[data-mx-ui="enchanting-screen-offer"]')) {
+    const id = button.getAttribute('data-operation-target')
+    const marked = hiddenOffers.querySelector(`[data-operation-target="${String(id)}"]`)
+    for (const name of ['data-focus-group', 'data-focus-index', 'data-focus-columns']) {
+      const value = marked?.getAttribute(name)
+      if (value != null) button.setAttribute(name, value)
+    }
+  }
+  hiddenOffers.hidden = true
+}
+
 export const createHostScreenViews = (context: {
   readonly hudParent: HTMLElement
   readonly inventoryParent: HTMLElement
@@ -80,51 +98,68 @@ export const createHostScreenViews = (context: {
   readonly motion: 'full' | 'reduced'
   readonly onRespawn: () => void
   readonly onCloseScreen: () => void
+  readonly creativeActions: Parameters<typeof createCreativeInventoryScreen>[1]
   readonly getLanguage: () => UiLanguage
 }): {
   readonly hud: ReturnType<typeof createHudView>
-  readonly inventoryView: ReturnType<typeof createInventoryView>
+  readonly inventoryView: ReturnType<typeof createPlayerInventoryScreen>
+  readonly creativeView: ReturnType<typeof createCreativeInventoryScreen>
   readonly craftingTableView: ReturnType<typeof createCraftingTableView>
-  readonly furnaceView: ReturnType<typeof createFurnaceView>
-  readonly mountScreen: (mode: InventoryMode) => void
-  readonly chestView: ReturnType<typeof createChestStorageView>
-  readonly anvilView: ReturnType<typeof createAnvilView>
-  readonly enchantingView: ReturnType<typeof createEnchantingTableView>
+  readonly furnaceView: ReturnType<typeof createFurnaceScreen>
+  readonly mountScreen: PlayerUiRuntimeContext['mountScreen']
+  readonly chestView: ReturnType<typeof createChestStorageContainerView>
+  readonly machineView: ReturnType<typeof createChestStorageMachineView>
+  readonly anvilView: ReturnType<typeof createAnvilScreen>
+  readonly enchantingView: ReturnType<typeof createEnchantingTableScreen>
   readonly crosshair: ReturnType<typeof createCrosshairView>
   readonly captionView: ReturnType<typeof createCaptionView>
   readonly statusEffectsHud: HTMLElement
   readonly swimmingHud: HTMLElement
   readonly projectileHud: HTMLElement
 } => {
-  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onCloseScreen, getLanguage, motion } = context
+  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onCloseScreen, creativeActions, getLanguage, motion } = context
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
+    onCopyCoordinates: (coordinates) => {
+      // `navigator.clipboard` is missing outside a secure context, so the access itself can throw.
+      void Promise.resolve().then(() => navigator.clipboard.writeText(coordinates)).catch((error: unknown) => {
+        console.warn('[mc-compose] the death coordinates could not be copied', error)
+      })
+    },
   })
   const screenHost = (): HTMLElement => document.createElement('div')
-  // The furnace view shares the player screen's host so the hidden player inventory stays in the DOM.
-  const playerHost = screenHost()
-  const screenHosts: Readonly<Record<InventoryMode, HTMLElement>> = {
-    player: playerHost,
+  const screenHosts: Readonly<Record<InventoryMode | 'machine', HTMLElement>> = {
+    player: screenHost(),
+    creative: screenHost(),
     craftingTable: screenHost(),
-    furnace: playerHost,
+    furnace: screenHost(),
     chest: screenHost(),
+    machine: screenHost(),
     anvil: screenHost(),
     enchanting: screenHost(),
   }
-  // The input layer reads keys on the window, so typing in the recipe search would close the screen.
-  screenHosts.craftingTable.addEventListener('keydown', (event) => {
-    if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
-  })
-  const inventoryView = createInventoryView(document, screenHosts.player)
+  // The input layer reads keys on the window, so typing in a text field would close the screen.
+  for (const host of [screenHosts.creative, screenHosts.craftingTable, screenHosts.anvil]) {
+    host.addEventListener('keydown', (event) => {
+      if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
+    })
+  }
+  const inventoryView = createPlayerInventoryScreen(screenHosts.player, onCloseScreen)
+  const creativeView = createCreativeInventoryScreen(screenHosts.creative, creativeActions)
   const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen })
-  const furnaceView = createFurnaceView(document, screenHosts.furnace)
-  const chestView = createChestStorageView(document, screenHosts.chest)
-  const anvilView = createAnvilView(document, screenHosts.anvil)
-  const enchantingView = createEnchantingTableView(document, screenHosts.enchanting)
+  const furnaceView = createFurnaceScreen(document, screenHosts.furnace, { furnace: { onClose: onCloseScreen } })
+  const chestView = createChestStorageContainerView(document, screenHosts.chest)
+  const machineView = createChestStorageMachineView(document, screenHosts.machine)
+  const anvilView = createAnvilScreen(document, screenHosts.anvil, { anvil: { onClose: onCloseScreen } })
+  // The offers are clicked through the inventory listeners; without an action here mx-ui keeps them disabled.
+  const enchantingView = createEnchantingTableScreen(document, screenHosts.enchanting, {
+    enchanting: { onActivate: () => {}, onClose: onCloseScreen },
+  })
+  moveOfferFocusGroup(screenHosts.enchanting)
   // A detached view misses `applyUiLanguage(document.body, ...)`, so mounting re-applies the current language.
-  const mountScreen = (mode: InventoryMode): void => {
-    const host = screenHosts[mode]
+  const mountScreen: PlayerUiRuntimeContext['mountScreen'] = (screen) => {
+    const host = screenHosts[screen]
     if (host.parentElement === inventoryParent) return
     inventoryParent.replaceChildren(host)
     Result.getOrThrow(applyUiLanguage(host, getLanguage()))
@@ -158,5 +193,5 @@ export const createHostScreenViews = (context: {
   brewingParent.setAttribute('aria-label', 'Brewing stand')
   setHostBrewingDialogAttributes(brewingParent, false)
 
-  return { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud }
+  return { hud, inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud }
 }

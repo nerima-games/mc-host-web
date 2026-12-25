@@ -2,7 +2,8 @@ import type { HostBootFailure } from './host-boot'
 import { TRAVEL_CHUNKS_PER_FRAME } from './host-session-overlays'
 import { DeltaTimeSecs, type MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import type { InputServiceApi } from '@nerima-games/mc-render'
-import { Cause, Effect, Exit, Result } from 'effect'
+import { Cause, Effect, Exit, Option, Result } from 'effect'
+import { recoverTravel } from './host-travel-recovery'
 import { collectStages, composeGame, STANDARD_STAGE_SKELETON } from '@nerima-games/mc-compose'
 
 import { BrowserClockLayer } from '../clock'
@@ -18,6 +19,7 @@ import { runHostFrame } from '../tick/host-frame'
 import { runTickPlayerMovement } from '../tick/player-movement'
 import { runTickPostFrame } from '../tick/post-frame'
 import { runFramePresentation, runTickPostFrameGameplay } from '../tick/post-frame-gameplay'
+import { applyWeatherEvents, submitWeatherInput, type LightningStrike } from '../tick/weather-input'
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
 import { recordPressurePlateSample } from '../pressure-plate-observation'
 import type { MusicFrameResult } from '../music-runtime'
@@ -66,11 +68,12 @@ type HostFrameContext = {
   readonly ticksTotal: MutableState<number>
   readonly firstFrameSecs: number
   readonly clampDelta: (raw: number) => DeltaTimeSecs
-  readonly markSessionDirty: () => void
+  readonly markSessionDirty: (change?: 'continuous') => void
   readonly paused: () => boolean
   readonly h5a: H5aTickContext
   readonly h5b: H5bPostFrameContext
   readonly h5c: H5cTickContext
+  readonly showLightning: (strike: LightningStrike) => void
   readonly runFrameStages: (delta: DeltaTimeSecs) => Effect.Effect<unknown, unknown>
   readonly updateHeldToolInput: (frame: ReturnType<typeof runTickFrameInput>) => Effect.Effect<void>
   readonly drainChunkRenderFaults: () => Effect.Effect<void, unknown>
@@ -102,7 +105,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       clampDelta: context.clampDelta,
       // The tick's own look result is always false; orientation saves rely on this.
       look: (frameInput, frameDeltaSecs) => {
-        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty()
+        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty('continuous')
       },
       tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
         // Counted per tick: dropped-item pickup eligibility is in ticks.
@@ -111,11 +114,19 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
         yield* context.updateHeldToolInput(frame)
         if (frame === undefined) return 'continue' as const
+        const weatherContext = {
+          h5a: context.h5a,
+          applyPlayerDamage: context.h5b.applyPlayerDamage,
+          time: context.h5c.services.time,
+          showLightning: context.showLightning,
+        }
+        yield* submitWeatherInput(weatherContext, frame.dead)
         const movement = yield* runTickPlayerMovement(context.h5a, frame)
         // A defected tick stage has already failed the boot; the frame stops there.
         if (movement === undefined) return 'halt' as const
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
+        yield* applyWeatherEvents(weatherContext, nowSecs, postFrame.dimensionChanged)
         recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,
           input.pressed.has('KeyD'), (dimension, plate, lamp) => {
             // The frame boundary excludes QA writes; both reads run synchronously after this tick's gameplay writes.
@@ -139,8 +150,18 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const { overlays, streamAround } = context.h5c.services
         const arrival = overlays.travel.pending()
         if (arrival !== undefined && !overlays.ending.isOpen()) {
-          const { done, total } = yield* streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, TRAVEL_CHUNKS_PER_FRAME)
-          overlays.travel.progress(done, total)
+          const load = streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, TRAVEL_CHUNKS_PER_FRAME)
+          const { departure } = arrival
+          const loaded = departure === undefined
+            ? Option.some(yield* load)
+            : yield* recoverTravel(load, context.h5a.playerApi.restore(departure.pose, departure.dimension), () => {
+              context.h5b.alignActiveDimension(departure.dimension)
+              context.h5b.resetSimState(true)
+              context.markSessionDirty()
+              overlays.travel.cancel()
+              context.h5b.notify('travelFailed')
+            })
+          if (Option.isSome(loaded)) overlays.travel.progress(loaded.value.done, loaded.value.total)
         }
         yield* runFramePresentation(
           { ...context.h5c, updateDebugOverlay: context.updateDebugOverlay },

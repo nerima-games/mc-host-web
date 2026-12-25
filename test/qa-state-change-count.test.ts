@@ -13,8 +13,10 @@ import { itemStack } from '@nerima-games/mc-sim'
 import { decodeAutopilotObservation } from '../apps/web/autopilot-observation-wire'
 import { READ_ONLY_QA } from '../apps/web/qa-read-only'
 import { makePerfNamespace } from '../apps/web/qa-perf'
+import { makeRedstoneNamespace } from '../apps/web/qa-redstone'
+import { makeHitFeedbackNamespace } from '../apps/web/qa-hit-feedback'
 import { createHostQaTeardown } from '../apps/web/entrypoints/host-qa'
-import { installQaDispatch, installQaSurfaceDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, observeHostAutopilot, type QaDispatchTransport } from '../apps/web/qa-surface'
+import { autopilotEntities, installQaDispatch, installQaSurfaceDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, observeHostAutopilot, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 describe('autopilot observation', () => {
   it('survives the JSON transport with empty slots, visible blocks and entities', async () => {
@@ -40,6 +42,19 @@ describe('autopilot observation', () => {
     expect(decoded.tick).toBe(20)
     expect(decoded.storage.inventory.slots).toEqual(storage.inventory.slots)
     expect(decoded.blocks.map(({ position }) => position)).toEqual([{ x: 0, y: 64, z: 1 }])
+  })
+
+  it('adds the eyes flying in the current dimension and the living dragon to the roster', () => {
+    const at = position(PositionAxis(0.5), PositionAxis(70), PositionAxis(2.5))
+    const eye = { position: at, start: at, destination: at, ageSeconds: 0, flightSeconds: 2.5, breaks: false }
+    const roster = [{ id: EntityIdSchema.make('cow-1'), kind: 'cow' as never, feetPosition: at }]
+    const eyes = [{ ...eye, id: 'here', dimension: 'overworld' }, { ...eye, id: 'there', dimension: 'end' }]
+    const ids = (dimension: string, phase: 'circling' | 'dead') =>
+      autopilotEntities(dimension, roster, eyes, { phase, feetPosition: at }).map(({ id, kind }) => `${kind} ${id}`)
+
+    expect(ids('overworld', 'circling')).toEqual(['cow cow-1', 'eye_of_ender here'])
+    expect(ids('end', 'circling')).toEqual(['cow cow-1', 'eye_of_ender there', 'ender_dragon ender-dragon'])
+    expect(ids('end', 'dead')).toEqual(['cow cow-1', 'eye_of_ender there'])
   })
 })
 
@@ -84,10 +99,15 @@ describe('QA state change count', () => {
     }
     expect(() => makeQaSurface(context)).toThrow(stop)
     const observations = [...registered, ...makePerfNamespace({}, {
+      frameStatistics: Effect.die(stop),
       get pose(): never { throw stop },
       distance: () => 0,
       attachment: (): never => { throw stop },
-    })].flatMap(({ name, observe }) =>
+    }), ...makeRedstoneNamespace({
+      get redstoneRuntime(): never { throw stop },
+      get dimension(): never { throw stop },
+      atFrameBoundaryEffect: (work) => work,
+    }), ...makeHitFeedbackNamespace((): never => { throw stop })].flatMap(({ name, observe }) =>
       Object.keys(observe).map((operation) => `${name}.${operation}`))
     expect(observations.length).toBeGreaterThan(0)
     expect([...READ_ONLY_QA].sort()).toEqual(observations.sort())

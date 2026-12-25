@@ -31,6 +31,11 @@ describe('H4b main.ts wiring', () => {
     expect(portalSource).toContain('}, toDimension)')
   })
 
+  it('decides whether a lost pointer lock may pause without the world commit permit', () => {
+    expect(mainSource).toContain('canPause: () => Effect.runSync(world.syncedVitals).healthPoints > 0,')
+    expect(mainSource).toContain('getSyncedPlayerHealthPoints: () => Effect.runSync(world.syncedVitals).healthPoints,')
+  })
+
   it('connects the main-owned inventory state and commands before installing listeners and starting tick', () => {
     const clientContextStart = positionOf(mainSource, 'const multiplayerClientContext: MultiplayerClientContext = {')
     const clientCreation = positionOf(mainSource, 'const multiplayerClientApi = createMultiplayerClient(multiplayerClientContext)')
@@ -127,7 +132,12 @@ describe('H4b main.ts wiring', () => {
     const deadGate = positionOf(tickInput, '!dead &&')
     const bowGate = positionOf(tickInput, '!context.bowInteractionLocked()')
     const openInput = positionOf(tickInput, "wasActionJustTriggered('openInventory', frameInput)")
-    const runtimeCall = positionOf(tickInput, "context.setInventoryOpen(!state.inventoryOpen.get(), 'player')")
+    const runtimeCall = positionOf(tickInput, [
+      'context.setInventoryOpen(',
+      '      !state.inventoryOpen.get(),',
+      "      context.isCreativeMode && context.multiplayer === undefined ? 'creative' : 'player',",
+      '    )',
+    ].join('\n'))
 
     expect(deadGate).toBeLessThan(bowGate)
     expect(bowGate).toBeLessThan(openInput)

@@ -7,12 +7,12 @@ import { blockIdOf } from '@nerima-games/mc-kernel'
 
 import { test } from './catalog/cases/measured'
 import { callQa, callQaWithFrames } from './helpers/qa'
-import { startGameSession } from './helpers/session'
+import { refusePointerLock, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
-// `HOST_WALK_SPEED` in `apps/web/entrypoints/host-tuning.ts`, and the most
+// `WALK_SPEED_M_PER_S` in `apps/web/entrypoints/host-tuning.ts`, and the most
 // simulated time one render frame may run (`e2e/helpers/ticks.ts`).
-const WALK_SPEED = 4.3
+const WALK_SPEED = 4.317
 const MAX_SIMULATED_SECS_PER_FRAME = 0.5
 const STALL_MS = 3_000
 
@@ -24,8 +24,8 @@ type Snapshot = {
   readonly target: { readonly block: number | null }
 }
 
-const boot = async (page: Page, sessionId: string, timeout?: number): Promise<void> => {
-  await startGameSession(page, sessionId)
+const boot = async (page: Page, sessionId: string, timeout?: number, difficulty?: 'peaceful'): Promise<void> => {
+  await startGameSession(page, sessionId, difficulty)
   await expect(page.locator('body')).toHaveAttribute(
     'data-mc-compose-boot',
     'running',
@@ -132,24 +132,31 @@ test('walking far keeps the resident columns within the stream radius', {
 }, async ({ page }) => {
   // CI shards render below one frame per second, so three chunk crossings take minutes.
   test.setTimeout(300_000)
-  await boot(page, 'ledger-resident')
+  await refusePointerLock(page)
+  // The case counts columns; a mob that kills the walker would end the walk.
+  await boot(page, 'ledger-resident', undefined, 'peaceful')
   await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
+  await callQa(page, 'gameplay.seedLongWalkStart')
   const canvas = page.locator('#game-canvas')
-  const read = () => canvas.evaluate((element) => ({
-    frames: Number(document.body.getAttribute('data-frames')),
-    value: {
-      radius: Number(element.getAttribute('data-stream-radius')),
-      meshed: Number(element.getAttribute('data-chunks-meshed')),
-      streamedIn: Number(element.getAttribute('data-chunks-streamed-in')),
-      dropped: Number(element.getAttribute('data-chunks-dropped')),
-    },
-  }))
+  const read = async () => {
+    const { frames, value } = await callQaWithFrames<{ readonly swimming: { readonly active: boolean } }>(page, 'gameplay.snapshot')
+    expect(value.swimming.active, 'the walk left the platform').toBe(false)
+    return {
+      frames,
+      value: await canvas.evaluate((element) => ({
+        radius: Number(element.getAttribute('data-stream-radius')),
+        meshed: Number(element.getAttribute('data-chunks-meshed')),
+        streamedIn: Number(element.getAttribute('data-chunks-streamed-in')),
+        dropped: Number(element.getAttribute('data-chunks-dropped')),
+      })),
+    }
+  }
   const spawn = (await read()).value
   const limit = (2 * spawn.radius + 1) ** 2
   expect(spawn.meshed).toBeLessThanOrEqual(limit)
 
   let worst = spawn.meshed
-  await canvas.click()
+  await canvas.focus()
   await page.keyboard.down('KeyW')
   try {
     // A whole window of columns replaced, so a renderer that never releases one would exceed the limit.
@@ -158,7 +165,7 @@ test('walking far keeps the resident columns within the stream radius', {
       read,
       (current) => {
         worst = Math.max(worst, current.meshed)
-        return current.streamedIn >= spawn.streamedIn + limit && current.dropped >= limit
+        return current.streamedIn >= spawn.streamedIn + limit && current.dropped >= spawn.dropped + limit
       },
       { description: 'columns stream in and drop on a long walk' },
     )

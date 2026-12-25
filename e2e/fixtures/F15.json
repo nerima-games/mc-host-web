@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-f15",
           "revision": "fixture-r1",
           "metadata": {
             "name": "F15 Above The Bed",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -539,8 +540,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2186,
-          "checksum": "aa2e2aea"
+          "byteLength": 2208,
+          "checksum": "86801946"
         }
       }
     }

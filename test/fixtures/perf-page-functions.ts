@@ -11,6 +11,10 @@ let current = ''
 
 const locator = { click: async () => {}, count: async () => 0, isVisible: async () => true, waitFor: async () => {} }
 const page = {
+  addInitScript: async (source: unknown) => {
+    reached.add(current)
+    if (String(source).includes('__name(')) injected.add(current)
+  },
   evaluate: async (source: unknown) => {
     reached.add(current)
     if (String(source).includes('__name(')) injected.add(current)

@@ -58,7 +58,7 @@ describe('T0 records', () => {
 
   it('passes the documented cases on five conforming runs, and never one without a pass value', () => {
     expect([...judgeT0(t0(all()))].map(([id, result]) => [id, result.verdict])).toEqual([
-      ['t1/R-08', 'unmeasurable'], ['t1/W-02', 'pass'], ['t1/W-03', 'pass'], ['t1/W-04', 'pass'],
+      ['t1/R-08', 'pass'], ['t1/W-02', 'pass'], ['t1/W-03', 'pass'], ['t1/W-04', 'pass'],
       ['t1/W-05', 'unmeasurable'], ['t1/W-06', 'unmeasurable'], ['t1/Z-04', 'unmeasurable'],
     ])
   })
@@ -140,9 +140,19 @@ describe('T0 records', () => {
     expect(verdictOf(five('P04').slice(0, 5), 't1/W-03')).toBe('unmeasurable')
   })
 
-  it('leaves the save time unjudged, its 3 seconds being a provisional value', () => {
-    const slow = withFirst('save-quit', { metrics: { saveAndQuitP95Ms: 2900, dirtyChunks: 500 } })
-    expect(judgeT0(t0(slow)).get('t1/R-08')).toEqual({ verdict: 'unmeasurable', reason: expect.stringContaining('新設') })
+  it.each([
+    ['exactly 3 s', { saveAndQuitP95Ms: 3000, dirtyChunks: 500 }, 'pass'],
+    // One press over the limit fails although the median of the five passes.
+    ['one run over 3 s', { saveAndQuitP95Ms: 3001, dirtyChunks: 500 }, 'fail'],
+    ['one run that changed too few chunks', { saveAndQuitP95Ms: 2000, dirtyChunks: 499 }, 'unmeasurable'],
+    ['one run that does not say how many chunks changed', { saveAndQuitP95Ms: 2000 }, 'unmeasurable'],
+    ['one run without a time', { dirtyChunks: 500 }, 'unmeasurable'],
+  ])('judges Save and Quit with %s', (_, metrics, verdict) => {
+    expect(verdictOf(withFirst('save-quit', { metrics }), 't1/R-08')).toBe(verdict)
+  })
+
+  it('needs five runs of Save and Quit', () => {
+    expect(verdictOf(five('save-quit').slice(1), 't1/R-08')).toBe('unmeasurable')
   })
 
   it('dates a stream by its oldest T0 run', () => {

@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-j09",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J09 Diamonds By The Lava",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -537,8 +538,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2151,
-          "checksum": "0424e2a5"
+          "byteLength": 2173,
+          "checksum": "df72b441"
         }
       }
     }

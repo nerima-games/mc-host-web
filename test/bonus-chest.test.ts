@@ -1,19 +1,22 @@
-import { BlockAddressSchema, BlockAxis, BlockId, WorldId, blockIdOf, blockPosition, capabilitiesOfBlockId, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
+import { BlockAddressSchema, BlockAxis, BlockId, WorldId, blockIdOf, blockPosition, capabilitiesOfBlockId, chunkCoordOfBlock, type ChunkCoord } from '@nerima-games/mc-kernel'
 import { bonusChestStructureId, containerStorageOwnerRegistration, EntitySerial, makeContainerStorageService, makeWorldCommitCoordinator, rollBonusChestSlots, WorldCommitCoordinator } from '@nerima-games/mc-sim'
-import { blockIndex, CHUNK_HEIGHT, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, NoiseSeed } from '@nerima-games/mc-worldgen'
+import { blockIndex, CHUNK_HEIGHT, DEFAULT_TERRAIN_LEVELS, generatedChunkSource, generatedDimensionChunkSource, NoiseSeed, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { applyBonusChestPlan, bonusChestPlan, initializeBonusChest, surfaceYForColumn } from '../apps/web/bonus-chest'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
+import { locateNewWorldSpawn } from '../apps/web/entrypoints/host-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { EMPTY_ENTITY_ROSTERS } from '../apps/web/session-persistence'
 
 const createSession = async (seed: number, enabled: boolean, loaded = false, serverSeed?: number) => Result.getOrThrow(await initializeSessionWorld({
   loadedSession: loaded ? Option.some({ state: { seed, entities: EMPTY_ENTITY_ROSTERS } }) : Option.none(),
   initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: enabled, serverSeed,
-  loadSavedChunks: async () => ({ chunks: [] }),
-  makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
+  loadSavedChunks: async () => {},
+  locateNewWorldSpawn,
+  // As the host does, a loaded world keeps its spawn column instead of searching for one again.
+  makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension, ...(loaded ? { spawnX: 0.5, spawnZ: 0.5 } : {}) })),
   restoreEntities: () => {},
   snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
   droppedItemLifetime: createDroppedItemLifetimeTracker(),
@@ -22,8 +25,19 @@ const createSession = async (seed: number, enabled: boolean, loaded = false, ser
   droppedItemMetadataFromBehaviour: () => ({}),
 }))
 
+/** Neither source keeps its chunks, and generating one dominates this file's run time. */
+const readOnce = (source: ChunkSource) => {
+  const chunks = new Map<string, Promise<Effect.Success<ReturnType<ChunkSource>>>>()
+  return (coord: ChunkCoord) => {
+    const key = `${String(coord.cx)},${String(coord.cz)}`
+    const chunk = chunks.get(key) ?? Effect.runPromise(source(coord))
+    chunks.set(key, chunk)
+    return chunk
+  }
+}
+
 describe('bonus chest', () => {
-  it.each([0, 1, 3])('places and preserves a bonus chest for seed %i', async (seed) => {
+  it.each([0, 1, 3, 7])('places and preserves a bonus chest for seed %i', async (seed) => {
     const session = await createSession(seed, true)
     const pose = await Effect.runPromise(session.world.player.pose)
     const spawn = { x: BlockAxis(Math.floor(pose.feetPosition.x)), z: BlockAxis(Math.floor(pose.feetPosition.z)) }
@@ -54,37 +68,39 @@ describe('bonus chest', () => {
     await Effect.runPromise(reloaded.world.inventory.restoreContainerStorage(saved))
     expect(reloaded.bonusChest).toEqual(Option.none())
     expect(await Effect.runPromise(reloaded.world.inventory.containerSnapshotAt('overworld', position))).toEqual(afterTaking)
-    const original = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(chunkCoordOfBlock(position)))
+    const readGenerated = readOnce(generatedChunkSource(NoiseSeed(seed)))
+    const original = await readGenerated(chunkCoordOfBlock(position))
     const localX = ((position.x % 16) + 16) % 16
     const localZ = ((position.z % 16) + 16) % 16
     const atChest = BlockId(original.blocks[blockIndex(localX, position.y, localZ)] ?? 0)
     const belowChest = BlockId(original.blocks[blockIndex(localX, position.y - 1, localZ)] ?? 0)
     expect(Result.getOrThrow(capabilitiesOfBlockId(atChest)).replaceable).toBe(true)
     expect(Result.getOrThrow(capabilitiesOfBlockId(belowChest)).validSpawnSurface).toBe(true)
-    const source = session.chunkSourceFor('overworld')
+    const readSession = readOnce(session.chunkSourceFor('overworld'))
     const netherSource = session.chunkSourceFor('nether')
     const markerCoord = chunkCoordOfBlock(position)
     const nether = await Effect.runPromise(netherSource(markerCoord))
-    const base = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(markerCoord))
+    const base = await Effect.runPromise(generatedDimensionChunkSource(NoiseSeed(seed), 'nether')(markerCoord))
     expect(nether.blocks).toEqual(base.blocks)
     for (const placement of plan.blocks) {
       const coord = chunkCoordOfBlock(blockPosition(placement.x, placement.y, placement.z))
-      const chunk = await Effect.runPromise(source(coord))
+      const chunk = await readSession(coord)
       const x = ((placement.x % 16) + 16) % 16
       const z = ((placement.z % 16) + 16) % 16
       expect(chunk.blocks[blockIndex(x, placement.y, z)]).toBe(placement.block)
       expect(chunk.blocks[blockIndex(x, placement.y - 1, z)]).not.toBe(0)
-      const generated = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(coord))
+      const generated = await readGenerated(coord)
       expect(placement.y).toBe(surfaceYForColumn((y) => generated.blocks[blockIndex(x, y, z)] ?? 0) + 1)
       expect(placement.y - 1).toBeGreaterThanOrEqual(DEFAULT_TERRAIN_LEVELS.seaLevel)
     }
     expect(bonusChestPlan(seed, spawn)).toEqual(Option.some(plan))
   })
 
-  it.each([20260728, 8675309])('creates a world without a bonus plan for seed %i', async (seed) => {
+  it.each([12, 36])('creates a world without a bonus plan for seed %i', async (seed) => {
     const session = Result.getOrThrow(await initializeSessionWorld({
       loadedSession: Option.none(), initialDimension: 'overworld', worldSeed: seed, bonusChestEnabled: true,
       loadSavedChunks: async () => { throw new Error('unexpected save load') },
+      locateNewWorldSpawn,
       makeWorld: ({ seed: activeSeed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld({ seed: activeSeed, chunkSource, dimension })),
       restoreEntities: () => {},
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),

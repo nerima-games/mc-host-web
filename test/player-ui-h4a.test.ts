@@ -1,13 +1,15 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hudViewModel, type DomNode } from '@nerima-games/mx-ui'
-import { Result } from 'effect'
-import { EnchantmentLevel, MonotonicTimeSecs, position, PositionAxis } from '@nerima-games/mc-kernel'
+import { Deferred, Effect, Fiber, Result } from 'effect'
+import { EnchantmentLevel, MonotonicTimeSecs, position, PositionAxis, WorldId } from '@nerima-games/mc-kernel'
 import {
   DamageCause,
   emptyPlayerStorage,
   EntityHealthPoints,
   ExhaustionAmount,
+  makeWorldCommitCoordinator,
+  PlayerServiceSnapshotSchema,
   FoodSaturation,
   FoodTimerSecs,
   HungerPoints,
@@ -16,11 +18,18 @@ import {
   type PlayerStorage,
   type Vitals,
 } from '@nerima-games/mc-sim'
-import type { EnchantedItem } from '@nerima-games/mx-gameplay'
-import type { DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
-import { StorageError } from '@nerima-games/mc-save'
+import {
+  GAMEPLAY_ENTITIES_OWNER_ID,
+  GAMEPLAY_PLAYER_OWNER_ID,
+  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  GAMEPLAY_VITALS_OWNER_ID,
+  gameplayOwnerRegistrations,
+  makeInMemoryWorld,
+  type EnchantedItem,
+  type MobBehaviour,
+} from '@nerima-games/mx-gameplay'
+import { droppedItemComponentsOf, type DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
 import { DEFAULT_PLAYER_SETTINGS } from '../apps/web/settings'
-import { SESSION_SAVE_FAILURE_MESSAGE, SESSION_SAVE_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-save-coordinator'
 
 const mocks = vi.hoisted(() => ({ hudViewModel: vi.fn() }))
 
@@ -38,6 +47,7 @@ import {
   type H4aDeathContext,
 } from '../apps/web/player-ui-h4a'
 import { createPointerStateController, POINTER_COOLDOWN_MS } from '../apps/web/pointer-state'
+import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
 class FakeElement {
   value = ''
@@ -113,7 +123,11 @@ const emit = (target: FakeElement, type: string, event: Event): void => {
   else listener?.handleEvent(event)
 }
 
-const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETTINGS = DEFAULT_PLAYER_SETTINGS) => {
+const makePauseMenu = (
+  locked = true,
+  playerSettings: typeof DEFAULT_PLAYER_SETTINGS = DEFAULT_PLAYER_SETTINGS,
+  readCanPause?: () => boolean,
+) => {
   const timers: Array<{ at: number; run: () => void; live: boolean }> = []
   let now = 0
   const pointer = createPointerStateController((run, ms) => {
@@ -157,9 +171,8 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
     settingsVisible = true
     settingsReturnFocus = returnFocusTo
   })
-  const requestFlush = vi.fn<() => Promise<void>>().mockResolvedValue()
-  const drainSettingsWrites = vi.fn<() => Promise<void>>().mockResolvedValue()
-  const assign = vi.fn()
+  const quit = { start: vi.fn(), dispose: vi.fn() }
+  const refuseUnsavedQuit = vi.fn<() => boolean>().mockReturnValue(false)
   // The real settings view's close() hides the dialog, calls its onClose, which
   // the host wires to closeSettings, and then restores focus.
   const closeSettings = (): void => {
@@ -170,11 +183,10 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
   }
   const menu = installPlayerPauseMenu({
     document, parent, canvas, gameShell,
-    window: { location: { assign } },
     deferToFrameBoundary: (work) => { deferred.push(work) },
     getPaused: () => paused,
     setPaused,
-    canPause: () => canPause,
+    canPause: readCanPause ?? (() => canPause),
     clearGameplayInput,
     settingsView: { isOpen: () => settingsVisible, open: onOpenSettings, close: closeSettings },
     getPlayerSettings: () => playerSettings,
@@ -190,13 +202,13 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
     resetBowUse: () => order.push('reset-bow'),
     renderCrosshair: () => order.push('crosshair'),
     syncTouchControls: () => order.push('touch'),
-    requestFlush,
-    drainSettingsWrites,
+    quit,
+    refuseUnsavedQuit,
     onFailure,
   })
   return {
     menu, pointer, advance, document, parent, canvas, body, gameShell, order,
-    clearGameplayInput, setPaused, onFailure, onOpenSettings, requestFlush, drainSettingsWrites, assign,
+    clearGameplayInput, setPaused, onFailure, onOpenSettings, refuseUnsavedQuit, quit,
     getPaused: () => paused,
     getFocused: () => focused,
     setCanPause: (next: boolean) => { canPause = next },
@@ -214,7 +226,6 @@ const makePauseMenu = (locked = true, playerSettings: typeof DEFAULT_PLAYER_SETT
       return event
     },
     errorText: () => parent.children[0]?.children.at(-1)?.textContent,
-    errorRole: () => parent.children[0]?.children.at(-1)?.getAttribute('role'),
   }
 }
 
@@ -230,16 +241,14 @@ describe('pointer lock pause menu', () => {
     expect(state.onFailure).not.toHaveBeenCalled()
   })
 
-  it('commits the pause before the overlay is visible so Save and Quit right after Escape is handled', async () => {
+  it('commits the pause before the overlay is visible so Save and Quit right after Escape is handled', () => {
     const state = makePauseMenu()
     state.menu.handleEscape()
     expect(state.getPaused()).toBe(true)
     expect(state.parent.hidden).toBe(false)
     expect(state.setPaused).toHaveBeenCalledExactlyOnceWith(true)
     state.click('save-and-quit')
-    expect(state.requestFlush).toHaveBeenCalledOnce()
-    expect(state.drainSettingsWrites).toHaveBeenCalledOnce()
-    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    expect(state.quit.start).toHaveBeenCalledOnce()
   })
 
   it('opens the host settings dialog from Options without waiting for a frame', () => {
@@ -279,6 +288,44 @@ describe('pointer lock pause menu', () => {
     expect(state.setPaused).toHaveBeenCalledExactlyOnceWith(true)
     expect(state.clearGameplayInput).toHaveBeenCalledOnce()
     expect(state.parent.findAction('resume').attributes.has('hidden')).toBe(false)
+  })
+
+  it('pauses on a lock loss that arrives while a frame holds the world commit permit', async () => {
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: WorldId('pause-lock-loss-test'),
+      owners: gameplayOwnerRegistrations(),
+    }))
+    const view = await Effect.runPromise(makeOwnerBackedWorld({
+      coordinator,
+      world: await Effect.runPromise(makeInMemoryWorld<MobBehaviour>()),
+      ownerIds: {
+        player: GAMEPLAY_PLAYER_OWNER_ID,
+        playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+        vitals: GAMEPLAY_VITALS_OWNER_ID,
+        entities: GAMEPLAY_ENTITIES_OWNER_ID,
+      },
+    }))
+    // The host's canPause.
+    const state = makePauseMenu(true, DEFAULT_PLAYER_SETTINGS, () => Effect.runSync(view.syncedVitals).healthPoints > 0)
+    const reached = Effect.runSync(Deferred.make<void>())
+    const resume = Effect.runSync(Deferred.make<void>())
+    const held = Effect.runFork(coordinator.commitFromSnapshot(
+      GAMEPLAY_PLAYER_OWNER_ID,
+      PlayerServiceSnapshotSchema,
+      () => Effect.andThen(
+        Deferred.succeed(reached, undefined),
+        Effect.andThen(Deferred.await(resume), Effect.fail('released')),
+      ),
+    ))
+    await Effect.runPromise(Deferred.await(reached))
+
+    state.document.pointerLockElement = null
+    expect(() => state.lockChanged()).not.toThrow()
+
+    Effect.runSync(Deferred.succeed(resume, undefined))
+    await Effect.runPromise(Fiber.await(held))
+    state.frame()
+    expect(state.getPaused()).toBe(true)
   })
 
   it('ignores initial unlocked state and intentional modal or death unlocks', () => {
@@ -474,11 +521,16 @@ describe('pointer lock pause menu', () => {
     expect(state.onOpenSettings).toHaveBeenCalledOnce()
     state.closeSettings()
     state.click('save-and-quit')
-    expect(state.requestFlush).toHaveBeenCalledOnce()
+    expect(state.quit.start).toHaveBeenCalledOnce()
+    // The world is being saved behind the quit screen, so Escape must not resume it.
     state.menu.handleEscape()
     state.frame()
-    expect(state.getPaused()).toBe(false)
+    expect(state.getPaused()).toBe(true)
     expect(state.canvas.requestPointerLock).not.toHaveBeenCalled()
+    state.menu.handleEscape()
+    state.frame()
+    state.click('save-and-quit')
+    expect(state.quit.start).toHaveBeenCalledOnce()
   })
 
   it('traps Tab at the first and last pause actions and leaves interior navigation native', () => {
@@ -546,97 +598,98 @@ describe('pointer lock pause menu', () => {
     expect(state.getPaused()).toBe(false)
   })
 
-  it('waits for both save queues, prevents duplicate quit, and skips the busy action in the focus trap', async () => {
+  it('starts quitting once and leaves Escape and Tab to the quit screen', () => {
     const state = makePauseMenu(false)
-    const worldSave = Promise.withResolvers<void>()
-    const settingsSave = Promise.withResolvers<void>()
-    state.requestFlush.mockReturnValueOnce(worldSave.promise)
-    state.drainSettingsWrites.mockReturnValueOnce(settingsSave.promise)
     state.menu.handleEscape()
     state.frame()
     state.click('save-and-quit')
     state.click('save-and-quit')
-    expect(state.requestFlush).toHaveBeenCalledOnce()
-    expect(state.drainSettingsWrites).toHaveBeenCalledOnce()
+    expect(state.quit.start).toHaveBeenCalledOnce()
     const quit = state.parent.findAction('save-and-quit')
     expect(quit.getAttribute('aria-busy')).toBe('true')
     expect(quit.hasAttribute('disabled')).toBe(true)
+    expect(state.parent.inert).toBe(true)
     state.parent.findAction('resume').focus()
-    state.tab(true)
-    expect(state.getFocused()).toBe(state.parent.findAction('settings'))
-    worldSave.resolve()
-    await Promise.resolve()
-    expect(state.assign).not.toHaveBeenCalled()
-    settingsSave.resolve()
-    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
-    expect(quit.hasAttribute('aria-busy')).toBe(false)
-    expect(quit.hasAttribute('disabled')).toBe(false)
-  })
-
-  it('keeps the world paused after a failed save and allows a successful retry', async () => {
-    const state = makePauseMenu(false)
-    const cause = new StorageError({ operation: 'put', key: 'mc-compose/session/w/head' })
-    state.requestFlush.mockRejectedValueOnce(cause)
+    expect(state.tab(true).defaultPrevented).toBe(false)
     state.menu.handleEscape()
     state.frame()
-    state.click('save-and-quit')
-    await vi.waitFor(() => expect(state.onFailure).toHaveBeenCalledExactlyOnceWith({ _tag: 'PauseSaveQuitFailure', cause: [cause] }))
-    expect(state.errorText()).toBe(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
-    expect(state.errorRole()).toBe('alert')
     expect(state.getPaused()).toBe(true)
-    expect(state.assign).not.toHaveBeenCalled()
-    expect(state.parent.findAction('save-and-quit').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('takes no input for the pause menu while held, and stays paused once released', () => {
+    const state = makePauseMenu()
+    const release = state.menu.hold()
+    const other = state.menu.hold()
+    expect(state.getPaused()).toBe(true)
+    expect(state.parent.inert).toBe(true)
+    expect(state.document.exitPointerLock).toHaveBeenCalledOnce()
+
+    state.click('resume')
+    state.frame()
+    state.menu.handleEscape()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+    expect(state.canvas.requestPointerLock).not.toHaveBeenCalled()
+    // Tab is left to the screen that covers the game.
+    expect(state.tab().defaultPrevented).toBe(false)
+
+    release()
+    release()
+    expect(state.parent.inert).toBe(true)
+    other()
+    expect(state.parent.inert).toBe(false)
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('drops a resume that is still waiting for pointer lock when quitting starts', () => {
+    const state = makePauseMenu()
+    state.menu.handleEscape()
+    state.frame()
+    state.click('resume')
     state.click('save-and-quit')
-    await vi.waitFor(() => expect(state.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    state.document.pointerLockElement = state.canvas
+    state.lockChanged()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+    expect(state.document.exitPointerLock).toHaveBeenCalled()
+  })
+
+  it('keeps a session held when a resume was already on its way', () => {
+    const state = makePauseMenu(false)
+    state.menu.handleEscape()
+    state.click('resume')
+    state.menu.hold()
+    state.frame()
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('closes settings and keeps the menu closed to input when a hold begins', () => {
+    const state = makePauseMenu(false)
+    state.menu.handleEscape()
+    state.click('settings')
+    state.menu.hold()
+    expect(state.parent.inert).toBe(true)
+    expect(state.getPaused()).toBe(true)
+  })
+
+  it('shows why a hold paused the session until it is released', () => {
+    const state = makePauseMenu()
+    const release = state.menu.hold('restoring-display')
+    expect(state.errorText()).toBe('画面を復元しています')
+    release()
     expect(state.errorText()).toBe('')
   })
 
-  it('keeps the settings message when only the settings drain fails', async () => {
+  it('neither quits nor covers the menu when the host refuses a quit that would discard the world', () => {
     const state = makePauseMenu(false)
-    const cause = new Error('settings write failed')
-    state.drainSettingsWrites.mockRejectedValueOnce(cause)
+    state.refuseUnsavedQuit.mockReturnValue(true)
     state.menu.handleEscape()
     state.frame()
-    state.click('save-and-quit')
-    await vi.waitFor(() => expect(state.onFailure).toHaveBeenCalledExactlyOnceWith({ _tag: 'PauseSaveQuitFailure', cause: [cause] }))
-    expect(state.errorText()).toBe('Save failed. Your world is still open; please try again.')
-    expect(state.assign).not.toHaveBeenCalled()
-  })
 
-  it('names both failed writes, the world save first, and passes both reasons on', async () => {
-    const state = makePauseMenu(false)
-    const sessionCause = new Error('unclassified world save failure')
-    const settingsCause = new Error('settings write failed')
-    state.requestFlush.mockRejectedValueOnce(sessionCause)
-    state.drainSettingsWrites.mockRejectedValueOnce(settingsCause)
-    state.menu.handleEscape()
-    state.frame()
     state.click('save-and-quit')
-    await vi.waitFor(() => expect(state.onFailure).toHaveBeenCalledExactlyOnceWith({
-      _tag: 'PauseSaveQuitFailure',
-      cause: [sessionCause, settingsCause],
-    }))
-    expect(state.errorText()).toBe(`${SESSION_SAVE_FAILURE_MESSAGE} Save failed. Your world is still open; please try again.`)
-    expect(state.assign).not.toHaveBeenCalled()
-  })
 
-  it('stays busy after a world save failure until the settings drain settles', async () => {
-    const state = makePauseMenu(false)
-    const worldSave = Promise.withResolvers<void>()
-    const settingsSave = Promise.withResolvers<void>()
-    state.requestFlush.mockReturnValueOnce(worldSave.promise)
-    state.drainSettingsWrites.mockReturnValueOnce(settingsSave.promise)
-    state.menu.handleEscape()
-    state.frame()
-    state.click('save-and-quit')
-    const quit = state.parent.findAction('save-and-quit')
-    worldSave.reject(new StorageError({ operation: 'put', key: 'mc-compose/session/w/head' }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(quit.getAttribute('aria-busy')).toBe('true')
-    expect(state.onFailure).not.toHaveBeenCalled()
-    settingsSave.resolve()
-    await vi.waitFor(() => expect(quit.hasAttribute('aria-busy')).toBe(false))
-    expect(state.errorText()).toBe(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
+    expect(state.refuseUnsavedQuit).toHaveBeenCalledOnce()
+    expect(state.quit.start).not.toHaveBeenCalled()
   })
 
   it('removes listeners and cancels queued transitions on destroy', () => {
@@ -648,6 +701,7 @@ describe('pointer lock pause menu', () => {
     state.lockChanged()
     state.menu.handleEscape()
     expect(state.setPaused).not.toHaveBeenCalled()
+    expect(state.quit.dispose).toHaveBeenCalledOnce()
   })
 })
 
@@ -796,6 +850,7 @@ describe('H4a player UI', () => {
     const setDeathDropDimension = vi.fn()
     const markSessionDirty = vi.fn()
     const recordDeathSite = vi.fn()
+    const recordDeathSummary = vi.fn()
 
     handleLocalPlayerDeath({
       getPlayerPosition: () => deathPosition,
@@ -817,8 +872,15 @@ describe('H4a player UI', () => {
       setDeathDropDimension,
       markSessionDirty,
       recordDeathSite,
+      getExperienceLevel: () => 4,
+      recordDeathSummary,
     })
 
+    expect(recordDeathSummary).toHaveBeenCalledExactlyOnceWith({
+      items: spawnedDrops.reduce((total, drop) => total + drop.count, 0),
+      kinds: new Set(spawnedDrops.map((drop) => drop.item)).size,
+      lostLevels: 4,
+    })
     expect(spawnedDrops).toStrictEqual([
       {
         item: 'diamond_pickaxe',
@@ -826,6 +888,7 @@ describe('H4a player UI', () => {
         at: { x: 4.5, y: 65, z: -2.25 },
         durability: { current: 1500, max: 1561 },
         eligibleFromFrame: 41,
+        ...droppedItemComponentsOf(Result.getOrThrow(itemStack('diamond_pickaxe', 1))),
       },
       {
         item: 'stone',
@@ -833,6 +896,7 @@ describe('H4a player UI', () => {
         at: { x: 4.5, y: 65, z: -2.25 },
         durability: null,
         eligibleFromFrame: 41,
+        ...droppedItemComponentsOf(Result.getOrThrow(itemStack('stone', 1))),
       },
     ])
     expect([...droppedItemMetadata.entries()]).toStrictEqual([

@@ -15,9 +15,8 @@ type HostPreviewContext = {
   readonly frameBoundary: FrameBoundary<never>
   readonly inbound: MultiplayerStages['multiplayerInboundStage']
   readonly outbound: MultiplayerStages['multiplayerOutboundStage']
-  readonly drainMultiplayerInbound: () => void
+  readonly drainMultiplayerInbound: () => Effect.Effect<void>
   readonly drainCraftingInbound: () => void
-  readonly drainBrewingInbound: () => void
   readonly drainAnvilInbound: () => void
   readonly drainEnchantingInbound: () => void
   readonly drainPlayerDamageInbound: () => void
@@ -36,6 +35,13 @@ type HostPreviewContext = {
   readonly disposeRuntime: () => void
 }
 
+// The preview only logs a failed frame before it stops the loop, which would
+// leave a frozen game with no screen. An interrupt is the preview stopping.
+export const reportFrameFailure = <A, E>(frame: Effect.Effect<A, E>, failBoot: HostBootFailure): Effect.Effect<A, E> =>
+  frame.pipe(Effect.tapCause((cause) => Effect.sync(() => {
+    if (!Cause.hasInterruptsOnly(cause)) failBoot('a frame failed', Cause.squash(cause))
+  })))
+
 export const startHostPreview = async (context: HostPreviewContext): Promise<() => Promise<void>> => {
   const preview = Effect.runSync(makeBrowserPreview({
     container: context.container,
@@ -49,9 +55,8 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
         if (inbound !== undefined && outbound !== undefined) {
           context.frameBoundary.enqueue(Effect.gen(function* () {
             yield* inbound.run(DeltaTimeSecs(0)).pipe(Effect.provide(BrowserClockLayer))
-            context.drainMultiplayerInbound()
+            yield* context.drainMultiplayerInbound()
             context.drainCraftingInbound()
-            context.drainBrewingInbound()
             context.drainAnvilInbound()
             context.drainEnchantingInbound()
             context.drainPlayerDamageInbound()
@@ -80,7 +85,7 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
         document.body.setAttribute('data-mc-compose-boot', 'stopped')
       })
       return {
-        frame: () => context.tick,
+        frame: () => reportFrameFailure(context.tick, context.failBoot),
         stop: Effect.sync(() => {
           context.frameBoundary.close()
           window.clearInterval(hiddenNetworkPump)

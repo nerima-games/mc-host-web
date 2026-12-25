@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { AIR_BLOCK_ID, BlockAxis, ChunkAxis, QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, blockPosition, chunkCoord } from '@nerima-games/mc-kernel'
 import { makeBrewingService, makeTimeService, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
@@ -21,14 +21,15 @@ const fixture = async (enabled: boolean) => {
   const gameplayState = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
   const commit = { coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, cropOwnerId: GAMEPLAY_CROPS_OWNER_ID, droppedItemsOwnerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, entitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID, statusEffectsOwnerId: GAMEPLAY_STATUS_EFFECTS_OWNER_ID, villagerTradesOwnerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID, brewingOwnerId: GAMEPLAY_BREWING_OWNER_ID, brewingService: await Effect.runPromise(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID)) }
   let swimming = initialPlayerSwimmingRuntimeState()
-  const namespaces = makeDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold: createScreensFlushHold(), setPointerState: () => {}, setLanguage: () => {}, freeze: () => {}, unfreeze: () => {}, chunkStore, gameplayState, commit, getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next }, atFrameBoundaryEffect: (work) => work, markSessionDirty: () => {}, renderPlayerUi: () => {} })
+  const markRedstoneDirty = vi.fn()
+  const namespaces = makeDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold: createScreensFlushHold(), saveHold: createScreensFlushHold('holdSave'), setPointerState: () => {}, setLanguage: () => {}, freeze: () => {}, unfreeze: () => {}, markRedstoneDirty, chunkStore, gameplayState, commit, getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next }, atFrameBoundaryEffect: (work) => work, markSessionDirty: () => {}, renderPlayerUi: () => {} })
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
   const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
   installQaDispatch(target, bridge)
   const transport = target[QA_GLOBAL_KEY]
   if (!transport) throw new Error('missing transport')
   const dispatch = (name: string, input: unknown) => transport.dispatch(Schema.decodeUnknownSync(QaNamespaceNameSchema)('world.debug'), Schema.decodeUnknownSync(QaOperationNameSchema)(name), input)
-  return { world, time, chunkStore, gameplayState, commit, transport, dispatch }
+  return { markRedstoneDirty, world, time, chunkStore, gameplayState, commit, transport, dispatch }
 }
 
 describe('world.debug', () => {
@@ -50,6 +51,7 @@ describe('world.debug', () => {
       await run('setBlock', { block, x: 1, y: 10, z: 1 })
       expect(Effect.runSync(f.chunkStore.getBlock(position))).toMatchObject({ block: Option.getOrThrow(blockIdOf(block)) })
     }
+    expect(f.markRedstoneDirty, 'the repeated block writes nothing').toHaveBeenCalledTimes(2)
     const pose = Effect.runSync(f.world.player.pose)
     await run('spawn', { kind: 'zombie', x: 1, y: 0, z: 0 })
     expect(Effect.runSync(f.world.entities.snapshot).entities).toMatchObject([{ kind: 'zombie', feetPosition: { x: pose.feetPosition.x + 1, y: pose.feetPosition.y, z: pose.feetPosition.z } }])
@@ -57,6 +59,13 @@ describe('world.debug', () => {
     await run('setStatusEffects', effects)
     expect(Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))).toMatchObject(effects)
     expect(f.transport.stateChangingQaCommands).toBe(8)
+  })
+  it('spawns entities that have no behaviour', async () => {
+    const f = await fixture(true)
+    for (const kind of ['tnt', 'arrow', 'eye_of_ender']) {
+      expect(await f.dispatch('spawn', { kind, x: 0, y: 0, z: 0 })).toMatchObject({ _tag: 'Success', value: { kind, id: expect.any(String) } })
+    }
+    expect(Effect.runSync(f.world.entities.snapshot).entities.map(({ kind }) => kind)).toEqual(['tnt', 'arrow', 'eye_of_ender'])
   })
   it('rejects invalid inputs without changing the world', async () => {
     const f = await fixture(true)

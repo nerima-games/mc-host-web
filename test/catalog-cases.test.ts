@@ -146,7 +146,6 @@ describe('verification catalog cases', () => {
     for (const id of Object.keys(SPEC_DOES_NOT_COVER)) {
       expect(catalog.cases.find((item) => item.id === id)?.specs).toEqual([])
     }
-    expect(catalog.cases.some((item) => item.specs.includes('movement-jump-sprint'))).toBe(false)
   })
 
   it('has every spec that calls catalogTags take its test from the measuring fixture', () => {
@@ -154,6 +153,20 @@ describe('verification catalog cases', () => {
       const text = readFileSync(file, 'utf8')
       if (!text.includes('catalogTags(')) continue
       expect({ file, measured: /import \{[^}]*\btest\b[^}]*\} from '\.\/catalog\/cases\/measured'/.test(text) }).toEqual({ file, measured: true })
+      expect({ file, playwright: /import \{[^}]*\btest\b[^}]*\} from '@playwright\/test'/.test(text) }).toEqual({ file, playwright: false })
+    }
+  })
+
+  // One passing test without the fixture has no QA count, and the converter then publishes nothing.
+  it('has every tagged catalog executor take its test from the measuring fixture', () => {
+    const tagged = readdirSync('e2e/catalog/exec', { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => join('e2e/catalog/exec', name))
+      .filter((file) => /@catalog:|catalogTags\(/.test(readFileSync(file, 'utf8')))
+    expect(tagged.length).toBeGreaterThan(0)
+    for (const file of tagged) {
+      const text = readFileSync(file, 'utf8')
+      expect({ file, measured: /import \{[^}]*\btest\b(?! as)[^}]*\} from '(\.\.\/)+cases\/measured(\.ts)?'/.test(text) }).toEqual({ file, measured: true })
       expect({ file, playwright: /import \{[^}]*\btest\b[^}]*\} from '@playwright\/test'/.test(text) }).toEqual({ file, playwright: false })
     }
   })

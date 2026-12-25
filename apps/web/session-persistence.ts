@@ -8,6 +8,8 @@ import {
   encodeSave,
   isFromFuture,
   loadFrom,
+  saveBatchEntry,
+  type StorageMutation,
   loadRetainedRevision,
   SaveDecodeError,
   SaveEnvelopeSchema,
@@ -17,8 +19,6 @@ import {
   defineFormat,
   SaveFormatVersion,
   validateSaveEnvelope,
-  writeRevisionedSave,
-  writeRevisionedSaveWithCheckpoint,
   type RevisionStorage,
   type SaveEnvelope,
   type SaveFormat,
@@ -64,10 +64,12 @@ import {
 } from '@nerima-games/mc-sim'
 import {
   CHUNK_FORMAT,
+  NoiseSeed,
   chunkSnapshotOf,
   type ChunkSource,
   type ChunkStoreApi,
   type ChunkWithBlockStates,
+  type ReadonlyChunkWithBlockStates,
   type Dimension,
 } from '@nerima-games/mc-worldgen'
 import {
@@ -86,10 +88,21 @@ import {
   type StatusEffectState,
   type VillagerProfession,
   type VillagerTradeState,
+  type SurvivalDifficulty,
 } from '@nerima-games/mx-gameplay'
 
+import { browserClock } from './clock'
+import {
+  makeSessionTerrainSources,
+  protectedTerrainChunks,
+  reconcileTerrainMigrationState,
+  restoreDimensionTerrain,
+} from './session-restoration'
+
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 19
+export const SESSION_FORMAT_VERSION = 22
+// The first version whose Nether and End terrain comes from their own generators.
+const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
 // Effect 4 runs a schema's checks on encode as well as decode, so a plain
 // `check` keeps the old "validate before encoding too" guarantee.
@@ -228,6 +241,29 @@ const restoreHostileMobBehaviour = (behaviour: unknown): unknown => {
   return { ...record, behaviour: record['behaviour'] === null ? undefined : record['behaviour'] }
 }
 
+// A dropped item's `itemComponents` is saved the way a carried stack's
+// `components` is, through `LegacyItemStackSchema`. `customName` and
+// `enchantments` are fields of the behaviour itself, and the dropped item guard
+// rejects them inside `itemComponents`.
+const withoutSpawnFields = <Components extends object>(
+  components: Components & { readonly customName?: unknown; readonly enchantments?: unknown },
+) => {
+  const { customName: _customName, enchantments: _enchantments, ...itemComponents } = components
+  return itemComponents
+}
+
+// A session's rosters are decoded again when its world is built, so this must
+// also accept what it returned.
+const decodeDroppedItemComponents = (item: string, count: number, itemComponents: unknown) =>
+  Result.map(
+    Schema.decodeUnknownResult(LegacyItemStackSchema)({
+      item,
+      count,
+      components: { ...asRecord(itemComponents), customName: null, enchantments: null },
+    }),
+    (stack) => withoutSpawnFields(stack.components),
+  )
+
 const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): unknown => {
   if (kind !== 'dropped_item') return behaviour
   const drop = asRecord(behaviour)
@@ -251,6 +287,11 @@ const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): un
   })
   if (!enchantedItem.ok || (enchantedItem.value.durability !== null && count !== 1)) return behaviour
 
+  const itemComponents = drop['itemComponents'] === undefined
+    ? undefined
+    : decodeDroppedItemComponents(item, count, drop['itemComponents'])
+  if (itemComponents !== undefined && Result.isFailure(itemComponents)) return behaviour
+
   const customName = drop['customName']
   return {
     _tag: 'DroppedItem',
@@ -261,6 +302,7 @@ const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): un
     // that dropped the item, and the new session counts from 0 again. It only
     // ever held a one-tick grace, so a restored drop is pickable at once.
     ...(typeof customName === 'string' && customName.trim().length > 0 ? { customName } : {}),
+    ...(itemComponents === undefined ? {} : { itemComponents: itemComponents.success }),
     enchantments: enchantedItem.value.enchantments.map((enchantment) => ({ ...enchantment })),
     elapsedSecs: persistedItemDropLifetime(drop).elapsedSecs,
   }
@@ -559,6 +601,23 @@ const encodeHostileMobBehaviour = (behaviour: unknown): unknown => {
   return { ...record, behaviour: record['behaviour'] ?? null }
 }
 
+// The opposite of `decodeDroppedItemComponents`. An item's default components
+// are not written; a save without the field reads as the defaults.
+const encodeDroppedItemComponents = (behaviour: unknown): unknown => {
+  const record = asRecord(behaviour)
+  if (record === undefined || record['_tag'] !== 'DroppedItem') return behaviour
+  const { itemComponents, ...saved } = record
+  if (itemComponents === undefined) return saved
+  const encoded = Schema.encodeUnknownResult(LegacyItemStackSchema)({
+    item: saved['item'],
+    count: saved['count'],
+    components: { ...asRecord(itemComponents), customName: undefined, enchantments: undefined },
+  })
+  if (Result.isFailure(encoded)) return behaviour
+  const components = asRecord(asRecord(encoded.success)?.['components'])
+  return components === undefined ? saved : { ...saved, itemComponents: withoutSpawnFields(components) }
+}
+
 const encodePersistedEntityRosters = (rosters: unknown): unknown => {
   if (rosters === null || typeof rosters !== 'object') return rosters
   const encodeRoster = (roster: unknown): unknown => {
@@ -571,7 +630,7 @@ const encodePersistedEntityRosters = (rosters: unknown): unknown => {
       entities: entities.map((entity: unknown) => {
         if (entity === null || typeof entity !== 'object') return entity
         const entityRecord = entity as Record<string, unknown>
-        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(entityRecord['behaviour']) ?? null }
+        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(encodeDroppedItemComponents(entityRecord['behaviour'])) ?? null }
       }),
     }
   }
@@ -883,9 +942,14 @@ export const normalizeWorldName = (name: string): string | undefined => {
     : undefined
 }
 
+export type SessionDifficulty = SurvivalDifficulty
+
+export const SESSION_DIFFICULTIES: readonly ['peaceful', 'easy', 'normal', 'hard'] = ['peaceful', 'easy', 'normal', 'hard']
+
 export type SessionMetadata = {
   readonly name: string
   readonly mode: SessionMode
+  readonly difficulty: SessionDifficulty
 }
 
 export type SessionHead = {
@@ -914,6 +978,7 @@ const SessionHeadSchema = Schema.Struct({
         ? undefined
         : `World name must be normalized and at most ${String(MAX_WORLD_NAME_LENGTH)} characters`)),
     mode: Schema.Literals(['survival', 'creative']),
+    difficulty: Schema.Literals(SESSION_DIFFICULTIES),
   }),
   state: SessionStateSchema,
   chunks: Schema.Array(ChunkManifestEntrySchema),
@@ -1132,24 +1197,43 @@ const SESSION_V18_MIGRATION: SaveFormatMigration = {
   ),
 }
 
+const SESSION_V19_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(19),
+  // The head's shape is unchanged; `openSession` rebuilds the terrain.
+  migrate: Result.succeed,
+}
+
+// Worlds saved before v21 were all played on normal.
+const SESSION_V20_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(20),
+  migrate: (payload) => Result.flatMap(
+    Schema.decodeUnknownResult(Schema.StructWithRest(Schema.Struct({ metadata: Schema.Record(Schema.String, Schema.Unknown) }), V17Rest))(payload),
+    (head) => Result.succeed({ ...head, metadata: { ...head.metadata, difficulty: 'normal' } }),
+  ),
+}
+
+const SESSION_V21_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(21),
+  // Every key of a v21 manifest names the head's own revision, which v22 still
+  // accepts. The version keeps a v21 build from reading mixed revisions as damage.
+  migrate: Result.succeed,
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION],
 }))
 
-type SessionManifestErrorFields =
-  | {
-    readonly reason: 'duplicate-coordinate' | 'missing-chunk'
-    readonly dimension: Dimension
-    readonly coord: ChunkCoord
-    readonly key: string
-  }
-  // mc-save reports a collision between live and checkpoint keys by key alone.
-  | { readonly reason: 'duplicate-key'; readonly key: string }
+type SessionManifestErrorFields = {
+  readonly reason: 'duplicate-coordinate' | 'missing-chunk'
+  readonly dimension: Dimension
+  readonly coord: ChunkCoord
+  readonly key: string
+}
 
 export type SessionManifestError = YieldableError &
   SessionManifestErrorFields & { readonly _tag: 'SessionManifestError' }
@@ -1190,14 +1274,28 @@ export type SessionCorruptError = YieldableError &
 export const SessionCorruptError: new (fields: SessionCorruptErrorFields) => SessionCorruptError =
   Data.TaggedError('SessionCorruptError')
 
+type SessionTerrainMigrationErrorFields = { readonly cause: unknown }
+
+/** The terrain migration could not complete; nothing was written. */
+export type SessionTerrainMigrationError = YieldableError &
+  SessionTerrainMigrationErrorFields & { readonly _tag: 'SessionTerrainMigrationError' }
+
+export const SessionTerrainMigrationError: new (fields: SessionTerrainMigrationErrorFields) => SessionTerrainMigrationError =
+  Data.TaggedError('SessionTerrainMigrationError')
+
 export type SessionPersistenceError =
+  | SessionTerrainMigrationError
   | StorageError
   | SaveDecodeError
   | InstanceType<typeof SessionManifestError>
   | SessionIncompatibleError
   | SessionCorruptError
 
-export type SessionOpenError = StorageError | SessionIncompatibleError | SessionCorruptError
+export type SessionOpenError =
+  | StorageError
+  | SessionIncompatibleError
+  | SessionCorruptError
+  | SessionTerrainMigrationError
 
 const SESSION_KEY_PREFIX = 'mc-compose/session/'
 const SESSION_HEAD_KEY_PATTERN = /^mc-compose\/session\/([^/]+)\/head$/u
@@ -1276,8 +1374,22 @@ type SessionChunkKeys = {
   readonly checkpoint: SaveKey
 }
 
+/** The revision a live chunk key of this session names; `undefined` for any other key. */
+const revisionOfChunkKey = (sessionId: string, key: string): string | undefined => {
+  const prefix = `${sessionKeyPrefix(sessionId)}revision/`
+  if (!key.startsWith(prefix)) return undefined
+  const [encoded = ''] = key.slice(prefix.length).split('/', 1)
+  try {
+    return decodeURIComponent(encoded)
+  } catch {
+    return undefined
+  }
+}
+
 // Each manifest key must be the canonical live key of its own coordinate, so no
 // manifest reaches outside its session and every live key has a checkpoint key.
+// The revision it names is the one that last wrote the chunk, which is older
+// than the head's own when later saves left the chunk alone.
 const sessionManifestKeys = (
   sessionId: string,
   head: SessionHead,
@@ -1293,11 +1405,12 @@ const sessionManifestKeys = (
   }
   const keys: Array<SessionChunkKeys> = []
   for (const entry of head.chunks) {
-    const live = sessionChunkKey(sessionId, head.revision, entry.dimension, entry.coord)
+    const revision = revisionOfChunkKey(sessionId, entry.key) ?? head.revision
+    const live = sessionChunkKey(sessionId, revision, entry.dimension, entry.coord)
     if (entry.key !== live) {
       return Result.fail(sessionHeadDecodeError(`the manifest key "${entry.key}" is not the chunk key "${live}"`))
     }
-    keys.push({ live, checkpoint: sessionCheckpointChunkKey(sessionId, head.revision, entry.dimension, entry.coord) })
+    keys.push({ live, checkpoint: sessionCheckpointChunkKey(sessionId, revision, entry.dimension, entry.coord) })
   }
   return Result.succeed(keys)
 }
@@ -1385,8 +1498,8 @@ const chunkIncompatibility = (
     return Option.none()
   })
 
-// Hands each record saveSession already read to mc-save once instead of
-// reading it again; a write to the key drops the copy.
+// Hands each record already read to mc-save once instead of reading it again;
+// a write to the key drops the copy.
 const prefetchedStorage = <Error>(
   storage: StorageService,
   records: ReadonlyArray<readonly [SaveKey, Option.Option<SaveEnvelope>]>,
@@ -1446,39 +1559,6 @@ const sameRecord = (left: SaveEnvelope, right: SaveEnvelope): boolean =>
   left.integrity.checksum === right.integrity.checksum &&
   left.integrity.byteLength === right.integrity.byteLength
 
-type LiveChunkCopy = { readonly checkpoint: SaveKey; readonly live: Option.Option<SaveEnvelope> }
-
-/**
- * Make the checkpoint, whose head already names the live revision, a verified
- * copy of it. Each checkpoint record that is absent, fails its checksum, or
- * differs from its live record is put over its own key, chunks before the
- * head, so nothing is deleted first and no key is reused for another revision.
- * A live revision that is itself incomplete or damaged is not copied: the
- * checkpoint may then be the better copy, as mc-save's `isHealthy` rule keeps it.
- */
-const ensureCheckpointCopiesLive = (
-  storage: StorageService,
-  checkpointHeadKey: SaveKey,
-  liveHead: SaveEnvelope,
-  checkpointHead: SaveEnvelope,
-  chunks: ReadonlyArray<LiveChunkCopy>,
-): Effect.Effect<void, StorageError> =>
-  Effect.gen(function* () {
-    const liveChunks: Array<{ readonly checkpoint: SaveKey; readonly live: SaveEnvelope }> = []
-    for (const { checkpoint, live } of chunks) {
-      if (Option.isNone(live) || !(yield* chunkRecordIntact(live.value))) return
-      liveChunks.push({ checkpoint, live: live.value })
-    }
-    for (const { checkpoint, live } of liveChunks) {
-      const copy = yield* storage.get(checkpoint)
-      const verified = Option.isSome(copy) &&
-        sameRecord(copy.value, live) &&
-        (yield* chunkRecordIntact(copy.value))
-      if (!verified) yield* storage.put(checkpoint, live)
-    }
-    if (!sameRecord(checkpointHead, liveHead)) yield* storage.put(checkpointHeadKey, liveHead)
-  })
-
 export type OpenedSession =
   | { readonly _tag: 'Live'; readonly head: SessionHead }
   | { readonly _tag: 'Checkpoint'; readonly head: SessionHead; readonly liveFailure: SaveDecodeError }
@@ -1532,7 +1612,8 @@ const readSessionRevision = (
       decodeHead: () => Effect.succeed(decodedHead.success),
       chunkKeysFromHead: (head) =>
         Effect.fromResult(sessionManifestKeys(sessionId, head)).pipe(Effect.map(lookup.remember)),
-      decodeChunk: validateChunkRecord,
+      // Only the verdict: a returned envelope would be held for every chunk.
+      decodeChunk: (stored) => Effect.asVoid(validateChunkRecord(stored)),
       missingChunkError: (_head, key) => new SaveDecodeError({
         format: CHUNK_FORMAT.name,
         version: CHUNK_FORMAT.version,
@@ -1588,7 +1669,7 @@ const withHealthyCheckpoint = (error: SaveDecodeError): SaveDecodeError =>
  * An incompatible live head or chunk fails without consulting the checkpoint,
  * because opening an older copy would hide that a newer build owns this session.
  */
-export const openSession = (
+const readOpenedSession = (
   sessionId: string,
 ): Effect.Effect<Option.Option<OpenedSession>, SessionOpenError, StoragePort> =>
   Effect.gen(function* () {
@@ -1611,6 +1692,50 @@ export const openSession = (
       head: checkpoint.value.success,
       liveFailure: withHealthyCheckpoint(liveFailure),
     })
+  })
+
+/**
+ * `readOpenedSession`, then the one-time terrain migration for a session saved
+ * before each dimension had its own generator. A multiplayer open does not
+ * migrate: it may never reach the server, and the server owns the world if it
+ * does, so the migration stays due for the next single-player open.
+ */
+export const openSession = (
+  sessionId: string,
+  { multiplayer = false }: { readonly multiplayer?: boolean } = {},
+): Effect.Effect<Option.Option<OpenedSession>, SessionOpenError, StoragePort> =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
+    // Every record the migration reads, as first read: what its batch expects to
+    // replace. Heads are always kept; chunks only once a head that needs the
+    // migration has been read, which happens before that head's chunks are.
+    const originals = new Map<SaveKey, Option.Option<SaveEnvelope>>()
+    const headKeys: ReadonlySet<SaveKey> = new Set([sessionHeadKey(sessionId), sessionCheckpointHeadKey(sessionId)])
+    let keepChunks = false
+    const recordingStorage: StorageService = {
+      ...storage,
+      get: (key) =>
+        Effect.suspend(() => {
+          const known = originals.get(key)
+          if (known !== undefined) return Effect.succeed(known)
+          return storage.get(key).pipe(Effect.tap((stored) => Effect.sync(() => {
+            const isHead = headKeys.has(key)
+            if (isHead && Option.isSome(stored) && stored.value.version < DIMENSION_TERRAIN_FORMAT_VERSION) keepChunks = true
+            if (isHead || keepChunks) originals.set(key, stored)
+          })))
+        }),
+    }
+    const opened = yield* readOpenedSession(sessionId).pipe(Effect.provideService(StoragePort, recordingStorage))
+    if (Option.isNone(opened)) return opened
+    const sourceKey = opened.value._tag === 'Live' ? sessionHeadKey(sessionId) : sessionCheckpointHeadKey(sessionId)
+    // The opened revision was decoded from this head, so it was read and is present.
+    const sourceHead = Option.getOrThrow(Option.getOrThrow(Option.fromUndefinedOr(originals.get(sourceKey))))
+    if (multiplayer || sourceHead.version >= DIMENSION_TERRAIN_FORMAT_VERSION) return opened
+    const head = yield* migrateTerrain(opened.value, sourceHead).pipe(
+      Effect.provideService(StoragePort, recordingStorage),
+      Effect.mapError((cause) => new SessionTerrainMigrationError({ cause })),
+    )
+    return Option.some<OpenedSession>({ ...opened.value, head })
   })
 
 /**
@@ -1722,183 +1847,362 @@ export const deleteSession = (
     )
   })
 
-export type SaveSessionInput = {
+type SessionRevisionInput = {
   readonly sessionId: string
   readonly revision: string
   readonly metadata: SessionMetadata
   readonly state: SessionState
-  readonly chunks: ReadonlyArray<DimensionChunk>
   readonly onProgress?: (chunk: number, total: number) => void
+  /** How long the save may work before a frame runs; 2 ms when omitted. */
+  readonly yieldBudgetMillis?: () => number
+}
+
+export type SaveSessionInput = SessionRevisionInput & {
+  readonly chunks: ReadonlyArray<DimensionChunk>
+}
+
+/** A chunk whose content is produced only when a save writes it. */
+export type DeferredDimensionChunk = {
+  readonly dimension: Dimension
+  readonly coord: ChunkCoord
+  /** Must return the same content on every call. */
+  readonly restore: () => ChunkWithBlockStates
+}
+
+/** `revision` must be an id no earlier save of the session used. */
+export type SaveSessionChangesInput = SessionRevisionInput & {
+  /**
+   * The live revision the page last opened or saved, `undefined` when there is
+   * none it can build on: a new world, or one opened from its checkpoint.
+   */
+  readonly baseRevision: string | undefined
+  readonly changed: ReadonlyArray<DeferredDimensionChunk>
+  /** Every other chunk of the world, each as `baseRevision` holds it. */
+  readonly unchanged: ReadonlyArray<DeferredDimensionChunk>
+}
+
+type StoredSessionHead = {
+  readonly record: Option.Option<SaveEnvelope>
+  /** `None` when the record is absent or does not decode. */
+  readonly decoded: Option.Option<DecodedSessionHead>
+}
+
+const readStoredHead = (
+  storage: StorageService,
+  sessionId: string,
+  key: SaveKey,
+): Effect.Effect<StoredSessionHead, StorageError> =>
+  Effect.gen(function* () {
+    const record = yield* storage.get(key)
+    if (Option.isNone(record)) return { record, decoded: Option.none() }
+    const decoded = yield* Effect.result(decodeSessionHead(sessionId, record.value))
+    return { record, decoded: Result.getSuccess(decoded) }
+  })
+
+/** The live head a save is about to replace; one an incompatible build wrote refuses the save. */
+const readReplaceableHead = (
+  storage: StorageService,
+  sessionId: string,
+): Effect.Effect<StoredSessionHead, StorageError | SessionIncompatibleError> =>
+  Effect.gen(function* () {
+    const key = sessionHeadKey(sessionId)
+    const live = yield* readStoredHead(storage, sessionId, key)
+    const incompatible = Option.flatMap(live.record, (record) => recordIncompatibility(SESSION_FORMAT, key, record))
+    if (Option.isSome(incompatible)) return yield* Effect.fail(incompatible.value)
+    return live
+  })
+
+type KeyedRecord = { readonly key: SaveKey; readonly envelope: SaveEnvelope }
+
+/** The longest a save works before it lets a frame run, unless the caller allows more. */
+const DEFAULT_YIELD_BUDGET_MILLIS = 2
+
+/**
+ * Yields to a macrotask once the work since the last yield has used up the
+ * budget, which is read anew each time so a running save can be hurried.
+ * Effect's own yield every 2048 operations cannot split a single encode.
+ */
+const makeSliceYield = (budgetMillis: () => number = () => DEFAULT_YIELD_BUDGET_MILLIS): Effect.Effect<void> => {
+  let sliceStart: number | undefined
+  return Effect.gen(function* () {
+    sliceStart ??= yield* browserClock.monotonicSecs
+    if (((yield* browserClock.monotonicSecs) - sliceStart) * 1000 < budgetMillis()) return
+    yield* Effect.yieldNow
+    sliceStart = yield* browserClock.monotonicSecs
+  })
 }
 
 /**
- * Write revision chunks first and publish their head last, after copying the
- * previous healthy live revision to the session's checkpoint. A live head or
- * chunk written by an incompatible build fails the save before anything is
- * written. mc-save restores the previous live records when publishing fails.
+ * The named live records under their checkpoint keys, or `None` when one is
+ * absent or damaged: an incomplete revision never replaces the checkpoint.
+ */
+const copyLiveRecords = (
+  storage: StorageService,
+  keys: ReadonlyArray<SessionChunkKeys>,
+  pause: Effect.Effect<void>,
+): Effect.Effect<Option.Option<ReadonlyArray<KeyedRecord>>, StorageError | SessionIncompatibleError> =>
+  Effect.gen(function* () {
+    const records = Arr.zip(keys, yield* storage.readBatch(keys.map(({ live }) => live)))
+    // Before any damage is judged: a newer build's chunk refuses the save even beside a damaged one.
+    for (const [{ live }, record] of records) {
+      const incompatible = Option.flatMap(record, (stored) => recordIncompatibility(CHUNK_FORMAT, live, stored))
+      if (Option.isSome(incompatible)) return yield* Effect.fail(incompatible.value)
+    }
+    const copies: Array<KeyedRecord> = []
+    for (const [{ checkpoint }, record] of records) {
+      yield* pause
+      if (Option.isNone(record) || !(yield* chunkRecordIntact(record.value))) return Option.none()
+      copies.push({ key: checkpoint, envelope: record.value })
+    }
+    return Option.some(copies)
+  })
+
+const chunkManifestEntry = (
+  { sessionId, revision }: SessionRevisionInput,
+  { dimension, coord }: DeferredDimensionChunk,
+): SessionChunkManifestEntry => ({ dimension, coord, key: sessionChunkKey(sessionId, revision, dimension, coord) })
+
+const sessionHeadOf = (
+  { sessionId, revision, metadata, state }: SessionRevisionInput,
+  chunks: ReadonlyArray<SessionChunkManifestEntry>,
+): SessionHead => ({ sessionId, revision, metadata, state, chunks })
+
+/** Encoding a chunk is synchronous CPU work, so `pause` lets the frame loop render in between. */
+const sealChunks = (
+  input: SessionRevisionInput,
+  chunks: ReadonlyArray<DeferredDimensionChunk>,
+  pause: Effect.Effect<void>,
+): Effect.Effect<ReadonlyArray<KeyedRecord>, SaveDecodeError> =>
+  Effect.suspend(() => {
+    let completed = 0
+    input.onProgress?.(0, chunks.length)
+    return Effect.forEach(chunks, (chunk) =>
+      pause.pipe(
+        Effect.flatMap(() => sealedRecord(CHUNK_FORMAT, chunk.restore())),
+        Effect.map((envelope) => {
+          input.onProgress?.(++completed, chunks.length)
+          return { key: SaveKey(chunkManifestEntry(input, chunk).key), envelope }
+        }),
+      ))
+  })
+
+/**
+ * Publish `next` in one batch, so a failure at any point leaves the stored
+ * session as it was. Both heads must still be the ones read: another page that
+ * saved in between, or a database that was deleted and recreated, fails the
+ * whole batch. Records that neither head names afterwards are removed.
+ */
+const commitRevision = (
+  storage: StorageService,
+  { next, live, checkpoint, copies, chunks }: {
+    readonly next: { readonly head: SessionHead; readonly envelope: SaveEnvelope }
+    readonly live: StoredSessionHead
+    readonly checkpoint: StoredSessionHead
+    /** The records `live` adds to the checkpoint; `None` leaves the checkpoint as it is. */
+    readonly copies: Option.Option<ReadonlyArray<KeyedRecord>>
+    readonly chunks: ReadonlyArray<KeyedRecord>
+  },
+): Effect.Effect<void, StorageError | SaveDecodeError> =>
+  Effect.gen(function* () {
+    const { sessionId } = next.head
+    const nextKeys = yield* Effect.fromResult(sessionManifestKeys(sessionId, next.head))
+    const keysOf = ({ decoded }: StoredSessionHead): ReadonlyArray<SessionChunkKeys> =>
+      Option.match(decoded, { onNone: () => [], onSome: ({ keys }) => keys })
+    const nextCheckpointKeys = keysOf(Option.isSome(copies) ? live : checkpoint)
+    const named = new Set([
+      ...nextKeys.map((keys) => keys.live),
+      ...nextCheckpointKeys.map((keys) => keys.checkpoint),
+    ])
+    const obsolete = [
+      ...keysOf(live).map((keys) => keys.live),
+      ...keysOf(checkpoint).map((keys) => keys.checkpoint),
+    ].filter((key) => !named.has(key))
+
+    const put = ({ key, envelope }: KeyedRecord): StorageMutation => ({ _tag: 'Put', key, envelope })
+    const checkpointMutations: ReadonlyArray<StorageMutation> = Option.isSome(copies) && Option.isSome(live.record)
+      ? [...copies.value.map(put), {
+        _tag: 'Put',
+        key: sessionCheckpointHeadKey(sessionId),
+        envelope: live.record.value,
+        expected: checkpoint.record,
+      }]
+      : []
+    yield* storage.commitBatch([
+      ...checkpointMutations,
+      ...chunks.map(put),
+      { _tag: 'Put', key: sessionHeadKey(sessionId), envelope: next.envelope, expected: live.record },
+      ...obsolete.map((key): StorageMutation => ({ _tag: 'Remove', key })),
+    ])
+  })
+
+/**
+ * Write every chunk under the new revision. The replaced live revision becomes
+ * the checkpoint when all of it is readable; otherwise the checkpoint stays,
+ * since it may then be the better copy.
+ */
+const replaceRevision = (
+  storage: StorageService,
+  input: SessionRevisionInput,
+  contents: ReadonlyArray<DeferredDimensionChunk>,
+): Effect.Effect<SessionHead, StorageError | SaveDecodeError | SessionIncompatibleError> =>
+  Effect.gen(function* () {
+    const pause = makeSliceYield(input.yieldBudgetMillis)
+    const live = yield* readReplaceableHead(storage, input.sessionId)
+    const copies = Option.isNone(live.decoded)
+      ? Option.none<ReadonlyArray<KeyedRecord>>()
+      : yield* copyLiveRecords(storage, live.decoded.value.keys, pause)
+    const checkpoint = yield* readStoredHead(storage, input.sessionId, sessionCheckpointHeadKey(input.sessionId))
+    const head = sessionHeadOf(input, contents.map((chunk) => chunkManifestEntry(input, chunk)))
+    const envelope = yield* sealedRecord(SESSION_FORMAT, head)
+    const chunks = yield* sealChunks(input, contents, pause)
+    yield* commitRevision(storage, { next: { head, envelope }, live, checkpoint, copies, chunks })
+    return head
+  })
+
+/**
+ * Write only the changed chunks, and point the manifest at the stored records
+ * of the others. `None`, with nothing written, when the live revision is not
+ * the base (another page saved, or the database was recreated) or a record the
+ * checkpoint still needs cannot be read; every chunk must then be written.
+ */
+const extendRevision = (
+  storage: StorageService,
+  input: SaveSessionChangesInput,
+): Effect.Effect<Option.Option<SessionHead>, StorageError | SaveDecodeError | SessionIncompatibleError> =>
+  Effect.gen(function* () {
+    const live = yield* readReplaceableHead(storage, input.sessionId)
+    if (Option.isNone(live.record) || Option.isNone(live.decoded)) return Option.none()
+    const base = live.decoded.value
+    if (base.head.revision !== input.baseRevision) return Option.none()
+
+    const stored = new Map(base.head.chunks.map((entry) => [coordId(entry.dimension, entry.coord), entry]))
+    const kept: Array<SessionChunkManifestEntry> = []
+    for (const { dimension, coord } of input.unchanged) {
+      const entry = stored.get(coordId(dimension, coord))
+      if (entry === undefined) return Option.none()
+      kept.push(entry)
+    }
+    // Coordinates are unique, so equal counts mean the same chunks.
+    if (input.changed.length === 0 && kept.length === base.head.chunks.length) {
+      const repeated = yield* sealedRecord(SESSION_FORMAT, {
+        ...sessionHeadOf(input, base.head.chunks),
+        revision: base.head.revision,
+      })
+      if (sameRecord(repeated, live.record.value)) return Option.some(base.head)
+    }
+
+    const checkpoint = yield* readStoredHead(storage, input.sessionId, sessionCheckpointHeadKey(input.sessionId))
+    const copied = new Set(Option.match(checkpoint.decoded, {
+      onNone: (): ReadonlyArray<SaveKey> => [],
+      onSome: ({ keys }) => keys.map((key) => key.live),
+    }))
+    const pause = makeSliceYield(input.yieldBudgetMillis)
+    const copies = yield* copyLiveRecords(storage, base.keys.filter((key) => !copied.has(key.live)), pause)
+    if (Option.isNone(copies)) return Option.none()
+
+    const head = sessionHeadOf(input, [...kept, ...input.changed.map((chunk) => chunkManifestEntry(input, chunk))])
+    const envelope = yield* sealedRecord(SESSION_FORMAT, head)
+    const chunks = yield* sealChunks(input, input.changed, pause)
+    const committed = yield* Effect.result(
+      commitRevision(storage, { next: { head, envelope }, live, checkpoint, copies, chunks }),
+    )
+    if (Result.isSuccess(committed)) return Option.some(head)
+    // A batch that lost the race for the head is told from one that storage
+    // refused by reading the head again.
+    const current = yield* storage.get(sessionHeadKey(input.sessionId)).pipe(Effect.mapError(() => committed.failure))
+    if (Option.isSome(current) && sameRecord(current.value, live.record.value)) {
+      return yield* Effect.fail(committed.failure)
+    }
+    return Option.none()
+  })
+
+/**
+ * Replace the stored session with `chunks` in one batch, keeping the previous
+ * healthy live revision as its checkpoint. A live head or chunk written by an
+ * incompatible build fails the save before anything is written.
  *
- * The fiber yields to the event loop between chunks, so `input.chunks` must be
- * snapshots nothing mutates while the save runs; the save coordinator copies
- * every chunk with `chunkSnapshotOf` before it publishes.
+ * The fiber yields to the event loop between chunks, so `input.chunks` must not
+ * change while the save runs; world export passes views of the archived chunks,
+ * which are never written into.
  */
 export const saveSession = (
   input: SaveSessionInput,
 ): Effect.Effect<SessionHead, SessionPersistenceError, StoragePort> =>
   Effect.gen(function* () {
-    const entries = input.chunks.map(({ dimension, chunk }) => ({
-      entry: {
-        dimension,
-        coord: chunk.coord,
-        key: sessionChunkKey(input.sessionId, input.revision, dimension, chunk.coord),
-      } satisfies SessionChunkManifestEntry,
-      chunk,
-    }))
-    const manifest = entries.map(({ entry }) => entry)
-    const duplicate = duplicateManifestEntry(manifest)
-    if (duplicate !== undefined) {
-      return yield* new SessionManifestError({
-        reason: 'duplicate-coordinate',
-        dimension: duplicate.dimension,
-        coord: duplicate.coord,
-        key: duplicate.key,
-      })
-    }
+    const chunks = input.chunks.map(({ dimension, chunk }): DeferredDimensionChunk =>
+      ({ dimension, coord: chunk.coord, restore: () => chunk }))
+    yield* rejectDuplicateCoordinates(sessionHeadOf(input, chunks.map((chunk) => chunkManifestEntry(input, chunk))))
+    return yield* replaceRevision(yield* StoragePort, input, chunks)
+  })
 
+/**
+ * `saveSession` that writes only what changed since `baseRevision`, and nothing
+ * when neither the state nor a chunk did. When the stored session is no longer
+ * that revision, the same call writes every chunk once instead. Returns the
+ * head that is live afterwards, whose revision is the next save's base.
+ */
+export const saveSessionChanges = (
+  input: SaveSessionChangesInput,
+): Effect.Effect<SessionHead, SessionPersistenceError, StoragePort> =>
+  Effect.gen(function* () {
+    const chunks = [...input.unchanged, ...input.changed]
+    yield* rejectDuplicateCoordinates(sessionHeadOf(input, chunks.map((chunk) => chunkManifestEntry(input, chunk))))
     const storage = yield* StoragePort
-    const sessionId = input.sessionId
+    const extended = input.baseRevision === undefined ? Option.none() : yield* extendRevision(storage, input)
+    return Option.isSome(extended) ? extended.value : yield* replaceRevision(storage, input, chunks)
+  })
+
+/** How many records one sweep transaction removes, so none holds the database for long. */
+const SWEEP_BATCH_SIZE = 256
+
+/**
+ * Remove the session's chunk records that neither head names, left by a save
+ * that stopped part way or a head that stopped decoding. Nothing is removed
+ * unless the live head decodes and the checkpoint head is absent or decodes.
+ *
+ * Every save that adds a chunk record moves the live head in the same batch, so
+ * each removal expects both heads as they were read before the keys were
+ * listed, and fails once another page has saved. Must not overlap a save of
+ * this page.
+ */
+export const sweepSessionRecords = (
+  sessionId: string,
+): Effect.Effect<void, StorageError, StoragePort> =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
     const headKey = sessionHeadKey(sessionId)
     const checkpointHeadKey = sessionCheckpointHeadKey(sessionId)
-    const storedHead = yield* storage.get(headKey)
-    if (Option.isSome(storedHead)) {
-      const incompatible = recordIncompatibility(SESSION_FORMAT, headKey, storedHead.value)
-      if (Option.isSome(incompatible)) return yield* Effect.fail(incompatible.value)
+    const live = yield* readStoredHead(storage, sessionId, headKey)
+    const checkpoint = yield* readStoredHead(storage, sessionId, checkpointHeadKey)
+    if (Option.isNone(live.record) || Option.isNone(live.decoded)) return
+    if (Option.isSome(checkpoint.record) && Option.isNone(checkpoint.decoded)) return
+
+    // A checkpoint head lists live keys; its records are under the derived ones.
+    const named = new Set<SaveKey>([
+      ...live.decoded.value.keys.map((keys) => keys.live),
+      ...Option.match(checkpoint.decoded, {
+        onNone: () => [],
+        onSome: ({ keys }) => keys.map((key) => key.checkpoint),
+      }),
+    ])
+    const prefix = sessionKeyPrefix(sessionId)
+    const unnamed = (yield* storage.keys).filter((key) =>
+      (key.startsWith(`${prefix}revision/`) || key.startsWith(`${prefix}checkpoint/revision/`)) && !named.has(key))
+
+    const keepHeads: ReadonlyArray<StorageMutation> = [
+      { _tag: 'Put', key: headKey, envelope: live.record.value, expected: live.record },
+      Option.match(checkpoint.record, {
+        onNone: (): StorageMutation => ({ _tag: 'Remove', key: checkpointHeadKey, expected: checkpoint.record }),
+        onSome: (envelope): StorageMutation =>
+          ({ _tag: 'Put', key: checkpointHeadKey, envelope, expected: checkpoint.record }),
+      }),
+    ]
+    for (let start = 0; start < unnamed.length; start += SWEEP_BATCH_SIZE) {
+      yield* storage.commitBatch([
+        ...keepHeads,
+        ...unnamed.slice(start, start + SWEEP_BATCH_SIZE).map((key): StorageMutation => ({ _tag: 'Remove', key })),
+      ])
     }
-
-    // Heads are decoded once per save; mc-save hands the prefetched envelopes
-    // back to the callbacks, so a lookup by envelope finds them.
-    const decodedHeads = new Map<SaveEnvelope, Option.Option<DecodedSessionHead>>()
-    const decodedHead = (stored: SaveEnvelope): Effect.Effect<Option.Option<DecodedSessionHead>> =>
-      Effect.suspend(() => {
-        const known = decodedHeads.get(stored)
-        if (known !== undefined) return Effect.succeed(known)
-        // An undecodable head is one mc-save cannot inspect; the callbacks turn
-        // that into "no chunks" or "not healthy" as its contract defines.
-        return Effect.result(decodeSessionHead(sessionId, stored)).pipe(Effect.map((decoded) => {
-          const head = Result.getSuccess(decoded)
-          decodedHeads.set(stored, head)
-          return head
-        }))
-      })
-    const decodedStored = (stored: Option.Option<SaveEnvelope>): Effect.Effect<Option.Option<DecodedSessionHead>> =>
-      Option.isNone(stored) ? Effect.succeed(Option.none()) : decodedHead(stored.value)
-
-    const previous = yield* decodedStored(storedHead)
-    const previousChunks = Option.isNone(previous)
-      ? []
-      : yield* Effect.forEach(previous.value.keys, ({ live }) =>
-        storage.get(live).pipe(Effect.map((value) => ({ key: live, value }))))
-    for (const { key, value } of previousChunks) {
-      if (Option.isNone(value)) continue
-      const incompatible = recordIncompatibility(CHUNK_FORMAT, key, value.value)
-      if (Option.isSome(incompatible)) return yield* Effect.fail(incompatible.value)
-    }
-    const storedCheckpoint = yield* storage.get(checkpointHeadKey)
-    const checkpoint = yield* decodedStored(storedCheckpoint)
-
-    const nextHead: SessionHead = {
-      sessionId,
-      revision: input.revision,
-      metadata: input.metadata,
-      state: input.state,
-      chunks: manifest,
-    }
-    const headEnvelope = yield* sealedRecord(SESSION_FORMAT, nextHead)
-    // Encoding a chunk is synchronous CPU work, so the fiber yields to a
-    // macrotask before each one and the frame loop can render in between.
-    // Effect's own yield every 2048 operations cannot split a single encode.
-    let completedChunks = 0
-    input.onProgress?.(0, entries.length)
-    const chunkEnvelopes = yield* Effect.forEach(entries, ({ entry, chunk }) =>
-      Effect.yieldNow.pipe(
-        Effect.flatMap(() => sealedRecord(CHUNK_FORMAT, chunk)),
-        Effect.map((value) => {
-          input.onProgress?.(++completedChunks, entries.length)
-          return { key: SaveKey(entry.key), value }
-        }),
-      ))
-    const lookup = makeCheckpointKeyLookup()
-
-    const live = {
-      storage: prefetchedStorage<SessionManifestError>(storage, [
-        [headKey, storedHead],
-        [checkpointHeadKey, storedCheckpoint],
-        ...previousChunks.map(({ key, value }): readonly [SaveKey, Option.Option<SaveEnvelope>] => [key, value]),
-      ]),
-      head: { key: headKey, value: headEnvelope },
-      chunks: chunkEnvelopes,
-      // A previous head that does not decode lists no chunks and is never
-      // healthy, so it is replaced without displacing the existing checkpoint;
-      // its chunk records are then left behind until deleteSession removes the prefix.
-      chunkKeysFromHead: (previousHead: Option.Option<SaveEnvelope>) =>
-        decodedStored(previousHead).pipe(Effect.map(Option.match({
-          onNone: (): ReadonlyArray<SaveKey> => [],
-          onSome: ({ keys }) => lookup.remember(keys),
-        }))),
-      sameKey: (left: SaveKey, right: SaveKey) => left === right,
-      duplicateKeyError: (key: SaveKey) => new SessionManifestError({ reason: 'duplicate-key', key }),
-    }
-
-    // Invariant: a good copy of the overwritten revision exists before the live
-    // head moves. After a publish failed past its checkpoint copy, the
-    // checkpoint head already names the live revision; copying it through
-    // mc-save again would reuse that revision's checkpoint keys, which it
-    // rejects. Its records may have been lost or damaged since, so they are
-    // verified, and repaired in place, before the live revision is replaced.
-    // A save reusing the live revision id overwrites those live records in
-    // place, so the checkpoint, though named alike, would not hold them: it
-    // still takes the copying path.
-    if (
-      Option.isSome(previous) &&
-      Option.isSome(storedHead) &&
-      Option.isSome(storedCheckpoint) &&
-      Option.isSome(checkpoint) &&
-      checkpoint.value.head.revision === previous.value.head.revision &&
-      input.revision !== previous.value.head.revision
-    ) {
-      yield* ensureCheckpointCopiesLive(
-        storage,
-        checkpointHeadKey,
-        storedHead.value,
-        storedCheckpoint.value,
-        Arr.zipWith(previous.value.keys, previousChunks, ({ checkpoint }, { value }) => ({ checkpoint, live: value })),
-      )
-      yield* writeRevisionedSave<SaveKey, SaveEnvelope, StorageError | SessionManifestError, never>(live)
-      return nextHead
-    }
-
-    yield* writeRevisionedSaveWithCheckpoint<SaveKey, SaveEnvelope, StorageError | SessionManifestError, never>({
-      ...live,
-      checkpoint: {
-        headKey: checkpointHeadKey,
-        chunkKey: (_head, liveChunkKey) => lookup.checkpointKeyOf(liveChunkKey),
-        // An old checkpoint head that does not decode cannot name its chunks
-        // for cleanup; mc-save then leaves them in place.
-        chunkKeysFromHead: (checkpointHead) =>
-          decodedHead(checkpointHead).pipe(Effect.map(Option.map(({ keys }) => lookup.remember(keys)))),
-        // mc-save asks for a verdict, not a reason: an unreadable previous
-        // revision is simply not copied over the checkpoint.
-        isHealthy: (previousHead, chunks) =>
-          decodedHead(previousHead).pipe(Effect.flatMap(Option.match({
-            onNone: () => Effect.succeed(false),
-            onSome: () =>
-              Effect.forEach(chunks, ({ value }) =>
-                Effect.yieldNow.pipe(Effect.flatMap(() => chunkRecordIntact(value)))).pipe(
-                Effect.map((intact) => intact.every((chunkIntact) => chunkIntact)),
-              ),
-          }))),
-      },
-    })
-    return nextHead
   })
 
 const coordId = (dimension: Dimension, coord: ChunkCoord): string =>
@@ -1921,23 +2225,53 @@ export type LoadedSessionChunks = {
   readonly chunks: ReadonlyArray<DimensionChunk>
 }
 
+const loadManifestChunk = (
+  entry: SessionChunkManifestEntry,
+): Effect.Effect<DimensionChunk, SessionPersistenceError, StoragePort> =>
+  Effect.gen(function* () {
+    const loaded = yield* loadFrom(CHUNK_FORMAT, SaveKey(entry.key))
+    if (Option.isNone(loaded)) {
+      return yield* new SessionManifestError({
+        reason: 'missing-chunk',
+        dimension: entry.dimension,
+        coord: entry.coord,
+        key: entry.key,
+      })
+    }
+    return { dimension: entry.dimension, chunk: chunkSnapshotOf(loaded.value) }
+  })
+
 /** Read and decode every chunk the manifest names, in manifest order. */
 export const loadSessionChunks = (
   head: SessionHead,
 ): Effect.Effect<ReadonlyArray<DimensionChunk>, SessionPersistenceError, StoragePort> =>
-  Effect.forEach(head.chunks, (entry) =>
-    Effect.gen(function* () {
-      const loaded = yield* loadFrom(CHUNK_FORMAT, SaveKey(entry.key))
-      if (Option.isNone(loaded)) {
-        return yield* new SessionManifestError({
-          reason: 'missing-chunk',
-          dimension: entry.dimension,
-          coord: entry.coord,
-          key: entry.key,
-        })
-      }
-      return { dimension: entry.dimension, chunk: chunkSnapshotOf(loaded.value) }
+  Effect.forEach(head.chunks, loadManifestChunk)
+
+const rejectDuplicateCoordinates = (head: SessionHead): Effect.Effect<void, SessionManifestError> => {
+  const duplicate = duplicateManifestEntry(head.chunks)
+  return duplicate === undefined
+    ? Effect.void
+    : Effect.fail(new SessionManifestError({
+      reason: 'duplicate-coordinate',
+      dimension: duplicate.dimension,
+      coord: duplicate.coord,
+      key: duplicate.key,
     }))
+}
+
+/**
+ * `loadSessionChunks` for a caller that keeps its own form of each chunk:
+ * nothing here holds a chunk after `accept` returns.
+ */
+export const forEachSessionChunk = (
+  head: SessionHead,
+  accept: (saved: DimensionChunk) => void,
+): Effect.Effect<void, SessionPersistenceError, StoragePort> =>
+  rejectDuplicateCoordinates(head).pipe(Effect.andThen(Effect.forEach(
+    head.chunks,
+    (entry) => loadManifestChunk(entry).pipe(Effect.map(accept)),
+    { discard: true },
+  )))
 
 /** Validate and preload the manifest so streaming never reaches asynchronous storage. */
 export const makeSessionChunkSource = (
@@ -1946,15 +2280,7 @@ export const makeSessionChunkSource = (
   fallback: ChunkSource,
 ): Effect.Effect<LoadedSessionChunks, SessionPersistenceError, StoragePort> =>
   Effect.gen(function* () {
-    const duplicate = duplicateManifestEntry(head.chunks)
-    if (duplicate !== undefined) {
-      return yield* new SessionManifestError({
-        reason: 'duplicate-coordinate',
-        dimension: duplicate.dimension,
-        coord: duplicate.coord,
-        key: duplicate.key,
-      })
-    }
+    yield* rejectDuplicateCoordinates(head)
 
     const savedChunks = new Map(
       (yield* loadSessionChunks(head)).map((saved) => [coordId(saved.dimension, saved.chunk.coord), saved]),
@@ -1972,6 +2298,70 @@ export const makeSessionChunkSource = (
         chunk: chunkSnapshotOf(chunk),
       })),
     }
+  })
+
+/**
+ * Publish the opened revision with rebuilt terrain in one batch: the new
+ * chunks and head, and a checkpoint holding the revision as it was. `storage`
+ * must answer a second read of a key with what the first one returned.
+ */
+const migrateTerrain = (opened: OpenedSession, sourceHead: SaveEnvelope) =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
+    const head = opened.head
+    const { sessionId } = head
+    const sources = makeSessionTerrainSources(NoiseSeed(head.state.seed))
+    const saved = yield* makeSessionChunkSource(head, head.state.dimension, sources[head.state.dimension])
+    const terrain = yield* restoreDimensionTerrain(sources, saved.chunks, protectedTerrainChunks(head.state, saved.chunks))
+    const reconciled = yield* reconcileTerrainMigrationState(head.state, terrain, sources)
+    // Unique, because a checkpoint can be recovered again after a later live revision is damaged.
+    const revision = `${head.revision}-terrain-${crypto.randomUUID()}`
+    const entries = reconciled.chunks.map(({ dimension, chunk }) => ({
+      entry: { dimension, coord: chunk.coord, key: sessionChunkKey(sessionId, revision, dimension, chunk.coord) },
+      chunk,
+    }))
+    const migrated: SessionHead = { ...head, revision, state: reconciled.state, chunks: entries.map(({ entry }) => entry) }
+    const mutations = new Map<SaveKey, StorageMutation>()
+    const put = (key: SaveKey, envelope: SaveEnvelope) =>
+      storage.get(key).pipe(Effect.map((expected) => {
+        mutations.set(key, { _tag: 'Put', key, envelope, expected })
+      }))
+    const remove = (key: SaveKey) =>
+      storage.get(key).pipe(Effect.map((expected) => {
+        mutations.set(key, { _tag: 'Remove', key, expected })
+      }))
+    const checkpointHeadKey = sessionCheckpointHeadKey(sessionId)
+    // A checkpoint that opened is already the copy to keep; only a live revision replaces it.
+    if (opened._tag === 'Live') {
+      const previous = yield* readSessionHead(storage, sessionId, checkpointHeadKey)
+      if (Option.isSome(previous) && Result.isSuccess(previous.value)) {
+        for (const { checkpoint } of previous.value.success.keys) yield* remove(checkpoint)
+      }
+      for (const { dimension, coord, key } of head.chunks) {
+        // `makeSessionChunkSource` loaded every manifest record.
+        const envelope = Option.getOrThrow(yield* storage.get(SaveKey(key)))
+        yield* put(sessionCheckpointChunkKey(sessionId, head.revision, dimension, coord), envelope)
+        yield* remove(SaveKey(key))
+      }
+    }
+    yield* put(checkpointHeadKey, sourceHead)
+    for (const { entry, chunk } of entries) {
+      yield* put(SaveKey(entry.key), yield* saveBatchEntry(CHUNK_FORMAT, SaveKey(entry.key), chunk).prepare)
+    }
+    const headKey = sessionHeadKey(sessionId)
+    yield* put(headKey, yield* saveBatchEntry(SESSION_FORMAT, headKey, migrated).prepare)
+    yield* storage.commitBatch([...mutations.values()])
+    return migrated
+  })
+
+/** `snapshotResidentChunks` without the copies: references to what the store published. */
+export const peekResidentChunks = (
+  store: Pick<ChunkStoreApi, 'loadedCoords' | 'peek'>,
+): Effect.Effect<ReadonlyArray<ReadonlyChunkWithBlockStates>> =>
+  Effect.gen(function* () {
+    const coords = yield* store.loadedCoords
+    const chunks = yield* Effect.forEach(coords, store.peek)
+    return chunks.filter((chunk): chunk is ReadonlyChunkWithBlockStates => chunk !== undefined)
   })
 
 export const snapshotResidentChunks = (

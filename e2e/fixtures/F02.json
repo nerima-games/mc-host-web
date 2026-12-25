@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-f02",
           "revision": "fixture-r1",
           "metadata": {
             "name": "F02 Animal Farm",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -738,8 +739,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 4683,
-          "checksum": "88ec5d55"
+          "byteLength": 4705,
+          "checksum": "0cbc5995"
         }
       }
     }

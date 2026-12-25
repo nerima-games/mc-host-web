@@ -1,15 +1,24 @@
 import { Effect, Result, Schema } from 'effect'
 import {
+  isItemType,
   PositionAxis,
   position as worldPosition,
+  type BlockPosition,
   type CoordinateConversionFailure,
   type Position,
   type MonotonicTimeSecs,
 } from '@nerima-games/mc-kernel'
 import type { Vehicle } from '@nerima-games/mc-sim'
-import type { Dimension } from '@nerima-games/mc-worldgen'
-import { EntityRenderIdentifierSchema, type RenderEntity } from '@nerima-games/mc-render'
+import type { Dimension, LightQueueUnderflowError, LightReading } from '@nerima-games/mc-worldgen'
+import {
+  EntityRenderIdentifierSchema,
+  MOB_VISUAL_KINDS,
+  MobAnimationInputSchema,
+  type RenderEntity,
+} from '@nerima-games/mc-render'
+import { isDroppedItemBehaviour } from '@nerima-games/mx-gameplay'
 import type { AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
+import { lightEntities } from './entity-lighting'
 import type { RemotePlayer } from './multiplayer-client'
 import type { PersistedVillager, SessionPosition } from './session-persistence'
 import { makeQaSurface } from './qa-surface'
@@ -23,11 +32,66 @@ const renderEntityId = Schema.decodeUnknownSync(EntityRenderIdentifierSchema)
 // the catalog calls its model `tnt`.
 const catalogRenderKind = (kind: string): string => (kind === 'primed_tnt' ? 'tnt' : kind)
 
+const mobAnimation = Schema.decodeUnknownSync(MobAnimationInputSchema)
+
+const FULL_TURN_RADIANS = Math.PI * 2
+const WALK_RADIANS_PER_BLOCK = Math.PI
+const MOVEMENT_EPSILON_BLOCKS = 1e-4
+// Positions change once per simulation tick while entities sync once per frame,
+// so a mob keeps walking this long after it was last seen to move.
+const WALK_HOLD_MS = 200
+// mc-render draws MOB_VISUAL_KINDS and the humanoid catalog models facing -Z,
+// and every other catalog model facing +Z.
+const REVERSED_MODEL_KINDS: ReadonlySet<string> = new Set([
+  ...MOB_VISUAL_KINDS,
+  'player',
+  'villager',
+  'wandering_trader',
+])
+
+type Gait = Readonly<{
+  x: number
+  z: number
+  phaseRadians: number
+  facingRadians: number | undefined
+  movedAtMs: number | undefined
+}>
+
+const advanceGait = (previous: Gait | undefined, entity: RenderEntity, nowMs: number): Gait => {
+  const { x, z } = entity.feetPosition
+  if (previous === undefined) {
+    return { x, z, phaseRadians: 0, facingRadians: undefined, movedAtMs: undefined }
+  }
+  const dx = x - previous.x
+  const dz = z - previous.z
+  const distance = Math.hypot(dx, dz)
+  if (distance <= MOVEMENT_EPSILON_BLOCKS) return previous
+  const sign = REVERSED_MODEL_KINDS.has(entity.kind) ? -1 : 1
+  return {
+    x,
+    z,
+    phaseRadians: (previous.phaseRadians + distance * WALK_RADIANS_PER_BLOCK) % FULL_TURN_RADIANS,
+    facingRadians: Math.atan2(sign * dx, sign * dz),
+    movedAtMs: nowMs,
+  }
+}
+
+const applyGait = (entity: RenderEntity, gait: Gait, nowMs: number): RenderEntity => ({
+  ...entity,
+  ...(gait.facingRadians === undefined ? {} : { facingRadians: gait.facingRadians }),
+  ...(gait.movedAtMs !== undefined && nowMs - gait.movedAtMs < WALK_HOLD_MS
+    ? { animation: mobAnimation({ state: 'walk', phaseRadians: gait.phaseRadians, walkAmount: 1 }) }
+    : {}),
+})
+
 type LocalEntityProjection = Readonly<{
   id: string
   kind: string
   feetPosition: Position
+  behaviour?: unknown
 }>
+
+const renderedItem = (item: string): Pick<RenderEntity, 'itemId'> => (isItemType(item) ? { itemId: item } : {})
 
 // Runtime projectile and wither descriptors carry plain string ids; the projection
 // decodes each one into the renderer's identifier like every other entity.
@@ -43,6 +107,7 @@ export type PlayerSessionRuntimeContext = {
   readonly getRemotePlayers: () => ReadonlyArray<readonly [string, RemotePlayer]>
   readonly getVillagerResidents: () => ReadonlyArray<PersistedVillager>
   readonly isCurrentChunkLoaded: (position: Position) => Result.Result<boolean, CoordinateConversionFailure>
+  readonly readLight: (cell: BlockPosition) => Effect.Effect<LightReading, LightQueueUnderflowError>
   readonly getEndDragonPhase: () => string
   readonly getEndDragonPosition: () => RenderEntity['feetPosition']
   readonly getVehicles: () => ReadonlyArray<Vehicle>
@@ -76,7 +141,10 @@ export type PlayerLifecycleContext = {
 
 export type PlayerSessionRuntime = {
   readonly entityRenderProjection: () => Result.Result<ReadonlyArray<RenderEntity>, CoordinateConversionFailure>
-  readonly syncRenderedEntities: () => Effect.Effect<void, CoordinateConversionFailure | Schema.SchemaError>
+  readonly syncRenderedEntities: () => Effect.Effect<
+    void,
+    CoordinateConversionFailure | LightQueueUnderflowError | Schema.SchemaError
+  >
   readonly nearestVillagerForTrade: (
     position: SessionPosition,
     dimension: Dimension,
@@ -109,6 +177,9 @@ export const createPlayerSessionRuntime = (
           kind: catalogRenderKind(entity.kind),
           feetPosition: entity.feetPosition,
           category: entity.kind === 'dropped_item' ? 'item' : 'hostile',
+          ...(entity.kind === 'dropped_item' && isDroppedItemBehaviour(entity.behaviour)
+            ? renderedItem(entity.behaviour.item)
+            : {}),
         } satisfies RenderEntity)),
         ...context.getAuthoritativeEntities().map(([, entity]) => ({
           id: renderEntityId(`authoritative:${String(entity.entityId)}`),
@@ -123,6 +194,7 @@ export const createPlayerSessionRuntime = (
                   : 'dropped_item',
           feetPosition: entity.at,
           category: entity._tag === 'item-drop' || entity._tag === 'arrow' ? 'item' as const : 'hostile' as const,
+          ...(entity._tag === 'item-drop' ? renderedItem(entity.stack.item) : {}),
         } satisfies RenderEntity)),
         ...context.getProjectileEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getEyeOfEnderEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
@@ -159,8 +231,32 @@ export const createPlayerSessionRuntime = (
           } satisfies RenderEntity)),
       ]
     })
-  const syncRenderedEntities = (): Effect.Effect<void, CoordinateConversionFailure | Schema.SchemaError> =>
-    Effect.flatMap(Effect.fromResult(entityRenderProjection()), context.syncEntities)
+  let gaits: ReadonlyMap<string, Gait> = new Map()
+  const animateWalkers = (entities: ReadonlyArray<RenderEntity>): ReadonlyArray<RenderEntity> => {
+    const walkers = new Set([
+      ...context.getLocalEntities()
+        .filter((entity) => entity.kind !== 'dropped_item' && entity.kind !== 'primed_tnt')
+        .map((entity) => entity.id),
+      ...context.getAuthoritativeEntities()
+        .filter(([, entity]) => entity._tag === 'living')
+        .map(([, entity]) => `authoritative:${String(entity.entityId)}`),
+    ])
+    const next = new Map<string, Gait>()
+    const nowMs = performance.now()
+    const animated = entities.map((entity) => {
+      if (!walkers.has(entity.id)) return entity
+      const gait = advanceGait(gaits.get(entity.id), entity, nowMs)
+      next.set(entity.id, gait)
+      return applyGait(entity, gait, nowMs)
+    })
+    gaits = next
+    return animated
+  }
+  const syncRenderedEntities: PlayerSessionRuntime['syncRenderedEntities'] = () =>
+    Effect.suspend(() => Effect.fromResult(Result.map(entityRenderProjection(), animateWalkers)).pipe(
+      Effect.flatMap((entities) => lightEntities(entities, context.readLight)),
+      Effect.flatMap(context.syncEntities),
+    ))
   const nearestVillagerForTrade = (
     position: SessionPosition,
     dimension: Dimension,

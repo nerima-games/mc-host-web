@@ -10,7 +10,7 @@ import { clearDatabase, DATABASE_NAME } from './helpers/database'
 import { SESSION_SAVE_INCOMPATIBLE_MESSAGE, SESSION_SAVE_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-save-coordinator'
 import { SESSION_CHECKPOINT_OPENED_MESSAGE, SESSION_FUTURE_VERSION_MESSAGE } from '../apps/web/session-restoration'
 import { withoutNaturalMobs } from './helpers/entities'
-import { startGameSession } from './helpers/session'
+import { autoStartSessions, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const CATALOG_TAGS = catalogTags('persistence')
@@ -162,7 +162,7 @@ const testMadeEntities = (
 
 const SAVE_STORE_NAME = 'saves'
 // One above the session format this build writes (SESSION_FORMAT_VERSION).
-const NEWER_SESSION_FORMAT_VERSION = 20
+const NEWER_SESSION_FORMAT_VERSION = 23
 
 const sessionHeadKey = (sessionId: string): string =>
   `mc-compose/session/${encodeURIComponent(sessionId)}/head`
@@ -293,6 +293,29 @@ const openPauseMenu = async (page: Page): Promise<void> => {
   await expect(page.getByTestId('save-quit-button')).toBeVisible()
 }
 
+test('keeps the creation URL until the first save of a new world succeeds', { tag: CATALOG_TAGS }, async ({ page }) => {
+  const faults = watchForFaults(page)
+  const creationUrl = '/?session=unsaved-e2e&create=1&name=Unsaved&mode=survival&difficulty=normal&bonusChest=true'
+  await clearDatabase(page)
+  await installStorageWriteFault(page)
+  await page.addInitScript(() => {
+    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
+  })
+  await autoStartSessions(page)
+  const body = page.locator('body')
+
+  await page.goto(creationUrl)
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await page.reload()
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page).toHaveURL(creationUrl)
+
+  await setStorageWriteFault(page, false)
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL('/?session=unsaved-e2e')
+  expect(faults.pageErrors).toEqual([])
+})
+
 test('restores a dynamic entity with stable identity and state', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   await clearDatabase(page)
@@ -342,6 +365,10 @@ test('retains death-drop custom name and enchantments through reload and pickup'
   expect(death.itemMetadata.customNames['0']).toBeUndefined()
   expect(death.itemMetadata.enchantedItems['0']).toBeUndefined()
   expect(death.entities.filter(({ kind }) => kind === 'dropped_item')).toHaveLength(1)
+  await expect(page.locator('[data-mx-ui="death-drops"]')).toBeVisible()
+  await expect(page.locator('[data-mx-ui="death-expiry"]')).toBeVisible()
+  await expect(page.locator('[data-mx-ui="death-copy-coordinates"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'リスポーン', exact: true })).toBeEnabled()
 
   await callQa(page, 'persistence.flush')
   await expect(body).toHaveAttribute('data-session-persistence', 'saved')
@@ -728,13 +755,17 @@ test('isolates and restores edits while travelling overworld to nether and back'
   const nether = await snapshot(page)
   expect(nether.dimension).toBe('nether')
   expect(nether.target.reading).toBe('Block')
-  expect(nether.target.block).not.toBe(AIR_BLOCK_ID)
+  await callQa(page, 'gameplay.setPose', OBSIDIAN_BLOCK_ID)
 
   await callQa(page, 'gameplay.enterOverworld')
   await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('overworld')
   const overworld = await snapshot(page)
   expect(overworld.dimension).toBe('overworld')
   expect(overworld.target.block).toBe(AIR_BLOCK_ID)
+
+  await callQa(page, 'gameplay.enterNether')
+  await expect.poll(async () => (await snapshot(page)).activeChunkDimension).toBe('nether')
+  expect((await snapshot(page)).target.block).toBe(OBSIDIAN_BLOCK_ID)
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])
 })
@@ -883,34 +914,12 @@ test('reopens a world from its checkpoint when the latest save is unreadable', {
   expect(faults.consoleErrors).toEqual([])
 })
 
-// The message the Save and Quit handler wrote before #45's typed messages.
+// The message Save and Quit showed for every failure before #45's typed messages.
 const GENERIC_SAVE_FAILURE_MESSAGE = 'Save failed. Your world is still open; please try again.'
 
-// Clicks Save and Quit with every text written to the pause error line
-// recorded from before the click. The autosave keeps running while paused and
-// can overwrite the line, so the final text alone cannot show what the Save and
-// Quit handler wrote. With `armFault`, the storage write fault is armed in the
-// same evaluation, so no autosave runs between arming and the click.
-const clickSaveQuitRecordingErrors = (page: Page, armFault: boolean): Promise<void> =>
-  page.evaluate((arm) => {
-    const errorLine = document.querySelector('[data-pause-error]')
-    if (errorLine === null) throw new Error('missing pause error line')
-    const button = document.querySelector<HTMLButtonElement>('[data-testid="save-quit-button"]')
-    if (button === null) throw new Error('missing save-quit button')
-    const texts: Array<string> = []
-    ;(globalThis as unknown as { pauseErrorTexts: Array<string> }).pauseErrorTexts = texts
-    new MutationObserver(() => { texts.push(errorLine.textContent ?? '') })
-      .observe(errorLine, { childList: true, characterData: true, subtree: true })
-    if (arm) {
-      ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
-    }
-    button.click()
-  }, armFault)
-
-// The non-empty texts written to the pause error line since the click.
-const recordedPauseErrors = async (page: Page): Promise<ReadonlyArray<string>> =>
-  (await page.evaluate(() => [...(globalThis as unknown as { pauseErrorTexts: Array<string> }).pauseErrorTexts]))
-    .filter((text) => text !== '')
+// The crash screen keeps its own hidden copy of the quit screen.
+const quitFailure = (page: Page) =>
+  page.locator('[data-screen="S13"][data-screen-state="failed"]').filter({ visible: true })
 
 test('keeps the world open with the storage message when Save and Quit cannot write', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
@@ -923,19 +932,21 @@ test('keeps the world open with the storage message when Save and Quit cannot wr
   await waitForStoredRecord(page, sessionHeadKey(sessionId))
   await openPauseMenu(page)
 
-  const saveQuitButton = page.getByTestId('save-quit-button')
-  // The fault stays armed until this Save and Quit is seen failing, so an
-  // autosave already waiting to write cannot use it up first.
-  await clickSaveQuitRecordingErrors(page, true)
-  await expect(saveQuitButton).not.toHaveAttribute('aria-busy', 'true')
-  await expect(page.locator('[data-pause-error]')).toHaveText(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
-  const written = await recordedPauseErrors(page)
-  expect(written).not.toContain(GENERIC_SAVE_FAILURE_MESSAGE)
-  expect(written.at(-1)).toBe(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
+  // Armed and clicked in one evaluation, so no autosave fails in between. The
+  // fault stays armed until this Save and Quit is seen failing, so an autosave
+  // already waiting to write cannot use it up first.
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="save-quit-button"]')
+    if (button === null) throw new Error('missing save-quit button')
+    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
+    button.click()
+  })
+  await expect(quitFailure(page)).toContainText(SESSION_SAVE_STORAGE_FAILURE_MESSAGE)
+  await expect(quitFailure(page)).not.toContainText(GENERIC_SAVE_FAILURE_MESSAGE)
   await expect(page).toHaveURL(new RegExp(`\\?session=${sessionId}$`, 'u'))
   await setStorageWriteFault(page, false)
 
-  await saveQuitButton.click()
+  await quitFailure(page).getByTestId('btn-S13-retry').click()
   await expect(page).toHaveURL('/')
   expect(faults.pageErrors).toEqual([])
 })
@@ -960,14 +971,10 @@ test('keeps the world open with the incompatible-save message when Save and Quit
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'failed', { timeout: 7_000 })
   }).toPass({ timeout: 30_000 })
   expect((await requireStoredRecord(page, sessionHeadKey(sessionId))).envelope.version).toBe(NEWER_SESSION_FORMAT_VERSION)
-  const saveQuitButton = page.getByTestId('save-quit-button')
-  await clickSaveQuitRecordingErrors(page, false)
+  await page.getByTestId('save-quit-button').click()
 
-  await expect(saveQuitButton).not.toHaveAttribute('aria-busy', 'true')
-  await expect(page.locator('[data-pause-error]')).toHaveText(SESSION_SAVE_INCOMPATIBLE_MESSAGE)
-  const written = await recordedPauseErrors(page)
-  expect(written).not.toContain(GENERIC_SAVE_FAILURE_MESSAGE)
-  expect(written.at(-1)).toBe(SESSION_SAVE_INCOMPATIBLE_MESSAGE)
+  await expect(quitFailure(page)).toContainText(SESSION_SAVE_INCOMPATIBLE_MESSAGE)
+  await expect(quitFailure(page)).not.toContainText(GENERIC_SAVE_FAILURE_MESSAGE)
   await expect(page).toHaveURL(new RegExp(`\\?session=${sessionId}$`, 'u'))
   // No save replaced the newer head while the test wrote it.
   expect((await requireStoredRecord(page, sessionHeadKey(sessionId))).envelope.version).toBe(NEWER_SESSION_FORMAT_VERSION)

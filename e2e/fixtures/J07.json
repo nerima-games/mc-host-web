@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-j07",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J07 Wool Before Night",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -534,8 +535,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2118,
-          "checksum": "201e3edb"
+          "byteLength": 2140,
+          "checksum": "483a7e77"
         }
       }
     }

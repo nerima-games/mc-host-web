@@ -11,7 +11,6 @@ describe('host redstone state', () => {
     const state = createHostRedstoneState(Option.none())
 
     expect(state.leverStates.size).toBe(0)
-    expect(state.comparatorModes.size).toBe(0)
     expect(state.observerInputs.size).toBe(0)
     expect(state.observerPulses.size).toBe(0)
     expect(state.poweredRails.size).toBe(0)
@@ -24,9 +23,9 @@ describe('host redstone state', () => {
       { dimension: 'overworld', position: { x: 1, y: 64, z: -2 }, active: true },
       { dimension: 'nether', position: { x: 1, y: 64, z: -2 }, active: false },
     ] as const
-    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const head: SessionHead = {
-      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival' }, chunks: [],
+      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival', difficulty: 'normal' }, chunks: [],
       state: {
         ...emptySessionFields,
         seed: 1, dimension: 'overworld', player: await Effect.runPromise(generated.player.pose),

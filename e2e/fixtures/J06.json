@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-j06",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J06 Sheep And Coal",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -616,8 +617,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 3117,
-          "checksum": "399d279f"
+          "byteLength": 3139,
+          "checksum": "7d7e1e1b"
         }
       }
     }

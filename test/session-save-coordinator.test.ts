@@ -80,6 +80,7 @@ import {
 import { bonusChestPlan, initializeBonusChest } from '../apps/web/bonus-chest'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
+import { locateNewWorldSpawn } from '../apps/web/entrypoints/host-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { gameplayOwnerInitialState } from '../apps/web/session-restoration'
 import { makeHostWorldWrite } from '../apps/web/world-write-port'
@@ -92,6 +93,7 @@ import {
   type OwnedSessionState,
   type SessionSavePublication,
 } from '../apps/web/session-save-coordinator'
+import { savedArchive } from './helpers/chunk-archive'
 
 const chunk = (cx: number, cz: number, marker: number): ChunkWithBlockStates => ({
   coord: chunkCoord(ChunkAxis(cx), ChunkAxis(cz)),
@@ -140,7 +142,7 @@ describe('session save coordinator', () => {
     const failures: unknown[] = []
     const publishedGenerations: number[] = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 0, 0, 1)],
+      archive: savedArchive(dimensionChunk('overworld', 0, 0, 1)),
       snapshotResidents: async () => [],
       currentGeneration: () => 4,
       snapshotState: async () => 1,
@@ -187,7 +189,7 @@ describe('session save coordinator', () => {
     const saves = [deferred<void>(), deferred<void>()]
     const publications: Array<SessionSavePublication<number>> = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => publications.length,
@@ -220,7 +222,7 @@ describe('session save coordinator', () => {
     const publications: Array<SessionSavePublication<number>> = []
     let shouldFail = true
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 0, 0, 1)],
+      archive: savedArchive(dimensionChunk('overworld', 0, 0, 1)),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -246,7 +248,7 @@ describe('session save coordinator', () => {
     const firstSave = deferred<void>()
     const publications: Array<SessionSavePublication<number>> = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -275,7 +277,7 @@ describe('session save coordinator', () => {
     let residentMarker = 1
     let snapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: () => {
         snapshotCount += 1
         return snapshotCount === 1
@@ -310,7 +312,7 @@ describe('session save coordinator', () => {
     let generation = 1
     let snapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: () => {
         snapshotCount += 1
         return snapshotCount === 1 ? firstResidents.promise : Promise.resolve([])
@@ -339,7 +341,7 @@ describe('session save coordinator', () => {
     let keepMutating = true
     let snapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => {
         snapshotCount += 1
         if (keepMutating) generation += 1
@@ -367,7 +369,7 @@ describe('session save coordinator', () => {
     const publications: Array<SessionSavePublication<number>> = []
     let stateSnapshotCount = 0
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 4,
       snapshotState: async () => ++stateSnapshotCount,
@@ -383,7 +385,7 @@ describe('session save coordinator', () => {
   it('carries an unloaded far chunk into the next save', async () => {
     const publications: Array<SessionSavePublication<number>> = []
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -399,7 +401,7 @@ describe('session save coordinator', () => {
   it('merges known, retained, then resident chunks with resident priority', async () => {
     let publication: SessionSavePublication<number> | undefined
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 1, 1, 1)],
+      archive: savedArchive(dimensionChunk('overworld', 1, 1, 1)),
       snapshotResidents: async () => [
         dimensionChunk('overworld', 1, 1, 8),
         dimensionChunk('overworld', 2, 2, 7),
@@ -416,10 +418,40 @@ describe('session save coordinator', () => {
     expect(markerOf(publication!, 'overworld', 2, 2)).toBe(7)
   })
 
+  it('saves a resident replaced during a publication in the next one', async () => {
+    const firstPublish = deferred<void>()
+    const publications: Array<SessionSavePublication<number>> = []
+    const archive = savedArchive(dimensionChunk('overworld', 0, 0, 1))
+    let resident = dimensionChunk('overworld', 0, 0, 2)
+    const coordinator = createSessionSaveCoordinator({
+      archive,
+      snapshotResidents: async () => [resident],
+      currentGeneration: () => 0,
+      snapshotState: async () => 1,
+      publish: (publication) => {
+        publications.push(publication)
+        return publications.length === 1 ? firstPublish.promise : Promise.resolve()
+      },
+    })
+
+    const first = coordinator.requestSave()
+    await vi.waitFor(() => { expect(publications).toHaveLength(1) })
+    resident = dimensionChunk('overworld', 0, 0, 3)
+    await coordinator.capture()
+    firstPublish.resolve()
+    await first
+
+    expect(markerOf(publications[0]!, 'overworld', 0, 0)).toBe(2)
+    expect(archive.capture().map((entry) => entry.unsaved)).toEqual([true])
+    await coordinator.requestSave()
+    expect(markerOf(publications[1]!, 'overworld', 0, 0)).toBe(3)
+    expect(archive.capture().map((entry) => entry.unsaved)).toEqual([false])
+  })
+
   it('retains equal coordinates independently across dimensions', async () => {
     let publication: SessionSavePublication<number> | undefined
     const coordinator = createSessionSaveCoordinator({
-      initialKnownChunks: [dimensionChunk('overworld', 3, -4, 2)],
+      archive: savedArchive(dimensionChunk('overworld', 3, -4, 2)),
       snapshotResidents: async () => [dimensionChunk('nether', 3, -4, 8)],
       currentGeneration: () => 0,
       snapshotState: async () => 1,
@@ -431,6 +463,71 @@ describe('session save coordinator', () => {
     expect(publication!.chunks).toHaveLength(2)
     expect(markerOf(publication!, 'overworld', 3, -4)).toBe(2)
     expect(markerOf(publication!, 'nether', 3, -4)).toBe(8)
+  })
+
+  it('sweeps once, after the second successful publication and before the next one', async () => {
+    const swept = deferred<void>()
+    const events: Array<string> = []
+    let shouldFail = true
+    const coordinator = createSessionSaveCoordinator({
+      archive: savedArchive(),
+      snapshotResidents: async () => [],
+      currentGeneration: () => 0,
+      snapshotState: async () => 1,
+      publish: async () => {
+        if (shouldFail) throw new Error('storage unavailable')
+        events.push('publish')
+      },
+      sweep: () => {
+        events.push('sweep')
+        return swept.promise
+      },
+    })
+
+    await expect(coordinator.requestSave()).rejects.toThrow('storage unavailable')
+    expect(events).toEqual([])
+
+    shouldFail = false
+    await coordinator.requestSave()
+    expect(events).toEqual(['publish'])
+
+    // The save that triggers the sweep does not wait for it.
+    await coordinator.requestSave()
+    expect(events).toEqual(['publish', 'publish', 'sweep'])
+
+    const next = coordinator.requestSave()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(events).toEqual(['publish', 'publish', 'sweep'])
+
+    swept.resolve()
+    await next
+    await coordinator.requestSave()
+    expect(events).toEqual(['publish', 'publish', 'sweep', 'publish', 'publish'])
+  })
+
+  it('does not report a failed sweep as a failed save', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onFailure = vi.fn()
+    const cause = new Error('another page saved')
+    const sweep = vi.fn(async () => { throw cause })
+    const coordinator = createSessionSaveCoordinator({
+      archive: savedArchive(),
+      snapshotResidents: async () => [],
+      currentGeneration: () => 0,
+      snapshotState: async () => 1,
+      publish: async () => {},
+      sweep,
+      onFailure,
+    })
+
+    await coordinator.requestSave()
+    await coordinator.requestSave()
+    await coordinator.requestSave()
+
+    expect(sweep).toHaveBeenCalledOnce()
+    expect(onFailure).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), cause)
+    warn.mockRestore()
   })
 })
 
@@ -451,7 +548,7 @@ describe('owner-backed save state', () => {
   })
 
   it('round-trips growing and mature crops across dimensions through owner saves and the session schema', async () => {
-    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const loaded: SessionState = {
       ...emptySessionFields,
       seed: 1,
@@ -495,7 +592,7 @@ describe('owner-backed save state', () => {
     const coordinator = await Effect.runPromise(makeRestoredCoordinator(loaded))
     const publication: Array<SessionSavePublication<SessionState>> = []
     const saves = createSessionSaveCoordinator<SessionState>({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: async () => {
@@ -515,13 +612,13 @@ describe('owner-backed save state', () => {
     const head: SessionHead = {
       sessionId: 'crop-roundtrip',
       revision: 'crop-roundtrip-revision',
-      metadata: { name: 'Crop roundtrip', mode: 'survival' },
+      metadata: { name: 'Crop roundtrip', mode: 'survival', difficulty: 'normal' },
       state: saved.state,
       chunks: [],
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(19)
+    expect(SESSION_FORMAT_VERSION).toBe(22)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -548,7 +645,7 @@ describe('owner-backed save state', () => {
     const publish = vi.fn(async () => undefined)
     const onFailure = vi.fn()
     const saves = createSessionSaveCoordinator({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: () => Effect.runPromise(snapshot),
@@ -561,7 +658,7 @@ describe('owner-backed save state', () => {
   })
 
   it('publishes what the owners hold after view writes, with entities split per dimension', async () => {
-    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const owners = Result.getOrThrow(gameplayOwnerRegistrations({
       playerPose: await Effect.runPromise(generated.player.pose),
       dimension: 'overworld',
@@ -577,7 +674,8 @@ describe('owner-backed save state', () => {
       loadedSession: Option.none(),
       initialDimension: 'overworld',
       worldSeed: 1,
-      loadSavedChunks: async () => ({ chunks: [] }),
+      loadSavedChunks: async () => {},
+      locateNewWorldSpawn,
       makeWorld: async () => ({}),
       restoreEntities: () => undefined,
       snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
@@ -601,7 +699,7 @@ describe('owner-backed save state', () => {
 
     const published: Array<SessionSavePublication<OwnedSessionState>> = []
     const saves = createSessionSaveCoordinator<OwnedSessionState>({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [],
       currentGeneration: () => 0,
       snapshotState: () => Effect.runPromise(
@@ -632,7 +730,7 @@ describe('owner-backed save state', () => {
 })
 
 const generatedSessionState = async (): Promise<SessionState> => {
-  const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+  const generated = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
   return {
     ...emptySessionFields,
     seed: 1,
@@ -668,7 +766,7 @@ it('round-trips a map and its item through the owner and storage adapter in isol
   slots[27] = { ...filled, components: { ...filled.components, mapId: MapId(1) } }
   const state: SessionState = { ...base, maps, storage: { ...base.storage, inventory: { slots } },
     worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: position(PositionAxis(2), PositionAxis(70), PositionAxis(3)) } }
-  const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld' }))
+  const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
   const generated = { pose: await Effect.runPromise(world.player.pose), dimension: state.dimension, storage: state.storage, vitals: state.vitals }
   const initial = Result.getOrThrow(gameplayOwnerInitialState(state, generated, { entities: [], nextSerial: EntitySerial(0) }))
   const owners = Result.getOrThrow(gameplayOwnerRegistrations(initial))
@@ -679,8 +777,8 @@ it('round-trips a map and its item through the owner and storage adapter in isol
   }, () => EMPTY_ENTITY_ROSTERS))
   expect(owned.maps).toEqual(maps)
   const saved = { ...state, ...owned }
-  await Effect.runPromise(saveSession({ sessionId: 'map-world', revision: 'r1', metadata: { name: 'Map World', mode: 'survival' }, state: saved, chunks: [] }).pipe(Effect.provide(layer)))
-  await Effect.runPromise(saveSession({ sessionId: 'other-world', revision: 'r1', metadata: { name: 'Other World', mode: 'survival' }, state: base, chunks: [] }).pipe(Effect.provide(layer)))
+  await Effect.runPromise(saveSession({ sessionId: 'map-world', revision: 'r1', metadata: { name: 'Map World', mode: 'survival', difficulty: 'normal' }, state: saved, chunks: [] }).pipe(Effect.provide(layer)))
+  await Effect.runPromise(saveSession({ sessionId: 'other-world', revision: 'r1', metadata: { name: 'Other World', mode: 'survival', difficulty: 'normal' }, state: base, chunks: [] }).pipe(Effect.provide(layer)))
   const reopened = Option.getOrThrow(await Effect.runPromise(loadSession('map-world').pipe(Effect.provide(layer))))
   const other = Option.getOrThrow(await Effect.runPromise(loadSession('other-world').pipe(Effect.provide(layer))))
   expect(reopened.state.storage.inventory.slots[27]?.components.mapId).toBe(1)
@@ -694,7 +792,7 @@ it('round-trips a map and its item through the owner and storage adapter in isol
 
 describe('bonus chest session save', () => {
   it('does not refill removed items after the session save and load', async () => {
-    const world = await Effect.runPromise(makeGeneratedWorld({ seed: 1 }))
+    const world = await Effect.runPromise(makeGeneratedWorld({ seed: 1, spawnX: 0.5, spawnZ: 0.5 }))
     const plan = Option.getOrThrow(bonusChestPlan(1, { x: BlockAxis(0), z: BlockAxis(0) }))
     await Effect.runPromise(initializeBonusChest(world.inventory, plan))
     const position = blockPosition(plan.origin.x, plan.origin.y, plan.origin.z)
@@ -706,9 +804,9 @@ describe('bonus chest session save', () => {
     const storage = await Effect.runPromise(makeInMemoryStorage)
     const layer = Layer.succeed(StoragePort, storage)
     const state = { ...await generatedSessionState(), containerStorage: savedContainers }
-    await Effect.runPromise(Effect.provide(saveSession({ sessionId: 'bonus', revision: 'r1', metadata: { name: 'Bonus', mode: 'survival' }, state, chunks: [] }), layer))
+    await Effect.runPromise(Effect.provide(saveSession({ sessionId: 'bonus', revision: 'r1', metadata: { name: 'Bonus', mode: 'survival', difficulty: 'normal' }, state, chunks: [] }), layer))
     const head = Option.getOrThrow(await Effect.runPromise(Effect.provide(loadSession('bonus'), layer)))
-    const restored = await Effect.runPromise(makeGeneratedWorld({ seed: 1 }))
+    const restored = await Effect.runPromise(makeGeneratedWorld({ seed: 1, spawnX: 0.5, spawnZ: 0.5 }))
     await Effect.runPromise(restored.inventory.restoreContainerStorage(head.state.containerStorage))
     await Effect.runPromise(initializeBonusChest(restored.inventory, plan))
     expect(await Effect.runPromise(restored.inventory.containerStorageSnapshot)).toEqual(savedContainers)
@@ -722,7 +820,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const failures: unknown[] = []
     const coordinator = createSessionSaveCoordinator<SessionState>({
-      initialKnownChunks: [],
+      archive: savedArchive(),
       snapshotResidents: async () => [dimensionChunk('overworld', 0, 0, 3)],
       currentGeneration: () => 0,
       snapshotState: async () => state,
@@ -730,7 +828,7 @@ describe('session save failure messages', () => {
         Effect.runPromise(Effect.provide(saveSession({
           sessionId: 'host-world',
           revision: 'r2',
-          metadata: { name: 'Host World', mode: 'survival' },
+          metadata: { name: 'Host World', mode: 'survival', difficulty: 'normal' },
           state: published,
           chunks,
         }), layer)).then(() => undefined),
@@ -755,11 +853,11 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(20),
+      version: SaveFormatVersion(23),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
-        metadata: { name: 'Host World', mode: 'survival' },
+        metadata: { name: 'Host World', mode: 'survival', difficulty: 'normal' },
         state: Result.getOrThrow(toStoredSessionState(state)),
         chunks: [],
       },
@@ -769,7 +867,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 20, currentVersion: 19 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 23, currentVersion: 22 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )
@@ -788,7 +886,7 @@ describe('session save failure messages', () => {
         payload: {
           sessionId: 'host-world',
           revision: 'r1',
-          metadata: { name: 'Host World', mode: 'survival' },
+          metadata: { name: 'Host World', mode: 'survival', difficulty: 'normal' },
           state: Result.getOrThrow(toStoredSessionState(state)),
           chunks: [],
         },
@@ -814,7 +912,7 @@ describe('session save failure messages', () => {
 
 describe('session save yielding between chunks', () => {
   const sessionId = 'yield-world'
-  const metadata = { name: 'Yield World', mode: 'survival' } as const
+  const metadata = { name: 'Yield World', mode: 'survival', difficulty: 'normal' } as const
   // Effect's scheduler resumes a yielded fiber from setImmediate (Node) or setTimeout (browsers).
   const FAKED_TIMERS = ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate'] as const
   type InMemoryStorage = Effect.Success<typeof makeInMemoryStorage>
@@ -826,7 +924,8 @@ describe('session save yielding between chunks', () => {
     chunks: ReadonlyArray<DimensionChunk>,
   ): Promise<void> =>
     Effect.runPromise(Effect.provide(
-      saveSession({ sessionId, revision, metadata, state, chunks }),
+      // A zero budget yields before every chunk; the faked timers do not stop the clock the budget reads.
+      saveSession({ sessionId, revision, metadata, state, chunks, yieldBudgetMillis: () => 0 }),
       Layer.succeed(StoragePort, storage),
     )).then(() => undefined)
 
@@ -903,7 +1002,7 @@ describe('session save yielding between chunks', () => {
     try {
       const live = [dimensionChunk('overworld', 0, 0, 3), dimensionChunk('overworld', 1, 0, 4)]
       const coordinator = createSessionSaveCoordinator<SessionState>({
-        initialKnownChunks: [],
+        archive: savedArchive(),
         snapshotResidents: async () => live,
         currentGeneration: () => 0,
         snapshotState: async () => state,
@@ -939,7 +1038,7 @@ describe('session save yielding between chunks', () => {
       let publications = 0
       const order: string[] = []
       const coordinator = createSessionSaveCoordinator<SessionState>({
-        initialKnownChunks: [],
+        archive: savedArchive(),
         snapshotResidents: async () => live,
         currentGeneration: () => 0,
         snapshotState: async () => state,
@@ -959,7 +1058,7 @@ describe('session save yielding between chunks', () => {
       await timersPending()
       const second = coordinator.requestSave().then(() => { secondSettled = true; order.push('second') })
       // The edit lands while the first save yields, so only the second capture can hold it.
-      live[1]!.chunk.blocks.fill(9)
+      live[1] = dimensionChunk('overworld', 1, 0, 9)
       await runTimersUntil(() => secondSettled)
       await Promise.all([first, second])
       vi.useRealTimers()
@@ -985,7 +1084,7 @@ describe('session save yielding between chunks', () => {
       }
       const failures: unknown[] = []
       const coordinator = createSessionSaveCoordinator<SessionState>({
-        initialKnownChunks: [],
+        archive: savedArchive(),
         snapshotResidents: async () => [dimensionChunk('overworld', 0, 0, 5), malformed],
         currentGeneration: () => 0,
         snapshotState: async () => state,

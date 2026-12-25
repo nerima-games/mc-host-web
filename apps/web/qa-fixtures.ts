@@ -128,6 +128,7 @@ export const REDSTONE_PLACEMENT_ITEMS: ReadonlySet<string> = new Set([
   'dropper',
   'hopper',
   'piston',
+  'sticky_piston',
   'powered_rail',
   'door',
   'pressure_plate',
@@ -137,6 +138,12 @@ export const QA_POSE: Pose = {
   feetPosition: { x: 8.5, y: 64.5, z: 8.5 },
   yawRadians: 0,
   pitchRadians: -Math.PI / 2 + 0.01,
+}
+/** A corner of the grounding platform, facing across it to the north-west. */
+export const QA_LONG_WALK_POSE: Pose = {
+  feetPosition: { x: 31.5, y: 64, z: 31.5 },
+  yawRadians: Math.PI / 4,
+  pitchRadians: 0,
 }
 export const QA_FARM_POSE: Pose = {
   feetPosition: { x: 8.5, y: 65.5, z: 8.5 },

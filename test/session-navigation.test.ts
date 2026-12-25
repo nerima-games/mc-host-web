@@ -46,17 +46,27 @@ describe('session navigation', () => {
     const href = createSessionHref('world-123', {
       name: '鉱山 & Plains / 100%?',
       mode: 'survival',
+      difficulty: 'hard',
     })
 
     expect(readSessionRoute(new URL(href, 'https://example.test').search)).toEqual({
       kind: 'create',
       sessionId: 'world-123',
-      metadata: { name: '鉱山 & Plains / 100%?', mode: 'survival' },
+      metadata: { name: '鉱山 & Plains / 100%?', mode: 'survival', difficulty: 'hard' },
     })
     expect(readSessionRoute('?session=world-123')).toEqual({
       kind: 'load',
       sessionId: 'world-123',
     })
+  })
+
+  it('writes a creation URL that reads back with the same bonus chest choice', () => {
+    const metadata = { name: 'World', mode: 'survival', difficulty: 'hard' } as const
+    for (const bonusChest of [true, false]) {
+      expect(readSessionRoute(createSessionHref('world-123', metadata, bonusChest).slice(2))).toStrictEqual({
+        kind: 'create', sessionId: 'world-123', metadata, ...(bonusChest ? { bonusChest } : {}),
+      })
+    }
   })
 
   it('accepts only true for the bonus chest creation option', () => {
@@ -71,13 +81,26 @@ describe('session navigation', () => {
     const href = createSessionHref('creative-world', {
       name: 'Creative World',
       mode: 'creative',
+      difficulty: 'normal',
     })
 
     expect(readSessionRoute(new URL(href, 'https://example.test').search)).toEqual({
       kind: 'create',
       sessionId: 'creative-world',
-      metadata: { name: 'Creative World', mode: 'creative' },
+      metadata: { name: 'Creative World', mode: 'creative', difficulty: 'normal' },
     })
+  })
+
+  it('reads each creation difficulty and defaults to normal', () => {
+    const route = '?session=world-123&create=1&name=World&mode=survival'
+    expect(readSessionRoute(route)).toMatchObject({ metadata: { difficulty: 'normal' } })
+    for (const difficulty of ['peaceful', 'easy', 'normal', 'hard']) {
+      expect(readSessionRoute(`${route}&difficulty=${difficulty}`)).toMatchObject({ metadata: { difficulty } })
+    }
+    for (const value of ['', 'Hard', 'extreme']) {
+      expect(readSessionRoute(`${route}&difficulty=${value}`)).toBeUndefined()
+    }
+    expect(readSessionRoute('?session=world-123&difficulty=hard')).toBeUndefined()
   })
 
   it('rejects incomplete or invalid creation routes', () => {
@@ -91,7 +114,7 @@ describe('session navigation', () => {
     expect(readSessionRoute('?session=world-123&create=1&name=%20World%20&mode=survival')).toEqual({
       kind: 'create',
       sessionId: 'world-123',
-      metadata: { name: 'World', mode: 'survival' },
+      metadata: { name: 'World', mode: 'survival', difficulty: 'normal' },
     })
     expect(readSessionRoute('?session=world-123&create=1&name=%20%20&mode=survival')).toBeUndefined()
 

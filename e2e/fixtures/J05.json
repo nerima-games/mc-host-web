@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-j05",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J05 Cow And Furnace",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -570,8 +571,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2543,
-          "checksum": "52ad09ab"
+          "byteLength": 2565,
+          "checksum": "043d32d3"
         }
       }
     }

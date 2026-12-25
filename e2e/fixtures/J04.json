@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-j04",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J04 Stone And Table",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -533,8 +534,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2101,
-          "checksum": "b3ef3192"
+          "byteLength": 2123,
+          "checksum": "507b9006"
         }
       }
     }

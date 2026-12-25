@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-j01",
           "revision": "fixture-r1",
           "metadata": {
             "name": "J01 Beside A Tree",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -522,8 +523,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 1989,
-          "checksum": "20c15cc5"
+          "byteLength": 2011,
+          "checksum": "9a0d0bbd"
         }
       }
     }

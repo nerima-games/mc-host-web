@@ -15,6 +15,8 @@ import {
 import type { BedSleepDecision } from '@nerima-games/mx-gameplay'
 import { Schema } from 'effect'
 
+import type { OwnerBackedPlayer } from '../owner-backed-services'
+
 export const SLEEP_SECS = 5
 export const MONSTER_RADIUS = 8
 const BLOCKED_TOAST_SECS = 3
@@ -55,6 +57,11 @@ export type TravelArrival = {
   readonly destination: 'overworld' | 'nether' | 'end'
   readonly x: number
   readonly z: number
+  /** Where to put the player back if the destination cannot be loaded; absent when nothing was left behind. */
+  readonly departure?: {
+    readonly pose: Parameters<OwnerBackedPlayer['restore']>[0]
+    readonly dimension: Parameters<OwnerBackedPlayer['restore']>[1]
+  } | undefined
 }
 
 export type HostTravelOverlay = {
@@ -64,6 +71,7 @@ export type HostTravelOverlay = {
   readonly begin: (arrival: TravelArrival) => void
   readonly pending: () => TravelArrival | undefined
   readonly progress: (done: number, total: number) => void
+  readonly cancel: () => void
 }
 
 export type EndingSummary = {
@@ -212,6 +220,10 @@ export const createHostSessionOverlays = (context: {
       progress: (done, total) => {
         if (arrival === undefined) return
         if (done < total) return renderTravel(arrival, done, total)
+        arrival = undefined
+        travelView.render(undefined)
+      },
+      cancel: () => {
         arrival = undefined
         travelView.render(undefined)
       },

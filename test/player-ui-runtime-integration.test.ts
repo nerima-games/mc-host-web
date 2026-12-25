@@ -1,16 +1,76 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Effect, Option, Result, Schema } from 'effect'
-import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldWriteConflict } from '@nerima-games/mc-kernel'
-import { advanceFurnace, emptyFurnaceState, itemStack, type InventoryServiceApi } from '@nerima-games/mc-sim'
+import { Deferred, Effect, Fiber, Option, Result, Schema } from 'effect'
+import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldId, WorldWriteConflict } from '@nerima-games/mc-kernel'
+import {
+  advanceFurnace,
+  emptyFurnaceState,
+  itemStack,
+  makeWorldCommitCoordinator,
+  PlayerServiceSnapshotSchema,
+  type InventoryServiceApi,
+} from '@nerima-games/mc-sim'
 import { advanceTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import {
   createPlayerUiRuntimeHarness,
   FakeElement,
+  type PlayerUiRuntimeHarness,
 } from './helpers/player-ui-runtime-harness'
+import { createPlayerUiRuntime } from '../apps/web/player-ui-runtime'
+import {
+  GAMEPLAY_ENTITIES_OWNER_ID,
+  GAMEPLAY_PLAYER_OWNER_ID,
+  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  GAMEPLAY_VITALS_OWNER_ID,
+  applyStatusEffect,
+  emptyStatusEffectState,
+  gameplayOwnerRegistrations,
+  makeInMemoryWorld,
+  type MobBehaviour,
+} from '@nerima-games/mx-gameplay'
+import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('H4b player UI runtime input paths', () => {
+  // An error screen and a lost graphics context hold the game from DOM events.
+  it('syncs the touch controls while a frame holds the world commit permit', async () => {
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: WorldId('touch-controls-hold-test'),
+      owners: gameplayOwnerRegistrations(),
+    }))
+    const view = await Effect.runPromise(makeOwnerBackedWorld({
+      coordinator,
+      world: await Effect.runPromise(makeInMemoryWorld<MobBehaviour>()),
+      ownerIds: {
+        player: GAMEPLAY_PLAYER_OWNER_ID,
+        playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+        vitals: GAMEPLAY_VITALS_OWNER_ID,
+        entities: GAMEPLAY_ENTITIES_OWNER_ID,
+      },
+    }))
+    // The two health readers as main.ts wires them.
+    const harness = createPlayerUiRuntimeHarness({
+      getPlayerHealthPoints: () => Effect.runSync(view.vitals.view).healthPoints,
+      getSyncedPlayerHealthPoints: () => Effect.runSync(view.syncedVitals).healthPoints,
+    })
+    const reached = Effect.runSync(Deferred.make<void>())
+    const resume = Effect.runSync(Deferred.make<void>())
+    const held = Effect.runFork(coordinator.commitFromSnapshot(
+      GAMEPLAY_PLAYER_OWNER_ID,
+      PlayerServiceSnapshotSchema,
+      () => Effect.andThen(
+        Deferred.succeed(reached, undefined),
+        Effect.andThen(Deferred.await(resume), Effect.fail('released')),
+      ),
+    ))
+    await Effect.runPromise(Deferred.await(reached))
+
+    expect(() => harness.runtime.syncTouchControls()).not.toThrow()
+
+    Effect.runSync(Deferred.succeed(resume, undefined))
+    await Effect.runPromise(Fiber.await(held))
+  })
+
   it('clears active touch look and held input when the window loses focus', () => {
     const harness = createPlayerUiRuntimeHarness()
     const started = advanceTouchLook(TOUCH_LOOK_CONTROLLER_IDLE, 'start', { identifier: 7, clientX: 100, clientY: 80 })
@@ -91,7 +151,7 @@ describe('H4b player UI runtime input paths', () => {
 
   it('moves a selected chest stack to the player inventory through the facility command', () => {
     const harness = createPlayerUiRuntimeHarness()
-    harness.state.activeChestContainer = { slots: [Result.getOrThrow(itemStack('diamond', 2))] }
+    harness.state.activeChestContainer = { kind: 'chest', slots: [Result.getOrThrow(itemStack('diamond', 2))] }
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'chest')
     const chestSlot = harness.makeChestSlot('chest', 0)
@@ -100,7 +160,7 @@ describe('H4b player UI runtime input paths', () => {
     harness.elements.inventoryParent.dispatch('click', chestSlot)
 
     expect(harness.state.selectedChest).toEqual({ region: 'chest', slot: 0 })
-    expect(harness.state.chestStatus).toBe('Selected diamond')
+    expect(harness.state.chestStatus).toBe('Selected ダイヤモンド')
 
     harness.elements.inventoryParent.dispatch('click', playerSlot)
 
@@ -464,6 +524,43 @@ describe('player damage armour mitigation', () => {
     return { harness, damageAt, health: () => healthPoints }
   }
 
+  const withEffect = (type: 'fire_resistance' | 'water_breathing' | 'slow_falling' | 'resistance' | 'absorption') =>
+    Result.getOrThrow(applyStatusEffect(emptyStatusEffectState(), { type, durationSecs: 60 })).state
+
+  it.each([
+    ['lava', 'fire_resistance'],
+    ['drowning', 'water_breathing'],
+    ['fall', 'slow_falling'],
+  ] as const)('takes no %s damage under %s', (cause, effect) => {
+    const { harness, health } = makeDamageHarness()
+    const context = { ...harness.context, getStatusEffects: () => withEffect(effect) }
+
+    createPlayerUiRuntime(context).applyPlayerDamage({ amount: 4, cause })
+
+    expect(health()).toBe(20)
+  })
+
+  it('reduces fall damage by resistance', () => {
+    const unprotected = makeDamageHarness()
+    unprotected.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
+    const resistant = makeDamageHarness()
+    createPlayerUiRuntime({ ...resistant.harness.context, getStatusEffects: () => withEffect('resistance') })
+      .applyPlayerDamage({ amount: 5, cause: 'fall' })
+
+    expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
+  })
+
+  it('spends absorption before health and stores what is left', () => {
+    const { harness, health } = makeDamageHarness()
+    const setStatusEffects = vi.fn()
+
+    createPlayerUiRuntime({ ...harness.context, getStatusEffects: () => withEffect('absorption'), setStatusEffects })
+      .applyPlayerDamage({ amount: 3, cause: 'cactus' })
+
+    expect(health()).toBe(20)
+    expect(setStatusEffects).toHaveBeenCalledTimes(1)
+  })
+
   it('reduces host-raised damage by armour once and wears the armour', () => {
     const { harness, damageAt, health } = makeDamageHarness()
 
@@ -501,5 +598,40 @@ describe('player damage armour mitigation', () => {
     expect(harness.context.applyVitalsDamage).not.toHaveBeenCalled()
     expect(damageAt).not.toHaveBeenCalled()
     expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('session persistence status', () => {
+  const flushWhile = async (duringSave: (runtime: PlayerUiRuntimeHarness['runtime']) => void) => {
+    const harness: PlayerUiRuntimeHarness = createPlayerUiRuntimeHarness({
+      // Like the save coordinator, publishes the generation it captured when the save began.
+      saveSession: async () => {
+        const captured = harness.state.dirtyGeneration
+        duringSave(harness.runtime)
+        harness.state.savedGeneration = captured
+      },
+    })
+    harness.runtime.markSessionDirty()
+    await harness.runtime.requestFlush()
+    return harness.elements.body.getAttribute('data-session-persistence')
+  }
+
+  it('reports saved once the flush has caught up with the session', async () => {
+    await expect(flushWhile(() => {})).resolves.toBe('saved')
+  })
+
+  it('stays dirty when the session changes while the flush is running', async () => {
+    await expect(flushWhile((runtime) => { runtime.markSessionDirty() })).resolves.toBe('dirty')
+  })
+
+  it('reports saved when only the pose changed while the flush was running', async () => {
+    await expect(flushWhile((runtime) => { runtime.markSessionDirty('continuous') })).resolves.toBe('saved')
+  })
+
+  it('stays dirty when the pose changes after another change during the flush', async () => {
+    await expect(flushWhile((runtime) => {
+      runtime.markSessionDirty()
+      runtime.markSessionDirty('continuous')
+    })).resolves.toBe('dirty')
   })
 })

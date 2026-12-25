@@ -3,6 +3,8 @@ import { bonusChestStructureId, rollBonusChestSlots, type InventoryServiceApi } 
 import { applyNaturalStructurePlansToChunk, blockIndex, CHUNK_HEIGHT, CHUNK_SIZE_XZ, DEFAULT_TERRAIN_LEVELS, generateChunk, NoiseSeed, planBonusChestForSpawn, terrainColumnAt, type ChunkSource, type SpawnAnchoredPlan } from '@nerima-games/mc-worldgen'
 import { Effect, Option, Result, Schema } from 'effect'
 
+import { fillNewContainer } from './structure-markers'
+
 export const surfaceYForColumn = (getBlock: (y: number) => number): BlockAxis => {
   let y = CHUNK_HEIGHT - 1
   while (y > 0) {
@@ -54,13 +56,5 @@ export const bonusChestChunkSource = (seed: number, plan: SpawnAnchoredPlan): Ch
 export const initializeBonusChest = (inventory: Pick<InventoryServiceApi, 'createContainerAt' | 'containerStorageSnapshot' | 'restoreContainerStorage'>, plan: SpawnAnchoredPlan): Effect.Effect<void, Schema.SchemaError | Effect.Error<ReturnType<InventoryServiceApi['restoreContainerStorage']>>> => Effect.gen(function* () {
   const structureId = yield* Effect.fromResult(bonusChestStructureId(plan.id))
   const position = blockPosition(plan.origin.x, plan.origin.y, plan.origin.z)
-  const created = yield* inventory.createContainerAt('overworld', position, 'chest')
-  if (created._tag !== 'Created') return
-  const snapshot = yield* inventory.containerStorageSnapshot
-  yield* inventory.restoreContainerStorage({
-    ...snapshot,
-    containers: snapshot.containers.map((container) => container.id === created.container.id
-      ? { ...container, slots: rollBonusChestSlots(structureId) }
-      : container),
-  })
+  yield* fillNewContainer(inventory, 'overworld', position, rollBonusChestSlots(structureId))
 })

@@ -3,7 +3,7 @@ import { Effect, Option, Result, Schema } from 'effect'
 import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
-import { createPortalStates, portalKeyOf } from '../apps/web/entrypoints/host-game-events'
+import { createHostGameEvents, createPortalStates, portalKeyOf } from '../apps/web/entrypoints/host-game-events'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, type SessionHead } from '../apps/web/session-persistence'
 
 describe('portal ledger', () => {
@@ -20,9 +20,9 @@ describe('portal ledger', () => {
       { dimension: 'overworld', position: { x: 10, y: 64, z: -7 } },
       { dimension: 'nether', position: { x: 10, y: 64, z: -7 } },
     ] as const
-    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld' }))
+    const generated = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const head: SessionHead = {
-      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival' }, chunks: [],
+      sessionId: 'saved', revision: 'r1', metadata: { name: 'Saved', mode: 'survival', difficulty: 'normal' }, chunks: [],
       state: {
         ...emptySessionFields,
         seed: 1, dimension: 'overworld', player: await Effect.runPromise(generated.player.pose),
@@ -41,5 +41,28 @@ describe('portal ledger', () => {
       ['["overworld",10,64,-7]', portals[0]],
       ['["nether",10,64,-7]', portals[1]],
     ])
+  })
+})
+
+describe('portal chunk loading', () => {
+  it('loads the chunks a portal is built in through the chunk loader', async () => {
+    const loaded: string[] = []
+    const context = { dimension: 'overworld', streamLoaded: new Set<string>() }
+    const events = createHostGameEvents({
+      portalStates: new Map(),
+      getOrCreateDimensionChunkContext: () => context,
+      loadChunk: (_context: unknown, coord: { readonly cx: number; readonly cz: number }) =>
+        Effect.sync(() => { loaded.push(`${String(coord.cx)},${String(coord.cz)}`) }),
+      writeBlocksThroughPort: () => Effect.void,
+      onChunkStreamedIn: () => {},
+      markSessionDirty: () => {},
+    } as unknown as Parameters<typeof createHostGameEvents>[0])
+
+    await Effect.runPromise(events.materializePortal('overworld', {
+      frame: [{ x: 15, y: 64, z: 0 }],
+      interior: [{ x: 16, y: 64, z: 0 }],
+    }))
+
+    expect(loaded).toEqual(['0,0', '1,0'])
   })
 })

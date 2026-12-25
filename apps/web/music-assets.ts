@@ -41,8 +41,12 @@ export const musicSampleManifest: ReadonlyMap<AudioSampleId, AudioSampleSource> 
   ]),
 )
 
+/** Dispatched on `window` when a file this build names is no longer served. */
+export const ASSET_MISSING_EVENT = 'mc-compose:asset-missing'
+
 export const fetchMusicSample = async (url: string, signal: AbortSignal): Promise<ArrayBuffer> => {
   const response = await fetch(url, { signal })
+  if (response.status === 404) globalThis.dispatchEvent(new Event(ASSET_MISSING_EVENT))
   if (!response.ok) throw new Error(`${url} answered ${String(response.status)}`)
   return response.arrayBuffer()
 }

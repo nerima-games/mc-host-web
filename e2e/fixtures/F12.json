@@ -312,13 +312,14 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 19,
+        "version": 22,
         "payload": {
           "sessionId": "fixture-f12",
           "revision": "fixture-r1",
           "metadata": {
             "name": "F12 Mob Exhibit",
-            "mode": "survival"
+            "mode": "survival",
+            "difficulty": "normal"
           },
           "state": {
             "maps": {
@@ -817,8 +818,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 5595,
-          "checksum": "c80a14df"
+          "byteLength": 5617,
+          "checksum": "92ebebef"
         }
       }
     }

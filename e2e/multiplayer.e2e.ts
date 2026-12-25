@@ -1,5 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import type { ChildProcess } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +12,7 @@ import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
 
 import { annotateQaStateChanges, watchQaStateChanges } from './catalog/cases/measured'
+import { claimsFor, startServer as spawnServer, stopServer, type MultiplayerServer } from './helpers/multiplayer-server'
 import { callQa } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
 import { E2E_MULTIPLAYER_URL } from '../playwright.config'
@@ -21,14 +21,6 @@ const LEGACY_SECRETS = {
   'alice-e2e': 'alice-e2e-registration-secret',
   'bob-e2e': 'bob-e2e-registration-secret',
 } as const
-
-const claimsFor = (players: Record<string, string>) => ({
-  format: 1,
-  players: Object.fromEntries(Object.entries(players).map(([player, secret]) => [
-    player,
-    createHash('sha256').update(secret).digest('hex'),
-  ])),
-})
 
 type GameplaySnapshot = {
   readonly mode: 'survival' | 'creative'
@@ -103,6 +95,9 @@ const createCreativeWorld = async (page: Page, name: string, bootTimeout?: numbe
     bootTimeout === undefined ? undefined : { timeout: bootTimeout },
   )
   expect((await snapshot(page)).mode).toBe('creative')
+  // Callers add a multiplayer query to this URL, which only a saved world's load URL keeps.
+  await callQa(page, 'persistence.flush')
+  await expect(page).toHaveURL(/\?session=[^&]+$/u)
   return page.url()
 }
 
@@ -149,7 +144,7 @@ const canvasRevision = async (page: Page): Promise<number> =>
 
 type WireMessage = { readonly _tag: string; readonly [key: string]: unknown }
 
-const { encodeFrame } = await tsImport(
+const { encodeFrame, PlayerId } = await tsImport(
   '@nerima-games/mx-multiplayer',
   import.meta.url,
 ) as typeof import('@nerima-games/mx-multiplayer')
@@ -343,65 +338,10 @@ const connectPage = async (
 // `finally` step that precedes `stopServer`, would otherwise leave the child running.
 const startedServers: ChildProcess[] = []
 
-const startServer = (
-  stateFile: string,
-  claimsFile: string,
-  worldId = 'overworld',
-  seed = 0,
-): Promise<{ process: ChildProcess; url: string }> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(join(process.cwd(), 'node_modules/.bin/mc-server'), [
-      '--host', '127.0.0.1',
-      '--port', '0',
-      '--world', worldId,
-      '--seed', String(seed),
-      '--state-file', stateFile,
-      '--legacy-player-claims-file', claimsFile,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] })
-    let stderr = ''
-    const timeout = setTimeout(() => {
-      child.kill('SIGTERM')
-      reject(new Error(`multiplayer server start timed out: ${stderr}`))
-    }, 10_000)
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString()
-    })
-    child.once('error', (error) => {
-      clearTimeout(timeout)
-      reject(error)
-    })
-    child.once('exit', (code) => {
-      clearTimeout(timeout)
-      reject(new Error(`multiplayer server exited with ${String(code)}: ${stderr}`))
-    })
-    child.stdout?.on('data', (chunk: Buffer) => {
-      const match = /multiplayer server listening on (ws:\/\/[^\s]+)/.exec(chunk.toString())
-      if (match?.[1] === undefined) return
-      clearTimeout(timeout)
-      startedServers.push(child)
-      resolve({ process: child, url: match[1] })
-    })
-  })
-
-// `child.kill()` only sends the signal; it does not wait for the process to
-// actually exit. A `finally` block that killed the server and immediately
-// `rm(stateDirectory, { recursive: true })`'d its directory raced the child's
-// own shutdown writes to that directory, observed as
-// `ENOTEMPTY: directory not empty, rmdir '...'` and — worse — as orphaned
-// multiplayer-server processes still running (and still holding a port) long
-// after the run that spawned them finished, degrading later tests in the
-// same suite run. Wait for the real `exit` event before deleting anything,
-// escalating to SIGKILL if the process ignores SIGTERM.
-const stopServer = (child: ChildProcess): Promise<void> => {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
-  return new Promise((resolve) => {
-    const forceKill = setTimeout(() => child.kill('SIGKILL'), 5_000)
-    child.once('exit', () => {
-      clearTimeout(forceKill)
-      resolve()
-    })
-    child.kill('SIGTERM')
-  })
+const startServer = async (...args: Parameters<typeof spawnServer>): Promise<MultiplayerServer> => {
+  const server = await spawnServer(...args)
+  startedServers.push(server.process)
+  return server
 }
 
 test.afterEach(async () => {
@@ -897,8 +837,20 @@ test('multiplayer hotbar selection updates before the network round trip, not af
   })}\n`, 'utf8')
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
   const server = await startServer(stateFile, claimsFile)
+  let holding = false
+  let toClient: ((data: string) => void) | undefined
+  const held: Array<{ readonly data: string | Buffer; readonly deliver: () => void }> = []
 
   try {
+    await page.routeWebSocket(server.url, (client) => {
+      const upstream = client.connectToServer()
+      toClient = (data) => client.send(data)
+      upstream.onMessage((data) => {
+        const deliver = (): void => client.send(data)
+        if (holding) held.push({ data, deliver })
+        else deliver()
+      })
+    })
     const sessionUrl = await createCreativeWorld(page, 'Hotbar Race E2E')
     await page.keyboard.press('Escape')
     await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
@@ -907,14 +859,7 @@ test('multiplayer hotbar selection updates before the network round trip, not af
     await connectPage(page, multiplayerUrl(sessionUrl, player, 'Alice', server.url), LEGACY_SECRETS[player])
     await expect.poll(() => canvasRevision(page)).toBe(4)
 
-    // Directly measures the state a same-tick right-click would read
-    // (`selectedHotbarIndex`, reflected in the HUD's `data-selected` marker)
-    // rather than racing a real click against Playwright's own CDP dispatch
-    // overhead: manual probing found that overhead comparable to or larger
-    // than the real ~90-130ms multiplayer round trip, so a literal
-    // press-then-click frequently resolved the click only after the
-    // selection had already settled — not a reliable oracle for "did this
-    // land inside the race" on a fast localhost link.
+    // Reads what a right-click would act on: the HUD's `data-selected` marker.
     const hudHotbar = page.locator('#hud-root [data-mx-ui="hotbar"]')
     const selectedSlotIndex = (): Promise<number> =>
       hudHotbar.locator('[data-mx-ui="slot"]').evaluateAll((slots) =>
@@ -922,17 +867,26 @@ test('multiplayer hotbar selection updates before the network round trip, not af
       )
     expect(await selectedSlotIndex()).toBe(0)
 
+    // With every server reply held back, only the client itself can move the selection.
+    holding = true
     await page.keyboard.press('Digit2')
-    // Frame-counted, not wall-clock: a single-player selection updates
-    // synchronously within the SAME frame tick that reads the key press
-    // (main.ts's hotbar-select block), so it is already correct after
-    // exactly one rendered frame. A multiplayer selection previously only
-    // updated once the server's echo returned — a real round trip spanning
-    // many frames — so one frame was never enough regardless of how fast
-    // that connection happened to be. Repeated manual measurement of the
-    // round trip itself varied 40-130ms depending on host load, which is
-    // why this asserts on frames rather than a millisecond budget.
-    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    await expect.poll(selectedSlotIndex).toBe(1)
+    await expect.poll(() => held.some(({ data }) => {
+      const frame = JSON.parse(data.toString()) as WireMessage & { readonly message?: WireMessage }
+      const message = frame.message ?? frame
+      return message._tag === 'PlayerInventoryDelta' && JSON.stringify(message).includes('"selectedSlot":1')
+    })).toBe(true)
+
+    holding = false
+    for (const { deliver } of held.splice(0)) deliver()
+    // The client applies server messages in order, so a chat row sent behind the reply
+    // shows that the reply has been applied. The HUD is redrawn by the next counted frame.
+    const applied = 'selection reply applied'
+    toClient?.(encode({ _tag: 'Chat', player: PlayerId.make(player), text: applied }))
+    await expect(page.locator('#multiplayer-chat-log li').last()).toContainText(applied)
+    const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
+    const framesAtApply = await framesDrawn()
+    await expect.poll(framesDrawn).toBeGreaterThan(framesAtApply)
     expect(await selectedSlotIndex()).toBe(1)
   } finally {
     await stopServer(server.process)
@@ -1253,6 +1207,8 @@ const ownState = async (page: Page): Promise<{ x: number; z: number; slots: Pair
   return { x: current.pose.feetPosition.x, z: current.pose.feetPosition.z, slots: current.inventory.slots }
 }
 
+type SeededBlock = Readonly<{ at: { x: number; y: number; z: number }; block: string | null }>
+
 type Pair = Readonly<{
   alice: Awaited<ReturnType<typeof openPlayer>>
   bob: Awaited<ReturnType<typeof openPlayer>>
@@ -1267,6 +1223,11 @@ const withPlayerPair = async (
   names: Readonly<{ alice: string; bob: string }>,
   timeWeather: Readonly<{ timeOfDay: number; weather: 'clear' | 'rain' }>,
   body: (pair: Pair) => Promise<void>,
+  seeded: Readonly<{
+    blocks?: ReadonlyArray<SeededBlock>
+    aliceSlot?: Readonly<{ item: string; count: number }>
+    bobAt?: Readonly<{ x: number; y: number; z: number }>
+  }> = {},
 ): Promise<void> => {
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
@@ -1278,18 +1239,28 @@ const withPlayerPair = async (
     state: {
       revision: 4,
       // Seeded terrain blocks Alice's way forward, so give her a clear walk north.
-      blocks: [5, 6, 7, 8, 9, 10].flatMap((z) => [
-        { at: { x: 8, y: 64, z }, block: 'stone' },
-        { at: { x: 8, y: 65, z }, block: null },
-        { at: { x: 8, y: 66, z }, block: null },
-      ]),
+      // A later entry for the same position replaces the earlier one.
+      blocks: [...new Map([
+        ...[5, 6, 7, 8, 9, 10].flatMap((z): ReadonlyArray<SeededBlock> => [
+          { at: { x: 8, y: 64, z }, block: 'stone' },
+          { at: { x: 8, y: 65, z }, block: null },
+          { at: { x: 8, y: 66, z }, block: null },
+        ]),
+        ...seeded.blocks ?? [],
+      ].map((block) => [JSON.stringify(block.at), block])).values()],
       inventories: [
-        { player: 'alice-e2e', state: { slots: [{ item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
+        { player: 'alice-e2e', state: { slots: [seeded.aliceSlot ?? { item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
         { player: 'bob-e2e', state: { slots: [{ item: 'dirt', count: 5 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
       ],
+      // The server accepts brewing commands only for stands it has registered.
+      brewingStands: (seeded.blocks ?? []).filter(({ block }) => block === 'brewing_stand').map(({ at }) => ({
+        at,
+        // An empty stand in the format-1 shape this state file uses.
+        state: { fuelUnits: 0 },
+      })),
       playerPositions: [
         { player: 'alice-e2e', at: { x: 8.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
-        { player: 'bob-e2e', at: { x: 12.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
+        { player: 'bob-e2e', at: seeded.bobAt ?? { x: 12.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
       ],
       timeWeather,
       // Without a clock the server's default one expires and replaces the seeded weather mid-test.
@@ -1321,7 +1292,7 @@ const withPlayerPair = async (
 
 test('shares the server weather and a moving player with the other client', { tag: ['@ledger:multiplayer/player-time-sync'] }, async ({ browser }) => {
   test.setTimeout(150_000)
-  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 12_000, weather: 'rain' }, async ({ alice, bob }) => {
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'rain' }, async ({ alice, bob }) => {
     for (const { page } of [alice, bob]) {
       await expect(page.locator('#game-canvas')).toHaveAttribute('data-weather', 'rain')
       // A rainy noon sky is about 0.66 green; a fresh world's own dawn sky stays near 0.37.
@@ -1376,5 +1347,31 @@ test('binds two same-named players back to their own state when they reconnect t
     expect((await ownState(bobAgain!)).x).toBeCloseTo(12.5, 0)
     expect((await remotePlayer(aliceAgain!, 'bob-e2e'))?.kind).toBe('player')
     expect((await remotePlayer(bobAgain!, 'alice-e2e'))?.kind).toBe('player')
+  })
+})
+
+const bottlesInStand = async (page: Page): Promise<ReadonlyArray<string | null>> =>
+  (await callQa<{ brewing: { bottles: ReadonlyArray<{ item: string } | null> } }>(page, 'gameplay.snapshot'))
+    .brewing.bottles.map((bottle) => bottle?.item ?? null)
+
+test('shows a bottle one player puts in a brewing stand to another player who opens it', async ({ browser }) => {
+  test.setTimeout(150_000)
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice, bob }) => {
+    const brewing = alice.page.locator('#brewing-root')
+    await useTargetedBlock(alice.page)
+    await expect(brewing).toBeVisible()
+    // Empty once the server has described the stand and accepted the open command.
+    await expect(brewing.locator('.brewing-status')).toHaveText('')
+    await brewing.locator('[data-brewing-operation="insert-selected-item"]').click()
+    await expect.poll(() => bottlesInStand(alice.page)).toEqual(['water_bottle', null, null])
+
+    await useTargetedBlock(bob.page)
+    await expect(bob.page.locator('#brewing-root')).toBeVisible()
+    await expect.poll(() => bottlesInStand(bob.page)).toEqual(['water_bottle', null, null])
+  }, {
+    // At eye level in front of both players, who stand at the same spot facing north.
+    blocks: [{ at: { x: 8, y: 66, z: 9 }, block: 'brewing_stand' }],
+    aliceSlot: { item: 'water_bottle', count: 1 },
+    bobAt: { x: 8.5, y: 65, z: 10.5 },
   })
 })

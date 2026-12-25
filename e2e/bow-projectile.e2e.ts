@@ -13,6 +13,7 @@ import { Result } from 'effect'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { FIXED_TICK_SECS } from './helpers/ticks'
 
 const CATALOG_TAGS = catalogTags('bow-projectile')
 
@@ -77,18 +78,14 @@ const grantPointerLock = async (page: Page): Promise<void> => {
 }
 
 // PHYSICS ORACLE for the bow-projectile happy path below. A real-time-driven
-// charge (see the `raw`-not-`deltaSecs` comment at apps/web/main.ts's
+// charge (see the `raw`-not-`deltaSecs` comment at apps/web/tick/post-frame.ts's
 // `advanceBowUse` call site) means a test cannot know the exact charge — and
 // therefore the exact launch speed and landing position — that a given hold
-// will produce; the CI failure this replaces asserted a fixed landing box
-// sized for an assumed charge and broke the moment the real one drifted.
-// Instead of assuming, this replays `stepProjectile`/`ARROW_PROFILE` — the
-// SAME functions apps/web/projectile-runtime.ts's `advanceProjectileRuntime`
-// calls — starting from an OBSERVED (position, velocity) partway through the
-// real flight, for the OBSERVED elapsed simulated time, and checks that the
-// browser's own integration agrees with this independent replay. It never
-// needs to know what charge was achieved; it only needs two snapshots of the
-// same projectile in flight.
+// will produce. Instead of assuming one, this replays `stepProjectile` and
+// `ARROW_PROFILE` — the SAME functions apps/web/projectile-runtime.ts's
+// `advanceProjectileRuntime` calls — from the first OBSERVED (position,
+// velocity) in the host's fixed ticks, and checks that the browser's own
+// integration agrees with this independent replay.
 //
 // The world model below knows only about the QA fixture's stone wall
 // (apps/web/main.ts's seedBowProjectileEncounter: x:6..10, y:62..69, z:2),
@@ -148,29 +145,22 @@ const observedPosition = (value: Position): WorldPosition =>
 const observedVelocity = (value: Position): VelocityVector =>
   Result.getOrThrow(velocityVectorResult(value.x, value.y, value.z))
 
-// Replays from an observed (position, velocity) for `flightSecs` of simulated
-// time, at a fixed `stepSecs` per call. Used both to produce the oracle's
-// prediction (a fine step) and, at the app's own coarsest step (0.1s, the
-// `Math.min(deltaSecs, 0.1)` cap in apps/web/main.ts's projectile-advance
-// call), to measure how much a real, irregular frame schedule could
-// legitimately diverge from that prediction.
-const replayFlight = (
-  origin: Readonly<{ position: Position; velocity: Position }>,
-  flightSecs: number,
-  stepSecs: number,
-): Projectile => {
+// Ends the replay of an arrow that misses the wall.
+const MAX_FLIGHT_TICKS = 40
+
+// The host steps a projectile by exactly one fixed tick at a time, so the replay
+// takes the same steps and only float noise can separate the two landing points.
+const LANDING_TOLERANCE_BLOCKS = 1e-6
+
+const replayFlight = (observed: ProjectileSnapshot): Projectile => {
   let state: Projectile = {
-    position: observedPosition(origin.position),
-    velocity: observedVelocity(origin.velocity),
-    ageSeconds: FixedDurationSecs(0),
+    position: observedPosition(observed.position),
+    velocity: observedVelocity(observed.velocity),
+    ageSeconds: FixedDurationSecs(observed.ageSeconds),
     state: 'flying',
   }
-  let remaining = flightSecs
-  while (state.state === 'flying' && remaining > 1e-9) {
-    const dt = Math.min(stepSecs, remaining)
-    // dt is in (0, stepSecs]: the loop guard keeps `remaining` positive.
-    state = stepProjectile(state, DeltaTimeSecs(dt), FIXTURE_WALL_WORLD, ARROW_PROFILE).projectile
-    remaining -= dt
+  for (let tick = 0; tick < MAX_FLIGHT_TICKS && state.state === 'flying'; tick += 1) {
+    state = stepProjectile(state, DeltaTimeSecs(FIXED_TICK_SECS), FIXTURE_WALL_WORLD, ARROW_PROFILE).projectile
   }
   return state
 }
@@ -178,75 +168,98 @@ const replayFlight = (
 const distance = (a: Position, b: Position): number =>
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
-// The tolerance is DERIVED, not chosen: `stepProjectile` is semi-implicit
-// (symplectic) Euler, which is path-dependent — the same total flight time
-// stepped in a few large chunks lands somewhere numerically different from
-// the same time stepped in many small ones. The `schedulesSpread` term below
-// measures that directly, per run, as the gap between a fine reference
-// replay and the coarsest replay the app's own clamp allows — but for THIS
-// fixture's short real flight (~0.25-0.5s at this ~8-block range), that term
-// alone undershoots the real achievable precision: even with a near-zero
-// `schedulesSpread`, running this test 15 times against the code with
-// `elapsedSecs: raw` (the fix, apps/web/main.ts's `advanceBowUse` call site)
-// measured a real prediction-vs-observation gap of 0.0294 to 0.0729 blocks
-// every time. That is boundary-crossing time sensitivity, not step-schedule
-// sensitivity: a shot this fast (8-32 blocks/sec) crosses the wall's face in
-// well under a millisecond, so any small difference in exactly when the
-// replay and the browser's own integration register that crossing — from
-// re-sampling the QA-reported velocity rather than the exact internal launch
-// state, or from ordinary floating-point rounding — becomes a position gap
-// proportional to impact speed, and a schedule-only bound does not see it.
-// MIN_TOLERANCE_BLOCKS below is that measured maximum (0.0729) doubled for
-// margin: `pnpm exec playwright test e2e/bow-projectile.e2e.ts -g "charges,
-// fires" --repeat-each=15` reproduces the measurement.
-const FINE_STEP_SECS = 0.001
-const COARSE_STEP_SECS = 0.1
-const TOLERANCE_SAFETY_FACTOR = 2
-const MIN_TOLERANCE_BLOCKS = 0.15
-
-const predictLanding = (
-  origin: Readonly<{ position: Position; velocity: Position }>,
-  flightSecs: number,
-): Readonly<{ prediction: Projectile; toleranceBlocks: number }> => {
-  const prediction = replayFlight(origin, flightSecs, FINE_STEP_SECS)
-  const coarse = replayFlight(origin, flightSecs, COARSE_STEP_SECS)
-  const schedulesSpread = prediction.state !== 'flying' && coarse.state !== 'flying'
-    ? distance(prediction.position, coarse.position)
-    : 0
-  return {
-    prediction,
-    toleranceBlocks: Math.max(MIN_TOLERANCE_BLOCKS, schedulesSpread * TOLERANCE_SAFETY_FACTOR),
-  }
+// Holds the game's animation frames and its clock. Each call of the returned
+// function runs one frame, which sees one fixed tick of elapsed time, and
+// resolves once `data-frames` has counted it. The whole flight can be shorter
+// than one snapshot round trip on a loaded host, and one late frame can catch up
+// on 10 ticks of it, so a free-running game can go from "not fired" straight to
+// "stuck" between two reads.
+const holdFramesAndClock = async (page: Page): Promise<() => Promise<void>> => {
+  const held = await page.evaluateHandle(async () => {
+    const request = window.requestAnimationFrame.bind(window)
+    const callbacks: Array<FrameRequestCallback> = []
+    const clock = { now: performance.now(), stopped: false }
+    window.requestAnimationFrame = (callback) => callbacks.push(callback)
+    performance.now = () => clock.now
+    const frames = (): string | null => document.body.getAttribute('data-frames')
+    // The game drops a callback that arrives while a frame is still running, so
+    // offer the same time again until a frame is counted.
+    const runFrame = async (): Promise<void> => {
+      const before = frames()
+      while (frames() === before) {
+        await new Promise<void>((resolve) => {
+          request((time) => {
+            if (!clock.stopped) clock.now = Math.max(clock.now, time)
+            if (frames() === before) for (const callback of callbacks.splice(0)) callback(clock.now)
+            resolve()
+          })
+        })
+      }
+    }
+    // The first frame counted may have started before the hold. The second one
+    // starts after the clock stops and uses up all the time before that.
+    await runFrame()
+    clock.stopped = true
+    await runFrame()
+    return { clock, runFrame }
+  })
+  return () => held.evaluate(({ clock, runFrame }, tickMs) => {
+    clock.now += tickMs
+    return runFrame()
+  }, FIXED_TICK_SECS * 1_000)
 }
 
-// Forces every animation frame to cost at least `stallMs` of real wall-clock
-// time, well past MAX_FRAME_SECS (apps/web/main.ts), by busy-waiting inside a
-// wrapped requestAnimationFrame installed before the game's own script runs.
+// From now on the game gets an animation frame only when the test hands one over,
+// and each costs at least `stallMs` of real wall-clock time, well past
+// MAX_FRAME_SECS (apps/web/main.ts).
 // A CPU-throttled CDP session does not reliably reproduce this on a fast
 // host — a fixture this cheap per frame stays under the clamp threshold even
 // at the DevTools Protocol's 20x throttling ceiling — so this simulates the
 // stall directly instead of relying on CPU throttling to induce one.
-const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<void> => {
-  await page.addInitScript((ms: number) => {
+// `finishFrame` resolves once `data-frames` has counted one more frame.
+// `release` lets the game run freely again.
+const holdStalledFrames = async (
+  page: Page,
+  stallMs: number,
+): Promise<{ finishFrame: () => Promise<void>; release: () => Promise<void> }> => {
+  const held = await page.evaluateHandle((ms: number) => {
     const request = window.requestAnimationFrame.bind(window)
-    window.requestAnimationFrame = (callback) => request((time) => {
-      const stallUntil = performance.now() + ms
-      while (performance.now() < stallUntil) { /* hold the main thread so real elapsed time exceeds the clamp */ }
-      callback(time)
-    })
+    const callbacks: Array<FrameRequestCallback> = []
+    window.requestAnimationFrame = (callback) => callbacks.push(callback)
+    const frames = (): string | null => document.body.getAttribute('data-frames')
+    return {
+      // The game drops a callback that arrives while a frame is still running, and
+      // counts a frame shortly before it ends, so hand over until the count moves.
+      finishFrame: async (): Promise<void> => {
+        const before = frames()
+        while (frames() === before) {
+          await new Promise<void>((resolve) => {
+            request((time) => {
+              if (frames() === before) {
+                const stallUntil = performance.now() + ms
+                while (performance.now() < stallUntil) { /* hold the main thread so real elapsed time exceeds the clamp */ }
+                for (const callback of callbacks.splice(0)) callback(time)
+              }
+              resolve()
+            })
+          })
+        }
+      },
+      release: (): void => {
+        window.requestAnimationFrame = request
+        for (const callback of callbacks.splice(0)) request(callback)
+      },
+    }
   }, stallMs)
+  return {
+    finishFrame: () => held.evaluate(({ finishFrame }) => finishFrame()),
+    release: () => held.evaluate(({ release }) => release()),
+  }
 }
 
 // A real-time-driven charge means the hold below cannot be guaranteed to
-// produce an exact, pre-known chargeSecs — see the FIXTURE_WALL_WORLD comment
-// above for why the landing-position assertion is a physics-oracle replay
-// rather than an absolute box (a fixed box FAILED on CI: PR #21's
-// e2e-browser job hit `stuckProjectile.position.x` of 13.525478571692624 and
-// 13.750315233859862 against an intended `< 11`, and the same test inside the
-// full Functional-regression suite instead timed out waiting for
-// `state === 'stuck'` — a longer, still-unresolved flight from a larger
-// overshoot under more contention. Both are downstream of correctly fixing
-// the clamp defect, not a sign it is unfixed).
+// produce an exact, pre-known chargeSecs — see the PHYSICS ORACLE comment above
+// for why the landing-position assertion is a replay rather than an absolute box.
 test('charges, fires, and embeds an arrow while settling inventory wear', { tag: CATALOG_TAGS.concat('@ledger:combat/bow') }, async ({ page }) => {
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
@@ -281,79 +294,42 @@ test('charges, fires, and embeds an arrow while settling inventory wear', { tag:
   expect(charged.projectiles).toEqual([])
   expect(itemCount(charged, 'arrow')).toBe(initialArrowCount)
   expect(bowDurability(charged)).toBe(initialBowDurability)
+  const runNextFrame = await holdFramesAndClock(page)
   await page.mouse.up({ button: 'right' })
 
-  // Tight, explicit intervals rather than expect.poll's default backoff
-  // (100ms, then 250ms, ...): a full-charge shot at this fixture's ~8-block
-  // range flies in as little as ~0.25s, so the default backoff can land
-  // straight on 'stuck' and skip observing 'flying' entirely, leaving no
-  // earlier (position, velocity) to seed the oracle replay from.
-  let createdProjectile: ProjectileSnapshot | undefined
-  await expect.poll(async () => {
-    const current = await snapshot(page)
-    const projectile = current.projectiles[0]
-    if (projectile !== undefined && projectile.state === 'flying') {
-      expect(current.projectiles).toHaveLength(1)
-      createdProjectile = projectile
-      return true
-    }
-    return false
-  }, { intervals: [10, 20, 50] }).toBe(true)
-
-  const fired = await snapshot(page)
-  expect(itemCount(fired, 'arrow')).toBe(initialArrowCount - 1)
-  expect(bowDurability(fired)).toBe(initialBowDurability - 1)
-  expect(createdProjectile).toBeDefined()
-
-  // Landing is gated on the simulation advancing, not on wall-clock: the arrow
-  // covers its distance in ticks, and each frame contributes at most the
-  // clamped delta, so on a slow host the same flight takes proportionally
-  // longer in real time. A real-time budget here fails while the arrow is
-  // merely still travelling, which is what CI observed — 'flying' where it
-  // wanted 'stuck'. Unlike the in-flight poll above, this one has no transient
-  // to catch: a stuck arrow stays stuck, so the sampling rate does not matter.
+  const flight: Array<ProjectileSnapshot> = []
   const landed = await waitForSimulationProgress(
     page,
-    () => readGameplayWithFrames(page),
-    (current) => current.projectiles.some(
-      ({ id, state }) => id === createdProjectile!.id && state === 'stuck',
-    ),
-    { description: 'bow arrow embedding in the wall' },
+    async () => {
+      await runNextFrame()
+      const current = await readGameplayWithFrames(page)
+      const projectile = current.value.projectiles[0]
+      if (projectile?.state === 'flying' && projectile.ageSeconds !== flight.at(-1)?.ageSeconds) {
+        flight.push(projectile)
+      }
+      return current
+    },
+    (current) => current.projectiles.some(({ state }) => state === 'stuck'),
+    { description: 'bow arrow embedding in the wall', pollIntervalsMs: [0] },
   )
+  expect(itemCount(landed, 'arrow')).toBe(initialArrowCount - 1)
+  expect(bowDurability(landed)).toBe(initialBowDurability - 1)
   expect(landed.projectiles).toHaveLength(1)
-  const stuckProjectile = landed.projectiles.find(({ id }) => id === createdProjectile!.id)
+  const stuckProjectile = landed.projectiles[0]!
 
-  expect(stuckProjectile!.id).toBe(createdProjectile!.id)
-  expect(stuckProjectile!.position.z).toBeLessThan(seeded.pose.feetPosition.z)
+  expect(flight.length).toBeGreaterThan(1)
+  expect(new Set(flight.map(({ id }) => id))).toEqual(new Set([stuckProjectile.id]))
+  expect(stuckProjectile.position.z).toBeLessThan(seeded.pose.feetPosition.z)
 
-  const flightSecs = stuckProjectile!.ageSeconds - createdProjectile!.ageSeconds
-  // A non-positive gap means the two snapshots above caught the SAME frame
-  // (the tight poll intervals did not manage to observe it mid-flight) —
-  // there is then no independent replay to check, so fail loudly rather than
-  // silently asserting nothing.
-  expect(flightSecs).toBeGreaterThan(0)
-
-  const { prediction, toleranceBlocks } = predictLanding(createdProjectile!, flightSecs)
+  const prediction = replayFlight(flight[0]!)
   expect(prediction.state).toBe('stuck')
-  if (prediction.state === 'stuck') {
-    expect(distance(prediction.position, stuckProjectile!.position)).toBeLessThanOrEqual(toleranceBlocks)
-  }
+  expect(distance(prediction.position, stuckProjectile.position)).toBeLessThanOrEqual(LANDING_TOLERANCE_BLOCKS)
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
 
 test('still fires a genuinely long hold when every frame stalls well past the physics clamp', { tag: CATALOG_TAGS }, async ({ page }) => {
-  // A 600ms/frame stall makes a single frame's real elapsed time worth more
-  // than mx-gameplay's BOW_MIN_CHARGE_SECS=0.2s, so the button is released as
-  // soon as a frame has drawn the press. Charge read from a delta clamped to
-  // MAX_FRAME_SECS=0.05s needs 4 frames to reach 0.2s, and at most 3 can read
-  // the button here: the one the wait observes, one that may already have run
-  // before the first frame count was read, and one that may start before the
-  // release is delivered. Do not lengthen the hold: every extra frame eats that
-  // margin.
-  await stallEachAnimationFrame(page, 600)
-
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {
@@ -368,17 +344,30 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
   const initialArrowCount = itemCount(seeded, 'arrow')
   expect(initialArrowCount).toBeGreaterThan(0)
 
+  // The first frames after boot and after the fixture moves the player build the
+  // surrounding chunks. Let them finish before stalling, so every stalled frame
+  // costs the stall rather than the loading.
+  const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
+  const framesAtSeed = await framesDrawn()
+  await waitForSimulationProgress(page, async () => {
+    const frames = await framesDrawn()
+    return { frames, value: frames }
+  }, (frames) => frames > framesAtSeed + 30, { description: 'frames after seeding the encounter' })
+  const stalled = await holdStalledFrames(page, 600)
+
   // Same order as the test above, for consistency; this test does
   // not assert aim, so it was never sensitive to the bug.
   await page.locator('#game-canvas').hover()
   await grantPointerLock(page)
+  // Exactly one frame reads the held button: the first finish ends any frame that
+  // began before the press, so the second can only finish one that began after it.
+  // That one stalled frame is past mx-gameplay's 0.1s minimum charge, while a charge
+  // read from a delta clamped to MAX_FRAME_SECS=0.05s is not, and fires nothing.
+  await stalled.finishFrame()
   await page.mouse.down({ button: 'right' })
-  // A release that arrives before any frame has read the press is a zero-charge
-  // tap, however long the button was down.
-  const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
-  const framesAtPress = await framesDrawn()
-  await expect.poll(framesDrawn, { intervals: [20] }).toBeGreaterThan(framesAtPress)
+  await stalled.finishFrame()
   await page.mouse.up({ button: 'right' })
+  await stalled.release()
 
   await expect.poll(async () => {
     const current = await snapshot(page)

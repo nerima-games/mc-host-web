@@ -1,5 +1,6 @@
 import { mutableState } from '../apps/web/mutable-state'
-import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
+import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import {
   type InputSnapshot,
   defaultBindings,
@@ -23,7 +24,8 @@ import { type H5aFrameInputResult, type H5aMovementResult, type H5aTickContext }
 import type { Eating } from '../apps/web/tick/eating'
 import type { H5bPostFrameResult } from '../apps/web/tick/h5b-context'
 import type { H5cTickContext } from '../apps/web/tick/h5c-context'
-import { runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
+import { REDSTONE_LAMP_LOG_LIMIT, runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
+import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { type ChunkStreamingFailure, type DimensionChunkContext } from '../apps/web/chunk-streaming'
@@ -79,7 +81,7 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs'
   /** Durability points already worn off the selected item before the frame. */
   selectedItemWear?: number
   /** A zombie one block and a half in front of the player, at full health. */
@@ -89,22 +91,41 @@ type HarnessOptions = Readonly<{
   endFeatureResult?: boolean
   deadAfterFrame?: boolean
   targetedBlock?: Effect.Success<ReturnType<H5cTickContext['services']['targetedBlock']>>
+  /** The empty bucket's aim, which passes through flows. */
+  bucketTargetedBlock?: Effect.Success<ReturnType<H5cTickContext['services']['targetedBlock']>>
   fishingHasWater?: boolean
   fullInventory?: boolean
   hungry?: boolean
   crops?: CropSnapshot
+  poweredComponentTransitions?: ReadonlyArray<{
+    readonly dimension: string
+    readonly position: SessionPosition
+    readonly kind: 'door'
+    readonly powered: boolean
+  }>
   lampTransitions?: ReadonlyArray<{
     readonly dimension: string
     readonly position: SessionPosition
     readonly lit: boolean
   }>
+  hopperEvents?: ReadonlyArray<{
+    readonly dimension: string
+    readonly position: SessionPosition
+    readonly elapsedRedstoneTicks: number
+    readonly powered: boolean
+  }>
   dimension?: 'overworld' | 'end'
+  /** Spawn through the coordinator-committing entity manager that main.ts wires. */
+  ownerBackedEntities?: boolean
 }>
 
 const makeHarness = async (options: HarnessOptions = {}) => {
+  const dirtyMarks: Array<'continuous' | undefined> = []
   const world = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: options.dimension ?? 'overworld',
     chunkSource: allAirChunkSource,
+    spawnX: 0.5,
+    spawnZ: 0.5,
   }))
   if (options.fullInventory) {
     const slots = Effect.runSync(world.inventory.snapshot).slots.length
@@ -189,15 +210,27 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     statusEffectsOwnerId: gameplay.GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
     ...(options.brewingEventBusUnavailable === true ? {} : { eventBus }),
   }
-  const interactions = Option.getOrThrow(Option.fromNullishOr(gameplay.gameplayStages(
+  const stages = gameplay.gameplayStages(
     gameplayState, world.chunkStore, world.entities, world.inventory, world.player,
     time, undefined, {}, commit,
-  ).find((stage) => String(stage.id) === 'gameplay:interactions')))
-  const runInteractions = () => Effect.provideService(
-    interactions.run(DeltaTimeSecs(0.05)),
+    // The host adapter, so stateful blocks and block state rules behave as they do in the app.
+    makeHostGameplayBlockStateWorld({
+      coordinator,
+      chunkStores: { forDimension: () => world.chunkStore },
+      dimensionIds: {
+        overworld: Schema.decodeUnknownSync(DimensionIdSchema)('overworld'),
+        nether: Schema.decodeUnknownSync(DimensionIdSchema)('nether'),
+        end: Schema.decodeUnknownSync(DimensionIdSchema)('end'),
+      },
+    }),
+  )
+  const runStage = (id: string) => Effect.provideService(
+    Option.getOrThrow(Option.fromNullishOr(stages.find((stage) => String(stage.id) === id))).run(DeltaTimeSecs(0.05)),
     ClockPort,
     fixedClock({ monotonicSecs: MonotonicTimeSecs(2), wallClockEpochMillis: EpochMillis(2000) }),
   )
+  const runInteractions = () => runStage('gameplay:interactions')
+  const runBlockStateRules = () => runStage('gameplay:block-state-rules')
   const syncPlayerOwner = () => Effect.gen(function* () {
     const registrations = yield* Effect.fromResult(gameplay.gameplayOwnerRegistrations({
       playerPose: yield* world.player.pose,
@@ -216,8 +249,11 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   const attributes = new Map<string, string>()
   const canvasAttributes = new Map<string, string>()
   const tradeOpenCalls: Array<{ readonly open: boolean; readonly villagerId?: string }> = []
+  // The stand recorded when the brewing stand opens, which a multiplayer open command names.
+  const brewingOpenCalls: Array<{ readonly open: boolean; readonly standAt: SessionPosition | undefined }> = []
   const fishingResults: string[] = []
   const streamCalls: Array<{ readonly dimension: string; readonly x: number; readonly z: number }> = []
+  const hopperCalls: string[] = []
   const damageCalls: Array<unknown> = []
   const endAudioCalls: Array<{ readonly cue: string; readonly position: SessionPosition }> = []
   const endFeatureCalls = cell(0)
@@ -267,6 +303,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     canUse: false,
     useTriggered: options.useTriggered ?? false,
     useHeld: false,
+    dropRequest: undefined,
     looked: false,
   }
   const movement: H5aMovementResult = {
@@ -296,9 +333,21 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     fishingWater: cell(undefined).state,
     multiplayerHandshakeComplete: cell(false).state,
   }
+  const entityManager = options.ownerBackedEntities === true
+    ? (await Effect.runPromise(makeOwnerBackedHost({
+        coordinator,
+        world,
+        ownerIds: {
+          player: gameplay.GAMEPLAY_PLAYER_OWNER_ID,
+          playerStorage: gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+          vitals: gameplay.GAMEPLAY_VITALS_OWNER_ID,
+          entities: gameplay.GAMEPLAY_ENTITIES_OWNER_ID,
+        },
+      }))).entityManager
+    : world.entities
   const h5a = {
     world,
-    entityManager: world.entities,
+    entityManager,
     targeting,
     playerApi: world.player,
     eyeLevelOffset: 1.62,
@@ -310,9 +359,9 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     isCreativeMode: false,
     survivalHunger: gameplayState.survivalHunger,
     setInventoryOpen: () => undefined,
-    setBrewingOpen: () => undefined,
+    setBrewingOpen: (open: boolean) => brewingOpenCalls.push({ open, standAt: state.activeBrewingStandAt.get() }),
     setFishingResult: (result: string) => fishingResults.push(result),
-    markSessionDirty: () => undefined,
+    markSessionDirty: (change?: 'continuous') => { dirtyMarks.push(change) },
     sendVitalsCommand: () => undefined,
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
@@ -336,7 +385,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     applyWorldExplosion: () => Result.succeed(undefined),
     endDragonPosition: () => ({ x: 0, y: 64, z: 0 }),
     spawnDroppedItems: gameplay.spawnDroppedItems,
-    spawnMobDrops: () => Effect.void,
     containerIdAt: () => '',
     furnaceKeyOf: () => '',
     drainPlayerHeals: gameplay.drainPlayerHeals,
@@ -354,12 +402,15 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     placementAudio: { request: () => undefined, confirm: () => undefined },
   }
   const services = {
+    heldItemUse: { useOnAnimal: () => Effect.succeed(false), useBoneMeal: Effect.void, settle: () => Effect.succeed(false) },
+    observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,
     setTradeOpen: (open: boolean, villagerId?: string) => tradeOpenCalls.push({
       open,
       ...(villagerId === undefined ? {} : { villagerId }),
     }),
     targetedBlock: () => Effect.succeed(options.targetedBlock),
+    bucketTargetedBlock: () => Effect.succeed(options.bucketTargetedBlock),
     fishingEnvironmentAt: () => Effect.succeed({
       hasWater: options.fishingHasWater ?? false,
       hasSkyAccess: false,
@@ -384,17 +435,18 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     weather,
     redstoneContainerRuntime: {
       containerIdForStorageBlock: () => undefined,
-      applyHopperTransfer: () => undefined,
-      applyDispenserTrigger: () => undefined,
-      applyDropperTrigger: () => undefined,
+      applyHopperTransfer: () => { hopperCalls.push('transfer') },
+      observeHopper: (_dimension: string, _position: unknown, powered: boolean) => { hopperCalls.push(`observe:${String(powered)}`) },
+      applyDispenserTrigger: () => Effect.void,
+      applyDropperTrigger: () => Effect.void,
       applyPoweredPistonTransition: () => undefined,
     },
     redstoneRuntime: {
       drainLampTransitions: Effect.succeed(options.lampTransitions ?? []),
       drainPistonTransitions: emptyEvents,
       drainTriggerEvents: emptyEvents,
-      drainHopperTransferEvents: emptyEvents,
-      drainPoweredComponentTransitions: emptyEvents,
+      drainHopperTransferEvents: Effect.succeed(options.hopperEvents ?? []),
+      drainPoweredComponentTransitions: Effect.succeed(options.poweredComponentTransitions ?? []),
     },
     leverKeyOf: () => '',
     asBlockPosition: (position: SessionPosition) => blockPosition(position.x, position.y, position.z),
@@ -428,7 +480,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     pendingBlockPlacements: new Map(),
     pendingWitherSummonChecks: [],
     leverStates: new Map(),
-    comparatorModes: new Map(),
     poweredRails: new Set(),
     redstoneLampTransitionLog: new Map(),
     isGameplayUseItemType: (item: string) => item === 'flint_and_steel' || item === 'potato' || item === 'bread',
@@ -478,10 +529,12 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   }
 
   return {
+    dirtyMarks,
     context,
     coordinator,
     worldWriteBatches,
     runInteractions,
+    runBlockStateRules,
     syncPlayerOwner,
     damageCalls,
     frame,
@@ -491,8 +544,10 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     attributes,
     canvasAttributes,
     tradeOpenCalls,
+    brewingOpenCalls,
     fishingResults,
     streamCalls,
+    hopperCalls,
     endAudioCalls,
     endFeatureCalls,
     playerUiCalls,
@@ -515,11 +570,11 @@ type Harness = Awaited<ReturnType<typeof makeHarness>>
 
 const withHarness = async (
   options: HarnessOptions,
-  run: (harness: Harness) => void,
+  run: (harness: Harness) => void | Promise<void>,
 ): Promise<void> => {
   const harness = await makeHarness(options)
   try {
-    run(harness)
+    await run(harness)
   } finally {
     harness.restoreDocument()
   }
@@ -589,6 +644,7 @@ describe('tick post-frame gameplay processing', () => {
       expect(brewing.brewProgressSecs).toBeCloseTo(5.05)
       expect(brewing.fuelCharges).toBe(2)
       expect(brewing.bottles[0]?.item).toBe('water_bottle')
+      expect(harness.dirtyMarks).toEqual(['continuous'])
     })
   })
 
@@ -781,6 +837,7 @@ describe('tick post-frame gameplay processing', () => {
     const cropPosition = blockPosition(0, 64, 1)
     await withHarness({
       fullInventory,
+      ownerBackedEntities: true,
       crops: { crops: [{ dimension: 'overworld', position: cropPosition, crop: 'potato_crop', growthSecs: POTATO_MATURITY_SECS }] },
     }, (harness) => {
       Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, 0)))
@@ -806,18 +863,46 @@ describe('tick post-frame gameplay processing', () => {
       expect(dropped.state.items).toHaveLength(fullInventory ? 1 : 0)
       if (fullInventory) expect(dropped.state.items[0]?.behaviour).toMatchObject({ item: 'potato', count: 3 })
       expect(Effect.runSync(gameplay.drainGameplayEntityStageFaults(harness.context.h5a.gameplayState))).toEqual([])
-      const committedRevision = Effect.runSync(harness.coordinator.revision)
-      const liveStorage = Effect.runSync(harness.world.inventory.storageSnapshot)
-      const liveEntities = Effect.runSync(harness.world.entities.snapshot)
 
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+
+      // What did not fit in the inventory is now an item in the world.
+      expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
+        .toMatchObject(fullInventory ? [{ _tag: 'DroppedItem', item: 'potato', count: 3 }] : [])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state.items).toEqual([])
+      const committedRevision = Effect.runSync(harness.coordinator.revision)
+      const liveStorage = Effect.runSync(harness.world.inventory.storageSnapshot)
+      const liveEntities = Effect.runSync(harness.context.h5a.entityManager.snapshot)
+
       Effect.runSync(harness.runInteractions())
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
 
       expect(Effect.runSync(harness.coordinator.revision)).toBe(committedRevision)
       expect(Effect.runSync(harness.world.inventory.storageSnapshot)).toEqual(liveStorage)
-      expect(Effect.runSync(harness.world.entities.snapshot)).toEqual(liveEntities)
+      expect(Effect.runSync(harness.context.h5a.entityManager.snapshot)).toEqual(liveEntities)
       expect(harness.context.services.pendingItemUses.size).toBe(0)
+    })
+  })
+
+  it('keeps the wear and name of an item that enters the world from the dropped owner', async () => {
+    await withHarness({ ownerBackedEntities: true }, (harness) => {
+      Effect.runSync(harness.coordinator.commit({
+        expectedRevision: Effect.runSync(harness.coordinator.revision),
+        expectedDimensions: [],
+        changes: [{
+          ownerId: gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+          state: { items: [{
+            id: 'drop-worn-hoe',
+            feetPosition: { x: 0, y: 64, z: 1 },
+            behaviour: { _tag: 'DroppedItem', item: 'wooden_hoe', count: 1, durability: { current: 7, max: 59 }, customName: 'Old hoe' },
+          }] },
+        }],
+      }))
+
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+
+      expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
+        .toMatchObject([{ _tag: 'DroppedItem', item: 'wooden_hoe', count: 1, durability: { current: 7, max: 59 }, customName: 'Old hoe' }])
     })
   })
 
@@ -836,7 +921,7 @@ describe('tick post-frame gameplay processing', () => {
         Effect.runSync(gameplay.requestPotatoPlanting(state, 'item-1', ground))
         harness.context.services.pendingItemUses.set('item-1', { kind: 'plant', slotIndex: 0, dimension: 'overworld' })
       } else if (action === 'eat') {
-        Effect.runSync(gameplay.requestFoodUse(state, 'item-1', 'potato', Effect.runSync(harness.world.vitals.snapshot)))
+        Effect.runSync(gameplay.requestFoodUse(state, 'item-1', 'potato', Effect.runSync(harness.world.vitals.snapshot), { _tag: 'Inventory', slotIndex: 0 }))
         harness.context.services.pendingItemUses.set('item-1', { kind: 'eat', slotIndex: 0 })
       } else {
         for (const chunk of gameplay.chunkCoordsAround(above, MAX_PORTAL_WIDTH + 1)) {
@@ -968,6 +1053,57 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each([
+    ['crafting_table', [[true, 'craftingTable']]],
+    ['furnace', [[true, 'furnace']]],
+    ['enchanting_table', [[true, 'enchanting']]],
+    // The brewing stand opens through its own callback, not the inventory screen.
+    ['brewing_stand', []],
+  ] as const)('does not cast a rod aimed at a %s', async (block, screens) => {
+    await withHarness({ useTriggered: true, selectedItem: 'fishing_rod', fishingHasWater: true }, (harness) => {
+      const feet = Effect.runSync(harness.world.player.pose).feetPosition
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(
+        blockPosition(0, Math.floor(feet.y + 1.62), -1),
+        Option.getOrThrow(blockIdOf(block)),
+      ))
+
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        // The fixture's post-frame pose is elsewhere; aim from where the player stands.
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.fishingResults).toEqual([])
+      expect(opened).toEqual(screens)
+    })
+  })
+
+  it('records the targeted brewing stand before opening it', async () => {
+    const target = {
+      position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(4), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    }
+    await withHarness({ useTriggered: true, targetedBlock: target }, (harness) => {
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.brewingOpenCalls).toEqual([{ open: true, standAt: { x: 4, y: 64, z: -6 } }])
+    })
+  })
+
   it('casts a local fishing rod into water and records the fishing session', async () => {
     const target = {
       position: position(PositionAxis(2), PositionAxis(64), PositionAxis(-3)),
@@ -1029,6 +1165,142 @@ describe('tick post-frame gameplay processing', () => {
         position: { x: 0, y: 65, z: -1 },
       }])
       expect(harness.context.state.placementsRequested.get()).toBe(1)
+    })
+  })
+
+  const blockTarget = (z: number) => ({
+    position: position(PositionAxis(0), PositionAxis(65), PositionAxis(z)),
+    adjacentPosition: position(PositionAxis(0), PositionAxis(65), PositionAxis(z + 1)),
+    block: Option.getOrThrow(blockIdOf('water')),
+  })
+
+  it.each([
+    // The empty bucket collects what its own aim found, behind the general target.
+    { held: 'bucket', expected: { near: 'water', far: 'air' } },
+    // A full bucket pours against the general target, not the bucket aim.
+    { held: 'water_bucket', expected: { near: 'water', far: 'water' } },
+  ] as const)('uses the matching aim for a $held', async ({ held, expected }) => {
+    await withHarness({
+      useTriggered: true,
+      selectedItem: held,
+      targetedBlock: blockTarget(-2),
+      bucketTargetedBlock: blockTarget(-4),
+    }, async (harness) => {
+      const near = blockPosition(0, 65, -1)
+      const far = blockPosition(0, 65, -4)
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+      Effect.runSync(harness.syncPlayerOwner())
+      if (held === 'bucket') Effect.runSync(harness.world.chunkStore.setBlock(near, Option.getOrThrow(blockIdOf('water'))))
+      Effect.runSync(harness.world.chunkStore.setBlock(far, Option.getOrThrow(blockIdOf('water'))))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect({
+        near: Effect.runSync(harness.world.chunkStore.getBlock(near)),
+        far: Effect.runSync(harness.world.chunkStore.getBlock(far)),
+      }).toMatchObject({
+        near: { block: Option.getOrThrow(blockIdOf(expected.near)) },
+        far: { block: Option.getOrThrow(blockIdOf(expected.far)) },
+      })
+    })
+  })
+
+  it.each([true, false])('keeps a door facing and half when redstone sets it open: %s', async (powered) => {
+    const at = blockPosition(4, 70, -2)
+    await withHarness({ poweredComponentTransitions: [{ dimension: 'overworld', position: at, kind: 'door', powered }] }, (harness) => {
+      const kept = { facing: 'east', half: 'upper', hinge: 'right', powered: false } as const
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+      Effect.runSync(harness.world.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(powered ? 'door' : 'door_open')), powered ? { ...kept, open: false } : kept))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(Effect.runSync(harness.world.chunkStore.getBlockWithState(at))).toMatchObject({
+        block: Option.getOrThrow(blockIdOf(powered ? 'door_open' : 'door')),
+        state: powered ? kept : { ...kept, open: false },
+      })
+    })
+  })
+
+  const aimAtSupport = (harness: Harness, support: ReturnType<typeof blockPosition>, type: BlockType, yaw = 0) => {
+    // Stairs take their shape from the neighbours, which cross into the adjacent chunks.
+    for (const [cx, cz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(cx, cz)))
+    }
+    Effect.runSync(harness.world.player.restore({
+      feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+      yawRadians: AngleRadians(yaw),
+      pitchRadians: AngleRadians(0),
+    }, 'overworld'))
+    Effect.runSync(harness.syncPlayerOwner())
+    Effect.runSync(harness.world.chunkStore.setBlock(support, Option.getOrThrow(blockIdOf(type))))
+  }
+
+  const useBlock = (harness: Harness) => {
+    const services = { ...harness.context.services, isPlaceableGameplayItem: (item: string): item is gameplay.PlaceableItemType => item !== '' }
+    runTickPostFrameGameplay({ ...harness.context, services }, {
+      frame: harness.frame,
+      movement: harness.movement,
+      postFrame: harness.postFrame,
+      nowSecs: MonotonicTimeSecs(2),
+    })
+  }
+
+  // The player looks east, so that no expected facing is also the state's default.
+  it.each([
+    { item: 'piston', facing: 'west' },
+    { item: 'sticky_piston', facing: 'west' },
+    { item: 'repeater', facing: 'east' },
+    { item: 'comparator', facing: 'east' },
+    { item: 'observer', facing: 'east' },
+    { item: 'dispenser', facing: 'west' },
+    { item: 'dropper', facing: 'west' },
+    { item: 'hopper', facing: 'east' },
+    { item: 'door', facing: 'east' },
+    { item: 'oak_stairs', facing: 'east' },
+    { item: 'purpur_stairs', facing: 'east' },
+  ] as const)('places $item through the use button facing $facing', async ({ item, facing }) => {
+    await withHarness({ useTriggered: true, selectedItem: item }, async (harness) => {
+      aimAtSupport(harness, blockPosition(2, 65, 0), 'stone', -Math.PI / 2)
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(1, 64, 0), Option.getOrThrow(blockIdOf('stone'))))
+
+      useBlock(harness)
+      await Effect.runPromise(harness.runInteractions())
+
+      expect(Effect.runSync(harness.world.chunkStore.getBlockWithState(blockPosition(1, 65, 0)))).toMatchObject({
+        block: Option.getOrThrow(blockIdOf(item)),
+        state: { facing },
+      })
+    })
+  })
+
+  it.each([
+    { block: 'repeater', changed: { delay: 2 } },
+    { block: 'comparator', changed: { mode: 'subtract' } },
+  ] as const)('clicking a $block changes its state, places nothing and resyncs the circuit', async ({ block, changed }) => {
+    await withHarness({ useTriggered: true, selectedItem: 'stone' }, async (harness) => {
+      const target = blockPosition(0, 65, -2)
+      aimAtSupport(harness, target, block)
+
+      useBlock(harness)
+      expect(harness.context.services.pendingBlockPlacements.size).toBe(0)
+      await Effect.runPromise(harness.runBlockStateRules())
+      harness.context.h5a.state.redstoneDirty.set(false)
+      runTickPostFrameGameplay(harness.context, {
+        frame: { ...harness.frame, useTriggered: false },
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2.05),
+      })
+
+      expect(Effect.runSync(harness.world.chunkStore.getBlockWithState(target))).toMatchObject({ state: changed })
+      expect(harness.context.h5a.state.redstoneDirty.get()).toBe(true)
+      expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(0, 65, -1)))).toMatchObject({
+        block: Option.getOrThrow(blockIdOf('air')),
+      })
     })
   })
 
@@ -1095,6 +1367,25 @@ describe('tick post-frame gameplay processing', () => {
         positionKey: '0,65,-1',
         heldItem: 'flint_and_steel',
       }])
+    })
+  })
+
+  it('keeps only the newest transitions of a lamp', async () => {
+    const position = { x: 4, y: 70, z: -2 }
+    const lit = Array.from({ length: REDSTONE_LAMP_LOG_LIMIT + 3 }, (_, index) => index % 3 === 0)
+    await withHarness({
+      lampTransitions: lit.map((value) => ({ dimension: 'overworld', position, lit: value })),
+    }, (harness) => {
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect([...harness.context.services.redstoneLampTransitionLog.values()].map((log) => log.map((entry) => entry.lit)))
+        .toEqual([lit.slice(-REDSTONE_LAMP_LOG_LIMIT)])
     })
   })
 
@@ -1294,6 +1585,30 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each([
+    { block: 'wheat_crop', resyncs: false },
+    { block: 'sapling', resyncs: false },
+    { block: 'door', resyncs: false },
+    { block: 'repeater', resyncs: true },
+    { block: 'comparator', resyncs: true },
+  ] as const)('resyncs the circuit after a $block state change: $resyncs', async ({ block, resyncs }) => {
+    await withHarness({}, (harness) => {
+      Effect.runSync(Ref.set(harness.context.h5a.gameplayState.blockStateRuleResults, [{
+        requestId: 'changed',
+        outcome: {
+          _tag: 'Applied',
+          edits: [{ position: blockPosition(1, 64, 1), block: Option.getOrThrow(blockIdOf(block)), state: {} }],
+        },
+      }]))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.context.h5a.state.redstoneDirty.get()).toBe(resyncs)
+    })
+  })
+
   it('drains block-state rule results every frame and reports only failures', async () => {
     await withHarness({}, (harness) => {
       const state = harness.context.h5a.gameplayState
@@ -1379,6 +1694,22 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(result).toEqual(Result.fail(failure))
       expect(harness.canvasAttributes.has('data-player-feet')).toBe(false)
+    })
+  })
+
+  it.each([
+    { powered: false, calls: ['observe:false', 'transfer'] },
+    { powered: true, calls: ['observe:true'] },
+  ])('moves hopper items only without a signal (powered: $powered)', async ({ powered, calls }) => {
+    const hopperEvents = [{ dimension: 'overworld', position: { x: 1, y: 63, z: 1 }, elapsedRedstoneTicks: 1, powered }]
+    await withHarness({ hopperEvents }, (harness) => {
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(harness.hopperCalls).toEqual(calls)
     })
   })
 
@@ -1476,6 +1807,29 @@ describe('tick post-frame gameplay processing', () => {
         }
       }
       expect(harness.context.state.exitPortalMaterialized.get()).toBe(true)
+    })
+  })
+
+  it.each(['mobDrops', 'mobExperience'] as const)('sounds the death of a casualty reported by %s', async (outbox) => {
+    await withHarness({}, (harness) => {
+      const state = harness.context.h5a.gameplayState
+      const casualty = {
+        source: 'mob:1',
+        kind: EntityKind('zombie'),
+        at: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)),
+      }
+      Effect.runSync(outbox === 'mobDrops'
+        ? Ref.set(state.mobDrops, [{ ...casualty, item: 'rotten_flesh', count: 1 }] as never)
+        : Ref.set(state.mobExperience, [{ ...casualty, amount: 5 }] as never))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.playedCues.filter((cue) => cue === 'mobDeath')).toHaveLength(1)
     })
   })
 

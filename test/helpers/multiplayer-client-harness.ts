@@ -30,7 +30,6 @@ import {
 import {
   CommandId,
   encodeFrame,
-  makeMultiplayerHost,
   PlayerId,
   PlayerName,
   TransportPort,
@@ -46,6 +45,8 @@ import {
   type MultiplayerCommandIds,
   type MultiplayerClientContext,
   type MultiplayerRuntime,
+  makeMultiplayerClientHost,
+  MULTIPLAYER_REPLICATION_OWNERS,
 } from '../../apps/web/multiplayer-client'
 import {
   makeBrowserWebSocketTransport,
@@ -53,7 +54,7 @@ import {
   type BrowserWebSocketLike,
 } from '../../apps/web/multiplayer-websocket'
 import { makeOwnerBackedWorld, type OwnerBackedWorld } from '../../apps/web/owner-backed-services'
-import { initialSleepRuntimeState } from '../../apps/web/sleep-runtime'
+import { createHostSleepState, initialSleepRuntimeState } from '../../apps/web/sleep-runtime'
 
 type Dimension = Parameters<MultiplayerClientContext['services']['alignActiveDimension']>[0]
 
@@ -99,6 +100,8 @@ export type MultiplayerClientHarnessCalls = {
   readonly alignActiveDimension: Array<Dimension>
   readonly presentWeather: Array<WeatherState>
   readonly applyAuthoritativeVehicle: Array<DecodedVehicle>
+  readonly queueEndAudio: Array<Readonly<{ cue: string; position: unknown }>>
+  readonly playedCues: Array<Readonly<{ cueId: string; position: unknown }>>
 }
 
 export type MultiplayerClientHarness = Readonly<{
@@ -113,6 +116,8 @@ export type MultiplayerClientHarness = Readonly<{
   weather: MultiplayerClientContext['services']['weather']
   commandIds: MultiplayerCommandIds<CommandId>
   deliver: (message: NetworkMessage) => void
+  /** Hands the frames to the socket in order, then drains all of them as one frame does. */
+  receiveFrames: (...data: ReadonlyArray<string>) => void
 }>
 
 /**
@@ -147,7 +152,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     socketFactory: () => socket,
   }))
   socket.emit('open', undefined)
-  const host = await Effect.runPromise(makeMultiplayerHost.pipe(Effect.provideService(TransportPort, transport)))
+  const host = await Effect.runPromise(makeMultiplayerClientHost.pipe(Effect.provideService(TransportPort, transport)))
   const inboundStage = host.stages.find((stage) => stage.id === 'multiplayer:inbound')
   if (inboundStage === undefined) throw new Error('the multiplayer host registers no inbound stage')
   const localPlayer = PlayerId.make('local-player')
@@ -168,6 +173,8 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     alignActiveDimension: [],
     presentWeather: [],
     applyAuthoritativeVehicle: [],
+    queueEndAudio: [],
+    playedCues: [],
   }
   const chunkContext: ReturnType<MultiplayerClientContext['services']['currentChunkContext']> = {
     dimension: 'overworld',
@@ -209,6 +216,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       authoritativeEnderDragonSnapshot: Effect.runSync(gameplayState.enderDragonEncounter.snapshot),
       enderDragonRevision: 0,
       redstoneDirty: false,
+      respawnLocation: createHostSleepState().respawnLocation,
       leverStates: new Map(),
       poweredRails: new Set(),
       fishingResult: '',
@@ -256,10 +264,15 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       vehicleById: () => undefined,
       vehicleService,
       applyAuthoritativeVehicle: (vehicle) => { calls.applyAuthoritativeVehicle.push(vehicle) },
-      alignActiveDimension: (dimension) => { calls.alignActiveDimension.push(dimension) },
+      alignActiveDimension: (dimension) => {
+        calls.alignActiveDimension.push(dimension)
+        Object.assign(chunkContext, { dimension })
+      },
       resetSimState: (reset) => { calls.resetSimState.push(reset) },
       presentWeather: (state) => { calls.presentWeather.push(state) },
-      queueEndAudio: () => undefined,
+      queueEndAudio: (cue, position) => { calls.queueEndAudio.push({ cue, position }) },
+      audio: { play: (cueId, options) => { calls.playedCues.push({ cueId, position: options?.position }) } },
+      endDragonPosition: () => ({ x: 1, y: 80, z: 2 }),
       craftingStaleRetryLimit: 0,
     },
     callbacks: {
@@ -276,15 +289,18 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(HARNESS_SESSION_ID)
   const client: MultiplayerClientApi = createMultiplayerClient(context)
 
-  const deliver = (message: NetworkMessage): void => {
-    const frame = encodeFrame(message)
-    if (Result.isFailure(frame)) throw new Error(`the test message does not encode: ${String(frame.failure)}`)
-    socket.emit('message', { data: frame.success })
+  const receiveFrames = (...data: ReadonlyArray<string>): void => {
+    for (const frame of data) socket.emit('message', { data: frame })
     Effect.runSync(inboundStage.run(DeltaTimeSecs(0)).pipe(Effect.provide(FixedClockLayer({
       monotonicSecs: MonotonicTimeSecs(0),
       wallClockEpochMillis: EpochMillis(0),
     }))))
-    client.drainMultiplayerInbound()
+    Effect.runSync(client.drainMultiplayerInbound())
+  }
+  const deliver = (message: NetworkMessage): void => {
+    const frame = encodeFrame(message, MULTIPLAYER_REPLICATION_OWNERS)
+    if (Result.isFailure(frame)) throw new Error(`the test message does not encode: ${String(frame.failure)}`)
+    receiveFrames(frame.success)
   }
 
   return {
@@ -299,5 +315,6 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     weather,
     commandIds: makeMultiplayerCommandIds(HARNESS_SESSION_ID, CommandId.make),
     deliver,
+    receiveFrames,
   }
 }

@@ -43,8 +43,9 @@ export type WalkOptions = Readonly<{
 }>
 
 const STRIDE_MS = 200
-const WALK_METRES_PER_SECOND = 4.3
+const WALK_METRES_PER_SECOND = 4.317
 const STALLED_METRES = 0.05
+const HOLD_KEY_BEYOND_METRES = 4
 
 /**
  * Walks in a straight line, turning before each stride and jumping when a stride
@@ -54,23 +55,30 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
   const within = options.within ?? 0.35
   const deadline = Date.now() + (options.timeoutMs ?? 15_000)
   let previous: Point | undefined
-  while (Date.now() < deadline) {
-    if (await options.until?.()) return true
-    const here = await feet(page)
-    const distance = horizontalDistance(here, destination)
-    if (distance <= within) {
-      if (options.until === undefined) return true
-      // Standing on the spot: the condition can still take some frames to hold.
-      await page.waitForTimeout(STRIDE_MS)
-      continue
+  try {
+    while (Date.now() < deadline) {
+      if (await options.until?.()) return true
+      const here = await feet(page)
+      const distance = horizontalDistance(here, destination)
+      if (distance <= within) {
+        await page.keyboard.up('KeyW')
+        if (options.until === undefined) return true
+        // Standing on the spot: the condition can still take some frames to hold.
+        await page.waitForTimeout(STRIDE_MS)
+        continue
+      }
+      const stalled = previous !== undefined && horizontalDistance(previous, here) < STALLED_METRES
+      previous = here
+      if (distance <= HOLD_KEY_BEYOND_METRES) await page.keyboard.up('KeyW')
+      await lookAt(page, anglesTo(here, destination).yaw, 0)
+      await page.keyboard.down('KeyW')
+      if (stalled) await page.keyboard.press('Space', { delay: 100 })
+      if (distance > HOLD_KEY_BEYOND_METRES) continue
+      await page.waitForTimeout(Math.min(STRIDE_MS, (distance / WALK_METRES_PER_SECOND) * 1000))
+      await page.keyboard.up('KeyW')
     }
-    const stalled = previous !== undefined && horizontalDistance(previous, here) < STALLED_METRES
-    previous = here
-    await lookAt(page, anglesTo(here, destination).yaw, 0)
-    await page.keyboard.down('KeyW')
-    if (stalled) await page.keyboard.press('Space', { delay: 100 })
-    await page.waitForTimeout(Math.min(STRIDE_MS, (distance / WALK_METRES_PER_SECOND) * 1000))
+    return false
+  } finally {
     await page.keyboard.up('KeyW')
   }
-  return false
 }

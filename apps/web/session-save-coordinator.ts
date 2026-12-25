@@ -1,7 +1,7 @@
 import { Data, Effect, type Schema } from 'effect'
 import type { YieldableError } from 'effect/Cause'
 import { StorageError } from '@nerima-games/mc-save'
-import { chunkSnapshotOf } from '@nerima-games/mc-worldgen'
+import type { Dimension, ReadonlyChunkWithBlockStates } from '@nerima-games/mc-worldgen'
 import {
   CropSnapshotSchema,
   MapLedgerSchema,
@@ -19,6 +19,7 @@ import {
   type GameplayEntityRoster,
 } from '@nerima-games/mx-gameplay'
 
+import { coordKey, viewArchivedChunk, type ChunkArchive, type ChunkArchiveEntry } from './chunk-archive'
 import { poseOfPlayerOwner, type OwnerBackedOwnerIds } from './owner-backed-services'
 import { SessionIncompatibleError, type DimensionChunk, type SessionState } from './session-persistence'
 
@@ -58,6 +59,12 @@ export type SessionSavePublication<State> = {
   readonly chunks: ReadonlyArray<DimensionChunk>
 }
 
+/** A chunk the store still holds, by reference: the store replaces it rather than writing into it. */
+export type ResidentChunk = {
+  readonly dimension: Dimension
+  readonly chunk: ReadonlyChunkWithBlockStates
+}
+
 export type SessionSaveCoordinator<State = unknown> = {
   /** The consistent cut the next save would publish. Reading it saves nothing. */
   readonly capture: () => Promise<SessionSavePublication<State>>
@@ -68,14 +75,20 @@ export type SessionSaveCoordinator<State = unknown> = {
 }
 
 export type SessionSaveCoordinatorOptions<State> = {
-  readonly initialKnownChunks: Iterable<DimensionChunk>
-  readonly onRetainedChunk?: (chunk: DimensionChunk) => void
-  readonly snapshotResidents: () => Promise<ReadonlyArray<DimensionChunk>>
+  /** The only copy of every chunk that is not resident; it starts with the saved ones. */
+  readonly archive: ChunkArchive
+  readonly snapshotResidents: () => Promise<ReadonlyArray<ResidentChunk>>
   readonly currentGeneration: () => number
   /** Asynchronous so the host can take it under the frame lock instead of mid-frame. */
   readonly snapshotState: () => Promise<State>
-  readonly publish: (publication: SessionSavePublication<State>) => Promise<void>
+  /** `captured` is the archive behind `publication.chunks`, marked saved when this resolves. */
+  readonly publish: (publication: SessionSavePublication<State>, captured: ReadonlyArray<ChunkArchiveEntry>) => Promise<void>
   readonly onPublished?: (generation: number) => void
+  /**
+   * Runs once, after the second successful publication; the save after it waits
+   * for it. A rejection is logged, not reported as a failed save.
+   */
+  readonly sweep?: () => Promise<void>
   readonly onFailure?: (error: unknown) => void
 }
 
@@ -117,52 +130,40 @@ export const sessionSaveFailureMessage = (error: unknown): string => {
   return SESSION_SAVE_FAILURE_MESSAGE
 }
 
-const coordId = ({ dimension, chunk }: DimensionChunk): string =>
-  `${dimension}:${String(chunk.coord.cx)},${String(chunk.coord.cz)}`
-
-const dimensionChunkSnapshotOf = ({ dimension, chunk }: DimensionChunk): DimensionChunk => ({
-  dimension,
-  chunk: chunkSnapshotOf(chunk),
-})
+const SWEEP_AFTER_PUBLICATIONS = 2
 
 export const createSessionSaveCoordinator = <State>(
   options: SessionSaveCoordinatorOptions<State>,
 ): SessionSaveCoordinator<State> => {
-  let knownChunks = new Map(
-    [...options.initialKnownChunks].map((chunk) => [coordId(chunk), dimensionChunkSnapshotOf(chunk)]),
-  )
-  const retainedChunks = new Map<
-    string,
-    { readonly chunk: DimensionChunk; readonly version: number }
-  >()
+  const keyOf = ({ archived }: ChunkArchiveEntry): string => coordKey(archived.dimension, archived.coord)
+  let knownKeys = new Set(options.archive.capture().filter((entry) => !entry.unsaved).map(keyOf))
+  /** Coordinates retained since the publication that last held them, by retain order. */
+  const retainedVersions = new Map<string, number>()
   let retainedVersion = 0
   let saveRunning = false
   let savePending = false
+  let pendingSweep = options.sweep
+  let publications = 0
   let saveWaiters: Array<{ readonly resolve: () => void; readonly reject: (error: unknown) => void }> = []
 
-  const retainChunk = (chunk: DimensionChunk): void => {
-    retainedChunks.set(coordId(chunk), {
-      chunk: dimensionChunkSnapshotOf(chunk),
-      version: ++retainedVersion,
-    })
-    options.onRetainedChunk?.(chunk)
+  const retainChunk = ({ dimension, chunk }: DimensionChunk): void => {
+    options.archive.put(dimension, chunk)
+    retainedVersions.set(coordKey(dimension, chunk.coord), ++retainedVersion)
   }
 
   const captureSnapshot = async () => {
     type ValidatedSnapshot = {
-      readonly retainedCapture: Array<
-        [string, { readonly chunk: DimensionChunk; readonly version: number }]
-      >
+      readonly retainedCapture: Array<[string, number]>
       readonly state: State
       readonly stateGeneration: number
-      readonly residents: ReadonlyArray<DimensionChunk>
+      readonly residents: ReadonlyArray<ResidentChunk>
     }
     const maxSnapshotAttempts = 8
     let validatedSnapshot: ValidatedSnapshot | undefined
     for (let attempt = 0; attempt < maxSnapshotAttempts; attempt += 1) {
       const stateGeneration = options.currentGeneration()
       const retainedGeneration = retainedVersion
-      const retainedCapture = [...retainedChunks.entries()]
+      const retainedCapture = [...retainedVersions]
       const state = await options.snapshotState()
       const residents = await options.snapshotResidents()
       if (
@@ -178,28 +179,42 @@ export const createSessionSaveCoordinator = <State>(
     }
     const { retainedCapture, state, stateGeneration, residents } = validatedSnapshot
 
-    const merged = new Map<string, DimensionChunk>()
-    for (const [key, chunk] of knownChunks) merged.set(key, dimensionChunkSnapshotOf(chunk))
-    for (const [key, retained] of retainedCapture) {
-      merged.set(key, dimensionChunkSnapshotOf(retained.chunk))
-    }
-    for (const chunk of residents) merged.set(coordId(chunk), dimensionChunkSnapshotOf(chunk))
+    // No await from the validation above to the capture below, so no retained
+    // chunk can be overwritten by an older resident.
+    for (const { dimension, chunk } of residents) options.archive.put(dimension, chunk)
+    const entries = options.archive.capture()
 
-    const publication: SessionSavePublication<State> = { state, chunks: [...merged.values()] }
-    return { publication, merged, retainedCapture, stateGeneration }
+    const publication: SessionSavePublication<State> = {
+      state,
+      chunks: entries.map(({ archived }) => ({
+        dimension: archived.dimension,
+        chunk: viewArchivedChunk(archived),
+      })),
+    }
+    return { publication, entries, retainedCapture, stateGeneration }
   }
 
   const publishOnce = async (): Promise<void> => {
-    const { publication, merged, retainedCapture, stateGeneration } = await captureSnapshot()
-    await options.publish(publication)
+    const { publication, entries, retainedCapture, stateGeneration } = await captureSnapshot()
+    await options.publish(publication, entries)
 
-    knownChunks = new Map(
-      [...merged.entries()].map(([key, chunk]) => [key, dimensionChunkSnapshotOf(chunk)]),
-    )
-    for (const [key, captured] of retainedCapture) {
-      if (retainedChunks.get(key)?.version === captured.version) retainedChunks.delete(key)
+    options.archive.markSaved(entries)
+    publications += 1
+    knownKeys = new Set(entries.map(keyOf))
+    for (const [key, version] of retainedCapture) {
+      if (retainedVersions.get(key) === version) retainedVersions.delete(key)
     }
     options.onPublished?.(stateGeneration)
+  }
+
+  const sweepOnce = async (): Promise<void> => {
+    const sweep = pendingSweep
+    pendingSweep = undefined
+    try {
+      await sweep?.()
+    } catch (error: unknown) {
+      console.warn('[mc-compose] removing unreferenced save records failed', error)
+    }
   }
 
   const drainSaves = async (): Promise<void> => {
@@ -213,6 +228,7 @@ export const createSessionSaveCoordinator = <State>(
         try {
           await publishOnce()
           for (const waiter of batch) waiter.resolve()
+          if (publications >= SWEEP_AFTER_PUBLICATIONS) await sweepOnce()
         } catch (error: unknown) {
           options.onFailure?.(error)
           for (const waiter of batch) waiter.reject(error)
@@ -235,7 +251,7 @@ export const createSessionSaveCoordinator = <State>(
     capture: async () => (await captureSnapshot()).publication,
     retainChunk,
     requestSave,
-    knownChunkCount: () => knownChunks.size,
-    retainedChunkCount: () => retainedChunks.size,
+    knownChunkCount: () => knownKeys.size,
+    retainedChunkCount: () => retainedVersions.size,
   }
 }

@@ -1,14 +1,20 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
-import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
+import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { changed, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, changed, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
+import { targetsInteractiveBlock } from '../block-screen-target'
 
 import { playAudioEvent } from '../audio-runtime'
+import { withDroppedItemComponents } from '../dropped-item-metadata'
+import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
+import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
+import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
+import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
 
 type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
 
@@ -56,6 +62,7 @@ export const runTickPostFrame = (
     enqueueMultiplayerPlayerMove,
     sendEntityCommand,
     applyPortalTravels,
+    notify,
     applyPlayerDamage,
     alignActiveDimension,
     resetSimState: resetSimStateAction,
@@ -77,6 +84,7 @@ export const runTickPostFrame = (
     bowDamageWithEnchantments,
     advanceFootstepRuntime,
     audio,
+    hitFeedback,
     advanceWitherRuntime,
     damageRuntimeWither,
     advanceProjectileRuntime,
@@ -250,7 +258,13 @@ export const runTickPostFrame = (
         if (slots[slot] !== undefined) continue
         const accepted = Math.min(maxCount, remaining)
         // Accepted is positive and bounded by this item's stack limit.
-        slots[slot] = Result.getOrThrow(itemStack(entity.behaviour.item, accepted))
+        slots[slot] = Result.getOrThrow(itemStack(
+          entity.behaviour.item,
+          accepted,
+          behaviour.itemComponents === undefined
+            ? {}
+            : { components: { ...behaviour.itemComponents, customName: undefined, enchantments: undefined } },
+        ))
         durability[slot] = behaviour.durability ?? null
         destinations.push(slot)
         remaining -= accepted
@@ -304,17 +318,12 @@ export const runTickPostFrame = (
       enqueueMultiplayerPlayerMove(nowSecs)
     }
 
-    // The stage commits the destination before its world batch. Restore through
-    // the owner-backed view and keep the batch failure first if restoration fails.
-    if (multiplayer === undefined) yield* Effect.uninterruptibleMask((restore) =>
-      restore(applyPortalTravels()).pipe(
-        Effect.catchCause((batchCause) => Effect.gen(function* () {
-          const restored = yield* Effect.exit(playerApi.restore(poseBeforeFrame, dimensionBeforeFrame))
-          return yield* Effect.failCause(Exit.isFailure(restored)
-            ? Cause.combine(batchCause, restored.cause)
-            : batchCause)
-        })),
-      ),
+    // The stage commits the destination before its world batch, so a failed
+    // batch puts the player back through the owner-backed view.
+    if (multiplayer === undefined) yield* recoverTravel(
+      applyPortalTravels(),
+      playerApi.restore(poseBeforeFrame, dimensionBeforeFrame),
+      () => notify('travelFailed'),
     )
 
     const retryingHarvestPositions = new Set(
@@ -343,6 +352,7 @@ export const runTickPostFrame = (
       }
       blockBreakCounters = nextBlockBreakCounters
       canvas.setAttribute('data-breaks-completed', String(blockBreakCounters.completed))
+      hitFeedback.observe(blockBrokenEvent(ticksTotal, pending.dimension, pending.position, pending.blockId))
       playAudioEvent(
         audio,
         { kind: 'mining', blockType: Result.getOrThrow(blockTypeOfId(BlockId(pending.blockId))) },
@@ -372,7 +382,10 @@ export const runTickPostFrame = (
               customName: customNames.get(containerMetadataKey(id, slot)),
               enchantedItem: enchantedItems.get(containerMetadataKey(id, slot)),
             }]) ?? []
-        const drained = Effect.runSync(world.inventory.drainContainer(id))
+        const drainage = Effect.runSync(world.inventory.drainContainer(id))
+        const drained = drainage._tag === 'Drained'
+          ? { ...drainage, items: drainage.items.map(withDroppedItemComponents) }
+          : drainage
         if (drained._tag === 'Drained') {
           const at = position(
             PositionAxis(pending.position.x + 0.5),
@@ -433,6 +446,15 @@ export const runTickPostFrame = (
         if (contents.length > 0) {
           Effect.runSync(spawnDroppedItems(entityManager, contents))
         }
+        // The server owns experience in multiplayer.
+        const { output } = furnace.state
+        if (multiplayer === undefined && output !== undefined) {
+          const vitals = yield* world.vitals.snapshot
+          yield* world.vitals.restore(addVitalsExperience(
+            vitals,
+            ExperienceDelta(furnaceExperience(output.item, output.count, Math.random())),
+          ))
+        }
         furnaceStates.delete(key)
         markSessionDirty()
       }
@@ -472,10 +494,35 @@ export const runTickPostFrame = (
       }
     }
 
+    // After the pending mining wear, so a tool is worn before it leaves the inventory.
+    if (frame.dropRequest !== undefined) {
+      const thrown = yield* throwSelectedItem({
+        slotIndex: h5aState.selectedHotbarIndex.get(),
+        storage: yield* world.inventory.storageSnapshot,
+        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+        pose: yield* playerApi.pose,
+        dimension: yield* playerApi.dimension,
+        currentTick: ticksTotal,
+        isSolid: cellSolidity(isGameplayBlockSolid),
+        customNames,
+        enchantedItems,
+        droppedItemMetadata,
+        droppedItemMetadataKey,
+        spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
+      }, frame.dropRequest)
+      if (thrown) {
+        markSessionDirty()
+        renderPlayerUi()
+      }
+    }
+
     const playerDamages = Effect.runSync(drainPlayerDamages(gameplayState))
     // Gameplay applies contact and explosion damage to vitals; status effects still
     // go through the host's own armour rules.
     for (const event of playerDamages) {
+      if ((event._tag === 'HostileContact' || event._tag === 'Explosion') && event.damage.amount > 0) {
+        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at))
+      }
       switch (event._tag) {
         case 'StatusEffect':
           applyPlayerDamage(event.damage, EntityHealthPoints(event.minimumHealthPoints))
@@ -756,7 +803,9 @@ export const runTickPostFrame = (
       if (Option.isSome(projectileSolidityFailure)) yield* Effect.fail(projectileSolidityFailure.value)
       projectileRuntimeState = advancedProjectiles.state
       for (const impact of advancedProjectiles.impacts) {
-        if (impact.hit.kind !== 'entity' || impact.hit.entityId === 'player') continue
+        if (impact.hit.kind === 'entity' && impact.hit.entityId === 'player') continue
+        hitFeedback.observe(projectileImpactedEvent(ticksTotal, dimensionAfterFrame, impact))
+        if (impact.hit.kind !== 'entity') continue
         const entityId = impact.hit.entityId
         const hitWither = witherRuntimeState.withers.find(({ id }) => id === entityId)
         if (hitWither !== undefined) {
@@ -834,9 +883,12 @@ export const runTickPostFrame = (
     // physics step, which is correct for physics but would make sustained
     // slow frames undercount real hold duration and silently drop the shot.
     // Do not fold this back into `deltaSecs` to "simplify" it.
+    // Aimed at a workstation, the press opens it and the bow does not draw.
+    const useOpensBlock = useTriggered && selectedBowItem === 'bow'
+      && (yield* Effect.orDie(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose)))
     const bowAdvance = advanceBowUse({
       state: bowUseState,
-      useTriggered,
+      useTriggered: useTriggered && !useOpensBlock,
       useHeld,
       cancelled: deadAfterFrame || dimensionChanged || h5aState.inventoryOpen.get(),
       selectedItem: selectedBowItem,
@@ -912,6 +964,8 @@ export const runTickPostFrame = (
           knockback: 0.35 + 0.65 * charge,
           shooterId: EntityId('player'),
         })
+        const launched = projectileRuntimeState.projectiles.at(-1)
+        if (launched !== undefined) hitFeedback.observe(projectileLaunchedEvent(ticksTotal, launched))
         markSessionDirty()
       }
     }
@@ -966,7 +1020,8 @@ export const runTickPostFrame = (
     } else {
       footstepRuntimeState = initialFootstepRuntimeState()
     }
-    if (looked || moved) markSessionDirty()
+    if (dimensionChanged) markSessionDirty()
+    else if (looked || moved) markSessionDirty('continuous')
     Effect.runSync(Ref.set(gameplayState.targetPosition, postFramePose.feetPosition))
 
     if (attackTriggered && !primaryAttackGestureConsumed) {

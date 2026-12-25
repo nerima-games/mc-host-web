@@ -1,5 +1,5 @@
 import { Effect, Option, Result, Schema } from 'effect'
-import { indexedDbStorageLayer, makeIdbDatabaseName, StorageError, StoragePort } from '@nerima-games/mc-save'
+import { indexedDbStorageLayer, makeIdbDatabaseName, StoragePort } from '@nerima-games/mc-save'
 import { MapId, PositionAxis, position } from '@nerima-games/mc-kernel'
 import { CropSnapshotSchema, MapSnapshotSchema, emptyBrewingState, itemStack } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
@@ -8,7 +8,7 @@ import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSessio
 export const exerciseIndexedDb = async (): Promise<{ mapId: number | undefined; pixelsMatch: boolean; otherMaps: number; unchanged: boolean; failed: boolean }> => {
   const layer = indexedDbStorageLayer({ factory: indexedDB, databaseName: makeIdbDatabaseName(`u9-${crypto.randomUUID()}`) })
   return Effect.runPromise(Effect.gen(function* () {
-    const world = yield* makeGeneratedWorld({ dimension: 'overworld' })
+    const world = yield* makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 })
     const inventory = yield* world.inventory.storageSnapshot
     const slots = [...inventory.inventory.slots]
     const item = Result.getOrThrow(itemStack('filled_map', 1))
@@ -25,20 +25,17 @@ export const exerciseIndexedDb = async (): Promise<{ mapId: number | undefined; 
       statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE, maps,
       worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: position(PositionAxis(2), PositionAxis(70), PositionAxis(3)) },
     }
-    const metadata = { name: 'IndexedDB map', mode: 'survival' as const }
+    const metadata = { name: 'IndexedDB map', mode: 'survival' as const, difficulty: 'normal' as const }
     yield* saveSession({ sessionId: 'world-a', revision: 'r1', metadata, state, chunks: [] })
     yield* saveSession({ sessionId: 'world-b', revision: 'r1', metadata,
       state: { ...state, maps: Schema.decodeUnknownSync(MapSnapshotSchema)({ version: 1, nextId: 1, maps: [] }) }, chunks: [] })
     const adapter = yield* StoragePort
-    let failHead = true
     const failure = yield* Effect.result(saveSession({ sessionId: 'world-a', revision: 'r2', metadata, state, chunks: [] }).pipe(
-      Effect.provideService(StoragePort, { ...adapter, put: (key, value) => {
-        if (failHead && key === 'mc-compose/session/world-a/head') {
-          failHead = false
-          return Effect.fail(new StorageError({ operation: 'test.put', key }))
-        }
-        return adapter.put(key, value)
-      } }),
+      Effect.provideService(StoragePort, { ...adapter,
+        // The stored head exists, so IndexedDB itself has to roll back what precedes it in the batch.
+        commitBatch: (mutations) => adapter.commitBatch(mutations.map((mutation) =>
+          mutation.key === 'mc-compose/session/world-a/head' ? { ...mutation, expected: Option.none() } : mutation)),
+      }),
     ))
     const a = Option.getOrThrow(yield* loadSession('world-a'))
     const b = Option.getOrThrow(yield* loadSession('world-b'))
