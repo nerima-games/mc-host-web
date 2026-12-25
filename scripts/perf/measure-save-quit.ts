@@ -23,6 +23,8 @@ import { readPowerLog } from '../../perf/power'
 import { verifyGpu, verifyServedBuild } from '../../perf/verify'
 import * as currentWorld from '../../test/fixtures/save-quit-world'
 import { afterPress, isSample, recordRuns } from './save-quit-run'
+import { titleSettingsButton } from '../../e2e/helpers/title'
+import { autoStartSessions } from '../../e2e/helpers/session'
 
 const RUNS = 5
 const DISTANCE = 5
@@ -167,8 +169,9 @@ const measureRun = async () => {
     const page = await context.newPage()
     const response = await context.request.get(new URL('version.json', baseUrl).toString())
     const servedBuildVerified = verifyServedBuild(response.ok() ? await response.json().catch(() => null) : null, commit)
+    await autoStartSessions(page)
     await page.goto(baseUrl)
-    await page.locator('[data-menu-entry="settings"]').click()
+    await titleSettingsButton(page).click()
     await page.locator('[data-render-distance]').fill(String(DISTANCE))
     await page.locator('[data-adjust-graphics]').uncheck()
     await page.locator('[data-settings-close]').click()

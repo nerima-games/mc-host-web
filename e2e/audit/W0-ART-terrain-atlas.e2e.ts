@@ -96,7 +96,7 @@ test('stops the boot when the terrain atlas cannot be loaded', { tag: TAGS }, as
 
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'failed')
   await expect(page.locator('#boot-status')).toContainText('boot failed')
-  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeVisible()
+  await expect(page.locator('#loading-root [data-screen="S04"][data-screen-state="failed"]')).toBeVisible()
   await expect(page.locator('#game-canvas')).not.toHaveAttribute('data-atlas-size')
   recordStateChanges(testInfo, 0)
 })
