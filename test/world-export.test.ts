@@ -183,6 +183,11 @@ describe('world export', () => {
     expect(worldExportFileName('a/b\\c:d*e?f"g<h>i|j\n', exportedAt)).toBe('a_b_c_d_e_f_g_h_i_j_-2026-12-23.zip')
   })
 
+  it('replaces characters a browser would replace itself', () => {
+    expect(worldExportFileName('F03 At\u3000The~Furnace\u200d', exportedAt)).toBe('F03_At_The_Furnace_-2026-12-23.zip')
+    expect(worldExportFileName('..home', exportedAt)).toBe('_home-2026-12-23.zip')
+  })
+
   it('keeps keys outside the session prefix out of the bundle view', async () => {
     const storage = await newStorage()
     await run(storage, saveSession(session('alpha')))

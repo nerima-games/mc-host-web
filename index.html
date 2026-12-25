@@ -2026,6 +2026,12 @@
         top: max(42px, var(--guide-top, 0px));
       }
 
+      /* The status line is empty unless saving fails, and its margins would push the button
+         down to the notices on a narrow screen. */
+      #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) > p {
+        margin: 0;
+      }
+
       #session-onboarding [data-mx-ui="onboarding"] {
         padding: 10px 14px;
         border: 1px solid rgba(255, 255, 255, 0.28);
