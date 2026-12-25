@@ -214,15 +214,17 @@ const POCKET = [
   ...box([7, 9], [GROUND + 2, GROUND + 2], [5, 7], 'stone'),
 ]
 const BEFORE_CELL: Vec = { x: 8.5, y: GROUND, z: 8.7 }
+/** Looking away from the cell: the click that captures the pointer is an attack too. */
+const AWAY = Math.PI
 
 const HOSTILES = ['zombie', 'skeleton', 'spider', 'creeper', 'enderman', 'witch', 'zombie_villager']
 const ANIMALS = ['cow', 'pig', 'sheep', 'chicken']
 
 /** A round floor as wide as mobs can come by themselves. */
 const FIELD_RADIUS = 42
-const disc = (y: number, block: BlockType, radius = FIELD_RADIUS): Placed[] =>
-  box([8 - radius, 8 + radius], [y, y], [8 - radius, 8 + radius], block)
-    .filter(([x, , z]) => Math.hypot(x - 8, z - 8) <= radius)
+const disc = (y: number, block: BlockType, radius = FIELD_RADIUS, [cx, cz]: readonly [number, number] = [8, 8]): Placed[] =>
+  box([cx - radius, cx + radius], [y, y], [cz - radius, cz + radius], block)
+    .filter(([x, , z]) => Math.hypot(x - cx, z - cz) <= radius)
 
 /** The mobs of the given kinds that came on the stage floor, as first seen, with their distance from the player. */
 const arrivals = (samples: ReadonlyArray<Sample>, kinds: ReadonlyArray<string>): ReadonlyArray<{ readonly mob: Mob; readonly away: number }> => {
@@ -377,13 +379,17 @@ test('J-05 a lit creeper stops when the player leaves', { tag: ['@catalog:t1/J-0
 
 test('J-06 an enderman teleports when it is looked at and when it is in water', { tag: ['@catalog:t1/J-06'] }, async ({ page }) => {
   const enderman = { id: 'enderman', kind: 'enderman', at: { ...CENTRE, z: -1.5 }, health: 40 }
-  const eyes = anglesTo(CENTRE, { ...enderman.at, y: GROUND + 2.55 })
+  // Looked at from farther than four blocks it stands still; from nearer it teleports.
+  const near = { ...enderman, at: { ...CENTRE, z: 5.5 } }
+  const eyes = anglesTo(CENTRE, { ...near.at, y: GROUND + 2.55 })
   const steps = async (stage: Stage, secs: number): Promise<number> => {
     await open(page, stage)
-    return longestStep(pathOf(await record(page, secs), 'enderman'))
+    const samples = await record(page, secs)
+    expect.soft(mobIn(samples.at(-1)!, 'enderman'), 'the enderman is still there').toBeDefined()
+    return longestStep(pathOf(samples, 'enderman'))
   }
   const ignored = await steps({ blocks: ARENA, mobs: [enderman], yaw: Math.PI }, 10)
-  const watched = await steps({ blocks: ARENA, mobs: [enderman], ...eyes }, 20)
+  const watched = await steps({ blocks: ARENA, mobs: [near], ...eyes }, 20)
   const pool = [
     ...ARENA.filter(([x, , z]) => x < 7 || x > 9 || z < -3 || z > -1),
     ...box([7, 9], [GROUND - 2, GROUND - 2], [-3, -1], 'stone'),
@@ -405,10 +411,11 @@ test('J-07 a blaze and a ghast shoot, a zombified piglin only strikes back', { t
     expect.soft(awayAtFirstLoss(samples, kind) ?? 0, `${kind}: how far away it was when it hurt the player`).toBeGreaterThan(4)
   }
   await open(page, {
-    dimension: 'nether', blocks: POCKET, from: BEFORE_CELL, slots: [{ item: 'wooden_sword' }],
+    dimension: 'nether', blocks: POCKET, from: BEFORE_CELL, yaw: AWAY, slots: [{ item: 'wooden_sword' }],
     mobs: [{ id: 'piglin', kind: 'zombified_piglin', at: CELL, health: 20 }],
   })
   await ensurePointerLock(page)
+  await advance(page, 1)
   await aimAt(page, 'piglin', 1)
   const peace = await record(page, 8)
   await page.mouse.down()
@@ -470,18 +477,21 @@ test('J-08 a closed shell takes less from the same arrow than an open one', { ta
 })
 
 test('J-09 cows, pigs, sheep and chickens come by day and move', { tag: ['@catalog:t1/J-09'] }, async ({ page }) => {
-  const meadow = disc(GROUND - 1, 'grass_block')
+  // Over plains: these four do not come over the sea, which is what the other stages stand on.
+  const plains: Vec = { x: 328.5, y: GROUND, z: -119.5 }
+  const meadow = disc(GROUND - 1, 'grass_block', FIELD_RADIUS, [328, -120])
   const moved = new Map<string, number>()
   // One world has room for sixteen animals of all kinds; four worlds hold every kind but for bad luck.
   for (let world = 0; world < 4 && ANIMALS.some((kind) => (moved.get(kind) ?? 0) <= 1); world += 1) {
-    await open(page, { blocks: meadow, ticks: MORNING, renderDistance: 3, from: { ...CENTRE, x: CENTRE.x + world } })
+    await open(page, { blocks: meadow, ticks: MORNING, renderDistance: 3, from: { ...plains, x: plains.x + world } })
     const samples = await record(page, 80)
     for (const { mob, away } of arrivals(samples, ANIMALS)) {
       expect.soft(away, `${mob.kind}: how far from the player it came`).toBeGreaterThan(22)
       moved.set(mob.kind, Math.max(moved.get(mob.kind) ?? 0, reachOf(pathOf(samples, mob.id))))
     }
   }
-  for (const kind of ANIMALS) expect.soft(moved.get(kind) ?? 0, `${kind}: how far one of them went`).toBeGreaterThan(1)
+  expect.soft(ANIMALS.filter((kind) => !moved.has(kind)), 'the kinds that did not come').toEqual([])
+  for (const [kind, reach] of moved) expect.soft(reach, `${kind}: how far one of them went`).toBeGreaterThan(1)
 })
 
 const ANIMAL_DROPS = [
@@ -491,7 +501,7 @@ const ANIMAL_DROPS = [
 test('J-09 each animal drops its own things', { tag: ['@catalog:t1/J-09'] }, async ({ page }) => {
   for (const [kind, middle, items] of ANIMAL_DROPS) {
     await open(page, {
-      blocks: POCKET, ticks: NOON, from: BEFORE_CELL, slots: [{ item: 'diamond_sword' }],
+      blocks: POCKET, ticks: NOON, from: BEFORE_CELL, yaw: AWAY, slots: [{ item: 'diamond_sword' }],
       mobs: [{ id: 'animal', kind, at: CELL, health: 4 }],
     })
     await ensurePointerLock(page)
@@ -510,14 +520,18 @@ test('J-09 each animal drops its own things', { tag: ['@catalog:t1/J-09'] }, asy
 
 test('J-10 two fed cows have a calf', { tag: ['@catalog:t1/J-10'] }, async ({ page }) => {
   await open(page, {
-    // Three walls around a stall of three cells by two, with the player in its open side.
-    blocks: [...ARENA, ...walls([6, 10], [GROUND, GROUND + 1], [4, 7], 'stone').filter(([x, , z]) => z !== 7 || x === 6 || x === 10)],
+    // A stall of one cell for each cow, two blocks apart, with the player on the wall above: a cow runs from a player beside it.
+    blocks: [
+      ...ARENA,
+      ...box([6, 10], [GROUND, GROUND + 1], [5, 7], 'stone').filter(([x, , z]) => z !== 6 || (x !== 7 && x !== 9)),
+    ],
     ticks: NOON,
-    from: { ...CENTRE, z: 8.2 },
+    from: { x: 8.5, y: GROUND + 2, z: 7.35 },
+    yaw: AWAY,
     slots: [{ item: 'wheat', count: 8 }],
     mobs: [
-      { id: 'cow-a', kind: 'cow', at: { x: 7.6, y: GROUND, z: 6 }, health: 10 },
-      { id: 'cow-b', kind: 'cow', at: { x: 9.4, y: GROUND, z: 6 }, health: 10 },
+      { id: 'cow-a', kind: 'cow', at: { x: 7.5, y: GROUND, z: 6.5 }, health: 10 },
+      { id: 'cow-b', kind: 'cow', at: { x: 9.5, y: GROUND, z: 6.5 }, health: 10 },
     ],
   })
   await ensurePointerLock(page)
@@ -525,7 +539,7 @@ test('J-10 two fed cows have a calf', { tag: ['@catalog:t1/J-10'] }, async ({ pa
     (value.entities.find((entity) => entity.id === id)?.behaviour?.behaviour?.animal?.loveTicks ?? 0) > 0
   for (const id of ['cow-a', 'cow-b']) {
     for (let attempt = 0; attempt < 10 && !inLove(await snapshot(page), id); attempt += 1) {
-      await aimAt(page, id, 0.7)
+      await aimAt(page, id, 1.2)
       await page.mouse.down({ button: 'right' })
       await page.mouse.up({ button: 'right' })
       await advance(page, 0.5)
@@ -543,7 +557,7 @@ test('J-10 two fed cows have a calf', { tag: ['@catalog:t1/J-10'] }, async ({ pa
 /** One right click with an item on an animal in the cell, and the world a second later. */
 const useOn = async (page: Page, item: ItemType, kind: string, middle: number, health: number): Promise<Snapshot> => {
   await open(page, {
-    blocks: POCKET, ticks: NOON, from: BEFORE_CELL, slots: [{ item }],
+    blocks: POCKET, ticks: NOON, from: BEFORE_CELL, yaw: AWAY, slots: [{ item }],
     mobs: [{ id: 'animal', kind, at: CELL, health }],
   })
   await ensurePointerLock(page)
@@ -604,11 +618,8 @@ test('J-11 a zombie finds its way over steps, through water and past a cliff', {
     },
     {
       name: 'water',
-      floor: [
-        ...gap, ...box([6, 10], [GROUND - 3, GROUND - 3], [3, 8], 'stone'), ...box([6, 10], [GROUND - 2, GROUND - 2], [3, 3], 'stone'),
-        ...box([6, 10], [GROUND - 2, GROUND - 2], [8, 8], 'stone'), ...box([5, 5], [GROUND - 3, GROUND - 2], [3, 8], 'stone'),
-        ...box([11, 11], [GROUND - 3, GROUND - 2], [3, 8], 'stone'), ...box([6, 10], [GROUND - 2, GROUND - 1], [4, 7], 'water'),
-      ],
+      // One block deep, so that the way out is a step the zombie can take.
+      floor: [...gap, ...box([6, 10], [GROUND - 2, GROUND - 2], [4, 7], 'stone'), ...box([6, 10], [GROUND - 1, GROUND - 1], [4, 7], 'water')],
       arrives: true,
     },
     { name: 'a bridge', floor: [...gap, ...box([10, 10], [GROUND - 1, GROUND - 1], [4, 7], 'stone')], arrives: true },
@@ -623,7 +634,7 @@ test('J-11 a zombie finds its way over steps, through water and past a cliff', {
     ways.push({ name, blocks: floor, path, player })
     const last = path.at(-1)
     expect.soft(last === undefined ? 'gone' : apart(last, player) < 2, `${name}: the zombie comes to the player`).toBe(arrives)
-    expect.soft(Math.min(...path.map(({ y }) => y)), `${name}: the lowest the zombie came`).toBeGreaterThan(GROUND - (name === 'water' ? 3 : 1))
+    expect.soft(Math.min(...path.map(({ y }) => y)), `${name}: the lowest the zombie came`).toBeGreaterThan(GROUND - (name === 'water' ? 2 : 1))
   }
   await keepWays(page, info, ways)
 })
@@ -668,7 +679,7 @@ test('J-13 a squid swims, a bat flies and a bee flies and stings back', { tag: [
   const free = pathOf(await record(page, 12), 'bee')
   expect.soft(reachOf(free), 'how far the bee flew').toBeGreaterThan(1)
 
-  await open(page, { blocks: POCKET, ticks: NOON, from: BEFORE_CELL, mobs: [{ id: 'bee', kind: 'bee', at: { ...CELL, y: GROUND + 0.6 }, health: 10 }] })
+  await open(page, { blocks: POCKET, ticks: NOON, from: BEFORE_CELL, yaw: AWAY, mobs: [{ id: 'bee', kind: 'bee', at: { ...CELL, y: GROUND + 0.6 }, health: 10 }] })
   await ensurePointerLock(page)
   const calm = await record(page, 5)
   expect.soft(lossesIn(calm), 'beside a bee that nobody hit').toEqual([])
