@@ -2483,6 +2483,7 @@ const bootGame = async (
       drainChunkRenderFaults: () => drainChunkRenderFaults([...dimensionContexts.values()]),
       updateDebugOverlay: debugOverlay.update,
       failBoot,
+      caveAmbienceRemainingSecs: hostFrame.caveAmbienceRemainingSecs,
       music: {
         music,
         playerApi,

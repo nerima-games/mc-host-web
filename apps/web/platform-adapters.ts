@@ -53,7 +53,7 @@ import {
   AMBIENT_LOOP_DURATION_SECS,
   CENTERED_PAN,
   makeWeatherAudioPort,
-  withBundledRainSample,
+  withBundledAmbientSamples,
 } from './entrypoints/host-weather-audio'
 import { createHostInteractionRenderer, handKindOf, type InteractionView } from './interaction-view'
 import { ITEM_ICON_ATLAS_HREF } from './item-icons'
@@ -244,7 +244,7 @@ export const makePlatformAdapters = async (deps: {
   if (Result.isFailure(sampleManifestResult)) {
     throw new PlatformAdapterBootFailure(sampleManifestResult.failure)
   }
-  const sampleManifest = withBundledRainSample(sampleManifestResult.success)
+  const sampleManifest = withBundledAmbientSamples(sampleManifestResult.success)
   const { audioBackend, audio } = makeHostAudioRuntime({
     settings: playerSettings,
     sampleManifest,
