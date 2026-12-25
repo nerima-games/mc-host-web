@@ -66,6 +66,7 @@ import { createHostSky, drawAfterSky, type SkyTime } from './host-sky'
 import { hostStorageLayer, type HostStorage } from './host-storage'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
+import { loadSessionRecipes, type SessionRecipes } from './recipe-packs'
 import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
@@ -146,6 +147,7 @@ export type PlatformAdapters = {
   // the defaults, and the host must warn the player before a change replaces
   // the stored record.
   readonly playerSettingsLoadFailure: PlayerSettingsPersistenceError | undefined
+  readonly sessionRecipes: SessionRecipes
   readonly settingsWrites: SettingsWriteQueue
   readonly setReadAudioListener: (listener: () => Vec3) => void
   readonly setReadFovScale: (read: () => number) => void
@@ -283,6 +285,7 @@ export const makePlatformAdapters = async (deps: {
   if (Result.isFailure(opened)) {
     throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
   }
+  const sessionRecipes = await runStorage(Effect.provide(loadSessionRecipes({ multiplayer }), storageContext))
   const loadedSession = Option.map(opened.success, ({ head }) => head)
   const liveRevision = openedLiveRevision(opened.success)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
@@ -547,6 +550,7 @@ export const makePlatformAdapters = async (deps: {
     runStorage,
     playerSettings,
     playerSettingsLoadFailure,
+    sessionRecipes,
     settingsWrites,
     setReadAudioListener: (listener: () => Vec3): void => { readAudioListener = listener },
     setReadFovScale: (read: () => number): void => { readFovScale = read },
