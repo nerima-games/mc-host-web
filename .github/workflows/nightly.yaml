@@ -52,6 +52,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - shard: s01-blocks
+            specs: "s01-blocks.catalog"
+            options: "--retries=0 --grep=E-02"
           - shard: s06-mobs
             specs: "catalog/exec/t1/s06-mobs"
             options: "--retries=0 --grep=J-02|J-06|J-08|J-10|J-11|J-12|J-13"

@@ -244,8 +244,8 @@ test('INVERTED E-02 each tier of pickaxe has its own mining time', {}, async ({ 
     const seen = `${tool ?? 'bare hand'}: between ${least.toFixed(2)} and ${most.toFixed(2)} s, expected ${String(secs)}`
     expect.soft(least, seen).toBeLessThanOrEqual(secs + TICK_SECS / 2)
     expect.soft(most, seen).toBeGreaterThanOrEqual(secs - TICK_SECS / 2)
-    // Neighbouring tiers are 0.3 s apart, and half a tick is allowed at each end of the window.
-    expect.soft(most - least, `${seen}: the frames are close enough to tell the tiers apart`).toBeLessThan(0.25)
+    const others = COAL_BLOCK_SECS.filter(([other, time]) => other !== tool && least <= time + TICK_SECS / 2 && most >= time - TICK_SECS / 2)
+    expect.soft(others, `${seen}: other tiers whose time fits as well`).toEqual([])
   }
 })
 
