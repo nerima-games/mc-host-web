@@ -112,7 +112,9 @@ export type H5bPostFrameContext = {
     readonly position: import('../session-persistence').SessionPosition
     readonly blockId: number
     readonly slotIndex: number
-    readonly item: 'wooden_pickaxe' | 'stone_pickaxe' | 'iron_pickaxe' | 'diamond_pickaxe'
+    readonly item: import('@nerima-games/mc-sim').ItemStack['item']
+    /** Durability points the block costs before Unbreaking. */
+    readonly wear: number
   }>
   readonly customNames: Map<string, string>
   readonly containerMetadataKey: (containerId: string, slot: number) => string

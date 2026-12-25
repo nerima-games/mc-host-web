@@ -6,12 +6,12 @@ import {
 } from '@nerima-games/mx-gameplay'
 
 /**
- * The damage the host deals itself (fall, block contact, drowning). Damage from
+ * The damage the host deals itself (fall, block contact, drowning, arrows). Damage from
  * mx-gameplay's stages arrives with its effects already applied, so it must not
  * pass through here a second time.
  */
 export const isHostDealtDamage = (cause: string): boolean =>
-  cause === 'fall' || cause === 'lava' || cause === 'cactus' || cause === 'drowning'
+  cause === 'fall' || cause === 'lava' || cause === 'cactus' || cause === 'drowning' || cause === 'projectile'
 
 /** Immunity, then resistance, then absorption. Call this after armour. */
 export const damageAfterStatusEffects = (

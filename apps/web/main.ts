@@ -108,6 +108,7 @@ import {
   makeStatisticsService,
   cropLocationKey,
   CropSnapshotSchema,
+  type ItemStack,
 } from '@nerima-games/mc-sim'
 import { MUSIC_CREDITS_URL } from './music-assets'
 import {
@@ -1131,7 +1132,8 @@ const bootGame = async (
     readonly position: { readonly x: number; readonly y: number; readonly z: number }
     readonly blockId: number
     readonly slotIndex: number
-    readonly item: 'wooden_pickaxe' | 'stone_pickaxe' | 'iron_pickaxe' | 'diamond_pickaxe'
+    readonly item: ItemStack['item']
+    readonly wear: number
   }> = []
   const pendingBlockBreakConfirmations: Array<{
     readonly dimension: Dimension
@@ -2179,7 +2181,6 @@ const bootGame = async (
       wrapHotbarSelection,
       sendInventorySelection,
       resetPrimaryAttackGesture,
-      sendVitalsCommand,
       consumeNativeInput,
       playerSettings: () => ({ ...playerSettingsWrites.applied, sensitivity: playerSettingsWrites.applied.sensitivity * heldToolSensitivityScale }),
       lookSensitivity: LOOK_SENSITIVITY,
