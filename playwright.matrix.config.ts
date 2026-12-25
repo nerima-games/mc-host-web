@@ -4,7 +4,10 @@ import config from './playwright.config'
 
 type Use = NonNullable<PlaywrightTestConfig['use']>
 
-/** The gate's tests that only Chromium can run. The other two engines leave out these tests and no others. */
+/**
+ * The gate's tests that only Chromium can run, titled with the describe blocks around them. The other two
+ * engines leave out these tests and no others: `test/matrix-exclusions.test.ts` checks it.
+ */
 export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly title: string; readonly reason: string }> = [
   {
     file: 'save-forward.debug.ts',
@@ -13,8 +16,8 @@ export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly titl
   },
   ...[
     'performance QA reads heap and completes a relative teleport',
-    'reads a ready ring, real input and a teleport, and rejects synthetic input',
-    'the soak driver walks towards its waypoint and its save inspection accepts a sound world',
+    'performance observations reads a ready ring, real input and a teleport, and rejects synthetic input',
+    'performance observations the soak driver walks towards its waypoint and its save inspection accepts a sound world',
   ].map((title) => ({ file: 'perf-debug.debug.ts', title, reason: 'the file asks for the full Chromium' })),
   {
     file: 'teleport-readiness.debug.ts',
@@ -23,7 +26,7 @@ export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly titl
   },
   {
     file: 'touch-controls.e2e.ts',
-    title: 'moves, looks, follows overlays, and clears interrupted holds',
+    title: 'touch input surface moves, looks, follows overlays, and clears interrupted holds',
     reason: 'sends touches through the Chrome DevTools Protocol',
   },
   ...[
@@ -34,7 +37,7 @@ export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly titl
 
 const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // Playwright matches against the project, the file, the describe blocks, the title and the tags, in that order.
-const chromiumOnly = CHROMIUM_ONLY.map(({ file, title }) => new RegExp(` ${literally(file)} (.* )?${literally(title)}( @|$)`))
+const chromiumOnly = CHROMIUM_ONLY.map(({ file, title }) => new RegExp(` ${literally(file)} ${literally(title)}( @|$)`))
 
 const gate = config.projects ?? []
 

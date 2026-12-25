@@ -133,6 +133,5 @@ for (const { tag, name, engine, specs, load } of CASES) {
     const flaky = all.filter(isFlaky).map(({ file, title }) => `${file}: ${title}`)
     await testInfo.attach('summary', { contentType: 'application/json', body: JSON.stringify({ tests: all.length, failures, flaky, leftOut }, null, 2) })
     expect(failures, `${String(failures.length)} of ${String(all.length)} tests failed or passed only on a retry`).toEqual([])
-    test.skip(leftOut.length > 0, `every other test passed, but ${String(leftOut.length)} need Chromium: ${leftOut.map(({ file, title, reason }) => `${file}: ${title} (${reason})`).join('; ')}`)
   })
 }
