@@ -214,6 +214,8 @@ import {
   QA_WATER_PLACEMENT_POSE,
   QA_WATER_SIZE,
 } from './qa-fixtures'
+import { REDSTONE_ROW_POSE } from './qa-redstone-row-stages'
+import { makeQaRedstoneRows } from './qa-redstone-rows'
 import { qaHostileEncounterDespawnIds, qaNaturalHostileDespawnIds } from './qa-hostile-encounter'
 import { type ChunkStreamingFailure } from './chunk-streaming'
 import type { StructureChunkLoadFailure } from './structure-markers'
@@ -368,7 +370,7 @@ type QaSurfaceDeps = {
     readonly portalStates: Map<string, PersistedPortalState>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
-    readonly redstoneLampTransitionLog: Map<string, ReadonlyArray<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+    readonly redstoneLampTransitionLog: Map<string, ReadonlyArray<import('./entrypoints/host-redstone').RedstoneTransitionRecord>>
     readonly pressurePlateObservation: import('./pressure-plate-observation').PressurePlateObservation
     readonly pressurePlateOccupancy: Map<string, { readonly dimension: Dimension; readonly position: SessionPosition; readonly occupied: boolean }>
     readonly pendingItemUses: Map<string, PendingItemUse>
@@ -800,6 +802,7 @@ export const makeQaSurface = (
         })),
         stickyPistonSnapshot: frameOperation('stickyPistonSnapshot', Schema.Null, () => stickyPistonSnapshot()),
         redstoneFixturesSnapshot: frameOperation('redstoneFixturesSnapshot', Schema.Null, () => redstoneFixturesSnapshot()),
+        redstoneRowSnapshot: frameEffectOperation('redstoneRowSnapshot', Schema.Null, () => redstoneRows.snapshot),
         railTrackSnapshot: frameOperation('railTrackSnapshot', Schema.Null, () => railTrackSnapshot()),
         boatWaterSnapshot: frameOperation('boatWaterSnapshot', Schema.Null, () => boatWaterSnapshot()),
         'spawn.allowedAt': frameOperation('spawn.allowedAt', Schema.Null, () => gameplay.spawnAllowedAtSecs),
@@ -982,7 +985,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedCraftingTableEncounter: frameOperation('seedCraftingTableEncounter', Schema.Null, () => seedCraftingTableEncounter()),
-        seedStickyPistonEncounter: frameOperation('seedStickyPistonEncounter', Schema.Null, () => seedStickyPistonEncounter()),
+        seedStickyPistonEncounter: frameEffectOperation('seedStickyPistonEncounter', Schema.Null, () => seedStickyPistonEncounter),
         seedRedstoneFixtures: frameOperation('seedRedstoneFixtures', Schema.Null, () => seedRedstoneFixtures()),
         beginPressurePlateObservation: frameEffectOperation('beginPressurePlateObservation', Schema.Null, () =>
           Effect.map(playerApi.dimension, (dimension) => {
@@ -995,6 +998,10 @@ export const makeQaSurface = (
         }),
         pressRedstoneBranchButton: frameOperation('pressRedstoneBranchButton', Schema.Null, () => pressRedstoneBranchButton()),
         mutateObserverInput: frameOperation('mutateObserverInput', Schema.Null, () => mutateObserverInput()),
+        seedRedstoneRow: frameEffectOperation('seedRedstoneRow', Schema.Number, (stage) => redstoneRows.seed(stage)),
+        setRedstoneRowLever: frameEffectOperation('setRedstoneRowLever', Schema.Number, (input) => redstoneRows.setLever(input)),
+        setRedstoneRowChestItems: frameEffectOperation('setRedstoneRowChestItems', Schema.Number, (count) => redstoneRows.setChestItems(count)),
+        changeRedstoneRowWatchedBlocks: frameEffectOperation('changeRedstoneRowWatchedBlocks', Schema.Null, () => redstoneRows.changeWatchedBlocks),
         seedRailTrackEncounter: frameOperation('seedRailTrackEncounter', Schema.Null, () => seedRailTrackEncounter()),
         seedBoatWaterEncounter: frameOperation('seedBoatWaterEncounter', Schema.Null, () => seedBoatWaterEncounter()),
         seedFarmingEncounter: frameOperation('seedFarmingEncounter', Schema.Null, () => seedFarmingEncounter()),
@@ -1666,24 +1673,24 @@ export const makeQaSurface = (
     }
   }
 
-  const seedStickyPistonEncounter = () => {
+  const seedStickyPistonEncounter = Effect.gen(function* () {
     respawnPlayer()
-    const dimension = Effect.runSync(playerApi.dimension)
-    Effect.runSync(restorePlayer(QA_IGNITION_POSE, dimension))
+    const dimension = yield* playerApi.dimension
+    yield* restorePlayer(QA_IGNITION_POSE, dimension)
     resetSimState(true)
-    Effect.runSync(world.inventory.reset)
-    Effect.runSync(world.inventory.add('stone', 1))
+    yield* world.inventory.reset
+    yield* world.inventory.add('stone', 1)
     // The player spawns at QA_IGNITION_POSE, which sibling fixtures pin to
     // solid ground with QA_IGNITION_FLOOR_BLOCK — this fixture omitted it, so
     // the player fell through unset terrain for the whole encounter, shifting
     // eye height enough that a right-click landed several seconds apart could
     // miss the lever's raycast (see the sibling QA_IGNITION_FLOOR_BLOCK
     // fixtures for the same previously fixed bug).
-    Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
-    Effect.runSync(currentChunkStore.setBlock(QA_PISTON_LEVER, blockIdOf('lever')))
-    Effect.runSync(currentChunkStore.setBlock(QA_PISTON, blockIdOf('piston')))
-    Effect.runSync(currentChunkStore.setBlock(QA_PISTON_NEAR, blockIdOf('stone')))
-    Effect.runSync(currentChunkStore.setBlock(QA_PISTON_FAR, blockIdOf('air')))
+    yield* currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone'))
+    yield* currentChunkStore.setBlock(QA_PISTON_LEVER, blockIdOf('lever'))
+    yield* currentChunkStore.setBlock(QA_PISTON, blockIdOf('sticky_piston'))
+    yield* currentChunkStore.setBlock(QA_PISTON_NEAR, blockIdOf('stone'))
+    yield* currentChunkStore.setBlock(QA_PISTON_FAR, blockIdOf('air'))
     leverStates.set(leverKeyOf({ dimension, position: QA_PISTON_LEVER }), {
       dimension,
       position: QA_PISTON_LEVER,
@@ -1697,7 +1704,7 @@ export const makeQaSurface = (
     markSessionDirty()
     renderPlayerUi()
     return stickyPistonSnapshot()
-  }
+  })
 
   const redstoneFixturesSnapshot = () => {
     const dimension = Effect.runSync(playerApi.dimension)
@@ -1807,6 +1814,30 @@ export const makeQaSurface = (
     setRedstoneDirty(true)
     return redstoneFixturesSnapshot()
   }
+
+  const redstoneRows = makeQaRedstoneRows({
+    chunkStore: currentChunkStore,
+    world,
+    coordinator: commit.coordinator,
+    redstone: { leverStates, transitionLog: redstoneLampTransitionLog },
+    leverKeyOf,
+    dimension: playerApi.dimension,
+    projectiles: getProjectileRuntimeState,
+    simulationElapsedSecs: getSimulationElapsedSecs,
+    setRedstoneDirty,
+    enterStage: Effect.gen(function* () {
+      respawnPlayer()
+      yield* restorePlayer(REDSTONE_ROW_POSE, yield* playerApi.dimension)
+      resetSimState(true)
+      yield* world.inventory.reset
+      pendingBlockUses.clear()
+      setSelectedHotbarIndex(0)
+      setInventoryFocus({ kind: 'slot', region: 'hotbar', index: getSelectedHotbarIndex() })
+      inventoryInteraction.reset()
+      markSessionDirty()
+      renderPlayerUi()
+    }),
+  })
 
   const railTrackSnapshot = () => {
     const dimension = Effect.runSync(playerApi.dimension)

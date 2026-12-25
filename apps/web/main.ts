@@ -116,6 +116,7 @@ import {
   type HeldToolViewEncoded,
 } from '@nerima-games/mc-render'
 import { makeHostRedstoneContainerRuntime } from './redstone-container-runtime'
+import { makeFireDispenser } from './redstone-dispense'
 import {
   activeDimensionChunkSync,
   drainChunkRenderFaults,
@@ -258,6 +259,7 @@ import { createItemMetadataStore } from './item-metadata-store'
 import {
   createHostProjectileState,
   projectileRenderDescriptors,
+  launchRuntimeProjectile,
 } from './projectile-runtime'
 import { mobProjectileRenderDescriptors } from './mob-projectiles'
 import { makeHostGameplayCommit } from './entrypoints/host-gameplay-commit'
@@ -789,8 +791,6 @@ const bootGame = async (
   const hostRedstone = createHostRedstoneState(loadedSession)
   const {
     leverStates,
-    observerInputs,
-    observerPulses,
     poweredRails,
     pressurePlateOccupancy,
     redstoneLampTransitionLog,
@@ -925,20 +925,25 @@ const bootGame = async (
     world: { inventory: world.inventory, entities: ownerBacked.entityManager },
     writeBlocks: writeBlocksThroughPort,
     leverStates,
-    observerInputs,
-    observerPulses,
     pressurePlateOccupancy,
     poweredRails,
-    getSimulationElapsedSecs: () => simulationElapsedSecs,
     isMultiplayer: () => multiplayer !== undefined,
     setRedstoneDirty: hostRedstone.redstoneDirty.set,
     redstoneRuntime,
+    fireDispenser: makeFireDispenser({
+      coordinator: hostWorldWrite.coordinator,
+      launch: (arrow) => {
+        const { projectileRuntimeState } = hostProjectile
+        projectileRuntimeState.set(launchRuntimeProjectile(projectileRuntimeState.get(), arrow))
+      },
+    }),
     customNames,
     enchantedItems,
     droppedItemMetadata,
     containerMetadataKey,
     copyItemMetadata,
     deleteItemMetadata,
+    sameItemMetadata,
     droppedItemMetadataKey,
     getFramesTotal: () => hostFrame.ticksTotal.get(),
     asBlockPosition,
@@ -2116,9 +2121,9 @@ const bootGame = async (
         exit: () => document.exitPointerLock(),
       },
       paused: () => paused,
-      observerPulses,
       multiplayer,
-      syncRedstoneSnapshot: () => syncRedstoneSnapshot(currentChunkContext),
+      syncRedstoneSnapshot: () => Effect.runSync(syncRedstoneSnapshot(currentChunkContext)),
+      refreshWatchedParts: () => Effect.runSync(redstoneContainerRuntime.refreshWatchedParts(currentChunkContext)),
       currentChunkContext: () => currentChunkContext,
       world,
       entityManager: ownerBacked.entityManager,
@@ -2321,6 +2326,7 @@ const bootGame = async (
         weather,
         redstoneContainerRuntime: {
           syncRedstoneSnapshot,
+          refreshWatchedParts: redstoneContainerRuntime.refreshWatchedParts,
           containerIdForStorageBlock,
           applyHopperTransfer,
           observeHopper,
