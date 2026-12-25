@@ -2,6 +2,8 @@ import { type MutableState } from './mutable-state'
 import { encodeAutopilotObservation } from './autopilot-observation-wire'
 import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
 import { beginPressurePlateObservation } from './pressure-plate-observation'
+import { enchantedItemOf, withSlotEnchantments } from './enchanted-item-state'
+import { containerMetadataKey, equipmentMetadataKey } from './item-metadata-store'
 /**
  * The QA surface, extracted out of `bootGame` so `main.ts` shrinks toward pure
  * assembly (the same job `host-modules.ts` already does for registration).
@@ -87,7 +89,10 @@ import {
   ExperienceLevel,
   VehicleVelocitySchema,
   WorldCommitCoordinator,
+  EQUIPMENT_SLOTS,
   type BrewingServiceApi,
+  type ContainerStorageSnapshot,
+  type PlayerStorage,
   type WorldCommitCoordinatorApi,
   type WorldCommitCoordinatorError,
   type TimeServiceApi,
@@ -237,7 +242,7 @@ import {
   type SessionMetadata,
   type SessionPosition,
 } from './session-persistence'
-import type { OwnerBackedWorld } from './owner-backed-services'
+import type { OwnerBackedWorld, UpdatePlayerStorage } from './owner-backed-services'
 import type { ObservedItemUse } from './observed-item-use'
 import { type SessionSaveCoordinator } from './session-save-coordinator'
 import { type AudioRuntime } from './audio-runtime'
@@ -354,6 +359,7 @@ type QaSurfaceDeps = {
     readonly targetingEntitiesOwnerId: NonNullable<Parameters<typeof requestTargetedBlockBreak>[2]['entitiesOwnerId']>
     readonly brewingService: BrewingServiceApi
     readonly world: OwnerBackedWorld
+    readonly updatePlayerStorage: UpdatePlayerStorage
     readonly worldRenderer: WorldRenderer
     readonly gameplayState: GameplayFrameState
     readonly simState: SimFrameState
@@ -364,7 +370,6 @@ type QaSurfaceDeps = {
     readonly saveCoordinator: SessionSaveCoordinator
     readonly multiplayer: QaMultiplayerRuntime | undefined
     readonly customNames: Map<string, string>
-    readonly enchantedItems: Map<string, EnchantedItem>
     readonly villagerResidents: Map<string, PersistedVillager>
     readonly endPortalFrames: Map<string, PersistedEndPortalFrameState>
     readonly portalStates: Map<string, PersistedPortalState>
@@ -745,6 +750,20 @@ export const seedQaVillagerRestock = <Snapshot>(context: {
     return context.snapshot()
   })))
 
+const enchantedItemsBySlot = (
+  { inventory, inventoryDurability, equipment }: PlayerStorage,
+  { containers }: ContainerStorageSnapshot,
+): Readonly<Record<string, EnchantedItem>> => {
+  const items = [
+    ...inventory.slots.map((stack, slot) => [String(slot), enchantedItemOf(stack, inventoryDurability[slot])] as const),
+    ...EQUIPMENT_SLOTS.map((slot) =>
+      [equipmentMetadataKey(slot), enchantedItemOf(equipment.slots[slot], equipment.slots[slot]?.durability)] as const),
+    ...containers.flatMap(({ id, slots }) => slots.map((stack, slot) =>
+      [containerMetadataKey(id, slot), enchantedItemOf(stack, stack?.durability)] as const)),
+  ]
+  return Object.fromEntries(items.flatMap(([key, item]) => item === undefined ? [] : [[key, item]]))
+}
+
 export const makeQaSurface = (
   deps: QaSurfaceDeps,
 ):
@@ -758,6 +777,9 @@ export const makeQaSurface = (
     input: Input,
     run: (input: Input['Type']) => unknown,
   ): QaOperation<Input, typeof Schema.Unknown, unknown> => makeQaOperation(name, input, (value) => lifecycle.atFrameBoundary(() => run(value)))
+  const enchantFirstSlot = (enchantments: EnchantedItem['enchantments']): void => {
+    Result.getOrThrow(updatePlayerStorage((storage) => withSlotEnchantments(storage, 0, enchantments)))
+  }
   // An operation whose body is an Effect run to completion at the frame boundary. The body
   // yields Effects (such as a spawn request) instead of running each with Effect.runSync.
   const frameEffectOperation = <Input extends Schema.Codec<unknown>>(
@@ -810,36 +832,20 @@ export const makeQaSurface = (
       command: {
         seedChestTransferMetadata: frameOperation('seedChestTransferMetadata', Schema.Null, () => {
           Effect.runSync(world.inventory.reset)
-          for (const key of [...customNames.keys(), ...enchantedItems.keys()]) {
+          for (const key of [...customNames.keys()]) {
             if (/^\d+$/.test(key)) deleteItemMetadata(key)
           }
           Effect.runSync(world.inventory.add('diamond_pickaxe', 1))
-          const durability = Effect.runSync(world.inventory.storageSnapshot).inventoryDurability[0]
-          if (durability === null || durability === undefined) {
-            throw new Error('seeded diamond pickaxe has no durability')
-          }
+          enchantFirstSlot([{ id: 'efficiency', level: EnchantmentLevel(5) }])
           customNames.set('0', 'Silk Runner')
-          enchantedItems.set('0', {
-            item: 'diamond_pickaxe',
-            durability,
-            enchantments: [{ id: 'efficiency', level: EnchantmentLevel(5) }],
-          })
           markSessionDirty()
           renderPlayerUi()
           return gameplaySnapshot()
         }),
         seedChestTransferMetadataConflict: frameOperation('seedChestTransferMetadataConflict', Schema.Null, () => {
           Effect.runSync(world.inventory.add('diamond_pickaxe', 1))
-          const durability = Effect.runSync(world.inventory.storageSnapshot).inventoryDurability[0]
-          if (durability === null || durability === undefined) {
-            throw new Error('seeded diamond pickaxe has no durability')
-          }
+          enchantFirstSlot([{ id: 'fortune', level: EnchantmentLevel(3) }])
           customNames.set('0', 'Fortune Runner')
-          enchantedItems.set('0', {
-            item: 'diamond_pickaxe',
-            durability,
-            enchantments: [{ id: 'fortune', level: EnchantmentLevel(3) }],
-          })
           markSessionDirty()
           renderPlayerUi()
           return gameplaySnapshot()
@@ -1359,6 +1365,7 @@ export const makeQaSurface = (
   const renderCommands = makeQaRenderCommands(render)
   const {
     world,
+    updatePlayerStorage,
     commit,
     brewingService,
     worldRenderer,
@@ -1371,7 +1378,6 @@ export const makeQaSurface = (
     saveCoordinator,
     multiplayer,
     customNames,
-    enchantedItems,
     villagerResidents,
     endPortalFrames,
     portalStates,
@@ -1550,7 +1556,7 @@ export const makeQaSurface = (
       containerStorage,
       itemMetadata: {
         customNames: Object.fromEntries(customNames),
-        enchantedItems: Object.fromEntries(enchantedItems),
+        enchantedItems: enchantedItemsBySlot(storage, containerStorage),
       },
       chestUi: {
         open: inventoryOpen.get() && getInventoryMode() === 'chest',
@@ -2575,7 +2581,7 @@ export const makeQaSurface = (
     }
     durability[0] = { current: Math.floor(pickaxeDurability.max / 2), max: pickaxeDurability.max }
     Effect.runSync(world.inventory.restoreStorage({ ...storage, inventoryDurability: durability }))
-    for (const key of [...customNames.keys(), ...enchantedItems.keys()]) {
+    for (const key of [...customNames.keys()]) {
       if (/^\d+$/.test(key)) deleteItemMetadata(key)
     }
     for (let candidate = 0; candidate < 10_000; candidate += 1) {

@@ -1,14 +1,16 @@
-import { Effect, Result, Schema } from 'effect'
-import { createLoadingStatus, createLoadingView, loadingScreenView, loadingStatus, UiMessageTextSchema, type LoadingStageProgress, type LoadingStatus, type LoadingView } from '@nerima-games/mx-ui'
+import { Effect, Schema } from 'effect'
+import { createLoadingSessionView, ScreenNumberSchema, UiMessageTextSchema, type LoadingSessionView, type LoadingStageProgress } from '@nerima-games/mx-ui'
 import type { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
-import { multiplayerRegistrationTokenKey } from '../multiplayer-client'
-import { bootTitleMenu } from '../title-menu'
+import { multiplayerRegistrationTokenKey, readMultiplayerQuery } from '../multiplayer-client'
+import { bootTitleMenu, type TitleMenu } from '../title-menu'
 import { startTitleMusic } from './title-music'
 import type { HostStorage } from '../host-storage'
+import { downloadBlob } from './host-render'
 import type { HostStartup } from './host-startup-errors'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
+import type { SessionMetadata } from '../session-persistence'
 import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from '../platform-adapters'
 
 export type HostBootFailure = (reason: string, detail?: unknown) => void
@@ -38,28 +40,62 @@ export const requireCanvas = (id: string): HTMLCanvasElement => {
   return element
 }
 
+declare const __APP_VERSION__: string
+
 export const bootTitle = async (
   storage: HostStorage,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
-): Promise<void> => bootTitleMenu({
+): Promise<TitleMenu> => bootTitleMenu({
   document,
   window,
+  version: __APP_VERSION__,
   storage,
   crypto,
   requireElement,
   enqueueSettingsWrite,
   drainSettingsWrites,
   multiplayerRegistrationTokenKey,
+  download: downloadBlob,
   hot,
   startMusic: (parent, readSettings) => startTitleMusic({ document, window, parent, readSettings }),
 })
 
-export const createHostLoading = (onFailure: (detail: unknown) => void = () => {}): {
+export type StartEvent = { readonly isTrusted: boolean }
+
+type LoadingSession = {
+  readonly metadata: SessionMetadata | undefined
+  readonly multiplayer: boolean
+}
+
+type LoadingPhase =
+  | { readonly phase: 'loading'; readonly stage: 0 | 1 | 2 | 3; readonly fraction: number }
+  | { readonly phase: 'ready' }
+  | { readonly phase: 'failed'; readonly stage: 0 | 1 | 2 | 3; readonly reason: string }
+
+const SLOW_CHECK_MS = 1_000
+const GENERATION_START = 0.25
+const uiText = Schema.decodeUnknownSync(UiMessageTextSchema)
+const screenNumber = Schema.decodeUnknownSync(ScreenNumberSchema)
+
+const loadingPhaseOf = (progress: Extract<LoadingStageProgress, { readonly kind: 'preparing' }>): LoadingPhase => {
+  if (progress.stage === 'reading') return { phase: 'loading', stage: 0, fraction: 0 }
+  if (progress.stage === 'render-preparation') return { phase: 'loading', stage: 2, fraction: 0 }
+  const reported = typeof progress.progress === 'number' ? progress.progress : GENERATION_START
+  return { phase: 'loading', stage: 1, fraction: Math.min(1, Math.max(0, (reported - GENERATION_START) * 2)) }
+}
+
+export type HostLoading = {
   readonly reportLoading: (progress: LoadingStageProgress) => void
   readonly failBoot: HostBootFailure
-  readonly startLoading: () => void
+  readonly startLoading: (session: LoadingSession) => void
+  readonly describeWorld: (metadata: SessionMetadata) => void
+  readonly onStart: (handler: (event: StartEvent) => void) => void
+  /** True until the player starts the session: the world is drawn but does not run. */
+  readonly startPending: () => boolean
   readonly renderLoading: (nowSecs: MonotonicTimeSecs) => void
-} => {
+}
+
+export const createHostLoading = (onFailure: (detail: unknown) => void = () => {}): HostLoading => {
   /**
    * Report a boot failure where BOTH a human and Playwright can see it.
    *
@@ -68,21 +104,47 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
    * looks exactly like a page that booted and drew nothing — which is precisely
    * the confusion a smoke test exists to remove.
    */
-  let sessionLoading: { readonly view: LoadingView; status: LoadingStatus } | undefined
+  let loading: {
+    readonly view: LoadingSessionView
+    readonly root: HTMLElement
+    readonly close: () => void
+    session: LoadingSession
+    phase: LoadingPhase
+    progressedAtSecs: number
+  } | undefined
+  let startSession = (_event: StartEvent): void => {}
+
+  const monotonicSecs = (): number => Effect.runSync(browserClock.monotonicSecs)
+  const render = (): void => {
+    if (loading === undefined) return
+    const { session, phase, progressedAtSecs, view } = loading
+    view.render({
+      worldName: uiText(session.metadata?.name ?? ''),
+      ...(session.metadata === undefined ? {} : { mode: session.metadata.mode, difficulty: session.metadata.difficulty }),
+      multiplayer: session.multiplayer,
+      elapsedWithoutProgressSeconds: screenNumber(Math.max(0, monotonicSecs() - progressedAtSecs)),
+      ...(phase.phase === 'loading'
+        ? { ...phase, fraction: screenNumber(phase.fraction) }
+        : phase.phase === 'failed' ? { ...phase, reason: uiText(phase.reason) } : phase),
+    })
+  }
+  const advance = (phase: LoadingPhase): void => {
+    if (loading === undefined) return
+    loading.phase = phase
+    loading.progressedAtSecs = monotonicSecs()
+    render()
+  }
+  const currentStage = (): 0 | 1 | 2 | 3 =>
+    loading === undefined || loading.phase.phase === 'ready' ? 3 : loading.phase.stage
+
   const reportLoading = (progress: LoadingStageProgress): void => {
-    if (sessionLoading === undefined) return
-    const next = createLoadingStatus(progress, sessionLoading.status.startedAtSecs)
-    if (Result.isFailure(next)) {
-      console.error('[mc-compose] invalid loading progress', next.failure)
-      return
-    }
-    sessionLoading.status = next.success
-    sessionLoading.view.render(loadingScreenView(next.success, Effect.runSync(browserClock.monotonicSecs)))
+    if (progress.kind === 'ready') advance({ phase: 'ready' })
+    else if (progress.kind === 'failed') advance({ phase: 'failed', stage: currentStage(), reason: progress.reason })
+    else advance(loadingPhaseOf(progress))
   }
 
   const failBoot = (reason: string, detail?: unknown): void => {
-    // UiMessageTextSchema is an unchecked string brand, so decoding a string cannot fail.
-    reportLoading({ kind: 'failed', reason: Result.getOrThrow(Schema.decodeUnknownResult(UiMessageTextSchema)(reason)) })
+    advance({ phase: 'failed', stage: currentStage(), reason })
     // A boot that never ran explains itself below; the crash screen would cover that reason.
     const running = document.body.getAttribute('data-mc-compose-boot') === 'running'
     document.body.setAttribute('data-mc-compose-boot', 'failed')
@@ -93,22 +155,60 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
     if (running) onFailure(detail)
   }
 
-  const startLoading = (): void => {
-    sessionLoading = {
-      view: createLoadingView(document, requireElement('loading-root')),
-      status: loadingStatus({ kind: 'preparing' }, Effect.runSync(browserClock.monotonicSecs)),
+  const startLoading = (session: LoadingSession): void => {
+    const root = requireElement('loading-root')
+    let click: StartEvent = { isTrusted: false }
+    const recordClick = (event: MouseEvent): void => { click = event }
+    // The game listens for keys on the window. None of them is meant for it yet.
+    const holdKey = (event: KeyboardEvent): void => {
+      if (loading?.phase.phase !== 'failed') event.stopImmediatePropagation()
     }
+    const slowCheck = window.setInterval(render, SLOW_CHECK_MS)
+    root.addEventListener('click', recordClick, true)
+    window.addEventListener('keydown', holdKey, true)
+    const close = (): void => {
+      window.clearInterval(slowCheck)
+      root.removeEventListener('click', recordClick, true)
+      window.removeEventListener('keydown', holdKey, true)
+      view.render()
+      view.destroy()
+      root.replaceChildren()
+      loading = undefined
+    }
+    const view = createLoadingSessionView(document, root, {
+      start: () => {
+        if (loading?.phase.phase !== 'ready') return
+        close()
+        startSession(click)
+      },
+      cancel: () => window.location.assign('./'),
+    })
+    loading = { view, root, close, session, phase: { phase: 'loading', stage: 0, fraction: 0 }, progressedAtSecs: monotonicSecs() }
+    render()
   }
 
-  const renderLoading = (nowSecs: MonotonicTimeSecs): void => {
-    if (sessionLoading !== undefined) {
-      if (sessionLoading.status.progress.kind === 'preparing') reportLoading({ kind: 'ready' })
-      const loadingView = loadingScreenView(sessionLoading.status, nowSecs)
-      sessionLoading.view.render(loadingView)
-      if (loadingView === undefined) sessionLoading = undefined
-    }
+  const describeWorld = (metadata: SessionMetadata): void => {
+    if (loading === undefined) return
+    loading.session = { ...loading.session, metadata }
+    render()
   }
-  return { reportLoading, failBoot, startLoading, renderLoading }
+
+  // Called at the start of each frame: the second call follows the first drawn frame.
+  const renderLoading = (_nowSecs: MonotonicTimeSecs): void => {
+    if (loading === undefined || loading.phase.phase !== 'loading') return
+    if (loading.phase.stage !== 3) return advance({ phase: 'loading', stage: 3, fraction: 0 })
+    advance({ phase: 'ready' })
+    loading.root.querySelector<HTMLElement>('[data-testid="btn-S04-start"]')?.focus({ preventScroll: true })
+  }
+  return {
+    reportLoading,
+    failBoot,
+    startLoading,
+    describeWorld,
+    onStart: (handler) => { startSession = handler },
+    startPending: () => loading !== undefined,
+    renderLoading,
+  }
 }
 
 export const initializeHostSessionControls = (fpsValue: HTMLElement): {
@@ -130,15 +230,16 @@ export const initializeHostSessionControls = (fpsValue: HTMLElement): {
 
 export const startHostSessionDisplay = (
   gameShell: HTMLElement,
-  sessionId: string,
-  loading: ReturnType<typeof createHostLoading>,
+  route: SessionRoute,
+  loading: HostLoading,
 ): void => {
   gameShell.hidden = false
   document.body.setAttribute('data-mc-compose-route', 'session')
-  // The minimum visible time is measured from here, when the screen appears.
-  loading.startLoading()
-  loading.reportLoading({ kind: 'preparing', stage: 'reading', progress: 0 })
-  document.body.setAttribute('data-session-id', sessionId)
+  loading.startLoading({
+    metadata: route.kind === 'create' ? route.metadata : undefined,
+    multiplayer: readMultiplayerQuery(window.location.search) !== undefined,
+  })
+  document.body.setAttribute('data-session-id', route.sessionId)
 }
 
 export const startHost = (
@@ -146,12 +247,13 @@ export const startHost = (
   bootGame: (route: SessionRoute, storage: HostStorage) => Promise<void>,
   failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
+  onTitle: (title: TitleMenu) => void,
 ): void => {
   const route = readSessionRoute(window.location.search)
   const boot = startup.check().then(async (storage) => {
     startup.watchUncaughtErrors()
     if (route !== undefined) return bootGame(route, storage)
-    await bootTitle(storage, hot)
+    onTitle(await bootTitle(storage, hot))
     startup.watchVersion()
   })
   void boot.catch((error: unknown) => {

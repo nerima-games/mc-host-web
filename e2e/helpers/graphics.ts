@@ -2,6 +2,8 @@ import { expect, type Page } from '@playwright/test'
 
 import type { QualityPreset } from '@nerima-games/mc-render'
 
+import { titleSettingsButton } from './title'
+
 type GraphicsChoice = { readonly quality?: QualityPreset; readonly adaptive?: boolean }
 
 const choose = async (page: Page, { quality, adaptive }: GraphicsChoice): Promise<void> => {
@@ -14,7 +16,7 @@ const choose = async (page: Page, { quality, adaptive }: GraphicsChoice): Promis
 /** Sets the graphics on the title screen, for the session opened next. */
 export const chooseGraphics = async (page: Page, choice: GraphicsChoice): Promise<void> => {
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   await choose(page, choice)
 }
 

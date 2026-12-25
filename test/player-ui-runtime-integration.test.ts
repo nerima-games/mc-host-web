@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Deferred, Effect, Fiber, Option, Result, Schema } from 'effect'
-import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldId, WorldWriteConflict } from '@nerima-games/mc-kernel'
+import {
+  blockIdOf,
+  EnchantmentLevel,
+  EntityHealthPoints,
+  PositionAxis,
+  propertyOfBlockId,
+  VANILLA_CRAFTING_RECIPES,
+  WorldId,
+  WorldWriteConflict,
+} from '@nerima-games/mc-kernel'
 import {
   advanceFurnace,
   emptyFurnaceState,
@@ -32,6 +41,7 @@ import {
   type ValidatedStatusEffectState,
   ValidatedStatusEffectStateSchema,
 } from '@nerima-games/mx-gameplay'
+import { enchantmentsOf, withEnchantments } from '../apps/web/enchanted-item-state'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -109,6 +119,20 @@ describe('H4b player UI runtime input paths', () => {
     expect(harness.elements.inventoryParent.getAttribute('aria-hidden')).toBe('true')
     expect(harness.elements.body.getAttribute('data-inventory-open')).toBe('false')
     expect(harness.views.inventoryView.render).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows the recipes of the session in the inventory and at the crafting table', () => {
+    const recipes = VANILLA_CRAFTING_RECIPES.slice(0, 1)
+    const harness = createPlayerUiRuntimeHarness({ recipeTable: recipes })
+
+    harness.runtime.setInventoryOpen(true, 'player')
+    expect(harness.views.inventoryView.render).toHaveBeenLastCalledWith(expect.objectContaining({ recipes }), expect.anything())
+
+    harness.runtime.setInventoryOpen(true, 'craftingTable')
+    expect(harness.views.craftingTableView.render).toHaveBeenLastCalledWith(
+      expect.objectContaining({ recipes: { craftable: [], uncraftable: [expect.objectContaining({ recipe: recipes[0] })] } }),
+      expect.anything(),
+    )
   })
 
   it('moves a fixed stack between slots from click input and emits the inventory command', () => {
@@ -316,6 +340,29 @@ describe('H4b player UI runtime input paths', () => {
     if (loaded === undefined) throw new Error('furnace state was cleared')
     const advanced = Result.getOrThrow(advanceFurnace(loaded, 10))
     expect(advanced.state.output).toEqual(Result.getOrThrow(itemStack(cooked, 1)))
+  })
+
+  it('keeps the enchantments of a bow put into the fuel slot', () => {
+    const harness = createPlayerUiRuntimeHarness({
+      removeInventoryAt: () => Effect.succeed({ _tag: 'Removed', removed: 1 }),
+    })
+    const enchantments = [{ id: 'power' as const, level: EnchantmentLevel(3) }]
+    const bow = withEnchantments(Result.getOrThrow(itemStack('bow', 1)), enchantments)
+    harness.state.multiplayer = false
+    harness.state.activeFurnaceKey = 'furnace-42'
+    harness.state.furnaceState = Result.getOrThrow(emptyFurnaceState())
+    harness.state.storage = {
+      ...harness.state.storage,
+      inventory: { slots: harness.state.storage.inventory.slots.map((stack, slot) => slot === 0 ? bow : stack) },
+    }
+    harness.runtime.installInventoryListeners()
+    harness.runtime.setInventoryOpen(true, 'furnace')
+
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('fuel'))
+
+    const fuel = harness.state.furnaceState?.fuel
+    expect(fuel).toMatchObject({ item: 'bow', count: 1 })
+    expect(enchantmentsOf(fuel)).toEqual(enchantments)
   })
 
   it.each([
