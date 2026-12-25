@@ -18,7 +18,7 @@ import { waitForWorld } from '../sky-scene'
 import { openScene } from '../save-fixture'
 
 const BASE = 'F01'
-const NOON_TICKS = 6000
+const NOON_TICKS = 12_000
 const BASELINES = 'e2e/catalog/exec/t1/baselines/s09-redstone'
 
 /** The layer circuits stand on, high above the terrain. Its glass conducts nothing between rows. */

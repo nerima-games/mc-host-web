@@ -11,7 +11,7 @@ import { openScene } from '../save-fixture'
 import { waitForWorld } from '../sky-scene'
 
 const BASE = 'F01'
-export const NOON_TICKS = 6000
+export const NOON_TICKS = 12_000
 
 /** The layer a platform's player stands on, high above the terrain. */
 export const Y = 200
