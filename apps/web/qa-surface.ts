@@ -1115,15 +1115,15 @@ export const makeQaSurface = (
           renderPlayerUi()
           return gameplaySnapshot()
         }),
-        seedShield: frameOperation('seedShield', Schema.Null, () => {
-          Effect.runSync(world.inventory.reset)
-          Effect.runSync(world.inventory.add('shield', 1))
-          Effect.runSync(world.inventory.add('stone', 2))
+        seedShield: frameEffectOperation('seedShield', Schema.Null, () => Effect.gen(function* () {
+          yield* world.inventory.reset
+          yield* world.inventory.add('shield', 1)
+          yield* world.inventory.add('stone', 2)
           inventoryInteraction.reset()
           markSessionDirty()
           renderPlayerUi()
           return gameplaySnapshot()
-        }),
+        })),
         clearZombies: frameEffectOperation('clearZombies', Schema.Null, () => clearZombies),
         seedZombieInFront: frameEffectOperation('seedZombieInFront', Schema.Null, () => seedShieldAttacker(-1)),
         seedZombieBehind: frameEffectOperation('seedZombieBehind', Schema.Null, () => seedShieldAttacker(1)),

@@ -186,7 +186,6 @@ describe('a book on the anvil', () => {
     ['fishing_rod', { 'minecraft:lure': 2 }],
     ['iron_shovel', { 'minecraft:unbreaking': 2 }],
     ['diamond_hoe', { 'minecraft:efficiency': 2 }],
-    ['shield', { 'minecraft:mending': 1 }],
   ] as const)('spends neither the book nor levels when a %s would not get the effect of %o', (item, levels) => {
     const book = enchantedBook(levels)
     const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack(item, 1)), 5: book } })
@@ -218,6 +217,7 @@ describe('a book on the anvil', () => {
     ['iron_boots', { 'minecraft:feather_falling': 2 }],
     ['diamond_pickaxe', { 'minecraft:mending': 1 }],
     ['bow', { 'minecraft:mending': 1 }],
+    ['shield', { 'minecraft:mending': 1 }],
     ['diamond_sword', { 'minecraft:unbreaking': 2 }],
     ['diamond_sword', { 'minecraft:fire_aspect': 1, 'minecraft:looting': 1, 'minecraft:sharpness': 2 }],
     ['diamond_chestplate', { 'minecraft:mending': 1, 'minecraft:protection': 1, 'minecraft:unbreaking': 1 }],
