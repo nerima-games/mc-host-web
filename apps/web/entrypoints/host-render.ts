@@ -147,7 +147,7 @@ export const temperatureAt = (
 
 export type HostWeatherPresentationContext = {
   readonly canvas: HTMLCanvasElement
-  readonly time: Pick<TimeService, 'snapshot' | 'timeOfDay'>
+  readonly time: Pick<TimeService, 'snapshot' | 'timeOfDay' | 'moonPhase'>
   readonly worldRenderer: Pick<WorldRenderer, 'weather'>
   readonly weatherAudio: PlatformAdapters['weatherAudio']
   readonly adapters: Pick<PlatformAdapters, 'advanceRenderFrame' | 'getReadAudioListenerForward'>
@@ -195,7 +195,13 @@ export const createHostWeatherPresentation = (
     )
     const timeOfDay = yield* time.timeOfDay
     // Runs before the entity sync, so entity animation reads this frame's clock.
-    yield* adapters.advanceRenderFrame({ nowSecs, camera, timeOfDay })
+    yield* adapters.advanceRenderFrame({
+      nowSecs,
+      camera,
+      timeOfDay,
+      moonPhase: yield* time.moonPhase,
+      dimension,
+    })
     const renderPlan = yield* worldRenderer.weather.frame({
       mode: state.weather,
       intensity,

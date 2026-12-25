@@ -17,18 +17,23 @@ export const asBlockPosition = (position: { readonly x: number; readonly y: numb
 export const leverKeyOf = (lever: Pick<PersistedLeverState, 'dimension' | 'position'>): string =>
   JSON.stringify([lever.dimension, lever.position.x, lever.position.y, lever.position.z])
 
+/** `lit` is whether the lamp or powered rail turned on, `atSecs` the simulation time it did. */
+export type RedstoneTransitionRecord = {
+  readonly lit: boolean
+  readonly writtenBlock: BlockId | null
+  readonly atSecs: number
+}
+
 export type HostRedstoneState = {
   readonly redstoneDirty: MutableState<boolean>
   readonly leverStates: Map<string, PersistedLeverState>
-  readonly observerInputs: Map<string, number>
-  readonly observerPulses: Map<string, number>
   readonly poweredRails: Set<string>
   readonly pressurePlateOccupancy: Map<string, {
     readonly dimension: Dimension
     readonly position: { readonly x: number; readonly y: number; readonly z: number }
     readonly occupied: boolean
   }>
-  readonly redstoneLampTransitionLog: Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+  readonly redstoneLampTransitionLog: Map<string, Array<RedstoneTransitionRecord>>
   readonly pressurePlateObservation: PressurePlateObservation
 }
 
@@ -38,8 +43,6 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
     (Option.isSome(loadedSession) ? loadedSession.value.state.redstone.levers : [])
       .map((lever) => [leverKeyOf(lever), lever]),
   )
-  const observerInputs = new Map<string, number>()
-  const observerPulses = new Map<string, number>()
   const poweredRails = new Set<string>()
   // A plate's occupancy is a fact about entities, which mx-redstone deliberately
   // does not own (see @nerima-games/mx-redstone's domain/pressure-plate.ts) —
@@ -59,12 +62,10 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
   // (the observer's 2-tick / 0.2s window) are shorter than a single QA round trip.
   // `writtenBlock` is a read-after-write confirmation, kept separate from `lit`
   // so "the event fired" and "the write landed" stay two distinguishable claims.
-  const redstoneLampTransitionLog = new Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>()
+  const redstoneLampTransitionLog = new Map<string, Array<RedstoneTransitionRecord>>()
   return {
     redstoneDirty: createMutableState(true),
     leverStates,
-    observerInputs,
-    observerPulses,
     poweredRails,
     pressurePlateOccupancy,
     redstoneLampTransitionLog,
