@@ -1879,6 +1879,20 @@ export const deleteSession = (
     )
   })
 
+const SIZED_RECORDS_PER_READ = 64
+
+/** The sealed size of every stored session record, checkpoints included. */
+export const storedSessionBytes = (): Effect.Effect<number, StorageError, StoragePort> =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
+    const keys = (yield* storage.keys).filter((key) => key.startsWith(SESSION_KEY_PREFIX))
+    let bytes = 0
+    for (const batch of Arr.chunksOf(keys, SIZED_RECORDS_PER_READ)) {
+      for (const envelope of Arr.getSomes(yield* storage.readBatch(batch))) bytes += envelope.integrity.byteLength
+    }
+    return bytes
+  })
+
 type SessionRevisionInput = {
   readonly sessionId: string
   readonly revision: string

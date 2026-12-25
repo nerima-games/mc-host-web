@@ -106,25 +106,45 @@ test('a world left before it was started keeps its play time from then on', asyn
   }).toPass({ timeout: 30_000 })
 })
 
+const fits = async (page: Page, screen: string): Promise<void> => {
+  const root = page.locator(`[data-screen="${screen}"]`)
+  await expect(root).toBeVisible()
+  for (const button of await root.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 })
+  await expect.poll(async () => {
+    const panel = await root.locator('> div:not([aria-hidden])').boundingBox()
+    return panel === null ? Number.POSITIVE_INFINITY : panel.y + panel.height
+  }, { message: `the ${screen} panel ends inside the screen` }).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0)
+}
+
+test('the world list tells how full the storage is and still fits a phone held sideways', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.storage.estimate = async () => ({ usage: 95_000_000_000, quota: 100_000_000_000 })
+    navigator.storage.persisted = async () => false
+  })
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/')
+  await openWorldList(page)
+  const list = page.locator('[data-screen="S03"]')
+  await expect(list.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '95')
+  await expect(list).toContainText('（95%）')
+  await expect(list).toContainText('ブラウザが容量不足のときにセーブを消す可能性があります。')
+  await fits(page, 'S03')
+})
+
 test('the title screens fit a phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 })
   await page.goto('/')
   await expect(title(page)).toBeVisible()
-  const fits = async (screen: string): Promise<void> => {
-    const root = page.locator(`[data-screen="${screen}"]`)
-    await expect(root).toBeVisible()
-    for (const button of await root.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 })
-  }
-  await fits('S01')
+  await fits(page, 'S01')
   await title(page).getByRole('button', { name: 'マルチプレイ', exact: true }).click()
-  await fits('S15')
+  await fits(page, 'S15')
   await page.keyboard.press('Escape')
   await openWorldList(page)
-  await fits('S03')
+  await fits(page, 'S03')
   await page.keyboard.press('Escape')
   await title(page).getByTestId('btn-S01-primary').click()
-  await fits('S02')
+  await fits(page, 'S02')
   await page.getByTestId('btn-S02-create').click()
   await expect(page.getByTestId('btn-S04-start')).toBeVisible({ timeout: 30_000 })
-  await fits('S04')
+  await fits(page, 'S04')
 })

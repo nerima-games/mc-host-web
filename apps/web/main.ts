@@ -108,6 +108,7 @@ import {
   makeStatisticsService,
   cropLocationKey,
   CropSnapshotSchema,
+  type ItemStack,
 } from '@nerima-games/mc-sim'
 import { MUSIC_CREDITS_URL } from './music-assets'
 import {
@@ -139,6 +140,7 @@ import {
 import {
   advanceFishing,
   cancelFishing,
+  drainEndPortalTravels,
   EYE_LEVEL_OFFSET,
   GAMEPLAY_BREWING_OWNER_ID,
   GAMEPLAY_CROPS_OWNER_ID,
@@ -1128,17 +1130,13 @@ const bootGame = async (
       readonly position: { readonly x: number; readonly y: number; readonly z: number }
     }
   >()
-  const pendingWitherSummonChecks: Array<{
-    readonly dimension: Dimension
-    readonly item: 'wither_skeleton_skull'
-    readonly position: { readonly x: number; readonly y: number; readonly z: number }
-  }> = []
   const pendingMiningToolDamage: Array<{
     readonly dimension: Dimension
     readonly position: { readonly x: number; readonly y: number; readonly z: number }
     readonly blockId: number
     readonly slotIndex: number
-    readonly item: 'wooden_pickaxe' | 'stone_pickaxe' | 'iron_pickaxe' | 'diamond_pickaxe'
+    readonly item: ItemStack['item']
+    readonly wear: number
   }> = []
   const pendingBlockBreakConfirmations: Array<{
     readonly dimension: Dimension
@@ -1388,6 +1386,7 @@ const bootGame = async (
         },
         getVehicleControls: hostVehicle.vehicleControls.get,
         multiplayer,
+        sendPortalUseCommand,
         isCreativeMode,
   }, failBoot)
   if (composed === undefined) return
@@ -1593,6 +1592,7 @@ const bootGame = async (
     getEndPortalComplete: hostEnd.complete.get,
     setEndPortalComplete: hostEnd.complete.set,
     getExitPortalMaterialized: hostEnd.exitPortalMaterialized.get,
+    drainEndPortalTravels: () => drainEndPortalTravels(gameplayState),
     getEyeOfEnderRuntimeState: hostEye.eyeOfEnderRuntimeState.get,
     setEyeOfEnderRuntimeState: hostEye.eyeOfEnderRuntimeState.set,
     getNextEyeOfEnderBreaks: () => nextEyeOfEnderBreaks,
@@ -1715,6 +1715,7 @@ const bootGame = async (
     targetedBlock,
     bucketTargetedBlock,
     fishingEnvironmentAt,
+    applyEndPortalTravels,
     useEndFeature,
     installInventoryListeners,
     applyPlayerDamage,
@@ -2186,7 +2187,6 @@ const bootGame = async (
       wrapHotbarSelection,
       sendInventorySelection,
       resetPrimaryAttackGesture,
-      sendVitalsCommand,
       consumeNativeInput,
       playerSettings: () => ({ ...playerSettingsWrites.applied, sensitivity: playerSettingsWrites.applied.sensitivity * heldToolSensitivityScale }),
       lookSensitivity: LOOK_SENSITIVITY,
@@ -2281,6 +2281,7 @@ const bootGame = async (
       enqueueMultiplayerPlayerMove,
       sendEntityCommand,
       applyPortalTravels,
+      applyEndPortalTravels,
       applyPlayerDamage,
       alignActiveDimension,
       resetSimState,
@@ -2423,7 +2424,6 @@ const bootGame = async (
         pendingItemUses,
         pendingBlockUses,
         pendingBlockPlacements,
-        pendingWitherSummonChecks,
         leverStates,
         poweredRails,
         redstoneLampTransitionLog,

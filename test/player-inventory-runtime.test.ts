@@ -103,6 +103,7 @@ describe('player inventory runtime', () => {
     const context: PlayerUiRuntimeContext = {
       // This test drives the listeners' logic; frame-boundary routing is covered elsewhere.
       deferToFrameBoundary: (work) => work(),
+      drainEndPortalTravels: () => Effect.succeed([]),
       document: document as unknown as Document,
       window,
       canvas,

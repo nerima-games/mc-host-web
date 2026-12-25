@@ -108,7 +108,6 @@ import {
   PLAYER_HALF_WIDTH,
   ZOMBIE_KIND,
   emptyStatusEffectState,
-  enchantmentOffers,
   initialBehaviourOfKind,
   isDroppedItemBehaviour,
   requestBowShot,
@@ -2584,14 +2583,7 @@ export const makeQaSurface = (
     for (const key of [...customNames.keys()]) {
       if (/^\d+$/.test(key)) deleteItemMetadata(key)
     }
-    for (let candidate = 0; candidate < 10_000; candidate += 1) {
-      // Both the bounded seed candidate and the fixed bookshelf count satisfy the offer contract.
-      const id = Result.getOrThrow(enchantmentOffers(candidate, 15))[0].enchantment.id
-      if (id === 'efficiency' || id === 'unbreaking' || id === 'fortune') {
-        setEnchantmentSeed(candidate)
-        break
-      }
-    }
+    setEnchantmentSeed(0)
     const vitals = Effect.runSync(world.vitals.snapshot)
     Effect.runSync(world.vitals.restore(addVitalsExperience(
       vitals,

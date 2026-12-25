@@ -17,6 +17,7 @@ import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
 import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
+import { miningWearOf } from './mining-tool-wear'
 
 export const runTickPostFrame = (
   context: H5bPostFrameContext,
@@ -24,6 +25,7 @@ export const runTickPostFrame = (
 ): Effect.Effect<H5bPostFrameResult, Effect.Error<
   | ReturnType<H5bPostFrameContext['resolveTargetedPrimaryAttack']>
   | ReturnType<H5bPostFrameContext['applyPortalTravels']>
+  | ReturnType<H5bPostFrameContext['applyEndPortalTravels']>
   | H5bPostFrameContext['h5a']['world']['inventory']['snapshot']
 > | Result.Result.Failure<
   | ReturnType<H5bPostFrameContext['applyWorldExplosion']>
@@ -61,6 +63,7 @@ export const runTickPostFrame = (
     enqueueMultiplayerPlayerMove,
     sendEntityCommand,
     applyPortalTravels,
+    applyEndPortalTravels,
     notify,
     applyPlayerDamage,
     alignActiveDimension,
@@ -154,6 +157,11 @@ export const runTickPostFrame = (
   let activeChestId = state.activeChestId.get()
   let activeFurnaceKey = state.activeFurnaceKey.get()
   let tradeStatus = state.tradeStatus.get()
+  const tireFromAttacks = (count: number): Effect.Effect<void> => Effect.gen(function* () {
+    if (isCreativeMode) return
+    if (multiplayer === undefined) yield* Effect.orDie(survivalHunger.submit({ _tag: 'attack', count }))
+    else sendVitalsCommand({ _tag: 'activity', activity: 'attack', amount: count })
+  })
   const resetPrimaryAttackGesture = (): void => {
     try {
       resetPrimaryAttackGestureAction()
@@ -338,7 +346,7 @@ export const runTickPostFrame = (
     // The stage commits the destination before its world batch, so a failed
     // batch puts the player back through the owner-backed view.
     if (multiplayer === undefined) yield* recoverTravel(
-      applyPortalTravels(),
+      Effect.andThen(applyPortalTravels(), applyEndPortalTravels()),
       playerApi.restore(poseBeforeFrame, dimensionBeforeFrame),
       () => notify('travelFailed'),
     )
@@ -498,8 +506,8 @@ export const runTickPostFrame = (
 
       const enchantedItem = projectedInventoryEnchantedItem(pending.slotIndex)
       const appliedWear = enchantedItem === null
-        ? 1
-        : durabilityWearWithEnchantments(1, enchantedItem, [Math.random()])
+        ? pending.wear
+        : durabilityWearWithEnchantments(pending.wear, enchantedItem, Array.from({ length: pending.wear }, () => Math.random()))
       if (appliedWear === 0) continue
       const damageResult = Effect.runSync(
         world.inventory.damageAt(
@@ -555,16 +563,6 @@ export const runTickPostFrame = (
       }
     }
     const playerHeals = Effect.runSync(drainPlayerHeals(gameplayState))
-    if (multiplayer === undefined) {
-      for (const event of playerHeals) {
-        const vitals = Effect.runSync(world.vitals.view)
-        const allowed = Math.max(
-          0,
-          Math.min(event.maximumHealthPoints, vitals.maxHealthPoints) - vitals.healthPoints,
-        )
-        if (allowed > 0) Effect.runSync(world.vitals.heal(Math.min(event.amount, allowed)))
-      }
-    }
     if (multiplayer === undefined && playerDamages.length > 0) {
       markSessionDirty()
       if (playerIsDead()) {
@@ -578,7 +576,9 @@ export const runTickPostFrame = (
     // attack. Drain the results before dimension reset clears the outboxes. Gameplay wears the
     // weapon per swing; the host keeps only when the last swing landed, for the crosshair pulse.
     const meleeResults = yield* drainMeleeAttackResults(gameplayState)
-    if (meleeResults.some((result) => result.success)) {
+    const meleeHits = meleeResults.filter((result) => result.success).length
+    if (meleeHits > 0) {
+      yield* tireFromAttacks(meleeHits)
       state.lastMeleeHitAtSecs.set(nowSecs)
       playAudioEvent(audio, { kind: 'attack' })
     }
@@ -833,7 +833,17 @@ export const runTickPostFrame = (
       if (Option.isSome(projectileSolidityFailure)) yield* Effect.fail(projectileSolidityFailure.value)
       projectileRuntimeState = advancedProjectiles.state
       for (const impact of advancedProjectiles.impacts) {
-        if (impact.hit.kind === 'entity' && impact.hit.entityId === 'player') continue
+        if (impact.hit.kind === 'entity' && impact.hit.entityId === 'player') {
+          if (impact.shooterId === 'player' || isCreativeMode) continue
+          const { feetPosition, yawRadians } = postFramePose
+          hitFeedback.playerHurt(damageDirection({ feetPosition, yawRadians }, {
+            x: feetPosition.x - impact.velocity.x,
+            z: feetPosition.z - impact.velocity.z,
+          }))
+          applyPlayerDamage({ amount: impact.damage, cause: 'projectile' })
+          markSessionDirty()
+          continue
+        }
         hitFeedback.observe(projectileImpactedEvent(ticksTotal, dimensionAfterFrame, impact))
         if (impact.hit.kind !== 'entity') continue
         const entityId = impact.hit.entityId
@@ -1027,17 +1037,18 @@ export const runTickPostFrame = (
         position: postFramePose.feetPosition,
       }, audio)
       if (!isCreativeMode && horizontalDistance > 0) {
-        if (multiplayer === undefined) Effect.runSync(survivalHunger.submit(h5aState.swimmingState.get().active
-          ? { _tag: 'swim', distance: horizontalDistance }
-          : sprinting
-            ? { _tag: 'sprint', distance: horizontalDistance }
-            : { _tag: 'walk', distance: horizontalDistance }))
+        const swimming = h5aState.swimmingState.get().active
+        if (multiplayer === undefined) {
+          if (swimming) yield* Effect.orDie(survivalHunger.submit({ _tag: 'swim', distance: horizontalDistance }))
+          else if (!sprinting) yield* Effect.orDie(survivalHunger.submit({ _tag: 'walk', distance: horizontalDistance }))
+          else if (groundedAfterFrame) yield* Effect.orDie(survivalHunger.submit({ _tag: 'sprint', distance: horizontalDistance }))
+        }
         // mx-multiplayer's PlayerVitalsCommand has no 'sprint' activity
         // literal (protocol.d.ts: Schema.Literal<['walk','swim','jump',
         // 'attack','mine']>), so the network path folds sprinting into
         // 'walk' — a narrower exhaustion cost than single-player until the
         // protocol grows the tag.
-        else sendVitalsCommand({ _tag: 'activity', activity: h5aState.swimmingState.get().active ? 'swim' : 'walk', amount: horizontalDistance })
+        else sendVitalsCommand({ _tag: 'activity', activity: swimming ? 'swim' : 'walk', amount: horizontalDistance })
       }
       if (
         !isCreativeMode && groundedBeforeFrame &&
@@ -1087,6 +1098,7 @@ export const runTickPostFrame = (
           const survivor = result.state.withers.find((wither) => wither.id === target.wither.id)
           if (result.death !== undefined || (survivor !== undefined && survivor.state.healthPoints < target.wither.state.healthPoints)) {
             playAudioEvent(audio, { kind: 'attack' }, { position: target.wither.state.feetPosition })
+            yield* tireFromAttacks(1)
           }
           if (result.death !== undefined) {
             Effect.runSync(spawnDroppedItems(entityManager, [{
@@ -1107,6 +1119,7 @@ export const runTickPostFrame = (
             amount: Math.max(1, inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())),
             kind: 'melee',
           }))
+          yield* tireFromAttacks(1)
         }
         primaryAttackGestureConsumed = true
       }
@@ -1132,7 +1145,8 @@ export const runTickPostFrame = (
       if (distance <= DEFAULT_BLOCK_REACH + 3 && alignment >= 0.8) {
         const damage = inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())
         if (multiplayer === undefined) {
-          Effect.runSync(gameplayState.enderDragonEncounter.damageByPlayer(Math.max(1, damage)))
+          const outcome = Effect.runSync(gameplayState.enderDragonEncounter.damageByPlayer(Math.max(1, damage)))
+          if (outcome._tag !== 'Rejected') yield* tireFromAttacks(1)
         } else {
           nextEnderDragonCommand += 1
           Effect.runFork(multiplayer.transport.sendEnderDragon({
@@ -1141,6 +1155,7 @@ export const runTickPostFrame = (
             requestId: `ender-dragon:${nextEnderDragonCommand}`,
             expectedRevision: enderDragonRevision,
           }))
+          yield* tireFromAttacks(1)
         }
         primaryAttackGestureConsumed = true
         if (multiplayer === undefined) markSessionDirty()
@@ -1303,20 +1318,15 @@ export const runTickPostFrame = (
                 blockId: target.blockId,
                 slotsBefore: (yield* world.inventory.snapshot).slots,
               })
-              if (
-                !isCreativeMode && (
-                  selectedItem === 'wooden_pickaxe' ||
-                  selectedItem === 'stone_pickaxe' ||
-                  selectedItem === 'iron_pickaxe' ||
-                  selectedItem === 'diamond_pickaxe'
-                )
-              ) {
+              const wear = isCreativeMode || selectedItem === null ? 0 : miningWearOf(selectedItem, target.blockId)
+              if (selectedItem !== null && wear > 0) {
                 pendingMiningToolDamage.push({
                   dimension,
                   position: target.position,
                   blockId: target.blockId,
                   slotIndex: h5aState.selectedHotbarIndex.get(),
                   item: selectedItem,
+                  wear,
                 })
               }
             }
