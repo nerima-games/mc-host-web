@@ -34,7 +34,7 @@ export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly titl
 
 const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // Playwright matches against the project, the file, the describe blocks, the title and the tags, in that order.
-const chromiumOnly = CHROMIUM_ONLY.map(({ file, title }) => new RegExp(` ${literally(file)} (.* )?${literally(title)}( @|$)`))
+const chromiumOnly = CHROMIUM_ONLY.map(({ file, title }) => new RegExp(` (?:nochannel-)?${literally(file)} (.* )?${literally(title)}( @|$)`))
 
 const gate = config.projects ?? []
 
@@ -42,7 +42,8 @@ const gate = config.projects ?? []
 const engine = (name: string, use: Use): NonNullable<PlaywrightTestConfig['projects']> => gate.map((project) => ({
   ...project,
   name: (project.name ?? '').replace(/^chromium/, name),
-  grepInvert: [project.grepInvert ?? [], chromiumOnly].flat(),
+  // Probe only: exactly the tests that the real branch would leave out.
+  grep: chromiumOnly,
   use: project.use?.baseURL === undefined ? use : { ...use, baseURL: project.use.baseURL },
 }))
 
@@ -51,7 +52,7 @@ const engine = (name: string, use: Use): NonNullable<PlaywrightTestConfig['proje
 // catalog executor starts it; timeouts and retries are the gate's own.
 const matrix: ReturnType<typeof defineConfig> = defineConfig({
   ...config,
-  reporter: [['json', { outputFile: process.env['MATRIX_REPORT'] ?? 'test-results/matrix.json' }]],
+  reporter: [['list'], ['json', { outputFile: process.env['MATRIX_REPORT'] ?? 'test-results/matrix.json' }]],
   outputDir: process.env['MATRIX_OUTPUT'] ?? 'test-results/matrix',
   projects: [
     ...gate,
