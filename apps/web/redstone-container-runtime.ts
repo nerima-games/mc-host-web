@@ -532,7 +532,6 @@ export const makeRedstoneContainerRuntime = (
               addPart({
                 position,
                 kind,
-                powered: block === blockIdOf('door_open'),
                 ...(otherHalfOfDoor === undefined || otherHalfOfDoor === half ? {} : { otherHalf }),
               })
             } else if (kind === 'powered-rail') {

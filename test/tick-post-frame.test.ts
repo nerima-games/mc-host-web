@@ -1922,15 +1922,30 @@ describe('tick post-frame processing', () => {
     Effect.runSync(world.inventory.add('bow', 1))
     Effect.runSync(world.inventory.add('arrow', 1))
     harness.context.state.projectileRuntimeState.set(initialProjectileRuntimeState())
-    const context = inOverworld(harness.context)
+    const base = inOverworld(harness.context)
+    const yawRadians = AngleRadians(0.7)
+    const context: H5bPostFrameContext = {
+      ...base,
+      h5a: {
+        ...base.h5a,
+        playerApi: { ...base.h5a.playerApi, pose: Effect.map(base.h5a.playerApi.pose, (pose) => ({ ...pose, yawRadians })) },
+      },
+    }
     const movement = inOverworldMovement(harness.movement)
     runTickPostFrame(context, { frame: { ...harness.input, raw: 0.25, useTriggered: true, useHeld: true }, movement, ticksTotal: 5 })
     runTickPostFrame(context, { frame: harness.input, movement, ticksTotal: 6 })
 
-    const [arrow] = context.state.projectileRuntimeState.get().projectiles
+    const [launched] = context.state.projectileRuntimeState.get().projectiles
+    if (launched === undefined) throw new Error('the bow launched no arrow')
+    const eye = launched.arrow.position
     expect(harness.observedHits).toEqual([expect.objectContaining({
       _tag: 'ProjectileLaunched', tick: 6, projectile: 'arrow-1', shooter: 'player',
-      origin: { dimension: 'overworld', ...arrow?.arrow.position },
+      origin: {
+        dimension: 'overworld',
+        x: expect.closeTo(eye.x + 0.25 * Math.cos(yawRadians), 9),
+        y: expect.closeTo(eye.y - 0.2, 9),
+        z: expect.closeTo(eye.z - 0.25 * Math.sin(yawRadians), 9),
+      },
     })])
 
     harness.observedHits.length = 0

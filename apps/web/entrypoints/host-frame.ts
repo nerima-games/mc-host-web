@@ -6,6 +6,7 @@ import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Cause, Effect, Exit, Option, Result } from 'effect'
 import { recoverTravel } from './host-travel-recovery'
 import { collectStages, composeGame, STANDARD_STAGE_SKELETON } from '@nerima-games/mc-compose'
+import { emptyFpsCounter, type FpsCounter } from '@nerima-games/mx-ui'
 
 import { BrowserClockLayer } from '../clock'
 import { registerHostModules, splitStages, type HostGameModule, type HostModulesDeps } from '../host-modules'
@@ -207,6 +208,7 @@ export type HostFrameState = {
   readonly previousSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly framesTotal: MutableState<number>
+  readonly fpsCounter: MutableState<FpsCounter>
   readonly ticksTotal: MutableState<number>
 }
 
@@ -215,5 +217,6 @@ export const createHostFrameState = (): HostFrameState => ({
   previousSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   previousFrameSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   framesTotal: createMutableState(0),
+  fpsCounter: createMutableState(emptyFpsCounter),
   ticksTotal: createMutableState(0),
 })

@@ -31,7 +31,7 @@ import { sessionLoadErrorMessage, sessionOpenFailureMessage } from './session-re
 import { namespacedKey } from './storage-namespace'
 import { createSessionHref, createUniqueSessionId, sessionHref } from './session-navigation'
 import { worldExportFailureMessage } from './world-export'
-import { readWorldsOpenElsewhere, withClosedWorld, worldLocksOf } from './world-lock'
+import { readWorldsOpenElsewhere, withClosedWorld, WORLD_IN_USE_LOAD_ERROR, worldLocksOf } from './world-lock'
 import { worldListItems } from './world-record'
 import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypoints/host-join'
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
@@ -231,6 +231,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     Effect.provide(loadPlayerSettingsForSession(), storageContext),
   )
   let playerSettingsWrites = initialPlayerSettingsWrites(playerSettingsLoad.settings)
+  if (loadError === WORLD_IN_USE_LOAD_ERROR) {
+    titleStatus.textContent = SCREEN_STRINGS['worlds.inUse'][playerSettingsWrites.applied.language]
+  }
   const settingsWrites = makeSettingsWriteQueue()
   let settingsView: ReturnType<typeof createSettingsView>
   const persistPlayerSettings = (next: PlayerSettingsV1): void => {

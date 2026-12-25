@@ -56,6 +56,8 @@ export type HitFeedbackRenderer = Pick<WorldRenderer, 'entitySnapshot' | 'attach
 
 const DAMAGE_DIRECTION_SECS = 1
 const PLAYER_ENTITY = 'player'
+const HAND_RIGHT = 0.25
+const HAND_DOWN = 0.2
 
 const decodeEvent = Schema.decodeUnknownSync(DomainEventSchema)
 
@@ -64,13 +66,22 @@ const worldPosition = (dimension: string, { x, y, z }: Point) => ({ dimension, x
 export const blockBrokenEvent = (tick: number, dimension: string, { x, y, z }: Point, block: number): DomainEvent =>
   decodeEvent({ _tag: 'BlockBroken', tick, actor: PLAYER_ENTITY, address: { dimension, position: { x, y, z } }, block })
 
-export const projectileLaunchedEvent = (tick: number, { id, dimension, arrow }: RuntimeProjectile): DomainEvent =>
+/** The player's launch, seen from the hand: a line from the eye would be a single point to the player who shot. */
+export const projectileLaunchedEvent = (
+  tick: number,
+  { id, dimension, arrow }: RuntimeProjectile,
+  yawRadians: number,
+): DomainEvent =>
   decodeEvent({
     _tag: 'ProjectileLaunched',
     tick,
     projectile: id,
     shooter: PLAYER_ENTITY,
-    origin: worldPosition(dimension, arrow.position),
+    origin: worldPosition(dimension, {
+      x: arrow.position.x + Math.cos(yawRadians) * HAND_RIGHT,
+      y: arrow.position.y - HAND_DOWN,
+      z: arrow.position.z - Math.sin(yawRadians) * HAND_RIGHT,
+    }),
     initialVelocity: { x: arrow.velocity.x, y: arrow.velocity.y, z: arrow.velocity.z },
   })
 
