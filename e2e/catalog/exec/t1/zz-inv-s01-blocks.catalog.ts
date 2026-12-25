@@ -2,10 +2,10 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { expect, type Page, type TestInfo } from '@playwright/test'
-import type { BlockStateValues, BlockType, ItemType } from '@nerima-games/mc-kernel'
+import { blockIdOf, type BlockStateValues, type BlockType, type ItemType } from '@nerima-games/mc-kernel'
 import { EntityKind, INVENTORY_SLOT_COUNT, itemStack, storageFromInventory, type PlayerStorage } from '@nerima-games/mc-sim'
 import { initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
-import { Result } from 'effect'
+import { Option, Result } from 'effect'
 
 import type { SessionState } from '../../../../apps/web/session-persistence'
 import { savedWorld, type SavedWorld, type SlotSpec } from '../../../../test/fixtures/catalog-save'
@@ -33,6 +33,7 @@ type Snapshot = {
   readonly fall: { readonly grounded: boolean }
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
   readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly feetPosition: Vec; readonly item?: string; readonly count?: number }>
+  readonly itemUse: { readonly outcome?: { readonly outcome?: { readonly position?: Vec } }; readonly ignitedBlock?: number | null } | null
 }
 
 // Scenes start at the pose a test needs, and a small picture keeps the software renderer of
@@ -243,8 +244,8 @@ test('INVERTED E-02 each tier of pickaxe has its own mining time', {}, async ({ 
     const seen = `${tool ?? 'bare hand'}: between ${least.toFixed(2)} and ${most.toFixed(2)} s, expected ${String(secs)}`
     expect.soft(least, seen).toBeLessThanOrEqual(secs + TICK_SECS / 2)
     expect.soft(most, seen).toBeGreaterThanOrEqual(secs - TICK_SECS / 2)
-    // A window wide enough to hold a neighbouring tier would show nothing.
-    expect.soft(most - least, `${seen}: the frames are close enough to tell the tiers apart`).toBeLessThan(0.6)
+    // Neighbouring tiers are 0.3 s apart, and half a tick is allowed at each end of the window.
+    expect.soft(most - least, `${seen}: the frames are close enough to tell the tiers apart`).toBeLessThan(0.25)
   }
 })
 
@@ -523,7 +524,16 @@ test('INVERTED E-12 fire is lit, spreads to what burns, and goes out', {}, async
   await advance(page, 60)
   const after = await readSave(page)
   const flames = box([5, 11], [GROUND, GROUND + 3], [2, 8], 'fire').filter(([x, y, z]) => blockIn(after, [x, y, z]) === 'fire')
-  expect(flames, 'the flames left a minute later').not.toEqual([])
+  expect(flames, 'the flames left a minute later').toEqual([])
+
+  // Alone on stone a flame can be gone before the next save, so the game's own record of the lit cell shows it.
+  const alone: Cell = [8, GROUND, 6]
+  await open(page, { blocks: FLOOR, slots: [{ item: 'flint_and_steel' }], pitch: pitchTo(2) })
+  const { itemUse } = await rightClick(page)
+  expect(itemUse?.ignitedBlock, 'the fire on bare stone is lit').not.toBe(Option.getOrThrow(blockIdOf('fire')))
+  expect(itemUse?.outcome?.outcome?.position, 'the lit cell').toMatchObject(at(alone))
+  await advance(page, 60)
+  expect(blockIn(await readSave(page), alone), 'the fire on bare stone a minute later').toBe('air')
 })
 
 test('INVERTED E-13 a door opens and closes by right click', {}, async ({ page }) => {
@@ -556,10 +566,10 @@ test('INVERTED E-14 bedrock does not break', {}, async ({ page }) => {
   expect(blockIn(await readSave(page), [AHEAD[0], AHEAD[1], AHEAD[2] - 1])).toBe('bedrock')
 })
 
-test('INVERTED E-15 a block is in reach at 4.4 blocks and out of reach at 5.1', {}, async ({ page }) => {
-  // The game reaches 4.5 blocks and the gameplay package 5: these distances are on the same side of both.
+test('INVERTED E-15 a block is in reach at 4.4 blocks and out of reach at 4.6', {}, async ({ page }) => {
+  // A survival player reaches 4.5 blocks.
   const target: Cell = [8, GROUND + 1, 3]
-  for (const [distance, reached] of [[4.4, true], [5.1, false]] as const) {
+  for (const [distance, reached] of [[4.4, true], [4.6, false]] as const) {
     await open(page, { blocks: [...FLOOR, [...target, 'stone']], slots: [{ item: 'diamond_pickaxe' }], from: { x: 8.5, y: GROUND, z: 4 + distance } })
     expect(await mine(page, 5), `a stone ${String(distance)} blocks away breaks`).toBe(!reached)
     expect(blockIn(await readSave(page), target)).toBe(reached ? 'air' : 'stone')

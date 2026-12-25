@@ -60,7 +60,7 @@ const box = (
 /** No part of it is 24 blocks from where a player stands: at night other mobs would come there. */
 const FIELD = box([2, 14], [GROUND - 1, GROUND - 1], [-10, 15], 'stone')
 
-/** Three walls around one cell. A skeleton this near only backs away, so it stays in the cell. */
+/** Three walls around one cell. The skeleton may come out to the player: a hit from the ground reaches it there too. */
 const TARGET: Vec = { x: 8.5, y: GROUND, z: 6.5 }
 const POCKET = [
   ...FIELD,
@@ -69,7 +69,7 @@ const POCKET = [
   ...box([8, 8], [GROUND, GROUND + 1], [5, 5], 'stone'),
 ]
 const STRIKER: Vec = { x: 8.5, y: GROUND, z: 8.7 }
-/** An aim that crosses the target from the ground and from the top of a jump alike. */
+/** An aim that crosses the target from the ground. */
 const STRIKE_PITCH = -Math.atan(0.44)
 
 type Worn = { readonly item: ItemType; readonly enchantments?: SlotSpec['enchantments'] }
@@ -249,17 +249,28 @@ test('I-02 a second hit before the weapon is ready does less', { tag: ['@catalog
   expect(hurried, 'the hurried hit is weaker').toBeLessThan(rested * 0.95)
 })
 
+/**
+ * A hole one block deep under a low ceiling, so a mob in it can neither walk nor climb out: a player who jumps
+ * over a mob that has come close looks past it. The aim meets the mob from 0.2 to 1.1 blocks up in the jump.
+ */
+const HOLE: Vec = { x: 8.5, y: GROUND - 1, z: 6.5 }
+const HOLE_BLOCKS: ReadonlyArray<Placed> = [
+  ...FIELD.filter(([x, , z]) => x !== 8 || z !== 6),
+  [8, GROUND - 2, 6, 'stone'],
+  [8, GROUND + 1, 6, 'stone'],
+]
+const HOLE_PITCH = -Math.atan(5)
+
 test('I-03 a hit while falling does one and a half times the damage', { tag: ['@catalog:t1/I-03'] }, async ({ page }) => {
   const slots = [{ item: 'stone_sword' }] as const
   const standing = await hitWith(page, slots)
   expect(standing, 'on the ground').toBeCloseTo(5, 1)
   let falling: number | undefined
   const tries: string[] = []
-  // The jump key stays down, so the player keeps jumping, and the click takes a few frames to arrive:
-  // click a little later or sooner until one lands on the way down. One step nearer than for the other
-  // hits, because the top of a jump is farther from the target and a sword reaches three blocks.
-  for (const delay of [0.15, 0.2, 0.1, 0.25, 0.05, 0.3, 0]) {
-    await openToStrike(page, { blocks: POCKET, slots, mob: SKELETON, from: { ...STRIKER, z: 8 } }, -Math.atan(0.72))
+  // The jump key stays down, so the player keeps jumping. The way down lasts half a second and the click takes
+  // a few frames to arrive: click a little sooner or later until one lands in it.
+  for (const delay of [0.4, 0.3, 0.5, 0.2, 0.6, 0.1, 0]) {
+    await openToStrike(page, { blocks: HOLE_BLOCKS, slots, mob: { kind: 'skeleton', at: HOLE }, from: { x: 8.5, y: GROUND, z: 7.35 } }, HOLE_PITCH)
     const before = await mobHealth(page)
     const recording = record(page, 1.5)
     await page.keyboard.down('Space')
@@ -282,7 +293,7 @@ test('I-03 a hit while falling does one and a half times the damage', { tag: ['@
     const samples = await recording
     const hit = samples.findIndex(({ mob }) => (mob?.health ?? 0) < before)
     const around = samples.slice(Math.max(0, hit - 2), hit + 1)
-    tries.push(`${String(delay)} s: ${hit < 0 ? 'no hit' : around.map(({ player, grounded }) => `${(player.y - GROUND).toFixed(2)}${grounded ? ' on the ground' : ''}`).join(', ')}`)
+    tries.push(`${String(delay)} s: ${hit < 0 ? `no hit, the mob ${((samples.at(-1)?.mob?.at.y ?? 0) - GROUND).toFixed(2)} up at the end` : around.map(({ player, grounded }) => `${(player.y - GROUND).toFixed(2)}${grounded ? ' on the ground' : ''}`).join(', ')}`)
     // Struck while falling: the feet are in the air and go down in every frame around the hit.
     if (around.length === 3 && around.every(({ player, grounded }, index) => !grounded && (index === 0 || player.y < around[index - 1]!.player.y))) {
       falling = before - (samples[hit]!.mob?.health ?? 0)
