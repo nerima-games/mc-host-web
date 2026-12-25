@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from 'effect'
-import { BlockAxis, EntityHealthPoints, EntityKind, PositionAxis, QaOperationNameSchema, blockIdOf, blockPosition, isBlockType, isEntityType, type QaOperation } from '@nerima-games/mc-kernel'
-import { StatusEffectStateSchema, initialBehaviourOfKind, restoreStatusEffects, type GameplayFrameState } from '@nerima-games/mx-gameplay'
+import { BlockAxis, EntityHealthPoints, EntityKind, NonNegativeTickCount, PositionAxis, QaOperationNameSchema, blockIdOf, blockPosition, isBlockType, isEntityType, type QaOperation } from '@nerima-games/mc-kernel'
+import { StatusEffectStateSchema, initialBehaviourOfKind, isHostileMobSnapshot, restoreStatusEffects, type GameplayFrameState, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { ExperienceDelta, UNCHANGED, addExperience, changed } from '@nerima-games/mc-sim'
 import type { ChunkStoreApi } from '@nerima-games/mc-worldgen'
 import type { GameplayCommitServices } from './host-modules'
 import { makeScreensDebugNamespaces } from './qa-screens-debug'
@@ -11,6 +12,26 @@ type DebugDeps = Parameters<typeof makeScreensDebugNamespaces>[0] & {
   readonly gameplayState: GameplayFrameState
   readonly commit: GameplayCommitServices
   readonly markRedstoneDirty: () => void
+}
+
+type EcosystemMob = Extract<MobBehaviour, { readonly _tag: 'EcosystemMob' }>
+
+const agedBehaviour = (behaviour: MobBehaviour, ticks: number): MobBehaviour => {
+  if (isHostileMobSnapshot(behaviour)) {
+    const inner = behaviour.behaviour
+    return inner?._tag === 'EcosystemMob' ? { ...behaviour, behaviour: agedEcosystem(inner, ticks) } : behaviour
+  }
+  return behaviour?._tag === 'EcosystemMob' ? agedEcosystem(behaviour, ticks) : behaviour
+}
+
+const agedEcosystem = (state: EcosystemMob, ticks: number): EcosystemMob => {
+  if (state.animal === undefined) return state
+  const left = (value: number) => NonNegativeTickCount(Math.max(0, value - ticks))
+  return { ...state, animal: {
+    ...state.animal,
+    growthTicks: left(state.animal.growthTicks),
+    breedingCooldownTicks: left(state.animal.breedingCooldownTicks),
+  } }
 }
 
 export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNamespaces> => {
@@ -50,6 +71,23 @@ export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNa
         const entity = yield* deps.world.entities.spawn({ kind, feetPosition, healthPoints: EntityHealthPoints(10), behaviour: initialBehaviourOfKind(kind) })
         deps.markSessionDirty()
         return entity
+      })),
+      // Growing up takes 20 minutes and the breeding cooldown five; this takes `ticks` off both for every animal.
+      ageAnimals: frameOperation('ageAnimals', Schema.Struct({ ticks: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }), ({ ticks }) =>
+        deps.world.entities.sweep((entity) => {
+          const behaviour = agedBehaviour(entity.behaviour, ticks)
+          return {
+            transition: behaviour === entity.behaviour
+              ? UNCHANGED
+              : changed({ feetPosition: entity.feetPosition, healthPoints: entity.healthPoints, behaviour }),
+            emit: undefined,
+          }
+        }).pipe(Effect.andThen(Effect.sync(() => { deps.markSessionDirty(); return null })))),
+      grantExperience: frameOperation('grantExperience', Schema.Struct({ amount: Schema.Int.check(Schema.isGreaterThan(0)) }), ({ amount }) => Effect.gen(function* () {
+        yield* deps.world.vitals.restore(addExperience(yield* deps.world.vitals.snapshot, ExperienceDelta(amount)))
+        deps.markSessionDirty()
+        deps.renderPlayerUi()
+        return null
       })),
       setStatusEffects: frameOperation('setStatusEffects', StatusEffectStateSchema, (state) => Effect.gen(function* () {
         yield* restoreStatusEffects(deps.gameplayState, state, deps.commit)

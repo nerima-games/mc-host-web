@@ -112,6 +112,7 @@ import {
 } from '@nerima-games/mc-sim'
 import { MUSIC_CREDITS_URL } from './music-assets'
 import {
+  CAMERA_FOV_DEGREES,
   InputService,
   wrapHotbarSelection,
   type HeldToolViewEncoded,
@@ -202,6 +203,8 @@ import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
+import { createHostAchievements } from './entrypoints/host-achievements'
+import { createHostLevelUps } from './entrypoints/host-level-ups'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostStartup } from './entrypoints/host-startup-errors'
@@ -754,6 +757,7 @@ const bootGame = async (
     dimension: () => currentChunkContext.dimension,
     language: () => playerSettingsWrites.applied.language,
   }))
+  const gameplayEventBus = notifications.observeBus(hitFeedback.observeBus(Context.get(gameplayEventContext, DomainEventBus)))
   const gameplayCommit = await Effect.runPromise(makeHostGameplayCommit({
     coordinator: hostWorldWrite.coordinator,
     brewingService: gameplayBrewingService,
@@ -763,7 +767,7 @@ const bootGame = async (
         Effect.tap((plan) => plan.changes.length === 0 ? Effect.void : Effect.sync(() => markSessionDirty())),
       ),
     },
-    eventBus: hitFeedback.observeBus(Context.get(gameplayEventContext, DomainEventBus)),
+    eventBus: gameplayEventBus,
   }))
   // State reads and stateful edits (doors, stairs, crop ages, saplings) for
   // the gameplay stages, committed through the same coordinator.
@@ -789,6 +793,20 @@ const bootGame = async (
   await restoreHostWorldServices({ state: loadedSessionState, time, weather, gameplayState, gameplayCommit })
   const hostEnd = createHostEndPortalState(loadedSession)
   const statistics = Effect.runSync(makeStatisticsService(loadedSessionState?.statistics))
+  const achievements = Effect.runSync(createHostAchievements({
+    coordinator: hostWorldWrite.coordinator,
+    statistics,
+    eventBus: gameplayEventBus,
+    ticksTotal: () => hostFrame.ticksTotal.get(),
+    markDirty: () => { markSessionDirty() },
+  }))
+  const levelUps = createHostLevelUps({
+    eventBus: gameplayEventBus,
+    position: Effect.all([world.player.pose, world.player.dimension]).pipe(
+      Effect.map(([{ feetPosition }, dimension]) => ({ ...feetPosition, dimension })),
+    ),
+    ticksTotal: () => hostFrame.ticksTotal.get(),
+  })
   let endingSeen = loadedSessionState?.endingSeen ?? false
   const hostWither = createHostWitherState(loadedSession)
   const hostDragon = createHostDragonState(gameplayState.enderDragonEncounter.snapshot, () => multiplayer !== undefined)
@@ -1425,7 +1443,7 @@ const bootGame = async (
   let heldUsePressed = false
   adapters.setReadFovScale(() => {
     canvas.setAttribute('data-fov-scale', String(heldToolScale))
-    return heldToolScale
+    return heldToolScale * playerSettingsWrites.applied.fovDegrees / CAMERA_FOV_DEGREES
   })
   let heldToolView: HeldToolViewEncoded = { kind: 'none' }
   let interactionView: InteractionView = { heldItem: undefined, target: undefined }
@@ -1739,6 +1757,13 @@ const bootGame = async (
   const refreshGoalPanel = Effect.gen(function* () {
     const storage = yield* world.inventory.storageSnapshot
     const views = yield* Effect.forEach(GOAL_CATALOG, ({ id }) => getGoalProgressView(gameplayState, id))
+    if (multiplayer === undefined) {
+      yield* achievements.observe({
+        heldItems: new Set([...storage.inventory.slots, ...Object.values(storage.equipment.slots)].flatMap((stack) => stack ? [stack.item] : [])),
+        completedStages: new Set(views.flatMap((view) => view.completed)),
+      }).pipe(Effect.orDie)
+    }
+    if (multiplayer === undefined || multiplayerClientApi.serverVitalsApplied()) yield* levelUps.observe((yield* world.vitals.view).experienceLevel)
     const language = playerSettingsWrites.applied.language
     const model = goalPanelModel(
       (goal) => views.find((view) => view.goal === goal)?.completed ?? [],
