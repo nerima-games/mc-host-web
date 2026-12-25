@@ -2,12 +2,12 @@ import { expect, type Page } from '@playwright/test'
 
 import { test } from '../catalog/cases/measured'
 import { callQa, callQaWithFrames } from '../helpers/qa'
-import { autoStartSessions, startGameSession } from '../helpers/session'
+import { autoStartSessions, refusePointerLock, startGameSession } from '../helpers/session'
 import { waitForSimulationProgress } from '../helpers/simulation-wait'
 
 type Snapshot = {
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
-  readonly pose: { readonly feetPosition: { readonly y: number } }
+  readonly pose: { readonly feetPosition: { readonly y: number }; readonly yawRadians: number; readonly pitchRadians: number }
   readonly fall: { readonly grounded: boolean }
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
 }
@@ -40,6 +40,9 @@ test('Q, F5, a double jump, and a middle click each change the running game', { 
   await expect(canvas).toHaveAttribute('data-perspective', 'third-back')
 
   await autoStartSessions(page)
+  // Headless Chromium moves a really locked pointer by itself, which turns the view away from the block the
+  // middle click aims at. The lock this test needs is the one grantPointerLock fakes.
+  await refusePointerLock(page)
   await page.goto('/?session=basic-controls&create=1&name=basic-controls&mode=creative')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
@@ -50,7 +53,6 @@ test('Q, F5, a double jump, and a middle click each change the running game', { 
     const start = (await read()).value.environmentalContact.simulationElapsedSecs
     return waitFor(description, (current) => current.environmentalContact.simulationElapsedSecs - start >= 1)
   }
-  // The click that locks the pointer also breaks the targeted block, so the floor is measured after it.
   await waitFor('player touches the terrain', (current) => current.fall.grounded)
   await canvas.click()
   await afterSimulatedSecond('let the player settle after the click')
@@ -75,13 +77,12 @@ test('Q, F5, a double jump, and a middle click each change the running game', { 
   }).toPass({ intervals: [500], timeout: 30_000 })
   await page.keyboard.up('Space')
 
-  // A locked pointer turns the view as it moves, so it reaches the canvas, and a frame takes the move,
-  // before the seed sets the aim.
-  await canvas.hover()
-  await callQaWithFrames(page, 'gameplay.seedCreativePlacementEncounter', null, (await read()).frames)
+  await callQa(page, 'gameplay.seedCreativePlacementEncounter')
   await page.keyboard.press('Digit2')
   await expect.poll(() => selectedSlot(page)).toBe(1)
   await grantPointerLock(page)
+  const aimed = await callQaWithFrames<Snapshot>(page, 'gameplay.snapshot', null, (await read()).frames)
+  expect(aimed.value.pose).toMatchObject({ yawRadians: 0, pitchRadians: 0 })
   await page.mouse.down({ button: 'middle' })
   await page.mouse.up({ button: 'middle' })
   await expect.poll(() => selectedSlot(page)).toBe(0)
