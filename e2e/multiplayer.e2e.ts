@@ -361,6 +361,9 @@ const openPlayer = async (
   return { context, page, url }
 }
 
+/** Where the server on E2E_MULTIPLAYER_URL (seed 0) puts a new player; a world made from HOST_WORLD_SEED starts elsewhere. */
+const SHARED_SERVER_SPAWN = { x: 0, y: 80, z: 0 }
+
 test('joins a saved world from the title screen multiplayer form', async ({ page }) => {
   await createCreativeWorld(page, 'Title Multiplayer E2E')
   await page.keyboard.press('Escape')
@@ -383,7 +386,8 @@ test('joins a saved world from the title screen multiplayer form', async ({ page
     'data-multiplayer-connection',
     'connected',
   )
-  await expect(page.locator('#multiplayer-status')).toContainText('Movement corrected')
+  await expect(page.locator('#multiplayer-status')).toHaveText('Connected as Title Player')
+  await expect.poll(async () => (await snapshot(page)).pose.feetPosition).toEqual(SHARED_SERVER_SPAWN)
   expect(new URL(page.url()).searchParams.get('player')).toBe('title-player-e2e')
 })
 
@@ -1397,7 +1401,6 @@ test('walks forward without being pulled back while the server answers late', as
     await connectPage(page, multiplayerUrl(sessionUrl, player, 'Alice', server.url), LEGACY_SECRETS[player])
     // Joining places the player; every later correction would be a pull back.
     await expect.poll(async () => (await ownState(page)).z).toBeCloseTo(start.z, 5)
-    await expect(page.locator('#multiplayer-status')).toContainText('Movement corrected')
 
     const seen = [(await ownState(page)).z]
     await page.locator('#game-canvas').focus()

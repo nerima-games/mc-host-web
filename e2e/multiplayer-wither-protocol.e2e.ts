@@ -370,10 +370,11 @@ test('serializes competing Wither damage and restores the canonical state on rej
       ])
     }
 
+    // Out of reach of the blast that ends the charge: a dead player cannot attack.
     for (const client of [alice, bob]) {
       client.socket.send(encodeProtocol({
         _tag: 'PlayerMove', player: client === alice ? 'wither-alice' : 'wither-bob',
-        at: { x: 8, y: 88, z: 0 }, facing: { yawRadians: 0, pitchRadians: 0 },
+        at: { x: 20, y: 88, z: 0 }, facing: { yawRadians: 0, pitchRadians: 0 },
       } as NetworkMessage))
     }
 
