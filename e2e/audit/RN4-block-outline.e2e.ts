@@ -16,7 +16,11 @@ const EDGE_PIXELS = 313
 const CRACK = [59, 39, 34] as const
 const STAGE_TWO_OPACITY = 0.288
 
-const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await page.screenshot({ clip: FACE, scale: 'css' }))
+// Enlarging the picture to a dense screen must not blend a line with its neighbours.
+const captureFace = (page: Page): Promise<Buffer> =>
+  page.screenshot({ clip: FACE, scale: 'css', style: '#game-canvas { image-rendering: pixelated; }' })
+
+const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await captureFace(page))
 
 const countPixels = (image: PNG, matches: (offset: number) => boolean): number => {
   let count = 0
@@ -95,7 +99,7 @@ test('the cracks grow while the block is mined and leave when the mining stops',
       await expect.poll(stageOf, { intervals: [50], timeout: 60_000 })
         .toBeGreaterThanOrEqual(Math.max(goal, earlier.stage + 1))
       // One picture for each stage: waiting for more pixels would let a later stage stand in for this one.
-      const picture = await page.screenshot({ clip: FACE, scale: 'css' })
+      const picture = await captureFace(page)
       const stage = await stageOf()
       const pixels = crackPixels(PNG.sync.read(picture))
       await testInfo.attach(`stage ${String(stage)}`, { body: picture, contentType: 'image/png' })
