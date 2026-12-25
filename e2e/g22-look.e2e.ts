@@ -185,3 +185,50 @@ test('G22PROBE-flush time, frames and yields of a save', async ({ page }) => {
   await page.waitForTimeout(30_000)
   await measure('after 30 s')
 })
+
+for (const seed of ['gameplay.seedCreativeBreakEncounter', 'gameplay.seedCraftingLog'] as const) {
+  for (const [region, index] of [['main', 0], ['main', 1], ['main', 18], ['crafting-grid', 0]] as const) {
+    for (const tooltip of ['shown', 'removed'] as const) {
+      test(`G22PROBE-origin ${seed} to ${region} ${index} tooltip ${tooltip}`, async ({ page }) => {
+        test.setTimeout(3 * 60_000)
+        await startGameSession(page)
+        await running(page)
+        await callQa(page, seed)
+        const inventory = page.locator('#inventory-root')
+        const source = inventory.locator('[data-region="hotbar"] [data-slot-index="0"]')
+        const destination = inventory.locator(`[data-region="${region}"] [data-slot-index="${index}"]`)
+        await page.keyboard.press('KeyE')
+        await source.waitFor()
+        if (tooltip === 'removed') await page.addStyleTag({ content: '[data-mx-ui="slot-tooltip"] { display: none !important; }' })
+        await page.evaluate(() => {
+          const log: Array<unknown> = []
+          Reflect.set(window, '__origin', log)
+          let origin = { x: 0, y: 0 }
+          let grabbed: Element | null = null
+          const describe = (element: Element | null) => element === null ? null
+            : [element.tagName, element.getAttribute('data-mx-ui'), element.closest('[data-region]')?.getAttribute('data-region') ?? null, grabbed?.contains(element) ?? null]
+          const rect = () => { const box = grabbed?.getBoundingClientRect(); return box === undefined ? null : [box.x, box.y, box.width, box.height].map(Math.round) }
+          for (const type of ['mousedown', 'mousemove', 'dragstart', 'dragover', 'drop', 'dragend', 'mouseup']) {
+            window.addEventListener(type, (event) => {
+              const mouse = event as MouseEvent
+              if (type === 'mousedown') {
+                origin = { x: mouse.clientX, y: mouse.clientY }
+                grabbed = (event.target as Element).closest('[data-slot-index]')
+              }
+              if (grabbed === null) return
+              log.push([type, [mouse.clientX, mouse.clientY], describe(event.target as Element), describe(document.elementFromPoint(origin.x, origin.y)), rect(),
+                type === 'dragstart' ? { data: [...((event as DragEvent).dataTransfer?.types ?? [])], effect: (event as DragEvent).dataTransfer?.effectAllowed } : null])
+            })
+          }
+        })
+        await source.dragTo(destination)
+        await page.waitForTimeout(3_000)
+        say(`origin ${seed.split('.')[1]} ${region}-${index} tooltip-${tooltip}`, {
+          source: await source.getAttribute('aria-label'),
+          destination: await destination.getAttribute('aria-label'),
+          events: await page.evaluate(() => Reflect.get(window, '__origin') as unknown),
+        })
+      })
+    }
+  }
+}

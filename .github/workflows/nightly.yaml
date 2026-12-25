@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  webkit-all:
+  origin:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -30,148 +30,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: cat /proc/loadavg
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project='webkit-*' --grep-invert=G22PROBE
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=chromium-webgl --repeat-each=2 --retries=0 --grep=G22PROBE-origin
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-webkit-all
-          path: test-results/
-          retention-days: 7
-  webkit-fps:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: cat /proc/loadavg
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=chromium-webgl --repeat-each=3 --retries=0 --workers=1 --grep=G22PROBE-fps
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-webkit-fps
-          path: test-results/
-          retention-days: 7
-  budget:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - run: cat /proc/loadavg
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=firefox-webgl --project=chromium-webgl --repeat-each=5 --retries=0 performance-budget
-      - if: always()
-        name: Chromium must fail without performance.memory
-        run: |
-          sed -i 's/heapBytes: memory.memory?.usedJSHeapSize/heapBytes: undefined/' e2e/performance-budget.e2e.ts
-          grep -c 'heapBytes: undefined' e2e/performance-budget.e2e.ts
-          ! xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=chromium-webgl --retries=0 performance-budget
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-budget
-          path: test-results/
-          retention-days: 7
-  look:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - run: cat /proc/loadavg
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=firefox-webgl --project=chromium-webgl --repeat-each=2 --retries=0 --grep='G22PROBE-(gpu|hud|drag|flush)'
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-look
-          path: test-results/
-          retention-days: 7
-  firefox-input:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox
-      - run: cat /proc/loadavg
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project='firefox-*' --project='chromium-*' --repeat-each=3 --retries=0 fishing brewing-effects block-roster
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-firefox-input
-          path: test-results/
-          retention-days: 7
-  firefox-audio:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox
-      - run: |
-          sudo apt-get install --yes pulseaudio pulseaudio-utils
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=silent
-          pactl set-default-sink silent
-          pactl list short sinks
-      - run: cat /proc/loadavg
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project='firefox-*' --project='chromium-*' --repeat-each=3 --retries=0 audio-runtime music-scenes music-title
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-firefox-audio
+          name: probe-origin
           path: test-results/
           retention-days: 7
