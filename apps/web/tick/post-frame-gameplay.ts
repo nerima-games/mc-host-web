@@ -928,12 +928,12 @@ export const runTickPostFrameGameplay = (
     }
   }
   for (const pending of confirmedSkulls) {
-    const dimensionContext = dimensionContexts.get(pending.dimension)
-    if (dimensionContext === undefined) continue
+    const context = dimensionContexts.get(pending.dimension)
+    if (context === undefined) continue
     const match = yield* Effect.fromResult(matchRuntimeWitherSummon(
       pending.position,
       (cell) => {
-        const reading = Effect.runSync(dimensionContext.chunkStore.getBlock(blockPosition(cell.x, cell.y, cell.z)))
+        const reading = Effect.runSync(context.chunkStore.getBlock(blockPosition(cell.x, cell.y, cell.z)))
         return reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
       },
     ))
