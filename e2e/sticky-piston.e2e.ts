@@ -7,6 +7,7 @@ import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 const CATALOG_TAGS = catalogTags('sticky-piston')
+const STICKY_PISTON_BLOCK_ID = 126
 
 type PistonSnapshot = {
   active: boolean
@@ -66,7 +67,7 @@ test('a lever extends and retracts a sticky piston through normal play input', {
   expect(await callQa<PistonSnapshot>(page, 'gameplay.seedStickyPistonEncounter')).toEqual({
     active: false,
     lever: 76,
-    piston: 16,
+    piston: STICKY_PISTON_BLOCK_ID,
     near: 2,
     far: 0,
   })
@@ -81,7 +82,7 @@ test('a lever extends and retracts a sticky piston through normal play input', {
     (snapshot) => (
       snapshot.active === true
       && snapshot.lever === 76
-      && snapshot.piston === 16
+      && snapshot.piston === STICKY_PISTON_BLOCK_ID
       && snapshot.near === 85
       && snapshot.far === 2
     ),
@@ -95,7 +96,7 @@ test('a lever extends and retracts a sticky piston through normal play input', {
     (snapshot) => (
       snapshot.active === false
       && snapshot.lever === 76
-      && snapshot.piston === 16
+      && snapshot.piston === STICKY_PISTON_BLOCK_ID
       && snapshot.near === 2
       && snapshot.far === 0
     ),

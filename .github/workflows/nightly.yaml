@@ -39,6 +39,24 @@ jobs:
           - shard: s01-move
             specs: "catalog/exec/t1/s01-move"
             options: ""
+          - shard: s01-blocks
+            specs: "catalog/exec/t1/s01-blocks"
+            options: ""
+          - shard: s01-survival
+            specs: "catalog/exec/t1/s01-survival"
+            options: ""
+          - shard: s03b-items
+            specs: "catalog/exec/t1/s03b-items"
+            options: ""
+          - shard: s05-combat
+            specs: "catalog/exec/t1/s05-combat"
+            options: ""
+          - shard: s06-mobs
+            specs: "catalog/exec/t1/s06-mobs"
+            options: ""
+          - shard: zz-a-diagnose
+            specs: "catalog/exec/t1/zz-a-diagnose"
+            options: ""
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
