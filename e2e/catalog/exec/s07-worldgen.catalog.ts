@@ -1,5 +1,5 @@
-import { expect } from '@playwright/test'
-import { BlockAxis, BlockId, ChunkAxis, blockTypeOfId, chunkCoord, type BlockType, type Dimension } from '@nerima-games/mc-kernel'
+import { expect, type Page } from '@playwright/test'
+import { BlockAxis, BlockId, ChunkAxis, LocalAxis, blockTypeOfId, chunkCoord, type BlockType, type Dimension } from '@nerima-games/mc-kernel'
 import { containerIdAt, rollStructureLootSlots, structureLootName, structureLootSeed } from '@nerima-games/mc-sim'
 import { MOB_BIOME_SPAWN_TABLE } from '@nerima-games/mx-gameplay'
 import {
@@ -7,6 +7,7 @@ import {
   DEFAULT_TERRAIN_LEVELS,
   NATURAL_STRUCTURE_GRID,
   NoiseSeed,
+  biomeAt,
   biomeFor,
   blockIndex,
   generateChunk,
@@ -24,7 +25,10 @@ import { Result } from 'effect'
 
 import type { SessionState } from '../../../apps/web/session-persistence'
 import { savedWorld } from '../../../test/fixtures/catalog-save'
+import { lockPointer, lookAt } from '../../drivers/input'
+import { readPixels } from '../../helpers/entity-stage'
 import { readFixture } from '../../helpers/open-fixture'
+import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
 import { readSave } from './read-save'
 import { openScene } from './save-fixture'
@@ -130,11 +134,124 @@ const PLANTS: Readonly<Record<BiomeType, ReadonlyArray<BlockType>>> = {
 }
 
 const FARM: ReadonlyArray<string> = ['cow', 'pig', 'sheep', 'chicken']
-/** Java Edition's animals. An empty list means that no farm animal spawns there. */
+/**
+ * Java Edition's animals, among those the game has: the `creature` spawners of each biome in
+ * https://github.com/misode/mcmeta/tree/data/data/minecraft/worldgen/biome, with the squid and the drowned of the waters.
+ * An empty list means that none of them spawns there.
+ */
 const ANIMALS: Readonly<Record<BiomeType, ReadonlyArray<string>>> = {
-  PLAINS: FARM, FOREST: FARM, FLOWER_FOREST: [], SWAMP: FARM, JUNGLE: FARM, TAIGA: FARM, SAVANNA: FARM,
+  PLAINS: FARM, FOREST: FARM, FLOWER_FOREST: FARM, SWAMP: FARM, JUNGLE: FARM, TAIGA: FARM, SAVANNA: FARM,
   MOUNTAINS: FARM, DESERT: [], BEACH: [], SNOW: [], OCEAN: ['squid', 'drowned'], RIVER: ['squid', 'drowned'],
 }
+
+type Colour = readonly [red: number, green: number, blue: number]
+type Climate = {
+  /** The names a chunk stores for the biome, all with this climate in Java Edition. */
+  readonly names: ReadonlyArray<string>
+  readonly temperature: number
+  readonly dry?: true
+  /** The colour grass is given; a swamp has two. */
+  readonly grass: ReadonlyArray<Colour>
+}
+
+/**
+ * Java Edition's climates (https://github.com/misode/mcmeta/tree/data/data/minecraft/worldgen/biome)
+ * and grass colours (https://minecraft.wiki/w/Block_colors).
+ */
+const CLIMATES: Readonly<Record<BiomeType, Climate>> = {
+  PLAINS: { names: ['plains', 'sunflower_plains'], temperature: 0.8, grass: [[0x91, 0xBD, 0x59]] },
+  FOREST: { names: ['forest'], temperature: 0.7, grass: [[0x79, 0xC0, 0x5A]] },
+  FLOWER_FOREST: { names: ['flower_forest'], temperature: 0.7, grass: [[0x79, 0xC0, 0x5A]] },
+  SWAMP: { names: ['swamp'], temperature: 0.8, grass: [[0x6A, 0x70, 0x39], [0x4C, 0x76, 0x3C]] },
+  JUNGLE: { names: ['jungle', 'bamboo_jungle'], temperature: 0.95, grass: [[0x59, 0xC9, 0x3C]] },
+  TAIGA: { names: ['taiga', 'old_growth_spruce_taiga'], temperature: 0.25, grass: [[0x86, 0xB7, 0x83]] },
+  SAVANNA: { names: ['savanna', 'savanna_plateau', 'windswept_savanna'], temperature: 2, dry: true, grass: [[0xBF, 0xB7, 0x55]] },
+  DESERT: { names: ['desert'], temperature: 2, dry: true, grass: [[0xBF, 0xB7, 0x55]] },
+  BEACH: { names: ['beach'], temperature: 0.8, grass: [[0x91, 0xBD, 0x59]] },
+  OCEAN: { names: ['ocean', 'deep_ocean', 'cold_ocean', 'deep_cold_ocean', 'lukewarm_ocean', 'warm_ocean'], temperature: 0.5, grass: [[0x8E, 0xB9, 0x71]] },
+  RIVER: { names: ['river'], temperature: 0.5, grass: [[0x8E, 0xB9, 0x71]] },
+  MOUNTAINS: { names: ['windswept_hills', 'windswept_forest', 'windswept_gravelly_hills'], temperature: 0.2, grass: [[0x8A, 0xB6, 0x89]] },
+  SNOW: { names: ['snowy_plains', 'ice_spikes'], temperature: 0, grass: [[0x80, 0xB4, 0x97]] },
+}
+
+const SNOW_TEMPERATURE = 0.15
+/** Above this height it gets colder by `COOLING` a block, give or take `HEIGHT_NOISE` blocks (https://minecraft.wiki/w/Biome#Temperature). */
+const COOLING_FROM_Y = 80
+const COOLING = 0.00125
+const HEIGHT_NOISE = 8
+
+/** What falls on ground of this height in Java Edition, or `undefined` where its noise decides. */
+const precipitationAt = ({ temperature, dry }: Climate, groundY: number): 'rain' | 'snow' | 'none' | undefined => {
+  if (dry === true) return 'none'
+  if (temperature < SNOW_TEMPERATURE) return 'snow'
+  const snowLine = COOLING_FROM_Y + (temperature - SNOW_TEMPERATURE) / COOLING
+  if (Math.abs(groundY - snowLine) <= HEIGHT_NOISE) return undefined
+  return groundY > snowLine ? 'snow' : 'rain'
+}
+
+const EXACT_SEARCH_CHUNKS = 400
+type Site = { readonly x: number; readonly z: number; readonly groundY: number }
+const sites = new Map<BiomeType, Site>()
+/** The middle of the nearest chunk that stores one of the biome's own names, on ground where Java Edition's weather is certain. */
+const siteOf = (biome: BiomeType): Site => {
+  const known = sites.get(biome)
+  if (known !== undefined) return known
+  const climate = CLIMATES[biome]
+  const seen = new Set<string>()
+  let tried = 0
+  for (const [cx, cz] of rings(BIOME_SEARCH_CHUNKS)) {
+    const [x, z] = [cx * CHUNK + 8, cz * CHUNK + 8]
+    if (biomeOf(x, z) !== biome) continue
+    if (tried >= EXACT_SEARCH_CHUNKS) break
+    tried += 1
+    const name = String(biomeAt(chunkAt('overworld', cx, cz), LocalAxis(8), LocalAxis(8)))
+    seen.add(name)
+    const groundY = Math.max(surfaceHeightAt(SEED, BlockAxis(x), BlockAxis(z)), DEFAULT_TERRAIN_LEVELS.seaLevel)
+    if (!climate.names.includes(name) || precipitationAt(climate, groundY) === undefined) continue
+    const site = { x, z, groundY }
+    sites.set(biome, site)
+    return site
+  }
+  throw new Error(`none of ${String(tried)} chunks of ${biome} is ${climate.names.join(' or ')}; they are ${[...seen].join(', ')}`)
+}
+
+/** Opens a world whose player stands on a square of `block` that reaches `reach` blocks from the middle of the site. */
+const standAt = async (page: Page, site: Site, floorY: number, block: BlockType, reach: number, scene: Partial<SessionState>): Promise<void> => {
+  const base = readFixture('F01')
+  const { state } = savedWorld(base.records, base.sessionId)
+  const span = Array.from({ length: 2 * reach + 1 }, (_, index) => index - reach)
+  await openScene(page, 'F01', {
+    blocks: span.flatMap((dx) => span.map((dz) => ({ dimension: 'overworld' as const, at: { x: site.x + dx, y: floorY, z: site.z + dz }, block }))),
+    state: {
+      time: { ...state.time, ticks: 6000 },
+      player: { feetPosition: { x: site.x + 0.5, y: floorY + 1, z: site.z + 0.5 }, yawRadians: 0, pitchRadians: 0 } as SessionState['player'],
+      ...scene,
+    },
+  })
+  await waitForWorld(page)
+}
+
+const GRASS_Y = 200
+/** Left of the crosshair and clear of the hand and the HUD. */
+const GRASS_CLIP = { x: 400, y: 280, width: 160, height: 160 }
+type Tint = readonly [redToGreen: number, blueToGreen: number]
+const tintOf = ([red, green, blue]: Colour): Tint => [Math.log(red / green), Math.log(blue / green)]
+const between = (from: Tint, to: Tint): Tint => [to[0] - from[0], to[1] - from[1]]
+const sizeOf = (tint: Tint): number => Math.hypot(...tint)
+
+/** The mean colour of grass seen from above at noon, high over the biome. */
+const grassSeenIn = async (page: Page, biome: BiomeType): Promise<Colour> => {
+  await standAt(page, siteOf(biome), GRASS_Y, 'grass_block', 3, { weather: { weather: 'clear', remainingSecs: 6000 } })
+  await lockPointer(page)
+  await lookAt(page, 0, -Math.PI / 2 + 0.01)
+  const pixels = await readPixels(page, GRASS_CLIP)
+  const mean = (channel: number): number =>
+    pixels.reduce((sum, value, index) => index % 4 === channel ? sum + value : sum, 0) / (pixels.length / 4)
+  return [mean(0), mean(1), mean(2)]
+}
+
+/** Half the smallest difference from plains that a biome with a colour of its own has: an ocean's. */
+const SAME_TINT = 0.13
 
 for (const biome of BIOMES) {
   const tag = { tag: '@catalog:t2/G-12' }
@@ -187,8 +304,31 @@ for (const biome of BIOMES) {
     expect([...spawned].sort()).toEqual([...ANIMALS[biome]].sort())
   })
 
-  test(`t2/G-12 ${biome} rain or snow, and colour`, tag, () => {
-    test.skip(true, 'not checked: the game keeps one weather for the whole world and gives grass and leaves one colour, so nothing differs by biome')
+  test(`t2/G-12 ${biome} has its own rain or snow`, tag, async ({ page }) => {
+    const site = siteOf(biome)
+    await standAt(page, site, site.groundY, 'stone', 0, { weather: { weather: 'rain', remainingSecs: 6000 } })
+    // The second answer comes after a whole frame in the loaded world.
+    await callQa(page, 'gameplay.snapshot')
+    const { weather } = await callQa<{ readonly weather: { readonly weather: string } }>(page, 'gameplay.snapshot')
+    expect(weather.weather).toBe('rain')
+    const canvas = page.locator('#game-canvas')
+    const expected = precipitationAt(CLIMATES[biome], site.groundY)
+    expect(await canvas.getAttribute('data-weather-precipitation'), `at ${JSON.stringify(site)}`).toBe(expected)
+    const particles = Number(await canvas.getAttribute('data-weather-particles'))
+    if (expected === 'none') expect(particles).toBe(0)
+    else expect(particles).toBeGreaterThan(0)
+  })
+
+  test(`t2/G-12 ${biome} has its own grass colour`, tag, async ({ page }) => {
+    const reference: BiomeType = biome === 'PLAINS' ? 'JUNGLE' : 'PLAINS'
+    const from = tintOf(await grassSeenIn(page, reference))
+    const seen = between(from, tintOf(await grassSeenIn(page, biome)))
+    const wanted = CLIMATES[biome].grass.map((colour) => between(tintOf(CLIMATES[reference].grass[0]!), tintOf(colour)))
+    // The texture and the light are the same in both pictures, so only the biome's tint can move the colour.
+    const right = wanted.some((tint) => sizeOf(tint) === 0
+      ? sizeOf(seen) < SAME_TINT
+      : sizeOf(between(tint, seen)) < sizeOf(seen))
+    expect(right, `from ${reference} the colour moves by ${seen.join(', ')} and not by ${wanted.map((tint) => tint.join(', ')).join(' or ')}`).toBe(true)
   })
 }
 
@@ -234,19 +374,34 @@ const WITH_LOOT = new Set<NaturalStructureKind>([
   'ancient-city', 'buried-treasure', 'trial-chambers', 'woodland-mansion', 'desert-pyramid', 'igloo', 'jungle-pyramid', 'mineshaft',
   'ocean-ruin', 'pillager-outpost', 'shipwreck', 'stronghold', 'village', 'ruined-nether-portal', 'nether-fortress', 'bastion-remnant', 'end-city',
 ])
-/** Java Edition's inhabitants that belong to the building itself. */
+/**
+ * Java Edition's inhabitants that belong to the building itself: placed with it, or from its spawners
+ * (https://minecraft.wiki/w/Structure and the page of each structure).
+ */
 const INHABITANTS: Partial<Record<NaturalStructureKind, ReadonlyArray<string>>> = {
   village: ['villager'],
   'pillager-outpost': ['pillager'],
   'ocean-monument': ['guardian', 'elder_guardian'],
+  'ocean-ruin': ['drowned'],
   'swamp-hut': ['witch'],
   'woodland-mansion': ['vindicator', 'evoker'],
   stronghold: ['silverfish'],
   mineshaft: ['cave_spider'],
-  igloo: ['villager', 'zombie-villager'],
-  'nether-fortress': ['blaze', 'wither-skeleton'],
-  'bastion-remnant': ['piglin', 'piglin-brute'],
+  igloo: ['villager', 'zombie_villager'],
+  'nether-fortress': ['blaze', 'wither_skeleton'],
+  'bastion-remnant': ['piglin', 'piglin_brute'],
   'end-city': ['shulker'],
+  'trial-chambers': ['breeze', 'husk', 'spider', 'zombie', 'bogged', 'skeleton', 'stray', 'cave_spider', 'silverfish', 'slime'],
+}
+/** Mobs of the world at large appear at least 24 blocks from the player; a few more may be walked before the first look. */
+const OWN_MOB_DISTANCE = 20
+/** Longer than the two rounds of a spawner. */
+const SPAWN_WATCH_MS = 45_000
+
+type Vec = { readonly x: number; readonly y: number; readonly z: number }
+type Residents = {
+  readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly feetPosition: Vec }>
+  readonly villagers: ReadonlyArray<{ readonly id: string; readonly feetPosition: Vec }>
 }
 
 const KINDS = (Object.keys(NATURAL_STRUCTURE_GRID) as ReadonlyArray<NaturalStructureKind>)
@@ -310,14 +465,43 @@ for (const kind of KINDS) {
     expect(await contents()).toEqual(first)
   })
 
-  test(`t2/G-13 ${kind} has its inhabitants`, tag, () => {
-    noPageOpened()
+  test(`t2/G-13 ${kind} has its inhabitants`, tag, async ({ page }) => {
     const expected = INHABITANTS[kind]
     test.skip(expected === undefined, 'not checked: no mob belongs to this building in Java Edition')
     const plans = structures(kind)
     test.skip(plans.length === 0, 'not checked: no structure of this kind was found')
-    const seen = new Set(plans.flatMap((plan) => plan.markers.flatMap((marker) =>
-      marker.kind === 'entity-spawn' || marker.kind === 'spawner' ? [String(marker.entity)] : [])))
-    expect(expected!.some((mob) => seen.has(mob)), `one of ${expected!.join(', ')}; found ${[...seen].join(', ') || 'none'}`).toBe(true)
+    const base = readFixture('F01')
+    const { state } = savedWorld(base.records, base.sessionId)
+    const seen = new Map<string, string>()
+    let home: string | undefined
+    for (const plan of plans) {
+      const { minX, maxX, minY, minZ, maxZ } = plan.bounds
+      const stand: Vec = plan.markers.find((marker) => marker.kind === 'spawner')
+        ?? plan.markers.find((marker) => marker.kind === 'entity-spawn')
+        ?? { x: Math.floor((minX + maxX) / 2), y: minY + 1, z: Math.floor((minZ + maxZ) / 2) }
+      await openScene(page, 'F01', {
+        state: {
+          dimension,
+          player: { feetPosition: { x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 }, yawRadians: 0, pitchRadians: 0 },
+          vitals: state.vitals,
+        } as Partial<SessionState>,
+      })
+      await waitForWorld(page)
+      const known = new Set<string>()
+      const deadline = Date.now() + SPAWN_WATCH_MS
+      while (home === undefined && Date.now() < deadline) {
+        const { entities, villagers } = await callQa<Residents>(page, 'gameplay.snapshot')
+        for (const { id, kind: mob, feetPosition: at } of [...villagers.map((villager) => ({ ...villager, kind: 'villager' })), ...entities]) {
+          if (known.has(`${mob} ${id}`)) continue
+          known.add(`${mob} ${id}`)
+          const distance = Math.hypot(at.x - stand.x, at.y - stand.y, at.z - stand.z)
+          seen.set(mob, `${mob} ${distance.toFixed(0)} blocks away`)
+          if (expected!.includes(mob) && distance <= OWN_MOB_DISTANCE) home = mob
+        }
+        await page.waitForTimeout(250)
+      }
+      if (home !== undefined) break
+    }
+    expect(home, `one of ${expected!.join(', ')} in ${String(plans.length)} structures; seen ${[...seen.values()].join(', ') || 'nothing'}`).toBeDefined()
   })
 }

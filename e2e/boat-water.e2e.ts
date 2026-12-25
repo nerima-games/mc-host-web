@@ -202,9 +202,8 @@ test('a boat placed on open water is driven by the real vehicle service and fram
   const yawAfter = steered.boat?.yawRadians
   expect(yawAfter).not.toBeUndefined()
   console.log(`boat steering: yaw ${String(yawBefore)} -> ${String(yawAfter)}`)
-  if (yawBefore !== undefined && yawAfter !== undefined) {
-    expect(Math.abs(yawAfter - yawBefore)).toBeGreaterThan(0.05)
-  }
+  if (yawBefore === undefined || yawAfter === undefined) throw new Error('unreachable: asserted above')
+  expect(Math.abs(yawAfter - yawBefore)).toBeGreaterThan(0.05)
 
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])

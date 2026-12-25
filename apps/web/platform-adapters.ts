@@ -27,14 +27,10 @@ import {
   CHUNK_SHADER_UNIFORMS,
   createHeldToolRenderer,
   InputService,
-  makeProductionWorldRenderer as makeProductionRendererWithOptions,
   makeWorldRenderer as makeRendererWithOptions,
-  QUALITY_PRESETS,
-  type GraphicsQuality,
   type HeldToolViewEncoded,
   type TouchControlTarget,
   type ThreeBufferGeometry,
-  type ThreeInstancedBufferGeometry,
   type ThreeMaterial,
   type WorldRenderer,
 } from '@nerima-games/mc-render'
@@ -50,6 +46,9 @@ import {
   type PlacementAudioLatch,
 } from './audio-runtime'
 import { makeHostAudioRuntime } from './entrypoints/host-audio-runtime'
+import { createHostGraphicsQuality, type HostGraphicsQuality } from './entrypoints/host-graphics-quality'
+import { makeHostPostProcessing, type PostProcessingObservation } from './entrypoints/host-post-processing'
+import { createProductionRenderer } from './entrypoints/host-production-renderer'
 import {
   AMBIENT_LOOP_DURATION_SECS,
   CENTERED_PAN,
@@ -67,6 +66,7 @@ import { createHostSky, drawAfterSky, type SkyTime } from './host-sky'
 import { hostStorageLayer, type HostStorage } from './host-storage'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
+import { loadSessionRecipes, type SessionRecipes } from './recipe-packs'
 import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
@@ -147,6 +147,7 @@ export type PlatformAdapters = {
   // the defaults, and the host must warn the player before a change replaces
   // the stored record.
   readonly playerSettingsLoadFailure: PlayerSettingsPersistenceError | undefined
+  readonly sessionRecipes: SessionRecipes
   readonly settingsWrites: SettingsWriteQueue
   readonly setReadAudioListener: (listener: () => Vec3) => void
   readonly setReadFovScale: (read: () => number) => void
@@ -174,7 +175,8 @@ export type PlatformAdapters = {
   readonly redstoneContext: Context.Context<RedstoneWorldRuntime>
   readonly atlasTexture: THREE.DataTexture
   readonly softwareRenderer: boolean
-  readonly renderQuality: GraphicsQuality | undefined
+  readonly graphicsQuality: HostGraphicsQuality
+  readonly observePostProcessing: () => PostProcessingObservation
   readonly worldRenderer: WorldRenderer
   readonly advanceRenderFrame: (frame: RenderFrameInput) => Effect.Effect<void>
   readonly bindDebugOverlayToggle: (toggle: () => void) => () => void
@@ -283,6 +285,7 @@ export const makePlatformAdapters = async (deps: {
   if (Result.isFailure(opened)) {
     throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
   }
+  const sessionRecipes = await runStorage(Effect.provide(loadSessionRecipes({ multiplayer }), storageContext))
   const loadedSession = Option.map(opened.success, ({ head }) => head)
   const liveRevision = openedLiveRevision(opened.success)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
@@ -401,18 +404,9 @@ export const makePlatformAdapters = async (deps: {
   const glContextAttributes: WebGLContextAttributes = { antialias: false }
   const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
   const webGlAvailable = glContext !== null
-  // mc-render 0.3.0's post-processing chain (GTAO/SSAO, bloom via the
-  // composite pass, SMAA) is newly wired into `makeProductionWorldRenderer`,
-  // which defaults to `QUALITY_PRESETS.high` whenever the caller does not pass
-  // a `quality`. Those passes are calibrated for a hardware rasterizer; on
-  // SwiftShader (this repository's headless CI target), measured with
-  // `QUALITY_PRESETS.low` instead, per-frame GPU command-processing time drops
-  // by roughly 15% at an identical chunk/geometry count. That is a real but
-  // PARTIAL fix for the SwiftShader sub-8-FPS failures — so this is necessary
-  // but not sufficient. `WEBGL_debug_renderer_info` is the standard way to tell
-  // a software rasterizer from a real GPU; fall back to `QUALITY_PRESETS.low`
-  // there, and leave real hardware-accelerated players on the default `high`
-  // preset untouched.
+  // The effects of the higher presets are calibrated for a hardware rasterizer,
+  // so a software one starts on `low`. `WEBGL_debug_renderer_info` is the
+  // standard way to tell the two apart.
   const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRenderingContext | null): boolean => {
     if (context === null) return false
     const info = context.getExtension('WEBGL_debug_renderer_info')
@@ -423,8 +417,15 @@ export const makePlatformAdapters = async (deps: {
   // Read once and reused below for the streamed chunk radius: both fall back
   // together on the same software-rasterizer signal.
   const softwareRenderer = isSoftwareRenderer(glContext)
-  const renderQuality = softwareRenderer ? QUALITY_PRESETS.low : undefined
-  canvas.setAttribute('data-render-quality', renderQuality === undefined ? 'high' : 'low')
+  const graphicsQuality = createHostGraphicsQuality(softwareRenderer, playerSettings, (preset, adaptive) => {
+    canvas.setAttribute('data-render-quality', preset)
+    canvas.setAttribute('data-adaptive-quality', adaptive ? 'on' : 'off')
+  })
+  const postProcessing = makeHostPostProcessing({
+    getQuality: graphicsQuality.quality,
+    // A collapsed canvas has no size, and a render target needs one.
+    getViewport: () => ({ width: Math.max(1, canvas.clientWidth), height: Math.max(1, canvas.clientHeight) }),
+  })
   // Pinned for the reason the world renderer's type arguments are, above.
   const heldTool = createHeldToolRenderer<
     THREE.Texture,
@@ -486,31 +487,17 @@ export const makePlatformAdapters = async (deps: {
       }))),
     })),
   )
-  const makeProductionWorldRenderer = <C, G extends ThreeBufferGeometry, _M extends THREE.MeshBasicMaterial, I extends ThreeInstancedBufferGeometry, S extends ThreeMaterial>(
-    ...args: Parameters<typeof makeProductionRendererWithOptions<C, G, THREE.MeshBasicMaterial, I, S>>
-  ) => withHeldTool(makeProductionRendererWithOptions<C, G, THREE.MeshBasicMaterial, I, S>(args[0], args[1], args[2], args[3], {
-    ...args[4],
-    ...(itemIconAtlas === undefined ? {} : { itemIconAtlasTexture: itemIconAtlas }),
-    readFovScale: () => readFovScale(),
-    beforeDraw,
-  }))
   const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
     ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
   ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw }))
   const productionRenderer = webGlAvailable
-    ? await Effect.runPromise(makeProductionWorldRenderer<
-      HTMLCanvasElement,
-      THREE.BufferGeometry,
-      THREE.MeshBasicMaterial,
-      THREE.InstancedBufferGeometry,
-      THREE.ShaderMaterial
-    >(
-      THREE,
-      canvas,
-      { width: canvas.clientWidth, height: canvas.clientHeight },
-      atlasTexture,
-      { dimension: initialDimension },
-    ))
+    ? await createProductionRenderer(canvas, atlasTexture, {
+      dimension: initialDimension,
+      postProcessing: postProcessing.factory,
+      ...(itemIconAtlas === undefined ? {} : { itemIconAtlasTexture: itemIconAtlas }),
+      readFovScale: () => readFovScale(),
+      beforeDraw,
+    }, withHeldTool)
     : undefined
   const worldRenderer: WorldRenderer = productionRenderer ?? await Effect.runPromise(
     makeWorldRenderer<HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial>(
@@ -524,6 +511,7 @@ export const makePlatformAdapters = async (deps: {
   let previousFrameSecs: number | undefined
   const advanceRenderFrame = ({ nowSecs, camera, timeOfDay, moonPhase, dimension }: RenderFrameInput): Effect.Effect<void> =>
     Effect.suspend(() => {
+      graphicsQuality.observeFrame(nowSecs)
       if (productionRenderer === undefined) return Effect.void
       const deltaSecs = previousFrameSecs === undefined ? 0 : Math.max(0, nowSecs - previousFrameSecs)
       previousFrameSecs = nowSecs
@@ -562,6 +550,7 @@ export const makePlatformAdapters = async (deps: {
     runStorage,
     playerSettings,
     playerSettingsLoadFailure,
+    sessionRecipes,
     settingsWrites,
     setReadAudioListener: (listener: () => Vec3): void => { readAudioListener = listener },
     setReadFovScale: (read: () => number): void => { readFovScale = read },
@@ -587,7 +576,8 @@ export const makePlatformAdapters = async (deps: {
     redstoneContext,
     atlasTexture,
     softwareRenderer,
-    renderQuality,
+    graphicsQuality,
+    observePostProcessing: postProcessing.observe,
     worldRenderer,
     advanceRenderFrame,
     bindDebugOverlayToggle,
