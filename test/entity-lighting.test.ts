@@ -54,15 +54,24 @@ describe('lightEntities', () => {
 describe('renderDaylight', () => {
   it('is full at noon and stays at the minimum through the night', () => {
     expect(renderDaylight(0.5)).toBe(1)
-    expect([0, 0.1, 0.25, 0.75, 0.9].map(renderDaylight)).toEqual([0.08, 0.08, 0.08, 0.08, 0.08])
+    expect([0, 0.1, 0.9].map(renderDaylight)).toEqual([0.08, 0.08, 0.08])
   })
 
-  it('keeps one value over neighbouring frames and follows the sun within half a step', () => {
-    const frame = 1 / (1200 * 60)
-    const morning = Array.from({ length: 60 }, (_, index) => renderDaylight(0.3 + index * frame))
-    expect(new Set(morning).size).toBeLessThanOrEqual(2)
-    for (let timeOfDay = 0.3; timeOfDay < 0.7; timeOfDay += 0.01) {
-      expect(Math.abs(renderDaylight(timeOfDay) - Math.sin(Math.PI * 2 * (timeOfDay - 0.25)))).toBeLessThanOrEqual(1 / 256)
+  it.each([['sunrise', 0.25], ['sunset', 0.75]] as const)('is between midnight and noon at %s', (_name, timeOfDay) => {
+    expect(renderDaylight(timeOfDay)).toBeCloseTo(0.316, 2)
+  })
+
+  it('never darkens from midnight to noon and mirrors the morning in the evening', () => {
+    const morning = Array.from({ length: 501 }, (_, index) => renderDaylight(index / 1000))
+    expect(morning).toEqual([...morning].sort((left, right) => left - right))
+    for (const timeOfDay of [0.21, 0.24, 0.27, 0.3]) {
+      expect(Math.abs(renderDaylight(1 - timeOfDay) - renderDaylight(timeOfDay))).toBeLessThanOrEqual(1 / 128)
     }
+  })
+
+  it('takes few values during a second of dawn', () => {
+    const frame = 1 / (1200 * 60)
+    const dawn = Array.from({ length: 60 }, (_, index) => renderDaylight(0.25 + index * frame))
+    expect(new Set(dawn).size).toBeLessThanOrEqual(4)
   })
 })

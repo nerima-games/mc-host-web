@@ -1,4 +1,4 @@
-import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, chunkCoordOfBlock, DimensionIdSchema, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, chunkCoordOfBlock, DimensionIdSchema, EntityId, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, SimulationTick, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import { addExperience as addVitalsExperience, ExperienceDelta, changed, emptyFurnaceState, UNCHANGED, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
@@ -31,6 +31,7 @@ import {
   DEFAULT_BLOCK_REACH,
   resolveBedSleep,
   targetedRightClickRoute,
+  useBrewingPotion,
   useBucket,
   type FishingRod,
   type FishingSession,
@@ -42,7 +43,7 @@ import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
 import { useAimedBlock } from './block-use'
-import { advanceEating, isFoodItem, startEating } from './eating'
+import { advanceEating, isDrinkableItem, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
@@ -78,6 +79,8 @@ import type { PersistedVillager } from '../session-persistence'
 /** Transitions kept per lamp or powered rail; a clocked one would otherwise grow its log without bound. */
 export const REDSTONE_LAMP_LOG_LIMIT = 8
 
+const PLAYER_AVATAR_ID = EntityId('mx-gameplay:player-avatar')
+
 type Dimension = import('../session-persistence').SessionState['dimension']
 type GameplayItemType = Parameters<typeof import('@nerima-games/mx-gameplay').isPlaceableItem>[0]
 
@@ -98,6 +101,7 @@ type TickGameplayFailure = Effect.Error<
   | ReturnType<H5cTickContext['services']['useEndFeature']>
   | ReturnType<H5cTickContext['services']['targetedBlock']>
   | ReturnType<H5cTickContext['services']['bucketTargetedBlock']>
+  | ReturnType<typeof useBrewingPotion>
   | ReturnType<typeof useBucket>
   | ReturnType<H5cTickContext['services']['redstoneContainerRuntime']['applyDropperTrigger']>
   | ReturnType<H5cTickContext['services']['fishingEnvironmentAt']>
@@ -214,7 +218,6 @@ export const runTickPostFrameGameplay = (
     pendingItemUses,
     pendingBlockUses,
     pendingBlockPlacements,
-    pendingWitherSummonChecks,
     leverStates,
     poweredRails,
     redstoneLampTransitionLog,
@@ -702,6 +705,9 @@ export const runTickPostFrameGameplay = (
       } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
         yield* context.services.heldItemUse.useBoneMeal
         shouldAttemptPlacement = false
+      } else if (selected !== undefined && multiplayer === undefined && isDrinkableItem(selected.item)) {
+        if (route?.kind !== 'door') state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
+        shouldAttemptPlacement = false
       } else if (selected !== undefined && isFoodItem(selected.item)) {
         const blockTarget = selected.item === 'potato'
           ? yield* resolveTargetedBlock(currentChunkStore, targeting)
@@ -866,7 +872,17 @@ export const runTickPostFrameGameplay = (
     deltaSecs,
   })
   state.eating.set(meal.eating)
-  if (meal.consumed !== undefined) {
+  if (meal.consumed !== undefined && isDrinkableItem(meal.consumed)) {
+    increment(h5aState.nextItemUseRequestId)
+    const requestId = `brewing-${String(h5aState.nextItemUseRequestId.get())}`
+    yield* useBrewingPotion(gameplayState, {
+      requestId,
+      actor: PLAYER_AVATAR_ID,
+      tick: SimulationTick(yield* Ref.get(gameplayState.tickCount)),
+      slotIndex: eatingSlot,
+    })
+    pendingItemUses.set(requestId, { kind: 'brewing', action: 'drink' })
+  } else if (meal.consumed !== undefined) {
     increment(h5aState.nextItemUseRequestId)
     const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
     yield* requestFoodUse(gameplayState, requestId, meal.consumed, yield* world.vitals.snapshot, {
@@ -908,6 +924,10 @@ export const runTickPostFrameGameplay = (
   }
   const confirmedPlacementItems: GameplayItemType[] = []
   const reservedPlacementItems: GameplayItemType[] = []
+  const confirmedSkulls: Array<{
+    readonly dimension: Dimension
+    readonly position: { readonly x: number; readonly y: number; readonly z: number }
+  }> = []
   for (const result of Effect.runSync(drainBlockPlacementResults(gameplayState))) {
     const pending = pendingBlockPlacements.get(result.requestId)
     pendingBlockPlacements.delete(result.requestId)
@@ -917,11 +937,7 @@ export const runTickPostFrameGameplay = (
     markSessionDirty()
     if (REDSTONE_PLACEMENT_ITEMS.has(pending.item)) h5aState.redstoneDirty.set(true)
     if (pending.item === 'wither_skeleton_skull') {
-      pendingWitherSummonChecks.push(pending as {
-        readonly dimension: Dimension
-        readonly item: 'wither_skeleton_skull'
-        readonly position: { readonly x: number; readonly y: number; readonly z: number }
-      })
+      confirmedSkulls.push(pending)
     }
   }
 
@@ -940,43 +956,29 @@ export const runTickPostFrameGameplay = (
         Effect.runSync(world.inventory.removeAt(h5aState.selectedHotbarIndex.get(), item, 1))
       }
     }
-    let summonCheckIndex = -1
-    for (let index = pendingWitherSummonChecks.length - 1; index >= 0; index -= 1) {
-      if (pendingWitherSummonChecks[index]?.item === item) {
-        summonCheckIndex = index
-        break
-      }
-    }
-    if (summonCheckIndex >= 0) {
-      const [pending] = pendingWitherSummonChecks.splice(summonCheckIndex, 1)
-      for (let index = pendingWitherSummonChecks.length - 1; index >= 0; index -= 1) {
-        if (pendingWitherSummonChecks[index]?.item === item) {
-          pendingWitherSummonChecks.splice(index, 1)
-        }
-      }
-      if (pending !== undefined) {
-        const context = dimensionContexts.get(pending.dimension)
-        const match = context === undefined ? undefined : yield* Effect.fromResult(matchRuntimeWitherSummon(
-          pending.position,
-          (cell) => {
-            const reading = Effect.runSync(context.chunkStore.getBlock(blockPosition(cell.x, cell.y, cell.z)))
-            return reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
-          },
-        ))
-        if (match !== undefined && context !== undefined) {
-          yield* writeBlocks(asDimensionId(pending.dimension), match.consumedBlocks.map((position) => ({
-            position: blockPosition(position.x, position.y, position.z),
-            block: Option.getOrThrow(blockIdOf('air')),
-          })))
-          h5bState.witherRuntimeState.set(yield* Effect.fromResult(summonRuntimeWither(
-            h5bState.witherRuntimeState.get(),
-            pending.dimension,
-            match.spawnPosition,
-          )))
-          markSessionDirty()
-        }
-      }
-    }
+  }
+  for (const pending of confirmedSkulls) {
+    const context = dimensionContexts.get(pending.dimension)
+    if (context === undefined) continue
+    const match = yield* Effect.fromResult(matchRuntimeWitherSummon(
+      pending.position,
+      (cell) => {
+        const reading = Effect.runSync(context.chunkStore.getBlock(blockPosition(cell.x, cell.y, cell.z)))
+        return reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
+      },
+    ))
+    if (match === undefined) continue
+    yield* writeBlocks(asDimensionId(pending.dimension), match.consumedBlocks.map((position) => ({
+      position: blockPosition(position.x, position.y, position.z),
+      block: Option.getOrThrow(blockIdOf('air')),
+    })))
+    h5bState.witherRuntimeState.set(yield* Effect.fromResult(summonRuntimeWither(
+      h5bState.witherRuntimeState.get(),
+      pending.dimension,
+      match.spawnPosition,
+    )))
+    markSessionDirty()
+    break
   }
   placementAudio.confirm([...consumedPlacements, ...confirmedPlacementItems])
   if (consumedPlacements.some((item) => REDSTONE_PLACEMENT_ITEMS.has(item))) {
