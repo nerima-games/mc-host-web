@@ -649,12 +649,12 @@
       }
 
       /* Without a width, `left: 50%` caps the shrink-to-fit panel at half the viewport. */
-      #inventory-root:has([data-screen="S09"]) {
+      #inventory-root:has(:is([data-screen="S08"], [data-screen="S09"], [data-screen="S10"], [data-screen="S17"], [data-screen="S21"], [data-screen="S22"], [data-screen="S27"], [data-screen="S31"])) {
         width: min(960px, calc(100vw - 24px));
       }
 
       /* mx-ui's work screens declare no panel background of their own. */
-      #inventory-root [data-screen="S09"] {
+      #inventory-root :is([data-screen="S08"], [data-screen="S09"], [data-screen="S10"], [data-screen="S17"], [data-screen="S21"], [data-screen="S22"], [data-screen="S27"], [data-screen="S31"]) {
         box-sizing: border-box;
         max-width: calc(100vw - 24px);
         max-height: calc(100vh - 24px);
@@ -670,8 +670,47 @@
       [data-mx-ui="work.legend"],
       [data-mx-ui="work.legendTouch"],
       /* The host cannot place a recipe into the grid. */
-      [data-mx-ui="recipe-book-place"] {
+      [data-mx-ui="recipe-book-place"],
+      /* A broken shulker box drops its contents here, which this text denies. */
+      [data-screen="S17"][data-screen-state="shulker"] [data-mx-ui="storage-description"] {
         display: none;
+      }
+
+      /* The recipe book is far longer than the inventory, so it scrolls beside it. Taking no
+         height of its own keeps it as tall as the inventory column. */
+      @media (min-width: 900px) {
+        [data-screen="S08"] {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+          align-content: start;
+          column-gap: 16px;
+        }
+
+        [data-screen="S08"] > * {
+          grid-column: 1;
+        }
+
+        [data-screen="S08"] > [data-mx-ui="recipe-book"] {
+          grid-column: 2;
+          grid-row: 1 / span 20;
+          height: 0;
+          min-height: 100%;
+          overflow-y: auto;
+        }
+      }
+
+      [data-mx-ui="recipe-book-entry"] {
+        padding: 6px 8px;
+        border: 1px solid #8b7854;
+      }
+
+      [data-mx-ui="recipe-book-entry"][data-recipe-state="uncraftable"] {
+        border-style: dashed;
+        background: rgba(0, 0, 0, 0.28);
+      }
+
+      [data-mx-ui="recipe-book-entry"][data-recipe-state="uncraftable"] [data-mx-ui="recipe-book-output"] {
+        color: var(--mx-ui-ink-muted);
       }
 
       /* mx-ui places a slot's tooltip absolutely just below the slot, so it covers

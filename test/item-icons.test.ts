@@ -93,7 +93,7 @@ describe('slot icons', () => {
   const openScreen = (mode: InventoryMode) => {
     const harness = createPlayerUiRuntimeHarness()
     harness.addPlayerStack(0, 'iron_sword', 1)
-    harness.state.activeChestContainer = { slots: [stack('torch', 2), ...Array.from({ length: 26 }, () => null)] }
+    harness.state.activeChestContainer = { kind: 'chest', slots: [stack('torch', 2), ...Array.from({ length: 26 }, () => null)] }
     harness.state.furnaceState = { ...Result.getOrThrow(emptyFurnaceState()), input: stack('sand') }
     harness.runtime.setInventoryOpen(true, mode)
     return harness.views

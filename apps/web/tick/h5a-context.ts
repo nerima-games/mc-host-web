@@ -119,7 +119,7 @@ export type H5aTickContext = {
   readonly handleLocalPlayerDeath: () => void
   readonly markSessionDirty: (change?: 'continuous') => void
   readonly syncTouchControls: () => void
-  readonly setInventoryOpen: (open: boolean, mode?: 'player') => void
+  readonly setInventoryOpen: (open: boolean, mode?: 'player' | 'creative') => void
   readonly setBrewingOpen: (open: boolean) => void
   readonly canvas: HTMLCanvasElement
   readonly bowInteractionLocked: () => boolean

@@ -14,8 +14,7 @@ const START_LEVEL = 10
 
 type Views = PlayerUiRuntimeHarness['views']
 
-const shownSlots = (view: Views['inventoryView' | 'chestView' | 'anvilView']): ReadonlyArray<SlotView> => {
-  const model: unknown = vi.mocked(view.render as (model: unknown) => void).mock.lastCall?.[0]
+const slotsIn = (model: unknown): ReadonlyArray<SlotView> => {
   const found: Array<SlotView> = []
   const visit = (value: unknown): void => {
     if (typeof value !== 'object' || value === null) return
@@ -25,7 +24,8 @@ const shownSlots = (view: Views['inventoryView' | 'chestView' | 'anvilView']): R
   visit(model)
   return found
 }
-const shownBooks = (view: Parameters<typeof shownSlots>[0]) => shownSlots(view)
+const shownBooks = (view: Views['inventoryView' | 'chestView' | 'machineView']) =>
+  slotsIn(vi.mocked(view.render as (model: unknown) => void).mock.lastCall?.[0])
   .filter(({ itemId }) => itemId === 'enchanted_book')
   .map(({ storedEnchantments }) => storedEnchantments)
 
@@ -47,15 +47,19 @@ describe('a book from a structure chest', () => {
     expect(shownBooks(harness.views.inventoryView)).toEqual([MENDING, MENDING])
   })
 
-  it('shows its effect in the chest and beside it', () => {
+  it.each([
+    ['chest', 27, 'chestView'],
+    ['hopper', 5, 'machineView'],
+    ['dispenser', 9, 'machineView'],
+  ] as const)('shows its effect in the %s and beside it', (kind, length, view) => {
     const harness = createPlayerUiRuntimeHarness()
     harness.state.activeChestId = 'overworld:1,64,1'
-    harness.state.activeChestContainer = { slots: Array.from({ length: 27 }, (_, slot) => slot === 3 ? mendingBook() : null) }
+    harness.state.activeChestContainer = { kind, slots: Array.from({ length }, (_, slot) => slot === 3 ? mendingBook() : null) }
     put(harness, { 5: mendingBook() })
 
     harness.runtime.setInventoryOpen(true, 'chest')
 
-    expect(shownBooks(harness.views.chestView)).toEqual([MENDING, MENDING])
+    expect(shownBooks(harness.views[view])).toEqual([MENDING, MENDING])
   })
 })
 
@@ -88,7 +92,7 @@ describe('a book on the anvil', () => {
     return {
       harness,
       restoreVitalsAtExperience,
-      shown: shownSlots(harness.views.anvilView),
+      shown: slotsIn(vi.mocked(harness.views.anvilView.render).mock.lastCall?.[0].anvil),
       apply: () => harness.elements.inventoryParent.dispatch('click', output),
       slots: () => harness.state.storage.inventory.slots,
     }
@@ -119,7 +123,7 @@ describe('a book on the anvil', () => {
       { itemId: 'diamond_pickaxe', enchantments: EFFICIENCY, storedEnchantments: undefined },
     ])
     expect(anvil.harness.views.anvilView.render).toHaveBeenLastCalledWith(
-      expect.objectContaining({ levelCost: 2, rejectionReason: undefined }),
+      expect.objectContaining({ anvil: expect.objectContaining({ levelCost: 2, rejectionReason: undefined }) }),
       expect.anything(),
     )
 
@@ -137,6 +141,23 @@ describe('a book on the anvil', () => {
     expect(anvil.restoreVitalsAtExperience).toHaveBeenCalledWith(totalExperienceAtLevel(ExperienceLevel(START_LEVEL - 2)))
     expect(anvil.harness.context.setAnvilStatus).toHaveBeenLastCalledWith('Item enchanted')
     expect(anvil.harness.context.markSessionDirty).toHaveBeenCalled()
+  })
+
+  it('does not call a book it can use an invalid combination', () => {
+    const anvil = openAnvil({
+      stacks: { 0: pickaxe(), 5: efficiencyBook() },
+      prepare: (harness) => {
+        harness.context.enchantedItems.set('0', {
+          item: 'iron_pickaxe', durability: null, enchantments: [{ id: 'efficiency', level: EnchantmentLevel(3) }],
+        })
+      },
+    })
+
+    expect(anvil.shown.map(({ itemId }) => itemId)).toContain('enchanted_book')
+    expect(anvil.harness.views.anvilView.render).toHaveBeenLastCalledWith(
+      expect.objectContaining({ invalidCombination: false }),
+      expect.anything(),
+    )
   })
 
   it('adds its effect to another book', () => {

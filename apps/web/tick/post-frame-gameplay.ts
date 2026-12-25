@@ -228,6 +228,7 @@ export const runTickPostFrameGameplay = (
   const {
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,
@@ -1027,7 +1028,8 @@ export const runTickPostFrameGameplay = (
     for (const transition of Effect.runSync(redstoneRuntime.drainPistonTransitions)) {
       applyPoweredPistonTransition(transition)
     }
-    for (const event of Effect.runSync(redstoneRuntime.drainTriggerEvents)) {
+    const triggerEvents = Effect.runSync(redstoneRuntime.drainTriggerEvents)
+    for (const event of triggerEvents) {
       canvas.setAttribute(
         'data-redstone-trigger',
         `${event.kind}:${event.dimension}:${event.position.x},${event.position.y},${event.position.z}`,
@@ -1039,8 +1041,13 @@ export const runTickPostFrameGameplay = (
       }
       markSessionDirty()
     }
-    for (const event of Effect.runSync(redstoneRuntime.drainHopperTransferEvents)) {
-      applyHopperTransfer(event.dimension as Dimension, event.position)
+    const hopperEvents = Effect.runSync(redstoneRuntime.drainHopperTransferEvents)
+    for (const event of hopperEvents) {
+      observeHopper(event.dimension as Dimension, event.position, event.powered)
+      if (!event.powered) applyHopperTransfer(event.dimension as Dimension, event.position)
+    }
+    if (triggerEvents.length + hopperEvents.length > 0 && h5aState.inventoryOpen.get() && inventoryMode() === 'chest') {
+      renderPlayerUi()
     }
     for (const transition of Effect.runSync(redstoneRuntime.drainPoweredComponentTransitions)) {
       const context = dimensionContexts.get(transition.dimension as Dimension)

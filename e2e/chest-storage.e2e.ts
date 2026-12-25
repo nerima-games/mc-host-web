@@ -70,7 +70,7 @@ test('moves, persists, and spills chest contents', { tag: CATALOG_TAGS.concat('@
     .click()
   await chest.locator('[data-region="chest"] [data-interaction-slot="0"]').click()
 
-  await expect(chest.getByText('Moved 1 oak_log')).toBeVisible()
+  await expect(chest.getByText('Moved 1 オークの原木')).toBeVisible()
   let snapshot = await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')
   expect(snapshot.containerStorage.containers).toHaveLength(1)
   expect(snapshot.containerStorage.containers[0]?.id).toMatch(/^overworld:/)
@@ -177,7 +177,7 @@ test('moves chest item metadata without merging incompatible stacks', { tag: CAT
   expect(snapshot.itemMetadata.customNames[containerKey]).toBe('Silk Runner')
 
   await chest.locator('[data-region="player-hotbar"] [data-interaction-slot="1"]').click()
-  await expect(chest.getByText('Moved 1 diamond_pickaxe')).toBeVisible()
+  await expect(chest.getByText('Moved 1 ダイヤモンドのつるはし')).toBeVisible()
 
   snapshot = await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')
   expect(snapshot.containerStorage.containers[0]?.slots[0]).toBeNull()
