@@ -2116,8 +2116,10 @@ describe('tick post-frame processing', () => {
 
     const targetAfter = Effect.runSync(world.entities.find(target.id))
     expect(targetAfter?.healthPoints).toBe(6)
-    expect(targetAfter?.feetPosition).toMatchObject({ x: 3.2, y: 64 })
-    expect(targetAfter?.feetPosition.z).toBeCloseTo(-0.4, 12)
+    expect(targetAfter?.feetPosition).toEqual(target.feetPosition)
+    expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingMobKnockbacks))).toEqual([
+      { id: target.id, direction: { _tag: 'Away', x: 0.6, z: 0.8 }, distance: 2 },
+    ])
     expect(harness.sessionDirtyCount()).toBe(1)
   })
 

@@ -1,9 +1,9 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
-import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
+import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
 import { playAudioEvent } from '../audio-runtime'
@@ -881,20 +881,11 @@ export const runTickPostFrame = (
         Effect.runSync(resolveBowHits(entityManager, [{ id: target.id, damage: impact.damage }]))
         const horizontalSpeed = Math.hypot(impact.velocity.x, impact.velocity.z)
         if (horizontalSpeed > 0 && impact.knockback > 0) {
-          Effect.runSync(world.entities.sweep((entity) => ({
-            transition: entity.id === target.id
-              ? changed({
-                feetPosition: position(
-                  PositionAxis(entity.feetPosition.x + impact.velocity.x / horizontalSpeed * impact.knockback),
-                  entity.feetPosition.y,
-                  PositionAxis(entity.feetPosition.z + impact.velocity.z / horizontalSpeed * impact.knockback),
-                ),
-                healthPoints: entity.healthPoints,
-                behaviour: entity.behaviour,
-              })
-              : UNCHANGED,
-            emit: undefined,
-          })))
+          yield* requestMobKnockback(gameplayState, {
+            id: target.id,
+            direction: { _tag: 'Away', x: impact.velocity.x / horizontalSpeed, z: impact.velocity.z / horizontalSpeed },
+            distance: BlockLength(impact.knockback),
+          })
         }
         markSessionDirty()
       }
