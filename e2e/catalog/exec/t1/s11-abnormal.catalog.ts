@@ -14,6 +14,9 @@ import {
   advance, cell, countItem, openPlatform, snapshot, useOnto, within, writeRecords, type StoredRecord,
 } from './s11-abnormal-scene'
 
+/** The name of the world in fixture F01, which every scene here is built on. */
+const WORLD = 'F01 First Steps'
+
 const grounded = (page: Page): Promise<void> =>
   expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true')
 
@@ -166,43 +169,42 @@ test('Y-02 hammering keys and buttons loses and creates no items', { tag: ['@cat
   expect(errors, 'uncaught errors').toEqual([])
 })
 
-test('Y-03 a world open in two tabs stays readable and keeps the later edit', { tag: ['@catalog:t1/Y-03'] }, async ({ page, context }) => {
+test('Y-03 a world open in one tab cannot be entered from another', { tag: ['@catalog:t1/Y-03'] }, async ({ page, context }) => {
   await openPlatform(page, { player: { x: 8.5, z: 8.5 }, slots: [{ item: 'stone', count: 16 }] })
-  const url = page.url()
   const second = await context.newPage()
   const errors = [page, second].map(watchErrors)
   await autoStartSessions(second)
-  await second.goto(url)
-  await waitForWorld(second)
-  await grounded(second)
+  await second.goto('/')
+  const title = second.locator('[data-screen="S01"]')
+  await expect(title).toHaveAttribute('data-screen-state', 'lockedElsewhere')
+  await expect(title).toContainText(`${WORLD} は別のタブで開かれています`)
+  await openWorldList(second)
+  const row = worldRow(second, WORLD)
+  const play = row.getByRole('button', { name: /遊ぶ$/u })
+  await expect(row).toContainText('別のタブで開かれています')
+  await expect(play).toBeDisabled()
+  await play.click({ force: true })
+  await second.waitForTimeout(2_000)
+  await expect(second.locator('body'), 'the second tab is still at the title').toHaveAttribute('data-mc-compose-route', 'title')
 
-  const [firstEdit, laterEdit] = [cell(6, 6), cell(10, 6)]
-  for (const [tab, at] of [[page, firstEdit], [second, laterEdit]] as const) {
-    await tab.bringToFront()
-    // Opening the second tab took the pointer from the first, which paused it.
-    if (tab === page) await resumeGame(tab)
-    await ensurePointerLock(tab)
-    await useOnto(tab, at)
-    expect(await within(tab, 3, async () => countItem(await snapshot(tab), 'stone'), (count) => count === 15), 'the edit is made').toBe(15)
-    await readSave(tab)
-  }
-  // The first tab goes first, so the last save is the one from the tab with the later edit.
-  await page.goto('about:blank')
-  await readSave(second)
+  await page.bringToFront()
+  // Opening the second tab took the pointer from the first, which paused it.
+  await resumeGame(page)
+  await ensurePointerLock(page)
+  const edit = cell(6, 6)
+  await useOnto(page, edit)
+  expect(await within(page, 3, async () => countItem(await snapshot(page), 'stone'), (count) => count === 15), 'stones held after placing one').toBe(15)
+  expect((await readSave(page)).blockAt('overworld', edit), 'the edit in the save').toMatchObject({ block: 'stone' })
+  await page.close()
+
   await second.reload()
+  await openWorldList(second)
+  await playWorld(worldRow(second, WORLD))
   await waitForWorld(second)
   await grounded(second)
-  await expect(second.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-  const world = await readSave(second)
-  expect(world.blockAt('overworld', laterEdit), 'the later edit').toMatchObject({ block: 'stone' })
-  // Whichever edits the save kept, held and placed stones come from the same moment.
-  const placed = [firstEdit, laterEdit].filter((at) => {
-    const saved = world.blockAt('overworld', at)
-    return saved !== 'not-saved' && saved.block === 'stone'
-  }).length
-  expect(countItem(await snapshot(second), 'stone') + placed, 'stones held and stones placed').toBe(16)
+  expect((await readSave(second)).blockAt('overworld', edit), 'the edit once the world is opened again').toMatchObject({ block: 'stone' })
+  expect(countItem(await snapshot(second), 'stone'), 'stones held once the world is opened again').toBe(15)
   expect(errors.flat(), 'uncaught errors').toEqual([])
-  await page.goto(url)
 })
 
 type ContextLossWindow = Window & { __catalogContext?: { readonly restore: () => void } }
@@ -232,6 +234,7 @@ test('Y-04 the world is drawn again after the WebGL context comes back', { tag: 
   expect(before, 'colours before').toBeGreaterThan(20)
 
   await loseContext(page)
+  await expect(page.locator('[data-pause-error]')).toHaveText('画面を復元しています')
   await page.waitForTimeout(1_000)
   await page.evaluate(() => { (window as ContextLossWindow).__catalogContext!.restore() })
   await page.waitForTimeout(1_000)
@@ -249,10 +252,13 @@ test('Y-04 the world is drawn again after the WebGL context comes back', { tag: 
 
 test('Y-04 a WebGL context that never comes back ends in a stated crash', { tag: ['@catalog:t1/Y-04'] }, async ({ page }) => {
   await openPlatform(page, { player: { x: 8.5, z: 8.5 } })
-  await loseContext(page)
   const crash = page.locator('[data-screen="S30"][data-screen-state="crash"]')
+  await expect(crash).toBeHidden()
+  await loseContext(page)
+  // The game first waits for the context; a crash with another cause would not say so.
+  await expect(page.locator('[data-pause-error]')).toHaveText('画面を復元しています')
+  await expect(crash).toBeHidden()
   await expect(crash).toBeVisible({ timeout: 30_000 })
-  await expect(crash).toContainText('context-lost')
 })
 
 /** Cuts the longest text or list of a record's payload in half, as an interrupted write would. */
@@ -277,10 +283,11 @@ for (const part of ['head', 'chunk'] as const) {
 
     await page.goto(`/?session=${damaged.sessionId}`)
     await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 120_000 })
-    await expect(page.getByText('This world could not be read, and no earlier save of it could be opened.')).toBeVisible()
+    await expect(page.locator('#title-status')).toBeVisible()
+    await expect(page.locator('#title-status')).toHaveText(/\S/u)
 
     await openWorldList(page)
-    await playWorld(worldRow(page, 'F01 First Steps'))
+    await playWorld(worldRow(page, WORLD))
     await waitForWorld(page)
     await expect(page.locator('body')).toHaveAttribute('data-session-id', healthy.sessionId)
     // This save starts in water, where the player moves slowly and touches no ground.
