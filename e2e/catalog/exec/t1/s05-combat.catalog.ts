@@ -260,7 +260,7 @@ test('I-03 a hit while falling does one and a half times the damage', { tag: ['@
     await openToStrike(page, { blocks: POCKET, slots, mob: SKELETON })
     const before = await mobHealth(page)
     const recording = record(page, 1.5)
-    await page.keyboard.press('Space')
+    await page.keyboard.down('Space')
     await page.evaluate(async (secs) => {
       let left: number | undefined
       let since: number | undefined
@@ -276,6 +276,7 @@ test('I-03 a hit while falling does one and a half times the damage', { tag: ['@
       }
     }, delay)
     await press(page)
+    await page.keyboard.up('Space')
     const samples = await recording
     const hit = samples.findIndex(({ mob }) => (mob?.health ?? 0) < before)
     const around = samples.slice(Math.max(0, hit - 2), hit + 1)
@@ -303,9 +304,16 @@ const thrown = async (page: Page, running: boolean, enchantments?: SlotSpec['enc
   if (running) {
     await page.keyboard.down('ControlLeft')
     await page.keyboard.down('KeyW')
-    await page.waitForFunction(async (z) => {
-      const result = await window.__NERIMA_GAMES_QA__!.dispatch('gameplay', 'snapshot', null)
-      return result._tag === 'Success' && (result.value as Snapshot).pose.feetPosition.z - z < 2.9
+    await page.evaluate(async (z) => {
+      let last: number | undefined
+      for (;;) {
+        const result = await window.__NERIMA_GAMES_QA__!.dispatch('gameplay', 'snapshot', null)
+        if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
+        const { pose, environmentalContact } = result.value as Snapshot
+        last ??= environmentalContact.simulationElapsedSecs + 3
+        if (pose.feetPosition.z - z < 2.9 || environmentalContact.simulationElapsedSecs >= last) return
+        await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
+      }
     }, at.z)
   }
   await press(page)
@@ -346,6 +354,8 @@ test('I-06 a raised shield stops hits from the front and not from behind', { tag
   const losses = async (raised: boolean, facing: boolean): Promise<ReadonlyArray<number>> => {
     await show(page, { blocks: LANE, from: LANE_END, yaw: facing ? 0 : Math.PI, slots: [{ item: 'shield' }], mob: ZOMBIE })
     await ensurePointerLock(page)
+    // A button pressed before the page hears that the pointer is locked is never counted as held.
+    await advance(page, 0.5)
     if (raised) await page.mouse.down({ button: 'right' })
     await until(page, ({ pose, entities }) => {
       const zombie = entities.find(({ id }) => id === 'target')
