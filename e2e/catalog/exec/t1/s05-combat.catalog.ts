@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import { EnchantmentLevel, type BlockType, type ItemType } from '@nerima-games/mc-kernel'
 import {
-  INVENTORY_SLOT_COUNT, durabilityForItem, equip, equipmentItem, itemStack, storageFromInventory, type EquipmentSlot,
+  EntityKind, INVENTORY_SLOT_COUNT, durabilityForItem, equip, equipmentItem, itemStack, storageFromInventory, type EquipmentSlot,
 } from '@nerima-games/mc-sim'
 import { encodeEnchantedItem, initialBehaviourOfKind, type EnchantmentId } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
@@ -134,7 +134,7 @@ const show = async (page: Page, stage: Stage): Promise<void> => {
       entities: {
         overworld: {
           entities: mob === undefined ? [] : [{
-            id: 'target', kind: mob.kind, feetPosition: mob.at, healthPoints: mob.health ?? 20, behaviour: initialBehaviourOfKind(mob.kind),
+            id: 'target', kind: mob.kind, feetPosition: mob.at, healthPoints: mob.health ?? 20, behaviour: initialBehaviourOfKind(EntityKind(mob.kind)),
           }],
           nextSerial: 1,
         },
