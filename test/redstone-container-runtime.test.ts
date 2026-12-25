@@ -1,4 +1,4 @@
-import { BlockAxis, BlockId, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DimensionIdSchema, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
+import { BlockAxis, BlockId, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DimensionIdSchema, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, EnchantmentLevel, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
 import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
 import {
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
@@ -19,7 +19,6 @@ import {
 } from '@nerima-games/mc-worldgen'
 import {
   makeGeneratedWorld,
-  type EnchantedItem,
   type GeneratedWorld,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
@@ -54,6 +53,7 @@ import {
   type RedstoneDimensionChunkContext,
 } from '../apps/web/redstone-container-runtime'
 import type { DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
+import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import { loadSession, loadSessionChunks, saveSession, snapshotResidentChunks, type PersistedLeverState } from '../apps/web/session-persistence'
 import { sessionState } from './fixtures/session-state'
@@ -132,7 +132,6 @@ const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) 
     redstoneRuntime: Context.get(redstoneContext, RedstoneWorldRuntime),
     fireDispenser: () => Effect.die(new Error('unexpected dispenser action')),
     customNames: new Map<string, string>(),
-    enchantedItems: new Map<string, EnchantedItem>(),
     droppedItemMetadata: new Map<string, DroppedItemMetadata>(),
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     copyItemMetadata: () => {},
@@ -975,7 +974,11 @@ describe('redstone container runtime', () => {
       const position = { x: 8, y: 64, z: 8 }
       const containerId = containerIdAt(harness.dimension, position)
       const customName = `Named ${kind} item`
-      const enchantedItem: EnchantedItem = { item: 'dirt', durability: null, enchantments: [] }
+      const enchantments = [{ id: 'sharpness' as const, level: EnchantmentLevel(1) }]
+      const stackOf = (stackCount: number) => {
+        const stack = itemStack('dirt', stackCount)
+        return { ...(enchanted ? withEnchantments(stack, enchantments) : stack), durability: null }
+      }
       const deleted: Array<string> = []
       const runtime = makeRedstoneContainerRuntime({
         ...harness.runtimeContext,
@@ -991,14 +994,13 @@ describe('redstone container runtime', () => {
           id: containerId,
           kind,
           slots: [
-            { ...itemStack('dirt', count), durability: null },
+            stackOf(count),
             ...Array.from({ length: 8 }, () => null),
           ],
         }],
       }))
       const metadataKey = harness.runtimeContext.containerMetadataKey(containerId, 0)
       if (named) harness.runtimeContext.customNames.set(metadataKey, customName)
-      if (enchanted) harness.runtimeContext.enchantedItems.set(metadataKey, enchantedItem)
 
       if (kind === 'dispenser') {
         Effect.runSync(runtime.applyDispenserTrigger(harness.dimension, position))
@@ -1008,7 +1010,7 @@ describe('redstone container runtime', () => {
 
       const container = await Effect.runPromise(harness.world.inventory.containerSnapshot(containerId))
       expect(container?.kind).toBe(kind)
-      expect(container?.slots[0]).toEqual(count === 1 ? null : { ...itemStack('dirt', 1), durability: null })
+      expect(container?.slots[0]).toEqual(count === 1 ? null : stackOf(1))
       expect(container?.slots.slice(1)).toEqual(Array.from({ length: 8 }, () => null))
 
       const roster = await Effect.runPromise(harness.world.entities.snapshot)
@@ -1025,7 +1027,7 @@ describe('redstone container runtime', () => {
       })
       expect(harness.runtimeContext.droppedItemMetadata.get(
         harness.runtimeContext.droppedItemMetadataKey(harness.dimension, String(dropped?.id)),
-      )).toEqual({ ...(named ? { customName } : {}), ...(enchanted ? { enchantedItem } : {}) })
+      )).toEqual({ ...(named ? { customName } : {}), ...(enchanted ? { enchantedItem: { item: 'dirt', durability: null, enchantments } } : {}) })
       if (!named && !enchanted && dropped?.behaviour?._tag === 'DroppedItem') {
         expect(dropped.behaviour.eligibleFromFrame).toBeUndefined()
       }

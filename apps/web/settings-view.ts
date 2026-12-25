@@ -114,6 +114,8 @@ export const createSettingsView = (
     readonly onChange: (settings: PlayerSettingsV1) => void
     readonly onClose: () => void
     readonly shouldRender?: (() => boolean) | undefined
+    /** Adds a section after the player settings and returns what to run each time the dialog opens. */
+    readonly mountSection?: ((parent: HTMLElement) => () => void) | undefined
   },
 ): SettingsView => {
   root.innerHTML = `
@@ -184,6 +186,7 @@ export const createSettingsView = (
   const status = required<HTMLElement>('[data-settings-status]')
   const persistenceError = required<HTMLElement>('[data-settings-error]')
   const closeButton = required<HTMLButtonElement>('[data-settings-close]')
+  const openSection = options.mountSection?.(required<HTMLElement>('.settings-grid'))
   let current = DEFAULT_PLAYER_SETTINGS
   let returnFocus: HTMLElement | undefined
   let capturing: BindableAction | undefined
@@ -360,6 +363,7 @@ export const createSettingsView = (
       saveError = undefined
       renderPersistenceError()
       render()
+      openSection?.()
       root.hidden = false
       closeButton.focus()
     },

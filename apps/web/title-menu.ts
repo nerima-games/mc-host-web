@@ -35,6 +35,7 @@ import { readWorldsOpenElsewhere, withClosedWorld, worldLocksOf } from './world-
 import { worldListItems } from './world-record'
 import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypoints/host-join'
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
+import { createHostRecipePack } from './entrypoints/host-recipe-pack'
 import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
 import { createHostTitleScreens } from './entrypoints/host-title-screens'
 import {
@@ -124,6 +125,7 @@ export const installPlayerOnboarding = (context: {
 export type TitleMenuContext = {
   readonly document: Document
   readonly window: Window & typeof globalThis
+  readonly version: string
   readonly storage: HostStorage
   readonly crypto: Pick<Crypto, 'randomUUID'>
   readonly requireElement: (id: string) => HTMLElement
@@ -147,10 +149,13 @@ export type TitleMenuContext = {
   ) => () => void
 }
 
-export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> => {
+export type TitleMenu = { readonly changeLanguage: (language: UiLanguage) => void }
+
+export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMenu> => {
   const {
     document,
     window,
+    version,
     storage,
     crypto,
     requireElement,
@@ -314,7 +319,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     if (Result.isSuccess(onboarding)) onboarding.success.render()
     screens.refresh()
   }
+  const recipePack = createHostRecipePack(document, storageContext)
   settingsView = createSettingsView(document, settingsRoot, {
+    mountSection: recipePack.mount,
     onChange: (next) => changePlayerSettings(next),
     onClose: () => {
       titleScreen.inert = false
@@ -340,6 +347,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     setTitleNavigationPending(true)
     try {
       await drainSettingsWrites(settingsWrites)
+      await recipePack.settled()
       window.location.assign(href)
     } catch (error: unknown) {
       setTitleNavigationPending(false)
@@ -439,9 +447,13 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     screens.refresh()
   }
 
+  const changeLanguage = (next: UiLanguage): void =>
+    changePlayerSettings({ ...playerSettingsWrites.applied, language: next })
   const screens = createHostTitleScreens({
     document,
     parent: menuParent,
+    version,
+    language,
     worlds: () => worldListItems({ sessions, records, openElsewhere, now: Date.now(), language: language() }),
     createWorld: (request) => { void createWorld(request) },
     openWorld: ({ sessionId }) => { void openSession(sessionId) },
@@ -460,7 +472,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
       onboarding.success.showControls()
       onboardingParent.scrollIntoView({ block: 'start' })
     },
-    changeLanguage: (next) => changePlayerSettings({ ...playerSettingsWrites.applied, language: next }),
+    changeLanguage,
     localize: () => applyDisplaySettings(document, playerSettingsWrites.applied),
     pageUrl: () => window.location.href,
     getStorage: () => window.localStorage,
@@ -486,4 +498,5 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     settingsView.dispose()
   })
   document.body.setAttribute('data-mc-compose-boot', 'running')
+  return { changeLanguage }
 }
