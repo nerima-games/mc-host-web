@@ -83,13 +83,8 @@ export const runTickFrameInput = (
   // THE DELTA IS ALREADY CLAMPED to `MAX_FRAME_SECS` above, which keeps a
   // backgrounded tab from returning with a multi-second physics step.
   if (context.multiplayer === undefined) {
-    for (const [key, expiresAt] of context.observerPulses) {
-      if (expiresAt <= state.simulationElapsedSecs.get()) {
-        context.observerPulses.delete(key)
-        state.redstoneDirty.set(true)
-      }
-    }
     if (state.redstoneDirty.get()) context.syncRedstoneSnapshot()
+    else context.refreshWatchedParts()
   }
 
   const walk = frameInput
