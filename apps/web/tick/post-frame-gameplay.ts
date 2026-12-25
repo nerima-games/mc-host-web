@@ -374,6 +374,7 @@ export const runTickPostFrameGameplay = (
       usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
     }
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
+      dismountVehicle()
       if (multiplayer !== undefined) {
         sendEntityCommand({ _tag: 'EnderPearlCommand' })
       } else {
@@ -504,6 +505,7 @@ export const runTickPostFrameGameplay = (
         portalTarget.position,
         portalBlock === 'end_portal' ? 'EndPortalUseCommand' : 'NetherPortalUseCommand',
       )
+    if (usedMultiplayerPortal) dismountVehicle()
     const usedMultiplayerLever = portalTarget !== undefined
       && typeOfBlock(portalTarget.block) === 'lever'
     if (usedMultiplayerLever) sendToggleLeverCommand(portalTarget.position)
@@ -512,6 +514,8 @@ export const runTickPostFrameGameplay = (
       || specialSelected?.item === 'eye_of_ender'
     let usedEndFeature = usedSpecialItem || usedMultiplayerPortal
     if (!usedEndFeature && shouldAttemptEndFeature) {
+      const endTarget = state.mountedVehicleId.get() === undefined ? undefined : yield* targetedBlock()
+      if (endTarget !== undefined && typeOfBlock(endTarget.block) === 'end_portal') dismountVehicle()
       const result = yield* Effect.result(useEndFeature())
       if (Result.isFailure(result)) console.warn('Unable to use End feature', result.failure)
       usedEndFeature = yield* Effect.fromResult(result)
