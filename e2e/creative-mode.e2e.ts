@@ -4,6 +4,7 @@ import { test } from './catalog/cases/measured'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { autoStartSessions } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { createWorldFromTitle, HOST_WORLD_SEED, openWorldList, playWorld, worldRow } from './helpers/title'
 
 type GameplaySnapshot = {
   readonly mode: 'survival' | 'creative'
@@ -90,15 +91,7 @@ const grantPointerLock = async (page: Page): Promise<void> => {
 test('creates, plays, saves, and resumes a Creative world', async ({ page }) => {
   await autoStartSessions(page)
   await page.goto('/')
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-menu-action="new-world"]').click()
-  await page.locator('[data-mx-ui="menu-world-name"]').fill('Creative E2E')
-  await page.locator('[data-mx-ui="menu-game-mode"]').click()
-  await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
-    'aria-label',
-    'ゲームモード: クリエイティブ',
-  )
-  await page.locator('[data-menu-action="confirm"]').click()
+  await createWorldFromTitle(page, { name: 'Creative E2E', mode: 'creative', seed: HOST_WORLD_SEED })
 
   // The title screen also reports `running`, so wait for the navigation first.
   await page.waitForURL(/\?session=creative-e2e-/u)
@@ -157,11 +150,9 @@ test('creates, plays, saves, and resumes a Creative world', async ({ page }) => 
 
   await page.keyboard.press('Escape')
   await page.getByTestId('save-quit-button').click()
-  await page.locator('[data-menu-entry="single-player"]').click()
-  const savedSession = page.locator(
-    `[data-mx-ui="menu-world-row"][data-session-id="${sessionId}"]`,
-  )
-  await savedSession.click()
+  await openWorldList(page)
+  await playWorld(worldRow(page, 'Creative E2E'))
+  await expect(page).toHaveURL(`/?session=${encodeURIComponent(sessionId ?? '')}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   expect((await snapshot(page)).mode).toBe('creative')
 })

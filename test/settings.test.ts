@@ -54,7 +54,9 @@ const STORED_V2 = {
 const DISPLAY_DEFAULTS = {
   language: 'ja', uiScale: 1, reducedMotion: 'system', colorVisionCorrection: 'off', showFps: false,
 }
-const MIGRATED_V2 = { ...STORED_V2, ...DISPLAY_DEFAULTS }
+const GRAPHICS_DEFAULTS = { adaptiveQuality: true }
+const STORED_V3 = { ...STORED_V2, ...DISPLAY_DEFAULTS }
+const MIGRATED_V2 = { ...STORED_V3, ...GRAPHICS_DEFAULTS }
 
 // Writes a payload under the player settings format name and the given
 // version without the strict schema, the way an older or corrupted build could.
@@ -81,9 +83,23 @@ describe('player settings v2 storage', () => {
       expect(yield* loadPlayerSettings()).toEqual(MIGRATED_V2)
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
+  it.effect('migrates v3 without choosing a graphics preset for the player', () =>
+    Effect.gen(function* () {
+      yield* storeRaw(3, { ...STORED_V3, showFps: true })
+      expect(yield* loadPlayerSettings()).toEqual({ ...MIGRATED_V2, showFps: true })
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
+  it.effect('round-trips the graphics settings and rejects an unknown preset', () =>
+    Effect.gen(function* () {
+      yield* savePlayerSettings(settingsWith({ graphicsQuality: 'ultra', adaptiveQuality: false }))
+      expect(yield* loadPlayerSettings()).toMatchObject({ graphicsQuality: 'ultra', adaptiveQuality: false })
+      yield* storeRaw(4, { ...MIGRATED_V2, graphicsQuality: 'extreme' })
+      expect(yield* loadFailureTag).toBe('SaveDecodeError')
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
   it.effect('rejects a corrupted v3 setting', () =>
     Effect.gen(function* () {
-      yield* storeRaw(3, { ...MIGRATED_V2, uiScale: 99 })
+      yield* storeRaw(3, { ...STORED_V3, uiScale: 99 })
       expect(yield* loadFailureTag).toBe('SaveDecodeError')
     }).pipe(Effect.provide(InMemoryStorageLayer)))
   for (const [name, patch] of [
@@ -93,7 +109,7 @@ describe('player settings v2 storage', () => {
   ] as const) {
     it.effect(`rejects an invalid v3 ${name}`, () =>
       Effect.gen(function* () {
-        yield* storeRaw(3, { ...MIGRATED_V2, ...patch })
+        yield* storeRaw(3, { ...STORED_V3, ...patch })
         expect(yield* loadFailureTag).toBe('SaveDecodeError')
       }).pipe(Effect.provide(InMemoryStorageLayer)))
   }
@@ -107,6 +123,7 @@ describe('player settings v2 storage', () => {
         audioEnabled: true,
         captionsEnabled: true,
         ...DISPLAY_DEFAULTS,
+        ...GRAPHICS_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -309,6 +326,7 @@ describe('player settings v1 migration', () => {
         audioEnabled: false,
         captionsEnabled: true,
         ...DISPLAY_DEFAULTS,
+        ...GRAPHICS_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -323,6 +341,7 @@ describe('player settings v1 migration', () => {
         audioEnabled: true,
         captionsEnabled: true,
         ...DISPLAY_DEFAULTS,
+        ...GRAPHICS_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -390,6 +409,7 @@ describe('updatePlayerSettings', () => {
       audioEnabled: true,
       captionsEnabled: false,
       ...DISPLAY_DEFAULTS,
+      ...GRAPHICS_DEFAULTS,
     }))
   })
 

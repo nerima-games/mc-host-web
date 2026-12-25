@@ -9,7 +9,7 @@ import { Result, Schema } from 'effect'
 import type { SessionState } from '../../../../apps/web/session-persistence'
 import { savedWorld, type SlotSpec } from '../../../../test/fixtures/catalog-save'
 import { lookAt } from '../../../drivers/input'
-import { ensurePointerLock, lookAtPoint, walkTo } from '../../../drivers/navigate'
+import { ensurePointerLock, lookAtPoint } from '../../../drivers/navigate'
 import { observe } from '../../../drivers/observe'
 import { readFixture } from '../../../helpers/open-fixture'
 import { waitForSimulationProgress } from '../../../helpers/simulation-wait'
@@ -137,13 +137,20 @@ const within = async (page: Page, secs: number, done: (value: Snapshot) => boole
   return until(page, (value) => done(value) || value.environmentalContact.simulationElapsedSecs >= limit, description)
 }
 
+/** The same, and fails when `done` does not hold by then. */
+const inTime = async (page: Page, secs: number, done: (value: Snapshot) => boolean, description: string): Promise<Snapshot> => {
+  const value = await within(page, secs, done, description)
+  expect(done(value), `${description} within ${String(secs)} simulated seconds`).toBe(true)
+  return value
+}
+
 const advance = (page: Page, secs: number): Promise<Snapshot> => within(page, secs, () => false, `${String(secs)} simulated seconds`)
 
 const hold = async (page: Page, keys: ReadonlyArray<string>, secs: number): Promise<void> => {
   for (const key of keys) await page.keyboard.down(key)
   await advance(page, secs)
   for (const key of keys) await page.keyboard.up(key)
-  await until(page, ({ fall }) => fall.grounded, 'the player is on the ground')
+  await inTime(page, 5, ({ fall }) => fall.grounded, 'the player is on the ground')
   await advance(page, 0.5)
 }
 
@@ -179,26 +186,44 @@ test('H-02 running, jumping and mining make the player hungry', { tag: ['@catalo
   const jump = await cost(async () => {
     for (let index = 0; index < jumps; index += 1) {
       await page.keyboard.down('Space')
-      await until(page, ({ fall }) => !fall.grounded, 'the jump leaves the ground')
+      await inTime(page, 3, ({ fall }) => !fall.grounded, 'the jump leaves the ground')
       await page.keyboard.up('Space')
-      await until(page, ({ fall }) => fall.grounded, 'the jump lands')
+      await inTime(page, 3, ({ fall }) => fall.grounded, 'the jump lands')
     }
   })
   expect.soft(jump.spent / jumps, 'one jump on the spot').toBeCloseTo(0.05, 3)
 
-  const leap = await cost(async () => {
-    await page.keyboard.down('ControlLeft')
-    await page.keyboard.down('KeyW')
-    await advance(page, 1)
-    await page.keyboard.down('Space')
-    await until(page, ({ fall }) => !fall.grounded, 'the jump leaves the ground')
-    await page.keyboard.up('Space')
-    await hold(page, [], 1)
-    await page.keyboard.up('KeyW')
-    await page.keyboard.up('ControlLeft')
-    await advance(page, 0.5)
-  })
-  expect.soft(leap.spent - leap.blocks * 0.1, 'one jump out of a run, beside the run itself').toBeCloseTo(0.2, 1)
+  // Running costs by the block on the ground only, so from the last step before the jump until just before the
+  // landing there is nothing but the jump.
+  await open(page, { blocks: FIELD, vitals: DRY })
+  await page.keyboard.down('ControlLeft')
+  await page.keyboard.down('KeyW')
+  await advance(page, 1)
+  const flight = page.evaluate(async (secs) => {
+    let ground: { readonly vitals: Vitals; readonly z: number } | undefined
+    let last: { readonly vitals: Vitals; readonly z: number } | undefined
+    let first: number | undefined
+    for (;;) {
+      const result = await window.__NERIMA_GAMES_QA__!.dispatch('gameplay', 'snapshot', null)
+      if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
+      const { environmentalContact, fall, pose, vitals } = result.value as Snapshot
+      first ??= environmentalContact.simulationElapsedSecs
+      if (!fall.grounded) last = { vitals, z: pose.feetPosition.z }
+      else if (last === undefined) ground = { vitals, z: pose.feetPosition.z }
+      if ((last !== undefined && fall.grounded) || environmentalContact.simulationElapsedSecs >= first + secs) return { ground, last }
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
+    }
+  }, 5)
+  await page.keyboard.down('Space')
+  await inTime(page, 3, ({ fall }) => !fall.grounded, 'the running jump leaves the ground')
+  await page.keyboard.up('Space')
+  const { ground, last } = await flight
+  await page.keyboard.up('KeyW')
+  await page.keyboard.up('ControlLeft')
+  expect(ground, 'the run was on the ground').toBeDefined()
+  expect(last, 'the jump was in the air').toBeDefined()
+  expect.soft(ground!.z - last!.z, 'the blocks flown over').toBeGreaterThan(2)
+  expect.soft(spent(ground!.vitals, last!.vitals), `one jump out of a run, over ${(ground!.z - last!.z).toFixed(1)} blocks`).toBeCloseTo(0.2, 1)
 
   const mined = 3
   const mining = await cost(async () => {
@@ -291,7 +316,7 @@ test('H-07 armour takes damage off the same attack', { tag: ['@catalog:t1/H-07']
       vitals: { healthPoints: 20, hungerPoints: 17, saturation: 0 },
       mob: { kind: 'zombie', at: { x: 8.5, y: GROUND, z: 4.5 }, health: 20 },
     })
-    const after = await until(page, ({ vitals }) => vitals.healthPoints < 20, 'the zombie hits')
+    const after = await inTime(page, 30, ({ vitals }) => vitals.healthPoints < 20, 'the zombie hits')
     return 20 - after.vitals.healthPoints
   }
   const bare = await hurt({})
@@ -317,9 +342,9 @@ test('H-09 a player who has used a bed comes back beside it', { tag: ['@catalog:
   await ensurePointerLock(page)
   await lookAt(page, -Math.PI / 2, 0)
   await page.keyboard.down('KeyW')
-  await until(page, ({ pose }) => pose.feetPosition.y < GROUND - 1, 'the player falls')
+  await inTime(page, 10, ({ pose }) => pose.feetPosition.y < GROUND - 1, 'the player falls')
   await page.keyboard.up('KeyW')
-  const died = await until(page, ({ dead, fall }) => dead || fall.grounded, 'the fall ends')
+  const died = await inTime(page, 20, ({ dead, fall }) => dead || fall.grounded, 'the fall ends')
   expect(died.dead, 'the fall kills').toBe(true)
   const from = died.pose.feetPosition
   expect(Math.hypot(from.x - bed.x, from.y - bed.y, from.z - bed.z), 'the player died away from the bed').toBeGreaterThan(20)
@@ -378,38 +403,39 @@ test('H-10 a second potion renews, strengthens and never weakens an effect', { t
 })
 
 test('H-11 a kill gives experience that is drawn in and raises the level', { tag: ['@catalog:t1/H-11'] }, async ({ page }) => {
-  // Fifty-five points are level five. A zombie gives five.
-  const target: Vec = { x: 8.5, y: GROUND, z: 4.5 }
+  // Fifty-five points are level five. A zombie gives five. It is shut in a cell that is open below its head:
+  // an orb gets out, the zombie does not, and the player strikes it from where no orb is touched.
+  const target: Vec = { x: 8.5, y: GROUND, z: 10.5 }
+  const cell = [...box([8, 8], [GROUND, GROUND + 1], [9, 9], 'stone'), ...box([8, 8], [GROUND + 1, GROUND + 1], [11, 11], 'stone')]
   await open(page, {
-    blocks: LANE, from: { x: 8.5, y: GROUND, z: 13.5 }, pitch: -0.2, ticks: MIDNIGHT, slots: [{ item: 'iron_sword' }],
+    // The click that captures the pointer goes to the sky.
+    blocks: [...LANE, ...cell], from: { x: 8.5, y: GROUND, z: 13.2 }, pitch: 1, ticks: MIDNIGHT, slots: [{ item: 'iron_sword' }],
     vitals: { totalExperience: 52 }, mob: { kind: 'zombie', at: target, health: 1 },
   })
   const level = page.locator('[data-mx-ui="experience-level"]')
   await expect(level, 'the level before').toHaveText('4')
-  const orbs = page.evaluate(async () => {
+  await lookAt(page, 0, -Math.atan(0.58))
+  const before = await advance(page, 0.5)
+  const zombie = before.entities.find(({ id }) => id === 'target')
+  expect(before.pose.feetPosition.z - (zombie?.feetPosition.z ?? 0), 'the zombie is out of touch').toBeGreaterThan(2)
+  const orbs = page.evaluate(async (secs) => {
     let seen = 0
-    const started = performance.now()
-    while (performance.now() - started < 30_000) {
+    let first: number | undefined
+    for (;;) {
       const result = await window.__NERIMA_GAMES_QA__!.dispatch('gameplay', 'snapshot', null)
-      if (result._tag === 'Success') {
-        const value = result.value as Snapshot
-        seen = Math.max(seen, value.entities.filter(({ kind }) => kind === 'experience_orb').length)
-        if (value.vitals.totalExperience > 52) break
-      }
+      if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
+      const { entities, environmentalContact, vitals } = result.value as Snapshot
+      seen = Math.max(seen, entities.filter(({ kind }) => kind === 'experience_orb').length)
+      first ??= environmentalContact.simulationElapsedSecs
+      if (vitals.totalExperience > 52 || environmentalContact.simulationElapsedSecs >= first + secs) return seen
       await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
     }
-    return seen
-  })
-  await until(page, ({ pose, entities }) => {
-    const zombie = entities.find(({ id }) => id === 'target')
-    return zombie !== undefined && Math.abs(zombie.feetPosition.z - pose.feetPosition.z) < 2.5
-  }, 'the zombie arrives')
+  }, 8)
   await page.mouse.down()
   await page.mouse.up()
-  const killed = await within(page, 3, ({ entities }) => !entities.some(({ id }) => id === 'target'), 'the zombie dies')
-  expect(killed.entities.some(({ id }) => id === 'target'), 'the zombie is dead').toBe(false)
-  await walkTo(page, { ...target, z: 10 }, { within: 0.5 })
+  await inTime(page, 3, ({ entities }) => !entities.some(({ id }) => id === 'target'), 'the zombie is dead')
   expect(await orbs, 'an experience orb was in the world').toBeGreaterThan(0)
+  // The player has not taken a step: the orb came over by itself.
   const after = await advance(page, 3)
   expect(after.vitals.totalExperience, 'five points of experience').toBe(57)
   expect(after.entities.filter(({ kind }) => kind === 'experience_orb'), 'the orb is gone').toEqual([])
