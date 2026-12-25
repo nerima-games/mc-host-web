@@ -3,6 +3,7 @@ import { endPortalClearance } from './end-portal-clearance'
 import { itemDisplayNameOptionsFor } from './item-icons'
 import { type MutableState } from './mutable-state'
 import type { PlayerInventoryScreen } from './player-inventory-screen'
+import { recipeBookOf } from './recipe-book'
 import { recipeShortages } from './recipe-shortages'
 import { Brand, Effect, Option, Result } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
@@ -25,6 +26,7 @@ import {
   type ChunkCoord,
   type CoordinateConversionFailure,
   type Position,
+  type RecipeTable,
   type WorldWriteBlockEdit,
   type WorldWritePort,
 } from '@nerima-games/mc-kernel'
@@ -100,7 +102,6 @@ import {
   createFurnaceScreen,
   enchantingTableViewModel,
   furnaceViewModel,
-  recipeBookViewModel,
   focusTargetForElement,
   moveFocusTarget,
   inventoryActionTarget,
@@ -285,6 +286,8 @@ export type PlayerUiRuntimeContext = {
   readonly anvilView: ReturnType<typeof createAnvilScreen>
   readonly enchantingView: ReturnType<typeof createEnchantingTableScreen>
   readonly inventoryService: InventoryInteractionInventory
+  /** The recipes this session crafts with. */
+  readonly recipeTable: RecipeTable
   readonly worldInventory: Pick<
     OwnerBackedInventory,
     'removeAt' | 'equipmentSnapshot' | 'damageAt' | 'equipFromInventory' | 'unequipToInventory' | 'restoreStorage'
@@ -898,12 +901,12 @@ export const createPlayerUiRuntime = (
       }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
-    context.inventoryView.render({ inventory: inventoryModel, items: storage.inventory }, interaction)
+    context.inventoryView.render({ inventory: inventoryModel, items: storage.inventory, recipes: context.recipeTable }, interaction)
     const craftingSignature = JSON.stringify([inventoryModel, interaction])
     // mx-ui rewrites every recipe card on each render, so an unchanged table is not rendered again.
     if (context.getInventoryMode() === 'craftingTable' && craftingSignature !== renderedCraftingSignature) {
       renderedCraftingSignature = craftingSignature
-      const recipes = Result.getOrThrow(recipeBookViewModel(storage.inventory))
+      const recipes = Result.getOrThrow(recipeBookOf(context.recipeTable, storage.inventory))
       context.craftingTableView.render({
         inventory: inventoryModel,
         recipes,

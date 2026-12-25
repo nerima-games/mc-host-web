@@ -21,7 +21,7 @@ export const startWorld = async (page: Page): Promise<void> => {
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await dismissOnboarding(page)
   // The loading screen stays up for a minimum time after boot and would cover the capture.
-  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+  await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
 }
 
 const grantPointerLock = (page: Page): Promise<void> => page.evaluate(() => {

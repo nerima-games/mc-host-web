@@ -1,6 +1,6 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
 import { MAX_RENDER_DISTANCE, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
-import type { InputAction } from '@nerima-games/mc-render'
+import type { InputAction, QualityPreset } from '@nerima-games/mc-render'
 import { applyUiLanguage, applyUiScale, createColorVisionFilterController } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 
@@ -139,6 +139,8 @@ export const createSettingsView = (
           <label>Color vision <select data-color-vision><option value="off">Off</option><option value="protanopia">Protanopia</option><option value="deuteranopia">Deuteranopia</option><option value="tritanopia">Tritanopia</option></select></label>
           <label>Reduced motion <select data-reduced-motion><option value="system">システムの設定に従う</option><option value="reduced">低減する</option><option value="full">低減しない</option></select></label>
           <label><input data-show-fps type="checkbox" /> Show FPS</label>
+          <label>Graphics <select data-graphics-quality><option value="" disabled>Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+          <label><input data-adjust-graphics type="checkbox" /> Adjust graphics automatically</label>
         </fieldset>
         <fieldset><legend>Audio &amp; captions</legend>
           <label class="settings-toggle"><input data-audio-enabled type="checkbox" /> Audio enabled</label>
@@ -176,6 +178,8 @@ export const createSettingsView = (
   const colorVision = required<HTMLSelectElement>('[data-color-vision]')
   const reducedMotion = required<HTMLSelectElement>('[data-reduced-motion]')
   const showFps = required<HTMLInputElement>('[data-show-fps]')
+  const graphicsQuality = required<HTMLSelectElement>('[data-graphics-quality]')
+  const adaptiveQuality = required<HTMLInputElement>('[data-adjust-graphics]')
   const bindingList = required<HTMLElement>('[data-binding-list]')
   const status = required<HTMLElement>('[data-settings-status]')
   const persistenceError = required<HTMLElement>('[data-settings-error]')
@@ -249,6 +253,8 @@ export const createSettingsView = (
     colorVision.value = current.colorVisionCorrection
     reducedMotion.value = current.reducedMotion
     showFps.checked = current.showFps
+    graphicsQuality.value = current.graphicsQuality ?? ''
+    adaptiveQuality.checked = current.adaptiveQuality
     renderBindings()
   }
 
@@ -275,6 +281,8 @@ export const createSettingsView = (
   colorVision.addEventListener('change', () => publishControl({ colorVisionCorrection: colorVision.value as PlayerSettingsV1['colorVisionCorrection'] }))
   reducedMotion.addEventListener('change', () => publishControl({ reducedMotion: reducedMotion.value as PlayerSettingsV1['reducedMotion'] }))
   showFps.addEventListener('change', () => publishControl({ showFps: showFps.checked }))
+  graphicsQuality.addEventListener('change', () => publishControl({ graphicsQuality: graphicsQuality.value as QualityPreset }))
+  adaptiveQuality.addEventListener('change', () => publishControl({ adaptiveQuality: adaptiveQuality.checked }))
   required('[data-reset-bindings]').addEventListener('click', () => {
     capturing = undefined
     status.textContent = 'Key bindings reset.'

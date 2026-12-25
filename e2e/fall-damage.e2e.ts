@@ -2,7 +2,7 @@ import { expect, type ConsoleMessage, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa, callQaWithFrames } from './helpers/qa'
-import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
+import { foodTimerSpentSecs, minimumHealCostSecs, regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { FIXED_TICK_SECS, HOST_MAX_CATCH_UP_TICKS, ticksBetween } from './helpers/ticks'
@@ -82,12 +82,8 @@ const waitForLanding = async (
     const heals = regenerationHeals(initial.vitals, value.vitals)
     const previousHeals = regenerationHeals(initial.vitals, previous.vitals)
     expect(heals).toBeGreaterThanOrEqual(previousHeals)
-    // A heal consumes one regeneration interval from the food timer. A frame
-    // can run 10 ticks, exactly one fast-regen interval (0.5 s), so the timer
-    // may return to its previous value: it grew by less than the elapsed time.
-    if (heals > previousHeals) {
-      expect(value.vitals.foodTimerSecs).toBeLessThan(previous.vitals.foodTimerSecs + elapsedSecs)
-    }
+    expect(foodTimerSpentSecs(previous.vitals, value.vitals, elapsedSecs))
+      .toBeGreaterThanOrEqual(minimumHealCostSecs(heals - previousHeals))
     previous = value
     previousFrames = current.frames
     return { frames: current.frames, value: { snapshot: value, adjustedHealth: damageBudgetHealth(initial, value) } }

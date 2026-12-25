@@ -5,7 +5,7 @@ import { type Collected, HISTOGRAM_BINS, makeFailureLog, makeFrameHistogram, run
 const player = { x: 8, y: 48, z: 32, yaw: 0, pitch: -0.16, dimension: 'overworld', health: 20, dead: false }
 const collected: Collected = {
   boot: 'running',
-  canvas: [{ width: '1280', height: '720', renderQuality: 'high', streamRadius: '5' }],
+  canvas: [{ width: '1280', height: '720', renderQuality: 'high', adaptiveQuality: 'off', streamRadius: '5' }],
   commands: 2,
   frames: [[167, 3_600]],
   gameLoop: { frames: 3_600, paused: false },

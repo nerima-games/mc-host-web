@@ -109,7 +109,7 @@ export const makeHostServiceContext = (instances: HostServiceInstances): Context
  */
 export type HostModulesDeps = {
   readonly services: Context.Context<HostServices>
-  readonly renderQuality: GraphicsQuality | undefined
+  readonly renderQuality: (() => GraphicsQuality) | undefined
   readonly draw: DrawPort
   readonly chunkSync: ChunkSyncPort
   readonly uiFrameState: UiFrameState
