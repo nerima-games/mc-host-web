@@ -19,7 +19,7 @@ import {
 } from '@nerima-games/mx-gameplay'
 
 import type { DroppedItemLifetimeTracker } from './dropped-item-lifetime'
-import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { droppedItemBehaviourOf, type DroppedItemMetadata } from './dropped-item-metadata'
 import { createServerBlockOverlay, type ServerBlockOverlay } from './server-block-overlay'
 import {
   normalizePersistedEntityRosters,
@@ -42,16 +42,7 @@ const SAVED_DIMENSIONS: ReadonlyArray<Dimension> = ['overworld', 'nether', 'end'
  */
 const ownerBehaviourOf = (behaviour: MobBehaviour): MobBehaviour => {
   if (isDroppedItemBehaviour(behaviour)) {
-    return {
-      _tag: 'DroppedItem',
-      item: behaviour.item,
-      count: behaviour.count,
-      durability: behaviour.durability,
-      ...(behaviour.eligibleFromFrame === undefined ? {} : { eligibleFromFrame: behaviour.eligibleFromFrame }),
-      ...(behaviour.customName === undefined ? {} : { customName: behaviour.customName }),
-      ...(behaviour.itemComponents === undefined ? {} : { itemComponents: behaviour.itemComponents }),
-      ...(behaviour.enchantments === undefined ? {} : { enchantments: behaviour.enchantments }),
-    }
+    return droppedItemBehaviourOf(behaviour)
   }
   if (isHostileMobSnapshot(behaviour) && behaviour.behaviour === undefined) {
     const { behaviour: _absent, ...withoutInner } = behaviour

@@ -605,6 +605,7 @@ export const makeRedstoneContainerRuntime = (
       const spawned = yield* spawnDroppedItems(world.entities, [
           {
             ...extracted.stack,
+            ...(metadata.customName === undefined ? {} : { customName: metadata.customName }),
             at: worldPosition(
               PositionAxis(position.x + 0.5 + out.x * DROP_DISTANCE),
               PositionAxis(position.y + 0.5 + out.y * DROP_DISTANCE),

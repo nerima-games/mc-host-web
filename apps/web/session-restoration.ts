@@ -19,6 +19,7 @@ import { containerIdAt, PlayerServiceSnapshotSchema, type PlayerPose, type Playe
 import type { GameplayOwnerInitialState, MobRoster, PlayerVitals } from '@nerima-games/mx-gameplay'
 
 import type { ChunkArchive } from './chunk-archive'
+import { ownersOfRoster } from './dropped-item-owner'
 import { endPortalClearance } from './end-portal-clearance'
 import { poseOfPlayerOwner } from './owner-backed-services'
 import type { DimensionChunk, OpenedSession, SessionOpenError, SessionState } from './session-persistence'
@@ -53,8 +54,7 @@ export const gameplayOwnerInitialState = (
       dimension: generated.dimension,
       playerStorage: generated.storage,
       vitals: generated.vitals,
-      entities,
-      droppedItems: { items: [] },
+      ...ownersOfRoster(entities),
     })
   }
   return Result.map(
@@ -70,8 +70,7 @@ export const gameplayOwnerInitialState = (
       dimension: player.pose.feetPosition.dimension,
       playerStorage: loaded.storage,
       vitals: loaded.vitals,
-      entities,
-      droppedItems: { items: [] },
+      ...ownersOfRoster(entities),
       villagerTrades: loaded.villagers.trades,
       brewing: loaded.brewing,
       statusEffects: loaded.statusEffects,

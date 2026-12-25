@@ -284,6 +284,8 @@ export const runTickPlayerMovement = (
       .map((entity) => [String(entity.id), entity]),
   )
   if (multiplayer === undefined) {
+    const hasNewItem = [...droppedEntitiesById.keys()].some((entityId) =>
+      context.droppedItemLifetime.elapsed(context.currentChunkContext().dimension, entityId) === 0)
     const expiredDroppedItemIds = context.droppedItemLifetime.advance(
       context.currentChunkContext().dimension,
       deltaSecs,
@@ -295,7 +297,7 @@ export const runTickPlayerMovement = (
       Effect.runSync(context.world.entities.despawn(entity.id))
       context.droppedItemMetadata.delete(context.droppedItemMetadataKey(context.currentChunkContext().dimension, entityId))
     }
-    if (expiredDroppedItemIds.length > 0) context.markSessionDirty()
+    if (hasNewItem || expiredDroppedItemIds.length > 0) context.markSessionDirty()
   }
 
   return {

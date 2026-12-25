@@ -499,6 +499,40 @@ describe('tick post-frame processing', () => {
     expect(context.projectileHud).toEqual({ textContent: 'Arrows 1', hidden: false })
   })
 
+  it('throws the selected item into the world along the view', async () => {
+    const harness = await makeContext(cell(false))
+    const { inventory } = harness.context.h5a.world
+    const empty = Effect.runSync(inventory.storageSnapshot)
+    const slotIndex = harness.context.h5a.state.selectedHotbarIndex.get()
+    const cobblestone = Result.getOrThrow(itemStack('cobblestone', 3))
+    Effect.runSync(inventory.restoreStorage({
+      ...empty,
+      inventory: { slots: empty.inventory.slots.map((stack, slot) => slot === slotIndex ? cobblestone : stack) },
+    }))
+    const feet = Effect.runSync(harness.context.h5a.playerApi.pose).feetPosition
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: { ...harness.input, dropRequest: 'one' },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    const { items } = Effect.runSync(harness.coordinator.snapshot(
+      gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+      gameplay.DroppedItemOwnerSnapshotSchema,
+    )).state
+    expect(items).toMatchObject([{
+      dimension: 'overworld',
+      feetPosition: { x: feet.x, z: feet.z },
+      velocity: { y: 2 },
+      behaviour: { item: 'cobblestone', count: 1, eligibleFromFrame: 45 },
+    }])
+    expect(items[0]?.feetPosition.y).toBeCloseTo(feet.y + 1.32)
+    expect(items[0]?.velocity?.z).toBeCloseTo(-6)
+    expect(Effect.runSync(inventory.snapshot).slots[slotIndex]).toMatchObject({ item: 'cobblestone', count: 2 })
+    expect(harness.sessionDirtyCount()).toBe(1)
+  })
+
   it('picks up a nearby local drop and transfers its metadata to the inventory slot', async () => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
@@ -1433,10 +1467,9 @@ describe('tick post-frame processing', () => {
       slotIndex: 2,
       storage: Effect.runSync(inventory.storageSnapshot),
       restoreStorage: (storage) => Effect.orDie(inventory.restoreStorage(storage)),
-      pose: { feetPosition, yawRadians: AngleRadians(0) },
+      pose: { feetPosition, yawRadians: AngleRadians(0), pitchRadians: AngleRadians(0) },
       dimension: 'overworld',
       currentTick: 5,
-      isSolid: (_x, y) => y < 64,
       customNames: harness.customNames,
       droppedItemMetadata: harness.droppedItemMetadata,
       droppedItemMetadataKey: harness.context.h5a.droppedItemMetadataKey,

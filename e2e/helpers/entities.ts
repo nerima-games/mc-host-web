@@ -1,3 +1,5 @@
+import { expect, type Page } from '@playwright/test'
+
 type EntityWithBehaviour = { readonly behaviour: unknown }
 
 // The QA entity snapshot carries no spawn origin, so natural spawns are told
@@ -25,3 +27,18 @@ export const isNaturallySpawnedMob = ({ behaviour }: EntityWithBehaviour): boole
 export const withoutNaturalMobs = <Entity extends EntityWithBehaviour>(
   entities: ReadonlyArray<Entity>,
 ): ReadonlyArray<Entity> => entities.filter((entity) => !isNaturallySpawnedMob(entity))
+
+const STILL_FRAMES = 5
+
+/** Waits until a reading stays the same over several frames, for example an item that has landed. */
+export const untilStill = async (page: Page, read: () => Promise<unknown>): Promise<void> => {
+  let last: { readonly frames: number; readonly value: string } | undefined
+  await expect.poll(async () => {
+    const frames = Number(await page.locator('body').getAttribute('data-frames'))
+    if (last !== undefined && frames < last.frames + STILL_FRAMES) return false
+    const value = JSON.stringify(await read())
+    const still = last?.value === value
+    last = { frames, value }
+    return still
+  }).toBe(true)
+}

@@ -13,7 +13,8 @@ import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
-import { cellSolidity, throwSelectedItem } from './basic-controls'
+import { launchDroppedItem } from '../dropped-item-owner'
+import { throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
 
@@ -393,17 +394,18 @@ export const runTickPostFrame = (
             PositionAxis(pending.position.z + 0.5),
           )
           if (drained.items.length > 0) {
-            const dropped = Effect.runSync(spawnDroppedItems(
+            const dropped = yield* spawnDroppedItems(
               entityManager,
-              drained.items.map((stack, index) => ({
-                ...stack,
-                at,
-                ...(slotMetadata[index]?.customName === undefined
-                    && slotMetadata[index]?.enchantedItem === undefined
-                  ? {}
-                  : { eligibleFromFrame: ticksTotal + 1 }),
-              })),
-            ))
+              drained.items.map((stack, index) => {
+                const { customName, enchantedItem } = slotMetadata[index] ?? {}
+                return {
+                  ...stack,
+                  at,
+                  ...(customName === undefined ? {} : { customName }),
+                  ...(customName === undefined && enchantedItem === undefined ? {} : { eligibleFromFrame: ticksTotal + 1 }),
+                }
+              }),
+            ).pipe(Effect.orDie)
             dropped.forEach((entity, index) => {
               const metadata = slotMetadata[index]
               if (metadata?.customName === undefined && metadata?.enchantedItem === undefined) return
@@ -503,18 +505,19 @@ export const runTickPostFrame = (
 
     // After the pending mining wear, so a tool is worn before it leaves the inventory.
     if (frame.dropRequest !== undefined) {
+      const dimension = yield* playerApi.dimension
       const thrown = yield* throwSelectedItem({
         slotIndex: h5aState.selectedHotbarIndex.get(),
         storage: yield* world.inventory.storageSnapshot,
         restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
         pose: yield* playerApi.pose,
-        dimension: yield* playerApi.dimension,
+        dimension,
         currentTick: ticksTotal,
-        isSolid: cellSolidity(isGameplayBlockSolid),
         customNames,
         droppedItemMetadata,
         droppedItemMetadataKey,
-        spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
+        spawnDroppedItem: (drop, velocity) =>
+          launchDroppedItem(h5a.targeting.coordinator, { ...drop, dimension }, velocity).pipe(Effect.orDie),
       }, frame.dropRequest)
       if (thrown) {
         markSessionDirty()
