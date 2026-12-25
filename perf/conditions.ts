@@ -9,8 +9,6 @@ const HEIGHT_TOLERANCE = 0.5
 const FIXED_POSE = { pitch: -0.16, 'x': 8, 'z': 32 } as const
 const FIXED_SEED = '20260728'
 const TELEPORT_OPERATION = 'perf.debug.teleport'
-// Either name means the host gained adaptive quality, so an unchanged canvas no longer proves it was frozen.
-const ADAPTIVE_OPERATIONS = ['perf.adaptive', 'perf.debug.freezeAdaptive'] as const
 
 export type PlayerObservation = {
   readonly 'x': number
@@ -27,6 +25,8 @@ export type CanvasObservation = {
   readonly width: string | null
   readonly height: string | null
   readonly renderQuality: string | null
+  /** `off` once the player's setting stops the host from changing `renderQuality` by itself. */
+  readonly adaptiveQuality: string | null
   readonly streamRadius: string | null
 }
 
@@ -81,11 +81,11 @@ const fixedPose = ({ catalog, start, window }: ConditionEvidence): boolean => {
   return started && (window.kind === 'soak' || heldPose(window.before, window.after))
 }
 
-const freezeAdaptive = ({ catalog, window }: ConditionEvidence): boolean => {
-  if (!catalog || !window || ADAPTIVE_OPERATIONS.some(name => catalog.includes(name))) { return false }
-  const states = new Set(window.canvas.map(state => JSON.stringify([state.width, state.height, state.renderQuality, state.streamRadius])))
+const freezeAdaptive = ({ window }: ConditionEvidence): boolean => {
+  if (!window) { return false }
+  const states = new Set(window.canvas.map(state => JSON.stringify([state.width, state.height, state.renderQuality, state.adaptiveQuality, state.streamRadius])))
   return states.size === ONE && window.canvas.slice(ZERO, ONE).every(first => first.width !== null && first.height !== null
-    && first.renderQuality === 'high' && first.streamRadius === String(window.distance))
+    && first.renderQuality === 'high' && first.adaptiveQuality === 'off' && first.streamRadius === String(window.distance))
 }
 
 const moved = ({ dx, dz, before, after, commandsBefore, commandsAfter }: TeleportObservation): boolean => {

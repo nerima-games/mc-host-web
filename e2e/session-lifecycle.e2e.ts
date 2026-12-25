@@ -3,6 +3,7 @@ import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
 import { autoStartSessions } from './helpers/session'
+import { createWorldFromTitle, openWorldList, playWorld, worldRow } from './helpers/title'
 
 const CATALOG_TAGS = catalogTags('session-lifecycle')
 
@@ -23,10 +24,7 @@ test('creates, saves, and reloads a session from the title screen', { tag: CATAL
   await expect(page.getByTestId('title-screen')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')
 
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-menu-action="new-world"]').click()
-  await page.locator('[data-mx-ui="menu-world-name"]').fill('E2E Lifecycle')
-  await page.locator('[data-menu-action="confirm"]').click()
+  await createWorldFromTitle(page, { name: 'E2E Lifecycle' })
 
   await expect(page.getByTestId('game-shell')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -49,13 +47,10 @@ test('creates, saves, and reloads a session from the title screen', { tag: CATAL
 
   await expect(page).toHaveURL('/')
   await expect(page.getByTestId('title-screen')).toBeVisible()
-  await page.locator('[data-menu-entry="single-player"]').click()
+  await openWorldList(page)
 
-  const savedSession = page.locator(
-    `[data-mx-ui="menu-world-row"][data-session-id="${sessionId}"]`,
-  )
-  await expect(savedSession).toHaveAttribute('data-session-id', sessionId ?? '')
-  await expect(savedSession).toContainText('E2E Lifecycle')
+  const savedSession = worldRow(page, 'E2E Lifecycle')
+  await expect(savedSession).toHaveCount(1)
 
   const conflictingCreate = new URLSearchParams({
     session: sessionId ?? '',
@@ -70,10 +65,10 @@ test('creates, saves, and reloads a session from the title screen', { tag: CATAL
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('pause-overlay')).toBeVisible()
   await page.getByTestId('save-quit-button').click()
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await expect(savedSession).toContainText('E2E Lifecycle')
-  await expect(savedSession).not.toContainText('Replacement Name')
-  await savedSession.click()
+  await openWorldList(page)
+  await expect(savedSession).toHaveCount(1)
+  await expect(worldRow(page, 'Replacement Name')).toHaveCount(0)
+  await playWorld(savedSession)
 
   await expect(page).toHaveURL(`/?session=${encodeURIComponent(sessionId ?? '')}`)
   await expect(page.getByTestId('game-shell')).toBeVisible()

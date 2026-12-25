@@ -59,6 +59,8 @@ export const createHostSessionSave = (context: {
   /** The live revision the page opened; `undefined` makes the next save write every chunk. */
   readonly baseRevision: string | undefined
   readonly quit: Pick<HostQuit, 'progress' | 'saving'>
+  /** Runs after every save that succeeds. */
+  readonly onPublished?: () => void
   /** Runs once, after the first save of this page succeeds. */
   readonly onFirstPublished?: () => void
 }): SessionSaveCoordinator<SessionState> => {
@@ -86,6 +88,7 @@ export const createHostSessionSave = (context: {
     sweep: () => context.runStorage(Effect.provide(sweepSessionRecords(context.sessionId), context.storageContext)),
     onPublished: (generation) => {
       advanceHostSavedGeneration(context.savedGeneration, generation)
+      context.onPublished?.()
       onFirstPublished?.()
       onFirstPublished = undefined
     },

@@ -103,6 +103,9 @@ describe('QA state change count', () => {
       get pose(): never { throw stop },
       distance: () => 0,
       attachment: (): never => { throw stop },
+    }, (): never => { throw stop }, {
+      graphicsQuality: { preset: (): never => { throw stop }, adaptive: (): never => { throw stop } },
+      observePostProcessing: (): never => { throw stop },
     }), ...makeRedstoneNamespace({
       get redstoneRuntime(): never { throw stop },
       get dimension(): never { throw stop },

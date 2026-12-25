@@ -10,6 +10,7 @@ import { driveNovice, type NoviceProgress } from '../../drivers/novice/drive'
 import { novicePhrases } from '../../drivers/novice-phrases'
 import { ticksBetween } from '../../helpers/ticks'
 import { autoStartSessions, startGameSession } from '../../helpers/session'
+import { createWorldFromTitle, titleSettingsButton } from '../../helpers/title'
 import { compareImages, MAX_DIFFERENCE } from '../../screens/compare'
 import { savedWorld, type Scene, type SceneBlock } from '../../../test/fixtures/catalog-save'
 import { E2E_BASE_URL } from '../../../playwright.config'
@@ -441,7 +442,7 @@ test('sensory 07: sound delay, silence and clipping', { tag: '@catalog:sensory/0
 
 test('sensory 08: view sway and field of view', { tag: '@catalog:sensory/08' }, async ({ page }, testInfo) => {
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   const settings = await page.locator('body').innerText()
   await record(testInfo, 'view', { settings })
   // 30-screens-interrupt S12, screen tab. The screen follows the browser's language.
@@ -468,9 +469,9 @@ test.describe('touch device', () => {
 
   test('sensory 09: contrast, font size and touch targets', { tag: '@catalog:sensory/09' }, async ({ page }, testInfo) => {
     await page.goto('/')
-    await expect(page.locator('[data-menu-entry="settings"]')).toBeVisible()
+    await expect(titleSettingsButton(page)).toBeVisible()
     const screens = [await readability(page, 'title')]
-    await page.locator('[data-menu-entry="settings"]').click()
+    await titleSettingsButton(page).click()
     await page.waitForTimeout(500)
     screens.push(await readability(page, 'settings'))
     await startGameSession(page, 's17-touch')
@@ -590,10 +591,7 @@ test('extra 15: a newcomer reaches the first log', { tag: '@catalog:extra/15' },
     await installRecorder(page)
     await autoStartSessions(page)
     await page.goto('/')
-    await page.locator('[data-menu-entry="single-player"]').click()
-    await page.locator('[data-menu-action="new-world"]').click()
-    await page.locator('[data-mx-ui="menu-world-name"]').fill('First minute')
-    await page.locator('[data-menu-action="confirm"]').click()
+    await createWorldFromTitle(page, { name: 'First minute' })
     await page.waitForFunction(() => Number(document.body.getAttribute('data-frames')) > 0, undefined, { timeout: 120_000 })
     const driver = driveNovice(page, await novicePhrases(), progress).then(() => 'the newcomer finished', (error: unknown) => `the newcomer stopped: ${String(error).slice(0, 300)}`)
     // Twice the limit: long enough to see whether the newcomer is late or lost.

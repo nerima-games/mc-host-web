@@ -54,7 +54,7 @@ const lookWithMorningSunAt = (pixel: Readonly<{ x: number; y: number }>, fovDegr
 
 /** Stands the player above the clouds, so that none of them crosses the sun or the moon. */
 const standAboveClouds = async (page: Page): Promise<(look: { yawRadians: number; pitchRadians: number }) => Promise<void>> => {
-  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+  await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
   const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
   const x = Math.floor(pose.feetPosition.x / 16) * 16 + 8
   const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
