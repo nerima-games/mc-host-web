@@ -497,6 +497,8 @@ test('serializes competing Wither damage and restores the canonical state on rej
     }
 
     bob.socket.close()
+    // The server refuses a player it still counts as connected, and tells the others once it no longer does.
+    await alice.inbox.next('PlayerLeave', (message) => playerOf(message) === 'wither-bob')
     const canonical = await connect(url, 'wither-bob', bob.reconnectToken)
     rejoined = canonical.socket
     const rejoinSnapshot = await canonical.inbox.next('WitherSnapshot', (message) => message.revision === canonicalRevision)

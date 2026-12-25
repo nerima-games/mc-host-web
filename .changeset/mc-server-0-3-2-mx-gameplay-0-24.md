@@ -1,0 +1,12 @@
+---
+'@nerima-games/mc-host-web': patch
+---
+
+Update to mc-server 0.3.2 and mx-gameplay 0.24.0.
+
+- Walking in multiplayer no longer pulls the player back when the server answers late.
+- Multiplayer commands are no longer refused as stale while a brewing stand, a furnace or a status effect runs.
+- A dead multiplayer player stays dead until they respawn, and a player who left in the Nether or the End rejoins there with their items.
+- The multiplayer server now lets players walk through plants, torches and ladders and stand on slabs, as the game screen already showed.
+- Mending repairs the held tool in any hotbar slot, so the anvil now puts a mending book on tools.
+- A placed furnace, chest or ender chest faces the player.
