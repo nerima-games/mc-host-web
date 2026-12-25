@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  g22-moves:
+  g22-speed:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -29,13 +29,11 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts g22-moves perf-debug teleport-readiness --project=chromium-debug --project=firefox-debug --project=webkit-debug --retries=0
-      - if: always()
-        run: pnpm exec vitest run test/matrix-exclusions.test.ts
+      - run: pnpm exec playwright install --with-deps chromium firefox
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts g22-speed g22-paced-teleport --project=chromium-debug --project=firefox-debug --retries=0
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-g22-moves
+          name: probe-g22-speed
           path: test-results/
           retention-days: 7
