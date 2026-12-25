@@ -8,7 +8,9 @@ import { expect } from '@playwright/test'
 import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
 
-export const { decodeFrame, encodeFrame } = await tsImport('@nerima-games/mx-multiplayer', import.meta.url) as typeof import('@nerima-games/mx-multiplayer')
+type Protocol = typeof import('@nerima-games/mx-multiplayer')
+const { decodeFrame: decode, encodeFrame } = await tsImport('@nerima-games/mx-multiplayer', import.meta.url) as Protocol
+export const decodeFrame: Protocol['decodeFrame'] = decode
 
 export const WORLD = 'overworld'
 const REPLY_TIMEOUT_MS = 5_000
