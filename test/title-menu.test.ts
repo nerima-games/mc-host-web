@@ -207,6 +207,7 @@ const makeTitleMenuContext = () => {
     context: {
       document: document as unknown as Document,
       window: window as unknown as Window & typeof globalThis,
+      version: '0.0.0-test',
       storage: { kind: 'indexeddb', factory: {} as IDBFactory } satisfies HostStorage,
       crypto: { randomUUID: (): ReturnType<Crypto['randomUUID']> => '12345678-abcd-1234-abcd-12345678abcd' },
       requireElement: (id: string) => {
@@ -538,6 +539,15 @@ describe('title menu worlds', () => {
     expect(state.context.enqueueSettingsWrite).toHaveBeenCalledOnce()
     expect(screens.refresh).toHaveBeenCalled()
     expect(context.worlds()[0]?.description).toBe('Survival · Normal')
+  })
+
+  it('changes the language for its caller the way the title button does', async () => {
+    const state = makeTitleMenuContext()
+    const menu = await bootTitleMenu(state.context)
+    const context = mocks.createHostTitleScreens.mock.calls.at(-1)?.[0]
+    menu.changeLanguage('en')
+    expect(context?.language()).toBe('en')
+    expect(state.context.enqueueSettingsWrite).toHaveBeenCalledOnce()
   })
 })
 

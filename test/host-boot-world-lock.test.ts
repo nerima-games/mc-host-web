@@ -17,7 +17,7 @@ const openTab = (locks: ReturnType<typeof makeWorldLocks>['locks'], search = '?s
   vi.stubGlobal('window', { location: { search, replace }, navigator: { locks } })
   const boot = vi.fn<Parameters<typeof startHost>[1]>(async () => {})
   const fail = vi.fn()
-  startHost(startup, boot, fail, undefined)
+  startHost(startup, boot, fail, undefined, () => {})
   return { boot, fail, replace }
 }
 

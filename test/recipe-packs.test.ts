@@ -11,7 +11,9 @@ import {
   MAX_RECIPE_PACK_RECIPES,
   RECIPE_PACK_FORMAT_NAME,
   RECIPE_PACK_KEY,
+  readInstalledRecipePack,
   recipeTableWithPack,
+  removeRecipePack,
 } from '../apps/web/recipe-packs'
 
 const shaped = (pattern: ReadonlyArray<string>, key: Readonly<Record<string, string | ReadonlyArray<string>>>, id: string) =>
@@ -101,6 +103,16 @@ describe('installed recipe pack', () => {
     expect((yield* loadSessionRecipes({ multiplayer: true })).table).toBe(VANILLA_CRAFTING_RECIPES)
   }).pipe(Effect.provide(InMemoryStorageLayer)))
 
+  it.effect('is named with its own recipes until it is removed', () => Effect.gen(function* () {
+    const pack = { name: 'demo:pack', recipes: 1 }
+    expect(yield* readInstalledRecipePack).toEqual(Option.none())
+    expect(yield* installRecipePack(file(JSON.stringify(packOf([DIRT_DIAMOND]))))).toEqual(pack)
+    expect(yield* readInstalledRecipePack).toEqual(Option.some(pack))
+    yield* removeRecipePack
+    expect(yield* readInstalledRecipePack).toEqual(Option.none())
+    expect((yield* session).table).toBe(VANILLA_CRAFTING_RECIPES)
+  }).pipe(Effect.provide(InMemoryStorageLayer)))
+
   it.effect('stays when a later file is refused', () => Effect.gen(function* () {
     yield* installRecipePack(file(JSON.stringify(packOf([DIRT_DIAMOND]))))
     for (const [refused, reason] of [
@@ -121,6 +133,9 @@ describe('installed recipe pack', () => {
       table: VANILLA_CRAFTING_RECIPES,
       notice: Option.some('The recipe pack was not used. Data-pack layer must contain exactly pack, format, priority, and entries'),
     })
+    expect(yield* Effect.flip(readInstalledRecipePack)).toMatchObject({ _tag: 'RecipePackRejected' })
+    yield* removeRecipePack
+    expect((yield* session).notice).toEqual(Option.none())
   }).pipe(Effect.provide(InMemoryStorageLayer)))
 
   it.effect('is left out with a notice when a newer build kept it', () => Effect.gen(function* () {

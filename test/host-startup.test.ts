@@ -233,7 +233,6 @@ describe('host save startup wiring', () => {
       statistics: Effect.succeed({ counters: {}, unlocked: [] }),
       endingSeen: () => false,
       customNames: new Map<string, string>(),
-      enchantedItems: new Map<string, unknown>(),
       deathDropDimension: () => undefined,
       respawn: () => null,
     }))

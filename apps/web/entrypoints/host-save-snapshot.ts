@@ -39,7 +39,6 @@ type SnapshotContext = {
   readonly endingSeen: () => boolean
   readonly enchantmentSeed: () => number
   readonly customNames: ReadonlyMap<string, string>
-  readonly enchantedItems: ReadonlyMap<string, unknown>
   readonly deathDropDimension: () => Workstations['deathDropDimension']
   readonly respawn: () => Workstations['respawn']
 }
@@ -146,9 +145,7 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     workstations: {
       enchantmentSeed: context.enchantmentSeed(),
       customNames: Object.fromEntries(context.customNames),
-      enchantedItems: Object.fromEntries(
-        [...context.enchantedItems].map(([slot, item]) => [slot, JSON.stringify(item)]),
-      ),
+      enchantedItems: {},
       // `SessionStateSchema`'s `deathDropDimension` is `optionalWith(...,
       // { exact: true })`: it requires the key to be OMITTED, not merely
       // `undefined`-valued, or mc-save's integrity checksum rejects the

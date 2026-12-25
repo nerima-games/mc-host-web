@@ -83,6 +83,7 @@ export type H5cTickContext = {
     readonly dragonEggRewarded: MutableState<boolean>
     readonly exitPortalMaterialized: MutableState<boolean>
     readonly nextMobDropId: MutableState<number>
+    readonly mobDeathMemory: MutableState<import('../experience-orbs').MobDeathMemory>
     readonly lastObservedItemUse: MutableState<ObservedItemUse | undefined>
     readonly eating: MutableState<import('./eating').Eating | undefined>
   }
