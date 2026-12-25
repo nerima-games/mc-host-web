@@ -3,7 +3,7 @@ import { BlockAxis, blockPosition, type BlockId, type BlockPosition } from '@ner
 import { Option } from 'effect'
 
 import type { PlatformAdapters } from '../platform-adapters'
-import type { PersistedLeverState, SessionState } from '../session-persistence'
+import type { PersistedLeverState, PersistedRedstoneOutput, SessionState } from '../session-persistence'
 import { createPressurePlateObservation, type PressurePlateObservation } from '../pressure-plate-observation'
 
 type Dimension = SessionState['dimension']
@@ -27,6 +27,8 @@ export type RedstoneTransitionRecord = {
 export type HostRedstoneState = {
   readonly redstoneDirty: MutableState<boolean>
   readonly leverStates: Map<string, PersistedLeverState>
+  /** What each repeater, comparator and torch gave when its circuit was last synced or saved. */
+  readonly redstoneOutputs: Map<string, PersistedRedstoneOutput>
   readonly poweredRails: Set<string>
   readonly pressurePlateOccupancy: Map<string, {
     readonly dimension: Dimension
@@ -37,11 +39,15 @@ export type HostRedstoneState = {
   readonly pressurePlateObservation: PressurePlateObservation
 }
 
-/** The redstone bookkeeping the host keeps beside mx-redstone's graph; only the levers persist. */
+/** The redstone bookkeeping the host keeps beside mx-redstone's graph; the levers and the outputs persist. */
 export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedSession']): HostRedstoneState => {
   const leverStates = new Map<string, PersistedLeverState>(
     (Option.isSome(loadedSession) ? loadedSession.value.state.redstone.levers : [])
       .map((lever) => [leverKeyOf(lever), lever]),
+  )
+  const redstoneOutputs = new Map<string, PersistedRedstoneOutput>(
+    (Option.isSome(loadedSession) ? loadedSession.value.state.redstone.outputs : [])
+      .map((output) => [leverKeyOf(output), output]),
   )
   const poweredRails = new Set<string>()
   // A plate's occupancy is a fact about entities, which mx-redstone deliberately
@@ -66,6 +72,7 @@ export const createHostRedstoneState = (loadedSession: PlatformAdapters['loadedS
   return {
     redstoneDirty: createMutableState(true),
     leverStates,
+    redstoneOutputs,
     poweredRails,
     pressurePlateOccupancy,
     redstoneLampTransitionLog,

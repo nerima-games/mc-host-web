@@ -100,7 +100,7 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
     containerStorage: await Effect.runPromise(generatedWorld.inventory.containerStorageSnapshot),
     vitals: await Effect.runPromise(generatedWorld.vitals.snapshot),
     time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
-    redstone: { levers: [] }, furnaces: [], portals: [],
+    redstone: { levers: [], outputs: [] }, furnaces: [], portals: [],
     crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
     entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
     statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,

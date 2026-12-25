@@ -23,6 +23,7 @@ type SnapshotContext = {
   readonly worldSpawn: Effect.Effect<SessionState['worldSpawn'], unknown>
   readonly weather: Effect.Effect<SessionState['weather'], unknown>
   readonly levers: () => SessionState['redstone']['levers']
+  readonly redstoneOutputs: Effect.Effect<SessionState['redstone']['outputs'], unknown>
   readonly furnaces: () => SessionState['furnaces']
   readonly portals: () => SessionState['portals']
   readonly villagers: () => SessionState['villagers']['residents']
@@ -104,7 +105,7 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     time: yield* context.time,
     worldSpawn: yield* context.worldSpawn,
     weather: yield* context.weather,
-    redstone: { levers: context.levers() },
+    redstone: { levers: context.levers(), outputs: yield* context.redstoneOutputs },
     furnaces: context.furnaces(),
     portals: context.portals(),
     villagers: { residents: context.villagers(), trades: yield* context.trades },
