@@ -236,6 +236,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   )
   const runInteractions = () => runStage('gameplay:interactions')
   const runBlockStateRules = () => runStage('gameplay:block-state-rules')
+  const runEntities = () => runStage('gameplay:entities')
   const syncPlayerOwner = () => Effect.gen(function* () {
     const registrations = yield* Effect.fromResult(gameplay.gameplayOwnerRegistrations({
       playerPose: yield* world.player.pose,
@@ -544,6 +545,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     worldWriteBatches,
     runInteractions,
     runBlockStateRules,
+    runEntities,
     syncPlayerOwner,
     damageCalls,
     frame,
@@ -878,7 +880,7 @@ describe('tick post-frame gameplay processing', () => {
       // What did not fit in the inventory is now an item in the world.
       expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
         .toMatchObject(fullInventory ? [{ _tag: 'DroppedItem', item: 'potato', count: 3 }] : [])
-      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state.items).toEqual([])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state).toEqual(dropped.state)
       const committedRevision = Effect.runSync(harness.coordinator.revision)
       const liveStorage = Effect.runSync(harness.world.inventory.storageSnapshot)
       const liveEntities = Effect.runSync(harness.context.h5a.entityManager.snapshot)
@@ -912,6 +914,23 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
         .toMatchObject([{ _tag: 'DroppedItem', item: 'wooden_hoe', count: 1, durability: { current: 7, max: 59 }, customName: 'Old hoe' }])
+    })
+  })
+
+  it('lets an item the host spawned fall with the gameplay frame', async () => {
+    await withHarness({ ownerBackedEntities: true }, (harness) => {
+      Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, 0)))
+      const [spawned] = Effect.runSync(gameplay.spawnDroppedItems(harness.context.h5a.entityManager, [{
+        item: 'dirt', count: 1, at: position(PositionAxis(4.5), PositionAxis(80), PositionAxis(4.5)),
+      }]))
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+
+      for (let tick = 0; tick < 10; tick += 1) Effect.runSync(harness.runEntities())
+
+      const fallen = Effect.runSync(harness.context.h5a.entityManager.entities)
+        .find(({ id }) => id === spawned?.id)
+      expect(fallen?.feetPosition).toMatchObject({ x: 4.5, z: 4.5 })
+      expect(fallen?.feetPosition.y).toBeLessThan(79)
     })
   })
 
