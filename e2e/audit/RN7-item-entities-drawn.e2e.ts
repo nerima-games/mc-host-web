@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
 import { changedPixels, give, NOON, readPixels, setTime, spawnAhead, standOnStage, startStage } from '../helpers/entity-stage'
+import { untilStill } from '../helpers/entities'
 import { callQa } from '../helpers/qa'
 import { refusePointerLock } from '../helpers/session'
 import { recordStateChanges, stateChangesOf } from '../helpers/world'
@@ -11,9 +12,10 @@ type Snapshot = {
   readonly renderedEntities: ReadonlyArray<{ readonly kind: string; readonly itemId?: string; readonly feetPosition: unknown }>
 }
 
-// Where Q puts a thrown item.
 const DISTANCE = 2
 const TARGET = { distance: DISTANCE, height: 0.2 }
+// An item thrown along this view comes to rest at DISTANCE.
+const THROW_TARGET = { distance: DISTANCE, height: 0.82 }
 const CENTRE = { x: 610, y: 330, width: 60, height: 60 }
 const DRAWN_PIXELS = 200
 
@@ -34,6 +36,7 @@ const throwDiamond = async (page: Page): Promise<void> => {
   await page.keyboard.press(`Digit${String(slot + 1)}`)
   await page.keyboard.press('KeyQ')
   await expect.poll(async () => await drop(page) !== undefined).toBe(true)
+  await untilStill(page, async () => (await drop(page))?.feetPosition)
 }
 
 test('a dropped item, an arrow and an eye of ender are drawn differently, and the item moves in place', { tag: '@audit:RN7/item-entities' }, async ({ page }, testInfo) => {
@@ -43,8 +46,10 @@ test('a dropped item, an arrow and an eye of ender are drawn differently, and th
   await setTime(page, NOON)
 
   // Every lane has the same floor in the same place on screen, so only the entity differs.
+  const standIn = (lane: number, target: typeof TARGET): Promise<void> =>
+    standOnStage(page, { x: chunk.x + lane, z: chunk.z + 11 }, DISTANCE + 2, target)
   const drawnIn = async (lane: number, place: () => Promise<void>): Promise<ReadonlyArray<number>> => {
-    await standOnStage(page, { x: chunk.x + lane, z: chunk.z + 11 }, DISTANCE + 2, TARGET)
+    await standIn(lane, TARGET)
     const floor = await centre(page)
     await place()
     await expect.poll(async () => changedPixels(floor, await centre(page))).toBeGreaterThan(DRAWN_PIXELS)
@@ -53,7 +58,11 @@ test('a dropped item, an arrow and an eye of ender are drawn differently, and th
 
   const arrow = await drawnIn(2, () => spawnAhead(page, 'arrow', DISTANCE))
   const eye = await drawnIn(7, () => spawnAhead(page, 'eye_of_ender', DISTANCE))
-  const item = await drawnIn(12, () => throwDiamond(page))
+  const item = await drawnIn(12, async () => {
+    await standIn(12, THROW_TARGET)
+    await throwDiamond(page)
+    await standIn(12, TARGET)
+  })
   expect(changedPixels(arrow, eye)).toBeGreaterThan(DRAWN_PIXELS)
   expect(changedPixels(eye, item)).toBeGreaterThan(DRAWN_PIXELS)
   expect(changedPixels(item, arrow)).toBeGreaterThan(DRAWN_PIXELS)

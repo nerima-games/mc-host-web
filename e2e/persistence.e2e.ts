@@ -9,7 +9,7 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase, DATABASE_NAME } from './helpers/database'
 import { SESSION_SAVE_INCOMPATIBLE_MESSAGE, SESSION_SAVE_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-save-coordinator'
 import { SESSION_CHECKPOINT_OPENED_MESSAGE, SESSION_FUTURE_VERSION_MESSAGE } from '../apps/web/session-restoration'
-import { withoutNaturalMobs } from './helpers/entities'
+import { untilStill, withoutNaturalMobs } from './helpers/entities'
 import { autoStartSessions, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
@@ -450,6 +450,7 @@ test('isolates and restores entity rosters across dimensions and reload', { tag:
       retainedExistingIds: true,
       uniqueIds: true,
     })
+    await untilStill(page, async () => testMadeEntities(await snapshot(page)))
     const current = await snapshot(page)
     const newDrop = testMadeEntities(current).find(({ id }) => !existingEntityIds.includes(id))
     expect(newDrop?.kind).toBe('dropped_item')

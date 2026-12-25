@@ -14,8 +14,6 @@ import {
 } from '../apps/web/tick/basic-controls'
 
 const noWall = (): boolean => false
-/** Ground whose top face is at y = 64, where the test player stands. */
-const flatGround = (_x: number, y: number): boolean => y < 64
 
 describe('movement abilities', () => {
   const apply = (
@@ -85,35 +83,40 @@ describe('throwing the selected item', () => {
     return { ...storage, inventory: { slots } }
   }
 
-  const harness = (storage: PlayerStorage, isSolid: ThrowContext['isSolid'] = flatGround, feetY = 64) => {
+  const harness = (storage: PlayerStorage, yawRadians = 0, pitchRadians = 0) => {
     const restored: PlayerStorage[] = []
     const spawned: Array<Parameters<ThrowContext['spawnDroppedItem']>[0]> = []
+    const velocities: Array<Parameters<ThrowContext['spawnDroppedItem']>[1]> = []
     const context: ThrowContext = {
       slotIndex: 0,
       storage,
       restoreStorage: (next) => Effect.sync(() => { restored.push(next) }),
-      pose: { feetPosition: position(PositionAxis(0.5), PositionAxis(feetY), PositionAxis(0.5)), yawRadians: AngleRadians(0) },
+      pose: {
+        feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+        yawRadians: AngleRadians(yawRadians),
+        pitchRadians: AngleRadians(pitchRadians),
+      },
       dimension: 'overworld',
       currentTick: 100,
-      isSolid,
       customNames: new Map(),
       droppedItemMetadata: new Map(),
       droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
-      spawnDroppedItem: (drop) => Effect.sync(() => {
+      spawnDroppedItem: (drop, velocity) => Effect.sync(() => {
         spawned.push(drop)
+        velocities.push(velocity)
         return { id: 'dropped' }
       }),
     }
-    return { context, restored, spawned }
+    return { context, restored, spawned, velocities }
   }
 
-  it('moves one item two blocks ahead and delays its pickup', () => {
-    const { context, restored, spawned } = harness(storageWith('dirt', 5))
+  it('throws one item forward from the player and delays its pickup', () => {
+    const { context, restored, spawned, velocities } = harness(storageWith('dirt', 5))
 
     expect(Effect.runSync(throwSelectedItem(context, 'one'))).toBe(true)
 
-    expect(spawned).toMatchObject([{ item: 'dirt', count: 1, eligibleFromFrame: 140, at: { x: 0.5, y: 64 } }])
-    expect(spawned[0]!.at.z).toBeCloseTo(-1.5)
+    expect(spawned).toMatchObject([{ item: 'dirt', count: 1, eligibleFromFrame: 140, at: { x: 0.5, y: expect.closeTo(65.32), z: 0.5 } }])
+    expect(velocities).toEqual([{ x: expect.closeTo(0), y: 2, z: expect.closeTo(-6) }])
     expect(restored[0]!.inventory.slots[0]).toMatchObject({ item: 'dirt', count: 4 })
   })
 
@@ -123,7 +126,7 @@ describe('throwing the selected item', () => {
 
     expect(Effect.runSync(throwSelectedItem(context, 'stack'))).toBe(true)
 
-    expect(spawned).toHaveLength(1)
+    expect(spawned).toMatchObject([{ item: 'iron_sword', count: 1, customName: 'Keeper' }])
     expect(restored[0]!.inventory.slots[0]).toBeUndefined()
     expect(restored[0]!.inventoryDurability[0]).toBeNull()
     expect(context.customNames.size).toBe(0)
@@ -148,42 +151,18 @@ describe('throwing the selected item', () => {
     })
   })
 
-  it('lands short of a wall', () => {
-    const { context, spawned } = harness(storageWith('dirt', 1), (x, y, z) => flatGround(x, y) || z === -1)
+  it.each([
+    { view: 'west', yaw: Math.PI / 2, pitch: 0, velocity: { x: -6, y: 2, z: 0 } },
+    { view: 'up', yaw: 0, pitch: Math.PI / 2, velocity: { x: 0, y: 8, z: 0 } },
+    { view: 'down', yaw: 0, pitch: -Math.PI / 2, velocity: { x: 0, y: -4, z: 0 } },
+  ])('throws along a view facing $view', ({ yaw, pitch, velocity }) => {
+    const { context, velocities } = harness(storageWith('dirt', 1), yaw, pitch)
 
     expect(Effect.runSync(throwSelectedItem(context, 'one'))).toBe(true)
 
-    expect(spawned[0]!.at.z).toBeGreaterThan(0)
-    expect(spawned[0]!.at.z).toBeLessThan(0.5)
-  })
-
-  const thrownFrom = (isSolid: ThrowContext['isSolid'], feetY: number) => {
-    const { context, spawned } = harness(storageWith('dirt', 1), isSolid, feetY)
-    Effect.runSync(throwSelectedItem(context, 'one'))
-    return spawned[0]!.at
-  }
-
-  it('lands on the ground below a player in flight', () => {
-    expect(thrownFrom(flatGround, 90)).toMatchObject({ y: 64, z: -1.5 })
-  })
-
-  it('lands on the ground below a cliff edge', () => {
-    const cliff: ThrowContext['isSolid'] = (_x, y, z) => y < (z >= 0 ? 64 : 40)
-
-    expect(thrownFrom(cliff, 64)).toMatchObject({ y: 40, z: -1.5 })
-  })
-
-  it('lands in the column of the player when nothing is below the throw', () => {
-    const ledge: ThrowContext['isSolid'] = (_x, y, z) => z >= 0 && y < 60
-
-    expect(thrownFrom(ledge, 64)).toMatchObject({ x: 0.5, y: 60, z: 0.5 })
-    expect(thrownFrom(noWall, 64)).toMatchObject({ x: 0.5, y: 64, z: 0.5 })
-  })
-
-  it('lands on the ground from above the world, where every cell reads as solid', () => {
-    const outOfWorldIsSolid: ThrowContext['isSolid'] = (x, y) => y >= 256 || flatGround(x, y)
-
-    expect(thrownFrom(outOfWorldIsSolid, 300)).toMatchObject({ x: 0.5, y: 64 })
+    expect(velocities).toEqual([{
+      x: expect.closeTo(velocity.x), y: expect.closeTo(velocity.y), z: expect.closeTo(velocity.z),
+    }])
   })
 
   it('does nothing with an empty slot', () => {

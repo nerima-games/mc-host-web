@@ -184,6 +184,7 @@ export type H5aTickContext = {
   readonly applyPlayerDamage: (damage: { readonly amount: number; readonly cause: 'drowning' | 'generic' }) => void
   readonly failBoot: (message: string, error: unknown) => void
   readonly droppedItemLifetime: {
+    readonly elapsed: (dimension: Dimension, entityId: string) => number
     readonly advance: (
       dimension: Dimension,
       deltaSecs: number,
