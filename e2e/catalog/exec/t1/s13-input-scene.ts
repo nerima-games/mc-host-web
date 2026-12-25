@@ -4,6 +4,7 @@ import { STORAGE_NAMESPACE } from '../../../../apps/web/storage-namespace'
 import { STAGE_SESSION_ID, stageRecords, type Stage } from '../../../../test/fixtures/s13-input-save'
 import { clearDatabase } from '../../../helpers/database'
 import { readFixture } from '../../../helpers/open-fixture'
+import { autoStartSessions } from '../../../helpers/session'
 
 export type { Stage }
 
@@ -29,6 +30,7 @@ export const openStage = async (page: Page, stage: Stage): Promise<void> => {
     databaseName: STORAGE_NAMESPACE,
     records: stageRecords(readFixture('F03'), stage),
   })
+  await autoStartSessions(page)
   await page.goto(`/?${new URLSearchParams({ session: STAGE_SESSION_ID }).toString()}`)
   await page.waitForFunction(() =>
     document.body.getAttribute('data-mc-compose-route') === 'session'

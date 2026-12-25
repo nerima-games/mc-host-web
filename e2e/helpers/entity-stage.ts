@@ -37,7 +37,7 @@ export const spawnAhead = (page: Page, kind: string, distance: number): Promise<
 /** Starts a creative world and returns the corner of the chunk the player is in. */
 export const startStage = async (page: Page): Promise<{ readonly x: number; readonly z: number }> => {
   await startWorld(page, `entity-stage-${crypto.randomUUID()}`)
-  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+  await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
   const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
   return { x: Math.floor(pose.feetPosition.x / 16) * 16, z: Math.floor(pose.feetPosition.z / 16) * 16 }
 }

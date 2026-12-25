@@ -1,11 +1,14 @@
 import { expect, type Page } from '@playwright/test'
-import { BLOCK_TYPES, blockIdOf, propertyOfBlockId, type BlockType } from '@nerima-games/mc-kernel'
+import { BLOCK_TYPES, BlockId, blockIdOf, blockTypeOfId, lightEmissionOfBlockId, propertyOfBlockId, type BlockType } from '@nerima-games/mc-kernel'
 import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
 import { Option, Result } from 'effect'
+import { createServer, type ViteDevServer } from 'vite'
 
+import { E2E_DEBUG_BASE_URL, E2E_DEBUG_PORT } from '../../../playwright.config'
 import { autopilotObservation } from '../../drivers/exec/observation.ts'
 import { lockPointer, lookAt } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
+import { autoStartSessions } from '../../helpers/session'
 import { test } from '../cases/measured.ts'
 import { openSave, type CatalogScene } from './sky-scene'
 
@@ -151,3 +154,130 @@ for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
     }
   })
 }
+
+// mc-render packs a vertex color as R = ambient occlusion, G = sky light, B = block light,
+// with a level of 0..15 scaled to 0..255.
+const BYTES_PER_LEVEL = 255 / 15
+// High above the terrain, so that no normal or UV value reaches this height.
+const LIGHT_Y = 200
+const DISTANCES = Array.from({ length: 16 }, (_, distance) => distance)
+
+type Column = { readonly x: number; readonly z: number }
+type Readings = Record<string, { readonly upload: number; readonly blockLight: number }>
+
+const EMITTERS = Array.from({ length: 256 }, (_, id) => {
+  const block = Result.getOrElse(blockTypeOfId(BlockId(id)), () => undefined)
+  return block === undefined ? undefined : { block: String(block), level: Number(Result.getOrThrow(lightEmissionOfBlockId(BlockId(id)))),
+      hidesNeighbourFace: ['opaque', 'fluid'].includes(Result.getOrThrow(propertyOfBlockId(BlockId(id), 'opacity'))) }
+}).filter((emitter) => emitter !== undefined && emitter.level > 0) as ReadonlyArray<{ block: string; level: number; hidesNeighbourFace: boolean }>
+
+/**
+ * A stone whose nearest face looks into the air cell `distance` steps from the source.
+ * Each distance takes its own quadrant in turn, so that no two stones share a vertex.
+ */
+const targetOf = (source: Column, distance: number): Column => {
+  const [signX, signZ] = [[1, 1], [-1, 1], [-1, -1], [1, -1]][distance % 4]!
+  return {
+    x: source.x + signX! * Math.ceil((distance + 1) / 2),
+    z: source.z + signZ! * Math.floor((distance + 1) / 2),
+  }
+}
+
+test.describe('t3/X-13 block light', () => {
+  // world.debug exists only in the screens-debug build, which the catalog config does not serve.
+  let server: ViteDevServer
+  test.beforeAll(async () => {
+    server = await createServer({ mode: 'screens-debug', server: { host: '127.0.0.1', port: E2E_DEBUG_PORT, strictPort: true } })
+    await server.listen()
+  })
+  test.afterAll(async () => { await server.close() })
+
+  const captureLight = (page: Page, cells: ReadonlyArray<Column>): Promise<void> => page.evaluate(({ boardY, boardCells }) => {
+    const readings: Record<string, { upload: number; blockLight: number }> = {}
+    Reflect.set(window, '__LIGHT_READINGS__', readings)
+    let upload = 0
+    // A chunk layer uploads its positions first and then its colors.
+    let positions: Float32Array | undefined
+    const bufferData = WebGL2RenderingContext.prototype.bufferData
+    WebGL2RenderingContext.prototype.bufferData = function (this: WebGL2RenderingContext, ...args: unknown[]): void {
+      const data = args[1]
+      if (data instanceof Float32Array && data.some((value, index) => index % 3 === 1 && value >= boardY)) {
+        positions = data
+      } else if (data instanceof Uint8Array && positions !== undefined && data.length === positions.length) {
+        upload += 1
+        boardCells.forEach((cell, name) => {
+          // A quad is four vertices. Only one lying wholly in the cell belongs to its stone: the source shares edges with the nearest stones.
+          for (let quad = 0; quad + 12 <= positions!.length; quad += 12) {
+            const corners = [quad, quad + 3, quad + 6, quad + 9]
+            const inside = corners.every((index) => {
+              const x = positions![index]!
+              const y = positions![index + 1]!
+              const z = positions![index + 2]!
+              return x >= cell.x && x <= cell.x + 1 && y >= boardY && y <= boardY + 1 && z >= cell.z && z <= cell.z + 1
+            })
+            if (!inside) continue
+            const previous = readings[name]
+            readings[name] = {
+              upload,
+              blockLight: Math.max(...corners.map((index) => data[index + 2]!), previous?.upload === upload ? previous.blockLight : 0),
+            }
+          }
+        })
+        positions = undefined
+      }
+      Reflect.apply(bufferData, this, args)
+    }
+  }, { boardY: LIGHT_Y, boardCells: cells })
+
+  const setBlock = async (page: Page, block: string, { x, z }: Column): Promise<void> => {
+    const result = await page.evaluate(async (input) => {
+      const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+        readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
+      }
+      return qa.dispatch('world.debug', 'setBlock', input)
+    }, { block, x, y: LIGHT_Y, z })
+    expect(result, `${block} at ${String(x)},${String(z)}`).toMatchObject({ _tag: 'Success', value: { _tag: 'Written' } })
+  }
+
+  const readLight = (page: Page): Promise<Readings> =>
+    page.evaluate(() => ({ ...(Reflect.get(window, '__LIGHT_READINGS__') as Readings) }))
+
+  const levels = async (page: Page): Promise<ReadonlyArray<number | undefined>> => {
+    const readings = await readLight(page)
+    return DISTANCES.map((distance) => {
+      const reading = readings[String(distance)]
+      return reading === undefined ? undefined : reading.blockLight / BYTES_PER_LEVEL
+    })
+  }
+
+  test('the roster of light sources is not empty', () => {
+    expect(EMITTERS.map(({ block }) => block)).toEqual(expect.arrayContaining(['torch', 'glowstone', 'lava', 'redstone_torch']))
+  })
+
+  test('t3/X-13 distance 0 of an opaque cube or a fluid', { tag: '@catalog:t3/X-13' }, () => {
+    test.skip(true, 'not checked: beside an opaque cube or a fluid the mesh has no face toward the source, so nothing shows the light at distance 0')
+  })
+
+  for (const { block, level, hidesNeighbourFace } of EMITTERS) {
+    test(`t3/X-13 ${block} lights 0..15 blocks away when placed and goes dark when broken`, { tag: '@catalog:t3/X-13' }, async ({ page }) => {
+      await autoStartSessions(page)
+      await page.goto(`${E2E_DEBUG_BASE_URL}/?session=x13&create=1&name=x13&mode=creative`)
+      await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
+      const { pose } = await callQa<{ readonly pose: { readonly feetPosition: Column } }>(page, 'gameplay.snapshot')
+      const source = { x: Math.floor(pose.feetPosition.x / 16) * 16 + 8, z: Math.floor(pose.feetPosition.z / 16) * 16 + 8 }
+      const targets = DISTANCES.map((distance) => targetOf(source, distance))
+
+      await captureLight(page, targets)
+      for (const target of targets) await setBlock(page, 'stone', target)
+      await expect.poll(() => levels(page)).toEqual(DISTANCES.map(() => 0))
+
+      await setBlock(page, block, source)
+      const from = hidesNeighbourFace ? 1 : 0
+      await expect.poll(async () => (await levels(page)).slice(from), { message: 'placed' })
+        .toEqual(DISTANCES.slice(from).map((distance) => Math.max(0, level - distance)))
+
+      await setBlock(page, 'air', source)
+      await expect.poll(() => levels(page), { message: 'broken' }).toEqual(DISTANCES.map(() => 0))
+    })
+  }
+})
