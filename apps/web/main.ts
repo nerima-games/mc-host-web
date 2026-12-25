@@ -1876,6 +1876,7 @@ const bootGame = async (
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
   const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
   const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } }, {
+    frameStatistics: worldRenderer.frameStatistics,
     pose: world.player.pose,
     distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
     attachment: () => currentChunkContext.renderAttachment,
