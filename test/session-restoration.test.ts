@@ -76,6 +76,7 @@ import {
 } from '../apps/web/session-restoration'
 import { locateNewWorldSpawn, selectInitialSpawnPose } from '../apps/web/entrypoints/host-world'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
+import { droppedItemComponentsOf } from '../apps/web/dropped-item-metadata'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
 import {
@@ -86,6 +87,7 @@ import {
   type SessionOpenError,
   type SessionState,
 } from '../apps/web/session-persistence'
+import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import { savedArchive } from './helpers/chunk-archive'
 import { makeHostWorldWrite } from '../apps/web/world-write-port'
 
@@ -608,23 +610,23 @@ describe('saved entity rosters and the entities owner', () => {
     behaviour: drop,
   }
   const netherZombie: MobEntity = { ...zombie(0), feetPosition: position(PositionAxis(-8), PositionAxis(40), PositionAxis(5)) }
-  const saved: PersistedEntityRosters = {
-    overworld: { entities: [zombie(0), droppedApple], nextSerial: 2 },
+  const savedWith = (dropped: MobEntity): PersistedEntityRosters => ({
+    overworld: { entities: [zombie(0), dropped], nextSerial: 2 },
     // Before the shared owner every dimension minted its own serials, so the
     // nether zombie reuses the overworld zombie's id.
     nether: { entities: [netherZombie], nextSerial: 1 },
     end: { entities: [], nextSerial: 0 },
-  }
+  })
 
-  const initialize = () => {
-    const fake = fakeWorld([zombie(0), droppedApple, netherZombie])
+  const initialize = (dropped: MobEntity = droppedApple) => {
+    const fake = fakeWorld([zombie(0), dropped, netherZombie])
     const lifetime = createDroppedItemLifetimeTracker()
     const metadata = new Map()
     return Effect.promise(async () => ({
       lifetime,
       metadata,
       initialized: await initializeSessionWorld({
-        loadedSession: Option.some({ state: { seed: 7, entities: saved } }),
+        loadedSession: Option.some({ state: { seed: 7, entities: savedWith(dropped) } }),
         initialDimension: 'overworld',
         worldSeed: 42,
         loadSavedChunks: async () => {},
@@ -661,6 +663,26 @@ describe('saved entity rosters and the entities owner', () => {
       expect(world.entities.entities[0]?.behaviour).toEqual(hostileMobSnapshot(undefined))
       expect(lifetime.elapsed('overworld', droppedApple.id)).toBe(12)
       expect(metadata.get(`overworld:${droppedApple.id}`)).toEqual({ customName: 'kept' })
+    }))
+
+  it.effect('keeps the item components of a loaded drop in the entities owner and the next save', () =>
+    Effect.gen(function* () {
+      const book: DroppedItemBehaviour = {
+        _tag: 'DroppedItem',
+        item: 'enchanted_book',
+        count: 1,
+        durability: null,
+        enchantments: [],
+        ...droppedItemComponentsOf(mendingBook()),
+      }
+      const { initialized } = yield* initialize({ ...droppedApple, behaviour: book })
+      const world = yield* Effect.fromResult(initialized)
+      expect(world.entities.entities[1]?.behaviour).toEqual(book)
+
+      const coordinator = yield* coordinatorFor({ entities: world.entities })
+      const owned = (yield* coordinator.snapshot(GAMEPLAY_ENTITIES_OWNER_ID, GameplayEntityRosterSchema)).state
+      expect(world.snapshotEntityRosters(owned).overworld.entities[1]?.behaviour)
+        .toHaveProperty('itemComponents.storedEnchantments', STORED_MENDING)
     }))
 
   it.effect('seeds the entities owner and saves it back per dimension in the unchanged format', () =>

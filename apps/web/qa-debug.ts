@@ -4,12 +4,13 @@ import { StatusEffectStateSchema, initialBehaviourOfKind, restoreStatusEffects, 
 import type { ChunkStoreApi } from '@nerima-games/mc-worldgen'
 import type { GameplayCommitServices } from './host-modules'
 import { makeScreensDebugNamespaces } from './qa-screens-debug'
-import { makeQaNamespaces } from './qa-surface'
+import { jsonValue, makeQaNamespaces } from './qa-surface'
 
 type DebugDeps = Parameters<typeof makeScreensDebugNamespaces>[0] & {
   readonly chunkStore: ChunkStoreApi
   readonly gameplayState: GameplayFrameState
   readonly commit: GameplayCommitServices
+  readonly markRedstoneDirty: () => void
 }
 
 export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNamespaces> => {
@@ -20,7 +21,7 @@ export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNa
     name: string, input: Input, run: (value: Input['Type']) => Effect.Effect<unknown, unknown>,
   ): QaOperation<Input, typeof Schema.Unknown, unknown> => ({
     name: Schema.decodeUnknownSync(QaOperationNameSchema)(name), input, output: Schema.Unknown,
-    run: (value) => deps.atFrameBoundaryEffect(Effect.suspend(() => run(value))),
+    run: (value) => deps.atFrameBoundaryEffect(Effect.suspend(() => run(value))).pipe(Effect.map(jsonValue)),
   })
   return makeQaNamespaces([{
     namespace: 'world.debug', observe: {}, command: {
@@ -32,7 +33,10 @@ export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNa
         const position = yield* Effect.try({ try: () => blockPosition(BlockAxis(input.x), BlockAxis(input.y), BlockAxis(input.z)), catch: (error) => error })
         const outcome = yield* deps.chunkStore.setBlock(position, id)
         if (outcome._tag === 'ChunkNotLoaded' || outcome._tag === 'OutOfWorld') return yield* Effect.fail(new Error(outcome._tag))
-        if (outcome._tag === 'Written') deps.markSessionDirty()
+        if (outcome._tag === 'Written') {
+          deps.markRedstoneDirty()
+          deps.markSessionDirty()
+        }
         return outcome
       })),
       // Spawn coordinates are offsets from the player's feet.

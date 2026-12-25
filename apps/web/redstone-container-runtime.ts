@@ -29,8 +29,10 @@ import {
   ContainerItemCountSchema,
   MaxStackSizeSchema,
   PistonBlockOffsetSchema,
+  PistonFacingSchema,
   pistonPositionAt,
   planPistonTransition,
+  type PistonFacing,
   type PistonMovementPlan,
   type PoweredPistonTransition,
   type RedstoneComponentSnapshot,
@@ -45,13 +47,37 @@ import {
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState } from './session-persistence'
 import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
+import type { ContainerMachineStatus } from './container-machine-status'
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
 const pistonHeadOffset = Schema.decodeUnknownSync(PistonBlockOffsetSchema)(1)
 const WallTorchFacingSchema = Schema.Literals(['north', 'south', 'west', 'east'])
-const WALL_TORCH_SUPPORT_SIDE = { north: 'south', south: 'north', west: 'east', east: 'west' } as const
+const OPPOSITE_FACING = { north: 'south', south: 'north', west: 'east', east: 'west', up: 'down', down: 'up' } as const
+const FACING_OFFSET = {
+  north: { x: 0, y: 0, z: -1 },
+  south: { x: 0, y: 0, z: 1 },
+  west: { x: -1, y: 0, z: 0 },
+  east: { x: 1, y: 0, z: 0 },
+  up: { x: 0, y: 1, z: 0 },
+  down: { x: 0, y: -1, z: 0 },
+} as const
+/** A comparator's side inputs are the two cells across its facing. */
+const SIDE_FACINGS = {
+  north: ['west', 'east'], south: ['west', 'east'], west: ['north', 'south'], east: ['north', 'south'],
+  up: ['west', 'east'], down: ['west', 'east'],
+} as const
+// A block written without a state decodes to the first value of every property, and
+// for every part below that is what the circuit did before it read states.
+const FacingStateSchema = Schema.Struct({ facing: PistonFacingSchema })
+const RepeaterStateSchema = Schema.Struct({ facing: PistonFacingSchema, delay: Schema.Number })
+const ComparatorStateSchema = Schema.Struct({ facing: PistonFacingSchema, mode: Schema.Literals(['compare', 'subtract']) })
+/** How far in front of a dispenser's or dropper's centre its drop appears. */
+const DROP_DISTANCE = 0.75
+
+const stateOf = <Value,>(schema: Schema.Codec<Value, unknown>, block: BlockType, encoded: unknown): Value =>
+  Schema.decodeUnknownSync(schema)(Result.getOrThrow(decodeBlockState(blockIdOf(block), encoded)))
 
 export type RedstoneBlockPosition = {
   readonly x: number
@@ -93,7 +119,6 @@ export type RedstoneContainerRuntimeContext = {
     edits: ReadonlyArray<WorldWriteBlockEdit>,
   ) => Effect.Effect<void, WorldWriteFailure>
   readonly leverStates: Map<string, PersistedLeverState>
-  readonly comparatorModes: Map<string, 'compare' | 'subtract'>
   readonly observerInputs: Map<string, number>
   readonly observerPulses: Map<string, number>
   readonly pressurePlateOccupancy: Map<string, PressurePlateOccupancy>
@@ -103,6 +128,7 @@ export type RedstoneContainerRuntimeContext = {
   readonly setRedstoneDirty: (dirty: boolean) => void
   readonly markSessionDirty: () => void
   readonly redstoneRuntime: RedstoneWorldRuntimeService
+  readonly containerMachineStatus: Pick<ContainerMachineStatus, 'recordHopper' | 'recordDispensed'>
   readonly customNames: Map<string, string>
   readonly enchantedItems: Map<string, EnchantedItem>
   readonly droppedItemMetadata: Map<string, DroppedItemMetadata>
@@ -122,8 +148,10 @@ export type RedstoneContainerRuntime = {
     position: RedstoneBlockPosition,
   ) => string | undefined
   readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition) => void
-  readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => void
-  readonly applyDropperTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => void
+  /** Records what the screen of the hopper at `position` says about it. */
+  readonly observeHopper: (dimension: Dimension, position: RedstoneBlockPosition, powered: boolean) => void
+  readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems>>>
+  readonly applyDropperTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems>>>
   readonly applyPoweredPistonTransition: (transition: PoweredPistonTransition) => void
 }
 
@@ -213,22 +241,25 @@ export type HopperTransferOperations = {
   ) => boolean
 }
 
+const neighbourOf = (position: RedstoneBlockPosition, facing: PistonFacing): RedstoneBlockPosition => ({
+  x: position.x + FACING_OFFSET[facing].x,
+  y: position.y + FACING_OFFSET[facing].y,
+  z: position.z + FACING_OFFSET[facing].z,
+})
+
 export const transferHopperItem = (
   dimension: Dimension,
   position: RedstoneBlockPosition,
   operations: HopperTransferOperations,
+  facing: PistonFacing = 'down',
 ): void => {
   if (operations.isMultiplayer()) return
 
   const hopperId = operations.resolveContainerId(dimension, position)
   if (hopperId === undefined) return
 
-  const belowId = operations.resolveContainerId(dimension, {
-    x: position.x,
-    y: position.y - 1,
-    z: position.z,
-  })
-  if (belowId !== undefined && operations.moveOneContainerItem(hopperId, belowId)) return
+  const outputId = operations.resolveContainerId(dimension, neighbourOf(position, facing))
+  if (outputId !== undefined && operations.moveOneContainerItem(hopperId, outputId)) return
 
   const aboveId = operations.resolveContainerId(dimension, {
     x: position.x,
@@ -244,9 +275,7 @@ export const makeRedstoneContainerRuntime = (
   const {
     dimensionContexts,
     world,
-    writeBlocks,
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     pressurePlateOccupancy,
@@ -262,16 +291,27 @@ export const makeRedstoneContainerRuntime = (
     copyItemMetadata,
     deleteItemMetadata,
     droppedItemMetadataKey,
+    containerMachineStatus,
     getFramesTotal,
     asBlockPosition,
     leverKeyOf,
   } = deps
+
+  // Which way each hopper, dispenser and dropper pointed at the last sync: their events carry only a cell.
+  const outputFacings = new Map<string, PistonFacing>()
+  const containerSnapshotOf = (containerId: string) => Effect.runSync(world.inventory.containerSnapshot(containerId))
 
   const syncRedstoneSnapshot = (context: RedstoneDimensionChunkContext): void => {
     const residents = Effect.runSync(snapshotResidentChunks(context.worldgenChunkStore))
     const components: Array<RedstoneComponentSnapshot> = []
     const observedLevers = new Set<string>()
     const observedPlates = new Set<string>()
+    const chunkAt = new Map(residents.map((chunk) => [`${chunk.coord.cx},${chunk.coord.cz}`, chunk]))
+    const residentCell = ({ x, y, z }: RedstoneBlockPosition) => {
+      const chunk = y < 0 || y >= 256 ? undefined : chunkAt.get(`${Math.floor(x / 16)},${Math.floor(z / 16)}`)
+      const index = y + (z - Math.floor(z / 16) * 16) * 256 + (x - Math.floor(x / 16) * 16) * 4096
+      return { block: chunk?.blocks[index] ?? 0, encodedState: chunk?.blockStates[index] ?? 0 }
+    }
     for (const chunk of residents) {
       for (let lx = 0; lx < 16; lx += 1) {
         for (let lz = 0; lz < 16; lz += 1) {
@@ -304,7 +344,7 @@ export const makeRedstoneContainerRuntime = (
                           ? 'hopper'
                           : block === blockIdOf('pressure_plate')
                             ? 'pressure-plate'
-                  : block === blockIdOf('piston')
+                  : block === blockIdOf('piston') || block === blockIdOf('sticky_piston')
                     ? 'piston'
                     : block === blockIdOf('powered_rail')
                       ? 'powered-rail'
@@ -326,41 +366,41 @@ export const makeRedstoneContainerRuntime = (
               const facing = Schema.decodeUnknownSync(WallTorchFacingSchema)(
                 Result.getOrThrow(decodeBlockState(blockIdOf('redstone_wall_torch'), chunk.blockStates[index])).facing,
               )
-              components.push({ position, kind: 'torch', invertedBy: pistonPositionAt(position, WALL_TORCH_SUPPORT_SIDE[facing], pistonHeadOffset) })
+              components.push({ position, kind: 'torch', invertedBy: pistonPositionAt(position, OPPOSITE_FACING[facing], pistonHeadOffset) })
             } else if (kind === 'piston') {
-              const head = Effect.runSync(context.chunkStore.getBlock(
-                pistonPositionAt(position, 'north', pistonHeadOffset),
-              ))
+              const type = block === blockIdOf('sticky_piston') ? 'sticky_piston' : 'piston'
+              const { facing } = stateOf(FacingStateSchema, type, chunk.blockStates[index])
+              const head = residentCell(neighbourOf(position, facing))
+              const extended = head.block === blockIdOf('piston_head')
+                && stateOf(FacingStateSchema, 'piston_head', head.encodedState).facing === facing
               components.push({
                 position,
                 kind,
-                pistonFacing: 'north',
+                pistonFacing: facing,
+                // A plain piston pulls like a sticky one in this host.
                 pistonKind: 'sticky',
-                pistonState: head._tag === 'Block' && head.block === blockIdOf('piston_head') ? 'extended' : 'retracted',
+                pistonState: extended ? 'extended' : 'retracted',
               })
             } else if (kind === 'repeater') {
+              const { facing, delay } = stateOf(RepeaterStateSchema, 'repeater', chunk.blockStates[index])
               components.push({
                 position,
                 kind,
-                inputFrom: asBlockPosition({ x: position.x, y, z: position.z + 1 }),
-                outputTo: asBlockPosition({ x: position.x, y, z: position.z - 1 }),
-                delayTicks: NonNegativeTickCount(1),
+                inputFrom: asBlockPosition(neighbourOf(position, OPPOSITE_FACING[facing])),
+                outputTo: asBlockPosition(neighbourOf(position, facing)),
+                delayTicks: NonNegativeTickCount(delay),
               })
             } else if (kind === 'comparator') {
-              const container = Effect.runSync(world.inventory.containerSnapshotAt(
-                context.dimension,
-                { x: position.x, y, z: position.z + 1 },
-              ))
+              const { facing, mode } = stateOf(ComparatorStateSchema, 'comparator', chunk.blockStates[index])
+              const inputFrom = asBlockPosition(neighbourOf(position, OPPOSITE_FACING[facing]))
+              const container = containerSnapshotOf(containerIdAt(context.dimension, inputFrom))
               components.push({
                 position,
                 kind,
-                inputFrom: asBlockPosition({ x: position.x, y, z: position.z + 1 }),
-                outputTo: asBlockPosition({ x: position.x, y, z: position.z - 1 }),
-                sideInputs: [
-                  asBlockPosition({ x: position.x - 1, y, z: position.z }),
-                  asBlockPosition({ x: position.x + 1, y, z: position.z }),
-                ],
-                mode: comparatorModes.get(leverKeyOf({ dimension: context.dimension, position })) ?? 'compare',
+                inputFrom,
+                outputTo: asBlockPosition(neighbourOf(position, facing)),
+                sideInputs: SIDE_FACINGS[facing].map((side) => asBlockPosition(neighbourOf(position, side))),
+                mode,
                 ...(container === null ? {} : {
                   containerSlots: container.slots.map((slot) => slot === null
                     ? { count: Schema.decodeUnknownSync(ContainerItemCountSchema)(0), maxStack: Schema.decodeUnknownSync(MaxStackSizeSchema)(64) }
@@ -369,12 +409,8 @@ export const makeRedstoneContainerRuntime = (
               })
             } else if (kind === 'observer') {
               const key = leverKeyOf({ dimension: context.dimension, position })
-              const watched = Effect.runSync(context.chunkStore.getBlock(asBlockPosition({
-                x: position.x,
-                y,
-                z: position.z + 1,
-              })))
-              const watchedBlock = watched._tag === 'Block' ? watched.block : 0
+              const { facing } = stateOf(FacingStateSchema, 'observer', chunk.blockStates[index])
+              const watchedBlock = residentCell(neighbourOf(position, facing)).block
               const previous = observerInputs.get(key)
               if (previous !== undefined && previous !== watchedBlock) {
                 observerPulses.set(key, getSimulationElapsedSecs() + 0.2)
@@ -386,9 +422,13 @@ export const makeRedstoneContainerRuntime = (
                 // mx-redstone >= 0.7 samples the watched block itself and replaces the host-supplied `active`, so it needs the observed identity to fire.
                 observedBlock: String(watchedBlock),
                 active: (observerPulses.get(key) ?? 0) > getSimulationElapsedSecs(),
-                outputTo: asBlockPosition({ x: position.x, y, z: position.z - 1 }),
+                outputTo: asBlockPosition(neighbourOf(position, OPPOSITE_FACING[facing])),
                 pulseTicks: NonNegativeTickCount(2),
               })
+            } else if (kind === 'hopper' || kind === 'dispenser' || kind === 'dropper') {
+              const { facing } = stateOf(FacingStateSchema, kind, chunk.blockStates[index])
+              outputFacings.set(leverKeyOf({ dimension: context.dimension, position }), facing)
+              components.push({ position, kind })
             } else if (kind === 'pressure-plate') {
               const key = leverKeyOf({ dimension: context.dimension, position })
               observedPlates.add(key)
@@ -435,10 +475,10 @@ export const makeRedstoneContainerRuntime = (
     setRedstoneDirty(false)
   }
 
-  const containerIdForStorageBlock = (
+  const containerForStorageBlock = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
-  ): string | undefined => {
+  ): { readonly id: string; readonly kind: ContainerKind } | undefined => {
     const context = dimensionContexts.get(dimension)
     if (context === undefined) return undefined
 
@@ -454,14 +494,19 @@ export const makeRedstoneContainerRuntime = (
     const id = containerIdAt(dimension, position)
     const created = Effect.runSync(world.inventory.createContainer(id, kind))
     if (created._tag === 'Created') markSessionDirty()
-    return created._tag === 'InvalidContainerId' ? undefined : id
+    return created._tag === 'InvalidContainerId' ? undefined : { id, kind }
   }
+
+  const containerIdForStorageBlock = (
+    dimension: Dimension,
+    position: { readonly x: number; readonly y: number; readonly z: number },
+  ): string | undefined => containerForStorageBlock(dimension, position)?.id
 
   const moveOneContainerItem = (
     sourceContainerId: string,
     destinationContainerId: string,
   ): boolean => transferOneContainerItem(sourceContainerId, destinationContainerId, {
-    snapshot: (containerId) => Effect.runSync(world.inventory.containerSnapshot(containerId)),
+    snapshot: containerSnapshotOf,
     move: (input) => Effect.runSync(world.inventory.moveContainerItem(input)),
     metadataKey: containerMetadataKey,
     copyMetadata: copyItemMetadata,
@@ -476,13 +521,22 @@ export const makeRedstoneContainerRuntime = (
     isMultiplayer,
     resolveContainerId: containerIdForStorageBlock,
     moveOneContainerItem,
-  })
+  }, outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })))
+
+  const observeHopper: RedstoneContainerRuntime['observeHopper'] = (dimension, position, powered) => {
+    if (isMultiplayer()) return
+    const hopperId = containerIdForStorageBlock(dimension, position)
+    if (hopperId === undefined) return
+    const facing = outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })) ?? 'down'
+    const target = containerForStorageBlock(dimension, neighbourOf(position, facing))?.kind ?? null
+    containerMachineStatus.recordHopper(hopperId, { powered, target })
+  }
 
   const applyItemDropperTrigger = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
     kind: 'dispenser' | 'dropper',
-  ): void => {
+  ) => Effect.gen(function* () {
     if (isMultiplayer()) return
 
     const context = dimensionContexts.get(dimension)
@@ -507,24 +561,28 @@ export const makeRedstoneContainerRuntime = (
       }),
     )
     if (extraction._tag !== 'Extracted') return
+    if (kind === 'dispenser') containerMachineStatus.recordDispensed(containerId, extraction.stack.item)
     const extracted = { ...extraction, stack: withDroppedItemComponents(extraction.stack) }
 
+    const out = FACING_OFFSET[outputFacings.get(leverKeyOf({ dimension, position: asBlockPosition(position) })) ?? 'north']
     const metadata = {
       customName: customNames.get(metadataKey),
       enchantedItem: enchantedItems.get(metadataKey),
     }
-    const spawned = Effect.runSync(
-      spawnDroppedItems(world.entities, [
+    const spawned = yield* spawnDroppedItems(world.entities, [
         {
           ...extracted.stack,
-          at: worldPosition(PositionAxis(position.x + 0.5), PositionAxis(position.y + 0.5), PositionAxis(position.z - 0.25)),
+          at: worldPosition(
+            PositionAxis(position.x + 0.5 + out.x * DROP_DISTANCE),
+            PositionAxis(position.y + 0.5 + out.y * DROP_DISTANCE),
+            PositionAxis(position.z + 0.5 + out.z * DROP_DISTANCE),
+          ),
           ...(metadata.customName === undefined &&
           metadata.enchantedItem === undefined
             ? {}
             : { eligibleFromFrame: getFramesTotal() + 1 }),
         },
-      ]),
-    )
+      ])
     const entity = spawned[0]
     if (entity !== undefined) {
       const itemMetadataKey = droppedItemMetadataKey(dimension, String(entity.id))
@@ -539,17 +597,17 @@ export const makeRedstoneContainerRuntime = (
     const updated = Effect.runSync(world.inventory.containerSnapshot(containerId))
     if (updated?.slots[slot] === null) deleteItemMetadata(metadataKey)
     markSessionDirty()
-  }
+  })
 
   const applyDispenserTrigger = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
-  ): void => applyItemDropperTrigger(dimension, position, 'dispenser')
+  ) => applyItemDropperTrigger(dimension, position, 'dispenser')
 
   const applyDropperTrigger = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
-  ): void => applyItemDropperTrigger(dimension, position, 'dropper')
+  ) => applyItemDropperTrigger(dimension, position, 'dropper')
 
   const applyPoweredPistonTransition = (transition: PoweredPistonTransition): void => {
     const context = dimensionContexts.get(transition.dimension)
@@ -572,6 +630,26 @@ export const makeRedstoneContainerRuntime = (
     )
     if (outcome.kind === 'noop' || outcome.kind === 'refused') return
 
+    // Blocks move with their state, and the head points the way the piston does.
+    const writeBlocks: RedstoneContainerRuntimeContext['writeBlocks'] = (worldDimension, edits) => Effect.gen(function* () {
+      if (outcome.kind === 'failed') return yield* Effect.die(outcome.failure)
+      const { plan } = outcome
+      const cellOf = ({ x, y, z }: RedstoneBlockPosition) => `${x},${y},${z}`
+      const states = new Map<string, WorldWriteBlockEdit['state']>()
+      for (const move of plan.moves) {
+        const source = yield* context.chunkStore.getBlockWithState(asBlockPosition(move.from)).pipe(Effect.orDie)
+        if (source._tag === 'Block') states.set(cellOf(move.to), source.state)
+      }
+      if (plan.toState === 'extended') {
+        const base = yield* context.chunkStore.getBlock(asBlockPosition(plan.piston)).pipe(Effect.orDie)
+        const type = base._tag === 'Block' && base.block === blockIdOf('sticky_piston') ? 'sticky' : 'normal'
+        states.set(cellOf(pistonPositionAt(plan.piston, plan.facing, pistonHeadOffset)), { facing: plan.facing, short: false, type })
+      }
+      yield* deps.writeBlocks(worldDimension, edits.map((edit) => {
+        const state = states.get(cellOf(edit.position))
+        return state === undefined ? edit : { ...edit, state }
+      }))
+    })
     Effect.runSync(Effect.gen(function* () {
       // BlockId validates each lookup input; only a broken built-in registry can fail here.
       if (outcome.kind === 'failed') return yield* Effect.die(outcome.failure)
@@ -610,6 +688,7 @@ export const makeRedstoneContainerRuntime = (
     syncRedstoneSnapshot,
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,

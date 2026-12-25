@@ -44,6 +44,7 @@ import { advanceEating, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
+import { targetsInteractiveBlock } from '../block-screen-target'
 import { requestPlacementFromSelectedSlot } from '../player-experience'
 import {
   advanceSleep,
@@ -95,6 +96,7 @@ type TickGameplayFailure = Effect.Error<
   | ReturnType<H5cTickContext['services']['targetedBlock']>
   | ReturnType<H5cTickContext['services']['bucketTargetedBlock']>
   | ReturnType<typeof useBucket>
+  | ReturnType<H5cTickContext['services']['redstoneContainerRuntime']['applyDropperTrigger']>
   | ReturnType<H5cTickContext['services']['fishingEnvironmentAt']>
   | ReturnType<H5cTickContext['services']['brewingService']['advance']>
 > | Result.Result.Failure<
@@ -210,7 +212,6 @@ export const runTickPostFrameGameplay = (
     pendingBlockPlacements,
     pendingWitherSummonChecks,
     leverStates,
-    comparatorModes,
     poweredRails,
     redstoneLampTransitionLog,
     isGameplayUseItemType,
@@ -227,6 +228,7 @@ export const runTickPostFrameGameplay = (
   const {
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,
@@ -269,10 +271,14 @@ export const runTickPostFrameGameplay = (
     const fishingHeld = fishingStorage.inventory.slots[h5aState.selectedHotbarIndex.get()]
     const fishingDurability = fishingStorage.inventoryDurability[h5aState.selectedHotbarIndex.get()]
     let currentFishingSession: FishingSession | undefined
+    // A line already out still reels in; only a new cast gives way to a workstation.
+    const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
+      && h5aState.fishingSession.get() === undefined
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose))
     if (
       multiplayer !== undefined
       && h5aState.multiplayerHandshakeComplete.get()
-      && (h5aState.fishingSession.get() !== undefined || fishingHeld?.item === 'fishing_rod')
+      && (h5aState.fishingSession.get() !== undefined || (fishingHeld?.item === 'fishing_rod' && !rodYieldsToBlock))
     ) {
       sendEntityCommand({ _tag: 'FishingCommand', action: networkFishingPhase() === 'idle' ? 'cast' : 'reel' })
       usedSpecialItem = true
@@ -295,6 +301,7 @@ export const runTickPostFrameGameplay = (
       renderPlayerUi()
       usedSpecialItem = true
     } else if (
+      !rodYieldsToBlock &&
       fishingHeld?.item === 'fishing_rod' &&
       fishingDurability !== null &&
       fishingDurability !== undefined
@@ -353,6 +360,9 @@ export const runTickPostFrameGameplay = (
     const specialInventory = Effect.runSync(world.inventory.snapshot)
     const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
     const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
+    if (!usedSpecialItem && multiplayer === undefined && heldSlotIndex !== undefined) {
+      usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
+    }
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
       if (multiplayer !== undefined) {
         sendEntityCommand({ _tag: 'EnderPearlCommand' })
@@ -505,8 +515,9 @@ export const runTickPostFrameGameplay = (
     if (usedEndFeature || usedMultiplayerLever) {
       renderPlayerUi()
     } else if (opensBrewing) {
-      setBrewingOpen(true)
+      // A multiplayer open command names this stand, so record it first.
       if (brewingTarget !== undefined) state.activeBrewingStandAt.set({ ...brewingTarget.position })
+      setBrewingOpen(true)
     } else if (routeResult !== undefined && '_tag' in routeResult) {
       console.warn('Unable to route use to an unavailable block', routeResult)
     } else if (route?.kind === 'craftingTable') {
@@ -657,6 +668,9 @@ export const runTickPostFrameGameplay = (
         increment(h5aState.nextItemUseRequestId)
         yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
         shouldAttemptPlacement = false
+      } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
+        yield* context.services.heldItemUse.useBoneMeal
+        shouldAttemptPlacement = false
       } else if (selected !== undefined && isFoodItem(selected.item)) {
         const blockTarget = selected.item === 'potato'
           ? yield* resolveTargetedBlock(currentChunkStore, targeting)
@@ -796,34 +810,30 @@ export const runTickPostFrameGameplay = (
                 Schema.decodeUnknownSync(DimensionIdSchema)(currentChunkContext().dimension),
                 blockPosition(target.value.position.x, target.value.position.y, target.value.position.z),
               ))
-            } else if (reading._tag === 'Block' && reading.block === 82) {
-              const key = leverKeyOf({
-                dimension: currentChunkContext().dimension,
-                position: target.value.position,
-              })
-              comparatorModes.set(
-                key,
-                comparatorModes.get(key) === 'subtract' ? 'compare' : 'subtract',
-              )
-              h5aState.redstoneDirty.set(true)
             } else {
-              Effect.runSync(Ref.set(gameplayState.pendingPlacements, []))
-              increment(state.nextBlockPlacementRequestId)
-              const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
-              Effect.runSync(requestBlockPlacementCommand(gameplayState, {
-                requestId: placementRequestId,
-                positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
-                heldItem,
-                mode: isCreativeMode ? 'creative' : 'survival',
-              }))
-              pendingBlockPlacements.set(placementRequestId, {
-                dimension: currentChunkContext().dimension,
-                item: heldItem,
-                position: target.value.adjacentPosition,
-              })
-              increment(state.placementsRequested)
-              placementAudio.request(target.value.adjacentPosition)
-              canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
+              // A comparator or repeater click queues a state rule and no placement.
+              const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
+              const clicked = reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
+              if (clicked !== 'comparator' && clicked !== 'repeater') {
+                increment(state.nextBlockPlacementRequestId)
+                const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
+                yield* requestBlockPlacementCommand(gameplayState, {
+                  requestId: placementRequestId,
+                  positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
+                  heldItem,
+                  mode: isCreativeMode ? 'creative' : 'survival',
+                  // Stateful blocks are placed facing the way the player aimed.
+                  ...(requested?.targeting === undefined ? {} : { targeting: requested.targeting }),
+                })
+                pendingBlockPlacements.set(placementRequestId, {
+                  dimension: currentChunkContext().dimension,
+                  item: heldItem,
+                  position: target.value.adjacentPosition,
+                })
+                increment(state.placementsRequested)
+                placementAudio.request(target.value.adjacentPosition)
+                canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
+              }
             }
             markSessionDirty()
           }
@@ -965,6 +975,12 @@ export const runTickPostFrameGameplay = (
   // reported rather than retried.
   for (const result of yield* drainBlockStateRuleResults(gameplayState)) {
     const { _tag } = result.outcome
+    // The circuit reads delay and mode from these two states. A resync scans every
+    // resident chunk, so crop growth and other state changes must not ask for one.
+    if (result.outcome._tag === 'Applied' && result.outcome.edits.some(({ block }) => {
+      const type = typeOfBlock(block)
+      return type === 'repeater' || type === 'comparator'
+    })) h5aState.redstoneDirty.set(true)
     if (_tag !== 'Applied' && _tag !== 'NoChange' && _tag !== 'NotApplicable') {
       console.warn('Unable to apply block-state rule', result)
     }
@@ -1012,20 +1028,26 @@ export const runTickPostFrameGameplay = (
     for (const transition of Effect.runSync(redstoneRuntime.drainPistonTransitions)) {
       applyPoweredPistonTransition(transition)
     }
-    for (const event of Effect.runSync(redstoneRuntime.drainTriggerEvents)) {
+    const triggerEvents = Effect.runSync(redstoneRuntime.drainTriggerEvents)
+    for (const event of triggerEvents) {
       canvas.setAttribute(
         'data-redstone-trigger',
         `${event.kind}:${event.dimension}:${event.position.x},${event.position.y},${event.position.z}`,
       )
       if (event.kind === 'dispenser') {
-        applyDispenserTrigger(event.dimension as Dimension, event.position)
+        yield* applyDispenserTrigger(event.dimension as Dimension, event.position)
       } else if (event.kind === 'dropper') {
-        applyDropperTrigger(event.dimension as Dimension, event.position)
+        yield* applyDropperTrigger(event.dimension as Dimension, event.position)
       }
       markSessionDirty()
     }
-    for (const event of Effect.runSync(redstoneRuntime.drainHopperTransferEvents)) {
-      applyHopperTransfer(event.dimension as Dimension, event.position)
+    const hopperEvents = Effect.runSync(redstoneRuntime.drainHopperTransferEvents)
+    for (const event of hopperEvents) {
+      observeHopper(event.dimension as Dimension, event.position, event.powered)
+      if (!event.powered) applyHopperTransfer(event.dimension as Dimension, event.position)
+    }
+    if (triggerEvents.length + hopperEvents.length > 0 && h5aState.inventoryOpen.get() && inventoryMode() === 'chest') {
+      renderPlayerUi()
     }
     for (const transition of Effect.runSync(redstoneRuntime.drainPoweredComponentTransitions)) {
       const context = dimensionContexts.get(transition.dimension as Dimension)
@@ -1035,9 +1057,14 @@ export const runTickPostFrameGameplay = (
         position: transition.position,
       })
       if (transition.kind === 'door') {
+        // Writing the block alone would reset which way the door faces and which half it is.
+        const door = yield* context.chunkStore.getBlockWithState(asBlockPosition(transition.position))
+        // `door_open` is open by identity and has no `open` property.
+        const { open: _, ...kept } = (door._tag === 'Block' ? door.state : undefined) ?? {}
         yield* writeBlocks(transition.dimension, [{
           position: asBlockPosition(transition.position),
           block: transition.powered ? Option.getOrThrow(blockIdOf('door_open')) : Option.getOrThrow(blockIdOf('door')),
+          state: transition.powered ? kept : { ...kept, open: false },
         }])
       } else if (transition.kind === 'powered-rail') {
         if (transition.powered) poweredRails.add(key)
@@ -1209,6 +1236,7 @@ export const runTickPostFrameGameplay = (
       continue
     }
     state.lastObservedItemUse.set(result)
+    if (yield* context.services.heldItemUse.settle(result)) continue
     const pending = pendingItemUses.get(result.requestId)
     pendingItemUses.delete(result.requestId)
     if (pending?.kind === 'brewing') {

@@ -2,7 +2,17 @@ import { BrowserClockLayer } from '../clock'
 import { createDebugOverlayRuntime, type DebugOverlayRuntime } from '../debug-overlay-runtime'
 import type { DebugTarget } from './host-debug-target'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
-import { type MonotonicTimeSecs, type Position as Vec3, position as worldPosition, PositionAxis } from '@nerima-games/mc-kernel'
+import {
+  BIOME_PROPERTY_DEFAULTS,
+  blockPositionOfPosition,
+  chunkCoordOfBlock,
+  localCoordOfBlock,
+  position as worldPosition,
+  PositionAxis,
+  propertiesOfBiome,
+  type MonotonicTimeSecs,
+  type Position as Vec3,
+} from '@nerima-games/mc-kernel'
 import { makeTimeService, type WeatherState } from '@nerima-games/mc-sim'
 import {
   attachChunkStoreRenderer,
@@ -11,15 +21,17 @@ import {
   type WorldRenderer,
 } from '@nerima-games/mc-render'
 import { AudioEventId, AudioVolume } from '@nerima-games/mc-audio'
-import type { Dimension } from '@nerima-games/mc-worldgen'
+import { biomeAt, type Dimension } from '@nerima-games/mc-worldgen'
 import { EYE_LEVEL_OFFSET, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Result } from 'effect'
 
 import { budgetedRendererStore, type DimensionChunkContext } from '../chunk-streaming'
+import { renderDaylight } from '../entity-lighting'
 import type { PlatformAdapters } from '../platform-adapters'
 import { trackChunkLightColor } from '../render-lighting'
 import { makeScreenshotRuntime, type ScreenshotRuntime } from '../screenshot'
 import type { H5cTickContext } from '../tick/h5c-context'
+import { lightningSequenceAt } from '../tick/weather-input'
 
 type TimeService = Effect.Success<ReturnType<typeof makeTimeService>>
 
@@ -44,7 +56,7 @@ export const makeDimensionChunkContext = (
     const renderAttachment = yield* attachChunkStoreRenderer(
       worldRenderer,
       budgeted.store,
-      { colorForChunk: lighting.colorForChunk, observeUploads },
+      { colorForChunk: lighting.colorForChunk, observeUploads, partialRemesh: true },
     )
     const context: DimensionChunkContext = {
       dimension,
@@ -116,6 +128,23 @@ export const makeScreenshotDrawPort = (
   setPostProcessingChain: (chain) => worldRenderer.setPostProcessingChain(chain),
 })
 
+/** The climate temperature of the column `feet` stands in; outside loaded chunks, or in an old save's biome, it is temperate. */
+export const temperatureAt = (
+  store: Pick<DimensionChunkContext['worldgenChunkStore'], 'peek'>,
+  feet: Vec3,
+): Effect.Effect<number> =>
+  Effect.gen(function* () {
+    const block = blockPositionOfPosition(feet)
+    if (Result.isFailure(block)) return BIOME_PROPERTY_DEFAULTS.temperature
+    const chunk = yield* store.peek(chunkCoordOfBlock(block.success))
+    if (chunk === undefined) return BIOME_PROPERTY_DEFAULTS.temperature
+    const { lx, lz } = localCoordOfBlock(block.success)
+    return Result.match(propertiesOfBiome(biomeAt(chunk, lx, lz)), {
+      onFailure: () => BIOME_PROPERTY_DEFAULTS.temperature,
+      onSuccess: ({ temperature }) => temperature,
+    })
+  })
+
 export type HostWeatherPresentationContext = {
   readonly canvas: HTMLCanvasElement
   readonly time: Pick<TimeService, 'snapshot' | 'timeOfDay'>
@@ -124,7 +153,7 @@ export type HostWeatherPresentationContext = {
   readonly adapters: Pick<PlatformAdapters, 'advanceRenderFrame' | 'getReadAudioListenerForward'>
   readonly activeSeed: number
   readonly getAuthoritativeLightning: () => Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
-  readonly getDimension: () => Dimension
+  readonly getChunkContext: () => Pick<DimensionChunkContext, 'dimension' | 'worldgenChunkStore'>
 }
 
 export type HostWeatherPresentation = {
@@ -141,9 +170,6 @@ export const createHostWeatherPresentation = (
     canvas.setAttribute('data-weather-remaining-secs', String(state.remainingSecs))
   }
 
-  const weatherDaylight = (timeOfDay: number): number =>
-    Math.max(0.08, Math.sin(Math.PI * 2 * (timeOfDay - 0.25)))
-
   // The eye-level and thunder-fallback offsets are arithmetic on PositionAxis
   // values; the brand check rejects a non-finite sum, and that failure reaches
   // the frame-failure path through runTickPostFrameGameplay.
@@ -153,12 +179,13 @@ export const createHostWeatherPresentation = (
     nowSecs: MonotonicTimeSecs,
   ) => Effect.gen(function* () {
     const timeState = yield* time.snapshot
+    const { dimension, worldgenChunkStore } = context.getChunkContext()
     const authoritativeLightning = context.getAuthoritativeLightning()
     const receivedLightning = authoritativeLightning !== undefined && authoritativeLightning.expiresAtSecs >= nowSecs
       ? authoritativeLightning
       : undefined
     const lightningSequence = receivedLightning?.sequence ?? (state.weather === 'thunder'
-      ? Math.floor(timeState.ticks / (60 * 8))
+      ? lightningSequenceAt(timeState.ticks)
       : undefined)
     const intensity = state.weather === 'clear' ? AudioVolume(0) : AudioVolume(1)
     const camera = worldPosition(
@@ -172,15 +199,15 @@ export const createHostWeatherPresentation = (
     const renderPlan = yield* worldRenderer.weather.frame({
       mode: state.weather,
       intensity,
-      daylight: weatherDaylight(timeOfDay),
-      temperature: 1,
+      daylight: renderDaylight(timeOfDay),
+      temperature: yield* temperatureAt(worldgenChunkStore, pose.feetPosition),
       seed: activeSeed,
       // The renderer plans sky, sun and fog from this every frame — see
       // application/world-renderer.ts's setEnvironment. The dimension is the
       // same per-frame source the host keeps current for chunk streaming and
       // entity rosters; this is that value read for render, not a second
       // notion of where the player is.
-      dimension: context.getDimension(),
+      dimension,
       ...(lightningSequence === undefined ? {} : { lightningSequence }),
     }, camera)
     const thunder = lightningSequence === undefined
@@ -203,6 +230,7 @@ export const createHostWeatherPresentation = (
       ...(thunder === undefined ? {} : { thunder }),
     })
     canvas.setAttribute('data-weather-particles', String(renderPlan.particles.length))
+    canvas.setAttribute('data-weather-precipitation', renderPlan.precipitation ?? 'none')
     canvas.setAttribute('data-weather-lightning', String(renderPlan.lightningFlash > 0))
     canvas.setAttribute('data-weather-audio-mode', weatherAudio.state().mode)
   })

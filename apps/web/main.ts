@@ -156,6 +156,8 @@ import {
   isDroppedItemBehaviour,
   requestFurnaceAdvance,
   spawnDroppedItems,
+  restoreStatusEffects,
+  ValidatedStatusEffectStateSchema,
   snapshotStatusEffects,
   type IgnitionItemType,
   type HoeItemType,
@@ -172,6 +174,7 @@ import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPla
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { bindPlayerListKey, createHostNetOverlay, probeMultiplayerServer } from './entrypoints/host-net-overlay'
 import { createHostSessionOverlays, type SessionModal } from './entrypoints/host-session-overlays'
+import { createCreativeInventoryActions } from './creative-inventory-actions'
 import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { applyDisplaySettings, resolveMotion } from './settings-view'
 import { observeHostTerrain } from './entrypoints/host-qa-terrain'
@@ -184,11 +187,13 @@ import { hostHudPresentation } from './hud-presentation'
 import { secondsUntilHostileSpawns } from './spawn-window'
 import { readVisibleText } from './visible-text'
 import { createPointerStateController } from './pointer-state'
+import { createContainerMachineStatus } from './container-machine-status'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { makeRedstoneNamespace } from './qa-redstone'
+import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
@@ -208,6 +213,7 @@ import { makeStructureChunkLoader } from './structure-markers'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
 import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
+import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
@@ -311,6 +317,8 @@ import {
   makePlatformAdapters,
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
+import { createHostHeldItemUse } from './tick/held-item-use'
+import { startEating } from './tick/eating'
 import { cellSolidity } from './tick/basic-controls'
 import { makeHostServiceContext } from './host-modules'
 import { makeHostGameplayBlockStateWorld } from './gameplay-block-state-world'
@@ -327,6 +335,7 @@ import {
   installPlayerQaSurface,
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
+import { createHitFeedback } from './tick/hit-feedback'
 import { mutableState } from './mutable-state'
 import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations } from './entrypoints/host-tick-wiring'
 import type { H5aTickContext } from './tick/h5a-context'
@@ -374,10 +383,11 @@ const disposeStartupQa = ((): (() => void) | undefined => {
   return installQaDispatch(globalThis, bridge.success)
 })()
 
-type InventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+type InventoryMode = 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
 const INVENTORY_PRESENTATIONS = {
   player: { label: 'Inventory', width: 2, height: 2 },
+  creative: { label: 'Creative Inventory', width: 0, height: 0 },
   craftingTable: { label: 'Crafting Table', width: 3, height: 3 },
   furnace: { label: 'Furnace', width: 0, height: 0 },
   chest: { label: 'Chest', width: 0, height: 0 },
@@ -679,6 +689,7 @@ const bootGame = async (
         Effect.map((reading) => reading._tag === 'Block' && reading.block === END_PORTAL_BLOCK.FRAME_FILLED),
       ))
       : undefined
+    const targetedState = yield* currentChunkStore.getBlockWithState(asBlockPosition(cell))
     debugObservation = {
       language: playerSettingsWrites.applied.language,
       position: cell,
@@ -686,7 +697,7 @@ const bootGame = async (
       heldItem: storage.inventory.slots[slot]?.item ?? null,
       efficiencyLevel: enchanted === null ? EnchantmentLevel(0) : enchantmentLevel(enchanted, 'efficiency'),
       miningFraction: mining !== null && mining.blockKey === blockPositionKeyOf(cell) ? miningProgressFraction(mining) : undefined,
-      comparatorMode: comparatorModes.get(leverKeyOf({ dimension, position: cell })) ?? 'compare',
+      comparatorMode: targetedState._tag === 'Block' && targetedState.state?.['mode'] === 'subtract' ? 'subtract' : 'compare',
       signalLevel: Option.getOrUndefined(yield* observeSignalLevel(redstoneRuntime, dimension, cell)),
       crop: cropState.crops.find((crop) => cropLocationKey(crop) === cropKey),
       endFrame: {
@@ -711,6 +722,13 @@ const bootGame = async (
     DomainEventBusLayer(Schema.decodeUnknownSync(EventSubscriberCapacitySchema)(256)),
     gameplayScope,
   ))
+  const hitFeedback = Effect.runSync(createHitFeedback({
+    document,
+    parent: hudParent,
+    renderer: worldRenderer,
+    dimension: () => currentChunkContext.dimension,
+    language: () => playerSettingsWrites.applied.language,
+  }))
   const gameplayCommit = await Effect.runPromise(makeHostGameplayCommit({
     coordinator: hostWorldWrite.coordinator,
     brewingService: gameplayBrewingService,
@@ -720,7 +738,7 @@ const bootGame = async (
         Effect.tap((plan) => plan.changes.length === 0 ? Effect.void : Effect.sync(() => markSessionDirty())),
       ),
     },
-    eventBus: Context.get(gameplayEventContext, DomainEventBus),
+    eventBus: hitFeedback.observeBus(Context.get(gameplayEventContext, DomainEventBus)),
   }))
   // State reads and stateful edits (doors, stairs, crop ages, saplings) for
   // the gameplay stages, committed through the same coordinator.
@@ -760,7 +778,7 @@ const bootGame = async (
     adapters,
     activeSeed,
     getAuthoritativeLightning: () => authoritativeLightning,
-    getDimension: () => currentChunkContext.dimension,
+    getChunkContext: () => currentChunkContext,
   })
   presentWeather(Effect.runSync(weather.snapshot))
 
@@ -771,7 +789,6 @@ const bootGame = async (
   const hostRedstone = createHostRedstoneState(loadedSession)
   const {
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     poweredRails,
@@ -901,12 +918,13 @@ const bootGame = async (
     setChunksDropped: (count) => { chunksDropped = count },
   })
 
+  const containerMachineStatus = createContainerMachineStatus()
   const redstoneContainerRuntime = makeHostRedstoneContainerRuntime({
+    containerMachineStatus,
     dimensionContexts,
     world: { inventory: world.inventory, entities: ownerBacked.entityManager },
     writeBlocks: writeBlocksThroughPort,
     leverStates,
-    comparatorModes,
     observerInputs,
     observerPulses,
     pressurePlateOccupancy,
@@ -930,6 +948,7 @@ const bootGame = async (
     syncRedstoneSnapshot,
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,
@@ -1285,7 +1304,6 @@ const bootGame = async (
     requestCrafting,
     drainCraftingInbound,
     requestBrewing,
-    drainBrewingInbound,
     requestAnvil,
     drainAnvilInbound,
     requestEnchanting,
@@ -1315,7 +1333,7 @@ const bootGame = async (
   const composed = await composeHostStages({
         services,
         renderQuality: adapters.renderQuality,
-        draw: perspective.drawPort(screenshotDrawPort, cellSolidity(isGameplayBlockSolid)),
+        draw: perspective.drawPort(hitFeedback.drawPort(screenshotDrawPort), cellSolidity(isGameplayBlockSolid)),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
         simState,
@@ -1349,11 +1367,23 @@ const bootGame = async (
   //
   // mx-ui exposes UiMount, but this host also owns specialized furnace, chest,
   // anvil, enchanting, and trade overlays, so it composes those screens here.
-  const { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
+  const { hud, inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
+    creativeActions: createCreativeInventoryActions({
+      inventory: world.inventory,
+      copyItemMetadata,
+      deleteItemMetadata,
+      getSelectedHotbarIndex: () => inventoryInteractionState.selectedHotbarIndex.get(),
+      setSelectedHotbarIndex: (index) => inventoryInteractionState.selectedHotbarIndex.set(index),
+      commit: (change) => deferToFrameBoundary(() => {
+        Effect.runSync(change)
+        markSessionDirty()
+        renderPlayerUi()
+      }),
+    }),
     getLanguage: () => playerSettingsWrites.applied.language,
   })
   const heldToolScreen = createHeldToolScreenView(document, gameShell)
@@ -1365,11 +1395,13 @@ const bootGame = async (
     return heldToolScale
   })
   let heldToolView: HeldToolViewEncoded = { kind: 'none' }
+  let interactionView: InteractionView = { heldItem: undefined, target: undefined }
   adapters.setReadHeldTool(() => ({
     // The held tool is drawn on the camera, so only the first-person view has a hand to hold it.
     view: perspective.current() === 'first' ? heldToolView : { kind: 'none' },
     spinRadians: hostFrame.ticksTotal.get() * FIXED_TICK_SECS,
     firstPerson: perspective.current() === 'first',
+    interaction: interactionView,
   }))
   const refreshHeldTool = Effect.gen(function* () {
     const player = yield* world.player.snapshot
@@ -1387,6 +1419,15 @@ const bootGame = async (
       getWorldSpawn: getCompassSpawn,
     }))
     const presentation = heldToolPresentation(observation, dimension)
+    const targeted = yield* targetedBlock()
+    interactionView = {
+      heldItem: heldSlotIndex === undefined ? undefined : storage.inventory.slots[heldSlotIndex]?.item,
+      target: targeted === undefined ? undefined : interactionTargetOf(
+        yield* Effect.fromResult(blockPositionOfPosition(targeted.position)),
+        BlockId(targeted.block),
+        inputState.miningProgress.get(),
+      ),
+    }
     heldToolView = presentation.render
     heldToolScale = presentation.fovScale
     heldToolSensitivityScale = presentation.sensitivityScale
@@ -1417,7 +1458,6 @@ const bootGame = async (
       get multiplayerHandshakeComplete() { return multiplayerHandshakeComplete },
     },
     isMultiplayer: () => multiplayer !== undefined,
-    getBrewingProtocolFailure: () => multiplayerClientApi.brewingProtocolFailure,
     readVillagerTrades: () => Effect.runSync(snapshotGameplayVillagerTrades),
     readBrewing: () => Effect.runSync(snapshotGameplayBrewing),
     gameplayState,
@@ -1461,10 +1501,13 @@ const bootGame = async (
     isOverlayOpen: gameplayOverlay.isOpen,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
+    creativeView,
     craftingTableView,
     furnaceView,
     mountScreen,
     chestView,
+    machineView,
+    containerMachineStatus,
     anvilView,
     enchantingView,
     inventoryService: world.inventory,
@@ -1486,6 +1529,10 @@ const bootGame = async (
     getVitalsDamageSnapshot: () => Effect.runSync(world.vitals.snapshot),
     applyVitalsDamage: (damage) => { Effect.runSync(world.vitals.damage(damage)) },
     restoreVitalsDamage: (vitals) => { Effect.runSync(world.vitals.restore(vitals)) },
+    getStatusEffects: () => Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)(
+      Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)),
+    ),
+    setStatusEffects: (statusEffects) => { Effect.runSync(restoreStatusEffects(gameplayState, statusEffects, gameplayCommit)) },
     isCreativeMode,
     queuePlayerDamage: (amount, minimumHealthPoints) => queueHostPlayerDamage(
       mutableState(() => queuedPlayerDamages, (value) => { queuedPlayerDamages = value }),
@@ -1815,6 +1862,7 @@ const bootGame = async (
     getRemotePlayers: () => [...(multiplayer?.players.entries() ?? [])],
     getVillagerResidents: () => [...villagerResidents.values()],
     isCurrentChunkLoaded: (position) => isHostChunkLoaded(currentChunkContext, position),
+    readLight: (cell) => currentChunkContext.chunkStore.getLight(cell),
     getEndDragonPhase: () => endDragonSnapshot().phase,
     getEndDragonPosition: endDragonPosition,
     getVehicles: vehicleList,
@@ -1847,8 +1895,9 @@ const bootGame = async (
     },
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
-  const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
+  const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit, markRedstoneDirty: () => { hostRedstone.redstoneDirty.set(true) } })
   const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } }, {
+    frameStatistics: worldRenderer.frameStatistics,
     pose: world.player.pose,
     distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
     attachment: () => currentChunkContext.renderAttachment,
@@ -1866,7 +1915,7 @@ const bootGame = async (
       redstoneRuntime,
       dimension: Effect.map(world.player.dimension, (dimension) => dimensionIds[dimension]),
       atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect,
-    })]),
+    }), ...makeHitFeedbackNamespace(hitFeedback.snapshot)]),
     ui: { visibleText: () => readVisibleText(document.body) },
     gameplay: {
       spawnAllowedAtSecs,
@@ -2008,7 +2057,10 @@ const bootGame = async (
     clearPendingThunder: adapters.clearPendingThunder,
     removeNativeMouseDown: () => window.removeEventListener('mousedown', handleNativeMouseDown, true),
     disposeQaSurface: qaTeardown.dispose,
-    disposeWorldRenderer: () => { Effect.runSync(worldRenderer.dispose) },
+    disposeWorldRenderer: () => {
+      Effect.runSync(hitFeedback.dispose)
+      Effect.runSync(worldRenderer.dispose)
+    },
     disposeAtlasTexture: () => { atlasTexture.dispose() },
     closeAudio: () => closeHostAudio(music, audio),
     registerHotDispose: createHostHotDispose((import.meta as ImportMeta & {
@@ -2122,7 +2174,6 @@ const bootGame = async (
       requestFurnaceAdvance,
       drainMultiplayerInbound,
       drainCraftingInbound,
-      drainBrewingInbound,
       drainAnvilInbound,
       drainEnchantingInbound,
       drainPlayerDamageInbound,
@@ -2197,11 +2248,26 @@ const bootGame = async (
       inventoryMeleeDamage,
       requestIdFor,
       audio,
+      hitFeedback,
       pendingItemUses: {
         set: (requestId, pending) => { pendingItemUses.set(requestId, pending) },
       },
       spawnDroppedItems,
     }
+    const hostHeldItemUse = createHostHeldItemUse({
+      gameplayState,
+      mode: isCreativeMode ? 'creative' : 'survival',
+      store: currentChunkStore,
+      targeting: h5aTickContext.targeting,
+      entities: ownerBacked.entityManager.entities,
+      slots: world.inventory.snapshot.pipe(Effect.map((inventory) => inventory.slots), Effect.orDie),
+      deleteItemMetadata,
+      startEating: (slotIndex, item) => { eating = startEating(slotIndex, item) },
+      onApplied: () => {
+        markSessionDirty()
+        renderPlayerUi()
+      },
+    })
     const h5cTickContext: H5cTickContext = {
       h5a: h5aTickContext,
       h5b: h5bTickContext,
@@ -2230,6 +2296,7 @@ const bootGame = async (
         nearestVillagerForTrade,
         setTradeOpen,
         setInventoryOpen,
+        heldItemUse: hostHeldItemUse,
         targetedBlock,
         bucketTargetedBlock,
         fishingEnvironmentAt,
@@ -2256,6 +2323,7 @@ const bootGame = async (
           syncRedstoneSnapshot,
           containerIdForStorageBlock,
           applyHopperTransfer,
+          observeHopper,
           applyDispenserTrigger,
           applyDropperTrigger,
           applyPoweredPistonTransition,
@@ -2288,7 +2356,6 @@ const bootGame = async (
         pendingBlockPlacements,
         pendingWitherSummonChecks,
         leverStates,
-        comparatorModes,
         poweredRails,
         redstoneLampTransitionLog,
         pressurePlateObservation,
@@ -2332,7 +2399,8 @@ const bootGame = async (
       h5a: h5aTickContext,
       h5b: h5bTickContext,
       h5c: h5cTickContext,
-      runFrameStages,
+      showLightning: (strike) => { authoritativeLightning = strike },
+      runFrameStages: (deltaSecs) => hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs))),
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)
@@ -2366,7 +2434,6 @@ const bootGame = async (
     outbound: multiplayerOutboundStage,
     drainMultiplayerInbound,
     drainCraftingInbound,
-    drainBrewingInbound,
     drainAnvilInbound,
     drainEnchantingInbound,
     drainPlayerDamageInbound,
