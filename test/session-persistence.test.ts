@@ -647,6 +647,20 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
+  it.effect('stores the destroyed End crystals and reads a save that has none', () => {
+    const storage = controlledStorage()
+    return Effect.gen(function* () {
+      const untouched = sessionState(42)
+      const fought = { ...untouched, end: { ...untouched.end, destroyedCrystals: ['end-crystal:42:0'] } }
+      yield* saveSession({ sessionId: 'untouched', revision: 'r1', metadata: defaultMetadata, state: untouched, chunks: [] })
+      yield* saveSession({ sessionId: 'fought', revision: 'r1', metadata: defaultMetadata, state: fought, chunks: [] })
+
+      expect(Option.getOrThrow(yield* loadSession('untouched')).state.end).toEqual(untouched.end)
+      expect(Option.getOrThrow(yield* loadSession('untouched')).state.end).not.toHaveProperty('destroyedCrystals')
+      expect(Option.getOrThrow(yield* loadSession('fought')).state.end.destroyedCrystals).toEqual(['end-crystal:42:0'])
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('rejects malformed persisted Wither snapshots', () => {
     const storage = controlledStorage()
     const sessionId = 'invalid-wither-snapshot'

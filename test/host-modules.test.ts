@@ -809,4 +809,43 @@ describe('the registered survival-hunger stage', () => {
 
       expect(after).toStrictEqual(before)
     }))
+
+  it.effect.each([
+    ['survival', 'end', 17, 1.5],
+    ['creative', 'end', 20, 1.5],
+    ['creative', 'overworld', 20, 1],
+  ] as const)('runs the dragon in %s in the %s and leaves the player at %d health', ([mode, dimension, health, phaseTimerSecs]) =>
+    Effect.gen(function* () {
+      const at = { x: 4, y: 68, z: 0 }
+      const host = yield* makeHostWithInitial({
+        playerPose: {
+          feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)),
+          yawRadians: 0,
+          pitchRadians: 0,
+        },
+        dimension,
+      })
+      const deps = yield* makeDeps(host)
+      const encounter = deps.gameplayState.enderDragonEncounter
+      yield* encounter.restore({ phase: 'perching', phaseTimerSecs: 1, health: 200, rewardEmitted: false })
+      yield* encounter.setDragonPosition({ dimension: 'end', ...at })
+      const modules = yield* registerHostModules({
+        ...deps,
+        isActiveDimension: (active) => active === dimension,
+        isCreativeMode: mode === 'creative',
+      })
+      const dragon = modules
+        .find((module) => module.name === '@nerima-games/mx-gameplay')
+        ?.frameStages.find((stage) => stage.id === GAMEPLAY_STAGE_IDS.enderDragon)
+      assert.isDefined(dragon)
+
+      yield* Effect.provide(
+        dragon.run(DeltaTimeSecs(0.5)),
+        FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }),
+      )
+
+      const { state } = yield* host.coordinator.snapshot(GAMEPLAY_VITALS_OWNER_ID, ExperienceOrbVitalsOwnerSnapshotSchema)
+      expect(state.vitals.healthPoints).toBe(health)
+      expect((yield* encounter.snapshot).phaseTimerSecs).toBe(phaseTimerSecs)
+    }))
 })

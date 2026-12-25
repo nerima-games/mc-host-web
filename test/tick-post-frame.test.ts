@@ -43,6 +43,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Option, Ref, Result, Schema } fro
 import { describe, expect, it, vi } from 'vitest'
 
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
+import { standingEndCrystals } from '../apps/web/end-crystals'
 import { trackChunkLightColor } from '../apps/web/render-lighting'
 import { isDroppedItemPickupEligible } from '../apps/web/dropped-item-pickup'
 import { droppedItemMetadataFromBehaviour } from '../apps/web/dropped-item-metadata'
@@ -2178,5 +2179,169 @@ describe('tick post-frame processing', () => {
     }
 
     expect(harness.damageDirections).toEqual(['back'])
+  })
+})
+
+describe('End crystals in a frame', () => {
+  const FEET = { x: 0.5, y: 70, z: 4.5 }
+  const CRYSTAL = 'end-crystal:0:0'
+
+  const makeEnd = async (setup: { readonly standing?: boolean; readonly dimension?: 'overworld' } = {}) => {
+    const dimension = setup.dimension ?? 'end'
+    const harness = await makeContext(cell(false))
+    const encounter = harness.context.h5a.gameplayState.enderDragonEncounter
+    if (setup.standing !== false) {
+      Effect.runSync(encounter.registerEndCrystals([
+        { id: CRYSTAL, position: { dimension: 'end', x: 0.5, y: 70, z: 0.5 }, caged: false },
+      ]))
+    }
+    Effect.runSync(encounter.setDragonPosition({ dimension: 'end', x: 20, y: 76, z: 0 }))
+    const { world } = harness.context.h5a
+    Effect.runSync(world.player.restore({
+      feetPosition: position(PositionAxis(FEET.x), PositionAxis(FEET.y), PositionAxis(FEET.z)),
+      yawRadians: AngleRadians(0),
+      pitchRadians: AngleRadians(0),
+    }, dimension))
+    harness.context.state.projectileRuntimeState.set(initialProjectileRuntimeState())
+    const context: H5bPostFrameContext = {
+      ...harness.context,
+      h5a: {
+        ...harness.context.h5a,
+        playerApi: { ...world.player, dimension: Effect.succeed(dimension) },
+        currentChunkContext: () => ({ ...harness.context.h5a.currentChunkContext(), dimension }),
+      },
+      // Out of the swing's reach, so only the crystal can answer it.
+      endDragonPosition: () => ({ x: 20, y: 76, z: 0 }),
+    }
+    const run = (frame: Partial<H5aFrameInputResult> = {}, overrides: Partial<H5bPostFrameContext> = {}) =>
+      Effect.runSync(Effect.result(runTickPostFrameEffect({ ...context, ...overrides }, {
+        frame: { ...harness.input, ...frame },
+        movement: { ...harness.movement, dimensionBeforeFrame: dimension },
+        ticksTotal: 5,
+      })))
+    const standing = () => Effect.runSync(standingEndCrystals(harness.coordinator)).length
+    const health = () => Effect.runSync(encounter.snapshot).health
+    const attacks = () => harness.activities.filter(({ _tag }) => _tag === 'attack')
+    return { ...harness, dimension, context, encounter, run, standing, health, attacks }
+  }
+
+  const swing = { attackTriggered: true, attackHeld: false } as const
+
+  it('breaks the crystal in reach with one swing', async () => {
+    const end = await makeEnd()
+
+    expect(Result.isSuccess(end.run(swing))).toBe(true)
+
+    expect(end.standing()).toBe(0)
+    expect(end.health()).toBe(190)
+    expect(end.primaryAttackConsumed.get()).toBe(true)
+    expect(end.sessionDirtyCount()).toBeGreaterThan(0)
+    expect(end.attacks()).toEqual([{ _tag: 'attack', count: 1 }])
+  })
+
+  it('spends the swing on the crystal when the dragon is in reach behind it', async () => {
+    const end = await makeEnd()
+
+    end.run(swing, { endDragonPosition: () => ({ x: 0.5, y: 71, z: 0 }) })
+
+    expect(end.standing()).toBe(0)
+    // The crystal's 10 alone: the dragon took no hit of its own.
+    expect(end.health()).toBe(190)
+    expect(end.attacks()).toEqual([{ _tag: 'attack', count: 1 }])
+  })
+
+  it('has no crystal for a swing or an arrow to meet outside the End', async () => {
+    const swung = await makeEnd({ dimension: 'overworld' })
+    swung.run(swing)
+    expect(swung.standing()).toBe(1)
+
+    const shot = await makeEnd({ dimension: 'overworld' })
+    expect(Result.isSuccess(shoot(shot, 1))).toBe(true)
+    expect(shot.standing()).toBe(1)
+  })
+
+  it('leaves the crystal alone without a swing', async () => {
+    const end = await makeEnd()
+    end.run()
+    expect(end.standing()).toBe(1)
+  })
+
+  it.each([
+    ['a block between the eye and the crystal', 3, 1],
+    ['a block behind the near face of the crystal', 0, 0],
+  ] as const)('answers a swing with %s', async (_name, blockZ, left) => {
+    const end = await makeEnd()
+    end.run(swing, {
+      isGameplayBlockSolid: (at) => Result.succeed(Math.floor(at.y) === 71 && Math.floor(at.z) === blockZ),
+    })
+    expect(end.standing()).toBe(left)
+    expect(end.primaryAttackConsumed.get()).toBe(left === 0)
+  })
+
+  it('fails the frame when the sight line cannot be read, and keeps the crystal', async () => {
+    const end = await makeEnd()
+    const failure = { _tag: 'EntityWorldWindowUnavailable', cell: { x: BlockAxis(0), y: BlockAxis(71), z: BlockAxis(3) } } as const
+
+    expect(end.run(swing, { isGameplayBlockSolid: () => Result.fail(failure) })).toEqual(Result.fail(failure))
+
+    expect(end.standing()).toBe(1)
+  })
+
+  it('spends no swing on a crystal the encounter refuses to break', async () => {
+    const end = await makeEnd()
+    const { gameplayState } = end.context.h5a
+    end.run(swing, {
+      h5a: {
+        ...end.context.h5a,
+        gameplayState: {
+          ...gameplayState,
+          enderDragonEncounter: {
+            ...end.encounter,
+            destroyEndCrystal: () => Effect.succeed({ _tag: 'Rejected', reason: 'unavailable' }),
+          },
+        },
+      },
+    })
+    expect(end.standing()).toBe(1)
+    expect(end.primaryAttackConsumed.get()).toBe(false)
+    expect(end.attacks()).toEqual([])
+  })
+
+  const shoot = (end: Awaited<ReturnType<typeof makeEnd>>, arrows: number) => {
+    let state = initialProjectileRuntimeState()
+    for (let index = 0; index < arrows; index += 1) {
+      state = launchRuntimeProjectile(state, {
+        dimension: end.dimension,
+        position: position(PositionAxis(0.5), PositionAxis(71), PositionAxis(2)),
+        yawRadians: AngleRadians(0),
+        pitchRadians: AngleRadians(0),
+        speed: BlocksPerSecond(40),
+        damage: 5,
+        knockback: 0,
+        shooterId: EntityId('player'),
+      })
+    }
+    end.context.state.projectileRuntimeState.set(state)
+    return end.run()
+  }
+
+  it('breaks the crystal once when two arrows meet it in the same tick', async () => {
+    const end = await makeEnd()
+
+    expect(Result.isSuccess(shoot(end, 2))).toBe(true)
+
+    expect(end.observedHits.filter(({ _tag }) => _tag === 'ProjectileImpacted')).toHaveLength(2)
+    expect(end.standing()).toBe(0)
+    expect(end.health()).toBe(190)
+    expect(end.attacks()).toEqual([])
+    expect(end.sessionDirtyCount()).toBeGreaterThan(0)
+  })
+
+  it('has nothing for an arrow or a swing to meet where no crystal was placed', async () => {
+    const end = await makeEnd({ standing: false })
+    shoot(end, 1)
+    end.run(swing)
+    expect(end.health()).toBe(200)
+    expect(end.primaryAttackConsumed.get()).toBe(false)
   })
 })

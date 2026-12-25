@@ -188,7 +188,10 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     playerOwnerId: gameplay.GAMEPLAY_PLAYER_OWNER_ID,
     entitiesOwnerId: gameplay.GAMEPLAY_ENTITIES_OWNER_ID,
   }
-  const gameplayState = await Effect.runPromise(gameplay.makeGameplayFrameState)
+  const gameplayState = await Effect.runPromise(gameplay.makeGameplayFrameStateForOwner({
+    coordinator,
+    vitalsOwnerId: gameplay.GAMEPLAY_VITALS_OWNER_ID,
+  }))
   const time = await Effect.runPromise(makeTimeService())
   const weather = await Effect.runPromise(makeWeatherService())
   const brewingService = Effect.runSync(makeBrewingService(gameplay.GAMEPLAY_BREWING_OWNER_ID))
@@ -2087,6 +2090,66 @@ describe('tick post-frame gameplay processing', () => {
       expect(hits()).toHaveLength(2)
       expect(damageAndRunFrame(10)).toMatchObject({ _tag: 'Rejected', reason: 'dragon-defeated' })
       expect(hits()).toHaveLength(2)
+    })
+  })
+
+  const standCrystal = (harness: Harness) => {
+    const encounter = harness.context.h5a.gameplayState.enderDragonEncounter
+    const crystal = { id: 'end-crystal:0:0', position: { dimension: 'end', x: 0.5, y: 70, z: 0.5 }, caged: false }
+    expect(Effect.runSync(encounter.registerEndCrystals([crystal]))).toEqual({ _tag: 'Applied' })
+    return { encounter, id: crystal.id }
+  }
+  const advanceEncounter = ({ stage }: ReturnType<typeof standCrystal>['encounter'], secs: number) =>
+    Effect.runSync(Effect.provideService(
+      stage.run(DeltaTimeSecs(secs)),
+      ClockPort,
+      fixedClock({ monotonicSecs: MonotonicTimeSecs(2), wallClockEpochMillis: EpochMillis(2000) }),
+    ))
+  const runEndFrame = (harness: Harness) => runTickPostFrameGameplay(harness.context, {
+    frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2),
+  })
+
+  it('tells the encounter where the dragon is, so a standing crystal heals it and hurts it when it breaks', async () => {
+    await withHarness({ dimension: 'end' }, (harness) => {
+      const { encounter, id } = standCrystal(harness)
+      Effect.runSync(encounter.damageByPlayer(100))
+      runEndFrame(harness)
+      expect(harness.canvasAttributes.get('data-end-crystals-remaining')).toBe('1')
+      harness.playedCues.length = 0
+      harness.endAudioCalls.length = 0
+
+      advanceEncounter(encounter, 0.5)
+      expect(Effect.runSync(encounter.snapshot).health).toBe(101)
+
+      expect(Effect.runSync(encounter.destroyEndCrystal(id))).toEqual({ _tag: 'Applied' })
+      runEndFrame(harness)
+      expect(Effect.runSync(encounter.snapshot).health).toBe(91)
+      expect(harness.endAudioCalls.map(({ cue }) => cue)).toEqual(['dragonHurt'])
+      expect(harness.playedCues).toEqual(['entityHit'])
+      expect(harness.canvasAttributes.get('data-end-crystals-remaining')).toBe('0')
+    })
+  })
+
+  it('lets the breath of a dragon that lands beside the player hurt', async () => {
+    await withHarness({ dimension: 'end' }, (harness) => {
+      const { encounter } = standCrystal(harness)
+      Effect.runSync(encounter.restore({ phase: 'perching', phaseTimerSecs: 1, health: 200, rewardEmitted: false }))
+      Effect.runSync(encounter.setPlayerPosition({ dimension: 'end', x: 0, y: 64, z: 0 }))
+      runEndFrame(harness)
+
+      advanceEncounter(encounter, 0.5)
+
+      expect(Effect.runSync(encounter.drainBreathDamage)).toBe(3)
+    })
+  })
+
+  it('leaves the dragon out of the encounter outside the End', async () => {
+    await withHarness({ dimension: 'overworld' }, (harness) => {
+      const { encounter } = standCrystal(harness)
+      Effect.runSync(encounter.damageByPlayer(100))
+      runEndFrame(harness)
+      advanceEncounter(encounter, 0.5)
+      expect(Effect.runSync(encounter.snapshot).health).toBe(100)
     })
   })
 

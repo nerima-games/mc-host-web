@@ -7,6 +7,7 @@ import {
   blockPositionKeyOf,
   chunkCoordOfBlock,
   isEmpty,
+  position,
   PositionAxis,
   propertyOfBlockId,
   type BlockId,
@@ -18,7 +19,7 @@ import { EntityId as SimEntityId } from '@nerima-games/mc-sim'
 import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import { BLOCK } from '@nerima-games/mc-worldgen'
-import { drainPortalTravels, resolveBowHits, setPortalCandidates, type GameplayFrameState } from '@nerima-games/mx-gameplay'
+import { drainPortalTravels, enderDragonPositionAt, resolveBowHits, setPortalCandidates, type GameplayFrameState } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Ref } from 'effect'
 
 import type { DimensionChunkContext } from '../chunk-streaming'
@@ -301,15 +302,7 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
 export const endPortalFrameKey = (position: SessionPosition): string =>
   `${String(position.x)},${String(position.y)},${String(position.z)}`
 
-export const endDragonPositionOf = (dragon: Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>): SessionPosition => {
-  const angle = dragon.phaseTimerSecs * (dragon.phase === 'charging' ? 1.4 : 0.35)
-  const radius = dragon.phase === 'perching' ? 4 : dragon.phase === 'charging' ? 8 : 20
-  return {
-    x: Math.cos(angle) * radius,
-    y: dragon.phase === 'perching' ? 68 : 76,
-    z: Math.sin(angle) * radius,
-  }
-}
+const END_FIGHT_ORIGIN = position(PositionAxis(0), PositionAxis(64), PositionAxis(0))
 
 export const resolveHostExplosionEffects = (
   entityManager: Parameters<typeof resolveBowHits>[0],
@@ -401,17 +394,19 @@ export const createHostDragonState = (
     revision: createMutableState(0),
     nextCommand: createMutableState(0),
     snapshot: readSnapshot,
-    position: () => endDragonPositionOf(readSnapshot()),
+    position: () => enderDragonPositionAt(readSnapshot(), END_FIGHT_ORIGIN),
   }
 }
 
 export const snapshotHostEndState = (
   state: ReturnType<typeof createHostEndPortalState>,
   dragon: Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>,
+  destroyedCrystals: ReadonlyArray<string>,
 ): SessionState['end'] => ({
   frames: [...state.frames.values()],
   portalComplete: state.complete.get(),
   dragon,
   exitPortalMaterialized: state.exitPortalMaterialized.get(),
   dragonEggRewarded: state.dragonEggRewarded.get(),
+  ...(destroyedCrystals.length === 0 ? {} : { destroyedCrystals }),
 })
