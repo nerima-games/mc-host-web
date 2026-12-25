@@ -25,7 +25,6 @@ import {
   savePlayerSettings,
   type PlayerSettingsV1,
 } from './settings'
-import { createRecipePackSettings } from './recipe-pack-settings'
 import { applyDisplaySettings, createSettingsView } from './settings-view'
 import { listSessionEntries, type SessionHead } from './session-persistence'
 import { sessionLoadErrorMessage, sessionOpenFailureMessage } from './session-restoration'
@@ -36,6 +35,7 @@ import { readWorldsOpenElsewhere, withClosedWorld, worldLocksOf } from './world-
 import { worldListItems } from './world-record'
 import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypoints/host-join'
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
+import { createHostRecipePack } from './entrypoints/host-recipe-pack'
 import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
 import { createHostTitleScreens } from './entrypoints/host-title-screens'
 import {
@@ -315,9 +315,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     if (Result.isSuccess(onboarding)) onboarding.success.render()
     screens.refresh()
   }
-  const recipePackSettings = createRecipePackSettings(document, storageContext)
+  const recipePack = createHostRecipePack(document, storageContext)
   settingsView = createSettingsView(document, settingsRoot, {
-    mountSection: recipePackSettings.mount,
+    mountSection: recipePack.mount,
     onChange: (next) => changePlayerSettings(next),
     onClose: () => {
       titleScreen.inert = false
@@ -343,7 +343,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     setTitleNavigationPending(true)
     try {
       await drainSettingsWrites(settingsWrites)
-      await recipePackSettings.settled()
+      await recipePack.settled()
       window.location.assign(href)
     } catch (error: unknown) {
       setTitleNavigationPending(false)

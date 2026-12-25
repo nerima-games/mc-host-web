@@ -7,7 +7,7 @@ import {
   recipePackFailureText,
   removeRecipePack,
   type InstalledRecipePack,
-} from './recipe-packs'
+} from '../recipe-packs'
 
 type RecipePackState = {
   readonly status: string
@@ -24,17 +24,17 @@ const installedState = ({ name, recipes }: InstalledRecipePack): RecipePackState
   error: '',
 })
 
-export type RecipePackSettings = {
+export type HostRecipePack = {
   /** Adds the controls to the settings dialog and returns what to run each time it opens. */
   readonly mount: (parent: HTMLElement) => () => void
   /** Resolves when no installation or removal is still running. */
   readonly settled: () => Promise<void>
 }
 
-export const createRecipePackSettings = (
+export const createHostRecipePack = (
   document: Document,
   storageContext: Context.Context<StoragePort>,
-): RecipePackSettings => {
+): HostRecipePack => {
   let state = NOT_READ
   let render = (): void => {}
   let work: Promise<void> = Promise.resolve()
