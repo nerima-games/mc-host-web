@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Deferred, Effect, Fiber, Option, Result, Schema } from 'effect'
 import {
   blockIdOf,
+  EnchantmentLevel,
   EntityHealthPoints,
   PositionAxis,
   propertyOfBlockId,
@@ -35,6 +36,7 @@ import {
   makeInMemoryWorld,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
+import { enchantmentsOf, withEnchantments } from '../apps/web/enchanted-item-state'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -333,6 +335,29 @@ describe('H4b player UI runtime input paths', () => {
     if (loaded === undefined) throw new Error('furnace state was cleared')
     const advanced = Result.getOrThrow(advanceFurnace(loaded, 10))
     expect(advanced.state.output).toEqual(Result.getOrThrow(itemStack(cooked, 1)))
+  })
+
+  it('keeps the enchantments of a bow put into the fuel slot', () => {
+    const harness = createPlayerUiRuntimeHarness({
+      removeInventoryAt: () => Effect.succeed({ _tag: 'Removed', removed: 1 }),
+    })
+    const enchantments = [{ id: 'power' as const, level: EnchantmentLevel(3) }]
+    const bow = withEnchantments(Result.getOrThrow(itemStack('bow', 1)), enchantments)
+    harness.state.multiplayer = false
+    harness.state.activeFurnaceKey = 'furnace-42'
+    harness.state.furnaceState = Result.getOrThrow(emptyFurnaceState())
+    harness.state.storage = {
+      ...harness.state.storage,
+      inventory: { slots: harness.state.storage.inventory.slots.map((stack, slot) => slot === 0 ? bow : stack) },
+    }
+    harness.runtime.installInventoryListeners()
+    harness.runtime.setInventoryOpen(true, 'furnace')
+
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('fuel'))
+
+    const fuel = harness.state.furnaceState?.fuel
+    expect(fuel).toMatchObject({ item: 'bow', count: 1 })
+    expect(enchantmentsOf(fuel)).toEqual(enchantments)
   })
 
   it.each([

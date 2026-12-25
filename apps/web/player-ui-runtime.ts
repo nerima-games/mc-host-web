@@ -126,9 +126,9 @@ import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
 import { planAnvilBook, withAnvilEnchantments, type AnvilBookOperation } from './anvil-book'
 import { inventoryScreenModel, withChestBooks } from './stored-enchantments'
-import { applyAnvilOperation, enchantedItemFromAnvilOutput, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
+import { applyAnvilOperation, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
 import { announceInventoryTransition } from './audio-runtime'
-import { enchantedItemWithLevels, projectEnchantedItem } from './enchanted-item-state'
+import { enchantedItemOf, projectEnchantedItem, sameEnchantments, withSlotEnchantments } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
 import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
 import {
@@ -159,6 +159,7 @@ import type {
   OwnerBackedInventoryWriteError,
   OwnerBackedPlayerSyncError,
   OwnerBackedPlayerWriteError,
+  UpdatePlayerStorage,
 } from './owner-backed-services'
 
 type FailureOf<R> = R extends Result.Result<unknown, infer E> ? E : never
@@ -293,6 +294,7 @@ export type PlayerUiRuntimeContext = {
     'removeAt' | 'equipmentSnapshot' | 'damageAt' | 'equipFromInventory' | 'unequipToInventory' | 'restoreStorage'
   >
   readonly inventoryStorageSnapshot: Effect.Effect<PlayerStorage, OwnerBackedInventorySyncError>
+  readonly updatePlayerStorage: UpdatePlayerStorage
   readonly getPlayerPose: () => Effect.Effect<Parameters<typeof targetBlockFromPlayerPose>[0], OwnerBackedPlayerSyncError>
   readonly getPlayerDimension: () => Effect.Effect<Dimension, OwnerBackedPlayerSyncError>
   readonly restorePlayerForDimension: (
@@ -328,7 +330,6 @@ export type PlayerUiRuntimeContext = {
   readonly alignActiveDimension: (dimension: Dimension) => void
   readonly queueEndAudio: (event: 'exitPortal' | 'portalActivate' | 'frameInsert' | 'eyeThrow', at: Position) => void
   readonly customNames: Map<string, string>
-  readonly enchantedItems: Map<string, EnchantedItem>
   readonly audio: Parameters<typeof announceInventoryTransition>[0]
   readonly getMultiplayer: () => boolean
   readonly getPlayerHealthPoints: () => number
@@ -504,55 +505,37 @@ export type PlayerDamageMitigation = 'unmitigated' | 'mitigated' | 'applied'
 export const createPlayerUiRuntime = (
   context: PlayerUiRuntimeContext,
 ): PlayerUiRuntime => {
-  let carriedEnchantedItem: EnchantedItem | undefined
   let carriedCustomName: string | undefined
-  const metadataMatches = (slotIndex: number): boolean => {
-    const slotKey = String(slotIndex)
-    return JSON.stringify(context.enchantedItems.get(slotKey)) === JSON.stringify(carriedEnchantedItem)
-      && context.customNames.get(slotKey) === carriedCustomName
-  }
   const inventoryInteraction = createInventoryInteraction(context.inventoryService, {
     canInventoryClick: ({ slotIndex, slotBefore, carriedBefore }) =>
       carriedBefore === undefined || slotBefore === undefined || carriedBefore.item !== slotBefore.item
-      || metadataMatches(slotIndex),
+      || context.customNames.get(String(slotIndex)) === carriedCustomName,
     consumeCraftingGrid: true,
     onCrafted: () => context.markSessionDirty(),
     onInventoryChanged: () => context.markSessionDirty(),
     onInventoryReset: () => {
-      carriedEnchantedItem = undefined
       carriedCustomName = undefined
     },
     onInventoryTransition: ({ slotIndex, slotBefore, carriedBefore, result }) => {
       const slotKey = String(slotIndex)
-      const slotEnchantment = context.enchantedItems.get(slotKey)
       const slotCustomName = context.customNames.get(slotKey)
       if (result._tag === 'PickedUp') {
-        carriedEnchantedItem = slotEnchantment
         carriedCustomName = slotCustomName
         if (slotBefore === undefined || result.carried === undefined
           || result.carried.count >= slotBefore.count) {
-          context.enchantedItems.delete(slotKey)
           context.customNames.delete(slotKey)
         }
         return
       }
       if (result._tag === 'Placed' || result._tag === 'Merged') {
-        if (carriedEnchantedItem === undefined) context.enchantedItems.delete(slotKey)
-        else context.enchantedItems.set(slotKey, carriedEnchantedItem)
         if (carriedCustomName === undefined) context.customNames.delete(slotKey)
         else context.customNames.set(slotKey, carriedCustomName)
-        if (result.carried === undefined) {
-          carriedEnchantedItem = undefined
-          carriedCustomName = undefined
-        }
+        if (result.carried === undefined) carriedCustomName = undefined
         return
       }
       if (result._tag === 'Swapped' && carriedBefore !== undefined) {
-        if (carriedEnchantedItem === undefined) context.enchantedItems.delete(slotKey)
-        else context.enchantedItems.set(slotKey, carriedEnchantedItem)
         if (carriedCustomName === undefined) context.customNames.delete(slotKey)
         else context.customNames.set(slotKey, carriedCustomName)
-        carriedEnchantedItem = slotEnchantment
         carriedCustomName = slotCustomName
       }
     },
@@ -563,7 +546,6 @@ export const createPlayerUiRuntime = (
     return projectEnchantedItem(
       storage.inventory.slots[slotIndex],
       storage.inventoryDurability[slotIndex],
-      context.enchantedItems.get(String(slotIndex)),
     )
   }
   const inventoryMeleeDamage = (slotIndex: number): number => {
@@ -575,7 +557,6 @@ export const createPlayerUiRuntime = (
     const enchantedItem = projectEnchantedItem(
       storage.inventory.slots[slotIndex],
       storage.inventoryDurability[slotIndex],
-      context.enchantedItems.get(String(slotIndex)),
     )
     return enchantedItem === null
       ? baseDamage
@@ -698,7 +679,7 @@ export const createPlayerUiRuntime = (
     if (context.getInventoryMode() === 'anvil') {
       const selectedDurability = storage.inventoryDurability[selectedHotbarIndex] ?? null
       const currentName = context.customNames.get(selectedSlotKey) ?? null
-      const enchantedItem = context.enchantedItems.get(selectedSlotKey)
+      const enchantedItem = enchantedItemOf(selectedStack, selectedDurability)
       const anvilName = context.getAnvilName()
       const needsRepair = selectedDurability !== null && selectedDurability.current < selectedDurability.max
       const iron = needsRepair
@@ -778,7 +759,6 @@ export const createPlayerUiRuntime = (
       const item = projectEnchantedItem(
         selectedStack,
         storage.inventoryDurability[selectedHotbarIndex],
-        context.enchantedItems.get(selectedSlotKey),
       )
       const playerLevel = context.getExperienceLevel()
       const screenOffers: EnchantingScreenOffer[] = []
@@ -1258,7 +1238,8 @@ export const createPlayerUiRuntime = (
       : String(target.slot)
     if (
       destinationStack?.item === sourceStack.item
-      && !context.sameItemMetadata(sourceMetadataKey, destinationMetadataKey)
+      && !(context.sameItemMetadata(sourceMetadataKey, destinationMetadataKey)
+        && sameEnchantments(sourceStack, destinationStack))
     ) {
       context.setChestStatus('Destination contains different item metadata')
       renderPlayerUi()
@@ -1398,12 +1379,15 @@ export const createPlayerUiRuntime = (
       return
     }
     if (current !== undefined && (current.item !== selected.item
+      || !sameEnchantments(current, selected)
       || current.count >= maxStackCountForItem(current.item))) {
       context.setFurnaceStatus('Furnace slot is full')
       renderPlayerUi()
       return
     }
-    const nextSlot = itemStack(selected.item, (current?.count ?? 0) + 1)
+    const nextSlot = itemStack(selected.item, (current?.count ?? 0) + 1, {
+      components: (current ?? selected).components,
+    })
     if (Result.isFailure(nextSlot)) {
       context.setFurnaceStatus(nextSlot.failure._tag)
       renderPlayerUi()
@@ -1492,11 +1476,7 @@ export const createPlayerUiRuntime = (
     const enchantedArmor = (['head', 'chest', 'legs', 'feet'] as const).flatMap((slot) => {
       const equippedItem = equipment.slots[slot]
       if (equippedItem === null) return []
-      const projected = projectEnchantedItem(
-        equippedItem,
-        equippedItem.durability ?? undefined,
-        context.enchantedItems.get(context.equipmentMetadataKey(slot)),
-      )
+      const projected = projectEnchantedItem(equippedItem, equippedItem.durability)
       return projected === null ? [] : [projected]
     })
     const armoredDamage = mitigation === 'mitigated'
@@ -1545,10 +1525,7 @@ export const createPlayerUiRuntime = (
             const result = Effect.runSync(
               context.worldInventory.damageAt({ _tag: 'Equipment', slot }, appliedWear),
             )
-            if (result._tag === 'Broken') {
-              context.enchantedItems.delete(context.equipmentMetadataKey(slot))
-              context.customNames.delete(context.equipmentMetadataKey(slot))
-            }
+            if (result._tag === 'Broken') context.customNames.delete(context.equipmentMetadataKey(slot))
           }
         }
       }
@@ -1964,11 +1941,10 @@ export const createPlayerUiRuntime = (
     return Result.succeed(remaining === 0)
   }
   const anvilBookOperation = (storage: PlayerStorage, slotIndex: number, name: string): AnvilBookOperation | undefined => {
-    const itemKey = String(slotIndex)
-    const customName = context.customNames.get(itemKey) ?? null
+    const customName = context.customNames.get(String(slotIndex)) ?? null
     return context.getMultiplayer() || name.trim() !== (customName ?? '')
       ? undefined
-      : planAnvilBook(storage, slotIndex, { customName, enchantedItem: context.enchantedItems.get(itemKey) })
+      : planAnvilBook(storage, slotIndex, customName)
   }
   const activateAnvilOutput = (): void => {
     if (context.getMultiplayer()) {
@@ -1985,7 +1961,7 @@ export const createPlayerUiRuntime = (
     const normalizedName = context.getAnvilName().trim()
     const itemKey = String(selectedHotbarIndex)
     const currentName = context.customNames.get(itemKey) ?? null
-    const existingEnchantment = context.enchantedItems.get(itemKey)
+    const existingEnchantment = enchantedItemOf(selected, storage.inventoryDurability[selectedHotbarIndex])
     const anvilOutcome = selected == null
       ? undefined
       : applyAnvilOperation(storage, selectedHotbarIndex, {
@@ -2019,21 +1995,6 @@ export const createPlayerUiRuntime = (
     const outputName = anvilResult.output.customName === null
       ? null
       : String(anvilResult.output.customName)
-    const rawOutputEnchantment = enchantedItemFromAnvilOutput(anvilResult.output)
-    if (anvilResult.output.enchantments.length > 0 && rawOutputEnchantment === undefined) {
-      context.setAnvilStatus('Anvil operation is invalid')
-      renderPlayerUi()
-      return
-    }
-    const decodedOutputEnchantment = rawOutputEnchantment === undefined
-      ? undefined
-      : enchantedItemWithLevels(rawOutputEnchantment)
-    if (decodedOutputEnchantment !== undefined && Result.isFailure(decodedOutputEnchantment)) {
-      context.setAnvilStatus('Anvil operation is invalid')
-      renderPlayerUi()
-      return
-    }
-    const outputEnchantment = decodedOutputEnchantment?.success
     const restored = Effect.runSync(Effect.result(context.worldInventory.restoreStorage(anvilResult.storage)))
     if (Result.isFailure(restored)) {
       context.setAnvilStatus(restored.failure._tag)
@@ -2047,8 +2008,6 @@ export const createPlayerUiRuntime = (
       return
     }
     if (book !== undefined) context.deleteItemMetadata(String(book.bookSlot))
-    if (outputEnchantment === undefined || outputEnchantment.item === 'enchanted_book') context.enchantedItems.delete(itemKey)
-    else context.enchantedItems.set(itemKey, outputEnchantment)
     if (outputName === null) context.customNames.delete(itemKey)
     else context.customNames.set(itemKey, outputName)
     const status = book !== undefined
@@ -2076,7 +2035,6 @@ export const createPlayerUiRuntime = (
       0,
     )
     const playerLevel = context.getExperienceLevel()
-    const key = String(selectedHotbarIndex)
     const seed = context.getEnchantmentSeed()
     const offers = enchantmentOffers(seed, 15)
     if (Result.isFailure(offers)) {
@@ -2089,11 +2047,7 @@ export const createPlayerUiRuntime = (
       bookshelfCount: 15,
       playerLevel,
       lapis,
-      item: projectEnchantedItem(
-        selected,
-        storage.inventoryDurability[selectedHotbarIndex],
-        context.enchantedItems.get(key),
-      ),
+      item: projectEnchantedItem(selected, storage.inventoryDurability[selectedHotbarIndex]),
     }, offers.success[slot])
     if (!result.ok || result.state.item === null) {
       context.setEnchantingStatus(result.ok ? 'No item selected' : result.reason)
@@ -2114,7 +2068,13 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    context.enchantedItems.set(key, result.state.item)
+    const { enchantments } = result.state.item
+    const enchanted = context.updatePlayerStorage((paid) => withSlotEnchantments(paid, selectedHotbarIndex, enchantments))
+    if (Result.isFailure(enchanted)) {
+      context.setEnchantingStatus(enchanted.failure._tag)
+      renderPlayerUi()
+      return
+    }
     context.setEnchantmentSeed(result.state.seed)
     const experienceRestored = context.restoreVitalsAtExperience(totalExperienceAtLevel(nextLevel.success))
     if (Result.isFailure(experienceRestored)) {

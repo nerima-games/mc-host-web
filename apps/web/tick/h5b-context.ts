@@ -115,7 +115,6 @@ export type H5bPostFrameContext = {
     readonly item: 'wooden_pickaxe' | 'stone_pickaxe' | 'iron_pickaxe' | 'diamond_pickaxe'
   }>
   readonly customNames: Map<string, string>
-  readonly enchantedItems: Map<string, import('@nerima-games/mx-gameplay').EnchantedItem>
   readonly containerMetadataKey: (containerId: string, slot: number) => string
   readonly deleteContainerMetadata: (containerId: string) => void
   readonly containerIdAt: (dimension: import('../session-persistence').SessionState['dimension'], position: import('../session-persistence').SessionPosition) => string

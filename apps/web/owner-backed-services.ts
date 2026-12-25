@@ -14,6 +14,7 @@ import {
   type PlayerPose,
   type PlayerServiceApi,
   type PlayerServiceInputError,
+  type PlayerStorage,
   type PlayerStorageValidationError,
   type ReplicatedOwnerCandidate,
   type ReplicatedOwnerId,
@@ -36,7 +37,7 @@ import {
   type MobEntity,
   type MobRoster,
 } from '@nerima-games/mx-gameplay'
-import { Effect, Option, Ref, type Schema } from 'effect'
+import { Effect, Option, Ref, type Result, type Schema } from 'effect'
 
 /**
  * The coordinator members a view may use. `commitFromSnapshot` is left out on
@@ -137,6 +138,13 @@ export type OwnerBackedInventory =
   & Widened<InventoryServiceApi, InventoryReadKey, OwnerBackedInventorySyncError>
   & Widened<InventoryServiceApi, InventoryWriteKey, OwnerBackedInventoryWriteError>
   & Pick<InventoryServiceApi, InventoryLocalKey>
+
+/** Replaces the player's storage with what `change` makes of it, in one write. */
+export type UpdatePlayerStorage = (change: (storage: PlayerStorage) => PlayerStorage) => Result.Result<
+  void,
+  | Effect.Error<OwnerBackedInventory['storageSnapshot']>
+  | Effect.Error<ReturnType<OwnerBackedInventory['restoreStorage']>>
+>
 
 type VitalsReadKey = 'snapshot' | 'view'
 type VitalsWriteKey = 'damage' | 'heal' | 'addExhaustion' | 'eat' | 'advanceFoodTimer' | 'respawn' | 'restore' | 'reset'
