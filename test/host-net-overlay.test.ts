@@ -127,6 +127,19 @@ describe('multiplayer overlay', () => {
     expect(overlay.modal.isOpen()).toBe(true)
   })
 
+  it('gives up instead of rejoining once another page has taken the player over', async () => {
+    const { dom, context, overlay } = setup(async () => true)
+    const replaced = { ...sample(undefined, true), replaced: true }
+
+    overlay.update(0, replaced)
+    overlay.update(RECONNECT_DELAYS_SECS[0], replaced)
+    await settle()
+
+    expect(context.rejoin).not.toHaveBeenCalled()
+    expect(dom.screenState('S19')).toBe('disconnected')
+    expect(dom.byTestId('btn-S19-reconnect').attributes.has('hidden')).toBe(true)
+  })
+
   it('rejoins once the server answers', async () => {
     const { context, overlay } = setup(async () => true)
 
