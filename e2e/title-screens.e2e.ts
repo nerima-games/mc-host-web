@@ -71,4 +71,52 @@ test('a server is joined by its address, and an unreachable one can be tried aga
   await page.waitForURL(/\?session=mp--/u)
   await running(page)
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-connection', 'connected', { timeout: 30_000 })
+
+  await callQa(page, 'persistence.flush')
+  await page.goto('/')
+  await title(page).getByRole('button', { name: 'マルチプレイ', exact: true }).click()
+  await join.getByTestId('input-S15-address').fill('')
+  await join.getByRole('button', { name: `127.0.0.1:${String(E2E_MULTIPLAYER_PORT)}`, exact: true }).click()
+  await expect(join.getByTestId('input-S15-address')).toHaveValue(`127.0.0.1:${String(E2E_MULTIPLAYER_PORT)}`)
+  await expect(join.getByTestId('btn-S15-join')).toBeEnabled()
+  await join.getByRole('button', { name: 'キャンセル', exact: true }).click()
+  await expect(title(page)).toBeVisible()
+})
+
+test('a world left before it was started keeps its play time from then on', async ({ context, page }) => {
+  await page.goto('/')
+  await createWorldFromTitle(page, { name: '始めていない世界' })
+  await page.waitForURL(/\?session=/u)
+  await expect(page.getByTestId('btn-S04-start')).toBeVisible({ timeout: 30_000 })
+  await callQa(page, 'persistence.flush')
+
+  const second = await context.newPage()
+  await expect(async () => {
+    await second.goto('/')
+    await openWorldList(second)
+    await expect(worldRow(second, '始めていない世界')).toContainText(' · プレイ ', { timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
+})
+
+test('the title screens fit a phone held sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/')
+  await expect(title(page)).toBeVisible()
+  const fits = async (screen: string): Promise<void> => {
+    const root = page.locator(`[data-screen="${screen}"]`)
+    await expect(root).toBeVisible()
+    for (const button of await root.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 })
+  }
+  await fits('S01')
+  await title(page).getByRole('button', { name: 'マルチプレイ', exact: true }).click()
+  await fits('S15')
+  await page.keyboard.press('Escape')
+  await openWorldList(page)
+  await fits('S03')
+  await page.keyboard.press('Escape')
+  await title(page).getByTestId('btn-S01-primary').click()
+  await fits('S02')
+  await page.getByTestId('btn-S02-create').click()
+  await expect(page.getByTestId('btn-S04-start')).toBeVisible({ timeout: 30_000 })
+  await fits('S04')
 })

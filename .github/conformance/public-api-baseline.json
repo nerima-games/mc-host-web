@@ -1572,7 +1572,7 @@
     "text": "Effect.runSync(world.inventory.snapshot)"
   },
   {
-    "count": 4,
+    "count": 2,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.storageSnapshot)"
