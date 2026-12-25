@@ -19,6 +19,7 @@ import {
 } from '../apps/web/settings'
 import { listWorldRecords, openWorldRecord } from '../apps/web/world-record'
 import type { HostStorage } from '../apps/web/host-storage'
+import { PERSISTENCE_ANSWER_LIMIT_MS } from '../apps/web/entrypoints/host-storage-usage'
 import { SessionIncompatibleError, type UnavailableSession } from '../apps/web/session-persistence'
 import { SESSION_FUTURE_VERSION_MESSAGE, SESSION_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-restoration'
 
@@ -467,6 +468,85 @@ describe('title menu worlds', () => {
     expect(state.location.assign).toHaveBeenCalledWith(
       './?session=new-world-12345678-abcd-1234-abcd-12345678abcd&create=1&name=New+World&mode=creative&difficulty=hard&bonusChest=true&seed=-42',
     )
+  })
+
+  describe('asks the browser to keep the saves', () => {
+    const bootedWith = async (persist: () => Promise<boolean>) => {
+      const state = makeTitleMenuContext()
+      state.window.navigator = { storage: { persist } }
+      return bootedScreens(state)
+    }
+
+    it('once, when a world is created and not at boot', async () => {
+      const persist = vi.fn(async () => true)
+      const { state, context } = await bootedWith(persist)
+      expect(persist).not.toHaveBeenCalled()
+
+      context.createWorld(request)
+      expect(persist).toHaveBeenCalledOnce()
+      context.createWorld(request)
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).toHaveBeenCalledOnce()
+    })
+
+    it('and waits for the answer before leaving the page', async () => {
+      const answer = Promise.withResolvers<boolean>()
+      const { state, context } = await bootedWith(() => answer.promise)
+
+      context.createWorld(request)
+      await new Promise((resolve) => { setTimeout(resolve, 0) })
+      expect(state.location.assign).not.toHaveBeenCalled()
+
+      answer.resolve(true)
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+    })
+
+    it('and creates the world when the browser refuses', async () => {
+      const persist = vi.fn(async () => false)
+      const { state, context } = await bootedWith(persist)
+
+      context.createWorld(request)
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).toHaveBeenCalledOnce()
+      expect(state.titleStatus.textContent).toBe('')
+    })
+
+    it('and creates the world when the request fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const persist = vi.fn(() => Promise.reject(new TypeError('not allowed')))
+      const { state, context } = await bootedWith(persist)
+
+      context.createWorld(request)
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).toHaveBeenCalledOnce()
+    })
+
+    it('and creates the world when the question stays unanswered', async () => {
+      const { state, context } = await bootedWith(() => new Promise<boolean>(() => {}))
+      vi.useFakeTimers()
+      try {
+        context.createWorld(request)
+        await vi.advanceTimersByTimeAsync(PERSISTENCE_ANSWER_LIMIT_MS - 1)
+        expect(state.location.assign).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(state.location.assign).toHaveBeenCalledOnce()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('but not when a saved world is opened', async () => {
+      const persist = vi.fn(async () => true)
+      const { state, context } = await bootedWith(persist)
+
+      context.openWorld({ sessionId: 'saved-world' })
+
+      await vi.waitFor(() => expect(state.location.assign).toHaveBeenCalledOnce())
+      expect(persist).not.toHaveBeenCalled()
+    })
   })
 
   it('draws a random seed when none was typed', async () => {

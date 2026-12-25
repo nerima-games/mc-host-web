@@ -155,7 +155,7 @@ export const createHostTitleScreens = (context: HostTitleScreensContext): HostTi
 
   const handleKey = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
-    if (parent.closest('[inert]') !== null) return
+    if (parent.closest('[inert]') !== null || parent.getAttribute('aria-busy') === 'true') return
     if (screen === 'S01') {
       if (event.code === 'KeyH' && (event.target === document.body || parent.contains(event.target as Node | null))) context.showHelp()
       return

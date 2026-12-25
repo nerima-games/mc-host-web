@@ -24,3 +24,21 @@ export const readStorageUsage = async (
     return undefined
   }
 }
+
+/** Firefox asks the player, who may leave the question open. */
+export const PERSISTENCE_ANSWER_LIMIT_MS = 10_000
+
+/** Never rejects: a refused, failed or unanswered request leaves saving as it was. */
+export const requestPersistentStorage = async (
+  manager: Partial<Pick<StorageManager, 'persist'>> | undefined,
+): Promise<void> => {
+  if (manager?.persist === undefined) return
+  try {
+    await Promise.race([
+      manager.persist(),
+      new Promise<void>((resolve) => { setTimeout(resolve, PERSISTENCE_ANSWER_LIMIT_MS) }),
+    ])
+  } catch (error: unknown) {
+    console.error('[mc-compose] persistent storage could not be requested', error)
+  }
+}

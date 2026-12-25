@@ -63,7 +63,7 @@ const openWorldList = (storageUsage: HostTitleScreensContext['storageUsage']) =>
   const removeWorld = vi.fn(async () => {})
   const document = {
     createElement: (tag: string) => new TitleElement(tag),
-    addEventListener: vi.fn(),
+    addEventListener: vi.fn<(type: string, listener: (event: KeyboardEvent) => void) => void>(),
     removeEventListener: vi.fn(),
   }
   const screens = createHostTitleScreens({
@@ -73,7 +73,11 @@ const openWorldList = (storageUsage: HostTitleScreensContext['storageUsage']) =>
   } as unknown as HostTitleScreensContext)
   parent.press('ワールド一覧')
   const texts = () => parent.all().filter(({ tag }) => tag === 'p').map(({ textContent }) => textContent).join('\n')
-  return { parent, screens, removeWorld, texts }
+  const escape = () => {
+    const [, handleKey] = document.addEventListener.mock.calls.at(-1) ?? []
+    handleKey?.({ code: 'Escape', preventDefault: noop } as KeyboardEvent)
+  }
+  return { parent, screens, removeWorld, texts, escape }
 }
 
 const deleteWorld = (parent: TitleElement): void => {
@@ -141,6 +145,21 @@ describe('the storage under the world list', () => {
     for (const end of ends) end(usage(400, false))
     await new Promise((resolve) => { setTimeout(resolve, 0) })
 
+    expect(texts()).not.toContain('（95%）')
+  })
+})
+
+describe('Escape on the title screens', () => {
+  it('stays on the screen while the page is leaving for a world', async () => {
+    const { parent, texts, escape } = openWorldList(async () => usage(400, true))
+    await vi.waitFor(() => expect(texts()).toContain('（95%）'))
+
+    parent.setAttribute('aria-busy', 'true')
+    escape()
+    expect(texts()).toContain('（95%）')
+
+    parent.removeAttribute('aria-busy')
+    escape()
     expect(texts()).not.toContain('（95%）')
   })
 })
