@@ -214,9 +214,56 @@ const makeDeps = (
       setMountedVehicleId: () => undefined,
       getVehicleControls: () => ({ throttle: 0, steering: 0 }),
       multiplayer: undefined,
+      sendPortalUseCommand: () => false,
       isCreativeMode: false,
     }
     return deps
+  })
+
+const FEET = blockPosition(BlockAxis(1), BlockAxis(100), BlockAxis(2))
+
+// Stands the player in one portal cell and steps the registered interactions
+// stage, which owns the walk-in portal timer, at the host's fixed tick.
+const standInPortal = (
+  portal: 'end_portal' | 'nether_portal',
+  sendPortalUseCommand: HostModulesDeps['sendPortalUseCommand'],
+) =>
+  Effect.gen(function* () {
+    const host = yield* makeHost
+    const { chunkStore, player } = host.instances
+    yield* chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0)))
+    const writeFeet = (block: 'end_portal' | 'nether_portal' | 'air') => Effect.gen(function* () {
+      yield* host.hostWorldWrite.port.applyBatch(yield* Schema.decodeUnknownEffect(WorldWriteBatchSchema)({
+        world: host.coordinator.worldId,
+        expectedWorldRevision: yield* host.coordinator.revision,
+        dimension: 'overworld',
+        expectedDimensionRevision: yield* host.coordinator.dimensionRevision('overworld'),
+        edits: [{ position: FEET, block: Option.getOrThrow(blockIdOf(block)) }],
+      }))
+    })
+    yield* writeFeet(portal)
+    yield* player.restore({
+      ...(yield* player.pose),
+      feetPosition: position(PositionAxis(1.5), PositionAxis(100), PositionAxis(2.5)),
+    }, 'overworld')
+    const deps: HostModulesDeps = {
+      ...(yield* makeDeps(host)),
+      multiplayer: { host: yield* makeMultiplayerHost.pipe(Effect.provideService(TransportPort, yield* disconnectedTransport)) },
+      sendPortalUseCommand,
+    }
+    const interactions = (yield* registerHostModules(deps))
+      .find((module) => module.name === '@nerima-games/mx-gameplay')
+      ?.frameStages.find((stage) => stage.id === GAMEPLAY_STAGE_IDS.interactions)
+    assert.isDefined(interactions)
+    const stand = (secs: number) => Effect.provide(
+      Effect.forEach(
+        Array.from({ length: Math.round(secs / FIXED_TICK_SECS) }),
+        () => interactions.run(DeltaTimeSecs(FIXED_TICK_SECS)),
+        { discard: true },
+      ),
+      FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }),
+    )
+    return { stand, writeFeet, player, portalDwell: Ref.get(deps.gameplayState.portalDwell) }
   })
 
 // Runs the registered survival-hunger stage once over the vitals owner the host
@@ -627,6 +674,69 @@ describe('host modules', () => {
       const committed = yield* coordinator.snapshot(GAMEPLAY_PLAYER_OWNER_ID, PlayerServiceSnapshotSchema)
       expect(committed.state.pose.feetPosition).toEqual({ dimension: 'overworld', x: -2.5, y: 90, z: 3.5 })
       expect((yield* owned.views.player.pose).feetPosition).toEqual(destination)
+    }))
+})
+
+describe('walking into a portal in multiplayer', () => {
+  it.effect.each(['end_portal', 'nether_portal'] as const)('asks the server to use the %s and stays until it answers', (portal) =>
+    Effect.gen(function* () {
+      const sent: Array<Parameters<HostModulesDeps['sendPortalUseCommand']>> = []
+      const { stand, player, portalDwell } = yield* standInPortal(portal, (...command) => {
+        sent.push(command)
+        return true
+      })
+
+      yield* stand(3.5)
+      expect(sent).toStrictEqual([])
+      expect(yield* portalDwell).toMatchObject({ _tag: 'Standing', dwelledSecs: expect.closeTo(3.5) })
+
+      yield* stand(1)
+      expect(yield* player.dimension).toBe('overworld')
+      expect((yield* player.pose).feetPosition).toMatchObject({ x: 1.5, y: 100, z: 2.5 })
+      expect(sent).toStrictEqual([[FEET, portal === 'end_portal' ? 'EndPortalUseCommand' : 'NetherPortalUseCommand']])
+
+      yield* stand(3)
+      expect(sent).toHaveLength(1)
+      yield* stand(5)
+      expect(sent).toHaveLength(2)
+      expect(yield* player.dimension).toBe('overworld')
+    }))
+
+  it.effect('asks again on the next tick while the command cannot be sent', () =>
+    Effect.gen(function* () {
+      let connected = false
+      let attempts = 0
+      const { stand, player, portalDwell } = yield* standInPortal('end_portal', () => {
+        attempts += 1
+        return connected
+      })
+
+      yield* stand(5)
+      expect(attempts).toBeGreaterThan(1)
+      expect(yield* player.dimension).toBe('overworld')
+      expect(yield* portalDwell).toStrictEqual({ _tag: 'Standing', dwelledSecs: 4 })
+
+      connected = true
+      yield* stand(FIXED_TICK_SECS)
+      expect(yield* portalDwell).toMatchObject({ _tag: 'Cooling' })
+      expect(yield* player.dimension).toBe('overworld')
+    }))
+
+  it.effect('forgets the wait when the player is no longer in the portal', () =>
+    Effect.gen(function* () {
+      let attempts = 0
+      const { stand, writeFeet, portalDwell } = yield* standInPortal('nether_portal', () => {
+        attempts += 1
+        return true
+      })
+
+      yield* stand(3)
+      yield* writeFeet('air')
+      yield* stand(FIXED_TICK_SECS)
+      expect(yield* portalDwell).toStrictEqual({ _tag: 'Outside' })
+      yield* writeFeet('nether_portal')
+      yield* stand(3)
+      expect(attempts).toBe(0)
     }))
 })
 

@@ -1382,6 +1382,7 @@ const bootGame = async (
         },
         getVehicleControls: hostVehicle.vehicleControls.get,
         multiplayer,
+        sendPortalUseCommand,
         isCreativeMode,
   }, failBoot)
   if (composed === undefined) return
