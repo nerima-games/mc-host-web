@@ -53,9 +53,10 @@ import {
   type RedstoneDimensionChunkContext,
 } from '../apps/web/redstone-container-runtime'
 import type { DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
+import { createHostRedstoneState } from '../apps/web/entrypoints/host-redstone'
 import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
-import { loadSession, loadSessionChunks, saveSession, snapshotResidentChunks, type PersistedLeverState } from '../apps/web/session-persistence'
+import { loadSession, loadSessionChunks, saveSession, snapshotResidentChunks } from '../apps/web/session-persistence'
 import { sessionState } from './fixtures/session-state'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
 
@@ -70,7 +71,10 @@ const allAirChunkSource: ChunkSource = (coord) => Effect.succeed({
   biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'PLAINS'),
 })
 
-const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) => {
+const makeRuntimeHarness = async (
+  chunkSource: ChunkSource = allAirChunkSource,
+  { leverStates, redstoneOutputs } = createHostRedstoneState(Option.none()),
+) => {
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
     chunkSource,
     seed: 0,
@@ -123,7 +127,8 @@ const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) 
     dimensionContexts,
     world,
     writeBlocks,
-    leverStates: new Map<string, PersistedLeverState>(),
+    leverStates,
+    redstoneOutputs,
     pressurePlateOccupancy: new Map<string, PressurePlateOccupancy>(),
     poweredRails: new Set<string>(),
     isMultiplayer: () => false,
@@ -1698,6 +1703,128 @@ describe('redstone parts read their block state', () => {
       expect((await settleRedstone(harness)).lit).toEqual(['8,64,7'])
     } finally {
       await harness.close()
+    }
+  })
+
+  /** Saves the harness's world and opens it in a new one, through the stored session. */
+  const reopen = async (before: Harness) => {
+    const { head, chunks } = await Effect.runPromise(Effect.gen(function* () {
+      const resident = yield* snapshotResidentChunks(before.world.worldgenChunkStore)
+      yield* saveSession({
+        sessionId: 'circuit',
+        revision: 'r1',
+        metadata: { name: 'circuit', mode: 'survival', difficulty: 'normal' },
+        state: {
+          ...sessionState(1),
+          redstone: {
+            levers: [...before.runtimeContext.leverStates.values()],
+            outputs: yield* before.runtime.savedRedstoneOutputs,
+          },
+        },
+        chunks: resident.map((chunk) => ({ dimension: 'overworld', chunk })),
+      })
+      const opened = Option.getOrThrow(yield* loadSession('circuit'))
+      return { head: opened, chunks: yield* loadSessionChunks(opened) }
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+    const [saved] = chunks
+    if (saved === undefined) throw new Error('the saved world has no chunk')
+    return makeRuntimeHarness(() => Effect.succeed(saved.chunk), createHostRedstoneState(Option.some(head)))
+  }
+
+  const DOOR = towards('north')
+  const DOOR_CELL = `${DOOR.x},${DOOR.y},${DOOR.z}`
+  const openCircuits: ReadonlyArray<readonly [string, (harness: Harness) => Promise<string>]> = [
+    ...([
+      ['repeater', { ...REPEATER, facing: 'east' }],
+      ['comparator', { facing: 'east', powered: false, mode: 'compare' }],
+    ] as const).map(([locker, state]) => [`a repeater a ${locker} locked on`, async (harness: Harness) => {
+      const { input, lock } = await lockCircuit(harness, locker, state)
+      await placeStated(harness, DOOR, 'door')
+      setLever(harness, input, true)
+      const { opened } = await settleRedstone(harness)
+      setLever(harness, lock, true)
+      await settleRedstone(harness)
+      setLever(harness, input, false)
+      expect((await settleRedstone(harness)).powered).toEqual([])
+      return opened.join()
+    }] as const),
+    ['a comparator', async (harness) => {
+      await placeStated(harness, towards('south'), 'lever')
+      await placeStated(harness, centre, 'comparator', { facing: 'north', powered: false, mode: 'compare' })
+      await placeStated(harness, DOOR, 'door')
+      setLever(harness, towards('south'), true)
+      return (await settleRedstone(harness)).opened.join()
+    }],
+    ['a repeater with the longest delay', async (harness) => {
+      await placeStated(harness, towards('south'), 'lever')
+      await placeStated(harness, centre, 'repeater', { ...REPEATER, delay: 4, facing: 'north' })
+      await placeStated(harness, DOOR, 'door')
+      setLever(harness, towards('south'), true)
+      return (await settleRedstone(harness, 20)).opened.join()
+    }],
+    // Each torch hangs on a block the other one's wire powers; the lever only chose which one is lit.
+    ['a latch of two torches', async (harness) => {
+      const setter = { x: 12, y: 64, z: 11 }
+      const wires = [[10, 9], [11, 11], [10, 11], [9, 11], [8, 11], [7, 11], [7, 10]] as const
+      for (const [x, z] of wires) await placeStated(harness, { x, y: 64, z }, 'redstone_wire')
+      await placeStated(harness, { x: 8, y: 64, z: 9 }, 'stone')
+      await placeStated(harness, { x: 7, y: 64, z: 9 }, 'redstone_wire')
+      await placeWallTorch(harness, { x: 9, y: 64, z: 9 }, 'east')
+      await placeStated(harness, { x: 11, y: 64, z: 9 }, 'stone')
+      await placeWallTorch(harness, { x: 11, y: 64, z: 10 }, 'south')
+      await placeStated(harness, { x: 7, y: 64, z: 8 }, 'redstone_wire')
+      await placeStated(harness, { x: 7, y: 64, z: 7 }, 'redstone_wire')
+      await placeStated(harness, DOOR, 'door')
+      await placeStated(harness, setter, 'lever')
+      setLever(harness, setter, true)
+      const { opened } = await settleRedstone(harness)
+      setLever(harness, setter, false)
+      expect((await settleRedstone(harness, 40)).powered).toEqual([])
+      return opened.join()
+    }],
+  ]
+
+  it.each(openCircuits)('a door that %s holds open stays open when the world is reopened', async (_, openDoor) => {
+    const before = await makeRuntimeHarness()
+    let after: Harness | undefined
+    try {
+      expect(await openDoor(before)).toBe(DOOR_CELL)
+      await placeStated(before, DOOR, 'door_open')
+      after = await reopen(before)
+      expect((await settleRedstone(after, 40)).powered).toEqual([])
+      expect((await Effect.runPromise(after.runtime.savedRedstoneOutputs))).toEqual(await Effect.runPromise(before.runtime.savedRedstoneOutputs))
+    } finally {
+      await before.close()
+      await after?.close()
+    }
+  })
+
+  it('keeps the outputs of a chunk that left and drops those of a part that was broken', async () => {
+    const harness = await makeRuntimeHarness()
+    const elsewhere = await makeRuntimeHarness()
+    const outputs = () => Effect.runPromise(harness.runtime.savedRedstoneOutputs)
+    try {
+      await placeStated(harness, towards('south'), 'lever')
+      await placeStated(harness, centre, 'repeater', { ...REPEATER, facing: 'north' })
+      await placeStated(harness, DOOR, 'door_open')
+      setLever(harness, towards('south'), true)
+      await settleRedstone(harness)
+      const saved = [{ dimension: 'overworld', position: centre, level: 15 }]
+      expect(await outputs()).toEqual(saved)
+
+      const withoutChunk = { ...harness.dimensionContext, worldgenChunkStore: elsewhere.world.worldgenChunkStore }
+      Effect.runSync(harness.runtime.syncRedstoneSnapshot(withoutChunk))
+      await tickRedstone(harness)
+      expect(await outputs()).toEqual(saved)
+      expect((await settleRedstone(harness)).powered).toEqual([])
+
+      harness.dimensionContext.streamLoaded.add('0,0')
+      await placeStated(harness, centre, 'air')
+      await settleRedstone(harness)
+      expect(await outputs()).toEqual([])
+    } finally {
+      await harness.close()
+      await elsewhere.close()
     }
   })
 

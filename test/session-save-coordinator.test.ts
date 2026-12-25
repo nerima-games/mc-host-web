@@ -559,7 +559,7 @@ describe('owner-backed save state', () => {
       vitals: await Effect.runPromise(generated.vitals.snapshot),
       time: { ticks: 0, dayLengthTicks: 24_000 },
       weather: { weather: 'clear', remainingSecs: 120 },
-      redstone: { levers: [] },
+      redstone: { levers: [], outputs: [] },
       furnaces: [],
       portals: [],
       crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({
@@ -618,7 +618,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(22)
+    expect(SESSION_FORMAT_VERSION).toBe(23)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -741,7 +741,7 @@ const generatedSessionState = async (): Promise<SessionState> => {
     vitals: await Effect.runPromise(generated.vitals.snapshot),
     time: { ticks: 0, dayLengthTicks: 24_000 },
     weather: { weather: 'clear', remainingSecs: 120 },
-    redstone: { levers: [] },
+    redstone: { levers: [], outputs: [] },
     furnaces: [],
     portals: [],
     crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
@@ -853,7 +853,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(23),
+      version: SaveFormatVersion(24),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
@@ -867,7 +867,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 23, currentVersion: 22 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 24, currentVersion: 23 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )
