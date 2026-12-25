@@ -1,5 +1,5 @@
 import { Array as Arr, Option, Result } from 'effect'
-import { BlockAxis } from '@nerima-games/mc-kernel'
+import { BlockAxis, type ChunkCoord } from '@nerima-games/mc-kernel'
 import { bonusChestChunkSource, bonusChestPlan } from './bonus-chest'
 import { createChunkArchive, type ChunkArchive } from './chunk-archive'
 import {
@@ -48,6 +48,7 @@ const ownerBehaviourOf = (behaviour: MobBehaviour): MobBehaviour => {
       durability: behaviour.durability,
       ...(behaviour.eligibleFromFrame === undefined ? {} : { eligibleFromFrame: behaviour.eligibleFromFrame }),
       ...(behaviour.customName === undefined ? {} : { customName: behaviour.customName }),
+      ...(behaviour.itemComponents === undefined ? {} : { itemComponents: behaviour.itemComponents }),
       ...(behaviour.enchantments === undefined ? {} : { enchantments: behaviour.enchantments }),
     }
   }
@@ -80,6 +81,8 @@ export type SessionWorldInitialization<World> = {
   readonly archive: ChunkArchive
   readonly world: World
   readonly chunkSourceFor: (dimension: Dimension) => ChunkSource
+  /** Whether this world already holds the chunk: saved earlier, or unloaded in this session. */
+  readonly hasSavedChunk: (dimension: Dimension, coord: ChunkCoord) => boolean
   /**
    * Every dimension's saved roster as one roster, each entity carrying its
    * dimension: the entities owner's initial state.
@@ -242,6 +245,7 @@ export const initializeSessionWorld = async <
     bonusChest,
     activeSeed,
     savingSuspended,
+    hasSavedChunk: archive.has,
     restored,
     archive,
     world,

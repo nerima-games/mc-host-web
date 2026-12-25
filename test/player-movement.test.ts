@@ -185,9 +185,8 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
     requestFurnaceAdvance: (_state, requestId, state, deltaSecs) => Effect.sync(() => {
       furnaceRequests.push({ requestId, state, deltaSecs })
     }),
-    drainMultiplayerInbound: () => drainOrder.push('multiplayer'),
+    drainMultiplayerInbound: () => Effect.sync(() => { drainOrder.push('multiplayer') }),
     drainCraftingInbound: () => drainOrder.push('crafting'),
-    drainBrewingInbound: () => drainOrder.push('brewing'),
     drainAnvilInbound: () => drainOrder.push('anvil'),
     drainEnchantingInbound: () => drainOrder.push('enchanting'),
     drainPlayerDamageInbound: () => drainOrder.push('player-damage'),
@@ -327,6 +326,41 @@ describe('tick player movement walking speed', () => {
     const end = walkOneSecond()
 
     expect(start.z - end.z).toBeCloseTo(4.317, 3)
+  })
+
+  it('walks at a fraction of the speed through cobweb', async () => {
+    const harness = await makeHarness()
+    const { world, simState } = harness
+    Effect.runSync(world.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    for (let x = 0; x < CHUNK_SIZE_XZ; x += 1) {
+      for (let z = 0; z < CHUNK_SIZE_XZ; z += 1) {
+        Effect.runSync(world.chunkStore.setBlock(blockPosition(BlockAxis(x), BlockAxis(63), BlockAxis(z)), Option.getOrThrow(blockIdOf('stone'))))
+        Effect.runSync(world.chunkStore.setBlock(blockPosition(BlockAxis(x), BlockAxis(64), BlockAxis(z)), Option.getOrThrow(blockIdOf('cobweb'))))
+      }
+    }
+    Effect.runSync(world.player.moveTo(position(PositionAxis(8.5), PositionAxis(64), PositionAxis(14.5))))
+    const crops = await Effect.runPromise(makeCropService())
+    const stages = simStages(simState, world.time, world.player, crops)
+    const context: H5aMovementContext = {
+      ...harness.context,
+      playerApi: world.player,
+      simPhysicsConfig: createHostPhysics(world.chunkStore, {
+        stepHeight: PLAYER_STEP_HEIGHT_M,
+        walkSpeed: WALK_SPEED_M_PER_S,
+        jumpSpeed: 1,
+      }).simPhysicsConfig,
+      getPlayerMovementSpeedMultiplier: () => Effect.succeed(1),
+      runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
+        Effect.provide(FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(12), wallClockEpochMillis: EpochMillis(0) })),
+      ),
+    }
+    const frame: H5aMovementFrameInput = { ...makeFrame(0.05), held: (action) => action === 'moveForward' ? 1 : 0 }
+
+    for (let tick = 0; tick < 20; tick += 1) runTickPlayerMovement(context, frame)
+
+    const walked = 14.5 - Effect.runSync(world.player.pose).feetPosition.z
+    expect(walked).toBeGreaterThan(0)
+    expect(walked).toBeLessThan(WALK_SPEED_M_PER_S / 2)
   })
 })
 
@@ -469,6 +503,29 @@ describe('tick player movement branches', () => {
     expect(harness.dirtyCount()).toBe(1)
     expect(harness.presentedSwimmingStateCount()).toBe(1)
     expect(pose.feetPosition).toEqual({ x: 1.2, y: 64.3, z: -2.1 })
+  })
+
+  it('stops a rising swimmer under a solid block', async () => {
+    const harness = await makeHarness()
+    const { world, context, moveToCalls, swimmingState } = harness
+    // Fast enough to cross the gap to the stone in one frame.
+    swimmingState.state.set({ ...initialPlayerSwimmingRuntimeState(), active: true, velocity: { x: 0, y: 8, z: 0 } })
+    await Effect.runPromise(world.worldgenChunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(-1))))
+    for (const [y, block] of [[64, 'water'], [65, 'water'], [67, 'stone']] as const) {
+      const at = blockPosition(BlockAxis(1), BlockAxis(y), BlockAxis(-3))
+      await Effect.runPromise(world.worldgenChunkStore.setBlock(at, Option.getOrThrow(blockIdOf(block))))
+      await Effect.runPromise(world.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(block))))
+    }
+    const simPhysicsConfig = createHostPhysics(world.chunkStore, {
+      stepHeight: PLAYER_STEP_HEIGHT_M,
+      walkSpeed: WALK_SPEED_M_PER_S,
+      jumpSpeed: 1,
+    }).simPhysicsConfig
+
+    runTickPlayerMovement({ ...context, simPhysicsConfig }, { ...makeFrame(0.25), held: (action) => action === 'jump' ? 1 : 0 })
+
+    expect(moveToCalls).toHaveLength(1)
+    expect(moveToCalls[0]?.y).toBeCloseTo(67 - 2 * PLAYER_HALF_HEIGHT, 3)
   })
 
   it.each(['swimming', 'mounted'])('preserves a pearl destination committed during a %s frame', async (mode) => {
@@ -626,7 +683,7 @@ describe('tick player movement branches', () => {
     expect(harness.multiplayerClosed.get()).toBe(true)
     expect(harness.canvasAttributes.get('data-multiplayer-connection')).toBe('closed')
     expect(harness.multiplayerStatus).toEqual({ textContent: 'Multiplayer connection closed.', hidden: false })
-    expect(harness.drainOrder).toEqual(['multiplayer', 'crafting', 'brewing', 'anvil', 'enchanting', 'player-damage'])
+    expect(harness.drainOrder).toEqual(['multiplayer', 'crafting', 'anvil', 'enchanting', 'player-damage'])
   })
 
   it('requests furnace progress with deferred time and a stable request id', async () => {

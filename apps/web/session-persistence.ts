@@ -241,6 +241,29 @@ const restoreHostileMobBehaviour = (behaviour: unknown): unknown => {
   return { ...record, behaviour: record['behaviour'] === null ? undefined : record['behaviour'] }
 }
 
+// A dropped item's `itemComponents` is saved the way a carried stack's
+// `components` is, through `LegacyItemStackSchema`. `customName` and
+// `enchantments` are fields of the behaviour itself, and the dropped item guard
+// rejects them inside `itemComponents`.
+const withoutSpawnFields = <Components extends object>(
+  components: Components & { readonly customName?: unknown; readonly enchantments?: unknown },
+) => {
+  const { customName: _customName, enchantments: _enchantments, ...itemComponents } = components
+  return itemComponents
+}
+
+// A session's rosters are decoded again when its world is built, so this must
+// also accept what it returned.
+const decodeDroppedItemComponents = (item: string, count: number, itemComponents: unknown) =>
+  Result.map(
+    Schema.decodeUnknownResult(LegacyItemStackSchema)({
+      item,
+      count,
+      components: { ...asRecord(itemComponents), customName: null, enchantments: null },
+    }),
+    (stack) => withoutSpawnFields(stack.components),
+  )
+
 const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): unknown => {
   if (kind !== 'dropped_item') return behaviour
   const drop = asRecord(behaviour)
@@ -264,6 +287,11 @@ const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): un
   })
   if (!enchantedItem.ok || (enchantedItem.value.durability !== null && count !== 1)) return behaviour
 
+  const itemComponents = drop['itemComponents'] === undefined
+    ? undefined
+    : decodeDroppedItemComponents(item, count, drop['itemComponents'])
+  if (itemComponents !== undefined && Result.isFailure(itemComponents)) return behaviour
+
   const customName = drop['customName']
   return {
     _tag: 'DroppedItem',
@@ -274,6 +302,7 @@ const normalizePersistedEntityBehaviour = (kind: string, behaviour: unknown): un
     // that dropped the item, and the new session counts from 0 again. It only
     // ever held a one-tick grace, so a restored drop is pickable at once.
     ...(typeof customName === 'string' && customName.trim().length > 0 ? { customName } : {}),
+    ...(itemComponents === undefined ? {} : { itemComponents: itemComponents.success }),
     enchantments: enchantedItem.value.enchantments.map((enchantment) => ({ ...enchantment })),
     elapsedSecs: persistedItemDropLifetime(drop).elapsedSecs,
   }
@@ -572,6 +601,23 @@ const encodeHostileMobBehaviour = (behaviour: unknown): unknown => {
   return { ...record, behaviour: record['behaviour'] ?? null }
 }
 
+// The opposite of `decodeDroppedItemComponents`. An item's default components
+// are not written; a save without the field reads as the defaults.
+const encodeDroppedItemComponents = (behaviour: unknown): unknown => {
+  const record = asRecord(behaviour)
+  if (record === undefined || record['_tag'] !== 'DroppedItem') return behaviour
+  const { itemComponents, ...saved } = record
+  if (itemComponents === undefined) return saved
+  const encoded = Schema.encodeUnknownResult(LegacyItemStackSchema)({
+    item: saved['item'],
+    count: saved['count'],
+    components: { ...asRecord(itemComponents), customName: undefined, enchantments: undefined },
+  })
+  if (Result.isFailure(encoded)) return behaviour
+  const components = asRecord(asRecord(encoded.success)?.['components'])
+  return components === undefined ? saved : { ...saved, itemComponents: withoutSpawnFields(components) }
+}
+
 const encodePersistedEntityRosters = (rosters: unknown): unknown => {
   if (rosters === null || typeof rosters !== 'object') return rosters
   const encodeRoster = (roster: unknown): unknown => {
@@ -584,7 +630,7 @@ const encodePersistedEntityRosters = (rosters: unknown): unknown => {
       entities: entities.map((entity: unknown) => {
         if (entity === null || typeof entity !== 'object') return entity
         const entityRecord = entity as Record<string, unknown>
-        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(entityRecord['behaviour']) ?? null }
+        return { ...entityRecord, behaviour: encodeHostileMobBehaviour(encodeDroppedItemComponents(entityRecord['behaviour'])) ?? null }
       }),
     }
   }
@@ -2104,6 +2150,59 @@ export const saveSessionChanges = (
     const storage = yield* StoragePort
     const extended = input.baseRevision === undefined ? Option.none() : yield* extendRevision(storage, input)
     return Option.isSome(extended) ? extended.value : yield* replaceRevision(storage, input, chunks)
+  })
+
+/** How many records one sweep transaction removes, so none holds the database for long. */
+const SWEEP_BATCH_SIZE = 256
+
+/**
+ * Remove the session's chunk records that neither head names, left by a save
+ * that stopped part way or a head that stopped decoding. Nothing is removed
+ * unless the live head decodes and the checkpoint head is absent or decodes.
+ *
+ * Every save that adds a chunk record moves the live head in the same batch, so
+ * each removal expects both heads as they were read before the keys were
+ * listed, and fails once another page has saved. Must not overlap a save of
+ * this page.
+ */
+export const sweepSessionRecords = (
+  sessionId: string,
+): Effect.Effect<void, StorageError, StoragePort> =>
+  Effect.gen(function* () {
+    const storage = yield* StoragePort
+    const headKey = sessionHeadKey(sessionId)
+    const checkpointHeadKey = sessionCheckpointHeadKey(sessionId)
+    const live = yield* readStoredHead(storage, sessionId, headKey)
+    const checkpoint = yield* readStoredHead(storage, sessionId, checkpointHeadKey)
+    if (Option.isNone(live.record) || Option.isNone(live.decoded)) return
+    if (Option.isSome(checkpoint.record) && Option.isNone(checkpoint.decoded)) return
+
+    // A checkpoint head lists live keys; its records are under the derived ones.
+    const named = new Set<SaveKey>([
+      ...live.decoded.value.keys.map((keys) => keys.live),
+      ...Option.match(checkpoint.decoded, {
+        onNone: () => [],
+        onSome: ({ keys }) => keys.map((key) => key.checkpoint),
+      }),
+    ])
+    const prefix = sessionKeyPrefix(sessionId)
+    const unnamed = (yield* storage.keys).filter((key) =>
+      (key.startsWith(`${prefix}revision/`) || key.startsWith(`${prefix}checkpoint/revision/`)) && !named.has(key))
+
+    const keepHeads: ReadonlyArray<StorageMutation> = [
+      { _tag: 'Put', key: headKey, envelope: live.record.value, expected: live.record },
+      Option.match(checkpoint.record, {
+        onNone: (): StorageMutation => ({ _tag: 'Remove', key: checkpointHeadKey, expected: checkpoint.record }),
+        onSome: (envelope): StorageMutation =>
+          ({ _tag: 'Put', key: checkpointHeadKey, envelope, expected: checkpoint.record }),
+      }),
+    ]
+    for (let start = 0; start < unnamed.length; start += SWEEP_BATCH_SIZE) {
+      yield* storage.commitBatch([
+        ...keepHeads,
+        ...unnamed.slice(start, start + SWEEP_BATCH_SIZE).map((key): StorageMutation => ({ _tag: 'Remove', key })),
+      ])
+    }
   })
 
 const coordId = (dimension: Dimension, coord: ChunkCoord): string =>

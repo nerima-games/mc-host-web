@@ -72,6 +72,8 @@ import {
   type SessionMetadata,
   type SessionState,
 } from '../apps/web/session-persistence'
+import { droppedItemComponentsOf } from '../apps/web/dropped-item-metadata'
+import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import { isDroppedItemPickupEligible } from '../apps/web/dropped-item-pickup'
 import {
   sessionLoadErrorOf,
@@ -149,6 +151,17 @@ describe('dynamic entity persistence', () => {
       enchantments: [{ id: 'fortune', level: 3 }],
       elapsedSecs: 123.5,
     })
+  })
+
+  it('does not accept a saved drop whose item components are malformed', () => {
+    const behaviour = { _tag: 'DroppedItem', item: 'stone', count: 1, durability: null, itemComponents: { maxStackSize: 'many' } }
+    const roster = normalizePersistedEntityRoster({
+      entities: [{ id: 'drop-6', kind: 'dropped_item', feetPosition: { x: 0.5, y: 64, z: 0.5 }, healthPoints: 1, behaviour }],
+      nextSerial: 7,
+    })
+
+    expect(roster.entities[0]?.behaviour).toEqual(behaviour)
+    expect(isDroppedItemBehaviour(roster.entities[0]?.behaviour)).toBe(false)
   })
 
   it('restores a saved dropped item as pickable on the first tick of the new session', () => {
@@ -471,6 +484,90 @@ describe('session persistence', () => {
     return Effect.gen(function* () {
       const loaded = Option.getOrThrow(yield* openSession('v19-world'))
       expect(loaded.head.metadata).toEqual({ name: 'Old', mode: 'creative', difficulty: 'normal' })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('keeps the item components of a dropped book through a save and a load', () => {
+    const storage = controlledStorage()
+    const components = droppedItemComponentsOf(mendingBook())
+    return Effect.gen(function* () {
+      const state = {
+        ...sessionState(42),
+        entities: {
+          ...EMPTY_ENTITY_ROSTERS,
+          overworld: {
+            entities: [{
+              id: 'drop-3',
+              kind: 'dropped_item',
+              feetPosition: { x: 1.5, y: 64, z: -2.5 },
+              healthPoints: 1,
+              behaviour: {
+                _tag: 'DroppedItem',
+                item: 'enchanted_book',
+                count: 1,
+                durability: null,
+                ...components,
+              },
+            }],
+            nextSerial: 4,
+          },
+        },
+      }
+
+      yield* saveSession({ sessionId: 'dropped-book', revision: 'r1', metadata: defaultMetadata, state, chunks: [] })
+      const loaded = Option.getOrThrow(yield* loadSession('dropped-book'))
+
+      const behaviour = loaded.state.entities.overworld.entities[0]?.behaviour
+      expect(behaviour).toEqual({
+        _tag: 'DroppedItem',
+        item: 'enchanted_book',
+        count: 1,
+        durability: null,
+        ...components,
+        enchantments: [],
+        elapsedSecs: 0,
+      })
+      expect(behaviour).toHaveProperty('itemComponents.storedEnchantments', STORED_MENDING)
+      expect(isDroppedItemBehaviour(behaviour)).toBe(true)
+      // Building the world decodes the loaded rosters again.
+      expect(normalizePersistedEntityRosters(loaded.state.entities)).toEqual(loaded.state.entities)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('reads a dropped book from a save written without item components', () => {
+    const storage = controlledStorage()
+    storage.setEnvelope(sessionHeadKey('old-dropped-book'), {
+      format: SESSION_FORMAT_NAME,
+      version: SESSION_FORMAT_VERSION,
+      payload: {
+        sessionId: 'old-dropped-book',
+        revision: 'r1',
+        metadata: defaultMetadata,
+        state: storedStateWith(sessionState(42), {
+          entities: {
+            ...EMPTY_ENTITY_ROSTERS,
+            overworld: {
+              entities: [{
+                id: 'drop-3',
+                kind: 'dropped_item',
+                feetPosition: { x: 1.5, y: 64, z: -2.5 },
+                healthPoints: 1,
+                behaviour: { _tag: 'DroppedItem', item: 'enchanted_book', count: 1, durability: null, enchantments: [], elapsedSecs: 5 },
+              }],
+              nextSerial: 4,
+            },
+          },
+        }),
+        chunks: [],
+      },
+    })
+    return Effect.gen(function* () {
+      const loaded = Option.getOrThrow(yield* loadSession('old-dropped-book'))
+      const behaviour = loaded.state.entities.overworld.entities[0]?.behaviour
+      expect(behaviour).toEqual({
+        _tag: 'DroppedItem', item: 'enchanted_book', count: 1, durability: null, enchantments: [], elapsedSecs: 5,
+      })
+      expect(behaviour).not.toHaveProperty('itemComponents')
     }).pipe(Effect.provide(storage.layer))
   })
 

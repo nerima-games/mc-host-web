@@ -25,6 +25,7 @@ import type { DimensionChunkContext } from '../chunk-streaming'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
+import type { StructureChunkLoader, StructureChunkLoadFailure } from '../structure-markers'
 import { NETHER_PORTAL_BLOCK_ID, OBSIDIAN_BLOCK_ID } from '../qa-fixtures'
 import type { PersistedEndPortalFrameState, PersistedPortalState, SessionPosition, SessionState } from '../session-persistence'
 import type { H5bPostFrameContext } from '../tick/h5b-context'
@@ -60,12 +61,13 @@ export type HostGameEventsContext = {
   readonly playerApi: Pick<OwnerBackedPlayer, 'pose' | 'restore'>
   readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => DimensionChunkContext
   readonly writeBlocksThroughPort: PlayerUiRuntimeContext['writeBlocks']
+  readonly loadChunk: StructureChunkLoader
   readonly onChunkStreamedIn: () => void
   readonly markSessionDirty: () => void
 }
 
 export type MaterializePortalFailure =
-  | Effect.Error<ReturnType<DimensionChunkContext['chunkStore']['load']>>
+  | StructureChunkLoadFailure
   | Effect.Error<ReturnType<PlayerUiRuntimeContext['writeBlocks']>>
 
 export type HostGameEvents = {
@@ -89,6 +91,7 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
     playerApi,
     getOrCreateDimensionChunkContext,
     writeBlocksThroughPort,
+    loadChunk,
     onChunkStreamedIn,
     markSessionDirty,
   } = deps
@@ -138,7 +141,7 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
         if (!context.streamLoaded.has(key)) pending.set(key, chunk)
       }
       for (const [key, chunk] of pending) {
-        yield* context.chunkStore.load(chunk)
+        yield* loadChunk(context, chunk)
         context.streamLoaded.add(key)
         onChunkStreamedIn()
       }

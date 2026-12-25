@@ -144,7 +144,7 @@ const canvasRevision = async (page: Page): Promise<number> =>
 
 type WireMessage = { readonly _tag: string; readonly [key: string]: unknown }
 
-const { encodeFrame } = await tsImport(
+const { encodeFrame, PlayerId } = await tsImport(
   '@nerima-games/mx-multiplayer',
   import.meta.url,
 ) as typeof import('@nerima-games/mx-multiplayer')
@@ -838,11 +838,13 @@ test('multiplayer hotbar selection updates before the network round trip, not af
   await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
   const server = await startServer(stateFile, claimsFile)
   let holding = false
+  let toClient: ((data: string) => void) | undefined
   const held: Array<{ readonly data: string | Buffer; readonly deliver: () => void }> = []
 
   try {
     await page.routeWebSocket(server.url, (client) => {
       const upstream = client.connectToServer()
+      toClient = (data) => client.send(data)
       upstream.onMessage((data) => {
         const deliver = (): void => client.send(data)
         if (holding) held.push({ data, deliver })
@@ -875,10 +877,16 @@ test('multiplayer hotbar selection updates before the network round trip, not af
       return message._tag === 'PlayerInventoryDelta' && JSON.stringify(message).includes('"selectedSlot":1')
     })).toBe(true)
 
-    const framesAtRelease = Number(await page.locator('body').getAttribute('data-frames'))
     holding = false
     for (const { deliver } of held.splice(0)) deliver()
-    await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(framesAtRelease + 2)
+    // The client applies server messages in order, so a chat row sent behind the reply
+    // shows that the reply has been applied. The HUD is redrawn by the next counted frame.
+    const applied = 'selection reply applied'
+    toClient?.(encode({ _tag: 'Chat', player: PlayerId.make(player), text: applied }))
+    await expect(page.locator('#multiplayer-chat-log li').last()).toContainText(applied)
+    const framesDrawn = async (): Promise<number> => Number(await page.locator('body').getAttribute('data-frames'))
+    const framesAtApply = await framesDrawn()
+    await expect.poll(framesDrawn).toBeGreaterThan(framesAtApply)
     expect(await selectedSlotIndex()).toBe(1)
   } finally {
     await stopServer(server.process)
@@ -1199,6 +1207,8 @@ const ownState = async (page: Page): Promise<{ x: number; z: number; slots: Pair
   return { x: current.pose.feetPosition.x, z: current.pose.feetPosition.z, slots: current.inventory.slots }
 }
 
+type SeededBlock = Readonly<{ at: { x: number; y: number; z: number }; block: string | null }>
+
 type Pair = Readonly<{
   alice: Awaited<ReturnType<typeof openPlayer>>
   bob: Awaited<ReturnType<typeof openPlayer>>
@@ -1213,6 +1223,11 @@ const withPlayerPair = async (
   names: Readonly<{ alice: string; bob: string }>,
   timeWeather: Readonly<{ timeOfDay: number; weather: 'clear' | 'rain' }>,
   body: (pair: Pair) => Promise<void>,
+  seeded: Readonly<{
+    blocks?: ReadonlyArray<SeededBlock>
+    aliceSlot?: Readonly<{ item: string; count: number }>
+    bobAt?: Readonly<{ x: number; y: number; z: number }>
+  }> = {},
 ): Promise<void> => {
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
   const stateFile = join(stateDirectory, 'state.json')
@@ -1224,18 +1239,28 @@ const withPlayerPair = async (
     state: {
       revision: 4,
       // Seeded terrain blocks Alice's way forward, so give her a clear walk north.
-      blocks: [5, 6, 7, 8, 9, 10].flatMap((z) => [
-        { at: { x: 8, y: 64, z }, block: 'stone' },
-        { at: { x: 8, y: 65, z }, block: null },
-        { at: { x: 8, y: 66, z }, block: null },
-      ]),
+      // A later entry for the same position replaces the earlier one.
+      blocks: [...new Map([
+        ...[5, 6, 7, 8, 9, 10].flatMap((z): ReadonlyArray<SeededBlock> => [
+          { at: { x: 8, y: 64, z }, block: 'stone' },
+          { at: { x: 8, y: 65, z }, block: null },
+          { at: { x: 8, y: 66, z }, block: null },
+        ]),
+        ...seeded.blocks ?? [],
+      ].map((block) => [JSON.stringify(block.at), block])).values()],
       inventories: [
-        { player: 'alice-e2e', state: { slots: [{ item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
+        { player: 'alice-e2e', state: { slots: [seeded.aliceSlot ?? { item: 'stone', count: 2 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
         { player: 'bob-e2e', state: { slots: [{ item: 'dirt', count: 5 }, ...emptySlots().slice(1)], selectedSlot: 0 } },
       ],
+      // The server accepts brewing commands only for stands it has registered.
+      brewingStands: (seeded.blocks ?? []).filter(({ block }) => block === 'brewing_stand').map(({ at }) => ({
+        at,
+        // An empty stand in the format-1 shape this state file uses.
+        state: { fuelUnits: 0 },
+      })),
       playerPositions: [
         { player: 'alice-e2e', at: { x: 8.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
-        { player: 'bob-e2e', at: { x: 12.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
+        { player: 'bob-e2e', at: seeded.bobAt ?? { x: 12.5, y: 65, z: 10.5 }, facing: { yawRadians: 0, pitchRadians: 0 } },
       ],
       timeWeather,
       // Without a clock the server's default one expires and replaces the seeded weather mid-test.
@@ -1322,5 +1347,31 @@ test('binds two same-named players back to their own state when they reconnect t
     expect((await ownState(bobAgain!)).x).toBeCloseTo(12.5, 0)
     expect((await remotePlayer(aliceAgain!, 'bob-e2e'))?.kind).toBe('player')
     expect((await remotePlayer(bobAgain!, 'alice-e2e'))?.kind).toBe('player')
+  })
+})
+
+const bottlesInStand = async (page: Page): Promise<ReadonlyArray<string | null>> =>
+  (await callQa<{ brewing: { bottles: ReadonlyArray<{ item: string } | null> } }>(page, 'gameplay.snapshot'))
+    .brewing.bottles.map((bottle) => bottle?.item ?? null)
+
+test('shows a bottle one player puts in a brewing stand to another player who opens it', async ({ browser }) => {
+  test.setTimeout(150_000)
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice, bob }) => {
+    const brewing = alice.page.locator('#brewing-root')
+    await useTargetedBlock(alice.page)
+    await expect(brewing).toBeVisible()
+    // Empty once the server has described the stand and accepted the open command.
+    await expect(brewing.locator('.brewing-status')).toHaveText('')
+    await brewing.locator('[data-brewing-operation="insert-selected-item"]').click()
+    await expect.poll(() => bottlesInStand(alice.page)).toEqual(['water_bottle', null, null])
+
+    await useTargetedBlock(bob.page)
+    await expect(bob.page.locator('#brewing-root')).toBeVisible()
+    await expect.poll(() => bottlesInStand(bob.page)).toEqual(['water_bottle', null, null])
+  }, {
+    // At eye level in front of both players, who stand at the same spot facing north.
+    blocks: [{ at: { x: 8, y: 66, z: 9 }, block: 'brewing_stand' }],
+    aliceSlot: { item: 'water_bottle', count: 1 },
+    bobAt: { x: 8.5, y: 65, z: 10.5 },
   })
 })

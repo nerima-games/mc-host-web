@@ -30,7 +30,6 @@ import {
 import {
   CommandId,
   encodeFrame,
-  makeMultiplayerHost,
   PlayerId,
   PlayerName,
   TransportPort,
@@ -46,6 +45,8 @@ import {
   type MultiplayerCommandIds,
   type MultiplayerClientContext,
   type MultiplayerRuntime,
+  makeMultiplayerClientHost,
+  MULTIPLAYER_REPLICATION_OWNERS,
 } from '../../apps/web/multiplayer-client'
 import {
   makeBrowserWebSocketTransport,
@@ -151,7 +152,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     socketFactory: () => socket,
   }))
   socket.emit('open', undefined)
-  const host = await Effect.runPromise(makeMultiplayerHost.pipe(Effect.provideService(TransportPort, transport)))
+  const host = await Effect.runPromise(makeMultiplayerClientHost.pipe(Effect.provideService(TransportPort, transport)))
   const inboundStage = host.stages.find((stage) => stage.id === 'multiplayer:inbound')
   if (inboundStage === undefined) throw new Error('the multiplayer host registers no inbound stage')
   const localPlayer = PlayerId.make('local-player')
@@ -294,10 +295,10 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       monotonicSecs: MonotonicTimeSecs(0),
       wallClockEpochMillis: EpochMillis(0),
     }))))
-    client.drainMultiplayerInbound()
+    Effect.runSync(client.drainMultiplayerInbound())
   }
   const deliver = (message: NetworkMessage): void => {
-    const frame = encodeFrame(message)
+    const frame = encodeFrame(message, MULTIPLAYER_REPLICATION_OWNERS)
     if (Result.isFailure(frame)) throw new Error(`the test message does not encode: ${String(frame.failure)}`)
     receiveFrames(frame.success)
   }

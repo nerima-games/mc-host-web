@@ -209,22 +209,52 @@ const holdFramesAndClock = async (page: Page): Promise<() => Promise<void>> => {
   }, FIXED_TICK_SECS * 1_000)
 }
 
-// Forces every animation frame requested from now on to cost at least `stallMs` of real wall-clock
-// time, well past MAX_FRAME_SECS (apps/web/main.ts), by busy-waiting inside a
-// wrapped requestAnimationFrame.
+// From now on the game gets an animation frame only when the test hands one over,
+// and each costs at least `stallMs` of real wall-clock time, well past
+// MAX_FRAME_SECS (apps/web/main.ts).
 // A CPU-throttled CDP session does not reliably reproduce this on a fast
 // host — a fixture this cheap per frame stays under the clamp threshold even
 // at the DevTools Protocol's 20x throttling ceiling — so this simulates the
 // stall directly instead of relying on CPU throttling to induce one.
-const stallEachAnimationFrame = async (page: Page, stallMs: number): Promise<void> => {
-  await page.evaluate((ms: number) => {
+// `finishFrame` resolves once `data-frames` has counted one more frame.
+// `release` lets the game run freely again.
+const holdStalledFrames = async (
+  page: Page,
+  stallMs: number,
+): Promise<{ finishFrame: () => Promise<void>; release: () => Promise<void> }> => {
+  const held = await page.evaluateHandle((ms: number) => {
     const request = window.requestAnimationFrame.bind(window)
-    window.requestAnimationFrame = (callback) => request((time) => {
-      const stallUntil = performance.now() + ms
-      while (performance.now() < stallUntil) { /* hold the main thread so real elapsed time exceeds the clamp */ }
-      callback(time)
-    })
+    const callbacks: Array<FrameRequestCallback> = []
+    window.requestAnimationFrame = (callback) => callbacks.push(callback)
+    const frames = (): string | null => document.body.getAttribute('data-frames')
+    return {
+      // The game drops a callback that arrives while a frame is still running, and
+      // counts a frame shortly before it ends, so hand over until the count moves.
+      finishFrame: async (): Promise<void> => {
+        const before = frames()
+        while (frames() === before) {
+          await new Promise<void>((resolve) => {
+            request((time) => {
+              if (frames() === before) {
+                const stallUntil = performance.now() + ms
+                while (performance.now() < stallUntil) { /* hold the main thread so real elapsed time exceeds the clamp */ }
+                for (const callback of callbacks.splice(0)) callback(time)
+              }
+              resolve()
+            })
+          })
+        }
+      },
+      release: (): void => {
+        window.requestAnimationFrame = request
+        for (const callback of callbacks.splice(0)) request(callback)
+      },
+    }
   }, stallMs)
+  return {
+    finishFrame: () => held.evaluate(({ finishFrame }) => finishFrame()),
+    release: () => held.evaluate(({ release }) => release()),
+  }
 }
 
 // A real-time-driven charge means the hold below cannot be guaranteed to
@@ -300,14 +330,6 @@ test('charges, fires, and embeds an arrow while settling inventory wear', { tag:
 })
 
 test('still fires a genuinely long hold when every frame stalls well past the physics clamp', { tag: CATALOG_TAGS }, async ({ page }) => {
-  // A 600ms/frame stall makes a single frame's real elapsed time worth more
-  // than mx-gameplay's BOW_MIN_CHARGE_SECS=0.2s, so the button is released as
-  // soon as a frame has drawn the press. Charge read from a delta clamped to
-  // MAX_FRAME_SECS=0.05s needs 4 frames to reach 0.2s, and at most 3 can read
-  // the button here: the one the wait observes, one that may already have run
-  // before the first frame count was read, and one that may start before the
-  // release is delivered. Do not lengthen the hold: every extra frame eats that
-  // margin.
   const consoleErrors: Array<string> = []
   const pageErrors: Array<string> = []
   page.on('console', (message: ConsoleMessage) => {
@@ -331,18 +353,21 @@ test('still fires a genuinely long hold when every frame stalls well past the ph
     const frames = await framesDrawn()
     return { frames, value: frames }
   }, (frames) => frames > framesAtSeed + 30, { description: 'frames after seeding the encounter' })
-  await stallEachAnimationFrame(page, 600)
+  const stalled = await holdStalledFrames(page, 600)
 
   // Same order as the test above, for consistency; this test does
   // not assert aim, so it was never sensitive to the bug.
   await page.locator('#game-canvas').hover()
   await grantPointerLock(page)
+  // Exactly one frame reads the held button: the first finish ends any frame that
+  // began before the press, so the second can only finish one that began after it.
+  // That one stalled frame is past mx-gameplay's 0.1s minimum charge, while a charge
+  // read from a delta clamped to MAX_FRAME_SECS=0.05s is not, and fires nothing.
+  await stalled.finishFrame()
   await page.mouse.down({ button: 'right' })
-  // A release that arrives before any frame has read the press is a zero-charge
-  // tap, however long the button was down.
-  const framesAtPress = await framesDrawn()
-  await expect.poll(framesDrawn, { intervals: [20] }).toBeGreaterThan(framesAtPress)
+  await stalled.finishFrame()
   await page.mouse.up({ button: 'right' })
+  await stalled.release()
 
   await expect.poll(async () => {
     const current = await snapshot(page)

@@ -13,6 +13,8 @@ import { itemStack } from '@nerima-games/mc-sim'
 import { decodeAutopilotObservation } from '../apps/web/autopilot-observation-wire'
 import { READ_ONLY_QA } from '../apps/web/qa-read-only'
 import { makePerfNamespace } from '../apps/web/qa-perf'
+import { makeRedstoneNamespace } from '../apps/web/qa-redstone'
+import { makeHitFeedbackNamespace } from '../apps/web/qa-hit-feedback'
 import { createHostQaTeardown } from '../apps/web/entrypoints/host-qa'
 import { autopilotEntities, installQaDispatch, installQaSurfaceDispatch, makeQaNamespaces, makeQaOperation, makeQaSurface, observeHostAutopilot, type QaDispatchTransport } from '../apps/web/qa-surface'
 
@@ -97,10 +99,15 @@ describe('QA state change count', () => {
     }
     expect(() => makeQaSurface(context)).toThrow(stop)
     const observations = [...registered, ...makePerfNamespace({}, {
+      frameStatistics: Effect.die(stop),
       get pose(): never { throw stop },
       distance: () => 0,
       attachment: (): never => { throw stop },
-    })].flatMap(({ name, observe }) =>
+    }), ...makeRedstoneNamespace({
+      get redstoneRuntime(): never { throw stop },
+      get dimension(): never { throw stop },
+      atFrameBoundaryEffect: (work) => work,
+    }), ...makeHitFeedbackNamespace((): never => { throw stop })].flatMap(({ name, observe }) =>
       Object.keys(observe).map((operation) => `${name}.${operation}`))
     expect(observations.length).toBeGreaterThan(0)
     expect([...READ_ONLY_QA].sort()).toEqual(observations.sort())

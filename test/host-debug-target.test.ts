@@ -15,6 +15,7 @@ const observe = (overrides: Partial<DebugTargetObservation>): DebugTargetObserva
   efficiencyLevel: Result.getOrThrow(EnchantmentLevel.result(0)),
   miningFraction: undefined,
   comparatorMode: 'compare',
+  signalLevel: undefined,
   crop: undefined,
   endFrame: { facing: undefined, filledInRoom: undefined },
   ...overrides,
@@ -51,6 +52,27 @@ describe('F3 targeted block', () => {
     ['observer', '向き: 南'],
   ] as const)('shows the orientation the host simulates for %s', (type, line) => {
     expect(details({ block: idOf(type) })).toContain(line)
+  })
+
+  it.each([
+    ['redstone_wire', 'ja', 15, '信号 15'],
+    ['redstone_wire', 'ja', 0, '信号 0'],
+    ['redstone_lamp', 'ja', 13, '信号 13'],
+    ['comparator', 'ja', 7, '出力 7'],
+    ['redstone_wire', 'en', 15, 'signal 15'],
+    ['comparator', 'en', 7, 'output 7'],
+  ] as const)('shows the level of %s in %s at %i', (type, language, signalLevel, line) => {
+    const lines = details({ block: idOf(type), language, signalLevel })
+    expect(lines.filter((text) => /^(信号|出力|signal|output) /u.test(text))).toEqual([line])
+  })
+
+  it('shows the comparator mode beside its output', () => {
+    const lines = details({ block: idOf('comparator'), signalLevel: 7 })
+    expect(lines.slice(-2)).toEqual(['モード: 比較', '出力 7'])
+  })
+
+  it('shows no level for a block outside the circuit', () => {
+    expect(details({ block: idOf('stone') }).some((line) => /^(信号|出力)/u.test(line))).toBe(false)
   })
 
   it('shows the orientation of a registered portal frame', () => {

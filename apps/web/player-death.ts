@@ -1,7 +1,7 @@
 import { EQUIPMENT_SLOTS, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { DroppedItemSpawn, Enchantment, EnchantedItem } from '@nerima-games/mx-gameplay'
 
-import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { droppedItemComponentsOf, type DroppedItemMetadata } from './dropped-item-metadata'
 
 export type DeathDropMetadata = {
   readonly customName?: string
@@ -47,6 +47,7 @@ export const slotDropFromPlayerStorage = (
     count,
     at,
     durability: durability === null ? null : { ...durability },
+    ...droppedItemComponentsOf(stack),
     ...metadataForSlot(String(index), stack.item, metadata),
   }
 }
@@ -92,6 +93,7 @@ export const deathDropsFromPlayerStorage = (
       count: stack.count,
       at,
       durability: stack.durability === null ? null : { ...stack.durability },
+      ...droppedItemComponentsOf(stack),
       ...metadataForSlot(`equipment:${slot}`, stack.item, metadata),
     })
   })

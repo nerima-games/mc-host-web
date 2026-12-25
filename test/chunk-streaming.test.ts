@@ -81,6 +81,7 @@ describe('chunk streaming', () => {
     const streaming = makeChunkStreaming({
       streamRadiusChunks: () => radius,
       activeSeed: 71,
+      loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
       canvas: { setAttribute: () => {} },
       coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
         world: WorldId('chunk-radius-change'), owners: gameplayOwnerRegistrations(),
@@ -114,6 +115,7 @@ describe('chunk streaming', () => {
     const streaming = makeChunkStreaming({
       streamRadiusChunks: () => 1,
       activeSeed: 71,
+      loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
       canvas: { setAttribute: () => {} },
       coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
         world: WorldId('chunk-load-limit'), owners: gameplayOwnerRegistrations(),
@@ -154,6 +156,7 @@ describe('chunk streaming', () => {
     const streaming = makeChunkStreaming({
       streamRadiusChunks: () => 1,
       activeSeed: 71,
+      loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
       coordinator,
       canvas: { setAttribute: (name, value) => { attributes.set(name, value) } },
       villagerResidents: new Map(),
@@ -238,6 +241,7 @@ describe('chunk streaming', () => {
     const streaming = makeChunkStreaming({
       streamRadiusChunks: () => 0,
       activeSeed: 71,
+      loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
       coordinator,
       canvas: { setAttribute: () => { events.push('attribute') } },
       villagerResidents,
@@ -308,6 +312,7 @@ describe('chunk streaming', () => {
     }
     const streaming = makeChunkStreaming({
       streamRadiusChunks: () => radius, activeSeed: 71,
+      loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
       canvas: { setAttribute: () => {} },
       coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
         world: WorldId('radius-in-flight'), owners: gameplayOwnerRegistrations(),
@@ -339,6 +344,7 @@ describe('chunk streaming', () => {
     const streaming = makeChunkStreaming({
       streamRadiusChunks: () => 0,
       activeSeed: 71,
+      loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
       coordinator,
       canvas: { setAttribute: (name, value) => { attributes.set(name, value) } },
       villagerResidents: new Map(),
@@ -411,6 +417,7 @@ describe('chunk streaming', () => {
     const streaming = makeChunkStreaming({
       streamRadiusChunks: () => 0,
       activeSeed: 71,
+      loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
       canvas: { setAttribute: (name, value) => { attributes.set(name, value) } },
       coordinator,
       villagerResidents: new Map(),
@@ -446,11 +453,37 @@ describe('chunk streaming', () => {
     ]))
   })
 
+  it.effect('loads every streamed chunk through the chunk loader', () => Effect.gen(function* () {
+    const events: string[] = []
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => 0,
+      activeSeed: 71,
+      loadChunk: (_context, coord) => Effect.sync(() => { events.push(`loader:${String(coord.cx)},${String(coord.cz)}`) }),
+      canvas: { setAttribute: () => {} },
+      coordinator: yield* makeWorldCommitCoordinator({
+        world: WorldId('chunk-loader'), owners: gameplayOwnerRegistrations(),
+      }),
+      villagerResidents: new Map(),
+      saveCoordinator: { retainChunk: () => {} },
+      getMarkSessionDirty: () => () => {},
+      markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0,
+      setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0,
+      setChunksDropped: () => {},
+    })
+
+    yield* streaming.streamAround(chunkContext(events), 0, 0)
+
+    expect(events).toEqual(['loader:0,0'])
+  }))
+
   describe('chunk store failures', () => {
     const streamingFor = async (events: Array<string>, counters: { streamed: number; dropped: number }) =>
       makeChunkStreaming({
         streamRadiusChunks: () => 0,
         activeSeed: 71,
+        loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
         canvas: { setAttribute: () => {} },
         coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
           world: WorldId('chunk-streaming-store-failure'),
@@ -591,6 +624,7 @@ describe('chunk render attachment wiring', () => {
         // count depends on the seed; this test checks no villagers, so it uses
         // a seed with a short search (2880 surface samples against 8640 for 71).
         activeSeed: 2,
+        loadChunk: (context, coord) => Effect.asVoid(context.chunkStore.load(coord)),
         canvas: { setAttribute: () => {} },
         coordinator: yield* makeWorldCommitCoordinator({
           world: WorldId('chunk-streaming-dimension-reentry'),

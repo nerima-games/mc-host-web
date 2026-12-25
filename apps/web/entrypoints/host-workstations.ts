@@ -13,7 +13,10 @@ import {
 } from '@nerima-games/mc-kernel'
 import { WorldCommitCoordinator, type BrewingState, type makeBrewingService } from '@nerima-games/mc-sim'
 import {
+  BREWING_INGREDIENTS,
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+  POTION_TYPES,
+  potionItem,
   GameplayVillagerTradeSnapshotSchema,
   collectBrewingPotion,
   insertBrewingBottle,
@@ -31,7 +34,6 @@ import {
   BrewingBottleColorSchema,
   brewingViewModel,
   createBrewingScreen,
-  inventoryViewModel,
   ScreenIndexSchema,
   UiMessageTextSchema,
   type BrewingIntent,
@@ -46,8 +48,9 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 
 import { decodeProjectedEnchantedItem } from '../enchanted-item-state'
 import { itemDisplayNameOptionsFor } from '../item-icons'
+import { inventoryScreenModel } from '../stored-enchantments'
 import type { ItemMetadataStore } from '../item-metadata-store'
-import { MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE, type MultiplayerClientApi } from '../multiplayer-client'
+import { type MultiplayerClientApi } from '../multiplayer-client'
 import type { OwnerBackedInventory, OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PersistedFurnaceState, PersistedVillager, SessionState } from '../session-persistence'
@@ -170,7 +173,6 @@ export type HostWorkstationsContext = {
   readonly canvas: HTMLCanvasElement
   readonly state: WorkstationUiState
   readonly isMultiplayer: () => boolean
-  readonly getBrewingProtocolFailure: () => MultiplayerClientApi['brewingProtocolFailure']
   readonly readVillagerTrades: () => HostVillagerTrades
   readonly readBrewing: () => BrewingState
   readonly gameplayState: GameplayFrameState
@@ -207,17 +209,21 @@ export const villagerTradeStatus = (result: VillagerTradeResult): string => {
 
 const brewingBottleFromItem = (item: string): BrewingBottle | undefined => {
   if (item === 'water_bottle') return item
-  if (item === 'awkward_potion') return { potion: 'awkward' }
-  if (item === 'potion_of_swiftness') return { potion: 'speed' }
-  if (item === 'potion_of_poison') return { potion: 'poison' }
-  if (item === 'potion_of_regeneration') return { potion: 'regeneration' }
-  return undefined
+  const potion = POTION_TYPES.find((type) => potionItem[type] === item)
+  return potion === undefined ? undefined : { potion }
 }
+
+const brewingIngredientFromItem = (item: string): BrewingIngredient | undefined =>
+  BREWING_INGREDIENTS.find((ingredient) => ingredient === item)
 
 const POTION_COLORS: ReadonlyMap<string, string> = new Map([
   ['water_bottle', '#385dc6'],
   ['awkward_potion', '#6a5acd'],
   ['potion_of_swiftness', '#33ebff'],
+  ['potion_of_swiftness_ii', '#33ebff'],
+  ['potion_of_swiftness_long', '#33ebff'],
+  ['potion_of_healing', '#f82423'],
+  ['potion_of_healing_ii', '#f82423'],
   ['potion_of_poison', '#4e9331'],
   ['potion_of_regeneration', '#cd5cab'],
 ])
@@ -367,22 +373,11 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     }
     brewingView ??= mountBrewingView()
     const { host, screen, status } = brewingView
-    const protocolFailure = context.getBrewingProtocolFailure()
-    if (protocolFailure !== undefined) {
-      switch (protocolFailure.reason) {
-        case 'LegacySingleBottleState':
-          status.textContent = MULTIPLAYER_BREWING_UNSUPPORTED_MESSAGE
-      }
-      for (const control of host.querySelectorAll<HTMLButtonElement>(
-        '[data-brewing-operation]:not([data-brewing-operation="close"]), [data-mx-ui="brewing-screen-slot"]',
-      )) control.disabled = true
-      return
-    }
     const brewing = context.readBrewing()
     const inventory = Effect.runSync(context.inventory.snapshot)
     Result.getOrThrow(screen.render({
       ...brewingScreenModel(brewing),
-      inventory: inventoryViewModel({
+      inventory: inventoryScreenModel({
         inventory,
         selectedHotbarIndex: state.selectedHotbarIndex,
         durabilityBySlot: undefined,
@@ -409,7 +404,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     state.brewingStatus = ''
     brewingParent.hidden = !open
     setHostBrewingDialogAttributes(brewingParent, open)
-    if (open && context.isMultiplayer()) context.requestBrewing()
+    if (open && context.isMultiplayer()) Effect.runSync(context.requestBrewing({ _tag: 'open' }))
     renderBrewingUi()
     context.renderCrosshair()
     context.syncTouchControls()
@@ -427,11 +422,6 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         setBrewingOpen(false)
         return
       }
-      if (context.isMultiplayer()) {
-        context.requestBrewing()
-        renderBrewingUi()
-        return
-      }
       if (action === 'InsertSelectedItem') {
         const selected = Effect.runSync(context.inventory.snapshot).slots[state.selectedHotbarIndex]
         if (selected === undefined) {
@@ -440,9 +430,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
           return
         }
         const bottle = brewingBottleFromItem(selected.item)
-        const ingredient: BrewingIngredient | undefined = selected.item === 'nether_wart'
-          || selected.item === 'sugar' || selected.item === 'spider_eye' || selected.item === 'ghast_tear'
-          ? selected.item : undefined
+        const ingredient: BrewingIngredient | undefined = brewingIngredientFromItem(selected.item)
         if (selected.item !== 'blaze_powder' && bottle === undefined && ingredient === undefined) {
           state.brewingStatus = 'That item cannot be used for brewing'
           renderBrewingUi()
@@ -453,6 +441,15 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         if (bottleIndex === -1) {
           state.brewingStatus = 'Cannot insert item: Occupied'
           renderBrewingUi()
+          return
+        }
+        if (context.isMultiplayer()) {
+          const slot = state.selectedHotbarIndex
+          Effect.runSync(context.requestBrewing(selected.item === 'blaze_powder'
+            ? { _tag: 'insert-fuel', slot }
+            : bottleIndex !== undefined
+              ? { _tag: 'insert-bottle', slot, bottleIndex }
+              : { _tag: 'insert-ingredient', slot }))
           return
         }
         state.nextItemUseRequestId += 1
@@ -483,6 +480,10 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
           renderBrewingUi()
           return
         }
+        if (context.isMultiplayer()) {
+          Effect.runSync(context.requestBrewing({ _tag: 'collect', bottleIndex }))
+          return
+        }
         const activeBrewingStandAt = state.activeBrewingStandAt
         if (activeBrewingStandAt === undefined) {
           state.brewingStatus = 'Brewing stand is unavailable'
@@ -507,6 +508,10 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         return
       }
       if (action === 'DrinkPotion') {
+        if (context.isMultiplayer()) {
+          Effect.runSync(context.requestBrewing({ _tag: 'drink', slot: state.selectedHotbarIndex }))
+          return
+        }
         state.nextItemUseRequestId += 1
         const requestId = `brewing-${String(state.nextItemUseRequestId)}`
         Effect.runSync(useBrewingPotion(context.gameplayState, {
