@@ -47,7 +47,7 @@ describe('catalog save', () => {
 
     expect(state.storage.equipment.slots.chest).toMatchObject({ item: 'iron_chestplate', count: 1 })
     expect(state.storage.equipment.slots.head).toBeNull()
-    expect(JSON.parse(state.workstations.enchantedItems['equipment:chest']!)).toMatchObject({
+    expect(JSON.parse(state.workstations!.enchantedItems['equipment:chest']!)).toMatchObject({
       item: 'iron_chestplate',
       enchantments: [{ id: 'protection', level: 4 }],
     })
