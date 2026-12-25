@@ -5,10 +5,10 @@ import { callQa } from './qa'
 import { autoStartSessions } from './session'
 
 /** Creative mode, so that standing over a far column cannot hurt the player. */
-export const startWorld = async (page: Page, sessionId: string, difficulty: 'normal' | 'hard' = 'normal'): Promise<void> => {
+export const startWorld = async (page: Page, sessionId: string, difficulty: 'normal' | 'hard' = 'normal', bootTimeout?: number): Promise<void> => {
   await autoStartSessions(page)
   await page.goto(`/?${new URLSearchParams({ session: sessionId, create: '1', name: sessionId, mode: 'creative', difficulty }).toString()}`)
-  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', bootTimeout === undefined ? undefined : { timeout: bootTimeout })
 }
 
 /** Moves the player to a column, on its surface unless a `pose` says where to stand and look. */
