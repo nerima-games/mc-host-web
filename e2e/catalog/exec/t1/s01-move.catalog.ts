@@ -402,14 +402,18 @@ test('D-08 a ladder is climbed and holds a descent', { tag: ['@catalog:t1/D-08']
   await openGrounded(page, { blocks: [...RUNWAY, ...ladder] })
   // The key goes up as soon as the body is over the blocks: a longer walk would cross them and fall off.
   const limit = (await snapshot(page)).environmentalContact.simulationElapsedSecs + 10
+  let highest = GROUND
   await down(page, 'KeyW')
   const top = await until(
     page,
-    (value) => (value.pose.feetPosition.y >= GROUND + 5 && value.pose.feetPosition.z < 9.8) || value.environmentalContact.simulationElapsedSecs >= limit,
+    ({ pose, environmentalContact }) => {
+      highest = Math.max(highest, pose.feetPosition.y)
+      return (pose.feetPosition.y >= GROUND + 5 && pose.feetPosition.z < 9.8) || environmentalContact.simulationElapsedSecs >= limit
+    },
     'standing above the ladder',
   )
   await up(page, 'KeyW')
-  expect(top.pose.feetPosition.z, 'the ladder leads onto the blocks').toBeLessThan(9.8)
+  expect(top.pose.feetPosition.z, `the ladder leads onto the blocks; the feet reached ${(highest - GROUND).toFixed(2)} of 5 blocks and ended at ${(top.pose.feetPosition.y - GROUND).toFixed(2)}`).toBeLessThan(9.8)
   expect((await advance(page, 1)).pose.feetPosition.y, 'the body stands on the top').toBeCloseTo(GROUND + 5, 1)
 
   await open(page, { blocks: [...RUNWAY, ...ladder], from: { x: 8.5, y: GROUND + 4.9, z: 10.55 } })
