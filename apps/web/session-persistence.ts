@@ -98,9 +98,10 @@ import {
   reconcileTerrainMigrationState,
   restoreDimensionTerrain,
 } from './session-restoration'
+import { migrateStackedShields } from './stacked-shield-migration'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 23
+export const SESSION_FORMAT_VERSION = 24
 // The first version whose Nether and End terrain comes from their own generators.
 const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
@@ -1251,13 +1252,18 @@ const SESSION_V22_MIGRATION: SaveFormatMigration = {
   ),
 }
 
+const SESSION_V23_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(23),
+  migrate: migrateStackedShields,
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION, SESSION_V23_MIGRATION],
 }))
 
 type SessionManifestErrorFields = {

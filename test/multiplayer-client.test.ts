@@ -493,6 +493,65 @@ describe('multiplayer client server-state rejection', () => {
       ['chest-b', 'dirt', 5],
     ])
   })
+
+  describe('shields from a server whose mc-kernel still stacks them', () => {
+    const NEW = { current: 336, max: 336 }
+    const WORN = { current: 300, max: 336 }
+    const NO_DURABILITY = Array.from({ length: INVENTORY_SLOT_COUNT }, () => null)
+
+    it.each([
+      ['one without durability', { item: 'shield', count: 1 }, NEW],
+      ['a full stack', { item: 'shield', count: 64 }, NEW],
+      ['one with durability', { item: 'shield', count: 1, durability: WORN }, WORN],
+    ])('shows %s as a single shield', async (_name, stack, durability) => {
+      const harness = await makeMultiplayerClientHarness()
+
+      harness.deliver({
+        ...authoritativeSnapshot(harness.localPlayer, []),
+        inventories: [{ player: harness.localPlayer, state: { ...inventoryWith(stack), durability: NO_DURABILITY } }],
+        containers: [chest('chest-a', stack)],
+      })
+
+      expect(harness.context.state.multiplayerRejection).toBe('')
+      const storage = Effect.runSync(harness.world.inventory.storageSnapshot)
+      expect(storage.inventory.slots[0]).toMatchObject({ item: 'shield', count: 1 })
+      expect(storage.inventoryDurability[0]).toEqual(durability)
+      const containers = Effect.runSync(harness.world.inventory.containerStorageSnapshot).containers
+      expect(containers[0]?.slots[0]).toMatchObject({ item: 'shield', count: 1, durability })
+    })
+
+    it('shows a stack left in a furnace as a single shield', async () => {
+      const harness = await makeMultiplayerClientHarness()
+      const furnaceId = JSON.stringify(['overworld', 1, 64, 2])
+
+      harness.deliver({
+        _tag: 'FurnaceDelta',
+        revision: 1,
+        world: OVERWORLD,
+        state: {
+          furnaceId,
+          station: 'furnace',
+          input: { item: 'shield', count: 2 },
+          fuel: null,
+          output: null,
+          burnTicksRemaining: 0,
+          burnTicksTotal: 0,
+          cookTicks: 0,
+        },
+      })
+
+      expect(harness.context.state.multiplayerRejection).toBe('')
+      expect(harness.context.state.furnaceStates.get(furnaceId)?.state.input).toMatchObject({ item: 'shield', count: 1 })
+    })
+
+    it('still refuses a stack the older kernel could not hold', async () => {
+      const harness = await makeMultiplayerClientHarness()
+
+      harness.deliver({ _tag: 'ContainerDelta', revision: 1, world: OVERWORLD, state: chest('chest-a', { item: 'shield', count: 65 }) })
+
+      expect(harness.context.state.multiplayerRejection).toBe('invalid container')
+    })
+  })
 })
 
 const OPEN_STAND = { x: 3, y: 64, z: 5 }
