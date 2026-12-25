@@ -1,4 +1,4 @@
-import { BlockAxis, BlockId, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DimensionIdSchema, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
+import { BlockAxis, BlockId, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DimensionIdSchema, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
 import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
 import {
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
@@ -24,6 +24,7 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import {
+  GAME_TICKS_PER_REDSTONE_TICK,
   RedstoneWorldRuntime,
   RedstoneWorldRuntimeLayer,
   makeRuntimeRedstoneStages,
@@ -123,20 +124,19 @@ const makeRuntimeHarness = async (chunkSource: ChunkSource = allAirChunkSource) 
     world,
     writeBlocks,
     leverStates: new Map<string, PersistedLeverState>(),
-    observerInputs: new Map<string, number>(),
-    observerPulses: new Map<string, number>(),
     pressurePlateOccupancy: new Map<string, PressurePlateOccupancy>(),
     poweredRails: new Set<string>(),
-    getSimulationElapsedSecs: () => 0,
     isMultiplayer: () => false,
     setRedstoneDirty: (dirty) => redstoneDirty.push(dirty),
     markSessionDirty: () => { sessionDirtyCalls += 1 },
     redstoneRuntime: Context.get(redstoneContext, RedstoneWorldRuntime),
+    fireDispenser: () => Effect.die(new Error('unexpected dispenser action')),
     customNames: new Map<string, string>(),
     enchantedItems: new Map<string, EnchantedItem>(),
     droppedItemMetadata: new Map<string, DroppedItemMetadata>(),
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     copyItemMetadata: () => {},
+    sameItemMetadata: () => true,
     deleteItemMetadata: () => {},
     containerMachineStatus: createContainerMachineStatus(),
     droppedItemMetadataKey: (worldDimension, entityId) => `${worldDimension}:${entityId}`,
@@ -180,15 +180,15 @@ const placeBlocks = async (harness: Harness, blocks: ReadonlyArray<readonly [Red
 }
 
 /** Syncs the scanned world, runs enough game ticks to settle, and returns what the host would write. */
-const settleRedstone = async (harness: Harness) => {
-  harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)
-  return tickRedstone(harness)
+const settleRedstone = async (harness: Harness, gameTicks?: number) => {
+  Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
+  return tickRedstone(harness, gameTicks)
 }
 
-const tickRedstone = async (harness: Harness) => {
+const tickRedstone = async (harness: Harness, gameTicks = 8) => {
   const runtime = harness.runtimeContext.redstoneRuntime
   const stages = await Effect.runPromise(makeRuntimeRedstoneStages.pipe(Effect.provideService(RedstoneWorldRuntime, runtime)))
-  for (let tick = 0; tick < 8; tick += 1) {
+  for (let tick = 0; tick < gameTicks; tick += 1) {
     for (const stage of stages) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
   }
   // A drain lists every change since the start, so only the last one per cell says how it settled.
@@ -197,10 +197,12 @@ const tickRedstone = async (harness: Harness) => {
     return [...last].filter(([, on]) => on).map(([cell]) => cell)
   }
   const lamps = Effect.runSync(runtime.drainLampTransitions)
+  const poweredChanges = Effect.runSync(runtime.drainPoweredComponentTransitions)
   return {
     lit: settledOn(lamps.map(({ position, lit }) => ({ position, on: lit }))),
     darkened: settledOn(lamps.map(({ position, lit }) => ({ position, on: !lit }))),
-    opened: settledOn(Effect.runSync(runtime.drainPoweredComponentTransitions).map(({ position, powered }) => ({ position, on: powered }))),
+    powered: poweredChanges.map(({ powered }) => powered),
+    opened: settledOn(poweredChanges.map(({ position, powered }) => ({ position, on: powered }))),
   }
 }
 
@@ -402,6 +404,7 @@ describe('redstone container runtime', () => {
       copyMetadata: (source, destination) => events.push(`copy:${source}:${destination}`),
       deleteMetadata: (key) => events.push(`delete:${key}`),
       markSessionDirty: () => events.push('dirty'),
+      sameMetadata: () => true,
     }
 
     expect(transferOneContainerItem('hopper', 'chest', operations)).toBe(true)
@@ -430,13 +433,47 @@ describe('redstone container runtime', () => {
       copyMetadata: () => events.push('copy'),
       deleteMetadata: () => events.push('delete'),
       markSessionDirty: () => events.push('dirty'),
+      sameMetadata: () => true,
     }
 
     expect(transferOneContainerItem('hopper', 'chest', operations)).toBe(false)
     expect(events).toEqual(['move'])
   })
 
-  it('checks the hopper output below before considering the container above', () => {
+  it.each([
+    { name: 'tops up a matching stack', target: [itemStack('stone', 64), itemStack('dirt', 63)], same: true, slot: 1 },
+    { name: 'skips a full stack', target: [itemStack('dirt', 64), null], same: true, slot: 1 },
+    { name: 'keeps items with other metadata apart', target: [itemStack('dirt', 1), null], same: false, slot: 1 },
+    { name: 'finds no room', target: [itemStack('dirt', 64), itemStack('stone', 1)], same: true, slot: undefined },
+  ])('$name when moving one item', ({ target, same, slot }) => {
+    const movedTo: Array<number> = []
+    expect(transferOneContainerItem('hopper', 'chest', {
+      snapshot: (containerId) => ({ slots: containerId === 'hopper' ? [itemStack('dirt', 2)] : target }),
+      move: (input) => { movedTo.push(input.destinationSlot); return { _tag: 'Moved' } },
+      metadataKey: (containerId, index) => `${containerId}:${String(index)}`,
+      copyMetadata: () => {},
+      deleteMetadata: () => {},
+      markSessionDirty: () => {},
+      sameMetadata: () => same,
+    })).toBe(slot !== undefined)
+    expect(movedTo).toEqual(slot === undefined ? [] : [slot])
+  })
+
+  it('moves a later stack when the first one has no room', () => {
+    const moves: Array<readonly [number, number]> = []
+    expect(transferOneContainerItem('hopper', 'chest', {
+      snapshot: (containerId) => ({ slots: containerId === 'hopper' ? [itemStack('stone', 1), itemStack('dirt', 1)] : [itemStack('dirt', 3)] }),
+      move: (input) => { moves.push([input.sourceSlot, input.destinationSlot]); return { _tag: 'Moved' } },
+      metadataKey: (containerId, index) => `${containerId}:${String(index)}`,
+      copyMetadata: () => {},
+      deleteMetadata: () => {},
+      markSessionDirty: () => {},
+      sameMetadata: () => true,
+    })).toBe(true)
+    expect(moves).toEqual([[1, 0]])
+  })
+
+  it('pushes below before it pulls from above, both in one cycle', () => {
     const positions: Array<RedstoneBlockPosition> = []
     const transfers: Array<[string, string]> = []
     const operations: HopperTransferOperations = {
@@ -453,10 +490,10 @@ describe('redstone container runtime', () => {
       },
     }
 
-    transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)
+    expect(transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)).toBe(true)
 
-    expect(positions.map(({ y }) => y)).toEqual([64, 63])
-    expect(transfers).toEqual([['hopper', 'below']])
+    expect(positions.map(({ y }) => y)).toEqual([64, 63, 65])
+    expect(transfers).toEqual([['hopper', 'below'], ['above', 'hopper']])
   })
 
   it('falls back from a failed lower transfer to the container above', () => {
@@ -476,7 +513,7 @@ describe('redstone container runtime', () => {
       },
     }
 
-    transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)
+    expect(transferHopperItem('overworld', { x: 1, y: 64, z: 2 }, operations)).toBe(false)
 
     expect(positions.map(({ y }) => y)).toEqual([64, 63, 65])
     expect(transfers).toEqual([['hopper', 'below'], ['above', 'hopper']])
@@ -527,6 +564,7 @@ describe('redstone container runtime', () => {
           copyMetadata: (from, to) => events.push(`copy:${from}:${to}`),
           deleteMetadata: (key) => events.push(`delete:${key}`),
           markSessionDirty: () => events.push('dirty'),
+          sameMetadata: () => true,
         })
         expect(moved).toBe(canMove && accepted)
         expect(events).toEqual(!canMove ? [] : !accepted ? ['move'] : [
@@ -550,7 +588,7 @@ describe('redstone container runtime', () => {
     {
       name: 'output below succeeds', multiplayer: false,
       containers: [[64, 'hopper'], [63, 'below'], [65, 'above']], moves: [['hopper:below', true]],
-      expected: ['resolve:64', 'resolve:63', 'move:hopper:below'],
+      expected: ['resolve:64', 'resolve:63', 'move:hopper:below', 'resolve:65', 'move:above:hopper'],
     },
     {
       name: 'output fails and input above succeeds', multiplayer: false,
@@ -619,7 +657,7 @@ describe('redstone container runtime', () => {
         },
       })
 
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
 
       expect(installedSnapshots).toHaveLength(1)
       expect(installedSnapshots[0]).toMatchObject({
@@ -663,14 +701,14 @@ describe('redstone container runtime', () => {
         },
       })
 
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
       expect(installedSnapshots[0]?.components.find((entry) => entry.kind === 'observer')?.observedBlock)
         .toBe(String(blockIdOf('stone')))
 
       const watchedPos = blockPosition(watched.x, watched.y, watched.z)
       await Effect.runPromise(harness.world.worldgenChunkStore.setBlock(watchedPos, blockIdOf('dirt')))
       await Effect.runPromise(harness.world.chunkStore.setBlock(watchedPos, blockIdOf('dirt')))
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
       expect(installedSnapshots[1]?.components.find((entry) => entry.kind === 'observer')?.observedBlock)
         .toBe(String(blockIdOf('dirt')))
     } finally {
@@ -697,7 +735,7 @@ describe('redstone container runtime', () => {
         redstoneRuntime: { ...realRuntime, syncSnapshot: (snapshot) => { snapshots.push(snapshot); return realRuntime.syncSnapshot(snapshot) } },
       })
       const before = await Effect.runPromise(harness.world.inventory.containerStorageSnapshot)
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
       const component = snapshots[0]?.components.find((entry) => entry.kind === 'comparator')
       expect(component?.mode).toBe(mode)
       expect(component?.containerSlots).toEqual(state === 'missing' ? undefined : [
@@ -709,6 +747,104 @@ describe('redstone container runtime', () => {
     } finally {
       await harness.close()
     }
+  })
+
+  describe('a comparator beside a container', () => {
+    const chest = { x: 8, y: 64, z: 9 }
+    const hopper = { x: 8, y: 65, z: 9 }
+    const lamp = { x: 8, y: 64, z: 7 }
+    const lampCell = `${lamp.x},${lamp.y},${lamp.z}`
+    const dirt = (count: number) => ({ ...itemStack('dirt', count), durability: null })
+
+    const makeCircuit = async (stored: { readonly chest: number; readonly hopper: number }) => {
+      const harness = await makeRuntimeHarness()
+      await placeBlocks(harness, [
+        [{ x: 8, y: 64, z: 8 }, 'comparator'],
+        [chest, 'chest'],
+        [hopper, 'hopper'],
+        [lamp, 'redstone_lamp'],
+      ])
+      const slotsOf = (kind: 'chest' | 'hopper') => Array.from(
+        { length: containerCapacity(kind) },
+        (_, slot) => slot === 0 && stored[kind] > 0 ? dirt(stored[kind]) : null,
+      )
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [
+          { id: containerIdAt(harness.dimension, chest), kind: 'chest', slots: slotsOf('chest') },
+          { id: containerIdAt(harness.dimension, hopper), kind: 'hopper', slots: slotsOf('hopper') },
+        ],
+      }))
+      // The host rescans when asked to, and otherwise re-reads the watched parts.
+      const frame = async () => {
+        if (harness.redstoneDirty.at(-1) !== false) Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
+        else Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))
+        return tickRedstone(harness)
+      }
+      return { harness, frame }
+    }
+
+    it('follows items a hopper moves into it', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 1 })
+      try {
+        expect((await frame()).lit).toEqual([])
+        harness.runtime.applyHopperTransfer(harness.dimension, hopper, { elapsedRedstoneTicks: NonNegativeTickCount(1), powered: false })
+        expect((await frame()).lit).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it('follows items the player puts in and takes out', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 0 })
+      const move = (direction: 'PlayerToContainer' | 'ContainerToPlayer') =>
+        Effect.runPromise(harness.world.inventory.transferContainerItem({
+          direction, containerId: containerIdAt(harness.dimension, chest), playerSlot: 0, containerSlot: 0, count: 1,
+        }))
+      try {
+        await Effect.runPromise(harness.world.inventory.add('dirt', 1))
+        expect((await frame()).lit).toEqual([])
+        expect((await move('PlayerToContainer'))._tag).toBe('Transferred')
+        expect((await frame()).lit).toEqual([lampCell])
+        expect((await move('ContainerToPlayer'))._tag).toBe('Transferred')
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it.each(['dispenser', 'dropper'] as const)('follows items a %s ejects', async (kind) => {
+      const { harness, frame } = await makeCircuit({ chest: 0, hopper: 0 })
+      try {
+        await placeBlocks(harness, [[chest, kind]])
+        await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+          version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+          containers: [{
+            id: containerIdAt(harness.dimension, chest),
+            kind,
+            slots: [dirt(1), ...Array.from({ length: containerCapacity(kind) - 1 }, () => null)],
+          }],
+        }))
+        expect((await frame()).lit).toEqual([lampCell])
+        const eject = kind === 'dispenser' ? harness.runtime.applyDispenserTrigger : harness.runtime.applyDropperTrigger
+        Effect.runSync(eject(harness.dimension, chest))
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
+
+    it('goes dark when the container is broken and its items spill', async () => {
+      const { harness, frame } = await makeCircuit({ chest: 1, hopper: 0 })
+      try {
+        expect((await frame()).lit).toEqual([lampCell])
+        await placeBlocks(harness, [[chest, 'air']])
+        expect(Effect.runSync(harness.world.inventory.drainContainer(containerIdAt(harness.dimension, chest)))._tag).toBe('Drained')
+        expect((await frame()).darkened).toEqual([lampCell])
+      } finally {
+        await harness.close()
+      }
+    })
   })
 
   it('wires hopper transfers to world inventory and metadata operations', async () => {
@@ -735,7 +871,7 @@ describe('redstone container runtime', () => {
         deleteItemMetadata: () => events.push('delete'),
       }, () => markSessionDirty)
       markSessionDirty = () => { events.push('dirty') }
-      runtime.applyHopperTransfer(harness.dimension, { x: 8, y: 64, z: 8 })
+      runtime.applyHopperTransfer(harness.dimension, { x: 8, y: 64, z: 8 }, { elapsedRedstoneTicks: NonNegativeTickCount(1), powered: false })
       const sourceSnapshot = await Effect.runPromise(harness.world.inventory.containerSnapshot(sourceId))
       const destinationSnapshot = await Effect.runPromise(harness.world.inventory.containerSnapshot(destinationId))
       expect(sourceSnapshot?.kind).toBe(source)
@@ -925,6 +1061,44 @@ describe('redstone container runtime', () => {
       expect(roster.entities.map((entity) => entity.behaviour)).toMatchObject([
         { item: 'enchanted_book', itemComponents: { storedEnchantments: STORED_MENDING } },
       ])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each([
+    { kind: 'dispenser', item: 'arrow', fired: ['SpawnArrow:overworld:8,64,8:east'], dropped: [] },
+    { kind: 'dispenser', item: 'tnt', fired: ['PrimeTnt:overworld:8,64,8:east'], dropped: [] },
+    { kind: 'dropper', item: 'arrow', fired: [], dropped: ['arrow'] },
+    { kind: 'dropper', item: 'tnt', fired: [], dropped: ['tnt'] },
+  ] as const)('a $kind holding $item uses up one and either fires it or drops it', async ({ kind, item, fired, dropped }) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const position = blockPosition(8, 64, 8)
+      for (const store of [harness.world.worldgenChunkStore, harness.world.chunkStore]) {
+        await Effect.runPromise(store.setBlock(position, blockIdOf(kind), { facing: 'east', triggered: false }))
+      }
+      const id = containerIdAt(harness.dimension, position)
+      await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [{ id, kind, slots: [null, { ...itemStack(item, 2), durability: null }, ...Array.from({ length: 7 }, () => null)] }],
+      }))
+      const actions: Array<string> = []
+      const runtime = makeRedstoneContainerRuntime({
+        ...harness.runtimeContext,
+        fireDispenser: (action, dimension, { x, y, z }, facing) => Effect.sync(() => {
+          actions.push(`${action}:${dimension}:${String(x)},${String(y)},${String(z)}:${facing}`)
+        }),
+      })
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
+      Effect.runSync(kind === 'dispenser'
+        ? runtime.applyDispenserTrigger(harness.dimension, position)
+        : runtime.applyDropperTrigger(harness.dimension, position))
+
+      expect(actions).toEqual(fired)
+      expect((await Effect.runPromise(harness.world.inventory.containerSnapshot(id)))?.slots[1]).toMatchObject({ item, count: 1 })
+      const { entities } = await Effect.runPromise(harness.world.entities.snapshot)
+      expect(entities.map(({ behaviour }) => behaviour?._tag === 'DroppedItem' ? behaviour.item : undefined)).toEqual(dropped)
     } finally {
       await harness.close()
     }
@@ -1400,8 +1574,8 @@ describe('redstone parts read their block state', () => {
       ...harness.runtimeContext,
       redstoneRuntime: { ...real, syncSnapshot: (snapshot) => { snapshots.push(snapshot); return real.syncSnapshot(snapshot) } },
     })
-    runtime.syncRedstoneSnapshot(harness.dimensionContext)
-    return { runtime, components: snapshots[0]?.components ?? [] }
+    Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
+    return { runtime, snapshots, components: snapshots[0]?.components ?? [] }
   }
 
   const circuitStates = [
@@ -1462,6 +1636,76 @@ describe('redstone parts read their block state', () => {
       expect(componentsOf(after).components).toMatchObject(circuitWiring)
     } finally {
       await after.close()
+    }
+  })
+
+  const REPEATER = { powered: false, delay: 1, locked: false } as const
+
+  // One redstone tick each for the lock lever, the locker and the freed repeater, then the two mx-redstone waits before a lamp goes dark.
+  const LOCK_RELEASE_GAME_TICKS = (1 + 1 + 1 + 2) * GAME_TICKS_PER_REDSTONE_TICK
+
+  // The locked repeater faces north with its lever at z + 1. The locker sits at x - 1 with its own lever at x - 2.
+  const lockCircuit = async (harness: Harness, locker: BlockType, lockerState: Parameters<Harness['world']['chunkStore']['setBlock']>[2]) => {
+    const [input, lock] = [towards('south'), towards('west', 2)]
+    await placeStated(harness, input, 'lever')
+    await placeStated(harness, centre, 'repeater', { ...REPEATER, facing: 'north' })
+    await placeStated(harness, towards('north'), 'redstone_lamp')
+    await placeStated(harness, towards('west'), locker, lockerState)
+    await placeStated(harness, lock, 'lever')
+    return { input, lock }
+  }
+
+  it.each([
+    ['repeater', { ...REPEATER, facing: 'east' }],
+    ['comparator', { facing: 'east', powered: false, mode: 'compare' }],
+  ] as const)('a powered %s pointing at its side holds a repeater in either state until it lets go', async (locker, state) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const { input, lock } = await lockCircuit(harness, locker, state)
+      setLever(harness, lock, true)
+      await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)
+      setLever(harness, input, true)
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).lit).toEqual([])
+
+      setLever(harness, lock, false)
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).lit).toEqual(['8,64,7'])
+
+      setLever(harness, lock, true)
+      await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)
+      setLever(harness, input, false)
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).darkened).toEqual([])
+
+      setLever(harness, lock, false)
+      expect((await settleRedstone(harness, LOCK_RELEASE_GAME_TICKS)).darkened).toEqual(['8,64,7'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each([
+    ['repeater', { ...REPEATER, facing: 'north' }],
+    ['redstone_wire', undefined],
+  ] as const)('a powered %s beside a repeater that does not point at it leaves the repeater unlocked', async (locker, state) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const { input, lock } = await lockCircuit(harness, locker, state)
+      await placeStated(harness, { ...towards('west'), z: centre.z + 1 }, 'redstone_torch')
+      setLever(harness, lock, true)
+      await settleRedstone(harness)
+      setLever(harness, input, true)
+      expect((await settleRedstone(harness)).lit).toEqual(['8,64,7'])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each([['piston', 'normal'], ['sticky_piston', 'sticky']] as const)('installs a %s as a %s piston', async (type, kind) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, centre, type, { facing: 'north', extended: false })
+      expect(componentsOf(harness).components).toMatchObject([{ kind: 'piston', pistonKind: kind }])
+    } finally {
+      await harness.close()
     }
   })
 
@@ -1541,6 +1785,69 @@ describe('redstone parts read their block state', () => {
     }
   })
 
+  it('fires an observer when the watched cell changes without a full sync', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const watched = towards('north')
+      await placeStated(harness, centre, 'observer', { facing: 'north', powered: false })
+      await placeStated(harness, watched, 'repeater', { ...REPEATER, facing: 'north' })
+      await placeStated(harness, towards('south'), 'powered_rail')
+      expect((await settleRedstone(harness)).opened).toEqual([])
+
+      Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))
+      expect((await tickRedstone(harness)).powered).toEqual([])
+
+      await placeStated(harness, watched, 'repeater', { ...REPEATER, facing: 'north', delay: 2 })
+      Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))
+      const { powered } = await tickRedstone(harness)
+      expect(powered).toEqual([true, false])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('re-reads a container behind a comparator, and only installs a circuit that changed', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, centre, 'comparator', { facing: 'north', powered: false, mode: 'compare' })
+      const id = containerIdAt(harness.dimension, towards('south'))
+      const store = (count: number) => Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+        version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+        containers: [{ id, kind: 'hopper', slots: [{ ...itemStack('dirt', count), durability: null }, null, null, null, null] }],
+      }))
+      await store(1)
+      const { runtime, snapshots } = componentsOf(harness)
+      Effect.runSync(runtime.refreshWatchedParts(harness.dimensionContext))
+      expect(snapshots).toHaveLength(1)
+
+      await store(2)
+      Effect.runSync(runtime.refreshWatchedParts(harness.dimensionContext))
+      expect(snapshots).toHaveLength(2)
+      expect(snapshots[1]?.components[0]?.containerSlots?.[0]).toEqual({ count: 2, maxStack: 64 })
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('leaves an observer silent about a cell outside the world', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      await placeStated(harness, { x: 8, y: 255, z: 8 }, 'observer', { facing: 'up', powered: false })
+      expect(componentsOf(harness).components[0]).not.toHaveProperty('observedBlock')
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('does nothing when no circuit was synced', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      expect(() => Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext))).not.toThrow()
+    } finally {
+      await harness.close()
+    }
+  })
+
   it('names the container a sideways hopper faces, not the one below it', async () => {
     const harness = await makeRuntimeHarness()
     try {
@@ -1549,7 +1856,7 @@ describe('redstone parts read their block state', () => {
       const status = createContainerMachineStatus()
       const hopperId = containerIdAt(harness.dimension, centre)
       const runtime = makeRedstoneContainerRuntime({ ...harness.runtimeContext, containerMachineStatus: status })
-      runtime.syncRedstoneSnapshot(harness.dimensionContext)
+      Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
 
       runtime.observeHopper(harness.dimension, centre, false)
       expect(status.hopper(hopperId)).toEqual({ powered: false, target: null })
@@ -1573,7 +1880,7 @@ describe('redstone parts read their block state', () => {
         containers: [{ id: containerIdAt(harness.dimension, centre), kind: 'hopper', slots }],
       }))
       const { runtime } = componentsOf(harness)
-      runtime.applyHopperTransfer(harness.dimension, centre)
+      runtime.applyHopperTransfer(harness.dimension, centre, { elapsedRedstoneTicks: NonNegativeTickCount(1), powered: false })
       const target = await Effect.runPromise(harness.world.inventory.containerSnapshot(containerIdAt(harness.dimension, towards('east'))))
       expect(target?.slots[0]).toMatchObject({ item: 'dirt', count: 1 })
     } finally {
