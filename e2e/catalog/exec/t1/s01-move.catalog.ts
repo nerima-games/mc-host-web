@@ -1,7 +1,5 @@
 import { expect, type Page } from '@playwright/test'
 import { BLOCK_TYPES, type BlockStateValues, type BlockType } from '@nerima-games/mc-kernel'
-import { StatusEffectStateSchema } from '@nerima-games/mx-gameplay'
-import { Schema } from 'effect'
 
 import type { SessionState } from '../../../../apps/web/session-persistence'
 import { savedWorld, type SlotSpec } from '../../../../test/fixtures/catalog-save'
@@ -367,24 +365,31 @@ test('D-05 the keys steer the body in the air, more weakly than on the ground', 
   expect(air.last, 'the air slows it and turns it before it lands').toBeLessThan(WALK * 0.5)
 })
 
-const FIRE_RESISTANCE = Schema.decodeUnknownSync(StatusEffectStateSchema)({
-  effects: [{ type: 'fire_resistance', amplifier: 0, remainingSecs: 600, pulseClockSecs: 0 }],
-})
-
 test('D-07 lava slows a walk', { tag: ['@catalog:t1/D-07'] }, async ({ page }) => {
   const channel = [
     ...box([6, 6], [GROUND, GROUND + 1], [-8, 15], 'stone'),
     ...box([10, 10], [GROUND, GROUND + 1], [-8, 15], 'stone'),
     ...box([6, 10], [GROUND, GROUND + 1], [-9, -9], 'stone'),
     ...box([6, 10], [GROUND, GROUND + 1], [15, 15], 'stone'),
+    ...box([6, 10], [GROUND - 2, GROUND - 2], [-9, 9], 'stone'),
   ]
-  const speedIn = async (fill: ReadonlyArray<Placed>): Promise<number> => {
-    await openGrounded(page, { blocks: [...RUNWAY, ...channel, ...fill], from: { x: 8.5, y: GROUND, z: 12.5 }, state: { statusEffects: FIRE_RESISTANCE } })
-    return steadySpeed(page, 'KeyW')
+  // Lava kills in two and a half seconds, so the player walks into it and the speed is read right after.
+  const speedIn = async (fill: BlockType): Promise<number> => {
+    const trench = box([7, 9], [GROUND - 1, GROUND - 1], [-8, 8], fill)
+    await openGrounded(page, { blocks: [...RUNWAY, ...channel, ...trench], from: { x: 8.5, y: GROUND, z: 13.5 } })
+    const recording = record(page, 4)
+    await down(page, 'KeyW')
+    const samples = await recording
+    await up(page, 'KeyW')
+    const entered = samples.findIndex(({ z }) => z < 8)
+    expect(entered, 'the player walks into the trench').toBeGreaterThan(0)
+    const start = samples.findIndex(({ secs }) => secs >= samples[entered]!.secs + 0.5)
+    const end = samples.findIndex(({ secs }) => secs >= samples[entered]!.secs + 1.5)
+    return speedBetween(samples[start]!, samples[end]!)
   }
-  const dry = await speedIn([])
-  const lava = await speedIn(box([7, 9], [GROUND, GROUND], [-8, 14], 'lava'))
-  expectSpeed(dry, WALK, 'the same channel without lava')
+  const dry = await speedIn('air')
+  const lava = await speedIn('lava')
+  expectSpeed(dry, WALK, 'the same trench without lava')
   expect(lava, 'the body still moves').toBeGreaterThan(0.1)
   expect(lava, `lava slows it: ${lava.toFixed(3)} b/s against ${dry.toFixed(3)}`).toBeLessThan(dry * 0.9)
 })
@@ -395,16 +400,17 @@ test('D-08 a ladder is climbed and holds a descent', { tag: ['@catalog:t1/D-08']
     ...box([8, 8], [GROUND, GROUND + 4], [10, 10], 'ladder', { facing: 'south', waterlogged: false }),
   ]
   await openGrounded(page, { blocks: [...RUNWAY, ...ladder] })
-  // The key goes up on the first step above the ladder: a longer walk would cross the block and fall off.
+  // The key goes up as soon as the body is over the blocks: a longer walk would cross them and fall off.
   const limit = (await snapshot(page)).environmentalContact.simulationElapsedSecs + 10
   await down(page, 'KeyW')
   const top = await until(
     page,
-    (value) => (value.fall.grounded && value.pose.feetPosition.y > GROUND + 1) || value.environmentalContact.simulationElapsedSecs >= limit,
+    (value) => (value.pose.feetPosition.y >= GROUND + 5 && value.pose.feetPosition.z < 9.8) || value.environmentalContact.simulationElapsedSecs >= limit,
     'standing above the ladder',
   )
   await up(page, 'KeyW')
-  expect(top.pose.feetPosition.y, 'the ladder leads to the top').toBeCloseTo(GROUND + 5, 1)
+  expect(top.pose.feetPosition.z, 'the ladder leads onto the blocks').toBeLessThan(9.8)
+  expect((await advance(page, 1)).pose.feetPosition.y, 'the body stands on the top').toBeCloseTo(GROUND + 5, 1)
 
   await open(page, { blocks: [...RUNWAY, ...ladder], from: { x: 8.5, y: GROUND + 4.9, z: 10.55 } })
   const landed = await until(page, (value) => value.fall.grounded && value.pose.feetPosition.y < GROUND + 0.1, 'reaching the ladder foot')
