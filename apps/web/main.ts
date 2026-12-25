@@ -2419,6 +2419,7 @@ const bootGame = async (
           yield* setUseHeld(gameplayState, pressed)
         }
         if (frame !== undefined && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
+          console.warn(`HW3DBG pose ${JSON.stringify(yield* Effect.exit(playerApi.pose))} cell=${JSON.stringify(yield* Effect.exit(currentChunkStore.getBlockWithState(asBlockPosition(blockPosition(BlockAxis(8), BlockAxis(66), BlockAxis(8))))))}`)
           console.warn(`HW3DBG tick-pick canPick=${String(frame.canPick)} canUse=${String(frame.canUse)} selected=${String(inventoryInteractionState.selectedHotbarIndex.get())}`)
         }
         if (frame?.canPick === true && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
