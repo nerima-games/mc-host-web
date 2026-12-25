@@ -90,6 +90,11 @@ const open = async (page: Page, stage: Stage): Promise<void> => {
       ...stage.state,
     },
   })
+  // A frame that fails stops the game under its loading screen, which would otherwise be waited out.
+  await page.waitForFunction(() =>
+    ['failed', 'stopped'].includes(document.body.getAttribute('data-mc-compose-boot') ?? '')
+    || [...document.querySelectorAll('[data-mx-ui="loading"]')].every((cover) => !cover.checkVisibility()))
+  await expect(page.locator('body'), 'the game keeps running').not.toHaveAttribute('data-mc-compose-boot', /failed|stopped/u)
   await waitForWorld(page)
 }
 
@@ -390,10 +395,15 @@ test('D-08 a ladder is climbed and holds a descent', { tag: ['@catalog:t1/D-08']
     ...box([8, 8], [GROUND, GROUND + 4], [10, 10], 'ladder', { facing: 'south', waterlogged: false }),
   ]
   await openGrounded(page, { blocks: [...RUNWAY, ...ladder] })
+  // The key goes up on the first step above the ladder: a longer walk would cross the block and fall off.
+  const limit = (await snapshot(page)).environmentalContact.simulationElapsedSecs + 10
   await down(page, 'KeyW')
-  await advance(page, 5)
+  const top = await until(
+    page,
+    (value) => (value.fall.grounded && value.pose.feetPosition.y > GROUND + 1) || value.environmentalContact.simulationElapsedSecs >= limit,
+    'standing above the ladder',
+  )
   await up(page, 'KeyW')
-  const top = await until(page, (value) => value.fall.grounded, 'standing above the ladder')
   expect(top.pose.feetPosition.y, 'the ladder leads to the top').toBeCloseTo(GROUND + 5, 1)
 
   await open(page, { blocks: [...RUNWAY, ...ladder], from: { x: 8.5, y: GROUND + 4.9, z: 10.55 } })
