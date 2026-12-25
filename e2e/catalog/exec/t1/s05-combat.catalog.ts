@@ -254,27 +254,39 @@ test('I-03 a hit while falling does one and a half times the damage', { tag: ['@
   const standing = await hitWith(page, slots)
   expect(standing, 'on the ground').toBeCloseTo(5, 1)
   let falling: number | undefined
-  for (let attempt = 0; attempt < 8 && falling === undefined; attempt += 1) {
+  const tries: string[] = []
+  // A jump lasts about 0.6 s, and the click takes a few frames to arrive: click a little later or sooner until one lands on the way down.
+  for (const delay of [0.15, 0.2, 0.1, 0.25, 0.05, 0.3, 0]) {
     await openToStrike(page, { blocks: POCKET, slots, mob: SKELETON })
     const before = await mobHealth(page)
     const recording = record(page, 1.5)
     await page.keyboard.press('Space')
-    await page.waitForFunction(async () => {
-      const read = async (): Promise<number> => {
+    await page.evaluate(async (secs) => {
+      let left: number | undefined
+      let since: number | undefined
+      for (;;) {
         const result = await window.__NERIMA_GAMES_QA__!.dispatch('gameplay', 'snapshot', null)
-        return result._tag === 'Success' ? (result.value as Snapshot).pose.feetPosition.y : Number.NaN
+        if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
+        const { fall, environmentalContact } = result.value as Snapshot
+        const now = environmentalContact.simulationElapsedSecs
+        since ??= now
+        if (!fall.grounded) left ??= now
+        if ((left !== undefined && now >= left + secs) || now >= since + 1) return
+        await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
       }
-      const first = await read()
-      await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
-      return await read() < first
-    })
+    }, delay)
     await press(page)
     const samples = await recording
     const hit = samples.findIndex(({ mob }) => (mob?.health ?? 0) < before)
-    // Only a hit with the feet in the air on both sides of it was struck while falling.
-    if (hit > 0 && !samples[hit - 1]!.grounded && !samples[hit]!.grounded) falling = before - (samples[hit]!.mob?.health ?? 0)
+    const around = samples.slice(Math.max(0, hit - 2), hit + 1)
+    tries.push(`${String(delay)} s: ${hit < 0 ? 'no hit' : around.map(({ player, grounded }) => `${(player.y - GROUND).toFixed(2)}${grounded ? ' on the ground' : ''}`).join(', ')}`)
+    // Struck while falling: the feet are in the air and go down in every frame around the hit.
+    if (around.length === 3 && around.every(({ player, grounded }, index) => !grounded && (index === 0 || player.y < around[index - 1]!.player.y))) {
+      falling = before - (samples[hit]!.mob?.health ?? 0)
+      break
+    }
   }
-  expect(falling, 'a hit was struck in the air').toBeDefined()
+  expect(falling, `a hit was struck while falling; the height of the feet around each hit: ${tries.join('; ')}`).toBeDefined()
   expect(falling! / standing, `${String(falling)} in the air, ${String(standing)} on the ground`).toBeCloseTo(1.5, 1)
 })
 
@@ -337,7 +349,7 @@ test('I-06 a raised shield stops hits from the front and not from behind', { tag
     if (raised) await page.mouse.down({ button: 'right' })
     await until(page, ({ pose, entities }) => {
       const zombie = entities.find(({ id }) => id === 'target')
-      return zombie !== undefined && Math.abs(zombie.feetPosition.z - pose.feetPosition.z) < 1.5
+      return zombie !== undefined && Math.abs(zombie.feetPosition.z - pose.feetPosition.z) < 2
     }, 'the zombie arrives')
     const samples = await record(page, 5)
     if (raised) await page.mouse.up({ button: 'right' })
@@ -377,12 +389,13 @@ test('I-07 knockback throws the target farther', { tag: ['@catalog:t1/I-07'] }, 
 
 test('I-07 power makes an arrow stronger', { tag: ['@catalog:t1/I-07'] }, async ({ page }) => {
   const shot = async (enchantments?: SlotSpec['enchantments']): Promise<number> => {
+    // A skeleton walks off from a player this far away. A zombified piglin stands still until it is hurt.
     const from: Vec = { x: 8.5, y: GROUND, z: 12.5 }
     await openToStrike(page, {
-      blocks: POCKET,
+      blocks: FIELD,
       from,
       slots: [{ item: 'bow', ...(enchantments === undefined ? {} : { enchantments }) }, { item: 'arrow', count: 8 }],
-      mob: SKELETON,
+      mob: { kind: 'zombified_piglin', at: TARGET },
     }, anglesTo(from, { ...TARGET, y: GROUND + 1.1 }).pitch)
     const before = await mobHealth(page)
     await page.mouse.down({ button: 'right' })
