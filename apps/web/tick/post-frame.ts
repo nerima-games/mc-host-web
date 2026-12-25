@@ -1182,7 +1182,7 @@ export const runTickPostFrame = (
           },
           reach: DEFAULT_MELEE_REACH,
         }
-        const aimed = attackTriggered && multiplayer === undefined && resolution._tag !== 'Melee'
+        const aimed = multiplayer === undefined && resolution._tag !== 'Melee'
           ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
               && String(candidate.id) !== h5a.mountedVehicleId()), sight)
           : undefined
@@ -1192,12 +1192,14 @@ export const runTickPostFrame = (
         }
         if (vehicle !== undefined) {
           miningProgress = null
-          yield* vehicleService.despawn(vehicle.id)
-          if (!isCreativeMode) {
-            yield* Effect.orDie(spawnDroppedItems(entityManager, [{ item: VEHICLE_ITEM[vehicle.type], count: 1, at: vehicle.position }]))
+          if (attackTriggered) {
+            yield* vehicleService.despawn(vehicle.id)
+            if (!isCreativeMode) {
+              yield* Effect.orDie(spawnDroppedItems(entityManager, [{ item: VEHICLE_ITEM[vehicle.type], count: 1, at: vehicle.position }]))
+            }
+            primaryAttackGestureConsumed = true
+            markSessionDirty()
           }
-          primaryAttackGestureConsumed = true
-          markSessionDirty()
         } else if (resolution._tag === 'Melee') {
           miningProgress = null
           if (attackTriggered) {
