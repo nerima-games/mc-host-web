@@ -218,6 +218,7 @@ describe('a book on the anvil', () => {
     ['diamond_pickaxe', { 'minecraft:mending': 1 }],
     ['bow', { 'minecraft:mending': 1 }],
     ['shield', { 'minecraft:mending': 1 }],
+    ['shield', { 'minecraft:unbreaking': 3 }],
     ['diamond_sword', { 'minecraft:unbreaking': 2 }],
     ['diamond_sword', { 'minecraft:fire_aspect': 1, 'minecraft:looting': 1, 'minecraft:sharpness': 2 }],
     ['diamond_chestplate', { 'minecraft:mending': 1, 'minecraft:protection': 1, 'minecraft:unbreaking': 1 }],
