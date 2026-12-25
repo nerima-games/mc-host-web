@@ -255,9 +255,11 @@ test('INVERTED I-03 a hit while falling does one and a half times the damage', {
   expect(standing, 'on the ground').toBeCloseTo(5, 1)
   let falling: number | undefined
   const tries: string[] = []
-  // A jump lasts about 0.6 s, and the click takes a few frames to arrive: click a little later or sooner until one lands on the way down.
+  // The jump key stays down, so the player keeps jumping, and the click takes a few frames to arrive:
+  // click a little later or sooner until one lands on the way down. One step nearer than for the other
+  // hits, because the top of a jump is farther from the target and a sword reaches three blocks.
   for (const delay of [0.15, 0.2, 0.1, 0.25, 0.05, 0.3, 0]) {
-    await openToStrike(page, { blocks: POCKET, slots, mob: SKELETON })
+    await openToStrike(page, { blocks: POCKET, slots, mob: SKELETON, from: { ...STRIKER, z: 8 } }, -Math.atan(0.72))
     const before = await mobHealth(page)
     const recording = record(page, 1.5)
     await page.keyboard.down('Space')

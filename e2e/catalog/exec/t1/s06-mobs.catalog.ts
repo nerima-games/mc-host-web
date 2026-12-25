@@ -424,6 +424,7 @@ test('J-07 a blaze and a ghast shoot, a zombified piglin only strikes back', { t
   await page.mouse.up()
   const war = await record(page, 10, 'hurt')
   expect.soft(lossesIn(peace), 'beside a piglin that nobody hit').toEqual([])
+  expect.soft(mobIn(war.at(-1)!, 'piglin')?.healthPoints ?? 0, 'the health of the piglin after the hit').toBeLessThan(20)
   expect.soft(lossesIn(war).length, 'after the hit').toBeGreaterThan(0)
 })
 
