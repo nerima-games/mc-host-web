@@ -42,6 +42,18 @@ describe('catalog save', () => {
     expect(settings).toEqual({ ...DEFAULT_PLAYER_SETTINGS, showFps: !DEFAULT_PLAYER_SETTINGS.showFps })
   })
 
+  it('puts enchanted armour on the player', () => {
+    const { state } = read('F01', { slots: [], equipment: { chest: { item: 'iron_chestplate', enchantments: { protection: 4 } } } })
+
+    expect(state.storage.equipment.slots.chest).toMatchObject({ item: 'iron_chestplate', count: 1 })
+    expect(state.storage.equipment.slots.head).toBeNull()
+    expect(JSON.parse(state.workstations.enchantedItems['equipment:chest']!)).toMatchObject({
+      item: 'iron_chestplate',
+      enchantments: [{ id: 'protection', level: 4 }],
+    })
+    expect(() => read('F01', { equipment: {} })).toThrow('equipment needs slots')
+  })
+
   it('refuses a save whose live revision only opens from the checkpoint', () => {
     const { records } = catalogRecords(fixture('F01'), {})
     const storage = storageOf(records)
