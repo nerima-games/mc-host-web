@@ -1227,6 +1227,25 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each([
+    { block: 'door', writes: 1, dirtyMarks: [undefined] },
+    { block: 'door_open', writes: 0, dirtyMarks: [] },
+  ] as const)('a powered $block is written $writes times', async ({ block, writes, dirtyMarks }) => {
+    const at = blockPosition(4, 70, -2)
+    await withHarness({ poweredComponentTransitions: [{ dimension: 'overworld', position: at, kind: 'door', powered: true }] }, (harness) => {
+      Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+      Effect.runSync(harness.world.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(block))))
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(harness.worldWriteBatches).toHaveLength(writes)
+      expect(harness.dirtyMarks).toEqual(dirtyMarks)
+      expect(Effect.runSync(harness.world.chunkStore.getBlock(at))).toMatchObject({ block: Option.getOrThrow(blockIdOf('door_open')) })
+    })
+  })
+
   const aimAtSupport = (harness: Harness, support: ReturnType<typeof blockPosition>, type: BlockType, yaw = 0) => {
     // Stairs take their shape from the neighbours, which cross into the adjacent chunks.
     for (const [cx, cz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {

@@ -1063,6 +1063,8 @@ export const runTickPostFrameGameplay = (
       if (transition.kind === 'door') {
         // Writing the block alone would reset which way the door faces and which half it is.
         const door = yield* context.chunkStore.getBlockWithState(asBlockPosition(transition.position))
+        // The circuit also reports a powered door the first time it sees it, and that door may be open already.
+        if (transition.powered && door._tag === 'Block' && door.block === Option.getOrThrow(blockIdOf('door_open'))) continue
         // `door_open` is open by identity and has no `open` property.
         const { open: _, ...kept } = (door._tag === 'Block' ? door.state : undefined) ?? {}
         yield* writeBlocks(transition.dimension, [{
