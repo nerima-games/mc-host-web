@@ -7,6 +7,7 @@ import { expect, type Page } from '@playwright/test'
 import type { PerfMeshes } from '../apps/web/qa-perf'
 import { test } from './catalog/cases/measured'
 import { callQa } from './helpers/qa'
+import { titleSettingsButton } from './helpers/title'
 import { startWorld, travel } from './helpers/world'
 
 const RENDER_DISTANCE = 8
@@ -44,7 +45,7 @@ test('far chunks are simplified by distance while their water keeps full detail'
 }, async ({ page }) => {
   test.setTimeout(3 * MESHING_MS)
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   await page.locator('[data-render-distance]').fill(String(RENDER_DISTANCE))
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await startWorld(page, `lod-${crypto.randomUUID()}`, 'normal', MESHING_MS)
