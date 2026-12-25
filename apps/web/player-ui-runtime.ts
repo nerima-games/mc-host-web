@@ -26,6 +26,7 @@ import {
   type ChunkCoord,
   type CoordinateConversionFailure,
   type Position,
+  type RecipeTable,
   type WorldWriteBlockEdit,
   type WorldWritePort,
 } from '@nerima-games/mc-kernel'
@@ -284,7 +285,9 @@ export type PlayerUiRuntimeContext = {
   readonly containerMachineStatus: Pick<ContainerMachineStatus, 'hopper' | 'dispensedItem' | 'forgetDispensed'>
   readonly anvilView: ReturnType<typeof createAnvilScreen>
   readonly enchantingView: ReturnType<typeof createEnchantingTableScreen>
-  readonly inventoryService: InventoryInteractionInventory & Pick<OwnerBackedInventory, 'recipes'>
+  readonly inventoryService: InventoryInteractionInventory
+  /** The recipes this session crafts with. */
+  readonly recipeTable: RecipeTable
   readonly worldInventory: Pick<
     OwnerBackedInventory,
     'removeAt' | 'equipmentSnapshot' | 'damageAt' | 'equipFromInventory' | 'unequipToInventory' | 'restoreStorage'
@@ -898,13 +901,12 @@ export const createPlayerUiRuntime = (
       }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
       return
     }
-    const recipeTable = Effect.runSync(context.inventoryService.recipes)
-    context.inventoryView.render({ inventory: inventoryModel, items: storage.inventory, recipes: recipeTable }, interaction)
+    context.inventoryView.render({ inventory: inventoryModel, items: storage.inventory, recipes: context.recipeTable }, interaction)
     const craftingSignature = JSON.stringify([inventoryModel, interaction])
     // mx-ui rewrites every recipe card on each render, so an unchanged table is not rendered again.
     if (context.getInventoryMode() === 'craftingTable' && craftingSignature !== renderedCraftingSignature) {
       renderedCraftingSignature = craftingSignature
-      const recipes = Result.getOrThrow(recipeBookOf(recipeTable, storage.inventory))
+      const recipes = Result.getOrThrow(recipeBookOf(context.recipeTable, storage.inventory))
       context.craftingTableView.render({
         inventory: inventoryModel,
         recipes,

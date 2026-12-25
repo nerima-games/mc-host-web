@@ -1512,6 +1512,7 @@ const bootGame = async (
     anvilView,
     enchantingView,
     inventoryService: world.inventory,
+    recipeTable: adapters.sessionRecipes.table,
     worldInventory: world.inventory,
     inventoryStorageSnapshot: world.inventory.storageSnapshot,
     getPlayerPose: () => playerApi.pose,

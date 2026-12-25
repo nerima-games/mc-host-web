@@ -264,7 +264,7 @@ export const createPlayerUiRuntimeHarness = (
   const requestCrafting = vi.fn()
   const writeBlocks = vi.fn<HarnessContext['writeBlocks']>(() =>
     state.worldWriteFailure === undefined ? Effect.void : Effect.fail(state.worldWriteFailure))
-  const inventoryService: PlayerUiRuntimeContext['inventoryService'] = {
+  const inventoryService: InventoryInteractionInventory = {
     click: () => state.inventoryClickFailure === undefined
       ? Effect.succeed({ _tag: 'NoChange', carried: undefined })
       : Effect.fail(state.inventoryClickFailure),
@@ -273,7 +273,6 @@ export const createPlayerUiRuntimeHarness = (
     })),
     previewCraft: () => Effect.succeed({ _tag: 'NoMatch' }),
     craft: () => Effect.succeed({ _tag: 'NoMatch' }),
-    recipes: Effect.succeed(VANILLA_CRAFTING_RECIPES),
   }
   const context: HarnessContext = {
     deferToFrameBoundary: (work) => work(),
@@ -307,6 +306,7 @@ export const createPlayerUiRuntimeHarness = (
     anvilView,
     enchantingView,
     inventoryService,
+    recipeTable: VANILLA_CRAFTING_RECIPES,
     worldInventory: {} as InventoryServiceApi,
     get inventoryStorageSnapshot() { return Effect.sync(() => state.storage) },
     getPlayerDimension: () => Effect.succeed('overworld'),

@@ -116,8 +116,7 @@ describe('H4b player UI runtime input paths', () => {
 
   it('shows the recipes of the session in the inventory and at the crafting table', () => {
     const recipes = VANILLA_CRAFTING_RECIPES.slice(0, 1)
-    const { inventoryService } = createPlayerUiRuntimeHarness().context
-    const harness = createPlayerUiRuntimeHarness({ inventoryService: { ...inventoryService, recipes: Effect.succeed(recipes) } })
+    const harness = createPlayerUiRuntimeHarness({ recipeTable: recipes })
 
     harness.runtime.setInventoryOpen(true, 'player')
     expect(harness.views.inventoryView.render).toHaveBeenLastCalledWith(expect.objectContaining({ recipes }), expect.anything())
