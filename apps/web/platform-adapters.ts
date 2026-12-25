@@ -62,6 +62,7 @@ import {
   type PlayerSettingsPersistenceError,
   type PlayerSettingsV1,
 } from './settings'
+import { createHostSky, drawAfterSky, type SkyTime } from './host-sky'
 import { hostStorageLayer, type HostStorage } from './host-storage'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
@@ -183,9 +184,7 @@ export type PlatformAdapters = {
 type RenderFrameInput = Readonly<{
   nowSecs: MonotonicTimeSecs
   camera: Vec3
-  /** Fraction of a day in [0, 1], as mc-sim's `timeOfDay` reports it. */
-  timeOfDay: number
-}>
+}> & Pick<SkyTime, 'timeOfDay' | 'moonPhase' | 'dimension'>
 
 const RENDER_TICKS_PER_SEC = 20
 const DAY_LENGTH_TICKS = 24_000
@@ -456,6 +455,10 @@ export const makePlatformAdapters = async (deps: {
       aspect: clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : 1,
     })))
   })
+  const sky = createHostSky()
+  // The spyglass mask is opaque.
+  drawAfterSky(heldTool.object)
+  const beforeDraw = (camera: Parameters<WorldRenderer['draw']>[0]) => drawHeldTool().pipe(Effect.andThen(sky.follow(camera)))
   const itemIconAtlas = webGlAvailable ? await loadItemIconAtlas() : undefined
   canvas.setAttribute('data-item-icon-atlas', itemIconAtlas === undefined ? 'unavailable' : 'loaded')
   // Resizing clears the drawing buffer, and a frozen capture draws no next frame to fill it.
@@ -464,6 +467,7 @@ export const makePlatformAdapters = async (deps: {
     Effect.tap((renderer) => renderer.attachSceneObject(firstPerson.sceneObject)),
     Effect.tap((renderer) => renderer.attachCameraObject(heldTool.object)),
     Effect.tap((renderer) => renderer.attachCameraObject(firstPerson.cameraObject)),
+    Effect.tap((renderer) => renderer.attachSceneObject(sky.sceneObject)),
     Effect.map((renderer) => ({
       ...renderer,
       draw: (camera: Parameters<WorldRenderer['draw']>[0]): ReturnType<WorldRenderer['draw']> => renderer.draw(camera).pipe(
@@ -475,20 +479,21 @@ export const makePlatformAdapters = async (deps: {
       dispose: Effect.sync(() => { redraw = Effect.void }).pipe(Effect.andThen(renderer.dispose), Effect.andThen(Effect.sync(() => {
         heldTool.dispose()
         firstPerson.dispose()
+        sky.dispose()
         itemIconAtlas?.dispose()
       }))),
     })),
   )
   const makeWorldRenderer = <C, G extends ThreeBufferGeometry, M extends ThreeMaterial>(
     ...args: Parameters<typeof makeRendererWithOptions<C, G, M>>
-  ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw: drawHeldTool }))
+  ) => withHeldTool(makeRendererWithOptions<C, G, M>(args[0], args[1], args[2], { ...args[3], readFovScale: () => readFovScale(), beforeDraw }))
   const productionRenderer = webGlAvailable
     ? await createProductionRenderer(canvas, atlasTexture, {
       dimension: initialDimension,
       postProcessing: postProcessing.factory,
       ...(itemIconAtlas === undefined ? {} : { itemIconAtlasTexture: itemIconAtlas }),
       readFovScale: () => readFovScale(),
-      beforeDraw: drawHeldTool,
+      beforeDraw,
     }, withHeldTool)
     : undefined
   const worldRenderer: WorldRenderer = productionRenderer ?? await Effect.runPromise(
@@ -501,7 +506,7 @@ export const makePlatformAdapters = async (deps: {
   )
 
   let previousFrameSecs: number | undefined
-  const advanceRenderFrame = ({ nowSecs, camera, timeOfDay }: RenderFrameInput): Effect.Effect<void> =>
+  const advanceRenderFrame = ({ nowSecs, camera, timeOfDay, moonPhase, dimension }: RenderFrameInput): Effect.Effect<void> =>
     Effect.suspend(() => {
       graphicsQuality.observeFrame(nowSecs)
       if (productionRenderer === undefined) return Effect.void
@@ -513,6 +518,7 @@ export const makePlatformAdapters = async (deps: {
         partialTick: ticks - Math.floor(ticks),
         timeOfDayTicks: Math.floor(timeOfDay * DAY_LENGTH_TICKS) % DAY_LENGTH_TICKS,
       })
+      sky.setTime({ clock, timeOfDay, moonPhase, dimension })
       return productionRenderer.advanceFrame({
         ...clock,
         deltaSecs: DeltaTimeSecs(deltaSecs),
