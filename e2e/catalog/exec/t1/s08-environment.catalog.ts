@@ -97,11 +97,12 @@ test('L-01 the moon goes through eight phases in eight nights', { tag: ['@catalo
 
 const weatherOf = (weather: SessionState['weather']['weather']): Partial<SessionState> => ({ weather: { ...baseState().weather, weather, remainingSecs: 600 } as SessionState['weather'] })
 
-// Rain and snow move all the time, so no baseline can match them; each is held against the same view in clear weather.
+// Rain and snow move all the time, so no baseline can match them. What falls is what moves between two views of
+// one weather: the colour the weather gives the sky is the same in both.
 for (const { falls, x } of [{ falls: 'rain', x: 8.5 }, { falls: 'snow', x: 104.5 }] as const) {
   test(`L-03 ${falls} is drawn where the biome calls for it`, { tag: ['@catalog:t1/L-03'] }, async ({ page }) => {
     const chunk = Math.floor(x / 16) * 16
-    const open = async (weather: 'clear' | 'rain'): Promise<Buffer> => {
+    const open = async (weather: 'clear' | 'rain'): Promise<readonly [Buffer, Buffer]> => {
       await openPlatform(page, {
         player: { x, z: 8.5 },
         blocks: chunk === 0 ? [] : fill(cell(chunk, 0, Y - 1), cell(chunk + 15, 15, Y - 1), 'stone'),
@@ -109,37 +110,81 @@ for (const { falls, x } of [{ falls: 'rain', x: 8.5 }, { falls: 'snow', x: 104.5
       })
       await lookAt(page, 0, 0.3)
       await advance(page, 1)
-      return view(page)
+      const first = await view(page)
+      await advance(page, 0.5)
+      return [first, await view(page)]
     }
     const canvas = page.locator('#game-canvas')
     const clear = await open('clear')
     await expect(canvas).toHaveAttribute('data-weather-precipitation', 'none')
     const falling = await open('rain')
-    await test.info().attach(`${falls}.png`, { body: falling, contentType: 'image/png' })
-    await test.info().attach(`${falls}-clear.png`, { body: clear, contentType: 'image/png' })
+    for (const [index, image] of falling.entries()) await test.info().attach(`${falls}-${String(index)}.png`, { body: image, contentType: 'image/png' })
+    const moved = { clear: changed(...clear), falling: changed(...falling) }
+    await test.info().attach(`${falls}-moved.json`, { body: JSON.stringify(moved), contentType: 'application/json' })
     await expect(canvas).toHaveAttribute('data-weather-precipitation', falls)
     await expect(canvas).toHaveAttribute('data-weather-particles', /^[1-9]\d*$/u)
-    expect(changed(falling, clear), `share of the view ${falls} changes`).toBeGreaterThan(0.005)
+    expect(moved.falling, `share of the view that moves in ${falls}, against ${String(moved.clear)} in clear weather`).toBeGreaterThan(moved.clear + 0.005)
   })
 }
 
+type FlashWindow = Window & { __catalogFlash?: Promise<{ readonly flash: string; readonly after: string }> }
+
+/** A WebGL canvas is empty once its frame has been shown; this one keeps the frame, so that it can be read at any time. */
+const keepDrawing = (): void => {
+  const original = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, type: string, options?: object) => RenderingContext | null
+  HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, type: string, options?: object) {
+    return original.call(this, type, type === 'webgl2' ? { ...options, preserveDrawingBuffer: true } : options)
+  } as typeof HTMLCanvasElement.prototype.getContext
+}
+
+/**
+ * Keeps what the game canvas shows during the next flash and just after it. A flash lasts four frames, too short
+ * for a screenshot. The host writes `data-weather-lightning` once a frame; the second write of a flash comes when
+ * the canvas holds the flash whether the frame is drawn before the write or after it.
+ */
+const watchFlash = (page: Page): Promise<void> => page.evaluate(() => {
+  const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas')!
+  ;(window as FlashWindow).__catalogFlash = new Promise((resolve) => {
+    let [lit, dark, flash] = [0, 0, '']
+    const observer = new MutationObserver(() => {
+      if (canvas.getAttribute('data-weather-lightning') === 'true') {
+        lit += 1
+        if (lit === 2) flash = canvas.toDataURL('image/png')
+      } else if (flash !== '') {
+        dark += 1
+        if (dark < 3) return
+        observer.disconnect()
+        resolve({ flash, after: canvas.toDataURL('image/png') })
+      }
+    })
+    observer.observe(canvas, { attributeFilter: ['data-weather-lightning'] })
+  })
+})
+
 test('L-03 lightning flashes and takes health from a player under the open sky', { tag: ['@catalog:t1/L-03'] }, async ({ page }) => {
+  await page.addInitScript(keepDrawing)
   // Too hungry to heal, so a reading taken a moment after the strike still shows all it took.
   await openPlatform(page, {
     player: { x: 8.5, z: 8.5 },
     state: { ...weatherOf('thunder'), vitals: { ...baseState().vitals, hungerPoints: HungerPoints(10) } },
   })
+  await lookAt(page, 0, 0.3)
   const before = (await snapshot(page)).vitals.healthPoints
-  const flashed = page.waitForFunction(
-    () => document.querySelector('#game-canvas')?.getAttribute('data-weather-lightning') === 'true',
-    undefined,
-    { polling: 'raf', timeout: 300_000 },
-  ).then(() => true, () => false)
+  await watchFlash(page)
   // Several strikes are due in this time.
   const after = await within(page, 90, async () => (await snapshot(page)).vitals.healthPoints, (health) => health < before)
   // What one strike takes on Normal; no mob's blow takes as much.
   expect(before - after, 'health the strike took').toBe(5)
-  expect(await flashed, 'the flash was drawn').toBe(true)
+  await advance(page, 5)
+  const seen = await page.evaluate(() => Promise.race([(window as FlashWindow).__catalogFlash!, Promise.resolve(undefined)]))
+  expect(seen, 'a flash came and went').toBeDefined()
+  const [flash, dark] = [seen!.flash, seen!.after].map((url) => Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
+  await test.info().attach('lightning-flash.png', { body: flash!, contentType: 'image/png' })
+  await test.info().attach('lightning-after.png', { body: dark!, contentType: 'image/png' })
+  const light = { flash: brightness(flash!), after: brightness(dark!) }
+  await test.info().attach('lightning-brightness.json', { body: JSON.stringify(light), contentType: 'application/json' })
+  expect(light.after, 'the view after the flash was read').toBeGreaterThan(0)
+  expect(light.flash, `the view in the flash, against ${String(light.after)} after it`).toBeGreaterThan(light.after + 20)
 })
 
 type Liquid = 'water' | 'lava'
@@ -404,23 +449,22 @@ for (const { item, type } of [{ item: 'oak_boat', type: 'boat' }, { item: 'minec
     expect(placed).toMatchObject({ type })
     // Boarding needs the player within two blocks.
     await walkTo(page, { ...placed!.position, y: Y }, { within: 1.5 })
-    const rideButton = async (): Promise<void> => {
-      await page.mouse.down({ button: 'right' })
-      await advance(page, 0.1)
-      await page.mouse.up({ button: 'right' })
-    }
-    await rideButton()
+    await page.mouse.down({ button: 'right' })
+    await advance(page, 0.1)
+    await page.mouse.up({ button: 'right' })
     await advance(page, 1)
     const seat = (await vehicles(page))[0]!.position
     const rider = await feet(page)
     expect(Math.hypot(rider.x - seat.x, rider.z - seat.z), 'the rider sits in it').toBeLessThan(0.5)
-    await rideButton()
+    await page.keyboard.down('ShiftLeft')
+    await advance(page, 0.1)
+    await page.keyboard.up('ShiftLeft')
     await advance(page, 1)
     await page.keyboard.down('KeyS')
     await advance(page, 0.5)
     await page.keyboard.up('KeyS')
     const [left, walker] = [(await vehicles(page))[0]!.position, await feet(page)]
-    expect(Math.hypot(walker.x - left.x, walker.z - left.z), 'how far the player walks from it after getting off').toBeGreaterThan(1)
+    expect(Math.hypot(walker.x - left.x, walker.z - left.z), 'how far the player walks from it after pressing Shift to get off').toBeGreaterThan(1)
 
     const has = async (): Promise<boolean> => countItem(await snapshot(page), item) > 0
     for (let hit = 0; hit < 12 && (await vehicles(page)).length > 0; hit += 1) {

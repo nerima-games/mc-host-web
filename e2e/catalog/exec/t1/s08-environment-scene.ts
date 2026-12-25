@@ -16,7 +16,7 @@ import { waitForWorld } from '../sky-scene'
 
 const BASE = 'F01'
 const BASELINES = 'e2e/catalog/exec/t1/baselines/s08-environment'
-export const NOON_TICKS = 6000
+export const NOON_TICKS = 12_000
 
 /** The layer a platform's player stands on, high above the terrain. */
 export const Y = 200
