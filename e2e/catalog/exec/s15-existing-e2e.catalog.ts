@@ -39,6 +39,7 @@ type Case = {
   readonly tag: string
   readonly name: string
   readonly engine: keyof typeof ENGINES
+  /** Only these specs; the whole suite, debug specs included, when empty. */
   readonly specs: ReadonlyArray<string>
   /** Busy processes for each processor core. */
   readonly load: number
@@ -58,6 +59,7 @@ type Spec = {
   readonly file: string
   readonly ok: boolean
   readonly tests: ReadonlyArray<{
+    readonly projectName: string
     readonly status: 'expected' | 'unexpected' | 'flaky' | 'skipped'
     readonly annotations: ReadonlyArray<{ readonly type: string; readonly description?: string }>
     readonly results: ReadonlyArray<{ readonly error?: { readonly message?: string } }>
@@ -92,12 +94,13 @@ for (const { tag, name, engine, specs, load } of CASES) {
     test.skip(process.env['CI'] === undefined, 'runs only on a CI machine')
     test.skip(!existsSync(ENGINES[engine].executablePath()), `${engine} is not installed`)
     const report = testInfo.outputPath('report.json')
+    const projects = specs.length === 0 ? [engine, `${engine}-debug`] : [engine]
     const busy = Array.from({ length: Math.round(load * availableParallelism()) }, () =>
       spawn(process.execPath, ['--eval', 'for (;;) {}'], { stdio: 'ignore' }))
     try {
       const run = spawn(
         'pnpm',
-        ['exec', 'playwright', 'test', ...specs.map((spec) => `/${spec}\\.e2e\\.ts$`), '--config=playwright.matrix.config.ts', `--project=${engine}`],
+        ['exec', 'playwright', 'test', ...specs.map((spec) => `/${spec}\\.e2e\\.ts$`), '--config=playwright.matrix.config.ts', ...projects.map((project) => `--project=${project}`)],
         {
           stdio: 'inherit',
           env: { ...process.env, ...childPorts, MATRIX_REPORT: report, MATRIX_OUTPUT: testInfo.outputPath('run') },
@@ -113,15 +116,18 @@ for (const { tag, name, engine, specs, load } of CASES) {
     const all = specsOf(suite)
     const ran = new Set(all.map(({ file }) => file.replace(/^.*\/|\.e2e\.ts$/g, '')))
     expect(specs.filter((spec) => !ran.has(spec)), 'every named spec ran').toEqual([])
-    expect(all.length, 'the run found tests').toBeGreaterThan(0)
+    const found = new Set(all.flatMap(({ tests }) => tests).map(({ projectName }) => projectName))
+    expect(projects.filter((project) => !found.has(project)), 'every project found tests').toEqual([])
     // As in the gate, only the specs with a status check report how often they changed the state.
     const counts = all.flatMap(({ tests }) => tests).flatMap(({ annotations }) =>
       annotations.filter(({ type }) => type === 'qa-state-changes').slice(-1).map(({ description }) => Number(description)))
     testInfo.annotations.push({ type: 'qa-state-changes', description: String(counts.reduce((sum, count) => sum + count, 0)) })
-    const failures = all.filter(({ ok }) => !ok).map(({ file, title, tests }) =>
+    // The status report counts a flaky test as failed. Playwright calls it ok, so it is counted here.
+    const isFlaky = ({ tests }: Spec): boolean => tests.some(({ status }) => status === 'flaky')
+    const failures = all.filter((spec) => !spec.ok || isFlaky(spec)).map(({ file, title, tests }) =>
       `${file}: ${title}: ${firstLines(tests.flatMap(({ results }) => results).find(({ error }) => error !== undefined)?.error?.message ?? 'no error message')}`)
-    const flaky = all.filter(({ tests }) => tests.some(({ status }) => status === 'flaky')).map(({ file, title }) => `${file}: ${title}`)
+    const flaky = all.filter(isFlaky).map(({ file, title }) => `${file}: ${title}`)
     await testInfo.attach('summary', { contentType: 'application/json', body: JSON.stringify({ tests: all.length, failures, flaky }, null, 2) })
-    expect(failures, `${String(failures.length)} of ${String(all.length)} tests failed`).toEqual([])
+    expect(failures, `${String(failures.length)} of ${String(all.length)} tests failed or passed only on a retry`).toEqual([])
   })
 }

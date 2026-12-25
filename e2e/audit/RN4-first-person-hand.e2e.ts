@@ -56,6 +56,7 @@ test.describe('with items in the hotbar', () => {
     for (const item of ['stone', 'iron_sword', 'bread', 'iron_pickaxe']) await worldDebug(page, 'give', { item, count: 1 })
 
     const canvas = page.locator('#game-canvas')
+    await expect(canvas).toHaveAttribute('data-first-person-hand', 'block')
     const drawn: Array<readonly [string, Buffer]> = []
     for (const [key, kind] of [['Digit9', 'arm'], ['Digit1', 'block'], ['Digit2', 'weapon'], ['Digit3', 'food'], ['Digit4', 'tool']] as const) {
       await page.keyboard.press(key)
