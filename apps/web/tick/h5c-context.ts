@@ -163,11 +163,6 @@ export type H5cTickContext = {
       readonly item: GameplayItemType
       readonly position: SessionPosition
     }>
-    readonly pendingWitherSummonChecks: Array<{
-      readonly dimension: Dimension
-      readonly item: 'wither_skeleton_skull'
-      readonly position: SessionPosition
-    }>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
     readonly redstoneLampTransitionLog: Map<string, Array<import('../entrypoints/host-redstone').RedstoneTransitionRecord>>

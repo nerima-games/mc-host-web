@@ -1121,11 +1121,6 @@ const bootGame = async (
       readonly position: { readonly x: number; readonly y: number; readonly z: number }
     }
   >()
-  const pendingWitherSummonChecks: Array<{
-    readonly dimension: Dimension
-    readonly item: 'wither_skeleton_skull'
-    readonly position: { readonly x: number; readonly y: number; readonly z: number }
-  }> = []
   const pendingMiningToolDamage: Array<{
     readonly dimension: Dimension
     readonly position: { readonly x: number; readonly y: number; readonly z: number }
@@ -2413,7 +2408,6 @@ const bootGame = async (
         pendingItemUses,
         pendingBlockUses,
         pendingBlockPlacements,
-        pendingWitherSummonChecks,
         leverStates,
         poweredRails,
         redstoneLampTransitionLog,

@@ -482,7 +482,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     pendingItemUses: new Map(),
     pendingBlockUses: new Map(),
     pendingBlockPlacements: new Map(),
-    pendingWitherSummonChecks: [],
     leverStates: new Map(),
     poweredRails: new Set(),
     redstoneLampTransitionLog: new Map(),

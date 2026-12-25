@@ -213,7 +213,6 @@ export const runTickPostFrameGameplay = (
     pendingItemUses,
     pendingBlockUses,
     pendingBlockPlacements,
-    pendingWitherSummonChecks,
     leverStates,
     poweredRails,
     redstoneLampTransitionLog,
@@ -895,6 +894,10 @@ export const runTickPostFrameGameplay = (
   }
   const confirmedPlacementItems: GameplayItemType[] = []
   const reservedPlacementItems: GameplayItemType[] = []
+  const confirmedSkulls: Array<{
+    readonly dimension: Dimension
+    readonly position: { readonly x: number; readonly y: number; readonly z: number }
+  }> = []
   for (const result of Effect.runSync(drainBlockPlacementResults(gameplayState))) {
     const pending = pendingBlockPlacements.get(result.requestId)
     pendingBlockPlacements.delete(result.requestId)
@@ -904,11 +907,7 @@ export const runTickPostFrameGameplay = (
     markSessionDirty()
     if (REDSTONE_PLACEMENT_ITEMS.has(pending.item)) h5aState.redstoneDirty.set(true)
     if (pending.item === 'wither_skeleton_skull') {
-      pendingWitherSummonChecks.push(pending as {
-        readonly dimension: Dimension
-        readonly item: 'wither_skeleton_skull'
-        readonly position: { readonly x: number; readonly y: number; readonly z: number }
-      })
+      confirmedSkulls.push(pending)
     }
   }
 
@@ -927,43 +926,29 @@ export const runTickPostFrameGameplay = (
         Effect.runSync(world.inventory.removeAt(h5aState.selectedHotbarIndex.get(), item, 1))
       }
     }
-    let summonCheckIndex = -1
-    for (let index = pendingWitherSummonChecks.length - 1; index >= 0; index -= 1) {
-      if (pendingWitherSummonChecks[index]?.item === item) {
-        summonCheckIndex = index
-        break
-      }
-    }
-    if (summonCheckIndex >= 0) {
-      const [pending] = pendingWitherSummonChecks.splice(summonCheckIndex, 1)
-      for (let index = pendingWitherSummonChecks.length - 1; index >= 0; index -= 1) {
-        if (pendingWitherSummonChecks[index]?.item === item) {
-          pendingWitherSummonChecks.splice(index, 1)
-        }
-      }
-      if (pending !== undefined) {
-        const context = dimensionContexts.get(pending.dimension)
-        const match = context === undefined ? undefined : yield* Effect.fromResult(matchRuntimeWitherSummon(
-          pending.position,
-          (cell) => {
-            const reading = Effect.runSync(context.chunkStore.getBlock(blockPosition(cell.x, cell.y, cell.z)))
-            return reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
-          },
-        ))
-        if (match !== undefined && context !== undefined) {
-          yield* writeBlocks(asDimensionId(pending.dimension), match.consumedBlocks.map((position) => ({
-            position: blockPosition(position.x, position.y, position.z),
-            block: Option.getOrThrow(blockIdOf('air')),
-          })))
-          h5bState.witherRuntimeState.set(yield* Effect.fromResult(summonRuntimeWither(
-            h5bState.witherRuntimeState.get(),
-            pending.dimension,
-            match.spawnPosition,
-          )))
-          markSessionDirty()
-        }
-      }
-    }
+  }
+  for (const pending of confirmedSkulls) {
+    const dimensionContext = dimensionContexts.get(pending.dimension)
+    if (dimensionContext === undefined) continue
+    const match = yield* Effect.fromResult(matchRuntimeWitherSummon(
+      pending.position,
+      (cell) => {
+        const reading = Effect.runSync(dimensionContext.chunkStore.getBlock(blockPosition(cell.x, cell.y, cell.z)))
+        return reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
+      },
+    ))
+    if (match === undefined) continue
+    yield* writeBlocks(asDimensionId(pending.dimension), match.consumedBlocks.map((position) => ({
+      position: blockPosition(position.x, position.y, position.z),
+      block: Option.getOrThrow(blockIdOf('air')),
+    })))
+    h5bState.witherRuntimeState.set(yield* Effect.fromResult(summonRuntimeWither(
+      h5bState.witherRuntimeState.get(),
+      pending.dimension,
+      match.spawnPosition,
+    )))
+    markSessionDirty()
+    break
   }
   placementAudio.confirm([...consumedPlacements, ...confirmedPlacementItems])
   if (consumedPlacements.some((item) => REDSTONE_PLACEMENT_ITEMS.has(item))) {
