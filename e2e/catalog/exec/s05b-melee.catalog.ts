@@ -58,13 +58,13 @@ const mobOf = async (page: Page): Promise<Mob | undefined> =>
 
 const open = async (page: Page, kind: string, weapons: ReadonlyArray<Weapon>, enchantment: Enchantment): Promise<void> => {
   const stone = Option.getOrThrow(blockIdOf('stone'))
-  const piece = (name: string) => ({ item: `netherite_${name}`, enchantments: { protection: 4 } })
+  const piece = (name: 'helmet' | 'chestplate' | 'leggings' | 'boots') => ({ item: `netherite_${name}` as const, enchantments: { protection: 4 } })
   const refused = await openSave(
     page,
-    weapons.filter(([weapon]) => weapon !== 'hand').map(([item]) => ({
+    weapons.flatMap(([item]) => item === 'hand' ? [] : [{
       item,
       ...(enchantment === undefined ? {} : { enchantments: { [enchantment.id]: enchantment.level } }),
-    })),
+    }]),
     {
       blocks: CELL.map(({ x, y, z }) => [x, y, z, stone] as const),
       feetPosition: { x: 8.5, y: FLOOR_Y + 1, z: 3.5 },

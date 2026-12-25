@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { EntityHealthPoints, FoodSaturation, blockIdOf, type BlockType } from '@nerima-games/mc-kernel'
+import { EntityHealthPoints, FoodSaturation, blockIdOf, type BlockType, type ItemType } from '@nerima-games/mc-kernel'
 import { DAMAGE_TYPE_DEFINITIONS, DAMAGE_TYPE_NAMES, type DamageTypeName } from '@nerima-games/mc-kernel/domain/damage-type'
 import type { StatusEffectName } from '@nerima-games/mc-kernel/domain/status-effect'
 import { HungerPoints } from '@nerima-games/mc-sim'
@@ -23,7 +23,7 @@ type Cause = {
   readonly shown: string | undefined
   readonly blocks?: ReadonlyArray<readonly [number, number, number, BlockType]>
   readonly feetPosition?: CatalogScene['feetPosition']
-  readonly item?: string
+  readonly item?: ItemType
   readonly effect?: StatusEffectName
   readonly mob?: { readonly kind: string; readonly z: number }
   readonly hunger?: number
@@ -125,7 +125,7 @@ const PROTECTION_LEVELS = [0, 1, 2, 3, 4]
 const IGNORES_PROTECTION: ReadonlySet<DamageTypeName> = new Set(['starve', 'out_of_world', 'generic_kill', 'sonic_boom'])
 
 const worn = (tier: Tier, protection: number): NonNullable<CatalogScene['equipment']> => {
-  const piece = (name: string) => ({ item: `${tier}_${name}`, enchantments: { protection } })
+  const piece = (name: 'helmet' | 'chestplate' | 'leggings' | 'boots') => ({ item: `${tier}_${name}` as const, enchantments: { protection } })
   return { head: piece('helmet'), chest: piece('chestplate'), legs: piece('leggings'), feet: piece('boots') }
 }
 

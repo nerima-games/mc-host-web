@@ -136,7 +136,7 @@ const CONTROL = 'glass'
 const CENTRE: Cell = [8, Y, 8]
 const SIDES: ReadonlyArray<Cell> = [[7, Y, 8], [9, Y, 8], [8, Y, 7], [8, Y, 9]]
 const CONTROL_CELL: Cell = [7, Y, 7]
-const worn = (name: string) => ({ item: `netherite_${name}`, enchantments: { protection: 4 } })
+const worn = (name: 'helmet' | 'chestplate' | 'leggings' | 'boots') => ({ item: `netherite_${name}` as const, enchantments: { protection: 4 } })
 const ARMOR = { head: worn('helmet'), chest: worn('chestplate'), legs: worn('leggings'), feet: worn('boots') }
 
 for (const source of ['tnt', 'creeper'] as const) {
