@@ -40,6 +40,7 @@ import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
+import { useAimedBlock } from './block-use'
 import { advanceEating, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
@@ -73,7 +74,7 @@ import type {
 import { runTickDebugOverlayFrame } from './debug-overlay-frame'
 import type { PersistedVillager } from '../session-persistence'
 
-/** Transitions kept per lamp; a clocked lamp would otherwise grow its log without bound. */
+/** Transitions kept per lamp or powered rail; a clocked one would otherwise grow its log without bound. */
 export const REDSTONE_LAMP_LOG_LIMIT = 8
 
 type Dimension = import('../session-persistence').SessionState['dimension']
@@ -658,6 +659,21 @@ export const runTickPostFrameGameplay = (
           setInventoryOpen(true, 'chest')
         }
       }
+    } else if (multiplayer === undefined && (yield* useAimedBlock({
+      gameplayState,
+      chunkStore: currentChunkStore,
+      targeting,
+      dimension: currentChunkContext().dimension,
+      nextRequestId: () => {
+        increment(state.nextBlockUseRequestId)
+        return `block-use-${String(state.nextBlockUseRequestId.get())}`
+      },
+      expectLever: (requestId, position) => {
+        pendingBlockUses.set(requestId, { dimension: currentChunkContext().dimension, position })
+      },
+      pressButton: (position) => redstoneRuntime.pressButton(asDimensionId(currentChunkContext().dimension), position),
+    }))) {
+      markSessionDirty()
     } else {
       const inventoryBeforeUse = Effect.runSync(world.inventory.snapshot)
       const selected = inventoryBeforeUse.slots[h5aState.selectedHotbarIndex.get()]
@@ -799,42 +815,25 @@ export const runTickPostFrameGameplay = (
             heldItem,
           )
           if (Option.isSome(target)) {
-            const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(target.value.position.x, target.value.position.y, target.value.position.z)))
-            if (reading._tag === 'Block' && reading.block === 76) {
-              pendingBlockUses.set(requestId, {
-                dimension: currentChunkContext().dimension,
-                position: target.value.position,
-              })
-            } else if (reading._tag === 'Block' && reading.block === 77) {
-              Effect.runSync(redstoneRuntime.pressButton(
-                Schema.decodeUnknownSync(DimensionIdSchema)(currentChunkContext().dimension),
-                blockPosition(target.value.position.x, target.value.position.y, target.value.position.z),
-              ))
-            } else {
-              // A comparator or repeater click queues a state rule and no placement.
-              const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
-              const clicked = reading._tag === 'Block' ? typeOfBlock(reading.block) : undefined
-              if (clicked !== 'comparator' && clicked !== 'repeater') {
-                increment(state.nextBlockPlacementRequestId)
-                const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
-                yield* requestBlockPlacementCommand(gameplayState, {
-                  requestId: placementRequestId,
-                  positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
-                  heldItem,
-                  mode: isCreativeMode ? 'creative' : 'survival',
-                  // Stateful blocks are placed facing the way the player aimed.
-                  ...(requested?.targeting === undefined ? {} : { targeting: requested.targeting }),
-                })
-                pendingBlockPlacements.set(placementRequestId, {
-                  dimension: currentChunkContext().dimension,
-                  item: heldItem,
-                  position: target.value.adjacentPosition,
-                })
-                increment(state.placementsRequested)
-                placementAudio.request(target.value.adjacentPosition)
-                canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
-              }
-            }
+            const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
+            increment(state.nextBlockPlacementRequestId)
+            const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
+            yield* requestBlockPlacementCommand(gameplayState, {
+              requestId: placementRequestId,
+              positionKey: Result.getOrThrow(BlockPositionKey(`${target.value.adjacentPosition.x},${target.value.adjacentPosition.y},${target.value.adjacentPosition.z}`)),
+              heldItem,
+              mode: isCreativeMode ? 'creative' : 'survival',
+              // Stateful blocks are placed facing the way the player aimed.
+              ...(requested?.targeting === undefined ? {} : { targeting: requested.targeting }),
+            })
+            pendingBlockPlacements.set(placementRequestId, {
+              dimension: currentChunkContext().dimension,
+              item: heldItem,
+              position: target.value.adjacentPosition,
+            })
+            increment(state.placementsRequested)
+            placementAudio.request(target.value.adjacentPosition)
+            canvas.setAttribute('data-placements-requested', String(state.placementsRequested.get()))
             markSessionDirty()
           }
         }
@@ -1009,6 +1008,12 @@ export const runTickPostFrameGameplay = (
   }
 
   if (multiplayer === undefined) {
+    const logRedstoneTransition = (key: string, lit: boolean, writtenBlock: BlockId | null): void => {
+      redstoneLampTransitionLog.set(key, [
+        ...(redstoneLampTransitionLog.get(key) ?? []).slice(1 - REDSTONE_LAMP_LOG_LIMIT),
+        { lit, writtenBlock, atSecs: h5aState.simulationElapsedSecs.get() },
+      ])
+    }
     for (const transition of Effect.runSync(redstoneRuntime.drainLampTransitions)) {
       const context = dimensionContexts.get(transition.dimension as Dimension)
       if (context === undefined) continue
@@ -1019,10 +1024,7 @@ export const runTickPostFrameGameplay = (
       }])
       const confirmedRead = Effect.runSync(context.chunkStore.getBlock(lampPosition))
       const transitionKey = leverKeyOf({ dimension: transition.dimension as Dimension, position: transition.position })
-      redstoneLampTransitionLog.set(transitionKey, [
-        ...(redstoneLampTransitionLog.get(transitionKey) ?? []).slice(1 - REDSTONE_LAMP_LOG_LIMIT),
-        { lit: transition.lit, writtenBlock: confirmedRead._tag === 'Block' ? confirmedRead.block : null },
-      ])
+      logRedstoneTransition(transitionKey, transition.lit, confirmedRead._tag === 'Block' ? confirmedRead.block : null)
       markSessionDirty()
     }
     for (const transition of Effect.runSync(redstoneRuntime.drainPistonTransitions)) {
@@ -1044,7 +1046,7 @@ export const runTickPostFrameGameplay = (
     const hopperEvents = Effect.runSync(redstoneRuntime.drainHopperTransferEvents)
     for (const event of hopperEvents) {
       observeHopper(event.dimension as Dimension, event.position, event.powered)
-      if (!event.powered) applyHopperTransfer(event.dimension as Dimension, event.position)
+      applyHopperTransfer(event.dimension as Dimension, event.position, event)
     }
     if (triggerEvents.length + hopperEvents.length > 0 && h5aState.inventoryOpen.get() && inventoryMode() === 'chest') {
       renderPlayerUi()
@@ -1069,6 +1071,7 @@ export const runTickPostFrameGameplay = (
       } else if (transition.kind === 'powered-rail') {
         if (transition.powered) poweredRails.add(key)
         else poweredRails.delete(key)
+        logRedstoneTransition(key, transition.powered, null)
         canvas.setAttribute('data-powered-rail', `${key}:${String(transition.powered)}`)
       }
       markSessionDirty()

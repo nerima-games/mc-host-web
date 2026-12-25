@@ -106,9 +106,9 @@ export type H5aTickContext = {
     readonly exit: () => void
   }
   readonly paused: () => boolean
-  readonly observerPulses: Map<string, number>
   readonly multiplayer: MultiplayerRuntime | undefined
   readonly syncRedstoneSnapshot: () => void
+  readonly refreshWatchedParts: () => void
   readonly currentChunkContext: () => DimensionChunkContext
   readonly world: OwnerBackedWorld
   /** The owner-backed roster for mx-gameplay helpers that take an exact `EntityManagerApi`. */
@@ -226,9 +226,9 @@ export type H5aFrameInputContext = {
     readonly exit: () => void
   }
   readonly paused: H5aTickContext['paused']
-  readonly observerPulses: H5aTickContext['observerPulses']
   readonly multiplayer: H5aTickContext['multiplayer']
   readonly syncRedstoneSnapshot: () => void
+  readonly refreshWatchedParts: () => void
   readonly isCreativeMode: H5aTickContext['isCreativeMode']
   readonly survivalHunger: Pick<SurvivalHungerRuntimeApi, 'submit'>
   readonly playerIsDead: H5aTickContext['playerIsDead']
