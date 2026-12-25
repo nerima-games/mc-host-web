@@ -154,7 +154,8 @@ const DRY = { hungerPoints: 20, saturation: 0, exhaustion: 0 } as const
 test('H-02 running, jumping and mining make the player hungry', { tag: ['@catalog:t1/H-02'] }, async ({ page }) => {
   const cost = async (act: () => Promise<void>, stage: Partial<Stage> = {}): Promise<{ readonly spent: number; readonly blocks: number }> => {
     await open(page, { blocks: FIELD, vitals: DRY, ...stage })
-    const before = await snapshot(page)
+    // The click that captures the pointer is a swing of its own.
+    const before = await advance(page, 0.5)
     await act()
     const after = await snapshot(page)
     return {
@@ -200,10 +201,12 @@ test('H-02 running, jumping and mining make the player hungry', { tag: ['@catalo
 
   const mined = 3
   const mining = await cost(async () => {
-    await page.mouse.down()
-    await expect(page.locator('#game-canvas')).toHaveAttribute('data-breaks-completed', String(mined), { timeout: 60_000 })
-    await page.mouse.up()
-    await advance(page, 0.5)
+    for (let done = 1; done <= mined; done += 1) {
+      await page.mouse.down()
+      await expect(page.locator('#game-canvas')).toHaveAttribute('data-breaks-completed', String(done), { timeout: 60_000 })
+      await page.mouse.up()
+      await advance(page, 0.5)
+    }
   }, { blocks: [...FIELD, ...box([8, 8], [GROUND + 1, GROUND + 1], [10, 12], 'dirt')] })
   expect.soft(mining.spent / mined, 'one block mined').toBeCloseTo(0.005, 3)
 })
@@ -301,14 +304,15 @@ test('H-07 armour takes damage off the same attack', { tag: ['@catalog:t1/H-07']
 
 test('H-09 a player who has used a bed comes back beside it', { tag: ['@catalog:t1/H-09'] }, async ({ page }) => {
   const bed: Vec = { x: 5.5, y: GROUND, z: 11.5 }
-  await open(page, { blocks: [...NEAR_FIELD, [5, GROUND, 11, 'bed']], from: { x: 5.5, y: GROUND, z: 13.5 }, ticks: MIDNIGHT })
+  // Sixty blocks under the edge of the stage there is stone to land on.
+  const landing = box([15, 30], [GROUND - 61, GROUND - 61], [4, 22], 'stone')
+  await open(page, { blocks: [...NEAR_FIELD, ...landing, [5, GROUND, 11, 'bed']], from: { x: 5.5, y: GROUND, z: 13.5 }, ticks: MIDNIGHT })
   await lookAtPoint(page, { ...bed, y: GROUND + 0.3 })
   await page.mouse.down({ button: 'right' })
   await page.mouse.up({ button: 'right' })
   await expect(page.locator('body'), 'the bed is used').toHaveAttribute('data-sleep-result', /^(?:accepted|morning-skipped)$/u)
   await expect(page.locator('body'), 'the night is over').toHaveAttribute('data-sleep-result', 'morning-skipped', { timeout: 60_000 })
 
-  // Over the edge of the stage, which is far above the land.
   await ensurePointerLock(page)
   await lookAt(page, -Math.PI / 2, 0)
   await page.keyboard.down('KeyW')
@@ -338,13 +342,16 @@ test('H-10 the time of an effect runs down on the HUD, and the effect ends', { t
   const passed = after.environmentalContact.simulationElapsedSecs - before.environmentalContact.simulationElapsedSecs
   expect(effectIn(before, 'speed')!.remainingSecs - effectIn(after, 'speed')!.remainingSecs, 'a second of effect a second').toBeCloseTo(passed, 1)
 
-  const hudSecs = async (): Promise<number> => {
-    const text = await shown.first().locator('[data-mx-ui="status-effect-duration"]').innerText()
+  const secsOf = (text: string): number => {
     const parts = text.match(/\d+/gu)?.map(Number) ?? []
     return parts.length === 2 ? parts[0]! * 60 + parts[1]! : parts[0] ?? Number.NaN
   }
-  const secs = effectIn(await snapshot(page), 'speed')!.remainingSecs
-  expect(Math.abs(await hudSecs() - secs), 'the HUD shows the time that is left').toBeLessThanOrEqual(2)
+  const now = await snapshot(page)
+  const onHud = (await shown.locator('[data-mx-ui="status-effect-duration"]').allInnerTexts()).map(secsOf).sort((a, b) => b - a)
+  for (const [index, type] of ['speed', 'haste'].entries()) {
+    const left = effectIn(now, type)!.remainingSecs
+    expect(Math.abs(onHud[index]! - left), `the HUD shows ${onHud.join(' and ')} s, with ${left.toFixed(1)} s of ${type} left`).toBeLessThanOrEqual(2)
+  }
 
   const ended = await within(page, 15, (value) => effectIn(value, 'haste') === undefined, 'the shorter effect ends')
   expect(ended.statusEffects.effects.map(({ type }) => type), 'only the longer effect is left').toEqual(['speed'])
