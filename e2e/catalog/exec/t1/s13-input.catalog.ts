@@ -11,6 +11,7 @@ import { STAGE_SESSION_ID } from '../../../../test/fixtures/s13-input-save'
 import { readSave } from '../read-save'
 import { openScene } from '../save-fixture'
 import { openStage } from './s13-input-scene'
+import { titleSettingsButton } from '../../../helpers/title'
 
 // docs/ux and the verification catalog give the speeds; 0.01 b/s is the tolerance cat-t1-design fixes.
 const SPRINT = 5.612
@@ -143,7 +144,7 @@ test('B-02 pointer lock is taken and released, sensitivity applies, and the view
     await fixture(page, 'F03')
     const session = new URL(page.url()).search
     await page.goto('/')
-    await page.locator('[data-menu-entry="settings"]').click()
+    await titleSettingsButton(page).click()
     await page.locator('[data-sensitivity]').fill(String(percent))
     await expect(body(page)).toHaveAttribute('data-player-settings-persistence', 'saved')
     // Not `fixture`: it clears the database, and the setting with it.

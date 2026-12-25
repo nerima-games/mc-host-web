@@ -1,4 +1,4 @@
-import type { BlockId, BlockPosition, DeltaTimeSecs, InterpolationFraction, MonotonicTimeSecs, Position, SimulationTick } from '@nerima-games/mc-kernel'
+import type { BlockPosition, DeltaTimeSecs, InterpolationFraction, MonotonicTimeSecs, Position, SimulationTick } from '@nerima-games/mc-kernel'
 import type { ItemStack, Vehicle } from '@nerima-games/mc-sim'
 import type { Brand, Effect, Result, Schema } from 'effect'
 import type { GameplayFrameState, MobDropEvent } from '@nerima-games/mx-gameplay'
@@ -168,7 +168,7 @@ export type H5cTickContext = {
     }>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
-    readonly redstoneLampTransitionLog: Map<string, Array<{ readonly lit: boolean; readonly writtenBlock: BlockId | null }>>
+    readonly redstoneLampTransitionLog: Map<string, Array<import('../entrypoints/host-redstone').RedstoneTransitionRecord>>
     readonly pressurePlateObservation: PressurePlateObservation
     readonly setInventoryOpen: (open: boolean, mode?: H5cInventoryMode) => void
     readonly isGameplayUseItemType: (item: ItemStack['item']) => item is GameplayUseItemType

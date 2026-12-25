@@ -16,6 +16,14 @@ type DebugDeps = Parameters<typeof makePerfDebugNamespace>[0]
 type ChunkDeps = Pick<DebugDeps, 'saveCoordinator' | 'dimensionContext'>
 const noChunks: ChunkDeps = { saveCoordinator: { capture: async () => ({ state: undefined, chunks: [] }), retainChunk: () => {} }, dimensionContext: () => undefined }
 
+const GPU = { timerAvailable: true, gpuMs: 2.5, renderer: 'test', software: false }
+
+const REFRACTION = { captured: true, screenRatio: 0.4, visibleMeshCount: 2 }
+const GRAPHICS = {
+  graphicsQuality: { preset: () => 'high' as const, adaptive: () => ({ enabled: true, step: 1, lastChangeAtMs: 1_500, reason: 'downgrade' as const }) },
+  observePostProcessing: () => ({ effects: [{ pass: 'smaa' as const, effects: [] }], refraction: REFRACTION }),
+}
+
 const chunkCount = Schema.decodeUnknownSync(RenderedChunkCountSchema)
 const MESH = { lod: 1, remesh: { kind: 'full' }, quads: { opaque: 3, water: 2 } } as unknown as ChunkMeshStatistics
 
@@ -29,7 +37,7 @@ const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: bo
     distance: () => 1,
     attachment: () => ({ observeChunk: (chunk: { cx: number; cz: number }) => Effect.succeed({ state: chunk.cx === 0 ? 'meshed' as const : 'uploaded' as const, visible: true }), chunkStatistics: (chunk: { cx: number; cz: number }) => Effect.succeed(chunk.cx === 0 ? undefined : MESH) }),
   }
-  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {}, ...chunkDeps }) : [])]
+  const namespaces = [...makePerfNamespace(memory === undefined ? {} : { memory }, source, () => GPU, GRAPHICS), ...(debug ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: (work) => work, resetSimState: () => {}, markSessionDirty: () => {}, ...chunkDeps }) : [])]
   const bridge = Effect.runSync(composeGame(namespaces.map((qa) => ({ name: qa.name, layers: Layer.empty, frameStages: [], qa })))).qaBridge
   const target: { [QA_GLOBAL_KEY]?: QaDispatchTransport } = {}
   installQaDispatch(target, bridge)
@@ -56,6 +64,16 @@ describe('performance QA', () => {
     expect(result.value).toMatchObject({ center, distance: 1 })
     expect(Object.keys(result.value.columns)).toHaveLength(9)
     for (const [key, state] of Object.entries(result.value.columns)) expect(state, key).toBe(key.startsWith('0,') ? 'meshed' : 'uploaded')
+    expect(f.transport.stateChangingQaCommands).toBe(0)
+  })
+  it('reports the GPU time', async () => {
+    const f = await fixture(undefined, false)
+    expect(await f.dispatch('perf', 'gpu', null)).toMatchObject({ _tag: 'Success', value: GPU })
+  })
+  it('reports what the last frame drew and why the preset changed', async () => {
+    const f = await fixture(undefined, false)
+    expect(await f.dispatch('perf', 'graphics', null)).toMatchObject({ _tag: 'Success', value: { preset: 'high', effects: [{ pass: 'smaa' }], refraction: REFRACTION } })
+    expect(await f.dispatch('perf', 'adaptive', null)).toMatchObject({ _tag: 'Success', value: { enabled: true, step: 1, lastChangeAtMs: 1_500, reason: 'downgrade' } })
     expect(f.transport.stateChangingQaCommands).toBe(0)
   })
   it.each([

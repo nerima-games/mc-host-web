@@ -175,7 +175,7 @@ containerEntry('shulker', 'shulker_box'),
   arrange: async (page) => {
     await startCreativeWorld(page, 'screens-s27')
     await dismissOnboarding(page)
-    await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+    await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
     await page.keyboard.press('e')
     await expect(page.locator('[data-screen="S27"]')).toBeVisible()
     await freezeScreen(page)

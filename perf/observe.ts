@@ -90,6 +90,7 @@ export const startWindowRecording = async (page: Page): Promise<void> => page.ev
   const recorder = {
     add() {
       this.states.add(JSON.stringify({
+        adaptiveQuality: canvas?.getAttribute('data-adaptive-quality') ?? null,
         height: canvas?.getAttribute('height') ?? null,
         renderQuality: canvas?.getAttribute('data-render-quality') ?? null,
         streamRadius: canvas?.getAttribute('data-stream-radius') ?? null,
@@ -106,7 +107,7 @@ export const startWindowRecording = async (page: Page): Promise<void> => page.ev
   }
   recorder.add()
   const observer = new MutationObserver(() => { recorder.add() })
-  if (canvas) { observer.observe(canvas, { attributeFilter: ['data-render-quality', 'data-stream-radius', 'height', 'width'] }) }
+  if (canvas) { observer.observe(canvas, { attributeFilter: ['data-adaptive-quality', 'data-render-quality', 'data-stream-radius', 'height', 'width'] }) }
   for (const type of types) { window.addEventListener(type, recorder, true) }
   Reflect.set(window, key, {
     // Methods, not arrow properties: `tsx` wraps the latter too.

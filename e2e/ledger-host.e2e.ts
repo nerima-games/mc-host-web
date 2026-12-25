@@ -9,6 +9,7 @@ import { test } from './catalog/cases/measured'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { refusePointerLock, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { titleSettingsButton } from './helpers/title'
 
 // `WALK_SPEED_M_PER_S` in `apps/web/entrypoints/host-tuning.ts`, and the most
 // simulated time one render frame may run (`e2e/helpers/ticks.ts`).
@@ -60,7 +61,7 @@ for (const { distance, columns } of [{ distance: 5, columns: 121 }, { distance: 
   }, async ({ page }, testInfo) => {
     test.setTimeout(180_000)
     await page.goto('/')
-    await page.locator('[data-menu-entry="settings"]').click()
+    await titleSettingsButton(page).click()
     await page.locator('[data-render-distance]').fill(String(distance))
     await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
     // The first frame waits for every column of the radius to be meshed.

@@ -381,12 +381,6 @@
     "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runPromise(makeProductionWorldRenderer< HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial, THREE.InstancedBufferGeometry, THREE.ShaderMaterial >( THREE, canvas, { width: canvas.clientWidth, height: canvas.clientHeight }, atlasTexture, { dimension: initialDimension }, ))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Scope.make())"
   },
   {
@@ -792,7 +786,7 @@
     "text": "Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_CELL, blockIdOf('stone')))"
   },
   {
-    "count": 17,
+    "count": 16,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))"
@@ -826,30 +820,6 @@
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_SUPPORT_BLOCK, blockIdOf('stone')))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(currentChunkStore.setBlock(QA_PISTON, blockIdOf('piston')))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(currentChunkStore.setBlock(QA_PISTON_FAR, blockIdOf('air')))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(currentChunkStore.setBlock(QA_PISTON_LEVER, blockIdOf('lever')))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(currentChunkStore.setBlock(QA_PISTON_NEAR, blockIdOf('stone')))"
   },
   {
     "count": 1,
@@ -1062,7 +1032,7 @@
     "text": "Effect.runSync(netherContext.chunkStore.setBlock(blockPosition(netherDestination.x, y, netherDestination.z), blockIdOf('stone')))"
   },
   {
-    "count": 32,
+    "count": 31,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(playerApi.dimension)"
@@ -1116,7 +1086,7 @@
     "text": "Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(restorePlayer(QA_IGNITION_POSE, dimension))"
@@ -1518,7 +1488,7 @@
     "text": "Effect.runSync(world.inventory.add('spider_eye', 1))"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.add('stone', 1))"
@@ -1584,7 +1554,7 @@
     "text": "Effect.runSync(world.inventory.equipFromInventory(inventorySlot, slot))"
   },
   {
-    "count": 24,
+    "count": 23,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.reset)"
@@ -1660,18 +1630,6 @@
     "file": "apps/web/redstone-container-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.chunkStore.getBlock(asBlockPosition(position)))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/redstone-container-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(redstoneRuntime.syncSnapshot({ dimension: Schema.decodeUnknownSync(DimensionIdSchema)(context.dimension), components }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/redstone-container-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(snapshotResidentChunks(context.worldgenChunkStore))"
   },
   {
     "count": 3,
@@ -1935,12 +1893,6 @@
     "count": 1,
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(currentChunkStore.getBlock(blockPosition(target.value.position.x, target.value.position.y, target.value.position.z)))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(drainBlockPlacementResults(gameplayState))"
   },
   {
@@ -2026,12 +1978,6 @@
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(redstoneRuntime.drainTriggerEvents)"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(redstoneRuntime.pressButton( Schema.decodeUnknownSync(DimensionIdSchema)(currentChunkContext().dimension), blockPosition(target.value.position.x, target.value.position.y, target.value.position.z), ))"
   },
   {
     "count": 1,
