@@ -30,7 +30,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=chromium-webgl --repeat-each=2 --retries=0 --grep=G22PROBE-origin
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=chromium-webgl --repeat-each=2 --retries=0 '--grep=G22PROBE-origin|G22STORAGE'
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -131,5 +131,57 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: probe-roster
+          path: test-results/
+          retention-days: 7
+  density:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=webkit-debug --repeat-each=2 --retries=0 e2e/audit/RN4-block-outline.e2e.ts:64 e2e/audit/RN4-sky.e2e.ts:80 e2e/audit/RN4-sky.e2e.ts:107 e2e/brewing-effects.e2e.ts:89 e2e/debug-overlay.e2e.ts:18 e2e/end-journey.e2e.ts:227 e2e/equipment-ui.e2e.ts:42 e2e/hud-layout.e2e.ts:187 e2e/multiplayer.e2e.ts:615 e2e/persistence.e2e.ts:564 e2e/persistence.e2e.ts:760 e2e/player-experience.e2e.ts:163 e2e/smoke.e2e.ts:156 e2e/arrow-tracer.debug.ts:65 e2e/block-roster.debug.ts:35 e2e/mob-projectiles.debug.ts:6
+        env:
+          WEBKIT_DSF: "1"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: probe-density
+          path: test-results/
+          retention-days: 7
+  density-cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --repeat-each=2 --retries=0 --workers=1 '--grep=G22SAVE-cost|G22BOOT'
+        env:
+          WEBKIT_DSF: "1"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: probe-density-cost
           path: test-results/
           retention-days: 7

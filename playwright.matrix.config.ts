@@ -56,7 +56,7 @@ const matrix: ReturnType<typeof defineConfig> = defineConfig({
       launchOptions: { args: [], headless, firefoxUserPrefs: { 'media.volume_scale': '0.0' } },
     }),
     // Without a window, WebKit refuses pointer lock: it says that the window has no focus.
-    ...engine('webkit', { ...devices['Desktop Safari'], launchOptions: { args: [], headless } }),
+    ...engine('webkit', { ...devices['Desktop Safari'], ...(process.env['WEBKIT_DSF'] === undefined ? {} : { deviceScaleFactor: Number(process.env['WEBKIT_DSF']) }), launchOptions: { args: [], headless } }),
   ],
 })
 
