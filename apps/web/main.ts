@@ -171,6 +171,7 @@ import {
   type AuthoritativeEntityState,
 } from '@nerima-games/mx-multiplayer'
 import { createHostWorldVisit } from './entrypoints/host-world-visit'
+import type { TitleMenu } from './title-menu'
 import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
@@ -370,6 +371,7 @@ const hostLoading = createHostLoading(() => startup.crash('unexpected'))
 const { reportLoading, failBoot, renderLoading } = hostLoading
 
 // The capture harness switches the language on the title and startup screens too, where no game has registered its QA surface.
+let titleMenu: TitleMenu | undefined
 const disposeStartupQa = ((): (() => void) | undefined => {
   if (!__SCREENS_DEBUG__) return undefined
   const setLanguage = {
@@ -379,6 +381,7 @@ const disposeStartupQa = ((): (() => void) | undefined => {
     run: (language: 'ja' | 'en') => Effect.sync(() => {
       document.documentElement.lang = language
       Result.getOrThrow(applyUiLanguage(document.body, language))
+      titleMenu?.changeLanguage(language)
       return null
     }),
   }
@@ -839,6 +842,9 @@ const bootGame = async (
   // defect that stops the loop like any other frame defect.
   const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
+  if (multiplayerConnection.multiplayer === undefined && loadedSessionState === undefined) {
+    worldVisit.create({ metadata: hostDifficulty.sessionMetadata, storage: storageContext })
+  }
   const saveCoordinator = createHostSessionSave({
     archive,
     onProgress: (chunk, total) => hostSaveIndicator.progress(chunk, total),
@@ -2495,4 +2501,4 @@ const bootGame = async (
 
 startHost(startup, bootGame, failBoot, (import.meta as ImportMeta & {
   readonly hot?: { readonly dispose: (handler: () => void) => void }
-}).hot)
+}).hot, (title) => { titleMenu = title })
