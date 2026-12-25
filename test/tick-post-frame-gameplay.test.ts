@@ -82,7 +82,7 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'wheat_seeds' | 'nether_wart' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs'
   /** Durability points already worn off the selected item before the frame. */
   selectedItemWear?: number
   /** A zombie one block and a half in front of the player, at full health. */
@@ -2229,7 +2229,7 @@ describe('eating by holding the use button', () => {
   const queuedItemUses = (harness: Harness) =>
     Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))
 
-  const lookAt = (harness: Harness, block: 'air' | 'stone' | 'farmland' | 'door') => {
+  const lookAt = (harness: Harness, block: 'air' | 'stone' | 'farmland' | 'soul_sand' | 'door') => {
     const target = blockPosition(0, 65, -2)
     Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
     Effect.runSync(harness.world.player.restore(lookingPose, 'overworld'))
@@ -2285,7 +2285,52 @@ describe('eating by holding the use button', () => {
       lookAt(harness, 'farmland')
       holdUse(harness, TICKS_TO_EAT)
 
-      expect(queuedItemUses(harness)).toMatchObject([{ action: 'PlantPotato' }])
+      expect(queuedItemUses(harness)).toMatchObject([{ action: 'PlantCrop', heldItem: 'potato' }])
+    })
+  })
+
+  it.each([
+    ['potato', 'farmland', 'potato_crop'],
+    ['wheat_seeds', 'farmland', 'wheat_crop'],
+    ['nether_wart', 'soul_sand', 'nether_wart_crop'],
+  ] as const)('plants %s on %s and uses it up', async (selectedItem, soil, crop) => {
+    await withHarness({ selectedItem }, (harness) => {
+      lookAt(harness, soil)
+      useTick(harness, true)
+      expect(harness.context.services.pendingItemUses.get('item-use-1')).toEqual({ kind: 'plant', slotIndex: 0, dimension: 'overworld' })
+
+      Effect.runSync(harness.runInteractions())
+
+      const planted = blockPosition(0, 66, -2)
+      expect(Effect.runSync(harness.world.chunkStore.getBlock(planted))).toMatchObject({ block: Option.getOrThrow(blockIdOf(crop)) })
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)).state.crops)
+        .toMatchObject([{ dimension: 'overworld', position: planted, crop }])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots[0]).toBeUndefined()
+    })
+  })
+
+  it.each([
+    ['wheat_seeds', 'stone'],
+    ['wheat_seeds', 'soul_sand'],
+    ['nether_wart', 'farmland'],
+  ] as const)('does nothing with %s on %s', async (selectedItem, soil) => {
+    await withHarness({ selectedItem, hungry: true }, (harness) => {
+      lookAt(harness, soil)
+      holdUse(harness, TICKS_TO_EAT)
+
+      expect(queuedItemUses(harness)).toEqual([])
+      expect(harness.context.services.pendingItemUses.size).toBe(0)
+      expect(harness.context.state.eating.get()).toBeUndefined()
+    })
+  })
+
+  it('eats a potato on farmland with no room above it', async () => {
+    await withHarness({ selectedItem: 'potato', hungry: true }, (harness) => {
+      lookAt(harness, 'farmland')
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 66, -2), Option.getOrThrow(blockIdOf('stone'))))
+      holdUse(harness, TICKS_TO_EAT)
+
+      expect(queuedItemUses(harness)).toMatchObject([{ action: 'EatFood', heldItem: 'potato' }])
     })
   })
 })

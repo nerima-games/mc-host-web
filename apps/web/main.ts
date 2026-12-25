@@ -153,6 +153,7 @@ import {
   getSpyglassUse,
   setUseHeld,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
+  INITIAL_VOID_DAMAGE_STATE,
   makeGameplayFrameStateForOwner,
   isDroppedItemBehaviour,
   requestFurnaceAdvance,
@@ -954,6 +955,7 @@ const bootGame = async (
     pressurePlateOccupancy,
     poweredRails,
     isMultiplayer: () => multiplayer !== undefined,
+    currentDimension: () => currentChunkContext.dimension,
     setRedstoneDirty: hostRedstone.redstoneDirty.set,
     redstoneRuntime,
     fireDispenser: makeFireDispenser({
@@ -1015,6 +1017,7 @@ const bootGame = async (
   const hostGamepad = makeHostGamepadInput(inputApi, browserGamepadSource(navigator))
   const simState = await Effect.runPromise(makeSimFrameState)
   let environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
+  let voidDamageState = INITIAL_VOID_DAMAGE_STATE
   let simulationElapsedSecs = 0
   const { isGameplayBlockSolid, simPhysicsConfig } = createHostPhysics(currentChunkStore, {
     stepHeight: PLAYER_STEP_HEIGHT_M,
@@ -1026,6 +1029,7 @@ const bootGame = async (
   const resetSimState = (physicsEnabled: boolean): void => resetHostSimState({
     resetBowUse,
     resetEnvironmentalContactDamage: () => { environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE },
+    resetVoidDamage: () => { voidDamageState = INITIAL_VOID_DAMAGE_STATE },
     pendingMiningToolDamage,
     pendingBlockBreakConfirmations,
     simState,
@@ -2243,6 +2247,7 @@ const bootGame = async (
           () => environmentalContactDamageState,
           (value) => { environmentalContactDamageState = value },
         ),
+        voidDamageState: mutableState(() => voidDamageState, (value) => { voidDamageState = value }),
         bowUseState: mutableState(() => bowUseState, (value) => { bowUseState = value }),
         footstepRuntimeState: mutableState(() => footstepRuntimeState, (value) => { footstepRuntimeState = value }),
         nextMeleeAttackRequestId: mutableState(() => nextMeleeAttackRequestId, (value) => { nextMeleeAttackRequestId = value }),
@@ -2294,6 +2299,8 @@ const bootGame = async (
       pendingItemUses: {
         set: (requestId, pending) => { pendingItemUses.set(requestId, pending) },
       },
+      vehicleList,
+      vehicleService,
       spawnDroppedItems,
     }
     const hostPickBlock = createHostPickBlock({

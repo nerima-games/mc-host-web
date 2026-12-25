@@ -76,6 +76,7 @@ export type H5bPostFrameContext = {
   readonly state: {
     readonly blockBreakCounters: MutableState<import('../mining-completion').BlockBreakCounters>
     readonly environmentalContactDamageState: MutableState<import('@nerima-games/mx-gameplay').EnvironmentalContactDamageState>
+    readonly voidDamageState: MutableState<import('@nerima-games/mx-gameplay').VoidDamageState>
     readonly witherRuntimeState: MutableState<ReturnType<typeof import('@nerima-games/mc-server/shared').restoreWitherRuntime>>
     readonly projectileRuntimeState: MutableState<ReturnType<typeof import('../projectile-runtime').initialProjectileRuntimeState>>
     readonly eyeOfEnderRuntimeState: MutableState<ReturnType<typeof import('../eye-of-ender-runtime').initialEyeOfEnderRuntimeState>>
@@ -218,6 +219,8 @@ export type H5bPostFrameContext = {
       },
     ) => void
   }
+  readonly vehicleList: () => ReadonlyArray<import('@nerima-games/mc-sim').Vehicle>
+  readonly vehicleService: Pick<EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeVehicleService>>, 'despawn'>
   readonly spawnDroppedItems: typeof import('@nerima-games/mx-gameplay').spawnDroppedItems
 }
 

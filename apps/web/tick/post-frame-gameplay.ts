@@ -9,7 +9,9 @@ import {
   drainBlockStateRuleResults,
   drainBlockUseResults,
   drainBowKnockbacks,
+  CROP_OF_SEED,
   drainItemUseResults,
+  GAMEPLAY_CROPS_OWNER_ID,
   GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   DroppedItemOwnerSnapshotSchema,
@@ -24,7 +26,7 @@ import {
   requestBlockUse,
   requestTargetedBlockUse,
   requestTargetedItemUse,
-  requestTargetedPotatoPlanting,
+  requestTargetedCropPlanting,
   requestTargetedSoilTill,
   reelFishing,
   resolveTargetedBlock,
@@ -82,7 +84,7 @@ type Dimension = import('../session-persistence').SessionState['dimension']
 type GameplayItemType = Parameters<typeof import('@nerima-games/mx-gameplay').isPlaceableItem>[0]
 
 type TickGameplayFailure = Effect.Error<
-  | ReturnType<typeof requestTargetedPotatoPlanting>
+  | ReturnType<typeof requestTargetedCropPlanting>
   | ReturnType<typeof requestTargetedSoilTill>
   | ReturnType<typeof resolveTargetedBlock>
   | ReturnType<typeof requestTargetedItemUse>
@@ -681,6 +683,10 @@ export const runTickPostFrameGameplay = (
       const selected = inventoryBeforeUse.slots[h5aState.selectedHotbarIndex.get()]
       let shouldAttemptPlacement = selected !== undefined
         && !isGameplayUseItemType(selected.item)
+      const isFood = selected !== undefined && isFoodItem(selected.item)
+      // mc-server has no planting command, so seeds that are not food stay unused in multiplayer.
+      const isPlantable = selected !== undefined && CROP_OF_SEED[selected.item] !== undefined
+        && (isFood || multiplayer === undefined)
 
       if (selected?.item === 'map' && multiplayer === undefined && heldSlotIndex !== undefined) {
         increment(h5aState.nextItemUseRequestId)
@@ -689,30 +695,25 @@ export const runTickPostFrameGameplay = (
       } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
         yield* context.services.heldItemUse.useBoneMeal
         shouldAttemptPlacement = false
-      } else if (selected !== undefined && isFoodItem(selected.item)) {
-        const blockTarget = selected.item === 'potato'
-          ? yield* resolveTargetedBlock(currentChunkStore, targeting)
+      } else if (selected !== undefined && (isFood || isPlantable)) {
+        const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get() + 1)}`
+        const soil = isPlantable
+          ? yield* requestTargetedCropPlanting(
+              gameplayState,
+              currentChunkStore,
+              { ...targeting, cropOwnerId: GAMEPLAY_CROPS_OWNER_ID },
+              requestId,
+              selected.item,
+            )
           : Option.none()
-        const soil = Option.isSome(blockTarget)
-          ? yield* currentChunkStore.getBlock(blockPosition(blockTarget.value.position.x, blockTarget.value.position.y, blockTarget.value.position.z))
-          : undefined
-        if (soil?._tag === 'Block' && typeOfBlock(soil.block) === 'farmland') {
+        if (Option.isSome(soil)) {
           increment(h5aState.nextItemUseRequestId)
-          const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
-          const target = yield* requestTargetedPotatoPlanting(
-            gameplayState,
-            currentChunkStore,
-            targeting,
-            requestId,
-          )
-          if (Option.isSome(target)) {
-            pendingItemUses.set(requestId, {
-              kind: 'plant',
-              slotIndex: h5aState.selectedHotbarIndex.get(),
-              dimension: Effect.runSync(playerApi.dimension),
-            })
-          }
-        } else if (route?.kind !== 'door') {
+          pendingItemUses.set(requestId, {
+            kind: 'plant',
+            slotIndex: h5aState.selectedHotbarIndex.get(),
+            dimension: Effect.runSync(playerApi.dimension),
+          })
+        } else if (isFood && route?.kind !== 'door') {
           state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
         }
         shouldAttemptPlacement = false

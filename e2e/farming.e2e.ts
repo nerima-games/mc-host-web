@@ -27,7 +27,7 @@ type GameplaySnapshot = {
   }
   readonly inventory: { readonly slots: ReadonlyArray<InventorySlot> }
   readonly itemUse: null | {
-    readonly action?: 'HarvestPotato' | 'EatFood' | 'PlantPotato'
+    readonly action?: 'HarvestPotato' | 'EatFood' | 'PlantCrop'
     readonly success: boolean
   }
   readonly farming: {
@@ -168,7 +168,7 @@ test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_
     page,
     () => snapshotWithFrames(page),
     (current) => (
-      current.itemUse?.action === 'PlantPotato'
+      current.itemUse?.action === 'PlantCrop'
       && current.farming.cropBlock === POTATO_CROP_BLOCK_ID
       && current.farming.crops.length === 1
       && inventoryCount(current, 'potato') === potatoesBeforePlanting - 1

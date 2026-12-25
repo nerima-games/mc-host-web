@@ -7,6 +7,7 @@ import {
   NonNegativeTickCount,
   position as worldPosition,
   PositionAxis,
+  StackCount,
   blockTypeOfId,
   capabilityOfBlockId,
   decodeBlockState,
@@ -18,8 +19,10 @@ import {
 import { Effect, Option, Result, Schema } from 'effect'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import {
+  changed,
   containerIdAt,
   maxStackCountForItem,
+  UNCHANGED,
   type ContainerKind,
   type ItemStack,
 } from '@nerima-games/mc-sim'
@@ -39,15 +42,17 @@ import {
   type RedstoneWorldRuntimeService,
 } from '@nerima-games/mx-redstone'
 import {
+  isDroppedItemBehaviour,
   spawnDroppedItems,
   type GeneratedWorld,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState, type PersistedRedstoneOutput } from './session-persistence'
-import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
+import { droppedItemMetadataFromBehaviour, withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
 import type { ContainerMachineStatus } from './container-machine-status'
 import { enchantedItemOf } from './enchanted-item-state'
+import { isInHopperIntake, takeDropIntoSlots } from './hopper-intake'
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 import type { FireDispenser } from './redstone-dispense'
 import { makeHopperCooldowns, type HopperTick } from './redstone-hopper'
@@ -75,6 +80,7 @@ const SIDE_FACINGS = {
 // for every part below that is what the circuit did before it read states.
 const FacingStateSchema = Schema.Struct({ facing: PistonFacingSchema })
 const RepeaterStateSchema = Schema.Struct({ facing: PistonFacingSchema, delay: Schema.Number })
+const DoorStateSchema = Schema.Struct({ half: Schema.Literals(['lower', 'upper']) })
 const ComparatorStateSchema = Schema.Struct({ facing: PistonFacingSchema, mode: Schema.Literals(['compare', 'subtract']) })
 /** The parts whose output depends on earlier ticks, so a reopened world cannot work it out from its blocks. */
 const OUTPUT_KINDS: ReadonlySet<RedstoneComponentSnapshot['kind']> = new Set(['comparator', 'repeater', 'torch'])
@@ -83,6 +89,12 @@ const DROP_DISTANCE = 0.75
 
 const stateOf = <Value,>(schema: Schema.Codec<Value, unknown>, block: BlockType, encoded: unknown): Value =>
   Schema.decodeUnknownSync(schema)(Result.getOrThrow(decodeBlockState(blockIdOf(block), encoded)))
+
+const doorHalfOf = (block: number, encoded: unknown): 'lower' | 'upper' | undefined => {
+  if (block === blockIdOf('door')) return stateOf(DoorStateSchema, 'door', encoded).half
+  if (block === blockIdOf('door_open')) return stateOf(DoorStateSchema, 'door_open', encoded).half
+  return undefined
+}
 
 export type RedstoneBlockPosition = {
   readonly x: number
@@ -109,13 +121,15 @@ export type PressurePlateOccupancy = {
 export type RedstoneContainerRuntimeContext = {
   readonly dimensionContexts: ReadonlyMap<Dimension, RedstoneDimensionChunkContext>
   /**
-   * Containers stay in the local inventory store; dropper drops go through the
-   * owner-backed entity manager (`spawnDroppedItems` takes the exact type).
+   * Containers stay in the local inventory store; dropper drops and hopper
+   * intake go through the owner-backed entity manager (`spawnDroppedItems`
+   * takes the exact type).
    */
   readonly world: {
     readonly inventory: Pick<
       World['inventory'],
       'containerSnapshotAt' | 'createContainer' | 'containerSnapshot' | 'moveContainerItem' | 'extractContainerItem'
+      | 'containerStorageSnapshot' | 'restoreContainerStorage'
     >
     readonly entities: World['entities']
   }
@@ -128,6 +142,8 @@ export type RedstoneContainerRuntimeContext = {
   readonly pressurePlateOccupancy: Map<string, PressurePlateOccupancy>
   readonly poweredRails: Set<string>
   readonly isMultiplayer: () => boolean
+  /** The dimension `world.entities` holds. */
+  readonly currentDimension: () => Dimension
   readonly setRedstoneDirty: (dirty: boolean) => void
   readonly markSessionDirty: () => void
   readonly redstoneRuntime: RedstoneWorldRuntimeService
@@ -260,6 +276,12 @@ export type HopperTransferOperations = {
     sourceContainerId: string,
     destinationContainerId: string,
   ) => boolean
+  /** Takes one dropped stack lying on the hopper; `true` when any of it went in. */
+  readonly collectItemAbove: (
+    dimension: Dimension,
+    position: RedstoneBlockPosition,
+    hopperId: string,
+  ) => boolean
 }
 
 const neighbourOf = (position: RedstoneBlockPosition, facing: PistonFacing): RedstoneBlockPosition => ({
@@ -288,7 +310,9 @@ export const transferHopperItem = (
     y: position.y + 1,
     z: position.z,
   })
-  const pulled = aboveId !== undefined && operations.moveOneContainerItem(aboveId, hopperId)
+  const pulled = aboveId === undefined
+    ? operations.collectItemAbove(dimension, position, hopperId)
+    : operations.moveOneContainerItem(aboveId, hopperId)
   return pushed || pulled
 }
 
@@ -303,6 +327,7 @@ export const makeRedstoneContainerRuntime = (
     pressurePlateOccupancy,
     poweredRails,
     isMultiplayer,
+    currentDimension,
     setRedstoneDirty,
     markSessionDirty,
     fireDispenser,
@@ -500,7 +525,16 @@ export const makeRedstoneContainerRuntime = (
               pressurePlateOccupancy.set(key, { dimension: context.dimension, position, occupied })
               addPart({ position, kind, active: occupied })
             } else if (kind === 'door') {
-              addPart({ position, kind, powered: block === blockIdOf('door_open') })
+              const half = doorHalfOf(block, chunk.blockStates[index])
+              const otherHalf = asBlockPosition(neighbourOf(position, half === 'lower' ? 'up' : 'down'))
+              const other = residentCell(otherHalf)
+              const otherHalfOfDoor = doorHalfOf(other.block, other.encodedState)
+              addPart({
+                position,
+                kind,
+                powered: block === blockIdOf('door_open'),
+                ...(otherHalfOfDoor === undefined || otherHalfOfDoor === half ? {} : { otherHalf }),
+              })
             } else if (kind === 'powered-rail') {
               const key = leverKeyOf({ dimension: context.dimension, position })
               addPart({ position, kind, powered: poweredRails.has(key) })
@@ -583,6 +617,51 @@ export const makeRedstoneContainerRuntime = (
     markSessionDirty,
   })
 
+  const collectItemAbove: HopperTransferOperations['collectItemAbove'] = (dimension, position, hopperId) => {
+    if (dimension !== currentDimension()) return false
+    const container = containerSnapshotOf(hopperId)
+    if (container === null || container === undefined) return false
+    for (const entity of Effect.runSync(world.entities.entities)) {
+      const { behaviour } = entity
+      if (!isDroppedItemBehaviour(behaviour) || !isInHopperIntake(position, entity.feetPosition)) continue
+      const dropKey = droppedItemMetadataKey(dimension, String(entity.id))
+      const metadata = droppedItemMetadata.get(dropKey) ?? droppedItemMetadataFromBehaviour(behaviour)
+      const taken = takeDropIntoSlots(
+        container.slots, behaviour, metadata, (slot) => customNames.get(containerMetadataKey(hopperId, slot)),
+      )
+      if (taken.filled.length === 0) continue
+
+      const storage = Effect.runSync(world.inventory.containerStorageSnapshot)
+      Effect.runSync(world.inventory.restoreContainerStorage({
+        ...storage,
+        containers: storage.containers.map((entry) => entry.id === hopperId ? { ...entry, slots: taken.slots } : entry),
+      }))
+      for (const slot of taken.filled) {
+        const key = containerMetadataKey(hopperId, slot)
+        if (metadata.customName === undefined) deleteItemMetadata(key)
+        else customNames.set(key, metadata.customName)
+      }
+      if (taken.remaining === 0) {
+        Effect.runSync(world.entities.despawn(entity.id))
+        droppedItemMetadata.delete(dropKey)
+      } else {
+        Effect.runSync(world.entities.sweep((candidate) => ({
+          transition: candidate.id === entity.id
+            ? changed({
+                feetPosition: candidate.feetPosition,
+                healthPoints: candidate.healthPoints,
+                behaviour: { ...behaviour, count: StackCount(taken.remaining) },
+              })
+            : UNCHANGED,
+          emit: undefined,
+        })))
+      }
+      markSessionDirty()
+      return true
+    }
+    return false
+  }
+
   const applyHopperTransfer = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
@@ -593,6 +672,7 @@ export const makeRedstoneContainerRuntime = (
       isMultiplayer,
       resolveContainerId: containerIdForStorageBlock,
       moveOneContainerItem,
+      collectItemAbove,
     }, outputFacings.get(key)))
   }
 

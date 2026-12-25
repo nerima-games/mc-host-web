@@ -56,6 +56,7 @@ export const createHostPhysics = (
 export const resetHostSimState = (context: {
   readonly resetBowUse: () => void
   readonly resetEnvironmentalContactDamage: () => void
+  readonly resetVoidDamage: () => void
   readonly pendingMiningToolDamage: Pick<Array<unknown>, 'splice'>
   readonly pendingBlockBreakConfirmations: Pick<Array<unknown>, 'splice'>
   readonly simState: Effect.Success<typeof makeSimFrameState>
@@ -63,6 +64,7 @@ export const resetHostSimState = (context: {
 }, physicsEnabled: boolean): void => {
   context.resetBowUse()
   context.resetEnvironmentalContactDamage()
+  context.resetVoidDamage()
   context.pendingMiningToolDamage.splice(0)
   context.pendingBlockBreakConfirmations.splice(0)
   Effect.runSync(Ref.set(context.simState.resolvedFeetPosition, Option.none()))
