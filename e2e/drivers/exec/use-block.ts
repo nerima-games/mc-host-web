@@ -31,11 +31,19 @@ const typeAt = ({ blocks }: AutopilotObservation, { x, y, z }: Point): string | 
   return seen === undefined ? undefined : Result.getOrThrow(blockTypeOfId(seen.block))
 }
 
+const isBeside = (seen: AutopilotObservation, { x, y, z }: Point, type: string): boolean =>
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dz = 0]) => typeAt(seen, { x: x + dx, y, z: z + dz }) === type)
+
 /** The autopilot pours water into an empty cell beside lava; its other clicks on empty cells light a portal. */
-const isPour = (seen: AutopilotObservation, { x, y, z }: Point): boolean =>
-  typeAt(seen, { x, y, z }) === undefined
-  && countOf(seen, 'water_bucket') > 0
-  && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dz = 0]) => typeAt(seen, { x: x + dx, y, z: z + dz }) === 'lava')
+const isPour = (seen: AutopilotObservation, target: Point): boolean =>
+  typeAt(seen, target) === undefined && countOf(seen, 'water_bucket') > 0 && isBeside(seen, target, 'lava')
+
+/** Water flowing nearer the player hides the source, so the cell to take water from can be out of sight. */
+const isCollect = (seen: AutopilotObservation, target: Point): boolean => {
+  const type = typeAt(seen, target)
+  if (type !== undefined) return type === 'water'
+  return countOf(seen, 'water_bucket') === 0 && countOf(seen, 'bucket') > 0 && isBeside(seen, target, 'water')
+}
 
 /**
  * Beds and buckets take effect some frames after the click, so wait for it: deciding on the old
@@ -53,9 +61,7 @@ export const useBlockAndSettle = async (page: Page, intent: UseBlockIntent): Pro
     return eventually(page, before, bucketChanged)
   }
   const outcome = await useBlock(page, intent)
-  switch (typeAt(before, intent.target)) {
-    case 'bed': return eventually(page, before, slept)
-    case 'water': return eventually(page, before, bucketChanged)
-    default: return outcome
-  }
+  if (typeAt(before, intent.target) === 'bed') return eventually(page, before, slept)
+  if (isCollect(before, intent.target)) return eventually(page, before, bucketChanged)
+  return outcome
 }
