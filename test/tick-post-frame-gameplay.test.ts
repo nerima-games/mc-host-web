@@ -2197,7 +2197,12 @@ describe('eating by holding the use button', () => {
 
 describe('leaving a vehicle', () => {
   const ride = async (
-    options: HarnessOptions & { readonly touchAvailable?: boolean; readonly mounted?: boolean },
+    options: HarnessOptions & {
+      readonly touchAvailable?: boolean
+      readonly mounted?: boolean
+      /** Plays on a server, which receives the portal commands here. */
+      readonly sendPortalUseCommand?: () => boolean
+    },
     run: (rider: {
       readonly step: (input: { readonly sneak?: boolean; readonly use?: boolean }) => void
       readonly mountedVehicle: () => string | undefined
@@ -2218,10 +2223,24 @@ describe('leaving a vehicle', () => {
         Effect.runSync(vehicleService.mount(boat.id, services.localVehicleOccupant))
         state.mountedVehicleId.set(String(boat.id))
       }
+      const { sendPortalUseCommand } = options
+      h5a.state.multiplayerHandshakeComplete.set(sendPortalUseCommand !== undefined)
       const context: H5cTickContext = {
         ...harness.context,
-        h5a: { ...h5a, vehicleById: (id) => vehicleList().find((vehicle) => String(vehicle.id) === id) },
-        services: { ...services, vehicleService, vehicleList, touchAvailable: options.touchAvailable ?? false },
+        h5a: {
+          ...h5a,
+          vehicleById: (id) => vehicleList().find((vehicle) => String(vehicle.id) === id),
+          ...(sendPortalUseCommand === undefined ? {} : {
+            multiplayer: { query: { player: 'player' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']>,
+          }),
+        },
+        services: {
+          ...services,
+          vehicleService,
+          vehicleList,
+          touchAvailable: options.touchAvailable ?? false,
+          multiplayerClient: { ...services.multiplayerClient, ...(sendPortalUseCommand === undefined ? {} : { sendPortalUseCommand }) },
+        },
       }
       run({
         step: ({ sneak = false, use = false }) => runTickPostFrameGameplay(context, {
@@ -2252,6 +2271,44 @@ describe('leaving a vehicle', () => {
       step({ use: true })
       expect(mountedVehicle()).toBe(boat)
       expect(occupants()).toEqual(['player', undefined])
+    })
+  })
+
+  it('leaves to throw an ender pearl, so the vehicle does not take the player back', async () => {
+    await ride({ selectedItem: 'ender_pearl' }, ({ step, mountedVehicle, occupants }) => {
+      step({ use: true })
+      expect(mountedVehicle()).toBeUndefined()
+      expect(occupants()).toEqual([undefined, undefined])
+    })
+  })
+
+  const endPortal = {
+    position: position(PositionAxis(2), PositionAxis(64), PositionAxis(-3)),
+    adjacentPosition: position(PositionAxis(2), PositionAxis(65), PositionAxis(-3)),
+    block: Option.getOrThrow(blockIdOf('end_portal')),
+  }
+
+  it('leaves to enter an End portal, but not to throw an eye', async () => {
+    const holdingEye = { selectedItem: 'eye_of_ender', endFeatureResult: true } as const
+    await ride({ ...holdingEye, targetedBlock: endPortal }, ({ step, mountedVehicle, occupants }) => {
+      step({ use: true })
+      expect(mountedVehicle()).toBeUndefined()
+      expect(occupants()).toEqual([undefined, undefined])
+    })
+    await ride(holdingEye, ({ step, mountedVehicle, boat }) => {
+      step({ use: true })
+      expect(mountedVehicle()).toBe(boat)
+    })
+  })
+
+  it('leaves to enter a portal on a server, once the command is sent', async () => {
+    await ride({ targetedBlock: endPortal, sendPortalUseCommand: () => true }, ({ step, mountedVehicle }) => {
+      step({ use: true })
+      expect(mountedVehicle()).toBeUndefined()
+    })
+    await ride({ targetedBlock: endPortal, sendPortalUseCommand: () => false }, ({ step, mountedVehicle, boat }) => {
+      step({ use: true })
+      expect(mountedVehicle()).toBe(boat)
     })
   })
 
