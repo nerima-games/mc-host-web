@@ -8,10 +8,10 @@ declare global {
   interface Window { __ux02?: Timing }
 }
 
-// docs/ux/50 section 2, UX#2: the loading overlay (S04, `data-mx-ui="loading"`)
-// is up within 500 ms of pressing create and does not disappear before the
-// first frame. `data-screen="S04"` and `ui.lastScreenTimings` do not exist in
-// the host, so the overlay and `data-frames` stand in for them. The clock starts
+// docs/ux/50 section 2, UX#2: the loading screen (S04) is up within
+// 500 ms of pressing create and does not disappear before the first frame.
+// `ui.lastScreenTimings` does not exist in the host, so the screen's own element
+// and `data-frames` stand in for it. The clock starts
 // at the page's own click event, so Playwright's actionability wait and runner
 // load stay out of the value. Creating a world reloads the document, so the click
 // time is carried over in sessionStorage.
@@ -24,7 +24,7 @@ test('loading overlay shows within 500 ms and stays until the first frame', { ta
     document.addEventListener(
       'click',
       (event) => {
-        const create = event.target instanceof Element ? event.target.closest('[data-mx-ui="menu-create-world"]') : null
+        const create = event.target instanceof Element ? event.target.closest('[data-testid="btn-S02-create"]') : null
         if (timing.clickedAt === null && create !== null) {
           timing.clickedAt = Date.now()
           sessionStorage.setItem('ux02-clickedAt', String(timing.clickedAt))
@@ -33,7 +33,7 @@ test('loading overlay shows within 500 ms and stays until the first frame', { ta
       true,
     )
     const sample = (): void => {
-      const overlay = document.querySelector('[data-mx-ui="loading"]')
+      const overlay = document.querySelector('[data-screen="S04"]')
       const visible = overlay !== null && !overlay.hasAttribute('hidden')
       if (timing.firstFrameAt === null) {
         if (Number(document.body?.getAttribute('data-frames')) > 0) timing.firstFrameAt = Date.now()
@@ -51,9 +51,8 @@ test('loading overlay shows within 500 ms and stays until the first frame', { ta
   await autoStartSessions(page)
   await page.goto('/')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-  await page.getByRole('button', { name: 'シングルプレイ' }).click()
-  await page.getByRole('button', { name: '新しいワールドを作成' }).click()
-  await page.getByRole('button', { name: '作成', exact: true }).click()
+  await page.getByTestId('btn-S01-primary').click()
+  await page.getByTestId('btn-S02-create').click()
   await page.waitForFunction(() => window.__ux02?.firstFrameAt != null, null, { timeout: 90_000 })
   const timing = await page.evaluate(() => window.__ux02 as Timing)
   const qaCommands = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)

@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import { BlockId, blockTypeOfId, type BlockType } from '@nerima-games/mc-kernel'
 import type { TotalExperience } from '@nerima-games/mc-sim'
+import { initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
 
 import type { SessionState } from '../../../apps/web/session-persistence'
@@ -20,8 +21,19 @@ export type CatalogScene = {
   readonly ticks: number
   readonly enchantmentSeed?: number
   readonly totalExperience?: TotalExperience
-  readonly vitals?: Partial<Pick<SessionState['vitals'], 'healthPoints' | 'hungerPoints'>>
+  readonly vitals?: Partial<Pick<SessionState['vitals'], 'healthPoints' | 'hungerPoints' | 'saturation'>>
   readonly statusEffects?: SessionState['statusEffects']
+  readonly equipment?: Scene['equipment']
+  readonly difficulty?: Scene['difficulty']
+  /** Everything alive in the overworld when the world opens. */
+  readonly mobs?: ReadonlyArray<SceneMob>
+}
+
+export type SceneMob = {
+  readonly id: string
+  readonly kind: string
+  readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
+  readonly healthPoints: number
 }
 
 const blockOf = (id: number): BlockType => {
@@ -38,6 +50,8 @@ const sceneOf = (slots: ReadonlyArray<SlotSpec | undefined>, sky: CatalogScene |
   const { state } = savedWorld(base.records, base.sessionId)
   return {
     slots,
+    ...(sky.equipment === undefined ? {} : { equipment: sky.equipment }),
+    ...(sky.difficulty === undefined ? {} : { difficulty: sky.difficulty }),
     blocks: sky.blocks.map(([x, y, z, id]) => ({ dimension: 'overworld', at: { x, y, z }, block: blockOf(id) })),
     state: {
       workstations,
@@ -50,6 +64,15 @@ const sceneOf = (slots: ReadonlyArray<SlotSpec | undefined>, sky: CatalogScene |
         ...(sky.totalExperience === undefined ? {} : { totalExperience: sky.totalExperience }),
       },
       ...(sky.statusEffects === undefined ? {} : { statusEffects: sky.statusEffects }),
+      ...(sky.mobs === undefined ? {} : {
+        entities: {
+          ...state.entities,
+          overworld: {
+            ...state.entities.overworld,
+            entities: sky.mobs.map((mob) => ({ ...mob, behaviour: initialBehaviourOfKind(mob.kind as Parameters<typeof initialBehaviourOfKind>[0]) })),
+          },
+        } as unknown as SessionState['entities'],
+      }),
     },
   }
 }
@@ -60,7 +83,7 @@ export const waitForWorld = async (page: Page): Promise<void> => {
     document.body.getAttribute('data-mc-compose-route') === 'session'
     && Number(document.body.getAttribute('data-frames')) > 0)
   // Frames are counted while the loading screen still covers the world.
-  await expect(page.locator('[data-mx-ui="loading"]:visible')).toHaveCount(0, { timeout: 60_000 })
+  await expect(page.locator('[data-mx-ui="S04"]:visible')).toHaveCount(0, { timeout: 60_000 })
 }
 
 /** Opens a world holding `slots`, built as `sky` when given, and waits until it is on screen. */
