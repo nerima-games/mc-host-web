@@ -1,7 +1,7 @@
 import { createMutableState, mutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi, type Mock } from 'vitest'
-import { position, PositionAxis } from '@nerima-games/mc-kernel'
+import { position, PositionAxis, VANILLA_CRAFTING_RECIPES } from '@nerima-games/mc-kernel'
 import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 import {
   emptyPlayerStorage,
@@ -306,8 +306,13 @@ export const createPlayerUiRuntimeHarness = (
     anvilView,
     enchantingView,
     inventoryService,
+    recipeTable: VANILLA_CRAFTING_RECIPES,
     worldInventory: {} as InventoryServiceApi,
     get inventoryStorageSnapshot() { return Effect.sync(() => state.storage) },
+    updatePlayerStorage: (change) => {
+      state.storage = change(state.storage)
+      return Result.succeed(undefined)
+    },
     getPlayerDimension: () => Effect.succeed('overworld'),
     restorePlayerForDimension: () => Effect.succeed(undefined),
     notify: () => {},
@@ -340,7 +345,6 @@ export const createPlayerUiRuntimeHarness = (
     alignActiveDimension: vi.fn(),
     queueEndAudio: vi.fn(),
     customNames: new Map(),
-    enchantedItems: new Map(),
     audio: { play: vi.fn() },
     getMultiplayer: () => state.multiplayer,
     getPlayerHealthPoints: () => 20,

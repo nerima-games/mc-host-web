@@ -19,6 +19,8 @@ import { type SavedExpectation, inspectSavedWorld } from '../../apps/web/entrypo
 import { pauseAndReadExpectation, readStoredRecords, saveAndQuit } from '../../perf/saved-world'
 import { BINS_PER_MILLISECOND, HISTOGRAM_BINS, STEP_LIMIT_MS, makeFailureLog, runSoak, soakEvidence, soakRuns } from '../../perf/soak'
 import { verifyGpu, verifyServedBuild } from '../../perf/verify'
+import { titleSettingsButton } from '../../e2e/helpers/title'
+import { autoStartSessions } from '../../e2e/helpers/session'
 
 const DISTANCE = 5
 const TELEPORT_BLOCKS = 200
@@ -67,8 +69,9 @@ export const measureSoak = async ({ baseUrl, commit, directory, chromeArguments 
       bounded,
       failures,
       start: async () => {
+        await autoStartSessions(page)
         await page.goto(baseUrl)
-        await page.locator('[data-menu-entry="settings"]').click()
+        await titleSettingsButton(page).click()
         await page.locator('[data-render-distance]').fill(String(DISTANCE))
         await page.locator('[data-adjust-graphics]').uncheck()
         await page.locator('[data-settings-close]').click()

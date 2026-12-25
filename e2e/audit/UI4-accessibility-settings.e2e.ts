@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { startGameSession } from '../helpers/session'
+import { titleSettingsButton } from '../helpers/title'
 
 test('applies display and accessibility settings', { tag: ['@audit:UI4/accessibility-settings', '@ledger:ux/reduced-motion-ui-scale', '@ledger:ux/colorblind'] }, async ({ page }, testInfo) => {
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   await page.locator('[data-ui-scale]').selectOption('1.25')
   await expect(page.locator('#title-screen')).toHaveCSS('zoom', '1.25')
   await page.locator('[data-reduced-motion]').selectOption('reduced')

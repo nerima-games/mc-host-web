@@ -1,7 +1,7 @@
 import { createMutableState, mutableState } from '../apps/web/mutable-state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Result } from 'effect'
-import { position, PositionAxis } from '@nerima-games/mc-kernel'
+import { position, PositionAxis, VANILLA_CRAFTING_RECIPES } from '@nerima-games/mc-kernel'
 import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 import { emptyPlayerStorage, SPAWN_VITALS, type InventoryServiceApi, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { ChestStorageSlotTarget } from '@nerima-games/mx-ui'
@@ -133,8 +133,10 @@ describe('player inventory runtime', () => {
       anvilView,
       enchantingView,
       inventoryService,
+      recipeTable: VANILLA_CRAFTING_RECIPES,
       worldInventory: {} as InventoryServiceApi,
       inventoryStorageSnapshot: Effect.succeed(emptyPlayerStorage() satisfies PlayerStorage),
+      updatePlayerStorage: () => Result.succeed(undefined),
       getPlayerDimension: () => Effect.succeed('overworld'),
       restorePlayerForDimension: () => Effect.succeed(undefined),
       notify: () => {},
@@ -164,7 +166,6 @@ describe('player inventory runtime', () => {
       alignActiveDimension: vi.fn(),
       queueEndAudio: vi.fn(),
       customNames: new Map(),
-      enchantedItems: new Map(),
       audio: { play: vi.fn() },
       getMultiplayer: () => true,
       getPlayerHealthPoints: () => 20,

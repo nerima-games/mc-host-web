@@ -30,19 +30,23 @@ export type ConnectionSample = {
 
 const PROBE_TIMEOUT_MS = 10_000
 
-export const probeMultiplayerServer = (url: string | undefined): Promise<boolean> =>
+export type ServerReachability = 'reachable' | 'timeout' | 'refused'
+
+export const checkMultiplayerServer = (url: string | URL): Promise<ServerReachability> =>
   new Promise((resolve) => {
-    if (url === undefined) return resolve(false)
     const socket = new WebSocket(url)
-    const settle = (reachable: boolean): void => {
+    const settle = (result: ServerReachability): void => {
       clearTimeout(timeout)
       socket.close()
-      resolve(reachable)
+      resolve(result)
     }
-    const timeout = setTimeout(() => settle(false), PROBE_TIMEOUT_MS)
-    socket.addEventListener('open', () => settle(true))
-    socket.addEventListener('error', () => settle(false))
+    const timeout = setTimeout(() => settle('timeout'), PROBE_TIMEOUT_MS)
+    socket.addEventListener('open', () => settle('reachable'))
+    socket.addEventListener('error', () => settle('refused'))
   })
+
+export const probeMultiplayerServer = async (url: string | undefined): Promise<boolean> =>
+  url !== undefined && await checkMultiplayerServer(url) === 'reachable'
 
 export type HostNetOverlay = {
   readonly openChat: () => void

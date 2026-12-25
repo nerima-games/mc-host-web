@@ -25,9 +25,9 @@ import {
   GAMEPLAY_VITALS_OWNER_ID,
   gameplayOwnerRegistrations,
   makeInMemoryWorld,
-  type EnchantedItem,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
+import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { droppedItemComponentsOf, type DroppedItemMetadata } from '../apps/web/dropped-item-metadata'
 import { DEFAULT_PLAYER_SETTINGS } from '../apps/web/settings'
 
@@ -798,7 +798,11 @@ describe('H4a player UI', () => {
   it('spawns fixed death drops, transfers metadata, clears storage metadata, restores vitals, and dirties the session', () => {
     const empty = emptyPlayerStorage()
     const inventorySlots = [...empty.inventory.slots]
-    inventorySlots[0] = Result.getOrThrow(itemStack('diamond_pickaxe', 1))
+    const pickaxe = withEnchantments(
+      Result.getOrThrow(itemStack('diamond_pickaxe', 1)),
+      [{ id: 'fortune', level: EnchantmentLevel(3) }],
+    )
+    inventorySlots[0] = pickaxe
     inventorySlots[5] = Result.getOrThrow(itemStack('stone', 4))
     const storage: PlayerStorage = {
       ...empty,
@@ -825,19 +829,6 @@ describe('H4a player UI', () => {
       ['equipment:head', 'Stale helmet name'],
       ['unrelated', 'Keep this'],
     ])
-    const enchantedItems = new Map<string, EnchantedItem>([
-      ['0', {
-        item: 'diamond_pickaxe',
-        durability: { current: 1500, max: 1561 },
-        enchantments: [{ id: 'fortune', level: EnchantmentLevel(3) }],
-      }],
-      ['equipment:head', {
-        item: 'iron_helmet',
-        durability: null,
-        enchantments: [{ id: 'protection', level: EnchantmentLevel(2) }],
-      }],
-      ['unrelated', { item: 'dirt', durability: null, enchantments: [] }],
-    ])
     const droppedItemMetadata = new Map<string, DroppedItemMetadata>([
       ['nether:existing-drop', { customName: 'Keep existing drop' }],
     ])
@@ -856,7 +847,6 @@ describe('H4a player UI', () => {
       getPlayerPosition: () => deathPosition,
       getStorageSnapshot: () => storage,
       customNames,
-      enchantedItems,
       getFramesTotal: () => 40,
       spawnDroppedItems: (drops) => {
         spawnedDrops = drops
@@ -912,9 +902,6 @@ describe('H4a player UI', () => {
       ['overworld:drop-2', { customName: 'Stone stash' }],
     ])
     expect([...customNames.entries()]).toStrictEqual([['unrelated', 'Keep this']])
-    expect([...enchantedItems.entries()]).toStrictEqual([
-      ['unrelated', { item: 'dirt', durability: null, enchantments: [] }],
-    ])
     expect(restoreEmptyStorage).toHaveBeenCalledOnce()
     expect(restoreVitals).toHaveBeenCalledOnce()
     expect(restoredVitals).toStrictEqual({

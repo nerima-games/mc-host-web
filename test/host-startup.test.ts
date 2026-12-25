@@ -1,5 +1,5 @@
 import { emptySessionFields } from './fixtures/u9-session'
-import { BlockAxis, BlockId, blockPosition, blockTypeOfId, chunkCoordOfBlock } from '@nerima-games/mc-kernel'
+import { BlockAxis, BlockId, blockPosition, blockTypeOfId, chunkCoordOfBlock, VANILLA_CRAFTING_RECIPES, type RecipeTable } from '@nerima-games/mc-kernel'
 import { blockIndex, generatedChunkSource, NoiseSeed, SEA_LEVEL, surfaceHeightAt } from '@nerima-games/mc-worldgen'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { Context, Deferred, Effect, Option, Ref, Result, Schema } from 'effect'
@@ -20,10 +20,15 @@ const DEFAULT_SEED = 20260728
 // The origin column is water and dry land is two blocks away, which keeps the search short.
 const OCEAN_ORIGIN_SEED = 7
 
-const startingFeetPosition = async (loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession'], worldSeed: number, serverSeed?: number) => {
+const startWorld = async (
+  loadedSession: Parameters<typeof initializeHostWorld>[0]['loadedSession'],
+  worldSeed: number,
+  serverSeed?: number,
+  recipeTable: RecipeTable = VANILLA_CRAFTING_RECIPES,
+) => {
   const failBoot = vi.fn()
   const initialized = await initializeHostWorld({
-    loadedSession, initialDimension: 'overworld', worldSeed, serverSeed,
+    loadedSession, initialDimension: 'overworld', worldSeed, serverSeed, recipeTable,
     runStorage: (() => Promise.resolve({ chunks: [] })) as Parameters<typeof initializeHostWorld>[0]['runStorage'],
     storageContext: {} as Parameters<typeof initializeHostWorld>[0]['storageContext'],
     droppedItemLifetime: createDroppedItemLifetimeTracker(),
@@ -33,8 +38,11 @@ const startingFeetPosition = async (loadedSession: Parameters<typeof initializeH
   }, failBoot)
   expect(failBoot).not.toHaveBeenCalled()
   if (initialized === undefined) throw new Error('the host world did not start')
-  return (await Effect.runPromise(initialized.world.player.pose)).feetPosition
+  return initialized.world
 }
+
+const startingFeetPosition = async (...start: Parameters<typeof startWorld>) =>
+  (await Effect.runPromise((await startWorld(...start)).player.pose)).feetPosition
 
 const savedState = async (
   world: Effect.Success<ReturnType<typeof makeGeneratedWorld<MobBehaviour>>>,
@@ -62,6 +70,12 @@ const blockReader = async (feet: { readonly x: number; readonly y: number; reado
 }
 
 describe('host startup', () => {
+  it('gives the world the recipes of the session', async () => {
+    const recipeTable = VANILLA_CRAFTING_RECIPES.slice(0, 1)
+    const world = await startWorld(Option.none(), OCEAN_ORIGIN_SEED, undefined, recipeTable)
+    expect(await Effect.runPromise(world.inventory.recipes)).toEqual(recipeTable)
+  })
+
   it('disables the initial passive spawn for a loaded session', async () => {
     const passiveInitialSpawnPending = Effect.runSync(Ref.make(true))
     await Effect.runPromise(restoreHostPassiveSpawn({ passiveInitialSpawnPending }, true))
@@ -220,7 +234,6 @@ describe('host save startup wiring', () => {
       statistics: Effect.succeed({ counters: {}, unlocked: [] }),
       endingSeen: () => false,
       customNames: new Map<string, string>(),
-      enchantedItems: new Map<string, unknown>(),
       deathDropDimension: () => undefined,
       respawn: () => null,
     }))

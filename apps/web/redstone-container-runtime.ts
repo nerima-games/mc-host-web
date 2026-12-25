@@ -40,7 +40,6 @@ import {
 } from '@nerima-games/mx-redstone'
 import {
   spawnDroppedItems,
-  type EnchantedItem,
   type GeneratedWorld,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
@@ -48,6 +47,7 @@ import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
 import { snapshotResidentChunks, type PersistedLeverState, type PersistedRedstoneOutput } from './session-persistence'
 import { withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
 import type { ContainerMachineStatus } from './container-machine-status'
+import { enchantedItemOf } from './enchanted-item-state'
 import { conductingRedstoneRuntime } from './entrypoints/host-redstone-conductivity'
 import type { FireDispenser } from './redstone-dispense'
 import { makeHopperCooldowns, type HopperTick } from './redstone-hopper'
@@ -134,7 +134,6 @@ export type RedstoneContainerRuntimeContext = {
   readonly fireDispenser: FireDispenser
   readonly containerMachineStatus: Pick<ContainerMachineStatus, 'recordHopper' | 'recordDispensed'>
   readonly customNames: Map<string, string>
-  readonly enchantedItems: Map<string, EnchantedItem>
   readonly droppedItemMetadata: Map<string, DroppedItemMetadata>
   readonly containerMetadataKey: (containerId: string, slot: number) => string
   readonly copyItemMetadata: (source: string, target: string) => void
@@ -308,7 +307,6 @@ export const makeRedstoneContainerRuntime = (
     markSessionDirty,
     fireDispenser,
     customNames,
-    enchantedItems,
     droppedItemMetadata,
     containerMetadataKey,
     copyItemMetadata,
@@ -645,7 +643,7 @@ export const makeRedstoneContainerRuntime = (
       const out = FACING_OFFSET[facing]
       const metadata = {
         customName: customNames.get(metadataKey),
-        enchantedItem: enchantedItems.get(metadataKey),
+        enchantedItem: enchantedItemOf(extraction.stack, extraction.stack.durability),
       }
       const spawned = yield* spawnDroppedItems(world.entities, [
           {

@@ -2,18 +2,15 @@ import { Array as Arr, Effect, Layer, Option, Result, Scope } from 'effect'
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName } from '@nerima-games/mc-save'
 import {
-  createMainMenuView,
   createOnboardingView,
-  decodeWorldNameText,
-  initialMainMenuState,
-  mainMenuViewModel,
   onboardingViewModel,
+  SCREEN_STRINGS,
   type CreateWorldRequest,
-  type MainMenuState,
-  type SavedWorld,
   type DomElement,
   type DomElementFactory,
   type QuickControlHint,
+  type UiLanguage,
+  type WorldListItem,
 } from '@nerima-games/mx-ui'
 
 import { hostStorageLayer, type HostStorage } from './host-storage'
@@ -29,10 +26,18 @@ import {
   type PlayerSettingsV1,
 } from './settings'
 import { applyDisplaySettings, createSettingsView } from './settings-view'
-import { listSessionEntries } from './session-persistence'
+import { listSessionEntries, type SessionHead } from './session-persistence'
 import { sessionLoadErrorMessage, sessionOpenFailureMessage } from './session-restoration'
 import { namespacedKey } from './storage-namespace'
 import { createSessionHref, createUniqueSessionId, sessionHref } from './session-navigation'
+import { worldExportFailureMessage } from './world-export'
+import { readWorldsOpenElsewhere, withClosedWorld, worldLocksOf } from './world-lock'
+import { worldListItems } from './world-record'
+import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypoints/host-join'
+import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
+import { createHostRecipePack } from './entrypoints/host-recipe-pack'
+import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
+import { createHostTitleScreens } from './entrypoints/host-title-screens'
 import {
   DATABASE_NAME,
   MISSING_SESSION_ERROR,
@@ -41,7 +46,7 @@ import {
 } from './platform-adapters'
 
 const QUICK_CONTROLS_DISMISSED_KEY = namespacedKey('quick-controls-dismissed')
-const MULTIPLAYER_PLAYER_KEY = namespacedKey('multiplayer-player')
+const WORLD_REMOVAL_FAILURE = { en: 'The world could not be deleted.', ja: 'ワールドを削除できませんでした。' } as const
 const QUICK_CONTROL_ACTIONS = new Set(['moveForward', 'moveBackward', 'moveLeft', 'moveRight', 'jump', 'openInventory', 'attack', 'use', 'escape'])
 
 export const playerControlHints = (bindings: PlayerSettingsV1['bindings']): {
@@ -120,6 +125,7 @@ export const installPlayerOnboarding = (context: {
 export type TitleMenuContext = {
   readonly document: Document
   readonly window: Window & typeof globalThis
+  readonly version: string
   readonly storage: HostStorage
   readonly crypto: Pick<Crypto, 'randomUUID'>
   readonly requireElement: (id: string) => HTMLElement
@@ -135,6 +141,7 @@ export type TitleMenuContext = {
     worldId: string,
     player: string,
   ) => string
+  readonly download: (blob: Blob, filename: string) => void
   readonly hot: { readonly dispose: (handler: () => void) => void } | undefined
   readonly startMusic: (
     parent: HTMLElement,
@@ -142,16 +149,20 @@ export type TitleMenuContext = {
   ) => () => void
 }
 
-export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> => {
+export type TitleMenu = { readonly changeLanguage: (language: UiLanguage) => void }
+
+export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMenu> => {
   const {
     document,
     window,
+    version,
     storage,
     crypto,
     requireElement,
     enqueueSettingsWrite,
     drainSettingsWrites,
     multiplayerRegistrationTokenKey,
+    download,
     hot,
     startMusic,
   } = context
@@ -202,8 +213,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   const listing = await Effect.runPromise(
     Effect.provide(listSessionEntries().pipe(Effect.result), storageContext),
   )
-  const sessions = Result.match(listing, {
-    onFailure: (error) => {
+  const listed = Result.match(listing, {
+    onFailure: (error): ReadonlyArray<SessionHead> => {
       titleStatus.textContent = sessionOpenFailureMessage(error)
       console.error('[mc-compose] saved worlds could not be listed', error)
       return []
@@ -245,6 +256,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
           applyDisplaySettings(document, settled.writes.applied)
           settingsView.replaceSettings(settled.writes.applied)
           if (Result.isSuccess(onboarding)) onboarding.success.render()
+          screens.refresh()
         }
         document.body.setAttribute('data-player-settings-persistence', 'error')
         const message = 'Settings could not be saved.'
@@ -257,29 +269,27 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
   // Stored heads only guarantee a non-empty session id, while WorldId also rejects
   // blank ids. Such a session cannot be opened through sessionHref either, so it is
   // left out of the list and reported rather than shown under a substituted id.
-  const [savedWorlds, invalidSessionIds] = Arr.partition(sessions, ({ sessionId, metadata }) =>
-    Result.map(WorldId.result(sessionId), (worldId): SavedWorld => ({
-      sessionId: worldId,
-      // WorldNameTextSchema is an unchecked string brand, so decoding a string cannot fail.
-      name: Result.getOrThrow(decodeWorldNameText(metadata.name)),
-    })))
+  const [openable, invalidSessionIds] = Arr.partition(listed, (session) =>
+    Result.map(WorldId.result(session.sessionId), () => session))
   for (const failure of invalidSessionIds) {
     console.error('[mc-compose] saved session has an invalid world id', failure)
   }
-  multiplayerWorld.replaceChildren(...savedWorlds.map(({ sessionId, name }) => {
-    const option = document.createElement('option')
-    option.value = sessionId
-    option.textContent = name
-    return option
-  }))
-  // A server keeps a player's inventory and position under this id, so a join reuses the last one.
-  const lastPlayer = Result.try(() => window.localStorage.getItem(MULTIPLAYER_PLAYER_KEY))
-  if (Result.isFailure(lastPlayer)) console.warn('[mc-compose] the multiplayer player id could not be read', lastPlayer.failure)
-  multiplayerPlayer.value = Result.getOrElse(lastPlayer, () => null)?.trim() || `player-${crypto.randomUUID().slice(0, 8)}`
-  multiplayerJoinButton.disabled = savedWorlds.length === 0
-  const existingIds = savedWorlds.map(({ sessionId }) => sessionId)
-  let menuState: MainMenuState = initialMainMenuState
-  let menuView: ReturnType<typeof createMainMenuView>
+  let sessions: ReadonlyArray<SessionHead> = openable
+  const savedWorlds = createHostSavedWorlds(storageContext)
+  const records = await savedWorlds.records()
+  const locks = worldLocksOf(window.navigator)
+  let openElsewhere = await readWorldsOpenElsewhere(locks)
+  const listJoinableWorlds = (): void => {
+    multiplayerWorld.replaceChildren(...sessions.map(({ sessionId, metadata }) => {
+      const option = document.createElement('option')
+      option.value = sessionId
+      option.textContent = metadata.name
+      return option
+    }))
+    multiplayerJoinButton.disabled = sessions.length === 0
+  }
+  listJoinableWorlds()
+  multiplayerPlayer.value = multiplayerPlayerId(() => window.localStorage, crypto)
   const onboardingParent = document.createElement('div')
   titleScreen.appendChild(onboardingParent)
   const reportOnboardingFailure = (failure: OnboardingPersistenceFailure): void => {
@@ -303,12 +313,16 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     controlsButton.addEventListener('click', () => onboarding.success.showControls())
     titleScreen.appendChild(controlsButton)
   }
+  const changePlayerSettings = (next: PlayerSettingsV1): void => {
+    applyDisplaySettings(document, next)
+    persistPlayerSettings(next)
+    if (Result.isSuccess(onboarding)) onboarding.success.render()
+    screens.refresh()
+  }
+  const recipePack = createHostRecipePack(document, storageContext)
   settingsView = createSettingsView(document, settingsRoot, {
-    onChange: (next) => {
-      applyDisplaySettings(document, next)
-      persistPlayerSettings(next)
-      if (Result.isSuccess(onboarding)) onboarding.success.render()
-    },
+    mountSection: recipePack.mount,
+    onChange: (next) => changePlayerSettings(next),
     onClose: () => {
       titleScreen.inert = false
     },
@@ -333,9 +347,11 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     setTitleNavigationPending(true)
     try {
       await drainSettingsWrites(settingsWrites)
+      await recipePack.settled()
       window.location.assign(href)
     } catch (error: unknown) {
       setTitleNavigationPending(false)
+      screens.reopen()
       titleStatus.textContent = 'Could not finish saving settings. Please try again.'
       console.error('[mc-compose] navigation blocked by settings persistence failure', error)
     }
@@ -381,29 +397,69 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
       console.error('[mc-compose] multiplayer registration token storage failed', error)
       return
     }
-    const remembered = Result.try(() => window.localStorage.setItem(MULTIPLAYER_PLAYER_KEY, player))
-    if (Result.isFailure(remembered)) console.error('[mc-compose] the multiplayer player id lasts for this visit only', remembered.failure)
+    remember(() => window.localStorage, MULTIPLAYER_PLAYER_KEY, player)
     void navigateAfterSettingsSaved(`${href.pathname}${href.search}`)
   })
-  const createWorld = async ({ name, mode, difficulty }: CreateWorldRequest): Promise<void> => {
+  const createWorld = async ({ name, mode, difficulty, seed, bonusChest }: CreateWorldRequest): Promise<void> => {
     titleStatus.textContent = ''
-    const sessionId = createUniqueSessionId(name, existingIds)
-    await navigateAfterSettingsSaved(createSessionHref(sessionId, { name, mode, difficulty }))
+    const sessionId = createUniqueSessionId(name, sessions.map((session) => session.sessionId), () => crypto.randomUUID())
+    await navigateAfterSettingsSaved(createSessionHref(
+      sessionId,
+      { name, mode, difficulty },
+      bonusChest === true,
+      // The first eight digits of a version 4 UUID are random.
+      seed.kind === 'fixed' ? seed.value : Number.parseInt(crypto.randomUUID().slice(0, 8), 16),
+    ))
+  }
+  const language = (): UiLanguage => playerSettingsWrites.applied.language
+  const removeWorld = async (world: WorldListItem): Promise<void> => {
+    titleStatus.textContent = ''
+    const { sessionId } = world
+    try {
+      const removed = await withClosedWorld(locks, sessionId, () => savedWorlds.remove(sessionId))
+      if (removed) sessions = sessions.filter((session) => session.sessionId !== sessionId)
+      else titleStatus.textContent = SCREEN_STRINGS['worlds.inUse'][language()]
+    } catch (error: unknown) {
+      titleStatus.textContent = WORLD_REMOVAL_FAILURE[language()]
+      console.error('[mc-compose] the world could not be removed', error)
+    }
+    listJoinableWorlds()
+    await refreshOpenElsewhere()
+  }
+  const exportWorld = async (sessionId: string): Promise<void> => {
+    titleStatus.textContent = ''
+    try {
+      const exported = await savedWorlds.exportFile(sessionId)
+      if (Option.isNone(exported)) {
+        titleStatus.textContent = MISSING_SESSION_ERROR
+        return
+      }
+      const { bytes, fileName } = exported.value
+      download(new Blob([bytes.slice()], { type: 'application/zip' }), fileName)
+      titleStatus.textContent = SCREEN_STRINGS['toast.exported'][language()].replace('{file}', () => fileName)
+    } catch (error: unknown) {
+      titleStatus.textContent = worldExportFailureMessage(error, language())
+      console.error('[mc-compose] world export failed', error)
+    }
+  }
+  const refreshOpenElsewhere = async (): Promise<void> => {
+    openElsewhere = await readWorldsOpenElsewhere(locks)
+    screens.refresh()
   }
 
-  menuView = createMainMenuView(document, menuParent, {
-    onStateChange: (state) => {
-      menuState = state
-      menuView.render(mainMenuViewModel(menuState, savedWorlds))
-      applyDisplaySettings(document, playerSettingsWrites.applied)
-    },
-    onCreateWorld: (request) => {
-      void createWorld(request)
-    },
-    onLoadWorld: ({ sessionId }) => {
-      void openSession(sessionId)
-    },
-    onOpenSettings: () => {
+  const changeLanguage = (next: UiLanguage): void =>
+    changePlayerSettings({ ...playerSettingsWrites.applied, language: next })
+  const screens = createHostTitleScreens({
+    document,
+    parent: menuParent,
+    version,
+    language,
+    worlds: () => worldListItems({ sessions, records, openElsewhere, now: Date.now(), language: language() }),
+    createWorld: (request) => { void createWorld(request) },
+    openWorld: ({ sessionId }) => { void openSession(sessionId) },
+    removeWorld: (world) => { void removeWorld(world) },
+    exportWorld: ({ sessionId }) => { void exportWorld(sessionId) },
+    openSettings: () => {
       const returnFocus = document.activeElement instanceof window.HTMLElement
         ? document.activeElement
         : menuParent
@@ -411,18 +467,36 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
       titleScreen.inert = true
       settingsView.open(playerSettingsWrites.applied, returnFocus)
     },
+    showHelp: () => {
+      if (Result.isFailure(onboarding)) return reportOnboardingFailure(onboarding.failure)
+      onboarding.success.showControls()
+      onboardingParent.scrollIntoView({ block: 'start' })
+    },
+    changeLanguage,
+    localize: () => applyDisplaySettings(document, playerSettingsWrites.applied),
+    pageUrl: () => window.location.href,
+    getStorage: () => window.localStorage,
+    crypto,
+    checkServer: checkMultiplayerServer,
+    navigate: (href) => { void navigateAfterSettingsSaved(href) },
   })
-  menuView.render(mainMenuViewModel(menuState, savedWorlds))
+  const handleWindowFocus = (): void => { void refreshOpenElsewhere() }
+  window.addEventListener('focus', handleWindowFocus)
   applyDisplaySettings(document, playerSettingsWrites.applied)
   const handleTitlePageHide = (event: PageTransitionEvent): void => {
-    if (!event.persisted) settingsView.dispose()
+    if (event.persisted) return
+    screens.dispose()
+    settingsView.dispose()
   }
   window.addEventListener('pagehide', handleTitlePageHide)
   const stopMusic = startMusic(titleScreen, () => playerSettingsWrites.applied)
   hot?.dispose(() => {
     stopMusic()
     window.removeEventListener('pagehide', handleTitlePageHide)
+    window.removeEventListener('focus', handleWindowFocus)
+    screens.dispose()
     settingsView.dispose()
   })
   document.body.setAttribute('data-mc-compose-boot', 'running')
+  return { changeLanguage }
 }
