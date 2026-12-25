@@ -26,14 +26,16 @@ if (!Number.isInteger(DURATION_MS) || DURATION_MS <= 0 || !Number.isInteger(SEED
   throw new Error('S16_DURATION_MS must be a positive integer and S16_SEED an integer')
 }
 
+type Position = { readonly x: number; readonly y: number; readonly z: number }
+
 type Snapshot = {
-  readonly pose: { readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number } }
+  readonly pose: { readonly feetPosition: Position }
   readonly dimension: string
   readonly dead: boolean
   readonly vitals: { readonly healthPoints: number; readonly hunger: number; readonly totalExperience: number }
   readonly inventory: { readonly slots: ReadonlyArray<unknown>; readonly equipment: unknown }
   readonly containerStorage: unknown
-  readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number }>
+  readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
 }
 
 type Terrain = {
@@ -90,6 +92,13 @@ const appeared = (before: Map<string, number>, after: Map<string, number>, canCr
   return gained.length > 0 && !(canCraft && spent)
     ? gained.map(([item, count]) => `${item} ${String(before.get(item) ?? 0)} -> ${String(count)}`).join(', ')
     : undefined
+}
+
+/** Where the player and every dropped item are, to tell where an item came from. */
+const whereabouts = ({ pose, entities }: Snapshot): string => {
+  const at = ({ x, y, z }: Position): string => [x, y, z].map((value) => value.toFixed(1)).join(',')
+  const lying = entities.flatMap(({ item, feetPosition }) => item === undefined ? [] : [`${item} at ${at(feetPosition)}`])
+  return `player at ${at(pose.feetPosition)}; on the ground: ${lying.join('; ') || 'nothing'}`
 }
 
 /** Samples the read-only snapshot once per animation frame, one read in flight at a time. */
@@ -182,6 +191,22 @@ const holdKey = (name: string, ...keys: string[]): Operation => ({
   },
 })
 
+const clickInventory = async (page: Page, next: () => number): Promise<void> => {
+  await page.keyboard.press('KeyE')
+  // The HUD hotbar has slots too, under the canvas: click only the open screen.
+  const inventory = page.locator('#inventory-root')
+  await expect(inventory).toBeVisible()
+  // An empty crafting output is disabled, and a click can disable a slot: choose again each time.
+  const slots = inventory.locator('[data-slot-index]:visible:enabled')
+  for (let click = 0; click < 4; click += 1) {
+    const total = await slots.count()
+    if (total === 0) break
+    await slots.nth(Math.floor(next() * total)).click({ button: next() < 0.3 ? 'right' : 'left', timeout: 2_000 })
+  }
+  await page.keyboard.press('KeyE')
+  await expect(inventory).toBeHidden()
+}
+
 const OPERATIONS: ReadonlyArray<Operation> = [
   holdKey('forward', 'KeyW'),
   holdKey('back', 'KeyS'),
@@ -239,19 +264,12 @@ const OPERATIONS: ReadonlyArray<Operation> = [
     mines: false,
     consumes: 0,
     run: async (page, next) => {
-      await page.keyboard.press('KeyE')
-      // The HUD hotbar has slots too, under the canvas: click only the open screen.
-      const inventory = page.locator('#inventory-root')
-      await expect(inventory).toBeVisible()
-      // An empty crafting output is disabled, and a click can disable a slot: choose again each time.
-      const slots = inventory.locator('[data-slot-index]:visible:enabled')
-      for (let click = 0; click < 4; click += 1) {
-        const total = await slots.count()
-        if (total === 0) break
-        await slots.nth(Math.floor(next() * total)).click({ button: next() < 0.3 ? 'right' : 'left', timeout: 2_000 })
+      try {
+        await clickInventory(page, next)
+      } catch (error) {
+        // A death closes the screen under the click; the next operation starts from the respawn.
+        if (!(await observe<Snapshot>(page, 'gameplay.snapshot')).dead) throw error
       }
-      await page.keyboard.press('KeyE')
-      await expect(inventory).toBeHidden()
     },
   },
 ]
@@ -358,7 +376,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
       const crafts = operation.name === 'inventory clicks'
       // Drops from a broken block or a killed mob can land one operation later.
       const gained = operation.mines || minedSinceCheck ? undefined : appeared(held(previous), held(current), crafts)
-      if (gained !== undefined) violations.push(`step ${String(step)} (${operation.name}): items appeared: ${gained}`)
+      if (gained !== undefined) violations.push(`step ${String(step)} (${operation.name}): items appeared: ${gained} (${whereabouts(current)})`)
       const lost = current.dead
         ? undefined
         : vanished(carried(previous), carried(current), operation.consumes + consumedSinceCheck, crafts)
