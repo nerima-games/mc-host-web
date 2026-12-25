@@ -250,7 +250,7 @@ test.describe('t3/X-13 block light', () => {
     })
   }
 
-  test('t3/X-13 the roster of light sources is not empty', { tag: '@catalog:t3/X-13' }, () => {
+  test('the roster of light sources is not empty', () => {
     expect(EMITTERS.map(({ block }) => block)).toEqual(expect.arrayContaining(['torch', 'glowstone', 'lava', 'redstone_torch']))
   })
 
