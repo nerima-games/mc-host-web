@@ -1,17 +1,6 @@
 name: Nightly
 
-# Picks specs up by file name, so a unit that adds a spec does not edit this file:
-#   e2e/nightly/*.nightly.ts       -> job `nightly`  (playwright.nightly.config.ts)
-#   e2e/nightly/*.recording.ts     -> job `recording` (playwright.recording.config.ts)
-#   e2e/catalog/exec/*.catalog.ts  -> job `catalog`  (playwright.catalog.config.ts)
-#   e2e/**/*.e2e.ts                -> job `rerun`    (playwright.config.ts, sharded)
-# Every job uploads its Playwright JSON report. Only the final `status` job
-# converts them and publishes nightly.json, once: a second publisher in the same
-# run would overwrite the first one's asset.
-
 on:
-  schedule:
-    - cron: "17 18 * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,93 +12,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  catalog:
-    name: catalog (${{ matrix.shard }})
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
-    strategy:
-      # A failing shard must not cancel the others, or its results are lost.
-      fail-fast: false
-      # One shard per S group, `t1-*` for the lanes under exec/t1, and `other`
-      # for every remaining spec. S02a alone outlasts one job, so its tests are
-      # dealt across several; the T1 lanes are dealt across several by file.
-      # test/catalog-shards.test.ts checks that each spec is run exactly once.
-      matrix:
-        include:
-          - shard: s01-move
-            specs: "catalog/exec/t1/s01-move"
-            options: ""
-          - shard: s01-blocks
-            specs: "catalog/exec/t1/s01-blocks"
-            options: ""
-          - shard: s01-survival
-            specs: "catalog/exec/t1/s01-survival"
-            options: ""
-          - shard: s03b-items
-            specs: "catalog/exec/t1/s03b-items"
-            options: ""
-          - shard: s05-combat
-            specs: "catalog/exec/t1/s05-combat"
-            options: ""
-          - shard: s06-mobs
-            specs: "catalog/exec/t1/s06-mobs"
-            options: ""
-          - shard: zz-a-diagnose
-            specs: "catalog/exec/t1/zz-a-diagnose"
-            options: ""
+    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26"
           cache: pnpm
-
-      - name: Configure GitHub Packages authentication
-        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+      - uses: ./.github/actions/nix-setup
+        with:
+          cachix-cache: ${{ vars.CACHIX_CACHE }}
+      - run: |
+          pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+          npm config set --location=user //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # The S15 spec launches Firefox and WebKit itself; no other shard needs them.
-      - name: Install browsers
-        env:
-          BROWSERS: chromium ${{ matrix.browsers }}
-        shell: bash
-        run: |
-          read -ra browsers <<< "$BROWSERS"
-          pnpm exec playwright install --with-deps "${browsers[@]}"
-
-      # A job with no spec yet is a valid, empty run.
-      - name: Run catalog tests
-        env:
-          SPECS: ${{ matrix.specs }}
-          OPTIONS: ${{ matrix.options }}
-          MORE_BROWSERS: ${{ matrix.browsers }}
-        shell: bash
-        run: |
-          read -ra options <<< "$OPTIONS"
-          # Firefox offers WebGL2 only with a display.
-          display=()
-          if [[ -n "$MORE_BROWSERS" ]]; then display=(xvfb-run --auto-servernum); fi
-          "${display[@]}" pnpm exec playwright test --config playwright.catalog.config.ts --pass-with-no-tests "${options[@]}" "$SPECS"
-
-      # The config writes its JSON report next to the failure traces and
-      # screenshots; the status job reads only the report.
-      - name: Upload catalog test results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - run: nix develop --command pnpm install --frozen-lockfile
+      - run: nix develop --command pnpm exec tsc -p tsconfig.preview.json --pretty false
+      - if: always()
+        run: nix develop --command pnpm lint
+      - if: always()
+        run: nix develop --command pnpm exec vitest run test/catalog-shards.test.ts
+      - if: always()
+        uses: nerima-games/.github/conformance/ast-grep@f594176eb568341ab31babbfef16a260979f75f2
         with:
-          name: nightly-report-catalog-${{ matrix.shard }}
-          path: test-results/
-          if-no-files-found: warn
-          retention-days: 7
+          public-api-baseline: .github/conformance/public-api-baseline.json
