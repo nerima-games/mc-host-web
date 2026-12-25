@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
-import { changedPixels, give, NOON, readPixels, setTime, spawnAhead, standOnStage, startStage } from '../helpers/entity-stage'
+import { changedPixels, give, lookOnStage, NOON, readPixels, setTime, spawnAhead, standOnStage, startStage } from '../helpers/entity-stage'
 import { untilStill } from '../helpers/entities'
 import { callQa } from '../helpers/qa'
 import { refusePointerLock } from '../helpers/session'
@@ -46,10 +46,9 @@ test('a dropped item, an arrow and an eye of ender are drawn differently, and th
   await setTime(page, NOON)
 
   // Every lane has the same floor in the same place on screen, so only the entity differs.
-  const standIn = (lane: number, target: typeof TARGET): Promise<void> =>
-    standOnStage(page, { x: chunk.x + lane, z: chunk.z + 11 }, DISTANCE + 2, target)
+  const cellOf = (lane: number): { readonly x: number; readonly z: number } => ({ x: chunk.x + lane, z: chunk.z + 11 })
   const drawnIn = async (lane: number, place: () => Promise<void>): Promise<ReadonlyArray<number>> => {
-    await standIn(lane, TARGET)
+    await standOnStage(page, cellOf(lane), DISTANCE + 2, TARGET)
     const floor = await centre(page)
     await place()
     await expect.poll(async () => changedPixels(floor, await centre(page))).toBeGreaterThan(DRAWN_PIXELS)
@@ -59,9 +58,9 @@ test('a dropped item, an arrow and an eye of ender are drawn differently, and th
   const arrow = await drawnIn(2, () => spawnAhead(page, 'arrow', DISTANCE))
   const eye = await drawnIn(7, () => spawnAhead(page, 'eye_of_ender', DISTANCE))
   const item = await drawnIn(12, async () => {
-    await standIn(12, THROW_TARGET)
+    await lookOnStage(page, cellOf(12), THROW_TARGET)
     await throwDiamond(page)
-    await standIn(12, TARGET)
+    await lookOnStage(page, cellOf(12), TARGET)
   })
   expect(changedPixels(arrow, eye)).toBeGreaterThan(DRAWN_PIXELS)
   expect(changedPixels(eye, item)).toBeGreaterThan(DRAWN_PIXELS)
