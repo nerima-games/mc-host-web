@@ -52,21 +52,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: s01-blocks
-            specs: "catalog/exec/t1/(zz-inv-)?s01-blocks"
-            options: "--retries=0 --grep=E-02|E-12|E-15"
-          - shard: s03b-items
-            specs: "catalog/exec/t1/(zz-inv-)?s03b-items"
-            options: "--retries=0 --grep=F-04"
-          - shard: s05-combat
-            specs: "catalog/exec/t1/(zz-inv-)?s05-combat"
-            options: "--retries=0 --grep=I-03"
-          - shard: s01-survival
-            specs: "catalog/exec/t1/(zz-inv-)?s01-survival"
-            options: "--retries=0 --grep=H-02|H-07|H-09|H-11"
-          - shard: s01-move
-            specs: "catalog/exec/t1/(zz-inv-)?s01-move"
-            options: "--retries=0 --grep=D-05|D-08|D-10"
+          - shard: s06-mobs
+            specs: "catalog/exec/t1/s06-mobs"
+            options: "--retries=0 --grep=J-02|J-06|J-08|J-10|J-11|J-12|J-13"
+          - shard: s06-mobs-inv
+            specs: "catalog/exec/t1/zz-inv-s06-mobs"
+            options: "--retries=0 --grep=INVERTED.J-(06|08|10|11|12|13)"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

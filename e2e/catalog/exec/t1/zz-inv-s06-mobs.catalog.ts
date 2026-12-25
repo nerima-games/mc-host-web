@@ -10,7 +10,7 @@ import { anglesTo, ensurePointerLock } from '../../../drivers/navigate'
 import { observe } from '../../../drivers/observe'
 import { readFixture } from '../../../helpers/open-fixture'
 import { waitForSimulationProgress } from '../../../helpers/simulation-wait'
-import { test } from '../../cases/measured'
+import { annotateQaStateChanges, test } from '../../cases/measured'
 import { readSave } from '../read-save'
 import { openScene } from '../save-fixture'
 import { waitForWorld } from '../sky-scene'
@@ -43,6 +43,7 @@ type Snapshot = {
   readonly vitals: { readonly healthPoints: number }
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
   readonly entities: ReadonlyArray<Mob>
+  readonly projectiles: ReadonlyArray<{ readonly id: string; readonly state: string; readonly position: Vec; readonly velocity: Vec }>
 }
 type Sample = { readonly secs: number; readonly player: Vec; readonly health: number; readonly mobs: ReadonlyArray<Mob> }
 type Dimension = 'overworld' | 'nether' | 'end'
@@ -300,6 +301,7 @@ test('plain far hostile mobs go away, near ones and animals stay', {}, async ({ 
   })
   const left = ({ entities }: Snapshot, name: string): number => entities.filter(({ id }) => id.startsWith(name)).length
   const early = await advance(page, 5)
+  expect.soft(left(early, 'zombie-'), 'zombies 48 blocks away at first').toBe(8)
   expect.soft(left(early, 'gone-zombie'), 'a zombie 140 blocks away').toBe(0)
   expect.soft(left(early, 'gone-cow'), 'a cow 140 blocks away').toBe(1)
   // Past 32 blocks and 30 seconds a mob goes with a chance of 1 in 800 a tick: six of eight take about 85 seconds.
@@ -391,6 +393,7 @@ test('plain an enderman teleports when it is looked at and when it is in water',
     return longestStep(pathOf(samples, 'enderman'))
   }
   const ignored = await steps({ blocks: ARENA, mobs: [enderman], yaw: Math.PI }, 10)
+  const beside = await steps({ blocks: ARENA, mobs: [near], yaw: Math.PI }, 10)
   const watched = await steps({ blocks: ARENA, mobs: [near], ...eyes }, 20)
   const pool = [
     ...ARENA.filter(([x, , z]) => x < 7 || x > 9 || z < -3 || z > -1),
@@ -399,6 +402,7 @@ test('plain an enderman teleports when it is looked at and when it is in water',
   ]
   const wet = await steps({ blocks: pool, mobs: [{ ...enderman, at: { ...enderman.at, y: GROUND - 1 } }], yaw: Math.PI }, 10)
   expect.soft(ignored, 'left alone: its longest step').toBeLessThan(2)
+  expect.soft(beside, 'three blocks away and not looked at: its longest step').toBeLessThan(2)
   expect.soft(watched, 'looked in the eyes: its longest step').toBeGreaterThan(4)
   expect.soft(wet, 'in water: its longest step').toBeGreaterThan(4)
 })
@@ -451,6 +455,34 @@ test('INVERTED J-08 a shulker shoots at the player', {}, async ({ page }) => {
   expect(awayAtFirstLoss(samples, 'shulker'), 'the distance it did so from').toBeLessThan(4)
 })
 
+/**
+ * Whether an arrow in flight met a shulker during `secs` simulated seconds: it was gone or turned back where its
+ * way led into the shulker. A shell may throw an arrow back without a scratch, so the health alone does not tell.
+ */
+const arrowMeets = (page: Page, shulker: Vec, secs: number): Promise<boolean> =>
+  page.evaluate(async ({ at, span }) => {
+    const leadsInto = (from: Vec, velocity: Vec): boolean => Array.from({ length: 21 }, (_, index) => index * 0.005).some((later) =>
+      Math.abs(from.x + velocity.x * later - at.x) < 0.8
+      && Math.abs(from.z + velocity.z * later - at.z) < 0.8
+      && Math.abs(from.y + velocity.y * later - at.y - 0.5) < 0.8)
+    let first: number | undefined
+    let last: Snapshot['projectiles'][number] | undefined
+    for (;;) {
+      const result = await window.__NERIMA_GAMES_QA__!.dispatch('gameplay', 'snapshot', null)
+      if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
+      const { environmentalContact, projectiles } = result.value as Snapshot
+      const seen = last
+      const now = seen === undefined ? projectiles.find(({ state }) => state === 'flying') : projectiles.find(({ id }) => id === seen.id)
+      if (seen !== undefined && leadsInto(seen.position, seen.velocity)
+        && (now === undefined || now.velocity.x * seen.velocity.x + now.velocity.z * seen.velocity.z < 0)) return true
+      if (seen !== undefined && now?.state !== 'flying') return false
+      last = now
+      first ??= environmentalContact.simulationElapsedSecs
+      if (environmentalContact.simulationElapsedSecs >= first + span) return false
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
+    }
+  }, { at: shulker, span: secs })
+
 test('plain a closed shell takes less from the same arrow than an open one', {}, async ({ page }) => {
   const shot = async (away: number, shell: string): Promise<number> => {
     await open(page, {
@@ -465,17 +497,21 @@ test('plain a closed shell takes less from the same arrow than an open one', {},
       await advance(page, 1.3)
       await aimAt(page, 'shulker', above)
       const before = await snapshot(page)
-      expect(before.entities.find(({ id }) => id === 'shulker')?.behaviour?.shulker?.shell._tag, `the shell from ${String(away)} blocks`).toBe(shell)
+      const shulker = before.entities.find(({ id }) => id === 'shulker')
+      expect(shulker?.behaviour?.shulker?.shell._tag, `the shell from ${String(away)} blocks`).toBe(shell)
+      const meets = arrowMeets(page, shulker!.feetPosition, 1.5)
       await page.mouse.up({ button: 'right' })
-      const after = await advance(page, 1.5)
-      const health = (value: Snapshot): number => value.entities.find(({ id }) => id === 'shulker')?.healthPoints ?? 0
-      if (health(after) < health(before)) return health(before) - health(after)
+      const met = await meets
+      const after = await advance(page, 0.5)
+      const lost = shulker!.healthPoints - (after.entities.find(({ id }) => id === 'shulker')?.healthPoints ?? 0)
+      if (met || lost > 0) return lost
     }
-    throw new Error(`no arrow hit the shulker from ${String(away)} blocks`)
+    throw new Error(`no arrow met the shulker from ${String(away)} blocks`)
   }
   // It opens for a player nearer than sixteen blocks.
   const opened = await shot(12, 'Open')
   const closed = await shot(19, 'Closed')
+  expect(opened, 'the damage to an open shulker').toBeGreaterThan(0)
   expect(closed, `${String(closed)} closed, ${String(opened)} open`).toBeLessThan(opened * 0.7)
 })
 
@@ -574,8 +610,9 @@ const useOn = async (page: Page, item: ItemType, kind: string, middle: number, h
 test('INVERTED J-10 shears take the wool of a sheep', {}, async ({ page }) => {
   const after = await useOn(page, 'shears', 'sheep', 0.65, 8)
   const lying = after.entities.some((entity) => entity.kind === 'dropped_item' && entity.item === 'wool')
-  expect(lying || countOf(after, 'wool') > 0, 'wool').toBe(false)
+  expect(lying || countOf(after, 'wool') > 0, 'wool').toBe(true)
   expect(after.entities.find(({ id }) => id === 'animal')?.healthPoints, 'the sheep is not hurt').toBe(8)
+  expect(after.entities.find(({ id }) => id === 'animal')?.behaviour?.behaviour?.animal?.sheared, 'the sheep has no wool left').not.toBe(true)
 })
 
 test('plain a bucket takes the milk of a cow', {}, async ({ page }) => {
@@ -599,6 +636,8 @@ const keepWays = async (page: Page, info: TestInfo, ways: ReadonlyArray<{ readon
       ${view(0, above, ({ x }) => x)}${view(24, side, ({ y }) => GROUND - y + 1)}</svg>`
   })
   await page.setViewportSize({ width: 610 * ways.length, height: 560 })
+  // A blank page has no storage to read the count of QA commands from, and a passing test needs that count.
+  await annotateQaStateChanges([page], info.annotations)
   await page.goto('about:blank')
   await page.setContent(`<body style="margin:0;background:#fff">${panels.join('')}</body>`)
   await info.attach('J-11-ways', { body: await page.screenshot(), contentType: 'image/png' })
@@ -645,21 +684,26 @@ test('INVERTED J-11 a zombie finds its way over steps, through water and past a 
 test('INVERTED J-12 the morning sun burns a zombie, but not under a roof or in water', {}, async ({ page }) => {
   const cell = (x: number): Placed[] => walls([x - 1, x + 1], [GROUND, GROUND + 2], [2, 4], 'stone')
   const at = (x: number): Vec => ({ x: x + 0.5, y: GROUND, z: 3.5 })
-  await open(page, {
+  const stage = (ticks: number): Stage => ({
     blocks: [
       ...ARENA, ...cell(2), ...cell(8), ...cell(14),
       [8, GROUND + 2, 3, 'stone'],
       ...box([14, 14], [GROUND, GROUND + 1], [3, 3], 'water'),
     ],
     from: { ...CENTRE, z: 14.5 },
-    ticks: MORNING,
+    ticks,
     mobs: [['open', 2], ['roof', 8], ['water', 14]].map(([id, x]) => ({ id: String(id), kind: 'zombie', at: at(Number(x)), health: 20 })),
   })
-  const after = await advance(page, 10)
-  const health = (id: string): number => after.entities.find((mob) => mob.id === id)?.healthPoints ?? 0
-  expect.soft(health('open'), 'under the sky').toBe(20)
+  const healthAfter = async (ticks: number): Promise<(id: string) => number> => {
+    await open(page, stage(ticks))
+    const { entities } = await advance(page, 10)
+    return (id) => entities.find((mob) => mob.id === id)?.healthPoints ?? 0
+  }
+  const health = await healthAfter(MORNING)
+  expect.soft(health('open'), 'under the sky').toBeLessThan(20)
   expect.soft(health('roof'), 'under a roof').toBe(20)
   expect.soft(health('water'), 'in water').toBe(20)
+  expect.soft((await healthAfter(MIDNIGHT))('open'), 'at night').toBeLessThan(20)
 })
 
 test('INVERTED J-13 a squid swims, a bat flies and a bee flies and stings back', {}, async ({ page }) => {
@@ -671,7 +715,7 @@ test('INVERTED J-13 a squid swims, a bat flies and a bee flies and stings back',
   // Mobs move only in loaded chunks, and one chunk around the player is loaded.
   await open(page, { blocks: pool, ticks: NOON, from: { ...CENTRE, z: 14.5 }, mobs: [{ id: 'squid', kind: 'squid', at: { x: 8.5, y: GROUND + 1.5, z: -0.5 }, health: 10 }] })
   const squid = pathOf(await record(page, 12), 'squid')
-  expect.soft(reachOf(squid), 'how far the squid swam').toBeLessThan(1)
+  expect.soft(reachOf(squid), 'how far the squid swam').toBeGreaterThan(1)
   expect.soft(squid.every(({ x, y, z }) => x > 4 && x < 13 && z > -5 && z < 4 && y < GROUND + 4), 'the squid stays in the water').toBe(true)
 
   await open(page, { blocks: ARENA, from: { ...CENTRE, z: 20.5 }, mobs: [{ id: 'bat', kind: 'bat', at: { x: 8.5, y: GROUND + 5, z: 2.5 }, health: 6 }] })
@@ -682,6 +726,7 @@ test('INVERTED J-13 a squid swims, a bat flies and a bee flies and stings back',
   await open(page, { blocks: ARENA, ticks: NOON, from: { ...CENTRE, z: 14.5 }, mobs: [{ id: 'bee', kind: 'bee', at: { x: 8.5, y: GROUND + 3, z: 4.5 }, health: 10 }] })
   const free = pathOf(await record(page, 12), 'bee')
   expect.soft(reachOf(free), 'how far the bee flew').toBeGreaterThan(1)
+  expect.soft(free.at(-1)?.y ?? 0, 'the bee is in the air').toBeLessThan(GROUND + 0.5)
 
   await open(page, { blocks: POCKET, ticks: NOON, from: BEFORE_CELL, yaw: AWAY, mobs: [{ id: 'bee', kind: 'bee', at: { ...CELL, y: GROUND + 0.6 }, health: 10 }] })
   await ensurePointerLock(page)
