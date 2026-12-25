@@ -42,8 +42,8 @@ const gate = config.projects ?? []
 const engine = (name: string, use: Use): NonNullable<PlaywrightTestConfig['projects']> => gate.map((project) => ({
   ...project,
   name: (project.name ?? '').replace(/^chromium/, name),
-  // Probe only: exactly the tests that the real branch would leave out.
-  grep: chromiumOnly,
+  // Probe only: the spec is named on the command line.
+  grep: chromiumOnly.length > 0 ? /./ : /$^/,
   use: project.use?.baseURL === undefined ? use : { ...use, baseURL: project.use.baseURL },
 }))
 

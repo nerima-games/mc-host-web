@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  g22-chromium-only:
+  g22-cause:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -30,10 +30,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=firefox-webgl --project=firefox-debug --project=webkit-webgl --project=webkit-debug --retries=0
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts g22-cause --project=chromium-debug --project=firefox-debug --project=webkit-debug --retries=0
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-g22-chromium-only
+          name: probe-g22-cause
           path: test-results/
           retention-days: 7
