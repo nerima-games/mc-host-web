@@ -6,6 +6,7 @@ import { lookUntilReady, offsetOf } from '../perf/scenarios'
 import { E2E_PERF_DEBUG_BASE_URL } from '../playwright.config'
 import { test } from './catalog/cases/measured'
 import { startGameSession } from './helpers/session'
+import { supplyWebKitMovement } from './helpers/webkit-movement'
 
 // In Chromium, pointer lock needs the full browser, as in the real-input project. The other engines have no such channel.
 test.use({
@@ -40,10 +41,11 @@ const makeLookAround = (page: Page): (() => Promise<void>) => {
 
 test('every column in view distance is ready after each 200-block teleport', {
   tag: ['@ledger:performance/teleport-readiness'],
-}, async ({ page }, testInfo) => {
+}, async ({ page, browserName }, testInfo) => {
   test.setTimeout((DIRECTIONS.length + 2) * RING_LIMIT_MS)
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(`${error.name}: ${error.message}`))
+  await supplyWebKitMovement(page, browserName)
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const canvas = page.locator('#game-canvas')

@@ -34,6 +34,7 @@ const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, 
 // Playwright matches against the project, the file, the describe blocks, the title and the tags, in that order.
 const chromiumOnly = CHROMIUM_ONLY.map(({ file, title }) => new RegExp(` ${literally(file)} ${literally(title)}( @|$)`))
 
+const headless = process.env['DISPLAY'] === undefined
 const gate = config.projects ?? []
 
 /** The gate's projects, with what each selects and leaves out, in another engine. */
@@ -56,9 +57,10 @@ const matrix: ReturnType<typeof defineConfig> = defineConfig({
     ...engine('firefox', {
       ...devices['Desktop Firefox'],
       // On Linux, Firefox refuses WebGL2 without a display, so it opens a window where there is one.
-      launchOptions: { args: [], headless: process.env['DISPLAY'] === undefined, firefoxUserPrefs: { 'media.volume_scale': '0.0' } },
+      launchOptions: { args: [], headless, firefoxUserPrefs: { 'media.volume_scale': '0.0' } },
     }),
-    ...engine('webkit', { ...devices['Desktop Safari'], launchOptions: { args: [] } }),
+    // Without a window, WebKit refuses pointer lock: it says that the window has no focus.
+    ...engine('webkit', { ...devices['Desktop Safari'], launchOptions: { args: [], headless } }),
   ],
 })
 
