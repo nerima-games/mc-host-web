@@ -85,11 +85,11 @@ import {
   type MobBehaviour,
   type WeatherState,
 } from '@nerima-games/mx-gameplay'
-import { enchantedItemWithLevels } from './enchanted-item-state'
+import { enchantedItemWithLevels, withEnchantments } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
 import { namespacedKey } from './storage-namespace'
-import type { OwnerBackedWorld } from './owner-backed-services'
+import type { OwnerBackedWorld, UpdatePlayerStorage } from './owner-backed-services'
 import {
   initialSleepRuntimeState,
   enterSleep,
@@ -269,7 +269,6 @@ export type MultiplayerClientContext = {
     anvilStatus: string
     enchantingStatus: string
     readonly customNames: Map<string, string>
-    readonly enchantedItems: Map<string, EnchantedItem>
     eyeOfEnderRuntimeState: ReturnType<typeof initialEyeOfEnderRuntimeState>
     sleepRuntimeState: ReturnType<typeof initialSleepRuntimeState>
     witherRevision: number
@@ -312,6 +311,7 @@ export type MultiplayerClientContext = {
     /** Runs `work` at the next frame boundary, for DOM events that read the world. */
     readonly deferToFrameBoundary: (work: () => void) => void
     readonly world: Pick<OwnerBackedWorld, 'inventory' | 'vitals'>
+    readonly updatePlayerStorage: UpdatePlayerStorage
     readonly gameplayState: GameplayFrameState
     /** The gameplay owners' commit services; server deltas for owner state are committed through them. */
     readonly gameplayCommit: GameplayCommitServices
@@ -839,6 +839,18 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   const { commandIdFor, requestIdFor } = makeMultiplayerCommandIds(multiplayerCommandSessionId, CommandId.make)
 
   let multiplayerRevision = 0
+  // The server sends inventory stacks without their enchantments, which arrive in a message of their own.
+  let serverEnchantments: ReadonlyMap<number, EnchantedItem> = new Map()
+  const withServerEnchantments = (storage: PlayerStorage, enchanted = serverEnchantments): PlayerStorage => ({
+    ...storage,
+    inventory: {
+      slots: storage.inventory.slots.map((stack, slot) => {
+        if (stack === undefined) return undefined
+        const item = enchanted.get(slot)
+        return withEnchantments(stack, item?.item === stack.item ? item.enchantments : [])
+      }),
+    },
+  })
   let nextVitalsCommand = 0
   let nextEntityCommand = 0
   let nextFacilityCommand = 0
@@ -1601,10 +1613,15 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         reportServerStateFailure(invalidServerState('enchantments')(items.failure))
         continue
       }
+      const enchanted = new Map(items.success.map(({ slot, item }) => [slot, item]))
+      const applied = clientContext.services.updatePlayerStorage((storage) => withServerEnchantments(storage, enchanted))
+      if (Result.isFailure(applied)) {
+        reportServerStateFailure(new ServerStateNotApplied({ what: 'inventory', failure: applied.failure }))
+        continue
+      }
+      serverEnchantments = enchanted
       multiplayerRevision = Math.max(multiplayerRevision, message.revision)
       clientContext.state.enchantmentSeed = message.seed
-      for (const key of [...clientContext.state.enchantedItems.keys()]) if (/^\d+$/u.test(key)) clientContext.state.enchantedItems.delete(key)
-      for (const { slot, item } of items.success) clientContext.state.enchantedItems.set(String(slot), item)
       clientContext.callbacks.renderPlayerUi()
     }
   }
@@ -1743,7 +1760,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   const applyNetworkInventory = (inventory: DecodedInventory): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
-      yield* appliedAs('inventory', clientContext.services.world.inventory.restoreStorage(inventory.storage))
+      yield* appliedAs('inventory', clientContext.services.world.inventory.restoreStorage(withServerEnchantments(inventory.storage)))
       clientContext.state.selectedHotbarIndex = inventory.selectedSlot
     })
 
