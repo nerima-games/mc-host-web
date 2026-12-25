@@ -37,6 +37,7 @@ import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypo
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
 import { createHostRecipePack } from './entrypoints/host-recipe-pack'
 import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
+import { readStorageUsage, requestPersistentStorage } from './entrypoints/host-storage-usage'
 import { createHostTitleScreens } from './entrypoints/host-title-screens'
 import {
   DATABASE_NAME,
@@ -345,10 +346,11 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     }
   }
 
-  const navigateAfterSettingsSaved = async (href: string): Promise<void> => {
+  const navigateAfterSettingsSaved = async (href: string, prepare: () => Promise<void> = async () => {}): Promise<void> => {
     if (titleNavigationPending) return
     setTitleNavigationPending(true)
     try {
+      await prepare()
       await drainSettingsWrites(settingsWrites)
       await recipePack.settled()
       window.location.assign(href)
@@ -412,7 +414,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
       bonusChest === true,
       // The first eight digits of a version 4 UUID are random.
       seed.kind === 'fixed' ? seed.value : Number.parseInt(crypto.randomUUID().slice(0, 8), 16),
-    ))
+    ), () => requestPersistentStorage(window.navigator.storage))
   }
   const language = (): UiLanguage => playerSettingsWrites.applied.language
   const removeWorld = async (world: WorldListItem): Promise<void> => {
@@ -460,7 +462,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     worlds: () => worldListItems({ sessions, records, openElsewhere, now: Date.now(), language: language() }),
     createWorld: (request) => { void createWorld(request) },
     openWorld: ({ sessionId }) => { void openSession(sessionId) },
-    removeWorld: (world) => { void removeWorld(world) },
+    removeWorld,
+    storageUsage: () => readStorageUsage(window.navigator.storage, savedWorlds.bytes),
     exportWorld: ({ sessionId }) => { void exportWorld(sessionId) },
     openSettings: () => {
       const returnFocus = document.activeElement instanceof window.HTMLElement
