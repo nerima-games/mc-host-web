@@ -11,8 +11,6 @@ describe('host redstone state', () => {
     const state = createHostRedstoneState(Option.none())
 
     expect(state.leverStates.size).toBe(0)
-    expect(state.observerInputs.size).toBe(0)
-    expect(state.observerPulses.size).toBe(0)
     expect(state.poweredRails.size).toBe(0)
     expect(state.pressurePlateOccupancy.size).toBe(0)
     expect(state.redstoneLampTransitionLog.size).toBe(0)

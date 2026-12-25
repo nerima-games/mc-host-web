@@ -28,7 +28,6 @@ type FrameInputFixtureOptions = {
   readonly escapePressed?: boolean
   readonly previousSecs?: number
   readonly simulationElapsedSecs?: number
-  readonly observerPulses?: ReadonlyArray<readonly [string, number]>
   readonly redstoneDirty?: boolean
   readonly inventoryOpen?: boolean
   readonly tradeOpen?: boolean
@@ -56,7 +55,7 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
   let selectedHotbarIndex = options.selectedHotbarIndex ?? 0
   let nativeInputQueue = options.nativeInputQueue ?? EMPTY_NATIVE_INPUT_QUEUE
   const playerDead = options.playerDead ?? false
-  const observerPulses = new Map(options.observerPulses ?? [])
+  let watchedPartRefreshes = 0
   const triggeredActions = new Set(options.triggeredActions ?? [])
   const activeActions = new Set(options.activeActions ?? [])
   let sensitivity = 1
@@ -107,9 +106,9 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
       exit: () => { calls.push('pointer-exit') },
     },
     paused: () => options.paused ?? false,
-    observerPulses,
     multiplayer: undefined,
     syncRedstoneSnapshot: () => { calls.push('redstone-sync') },
+    refreshWatchedParts: () => { watchedPartRefreshes += 1 },
     isCreativeMode: options.isCreativeMode ?? false,
     survivalHunger: {
       submit: (activity) => Effect.sync(() => { calls.push(`submit:${activity._tag}`) }),
@@ -160,7 +159,8 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
   }
 
   return {
-    calls, context, frameInput, observerPulses, looks,
+    calls, context, frameInput, looks,
+    watchedPartRefreshes: () => watchedPartRefreshes,
     setSensitivity: (next: number) => { sensitivity = next },
   }
 }
@@ -427,9 +427,9 @@ describe('tick frame timing', () => {
       },
       pointerLock: { isLockedToCanvas: () => false, exit: () => undefined },
       paused: () => false,
-      observerPulses: new Map(),
       multiplayer: undefined,
       syncRedstoneSnapshot: () => undefined,
+      refreshWatchedParts: () => undefined,
       isCreativeMode: false,
       survivalHunger: {
         submit: () => Effect.void,
@@ -581,25 +581,18 @@ describe('tick frame input branches', () => {
     ])
   })
 
-  it('expires observer pulses at the elapsed-time boundary and syncs redstone once', () => {
-    const fixture = makeFrameInputFixture({
-      simulationElapsedSecs: 5,
-      observerPulses: [['expired', 4.99], ['at-boundary', 5], ['future', 5.01]],
-    })
+  it.each([
+    { redstoneDirty: true, synced: ['redstone-sync'], refreshes: 0 },
+    { redstoneDirty: false, synced: [], refreshes: 1 },
+  ])('rebuilds the circuit when it is dirty=$redstoneDirty and otherwise only re-reads the watched parts', ({ redstoneDirty, synced, refreshes }) => {
+    const fixture = makeFrameInputFixture({ redstoneDirty, simulationElapsedSecs: 5 })
 
     const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
 
     expect(frame?.deltaSecs).toBe(0.05)
-    expect(Array.from(fixture.observerPulses.entries())).toEqual([['future', 5.01]])
-    expect(fixture.context.state.redstoneDirty.get()).toBe(true)
     expect(fixture.context.state.simulationElapsedSecs.get()).toBe(5.05)
-    expect(fixture.calls).toEqual([
-      'store:10',
-      'clamp:0.125',
-      'redstone-sync',
-      'touch-sync',
-      'reset-attack',
-    ])
+    expect(fixture.calls).toEqual(['store:10', 'clamp:0.125', ...synced, 'touch-sync', 'reset-attack'])
+    expect(fixture.watchedPartRefreshes()).toBe(refreshes)
   })
 
   it('opens inventory from the bound action and suppresses use for the rest of the frame', () => {
