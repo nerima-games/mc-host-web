@@ -1,6 +1,6 @@
 import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, chunkCoordOfBlock, DimensionIdSchema, EntityId, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, SimulationTick, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
-import { addExperience as addVitalsExperience, ExperienceDelta, changed, emptyFurnaceState, UNCHANGED, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, ExperienceDelta, emptyFurnaceState, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import {
   boardVehicle,
@@ -8,7 +8,6 @@ import {
   drainBlockPlacementResults,
   drainBlockStateRuleResults,
   drainBlockUseResults,
-  drainBowKnockbacks,
   CROP_OF_SEED,
   drainItemUseResults,
   GAMEPLAY_CROPS_OWNER_ID,
@@ -917,34 +916,6 @@ export const runTickPostFrameGameplay = (
   if (multiplayer === undefined) {
     const pearlOutcomes = yield* Ref.getAndSet(gameplayState.enderPearlOutcomes, [])
     if (pearlOutcomes.length > 0) markSessionDirty()
-    for (const knockback of Effect.runSync(drainBowKnockbacks(gameplayState))) {
-      let applied = false
-      Effect.runSync(world.entities.sweep((entity) => {
-        if (entity.id !== knockback.id || entity.healthPoints <= 0) {
-          return { transition: UNCHANGED, emit: undefined }
-        }
-        applied = true
-        return {
-          transition: changed({
-            feetPosition: knockback.direction._tag === 'Away'
-              ? position(
-                PositionAxis(entity.feetPosition.x + knockback.direction.x * 0.35),
-                entity.feetPosition.y,
-                PositionAxis(entity.feetPosition.z + knockback.direction.z * 0.35),
-              )
-              : position(
-                entity.feetPosition.x,
-                PositionAxis(entity.feetPosition.y + 0.35),
-                entity.feetPosition.z,
-              ),
-            healthPoints: entity.healthPoints,
-            behaviour: entity.behaviour,
-          }),
-          emit: undefined,
-        }
-      }))
-      if (applied) markSessionDirty()
-    }
   }
   const confirmedPlacementItems: GameplayItemType[] = []
   const reservedPlacementItems: GameplayItemType[] = []
