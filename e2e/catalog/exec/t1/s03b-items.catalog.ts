@@ -113,6 +113,7 @@ const expectFallAndRest = (samples: ReadonlyArray<Sample>, what: string): void =
   expect(path.length, `${what} is an item in the world`).toBeGreaterThan(3)
   const top = path.reduce((best, here) => (here.y > best.y ? here : best))
   const landed = path.find(({ secs, y }) => secs > top.secs && y < GROUND + 0.3)
+  expect(top.y, `${what} starts in the air`).toBeGreaterThan(GROUND + 0.3)
   expect(landed, `${what} reaches the floor`).toBeDefined()
   const half = path.filter(({ secs }) => secs >= top.secs && secs <= (top.secs + landed!.secs) / 2).at(-1)!
   expect((half.y - landed!.y) / (landed!.secs - half.secs), `${what} falls faster and faster`)
@@ -146,16 +147,17 @@ test('F-04 what a broken block gives falls and lies on the floor', { tag: ['@cat
 })
 
 test('F-04 equal items side by side become one stack, and others do not', { tag: ['@catalog:t1/F-04'] }, async ({ page }) => {
-  const near: Vec = { x: 4.2, y: GROUND, z: 4.5 }
-  await open(page, {
-    drops: [
-      { item: 'cobblestone', count: 2, at: near }, { item: 'cobblestone', count: 3, at: { ...near, x: near.x + 0.4 } },
-      { item: 'dirt', count: 1, at: { ...near, x: near.x + 0.2 } },
-      { item: 'cobblestone', count: 1, at: { x: 12.5, y: GROUND, z: 4.5 } },
-    ],
-  })
-  const drops = dropsIn(await advance(page, 5))
-  expect(drops.map(({ item, count }) => `${String(count)} ${String(item)}`).sort(), 'what lies in the world').toEqual(['1 cobblestone', '1 dirt', '5 cobblestone'])
+  await open(page, { slots: [{ item: 'cobblestone', count: 2 }, { item: 'dirt', count: 1 }] })
+  await ensurePointerLock(page)
+  // The player stands still, so all three come to lie in the same place.
+  for (const [thrown, key] of ['KeyQ', 'KeyQ', 'Digit2', 'KeyQ'].entries()) {
+    await page.keyboard.press(key)
+    await advance(page, 0.5)
+    if (key === 'KeyQ') expect(dropsIn(await snapshot(page)).length, `after key ${String(thrown + 1)}`).toBeGreaterThan(0)
+  }
+  const after = await advance(page, 3)
+  expect(countOf(after, 'cobblestone') + countOf(after, 'dirt'), 'everything is thrown').toBe(0)
+  expect(dropsIn(after).map(({ item, count }) => `${String(count)} ${String(item)}`).sort(), 'what lies in the world').toEqual(['1 dirt', '2 cobblestone'])
 })
 
 test('F-04 an item is picked up from inside a block and a half and not from outside', { tag: ['@catalog:t1/F-04'] }, async ({ page }) => {
