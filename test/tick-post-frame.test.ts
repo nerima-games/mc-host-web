@@ -39,10 +39,11 @@ import * as gameplay from '@nerima-games/mx-gameplay'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { BlocksPerSecond } from '@nerima-games/mc-physics'
+import { BlockLength, BlocksPerSecond } from '@nerima-games/mc-physics'
 import { trackChunkLightColor } from '../apps/web/render-lighting'
 import { isDroppedItemPickupEligible } from '../apps/web/dropped-item-pickup'
 import { droppedItemMetadataFromBehaviour } from '../apps/web/dropped-item-metadata'
+import type { DeathDetail } from '../apps/web/death-summary'
 import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import { IDLE_BOW_USE, advanceBowUse } from '../apps/web/bow-use'
 import { advanceEyeOfEnderRuntime, initialEyeOfEnderRuntimeState } from '../apps/web/eye-of-ender-runtime'
@@ -117,6 +118,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   const observedHits: Array<Parameters<HitFeedbackSink['observe']>[0]> = []
   const damageDirections: Array<Parameters<HitFeedbackSink['playerHurt']>[0]> = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
+  const lastDamageDetail = cell<DeathDetail>({})
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
     chunkSource: allAirChunkSource,
@@ -264,6 +266,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       nextEnderDragonCommand: cell(0).state,
       nextMeleeAttackRequestId: cell(0).state,
       lastMeleeHitAtSecs: lastMeleeHitAtSecs.state,
+      lastDamageDetail: lastDamageDetail.state,
       miningProgress: miningProgress.state,
       primaryAttackGestureConsumed: primaryAttackConsumed.state,
       activeChestId: cell<string | undefined>(undefined).state,
@@ -384,6 +387,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     observedHits,
     damageDirections,
     lastMeleeHitAtSecs,
+    lastDamageDetail,
     coordinator,
     generated,
     input,
@@ -1964,5 +1968,44 @@ describe('tick post-frame processing', () => {
     }
 
     expect(harness.damageDirections).toEqual(['back'])
+  })
+
+  it.each([
+    ['names the mob whose hit got through', { amount: 2, dead: false }, { deathMob: 'skeleton' }],
+    ['names no mob after a blocked hit', { amount: 0, dead: false }, {}],
+    ['keeps the killer when another mob hits the body', { amount: 2, dead: true }, { deathMob: 'zombie' }],
+  ])('%s', async (_name, { amount, dead }, detail) => {
+    const harness = await makeContext(cell(false))
+    harness.lastDamageDetail.state.set({ deathMob: 'zombie' })
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.playerDamages, [{
+      _tag: 'HostileContact',
+      source: EntityId('skeleton-0'),
+      kind: EntityKind('skeleton'),
+      at: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
+      damage: { amount, cause: 'projectile' },
+    }]))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: { ...harness.input, dead }, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })
+
+    expect(harness.lastDamageDetail.get()).toEqual(detail)
+  })
+
+  it.each([
+    ['tells how far a fall that hurt went', 24, { deathFallBlocks: 24 }],
+    ['forgets an earlier attacker after a fall that did not hurt', 3, {}],
+  ])('%s', async (_name, fallDistance, detail) => {
+    const harness = await makeContext(cell(false))
+    harness.lastDamageDetail.state.set({ deathMob: 'zombie' })
+    Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+      fallDistance: BlockLength(fallDistance), impactVelocityY: BlocksPerSecond(-10),
+    })))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })
+
+    expect(harness.lastDamageDetail.get()).toEqual(detail)
   })
 })

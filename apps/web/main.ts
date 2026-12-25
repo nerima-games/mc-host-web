@@ -300,7 +300,7 @@ import {
 } from './native-input-queue'
 import { selectedHotbarAfterInput } from './player-experience'
 import { createDroppedItemLifetimeTracker } from './dropped-item-lifetime'
-import { deathScreenFields, type DeathSummary } from './death-summary'
+import { deathScreenFields, type DeathDetail, type DeathSummary } from './death-summary'
 import { snapshotOwnedSessionState } from './session-save-coordinator'
 import {
   initialFootstepRuntimeState,
@@ -519,6 +519,7 @@ const bootGame = async (
   const droppedItemLifetime = createDroppedItemLifetimeTracker()
   // Not saved: a world reloaded while dead shows the death screen without these lines.
   let deathSummary: DeathSummary | undefined
+  let lastDamageDetail: DeathDetail = {}
   let anvilName = ''
   let anvilStatus = ''
   let enchantingStatus = ''
@@ -1663,7 +1664,7 @@ const bootGame = async (
         feetPosition: Effect.runSync(world.player.pose).feetPosition,
         effects: Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
         vitals: Effect.runSync(world.vitals.snapshot),
-        death: deathSummary === undefined ? undefined : deathScreenFields(deathSummary, simulationElapsedSecs),
+        death: deathSummary === undefined ? undefined : { ...deathScreenFields(deathSummary, simulationElapsedSecs), ...lastDamageDetail },
       }),
       getActiveEffects: () => Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
       statusEffectsHud,
@@ -2273,6 +2274,7 @@ const bootGame = async (
         bowUseState: mutableState(() => bowUseState, (value) => { bowUseState = value }),
         footstepRuntimeState: mutableState(() => footstepRuntimeState, (value) => { footstepRuntimeState = value }),
         nextMeleeAttackRequestId: mutableState(() => nextMeleeAttackRequestId, (value) => { nextMeleeAttackRequestId = value }),
+        lastDamageDetail: mutableState(() => lastDamageDetail, (value) => { lastDamageDetail = value }),
         primaryAttackGestureConsumed: mutableState(
           () => primaryAttackGestureConsumed,
           (value) => { primaryAttackGestureConsumed = value },

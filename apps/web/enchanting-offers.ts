@@ -48,8 +48,8 @@ const itemOffer = (offer: ItemOffer): TableOffer | undefined => {
 /**
  * What the table offers for the selected item. The offers follow the item only
  * in single player, because mc-server rolls the item-blind offers again to check
- * a request. mc-sim also has no enchantability for some items, axes among them,
- * and would never offer those anything.
+ * a request. mc-sim also has no enchantability for some items, shields and
+ * elytra among them, and would never offer those anything.
  */
 export const enchantingTableOffers = ({ seed, item, multiplayer }: {
   readonly seed: number

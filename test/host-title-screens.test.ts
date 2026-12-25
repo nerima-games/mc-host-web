@@ -86,6 +86,7 @@ const deleteWorld = (parent: TitleElement): void => {
     if (found === undefined) throw new Error(`missing ${id}`)
     return found
   }
+  parent.press('…')
   parent.press('削除する')
   const name = byTestId('input-S03-confirm-name')
   name.value = 'World 1'

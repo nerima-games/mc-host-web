@@ -54,8 +54,8 @@ const FIRE = [[8, FLOOR_Y, 8, 'netherrack'], [8, FLOOR_Y + 1, 8, 'fire']] as con
 
 /** The damage types something in the game deals, and how to be hit by each. */
 const CAUSES: Partial<Record<DamageTypeName, Cause>> = {
-  fall: { recorded: 'fall', shown: '落下', feetPosition: { ...MIDDLE, y: MIDDLE.y + 15 }, once: true },
-  lava: { recorded: 'lava', shown: '溶岩', blocks: [[8, FLOOR_Y + 1, 8, 'lava']] },
+  fall: { recorded: 'fall', shown: '高いところから落ちました（15ブロック）', feetPosition: { ...MIDDLE, y: MIDDLE.y + 15 }, once: true },
+  lava: { recorded: 'lava', shown: '溶岩に落ちました', blocks: [[8, FLOOR_Y + 1, 8, 'lava']] },
   cactus: {
     recorded: 'cactus',
     shown: 'サボテン',
@@ -65,15 +65,15 @@ const CAUSES: Partial<Record<DamageTypeName, Cause>> = {
   },
   drown: {
     recorded: 'drowning',
-    shown: '溺死',
+    shown: 'おぼれました',
     // Tall enough that buoyancy cannot lift the eyes out before the air is gone.
     blocks: Array.from({ length: 50 }, (_, index) => [8, FLOOR_Y + 1 + index, 8, 'water'] as const),
   },
-  in_fire: { recorded: 'in_fire', shown: '炎', blocks: FIRE },
-  on_fire: { recorded: 'on_fire', shown: '炎上', blocks: FIRE, act: leaveFire, nearDeath: 5 },
+  in_fire: { recorded: 'in_fire', shown: '焼けてしまいました', blocks: FIRE },
+  on_fire: { recorded: 'on_fire', shown: '焼けてしまいました', blocks: FIRE, act: leaveFire, nearDeath: 5 },
   in_wall: { recorded: 'suffocation', shown: '窒息', blocks: [[8, FLOOR_Y + 1, 8, 'stone'], [8, FLOOR_Y + 2, 8, 'stone']] },
-  starve: { recorded: 'starvation', shown: '飢餓', hunger: 0 },
-  out_of_world: { recorded: 'void', shown: '奈落', feetPosition: { ...MIDDLE, y: -70 } },
+  starve: { recorded: 'starvation', shown: '空腹で力尽きました', hunger: 0 },
+  out_of_world: { recorded: 'void', shown: '世界の外へ落ちました', feetPosition: { ...MIDDLE, y: -70 } },
   ender_pearl: {
     recorded: 'ender_pearl',
     shown: 'エンダーパール',
@@ -85,18 +85,18 @@ const CAUSES: Partial<Record<DamageTypeName, Cause>> = {
       await rightClick(page)
     },
   },
-  mob_attack: { recorded: 'mob', shown: 'モブ', mob: { kind: 'zombie', z: 6.5 } },
-  arrow: { recorded: 'projectile', shown: '飛び道具', mob: { kind: 'skeleton', z: 1.5 } },
+  mob_attack: { recorded: 'mob', shown: 'ゾンビに倒されました', mob: { kind: 'zombie', z: 6.5 } },
+  arrow: { recorded: 'projectile', shown: 'スケルトンに倒されました', mob: { kind: 'skeleton', z: 1.5 } },
   player_explosion: {
     recorded: 'explosion',
-    shown: '爆発',
+    shown: '爆発に巻き込まれました',
     mob: { kind: 'creeper', z: 4.5 },
     once: true,
     noShare: 'the creeper chooses how far away it explodes, and the damage depends on that',
   },
   explosion: {
     recorded: 'explosion',
-    shown: '爆発',
+    shown: '爆発に巻き込まれました',
     item: 'flint_and_steel',
     blocks: [[8, FLOOR_Y + 1, 5, 'tnt']],
     once: true,

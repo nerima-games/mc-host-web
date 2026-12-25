@@ -86,6 +86,8 @@ export type H5bPostFrameContext = {
     readonly nextMeleeAttackRequestId: MutableState<number>
     /** Monotonic seconds at which the last melee swing landed on a mob, for the crosshair hit pulse. */
     readonly lastMeleeHitAtSecs: MutableState<number | undefined>
+    /** Names the mob hit or fall of this frame in single player, and keeps that of the last frame alive while dead. */
+    readonly lastDamageDetail: MutableState<import('../death-summary').DeathDetail>
     readonly miningProgress: MutableState<import('@nerima-games/mx-gameplay').MiningProgressState | null>
     readonly primaryAttackGestureConsumed: MutableState<boolean>
     readonly activeChestId: MutableState<string | undefined>

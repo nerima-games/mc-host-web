@@ -48,7 +48,7 @@ const shownOffers = (item: ItemType, seed: number, multiplayer = false) => {
 const SEEDS = Array.from({ length: 40 }, (_, seed) => seed)
 
 describe('the offers of the table', () => {
-  it.each(['diamond_pickaxe', 'diamond_sword', 'bow', 'iron_chestplate'] as const)(
+  it.each(['diamond_pickaxe', 'diamond_axe', 'gold_sword', 'netherite_boots', 'leather_helmet', 'bow', 'iron_chestplate'] as const)(
     'always include one a level 30 player can take for a %s', (item) => {
       const deadEnds = SEEDS.filter((seed) => shownOffers(item, seed).every((offer) => offer.reason !== undefined))
       expect(deadEnds).toEqual([])
@@ -67,7 +67,7 @@ describe('the offers of the table', () => {
   })
 
   it('still reach an item mc-sim gives no enchantability', () => {
-    expect(SEEDS.some((seed) => shownOffers('diamond_axe', seed).some((offer) => offer.reason === undefined))).toBe(true)
+    expect(SEEDS.some((seed) => shownOffers('elytra', seed).some((offer) => offer.reason === undefined))).toBe(true)
   })
 
   it('stay the ones the server rolls in multiplayer', () => {
