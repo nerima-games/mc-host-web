@@ -781,6 +781,127 @@ describe('multiplayer brewing over protocol 12', () => {
     ])
   })
 
+  const insertBottle: BrewingAction = { _tag: 'insert-bottle', slot: 4, bottleIndex: 1 }
+  const WAITING = 'Waiting for the multiplayer server...'
+
+  /** A stand whose open command is in flight, with the commands sent so far. */
+  const openingStand = async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    const request = (action: BrewingAction): boolean => Effect.runSync(harness.client.requestBrewing(action))
+    const commandId = (command: number) => harness.commandIds.commandIdFor('brewing', command)
+    const accept = (command: number, revision: number): void =>
+      harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: commandId(command), revision })
+    const reject = (command: number, reason: 'stale-revision' | 'invalid-command', revision: number): void =>
+      harness.deliver({ _tag: 'BrewingCommandRejected', commandId: commandId(command), reason, revision })
+    const sentActions = () => enqueueOutbound.mock.calls.flatMap(([message]) => message._tag === 'BrewingCommand' ? [message.action] : [])
+    expect(request({ _tag: 'open' })).toBe(true)
+    return { harness, enqueueOutbound, request, commandId, accept, reject, sentActions, status: () => harness.context.state.brewingStatus }
+  }
+
+  it('sends an operation asked for before the open reply once, with the revision that accepted the open', async () => {
+    const { harness, enqueueOutbound, request, commandId, accept, sentActions, status } = await openingStand()
+
+    expect(request(insertBottle)).toBe(false)
+    expect(status()).toBe(WAITING)
+    harness.deliver(brewingStandDelta(3, OPEN_STAND, brewingStand()))
+    expect(status()).toBe(WAITING)
+    expect(sentActions()).toEqual([{ _tag: 'open' }])
+
+    accept(1, 4)
+    expect(sentActions()).toEqual([{ _tag: 'open' }, insertBottle])
+    expect(enqueueOutbound).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: insertBottle, at: OPEN_STAND, commandId: commandId(2), expectedRevision: 4,
+    }))
+    expect(status()).toBe(WAITING)
+
+    accept(2, 5)
+    expect(status()).toBe('')
+    expect(sentActions()).toHaveLength(2)
+  })
+
+  it('sends only the first of two operations asked for before the open reply', async () => {
+    const { request, accept, sentActions } = await openingStand()
+
+    expect(request(insertBottle)).toBe(false)
+    expect(request({ _tag: 'insert-bottle', slot: 4, bottleIndex: 2 })).toBe(false)
+    accept(1, 4)
+    accept(2, 5)
+
+    expect(sentActions()).toEqual([{ _tag: 'open' }, insertBottle])
+  })
+
+  it('drops a held operation and shows the reason when the open is refused', async () => {
+    const { request, reject, sentActions, status } = await openingStand()
+
+    expect(request(insertBottle)).toBe(false)
+    reject(1, 'invalid-command', 4)
+
+    expect(sentActions()).toEqual([{ _tag: 'open' }])
+    expect(status()).toBe('Cannot use brewing stand: invalid-command')
+  })
+
+  it.each([
+    { left: 'closed', openAgainAt: undefined },
+    { left: 'closed and opened again', openAgainAt: OPEN_STAND },
+    { left: 'left for another stand', openAgainAt: OTHER_STAND },
+  ])('drops a held operation when its stand is $left', async ({ openAgainAt }) => {
+    const { harness, request, accept, sentActions } = await openingStand()
+
+    expect(request(insertBottle)).toBe(false)
+    harness.context.state.brewingOpen.set(false)
+    harness.context.state.activeBrewingStandAt = undefined
+    if (openAgainAt !== undefined) {
+      openStand(harness, openAgainAt)
+      expect(request({ _tag: 'open' })).toBe(false)
+    }
+    accept(1, 4)
+    accept(2, 5)
+
+    expect(sentActions()).toEqual(openAgainAt === undefined ? [{ _tag: 'open' }] : [{ _tag: 'open' }, { _tag: 'open' }])
+  })
+
+  it('holds an operation for the stand switched to until that stand is open', async () => {
+    const { harness, enqueueOutbound, request, accept, sentActions, status } = await openingStand()
+
+    openStand(harness, OTHER_STAND)
+    expect(request({ _tag: 'open' })).toBe(false)
+    expect(request(insertBottle)).toBe(false)
+    accept(1, 4)
+    expect(sentActions()).toEqual([{ _tag: 'open' }, { _tag: 'open' }])
+    expect(status()).toBe(WAITING)
+
+    accept(2, 5)
+    expect(sentActions()).toEqual([{ _tag: 'open' }, { _tag: 'open' }, insertBottle])
+    expect(enqueueOutbound).toHaveBeenLastCalledWith(expect.objectContaining({ at: OTHER_STAND, expectedRevision: 5 }))
+  })
+
+  it('keeps a held operation while a stale open is sent again', async () => {
+    const { enqueueOutbound, request, accept, reject, sentActions } = await openingStand()
+
+    expect(request(insertBottle)).toBe(false)
+    reject(1, 'stale-revision', 6)
+    expect(sentActions()).toEqual([{ _tag: 'open' }, { _tag: 'open' }])
+
+    accept(2, 7)
+    expect(sentActions()).toEqual([{ _tag: 'open' }, { _tag: 'open' }, insertBottle])
+    expect(enqueueOutbound).toHaveBeenLastCalledWith(expect.objectContaining({ action: insertBottle, expectedRevision: 7 }))
+  })
+
+  it('does not hold an operation asked for while another operation is in flight', async () => {
+    const { request, accept, sentActions, status } = await openingStand()
+    accept(1, 4)
+    expect(request(insertBottle)).toBe(true)
+
+    expect(request(insertBottle)).toBe(false)
+    expect(status()).toBe(WAITING)
+    accept(2, 5)
+
+    expect(sentActions()).toEqual([{ _tag: 'open' }, insertBottle])
+    expect(status()).toBe('')
+  })
+
   it('keeps the stale re-send limit while further requests are refused', async () => {
     const harness = await makeMultiplayerClientHarness()
     const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
