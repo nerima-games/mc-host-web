@@ -890,7 +890,8 @@ describe('multiplayer brewing over protocol 12', () => {
   })
 
   it('does not hold an operation asked for while another operation is in flight', async () => {
-    const { request, accept, sentActions, status } = await openingStand()
+    const { harness, request, accept, sentActions, status } = await openingStand()
+    harness.deliver(brewingStandDelta(3, OPEN_STAND, brewingStand()))
     accept(1, 4)
     expect(request(insertBottle)).toBe(true)
 
