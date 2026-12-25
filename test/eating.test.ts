@@ -3,7 +3,7 @@ import * as gameplay from '@nerima-games/mx-gameplay'
 import { Effect } from 'effect'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { advanceEating, isFoodItem, startEating, type Eating, type EatingTick } from '../apps/web/tick/eating'
+import { advanceEating, isDrinkableItem, isFoodItem, startEating, type Eating, type EatingTick } from '../apps/web/tick/eating'
 
 describe('eating clock', () => {
   let hungry: EatingTick
@@ -57,6 +57,20 @@ describe('eating clock', () => {
     const vitals = { ...hungry.vitals, hungerPoints: hungry.vitals.maxHungerPoints }
 
     expect(advanceEating(startEating(0, 'bread'), { ...hungry, vitals })).toEqual({ eating: undefined, consumed: undefined })
+  })
+
+  it('drinks a potion in 1.6 seconds on a full stomach', () => {
+    const tick = { ...hungry, item: 'potion_of_healing', vitals: { ...hungry.vitals, hungerPoints: hungry.vitals.maxHungerPoints } } as const
+    let eating: Eating | undefined = startEating(0, 'potion_of_healing')
+    for (let index = 0; index < 31; index += 1) eating = advanceEating(eating, tick).eating
+
+    expect(eating?.elapsedMillis).toBe(1550)
+    expect(advanceEating(eating, tick).consumed).toBe('potion_of_healing')
+  })
+
+  it('tells drinks from other items', () => {
+    expect((['potion_of_swiftness_ii', 'water_bottle', 'awkward_potion'] as const).map(isDrinkableItem)).toEqual([true, true, true])
+    expect((['glass_bottle', 'bread'] as const).map(isDrinkableItem)).toEqual([false, false])
   })
 
   it('tells food from other items', () => {
