@@ -30,6 +30,11 @@ import { readSave } from './read-save'
 import { openScene } from './save-fixture'
 import { waitForWorld } from './sky-scene'
 
+/** For a case that calls the generator itself and opens no page: the status converter refuses a passed case without a count. */
+const noPageOpened = (): void => {
+  test.info().annotations.push({ type: 'qa-state-changes', description: '0' })
+}
+
 /** `WORLD_SEED` in `apps/web/main.ts`: the seed every new world starts from. */
 const SEED = NoiseSeed(20260728)
 const CHUNK = 16
@@ -135,10 +140,12 @@ for (const biome of BIOMES) {
   const tag = { tag: '@catalog:t2/G-12' }
 
   test(`t2/G-12 ${biome} is generated`, tag, () => {
+    noPageOpened()
     expect(chunksOfBiome(biome).length, `${biome} within ${String(BIOME_SEARCH_CHUNKS)} chunks of the origin`).toBeGreaterThan(0)
   })
 
   test(`t2/G-12 ${biome} has its own ground`, tag, () => {
+    noPageOpened()
     const seen = new Map<string, number>()
     let right = 0
     let columns = 0
@@ -160,6 +167,7 @@ for (const biome of BIOMES) {
   })
 
   test(`t2/G-12 ${biome} ${WOODED.has(biome) ? 'grows trees' : 'has no forest'}`, tag, () => {
+    noPageOpened()
     test.skip(TREES_UNJUDGED.has(biome), 'not checked: trees are rare here in Java Edition, so a few chunks prove neither answer')
     const logs = count(chunksOfBiome(biome), LOGS)
     if (WOODED.has(biome)) expect(logs, 'log blocks').toBeGreaterThan(0)
@@ -167,11 +175,13 @@ for (const biome of BIOMES) {
   })
 
   test(`t2/G-12 ${biome} has its own plants`, tag, () => {
+    noPageOpened()
     test.skip(PLANTS[biome].length === 0, 'not checked: this biome has no plant of its own among the blocks the game has')
     expect(count(chunksOfBiome(biome), new Set(PLANTS[biome])), PLANTS[biome].join(', ')).toBeGreaterThan(0)
   })
 
   test(`t2/G-12 ${biome} is home to its animals`, tag, () => {
+    noPageOpened()
     const animals = new Set([...FARM, 'squid', 'drowned'])
     const spawned = MOB_BIOME_SPAWN_TABLE[biome].map(String).filter((kind) => animals.has(kind))
     expect([...spawned].sort()).toEqual([...ANIMALS[biome]].sort())
@@ -247,10 +257,12 @@ for (const kind of KINDS) {
   const dimension = DIMENSION_OF[kind] ?? 'overworld'
 
   test(`t2/G-13 ${kind} is generated and can be found`, tag, () => {
+    noPageOpened()
     expect(structures(kind).length, `within ${String(STRUCTURE_SEARCH_REGIONS)} regions of the origin`).toBeGreaterThan(0)
   })
 
   test(`t2/G-13 ${kind} is whole across chunk edges`, tag, () => {
+    noPageOpened()
     const [plan] = structures(kind)
     test.skip(plan === undefined, 'not checked: no structure of this kind was found')
     const chunks = new Map<string, NaturalStructureChunk>()
@@ -299,6 +311,7 @@ for (const kind of KINDS) {
   })
 
   test(`t2/G-13 ${kind} has its inhabitants`, tag, () => {
+    noPageOpened()
     const expected = INHABITANTS[kind]
     test.skip(expected === undefined, 'not checked: no mob belongs to this building in Java Edition')
     const plans = structures(kind)
