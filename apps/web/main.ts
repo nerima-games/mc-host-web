@@ -265,6 +265,7 @@ import {
   projectileRenderDescriptors,
   launchRuntimeProjectile,
 } from './projectile-runtime'
+import { experienceOrbRenderDescriptors, INITIAL_MOB_DEATH_MEMORY } from './experience-orbs'
 import { mobProjectileRenderDescriptors } from './mob-projectiles'
 import { makeHostGameplayCommit } from './entrypoints/host-gameplay-commit'
 import {
@@ -1076,6 +1077,7 @@ const bootGame = async (
   Effect.runSync(syncPortalCandidateSnapshots())
   const observedMobDrops: Array<MobDropEvent & { readonly renderId: string }> = []
   let nextMobDropId = 0
+  let mobDeathMemory = INITIAL_MOB_DEATH_MEMORY
   let lastObservedItemUse: ObservedItemUse | undefined
   let eating: import('./tick/eating').Eating | undefined
   type PendingItemUse =
@@ -1883,6 +1885,7 @@ const bootGame = async (
       ...projectileRenderDescriptors(hostProjectile.projectileRuntimeState.get(), currentChunkContext.dimension),
       ...Effect.runSync(mobProjectileRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
     ],
+    getExperienceOrbEntities: () => Effect.runSync(experienceOrbRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
     getEyeOfEnderEntities: () => eyeOfEnderRenderDescriptors(hostEye.eyeOfEnderRuntimeState.get(), currentChunkContext.dimension),
     getWitherEntities: () => witherRenderDescriptors(hostWither.runtime.get(), currentChunkContext.dimension),
     getRemotePlayers: () => [...(multiplayer?.players.entries() ?? [])],
@@ -2320,6 +2323,7 @@ const bootGame = async (
         ),
         placementsRequested: mutableState(() => placementsRequested, (value) => { placementsRequested = value }),
         nextMobDropId: mutableState(() => nextMobDropId, (value) => { nextMobDropId = value }),
+        mobDeathMemory: mutableState(() => mobDeathMemory, (value) => { mobDeathMemory = value }),
         lastObservedItemUse: mutableState(() => lastObservedItemUse, (value) => { lastObservedItemUse = value }),
         eating: mutableState(() => eating, (value) => { eating = value }),
       },
