@@ -11,12 +11,14 @@ describe('host redstone state', () => {
     const state = createHostRedstoneState(Option.none())
 
     expect(state.leverStates.size).toBe(0)
+    expect(state.redstoneOutputs.size).toBe(0)
     expect(state.poweredRails.size).toBe(0)
     expect(state.pressurePlateOccupancy.size).toBe(0)
     expect(state.redstoneLampTransitionLog.size).toBe(0)
   })
 
-  it('restores saved levers by dimension and position with their active state', async () => {
+  it('restores saved levers and outputs by dimension and position', async () => {
+    const outputs = [{ dimension: 'overworld', position: { x: 3, y: 64, z: -2 }, level: 11 }] as const
     const levers = [
       { dimension: 'overworld', position: { x: 1, y: 64, z: -2 }, active: true },
       { dimension: 'nether', position: { x: 1, y: 64, z: -2 }, active: false },
@@ -31,14 +33,16 @@ describe('host redstone state', () => {
         containerStorage: await Effect.runPromise(generated.inventory.containerStorageSnapshot),
         vitals: await Effect.runPromise(generated.vitals.snapshot),
         time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
-        redstone: { levers }, furnaces: [], portals: [],
+        redstone: { levers, outputs }, furnaces: [], portals: [],
         crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
         entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE,
         brewing: Result.getOrThrow(emptyBrewingState()), statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
       },
     }
 
-    expect([...createHostRedstoneState(Option.some(head)).leverStates]).toEqual([
+    const state = createHostRedstoneState(Option.some(head))
+    expect([...state.redstoneOutputs]).toEqual([['["overworld",3,64,-2]', outputs[0]]])
+    expect([...state.leverStates]).toEqual([
       ['["overworld",1,64,-2]', levers[0]],
       ['["nether",1,64,-2]', levers[1]],
     ])
