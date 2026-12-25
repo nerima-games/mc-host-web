@@ -54,7 +54,8 @@ import {
   type BrowserWebSocketLike,
 } from '../../apps/web/multiplayer-websocket'
 import { makeOwnerBackedWorld, type OwnerBackedWorld } from '../../apps/web/owner-backed-services'
-import { createHostSleepState, initialSleepRuntimeState } from '../../apps/web/sleep-runtime'
+import { createServerBlockOverlay } from '../../apps/web/server-block-overlay'
+import { initialSleepRuntimeState } from '../../apps/web/sleep-runtime'
 
 type Dimension = Parameters<MultiplayerClientContext['services']['alignActiveDimension']>[0]
 
@@ -216,7 +217,6 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       authoritativeEnderDragonSnapshot: Effect.runSync(gameplayState.enderDragonEncounter.snapshot),
       enderDragonRevision: 0,
       redstoneDirty: false,
-      respawnLocation: createHostSleepState().respawnLocation,
       leverStates: new Map(),
       poweredRails: new Set(),
       fishingResult: '',
@@ -260,6 +260,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       weather,
       currentChunkContext: () => chunkContext,
       getOrCreateDimensionChunkContext: () => chunkContext,
+      rememberServerBlock: createServerBlockOverlay().record,
       leverKeyOf: (lever) => JSON.stringify([lever.dimension, lever.position.x, lever.position.y, lever.position.z]),
       vehicleById: () => undefined,
       vehicleService,

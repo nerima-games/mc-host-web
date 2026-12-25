@@ -88,13 +88,13 @@ import {
 import { enchantedItemWithLevels } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
+import type { ServerBlockOverlay } from './server-block-overlay'
 import { namespacedKey } from './storage-namespace'
 import type { OwnerBackedWorld } from './owner-backed-services'
 import {
   initialSleepRuntimeState,
   enterSleep,
   sleepRatioFromPercentage,
-  type BedRespawnLocation,
 } from './sleep-runtime'
 import {
   applySleepCommandResult,
@@ -277,7 +277,6 @@ export type MultiplayerClientContext = {
     authoritativeEnderDragonSnapshot: EnderDragonSnapshot
     enderDragonRevision: number
     redstoneDirty: boolean
-    readonly respawnLocation: MutableState<BedRespawnLocation | null>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
     fishingResult: string
@@ -320,6 +319,8 @@ export type MultiplayerClientContext = {
     readonly weather: WeatherService
     readonly currentChunkContext: () => ClientChunkContext
     readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => ClientChunkContext
+    /** Keeps a server block for chunks that load later; the chunk store drops writes to them. */
+    readonly rememberServerBlock: ServerBlockOverlay['record']
     readonly leverKeyOf: (lever: Pick<PersistedLeverState, 'dimension' | 'position'>) => string
     readonly vehicleById: (id: string) => Vehicle | undefined
     readonly vehicleService: VehicleService
@@ -1665,21 +1666,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   type DecodedAuthoritativeSnapshot = Effect.Success<ReturnType<typeof decodeAuthoritativeSnapshot>>
 
-  // setBlock drops an edit to an unloaded chunk, so the respawn check would
-  // later read the bed a peer has already removed.
-  const clearRespawnLocationIfBedRemoved = ({ dimension, cell, id }: DecodedBlockEdit): void => {
-    const location = clientContext.state.respawnLocation.get()
-    if (location === null || location.dimension !== dimension) return
-    const { x, y, z } = location.bedPosition
-    if (cell.x !== x || cell.y !== y || cell.z !== z) return
-    if (!Option.contains(blockIdOf('bed'), id)) clientContext.state.respawnLocation.set(null)
-  }
-
   const applyNetworkBlockEdit = (edit: DecodedBlockEdit): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       const context = clientContext.services.getOrCreateDimensionChunkContext(edit.dimension)
       yield* appliedAs('block', context.chunkStore.setBlock(edit.cell, edit.id))
-      clearRespawnLocationIfBedRemoved(edit)
+      yield* appliedAs('block', Effect.fromResult(
+        clientContext.services.rememberServerBlock(edit.dimension, edit.cell, edit.id),
+      ))
       if (edit.dimension === clientContext.services.currentChunkContext().dimension) clientContext.state.redstoneDirty = true
     })
 

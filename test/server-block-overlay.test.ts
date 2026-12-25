@@ -61,6 +61,7 @@ const joinedWorld = async (saved: ReadonlyArray<{ dimension: Dimension; chunk: C
   const harness = await makeMultiplayerClientHarness()
   Object.assign(harness.context.services, {
     getOrCreateDimensionChunkContext: (dimension: 'overworld' | 'nether') => ({ dimension, chunkStore: worlds[dimension].chunkStore }),
+    rememberServerBlock: session.serverBlocks.record,
   })
   const store = worlds.overworld.worldgenChunkStore
   const blockAt = (at: BlockPosition) => {
