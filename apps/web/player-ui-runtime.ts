@@ -1499,6 +1499,10 @@ export const createPlayerUiRuntime = (
       }
       return
     }
+    if (reducedDamage.amount <= 0) {
+      settleAfterPlayerDamage()
+      return
+    }
     const healthBefore = context.getPlayerHealthPoints()
     context.applyVitalsDamage(reducedDamage)
     const damagedVitals = context.getVitalsDamageSnapshot()
