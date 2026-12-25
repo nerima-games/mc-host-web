@@ -273,6 +273,7 @@ const tryItem = async (
   if (change < 0) return outcome('items vanished')
   if (change > 0) return outcome(moved > 0 ? 'the container shows items the player still has' : 'items appeared')
   if (after.ground !== before.ground) return outcome('items fell to the ground')
+  if (gesture === 'shift click' && container.block === undefined && isWorn(item) && !worn) return outcome('a shift click did not put it on')
   if (!container.takes(item, gesture)) return outcome(moved === 0 ? undefined : 'the container took an item it must refuse')
   if (moved === 0) return outcome(gesture === 'drop' ? 'nothing could be put in, so nothing could be dropped' : 'nothing moved')
   if (gesture === 'right click' && count > 1 && moved !== 1) return outcome('a right click put in more than one')
@@ -298,7 +299,8 @@ for (const container of CONTAINERS) {
         // Every pass tries at least one item, so the loop ends after at most one world for each item.
         while (next < items.length) {
           const batch = items.slice(next, next + slots.length)
-          const stacks = batch.map((item) => ({ item, count: Math.min(2, maxStackCountForItem(item)) }))
+          // A shift click puts on one of a stack and moves the rest on, so what is worn starts alone.
+          const stacks = batch.map((item) => ({ item, count: gesture === 'shift click' && isWorn(item) ? 1 : Math.min(2, maxStackCountForItem(item)) }))
           const first = slots[0]!
           await openSave(page, [...Array.from({ length: first }, () => undefined), ...stacks], {
             blocks: [
