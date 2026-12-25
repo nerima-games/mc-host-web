@@ -115,6 +115,10 @@ for (const [time, ticks] of Object.entries(TIMES)) {
   }
 }
 
+test('t2/M-08 what is heard, and the sky in thunder', { tag: '@catalog:t2/M-08' }, () => {
+  test.skip(true, 'not checked: only the sound mode the game planned is read, so a sound that fails to load or play is not seen; the brightness of a thunder sky, and of a rain sky at other hours than noon, is not judged')
+})
+
 test('t2/M-08 the sky follows the time of day and dims in rain', { tag: '@catalog:t2/M-08' }, async ({ page }) => {
   const seen: Record<string, number> = {}
   for (const [time, ticks] of Object.entries(TIMES)) {

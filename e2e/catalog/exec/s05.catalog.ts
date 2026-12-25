@@ -204,6 +204,10 @@ type Effects = {
   readonly statusEffects: { readonly effects: ReadonlyArray<{ readonly type: string; readonly amplifier: number }> }
 }
 
+test('t3/X-07 effects at each strength', { tag: '@catalog:t3/X-07' }, () => {
+  test.skip(true, 'not checked: what each strength changes')
+})
+
 for (const type of STATUS_EFFECT_NAMES) {
   test(`t3/X-07 ${type} is shown, counts down and runs out at both strengths and lengths`, { tag: '@catalog:t3/X-07' }, async ({ page }) => {
     for (const amplifier of AMPLIFIERS) {
