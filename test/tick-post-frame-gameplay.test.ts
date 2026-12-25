@@ -7,7 +7,7 @@ import {
   defaultBindings,
   INITIAL_INPUT_SEQUENCE,
 } from '@nerima-games/mc-render'
-import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, BIOMES, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
@@ -1046,6 +1046,35 @@ describe('tick post-frame gameplay processing', () => {
       })
 
       expect(showFirstEnding).toHaveBeenCalledTimes(shown)
+    })
+  })
+
+  it('leaves the vehicle behind when a portal takes its rider to another dimension', async () => {
+    await withHarness({}, (harness) => {
+      const { h5a, services, state } = harness.context
+      const vehicleService = Effect.runSync(makeVehicleService())
+      const vehicles = () => Effect.runSync(vehicleService.vehicles)
+      const { feetPosition } = Effect.runSync(harness.world.player.pose)
+      const boat = Effect.runSync(vehicleService.spawn('boat', 'overworld', feetPosition, AngleRadians(0)))
+      Effect.runSync(vehicleService.mount(boat.id, services.localVehicleOccupant))
+      state.mountedVehicleId.set(String(boat.id))
+      const context: H5cTickContext = {
+        ...harness.context,
+        h5a: { ...h5a, vehicleById: (id) => vehicles().find((vehicle) => String(vehicle.id) === id) },
+        services: { ...services, vehicleService, vehicleList: vehicles },
+      }
+      const step = (dimensionChanged: boolean) => runTickPostFrameGameplay(context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, dimensionChanged, dimensionAfterFrame: dimensionChanged ? 'end' : 'overworld' },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      step(false)
+      expect(state.mountedVehicleId.get()).toBe(String(boat.id))
+      step(true)
+      expect(state.mountedVehicleId.get()).toBeUndefined()
+      expect(vehicles().map(({ occupant }) => occupant)).toEqual([undefined])
     })
   })
 
