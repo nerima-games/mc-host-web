@@ -120,9 +120,10 @@ const combatClick = (page: Page, canvas: Locator): (() => Promise<void>) => {
   }
 }
 
-const waitForSwordCharge = async (page: Page): Promise<void> => {
+/** Returns the snapshot that showed the full charge. */
+const waitForSwordCharge = async (page: Page): Promise<EndSnapshot> => {
   const swungAtSecs = (await snapshot(page)).environmentalContact.simulationElapsedSecs
-  await waitForSimulationProgress(
+  return waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
     (current) => (
@@ -177,8 +178,8 @@ const collectMobDrop = async (
       throw new Error(`${command} must leave exactly one ${mob}; found ${String(seededMobs.length)}`)
     }
     const seededMobId = seededMob.id
-    const seededMobPresent = async (): Promise<boolean> => (
-      (await snapshot(page)).entities.some((entity) => entity.id === seededMobId)
+    const holdsSeededMob = (current: EndSnapshot): boolean => (
+      current.entities.some((entity) => entity.id === seededMobId)
     )
     await expect.poll(async () => (
       (await snapshot(page)).entities.find((entity) => entity.id === seededMobId)?.healthPoints
@@ -187,14 +188,11 @@ const collectMobDrop = async (
     for (let attack = 0; attack < maximumAttacks; attack += 1) {
       // Natural mobs of this kind keep `targetNearestHostile` from ever
       // reporting "no hostile found", so the seeded mob's own presence ends the
-      // attack loop. The command returns the gameplay snapshot of the frame it
-      // aimed in, so that snapshot is the only read of whether the seeded mob
-      // is still present: a separate snapshot() before it costs another frame
-      // boundary per swing and goes stale if the mob dies in between. The
-      // seeded mob is the nearest hostile (spawned 3 blocks away, natural
-      // spawns need 24+), so the command keeps aiming at it while it lives.
-      // When it already died, the command may aim at a natural mob once; the
-      // break below ends the loop before the swing.
+      // attack loop. The seeded mob is the nearest hostile (spawned 3 blocks
+      // away, natural spawns need 24+), so the command keeps aiming at it while
+      // it lives. Once it is dead the command moves the player to a natural mob,
+      // often in a dark cave whose other mobs can kill the player, so the
+      // snapshot that ends the charge is checked before aiming again.
       let targeted: EndSnapshot
       try {
         targeted = await callQa<EndSnapshot>(page, 'gameplay.targetNearestHostile')
@@ -202,11 +200,11 @@ const collectMobDrop = async (
         if (error instanceof Error && error.message.includes('no hostile found')) break
         throw error
       }
-      if (!targeted.entities.some((entity) => entity.id === seededMobId)) break
+      if (!holdsSeededMob(targeted)) break
       await click()
-      await waitForSwordCharge(page)
+      if (!holdsSeededMob(await waitForSwordCharge(page))) break
     }
-    await expect.poll(seededMobPresent).toBe(false)
+    await expect.poll(async () => holdsSeededMob(await snapshot(page))).toBe(false)
     // Experience is drained after mob drops in the host frame, so this is the
     // settlement barrier before checking whether this encounter produced loot.
     await expect.poll(async () => (

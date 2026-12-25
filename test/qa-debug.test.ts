@@ -58,6 +58,13 @@ describe('world.debug', () => {
     expect(Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))).toMatchObject(effects)
     expect(f.transport.stateChangingQaCommands).toBe(8)
   })
+  it('spawns entities that have no behaviour', async () => {
+    const f = await fixture(true)
+    for (const kind of ['tnt', 'arrow', 'eye_of_ender']) {
+      expect(await f.dispatch('spawn', { kind, x: 0, y: 0, z: 0 })).toMatchObject({ _tag: 'Success', value: { kind, id: expect.any(String) } })
+    }
+    expect(Effect.runSync(f.world.entities.snapshot).entities.map(({ kind }) => kind)).toEqual(['tnt', 'arrow', 'eye_of_ender'])
+  })
   it('rejects invalid inputs without changing the world', async () => {
     const f = await fixture(true)
     const position = blockPosition(BlockAxis(1), BlockAxis(10), BlockAxis(1))
