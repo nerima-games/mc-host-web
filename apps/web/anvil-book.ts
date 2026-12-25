@@ -2,6 +2,7 @@ import { ITEM_TYPES, storedEnchantmentsComponent, type ItemType } from '@nerima-
 import {
   AnvilCustomName,
   AnvilEnchantmentId,
+  durabilityForItem,
   enchantmentAppliesTo,
   planVanillaAnvil,
   type AnvilItemPayload,
@@ -65,7 +66,7 @@ const WORKING_ENCHANTMENTS: ReadonlyMap<string, (item: ItemType) => boolean> = n
   ['fortune', always],
   ['knockback', always],
   ['looting', always],
-  ['mending', always],
+  ['mending', (item: ItemType) => durabilityForItem(item) !== null],
   ['power', always],
   ['projectile_protection', always],
   ['protection', always],
