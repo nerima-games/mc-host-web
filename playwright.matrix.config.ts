@@ -24,11 +24,6 @@ export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly titl
     title: 'touch input surface moves, looks, follows overlays, and clears interrupted holds',
     reason: 'sends touches through the Chrome DevTools Protocol',
   },
-  {
-    file: 'performance-budget.e2e.ts',
-    title: 'browser performance budget touch mobile 390x844 sustains an interactive frame rate',
-    reason: 'reads performance.memory',
-  },
 ]
 
 const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
