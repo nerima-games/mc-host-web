@@ -2,6 +2,7 @@ import { ITEM_TYPES, storedEnchantmentsComponent, type ItemType } from '@nerima-
 import {
   AnvilCustomName,
   AnvilEnchantmentId,
+  durabilityForItem,
   enchantmentAppliesTo,
   planVanillaAnvil,
   type AnvilItemPayload,
@@ -52,9 +53,8 @@ const isArmor = (item: ItemType): boolean => enchantmentAppliesTo('protection', 
 const always = (): boolean => true
 
 /**
- * The effects the game acts on, and the items they work on. mx-gameplay mends
- * worn armour and whatever is in the first hotbar slot, not the held tool, so
- * only armour takes mending. The host's fishing reads no enchantment of the rod.
+ * The effects the game acts on, and the items they work on. The host's fishing
+ * reads no enchantment of the rod.
  */
 const WORKING_ENCHANTMENTS: ReadonlyMap<string, (item: ItemType) => boolean> = new Map([
   ['bane_of_arthropods', always],
@@ -66,7 +66,7 @@ const WORKING_ENCHANTMENTS: ReadonlyMap<string, (item: ItemType) => boolean> = n
   ['fortune', always],
   ['knockback', always],
   ['looting', always],
-  ['mending', isArmor],
+  ['mending', (item: ItemType) => durabilityForItem(item) !== null],
   ['power', always],
   ['projectile_protection', always],
   ['protection', always],

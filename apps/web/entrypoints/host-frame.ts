@@ -11,6 +11,7 @@ import { emptyFpsCounter, type FpsCounter } from '@nerima-games/mx-ui'
 import { BrowserClockLayer } from '../clock'
 import { registerHostModules, splitStages, type HostGameModule, type HostModulesDeps } from '../host-modules'
 import { makeFrameBoundary, type FrameBoundary } from '../frame-boundary-queue'
+import { caveAmbienceInterval, runCaveAmbience } from '../tick/cave-ambience'
 import { applyFrameLook, runTickFrameInput } from '../tick/frame-input'
 import type { FixedStepFrameLoop } from '../tick/fixed-step-frame'
 import type { H5aTickContext } from '../tick/h5a-context'
@@ -82,6 +83,7 @@ type HostFrameContext = {
   readonly drainChunkRenderFaults: () => Effect.Effect<void, unknown>
   readonly updateDebugOverlay: Parameters<typeof runFramePresentation>[0]['updateDebugOverlay']
   readonly failBoot: HostBootFailure
+  readonly caveAmbienceRemainingSecs: MutableState<number>
   readonly music: HostMusicFrameContext
   readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
 }
@@ -132,6 +134,12 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
         yield* applyWeatherEvents(weatherContext, nowSecs, postFrame.dimensionChanged)
+        yield* runCaveAmbience({
+          h5a: context.h5a,
+          audio: context.h5b.audio,
+          random: Math.random,
+          remainingSecs: context.caveAmbienceRemainingSecs,
+        }, frame.dead)
         recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,
           input.pressed.has('KeyD'), (dimension, plate, lamp) => {
             // The frame boundary excludes QA writes; both reads run synchronously after this tick's gameplay writes.
@@ -204,6 +212,7 @@ export const reportHostComposition = (
 }
 
 export type HostFrameState = {
+  readonly caveAmbienceRemainingSecs: MutableState<number>
   readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
   readonly previousSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
@@ -213,6 +222,7 @@ export type HostFrameState = {
 }
 
 export const createHostFrameState = (): HostFrameState => ({
+  caveAmbienceRemainingSecs: createMutableState(caveAmbienceInterval(Math.random)),
   musicScene: createMutableState<MusicFrameResult['scene'] | null>(null),
   previousSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   previousFrameSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
