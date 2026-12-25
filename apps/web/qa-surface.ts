@@ -766,6 +766,10 @@ const enchantedItemsBySlot = (
   return Object.fromEntries(items.flatMap(([key, item]) => item === undefined ? [] : [[key, item]]))
 }
 
+/** `shield` hands one over, `clear` removes the zombies, and the others put a zombie on that side of the player. */
+const ShieldSceneSchema = Schema.Literals(['shield', 'clear', 'front', 'behind', 'axe'])
+type ShieldScene = typeof ShieldSceneSchema.Type
+
 export const makeQaSurface = (
   deps: QaSurfaceDeps,
 ):
@@ -819,6 +823,28 @@ export const makeQaSurface = (
     markSessionDirty()
     return gameplaySnapshot()
   })
+  const seedShieldScene = (scene: ShieldScene): Effect.Effect<unknown, unknown> => {
+    switch (scene) {
+      case 'shield':
+        return Effect.gen(function* () {
+          yield* world.inventory.reset
+          yield* world.inventory.add('shield', 1)
+          yield* world.inventory.add('stone', 2)
+          inventoryInteraction.reset()
+          markSessionDirty()
+          renderPlayerUi()
+          return gameplaySnapshot()
+        })
+      case 'clear':
+        return clearZombies
+      case 'front':
+        return seedShieldAttacker(-1)
+      case 'behind':
+        return seedShieldAttacker(1)
+      case 'axe':
+        return seedShieldAttacker(-1, 'iron_axe')
+    }
+  }
   // An operation whose body is an Effect run to completion at the frame boundary. The body
   // yields Effects (such as a spawn request) instead of running each with Effect.runSync.
   const frameEffectOperation = <Input extends Schema.Codec<unknown>>(
@@ -1115,19 +1141,6 @@ export const makeQaSurface = (
           renderPlayerUi()
           return gameplaySnapshot()
         }),
-        seedShield: frameEffectOperation('seedShield', Schema.Null, () => Effect.gen(function* () {
-          yield* world.inventory.reset
-          yield* world.inventory.add('shield', 1)
-          yield* world.inventory.add('stone', 2)
-          inventoryInteraction.reset()
-          markSessionDirty()
-          renderPlayerUi()
-          return gameplaySnapshot()
-        })),
-        clearZombies: frameEffectOperation('clearZombies', Schema.Null, () => clearZombies),
-        seedZombieInFront: frameEffectOperation('seedZombieInFront', Schema.Null, () => seedShieldAttacker(-1)),
-        seedZombieBehind: frameEffectOperation('seedZombieBehind', Schema.Null, () => seedShieldAttacker(1)),
-        seedAxeZombieInFront: frameEffectOperation('seedAxeZombieInFront', Schema.Null, () => seedShieldAttacker(-1, 'iron_axe')),
         damage: frameOperation('damage', Schema.Null, () => {
           applyPlayerDamage({ amount: 4, cause: 'generic' })
           markSessionDirty()
@@ -1168,7 +1181,7 @@ export const makeQaSurface = (
           }))
           return gameplaySnapshot()
         }),
-        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', Schema.Null, () => Effect.gen(function* () {
+        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', Schema.NullOr(ShieldSceneSchema), (scene) => scene !== null ? seedShieldScene(scene) : Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
           Effect.runSync(currentChunkStore.setBlock(blockPosition(8, 65, 10), blockIdOf('air')))

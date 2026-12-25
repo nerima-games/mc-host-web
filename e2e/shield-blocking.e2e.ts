@@ -23,6 +23,8 @@ const SHIELD_DISABLED_SECS = 5
 // Longer than a raise (one held-back tick, then five) and than the ten ticks of immunity after a hit.
 const SETTLED_SECS = 1
 
+const SCENE = 'gameplay.seedZombiePursuitEncounter'
+
 const shieldDurability = (value: GameplaySnapshot): number | undefined =>
   value.inventory.equipment.offhand?.durability?.current
 
@@ -52,7 +54,7 @@ const takePointer = async (page: Page): Promise<void> => {
 const startHoldingShield = async (page: Page): Promise<void> => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 30_000 })
-  await callQa(page, 'gameplay.seedShield')
+  await callQa(page, SCENE, 'shield')
 
   const inventory = page.locator('#inventory-root')
   await page.keyboard.press('KeyE')
@@ -75,14 +77,14 @@ const settle = async (page: Page): Promise<void> => {
   )
 }
 
-type Scene = 'gameplay.seedZombieInFront' | 'gameplay.seedZombieBehind'
+type Side = 'front' | 'behind'
 
 /** What one hit costs the player and the shield. The scene restores full health but not the shield. */
-const takeHit = async (page: Page, scene: Scene, description: string): Promise<Readonly<{ damage: number; wear: number }>> => {
+const takeHit = async (page: Page, side: Side, description: string): Promise<Readonly<{ damage: number; wear: number }>> => {
   await settle(page)
-  const before = await callQa<GameplaySnapshot>(page, scene)
+  const before = await callQa<GameplaySnapshot>(page, SCENE, side)
   const after = await waitForFirstHit(page, description)
-  await callQa(page, 'gameplay.clearZombies')
+  await callQa(page, SCENE, 'clear')
   return {
     damage: FULL_HEALTH - after.vitals.healthPoints,
     wear: (shieldDurability(before) ?? Number.NaN) - (shieldDurability(after) ?? Number.NaN),
@@ -101,38 +103,38 @@ const expectUnblocked = (hit: Readonly<{ damage: number; wear: number }>): void 
 
 test('blocks a hit from the front while the use button is held', { tag: '@ledger:combat/shield' }, async ({ page }) => {
   await startHoldingShield(page)
-  expectUnblocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit with the shield lowered'))
+  expectUnblocked(await takeHit(page, 'front', 'a hit with the shield lowered'))
 
   await page.mouse.down({ button: 'right' })
-  expectBlocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit on the raised shield'))
+  expectBlocked(await takeHit(page, 'front', 'a hit on the raised shield'))
 
   await page.mouse.up({ button: 'right' })
-  expectUnblocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit after letting go'))
+  expectUnblocked(await takeHit(page, 'front', 'a hit after letting go'))
 })
 
 test('does not block a hit from behind', { tag: '@ledger:combat/shield' }, async ({ page }) => {
   await startHoldingShield(page)
   await page.mouse.down({ button: 'right' })
-  expectUnblocked(await takeHit(page, 'gameplay.seedZombieBehind', 'a hit from behind'))
+  expectUnblocked(await takeHit(page, 'behind', 'a hit from behind'))
   // The same press still covers the front, so the shield was up all along.
-  expectBlocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit from the front'))
+  expectBlocked(await takeHit(page, 'front', 'a hit from the front'))
   await page.mouse.up({ button: 'right' })
 })
 
 test('keeps the shield down while the button that placed a block is held', { tag: '@ledger:combat/shield' }, async ({ page }) => {
   await startHoldingShield(page)
   // Builds the corridor, whose far wall takes the block.
-  expectUnblocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit in the corridor'))
+  expectUnblocked(await takeHit(page, 'front', 'a hit in the corridor'))
 
   await page.keyboard.press('Digit2')
   await page.mouse.down({ button: 'right' })
   await waitForGameplay(page, (value) => value.inventory.slots[1]?.count === 1, 'one of two stones placed')
-  expectUnblocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit while the placing click is held'))
+  expectUnblocked(await takeHit(page, 'front', 'a hit while the placing click is held'))
   await page.mouse.up({ button: 'right' })
 
   await page.keyboard.press('Digit1')
   await page.mouse.down({ button: 'right' })
-  expectBlocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit after pressing again with an empty hand'))
+  expectBlocked(await takeHit(page, 'front', 'a hit after pressing again with an empty hand'))
   await page.mouse.up({ button: 'right' })
 })
 
@@ -150,15 +152,15 @@ for (const [name, interrupt] of lowersShield) {
   test(`${name} lowers the shield until the button is pressed again`, { tag: '@ledger:combat/shield' }, async ({ page }) => {
     await startHoldingShield(page)
     await page.mouse.down({ button: 'right' })
-    expectBlocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit on the raised shield'))
+    expectBlocked(await takeHit(page, 'front', 'a hit on the raised shield'))
 
     await interrupt(page)
     // The scene respawns the player, which closes the screen and returns to the overworld.
-    expectUnblocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit with the button still held'))
+    expectUnblocked(await takeHit(page, 'front', 'a hit with the button still held'))
 
     await page.mouse.up({ button: 'right' })
     await page.mouse.down({ button: 'right' })
-    expectBlocked(await takeHit(page, 'gameplay.seedZombieInFront', 'a hit after pressing again'))
+    expectBlocked(await takeHit(page, 'front', 'a hit after pressing again'))
     await page.mouse.up({ button: 'right' })
   })
 }
@@ -168,7 +170,7 @@ test('loses the shield for five seconds after blocking an axe', { tag: '@ledger:
 
   await page.mouse.down({ button: 'right' })
   await settle(page)
-  const seeded = await callQa<GameplaySnapshot>(page, 'gameplay.seedAxeZombieInFront')
+  const seeded = await callQa<GameplaySnapshot>(page, SCENE, 'axe')
   let beforeBlock = seeded
   const blocked = await waitForGameplay(page, (value) => {
     if (value.vitals.healthPoints < FULL_HEALTH) return true
