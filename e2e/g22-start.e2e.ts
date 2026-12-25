@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { cpus, loadavg } from 'node:os'
 
 import { test, type Page } from '@playwright/test'
@@ -52,7 +51,9 @@ const watchStart = async (page: Page, metered: boolean): Promise<void> => {
   let twentyAfterMs: number | null = null
   for (let second = 0; second < 40; second += 1) {
     const { seen, taken } = await page.evaluate(() => ({
-      seen: { frames: Number(document.body.dataset['frames']), fps: document.querySelector('#fps-value')?.textContent },
+      seen: { frames: Number(document.body.dataset['frames']), fps: document.querySelector('#fps-value')?.textContent,
+        quality: document.querySelector('#game-canvas')?.getAttribute('data-render-quality'),
+        radius: document.querySelector('#game-canvas')?.getAttribute('data-stream-radius') },
       taken: (globalThis as unknown as { takeMeter?: () => Meter }).takeMeter?.(),
     }))
     const after = Date.now() - running
@@ -75,19 +76,29 @@ const watchStart = async (page: Page, metered: boolean): Promise<void> => {
 
 test.describe.configure({ timeout: 5 * 60_000 })
 
-test('plain', async ({ page }) => { await watchStart(page, false) })
-test('metered', async ({ page }) => { await watchStart(page, true) })
-test.describe(() => {
-  test.use({ viewport: { width: 320, height: 180 } })
-  test('small window metered', async ({ page }) => { await watchStart(page, true) })
+/** Answers the unmasked renderer name with a software one, the only thing this changes. */
+const nameSoftwareRenderer = (page: Page): Promise<unknown> => page.addInitScript(() => {
+  const UNMASKED_RENDERER_WEBGL = 0x92_46
+  const original = Object.getOwnPropertyDescriptor(WebGL2RenderingContext.prototype, 'getParameter')?.value as WebGL2RenderingContext['getParameter']
+  WebGL2RenderingContext.prototype.getParameter = function (this: WebGL2RenderingContext, name: number): unknown {
+    return name === UNMASKED_RENDERER_WEBGL ? 'llvmpipe' : Reflect.apply(original, this, [name])
+  }
 })
-for (const each of [1, 2]) {
-  test(`busy ${String(each)} per core`, async ({ page }) => {
-    const busy = Array.from({ length: each * cpus().length }, () => spawn(process.execPath, ['--eval', 'for (;;) {}'], { stdio: 'ignore' }))
-    try {
-      await watchStart(page, false)
-    } finally {
-      for (const child of busy) child.kill('SIGKILL')
-    }
-  })
+
+const sayRenderer = async (page: Page): Promise<void> => {
+  say('renderer', await page.evaluate(() => {
+    const context = document.createElement('canvas').getContext('webgl2')
+    const info = context?.getExtension('WEBGL_debug_renderer_info')
+    return info ? String(context?.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null
+  }))
 }
+
+test('plain', async ({ page }) => {
+  await watchStart(page, true)
+  await sayRenderer(page)
+})
+test('named as software', async ({ page }) => {
+  await nameSoftwareRenderer(page)
+  await watchStart(page, true)
+  await sayRenderer(page)
+})
