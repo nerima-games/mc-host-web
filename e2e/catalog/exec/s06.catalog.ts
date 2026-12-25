@@ -1,12 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { blockIdOf, ENTITY_TYPES } from '@nerima-games/mc-kernel'
-import {
-  ENDERMITE_KIND,
-  initialBehaviourOfKind,
-  MOB_BIOME_SPAWN_TABLE,
-  MOB_DROP_TABLES,
-  PASSIVE_MOB_KINDS,
-} from '@nerima-games/mx-gameplay'
+import { initialBehaviourOfKind, MOB_DROP_TABLES, PASSIVE_MOB_KINDS } from '@nerima-games/mx-gameplay'
 import { Option } from 'effect'
 
 import type { SessionState } from '../../../apps/web/session-persistence'
@@ -16,6 +10,7 @@ import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
 import { readFixture } from '../../helpers/open-fixture'
 import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
+import { MOB_KINDS, NEVER_SPAWNED } from './mob-kinds'
 import { openScene } from './save-fixture'
 import { waitForWorld } from './sky-scene'
 
@@ -51,13 +46,9 @@ const CEILING = FLOOR_Y + 5
 const DAY = 12_000
 const NIGHT = 0
 
-/** Every kind the game spawns by itself, plus the endermite a thrown pearl leaves. */
-const MOB_KINDS = [...new Set([...PASSIVE_MOB_KINDS, ...Object.values(MOB_BIOME_SPAWN_TABLE).flat(), ENDERMITE_KIND].map(String))]
 const PASSIVE = new Set(PASSIVE_MOB_KINDS.map(String))
 /** Kinds that attack only after being provoked. */
 const NEUTRAL = new Set(['enderman', 'zombified_piglin'])
-/** Listed for the End, where the spawn search never finds a place. */
-const NEVER_SPAWNED = new Set(['shulker'])
 /** They hold their ground at nine blocks and move only to keep their distance. */
 const RANGED = new Set(['skeleton', 'witch', 'blaze', 'ghast'])
 /** Ranged kinds that back away instead of attacking when the player is close. */

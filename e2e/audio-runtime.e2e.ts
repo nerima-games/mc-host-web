@@ -2,7 +2,7 @@ import { expect, type ConsoleMessage, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { callQa } from './helpers/qa'
-import { startGameSession } from './helpers/session'
+import { autoStartSessions, startGameSession } from './helpers/session'
 
 const CATALOG_TAGS = catalogTags('audio-runtime')
 
@@ -79,6 +79,7 @@ const cueCount = (audio: AudioSnapshot, cueId: string): number =>
 
 test('rings blockBreak once when a Creative break completes', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
+  await autoStartSessions(page)
   await page.goto('/?session=audio-creative-break&create=1&name=audio-creative-break&mode=creative')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 120_000 })
 
