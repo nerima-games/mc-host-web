@@ -1840,6 +1840,18 @@ describe('tick post-frame processing', () => {
       expect(vehicles()).toHaveLength(1)
     })
 
+    it('does not mine the block behind a vehicle while the button stays down', async () => {
+      const { harness, vehicle, setBlock, attack, vehicles } = await aimedAtVehicle('boat')
+      setBlock(0, 63, -2, 'stone')
+      attack({}, false)
+      expect(vehicles()).toHaveLength(1)
+      expect(harness.context.state.miningProgress.get()).toBeNull()
+
+      Effect.runSync(harness.vehicleService.despawn(vehicle.id))
+      attack({}, false)
+      expect(harness.context.state.miningProgress.get()).toMatchObject({ blockId: Option.getOrThrow(blockIdOf('stone')) })
+    })
+
     it('leaves a vehicle that is out of reach, ridden, elsewhere, or only under a held button', async () => {
       const far = await aimedAtVehicle('boat', position(PositionAxis(0.5), PositionAxis(62), PositionAxis(-4.5)))
       far.attack()
