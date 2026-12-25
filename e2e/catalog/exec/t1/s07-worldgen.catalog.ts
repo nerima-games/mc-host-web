@@ -59,7 +59,7 @@ type BiomeSite = {
 
 const BIOMES: ReadonlyArray<BiomeSite> = [
   { biome: 'PLAINS', ids: ['plains', 'sunflower_plains'], surface: ['grass_block'], at: { x: 316.5, y: 106, z: -131.5 }, quarterTurns: 3 },
-  { biome: 'DESERT', ids: ['desert'], surface: ['sand'], at: { x: -247.5, y: 89, z: -131.5 }, quarterTurns: 1 },
+  { biome: 'DESERT', ids: ['desert'], surface: ['sand'], at: { x: -247.5, y: 83, z: -139.5 }, quarterTurns: 3 },
   { biome: 'FOREST', ids: ['forest', 'birch_forest', 'dark_forest'], surface: ['grass_block'], at: { x: -707.5, y: 103, z: 764.5 }, quarterTurns: 3, pitch: -76 * Math.PI / 180 },
   { biome: 'FLOWER_FOREST', ids: ['flower_forest'], surface: ['grass_block'], at: { x: 252.5, y: 87, z: -55.5 }, quarterTurns: 2 },
   { biome: 'OCEAN', ids: ['ocean', 'cold_ocean', 'lukewarm_ocean', 'warm_ocean', 'deep_ocean', 'deep_cold_ocean', 'deep_frozen_ocean'], surface: ['water'], at: { x: 8.5, y: 71, z: 8.5 }, quarterTurns: 0, moving: true },
@@ -155,17 +155,18 @@ test('K-03 a cave can be entered and walked through', { tag: ['@catalog:t1/K-03'
 test('K-03 a ravine can be entered and walked through', { tag: ['@catalog:t1/K-03'] }, async ({ page }) => {
   const from = { x: 925.5, y: 21, z: -444.5 }
   const to = { x: 925.5, y: 21, z: -430.5 }
-  // Aimed away from the far end, where the loaded chunks stop.
-  await openSite(page, { at: from, yaw: 150 * Math.PI / 180, pitch: -35 * Math.PI / 180 })
+  await openSite(page, { at: from })
   const columns = await columnsHere(page)
   expect(columnAt(columns, from.x, from.z).slice(from.y).every((block) => block === 'air'), 'open sky above the ravine floor').toBe(true)
   for (const side of [-6, 6]) {
     const wall = columns.find((column) => column.x === Math.floor(from.x) + side && column.z === Math.floor(from.z))!
     expect(groundHeight(wall) - from.y, `height of the wall ${String(side)} blocks to the side`).toBeGreaterThanOrEqual(12)
   }
-  const image = await settledView(page)
   await passThrough(page, from, to)
-  await expectApprovedImage('K-03-ravine', image)
+
+  // From above the gap: both walls and the ground they cut through.
+  await openAbove(page, { x: 925.5, y: 74, z: -444.5 }, 2)
+  await expectApprovedImage('K-03-ravine', await settledView(page))
 })
 
 /** Where Minecraft 1.21 places each ore, cut to this world's lowest layer 0; a vein can reach a little past its centre. */
@@ -276,6 +277,9 @@ test('K-07 terrain and a temple run on across chunk borders', { tag: ['@catalog:
   const temple = await columnsHere(page)
   const layer = Array.from({ length: 21 }, (_, index) => columnAt(temple, -611 + index, 2424)[77])
   expect(layer, 'the layer at y 77 from x -611 to -591, across x -608 and -592').toEqual(Array(21).fill('sandstone'))
+
+  // High enough for three of its four edges; the fourth is behind the view from every place that loads the whole temple.
+  await openAbove(page, { x: -600.5, y: 102, z: 2431.5 }, 0, 'overworld', -80 * Math.PI / 180)
   await expectApprovedImage('K-07-temple', await settledView(page))
 })
 
