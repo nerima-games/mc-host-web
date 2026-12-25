@@ -4,7 +4,7 @@ import type { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
 import { multiplayerRegistrationTokenKey, readMultiplayerQuery } from '../multiplayer-client'
-import { bootTitleMenu } from '../title-menu'
+import { bootTitleMenu, type TitleMenu } from '../title-menu'
 import { startTitleMusic } from './title-music'
 import type { HostStorage } from '../host-storage'
 import { downloadBlob } from './host-render'
@@ -40,12 +40,15 @@ export const requireCanvas = (id: string): HTMLCanvasElement => {
   return element
 }
 
+declare const __APP_VERSION__: string
+
 export const bootTitle = async (
   storage: HostStorage,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
-): Promise<void> => bootTitleMenu({
+): Promise<TitleMenu> => bootTitleMenu({
   document,
   window,
+  version: __APP_VERSION__,
   storage,
   crypto,
   requireElement,
@@ -244,12 +247,13 @@ export const startHost = (
   bootGame: (route: SessionRoute, storage: HostStorage) => Promise<void>,
   failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
+  onTitle: (title: TitleMenu) => void,
 ): void => {
   const route = readSessionRoute(window.location.search)
   const boot = startup.check().then(async (storage) => {
     startup.watchUncaughtErrors()
     if (route !== undefined) return bootGame(route, storage)
-    await bootTitle(storage, hot)
+    onTitle(await bootTitle(storage, hot))
     startup.watchVersion()
   })
   void boot.catch((error: unknown) => {
