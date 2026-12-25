@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { PNG } from 'pngjs'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
+import { chooseGraphics } from '../helpers/graphics'
 import { callQa } from '../helpers/qa'
 import { startGameSession } from '../helpers/session'
 import { recordStateChanges, setBlock, startWorld, stateChangesOf, travel } from '../helpers/world'
@@ -15,7 +16,7 @@ const EDGE_PIXELS = 313
 const CRACK = [59, 39, 34] as const
 const STAGE_TWO_OPACITY = 0.288
 
-const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await page.screenshot({ clip: FACE }))
+const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await page.screenshot({ clip: FACE, scale: 'css' }))
 
 const countPixels = (image: PNG, matches: (offset: number) => boolean): number => {
   let count = 0
@@ -45,6 +46,9 @@ const faceBlock = async (page: Page, block: string): Promise<{ readonly look: (y
 }
 
 test.use({ baseURL: E2E_DEBUG_BASE_URL })
+
+// The outline is one drawn pixel wide, so the resolution must not change with the quality.
+test.beforeEach(({ page }) => chooseGraphics(page, { quality: 'low', adaptive: false }))
 
 test('outlines the block under the crosshair and nothing else', { tag: '@audit:RN4/block-outline' }, async ({ page }, testInfo) => {
   await startWorld(page, `outline-${crypto.randomUUID()}`)
@@ -91,7 +95,7 @@ test('the cracks grow while the block is mined and leave when the mining stops',
       await expect.poll(stageOf, { intervals: [50], timeout: 60_000 })
         .toBeGreaterThanOrEqual(Math.max(goal, earlier.stage + 1))
       // One picture for each stage: waiting for more pixels would let a later stage stand in for this one.
-      const picture = await page.screenshot({ clip: FACE })
+      const picture = await page.screenshot({ clip: FACE, scale: 'css' })
       const stage = await stageOf()
       const pixels = crackPixels(PNG.sync.read(picture))
       await testInfo.attach(`stage ${String(stage)}`, { body: picture, contentType: 'image/png' })
