@@ -241,6 +241,15 @@ jobs:
           read -ra browsers <<< "$BROWSERS"
           pnpm exec playwright install --with-deps "${browsers[@]}"
 
+      # The audio tests fail in Firefox without a sound output, and the runner has none.
+      - name: Add a silent audio output
+        if: matrix.browsers != ''
+        run: |
+          sudo apt-get install --yes pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+
       # A job with no spec yet is a valid, empty run.
       - name: Run catalog tests
         env:
