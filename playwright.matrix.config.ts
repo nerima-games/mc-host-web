@@ -4,38 +4,38 @@ import config from './playwright.config'
 
 type Use = NonNullable<PlaywrightTestConfig['use']>
 
-/** The gate's tests that only Chromium can run. The other two engines leave out these tests and no others. */
+/**
+ * The gate's tests that only Chromium can run, titled with the describe blocks around them. The other two
+ * engines leave out these tests and no others: `test/matrix-exclusions.test.ts` checks it.
+ */
 export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly title: string; readonly reason: string }> = [
   {
     file: 'save-forward.debug.ts',
     title: 'moving into new chunks keeps the heap bounded and keeps edits',
     reason: 'measures the heap through the Chrome DevTools Protocol',
   },
-  ...[
-    'performance QA reads heap and completes a relative teleport',
-    'reads a ready ring, real input and a teleport, and rejects synthetic input',
-    'the soak driver walks towards its waypoint and its save inspection accepts a sound world',
-  ].map((title) => ({ file: 'perf-debug.debug.ts', title, reason: 'the file asks for the full Chromium' })),
   {
-    file: 'teleport-readiness.debug.ts',
-    title: 'every column in view distance is ready after each 200-block teleport',
-    reason: 'the file asks for the full Chromium',
+    file: 'perf-debug.debug.ts',
+    title: 'performance QA reads heap and completes a relative teleport',
+    reason: 'reads performance.memory',
   },
   {
     file: 'touch-controls.e2e.ts',
-    title: 'moves, looks, follows overlays, and clears interrupted holds',
+    title: 'touch input surface moves, looks, follows overlays, and clears interrupted holds',
     reason: 'sends touches through the Chrome DevTools Protocol',
   },
-  ...[
-    'desktop 1280x720 sustains an interactive frame rate',
-    'touch mobile 390x844 sustains an interactive frame rate',
-  ].map((title) => ({ file: 'performance-budget.e2e.ts', title: `browser performance budget ${title}`, reason: 'reads performance.memory' })),
+  {
+    file: 'performance-budget.e2e.ts',
+    title: 'browser performance budget touch mobile 390x844 sustains an interactive frame rate',
+    reason: 'reads performance.memory',
+  },
 ]
 
 const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // Playwright matches against the project, the file, the describe blocks, the title and the tags, in that order.
-const chromiumOnly = CHROMIUM_ONLY.map(({ file, title }) => new RegExp(` ${literally(file)} (.* )?${literally(title)}( @|$)`))
+const chromiumOnly = CHROMIUM_ONLY.map(({ file, title }) => new RegExp(` ${literally(file)} ${literally(title)}( @|$)`))
 
+const headless = process.env['DISPLAY'] === undefined
 const gate = config.projects ?? []
 
 /** The gate's projects, with what each selects and leaves out, in another engine. */
@@ -58,9 +58,10 @@ const matrix: ReturnType<typeof defineConfig> = defineConfig({
     ...engine('firefox', {
       ...devices['Desktop Firefox'],
       // On Linux, Firefox refuses WebGL2 without a display, so it opens a window where there is one.
-      launchOptions: { args: [], headless: process.env['DISPLAY'] === undefined, firefoxUserPrefs: { 'media.volume_scale': '0.0' } },
+      launchOptions: { args: [], headless, firefoxUserPrefs: { 'media.volume_scale': '0.0' } },
     }),
-    ...engine('webkit', { ...devices['Desktop Safari'], launchOptions: { args: [] } }),
+    // Without a window, WebKit refuses pointer lock: it says that the window has no focus.
+    ...engine('webkit', { ...devices['Desktop Safari'], launchOptions: { args: [], headless } }),
   ],
 })
 

@@ -305,6 +305,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     useTriggered: options.useTriggered ?? false,
     useHeld: false,
     dropRequest: undefined,
+    canPick: false,
     looked: false,
   }
   const movement: H5aMovementResult = {
@@ -403,6 +404,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     placementAudio: { request: () => undefined, confirm: () => undefined },
   }
   const services = {
+    pickBlock: { request: Effect.void, follow: Effect.void, settle: () => Effect.succeed(false) },
     heldItemUse: { useOnAnimal: () => Effect.succeed(false), useBoneMeal: Effect.void, settle: () => Effect.succeed(false) },
     observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,

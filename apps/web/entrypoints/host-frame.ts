@@ -127,6 +127,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const movement = yield* runTickPlayerMovement(context.h5a, frame)
         // A defected tick stage has already failed the boot; the frame stops there.
         if (movement === undefined) return 'halt' as const
+        yield* context.h5c.services.pickBlock.follow
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
         yield* applyWeatherEvents(weatherContext, nowSecs, postFrame.dimensionChanged)

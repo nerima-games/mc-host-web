@@ -174,6 +174,8 @@ export const runTickFrameInput = (
     canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
   )
 
+  const canPick = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()
+
   return {
     nowSecs,
     ...timing,
@@ -186,6 +188,7 @@ export const runTickFrameInput = (
     useTriggered,
     useHeld,
     dropRequest,
+    canPick,
     looked: false,
   }
 }
