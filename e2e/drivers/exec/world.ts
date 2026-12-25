@@ -40,8 +40,10 @@ const cellsToward = (from: Point, point: Point): ReadonlyArray<string> => {
   return cells
 }
 
-const isFluid = ({ block }: AutopilotObservation['blocks'][number]): boolean =>
-  ['water', 'lava'].includes(Result.getOrThrow(blockTypeOfId(block)))
+const isFluid = ({ block }: AutopilotObservation['blocks'][number]): boolean => {
+  const type = Result.getOrThrow(blockTypeOfId(block))
+  return type === 'water' || type === 'lava'
+}
 
 /** The block under the crosshair, which is the one a held button digs. */
 const targeted = ({ blocks, pose: { feetPosition: from, yawRadians, pitchRadians } }: AutopilotObservation): string | undefined => {
@@ -91,23 +93,13 @@ export const look = async (page: Page, intent: Intent<'Look'>): Promise<Autopilo
   return { _tag: 'Completed' }
 }
 
-export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<AutopilotOutcome> => {
-  const centre = centreOf(intent.target)
-  await ensurePointerLock(page)
-  if (!(await approach(page, centre, BLOCK_REACH))) return { _tag: 'Failed', reason: 'OutOfReach' }
-  await lookAtPoint(page, centre)
-  // "Gone" is judged by sight, so the block has to be in sight before the button goes down.
-  if (!(await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS))) {
-    return { _tag: 'Failed', reason: 'Blocked' }
-  }
-  const before = await autopilotObservation(page)
-  const held = totalItems(before)
-  let digging = targeted(before)
+/** Digs whatever is under the crosshair until `done`. One press breaks one block, so each block takes a press of its own. */
+const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): Promise<boolean> => {
+  let digging = targeted(await autopilotObservation(page))
   await page.mouse.down()
-  const broken = await eventually(page, async () => {
+  const finished = await eventually(page, async () => {
     const seen = await autopilotObservation(page)
-    if (!shows(seen, intent.target)) return true
-    // One press breaks one block, so a block in front of the target takes a press of its own.
+    if (done(seen)) return true
     const next = targeted(seen)
     if (next !== digging) {
       await page.mouse.up()
@@ -117,7 +109,24 @@ export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<A
     return false
   }, BREAK_TIMEOUT_MS)
   await page.mouse.up()
-  if (!broken) return { _tag: 'TimedOut' }
+  return finished
+}
+
+export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<AutopilotOutcome> => {
+  const centre = centreOf(intent.target)
+  await ensurePointerLock(page)
+  if (!(await approach(page, centre, BLOCK_REACH))) return { _tag: 'Failed', reason: 'OutOfReach' }
+  await lookAtPoint(page, centre)
+  // Turning towards the target can put a nearer block in front of it that was out of view before.
+  const facing = await autopilotObservation(page)
+  const inFront = shows(facing, intent.target) ? undefined : targeted(facing)
+  if (inFront !== undefined) await dig(page, (seen) => shows(seen, intent.target) || targeted(seen) !== inFront)
+  // "Gone" is judged by sight, so the block has to be in sight before the button goes down.
+  if (!(await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS))) {
+    return { _tag: 'Failed', reason: 'Blocked' }
+  }
+  const held = totalItems(await autopilotObservation(page))
+  if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { _tag: 'TimedOut' }
   await collect(page, centre, held)
   return { _tag: 'Completed' }
 }
