@@ -1039,7 +1039,7 @@ export const createPlayerUiRuntime = (
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
         const returned = yield* recoverTravel(
           returnToOverworld(),
-          context.restorePlayerForDimension(pose, 'end'),
+          Effect.suspend(() => context.restorePlayerForDimension(pose, 'end')),
           () => context.notify('travelFailed'),
         )
         if (Option.isNone(returned)) return true
