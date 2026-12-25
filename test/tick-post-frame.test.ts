@@ -17,6 +17,8 @@ import {
   witherSkullProjectile,
   containerIdAt,
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
+  durabilityForItem,
+  emptyFurnaceState,
   itemStack,
   EntityKind,
   PlayerServiceSnapshotSchema,
@@ -45,7 +47,7 @@ import { IDLE_BOW_USE, advanceBowUse } from '../apps/web/bow-use'
 import { advanceEyeOfEnderRuntime, initialEyeOfEnderRuntimeState } from '../apps/web/eye-of-ender-runtime'
 import { advanceFootstepRuntime, initialFootstepRuntimeState } from '../apps/web/footstep-runtime'
 import { EMPTY_BLOCK_BREAK_COUNTERS, observeBlockBreakCompletion, recordBlockBreakRequest } from '../apps/web/mining-completion'
-import { projectEnchantedItem } from '../apps/web/enchanted-item-state'
+import { enchantmentsOf, projectEnchantedItem, withEnchantments } from '../apps/web/enchanted-item-state'
 import {
   advanceProjectileRuntime,
   initialProjectileRuntimeState,
@@ -58,6 +60,7 @@ import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-r
 import { type DimensionChunkContext } from '../apps/web/chunk-streaming'
 import { type H5aFrameInputResult, type H5aMovementResult } from '../apps/web/tick/h5a-context'
 import { type H5bPostFrameContext } from '../apps/web/tick/h5b-context'
+import { throwSelectedItem } from '../apps/web/tick/basic-controls'
 import { runTickPostFrame as runTickPostFrameEffect } from '../apps/web/tick/post-frame'
 import { type HitFeedbackSink } from '../apps/web/tick/hit-feedback'
 import {
@@ -185,7 +188,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   const bowUseState = cell(IDLE_BOW_USE)
   const droppedItemMetadata = new Map<string, { readonly customName?: string; readonly enchantedItem?: gameplay.EnchantedItem }>()
   const customNames = new Map<string, string>()
-  const enchantedItems = new Map<string, gameplay.EnchantedItem>()
   const inventoryOpenEvents: Array<boolean> = []
   const canvasAttributes = new Map<string, string>()
   let sessionDirtyCount = 0
@@ -268,7 +270,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     pendingBlockBreakConfirmations: [],
     pendingMiningToolDamage: [],
     customNames,
-    enchantedItems,
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     deleteContainerMetadata: () => undefined,
     containerIdAt: () => '',
@@ -380,7 +381,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     primaryAttackConsumed,
     bowUseState,
     customNames,
-    enchantedItems,
     droppedItemMetadata,
     inventoryOpenEvents,
     canvasAttributes,
@@ -1322,20 +1322,26 @@ describe('tick post-frame processing', () => {
   })
 
   describe('metadata of emptied inventory slots', () => {
-    const sharpSword: gameplay.EnchantedItem = {
-      item: 'wooden_sword',
-      durability: { current: 59, max: 59 },
-      enchantments: [{ id: 'sharpness', level: EnchantmentLevel(1) }],
-    }
+    const sharpness = [{ id: 'sharpness' as const, level: EnchantmentLevel(1) }]
     const tick = (harness: Awaited<ReturnType<typeof makeContext>>) => runTickPostFrame(inOverworld(harness.context), {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
       ticksTotal: 5,
     })
     const tagSlotZero = (harness: Awaited<ReturnType<typeof makeContext>>) => {
-      harness.enchantedItems.set('0', sharpSword)
+      const { inventory } = harness.context.h5a.world
+      const storage = Effect.runSync(inventory.storageSnapshot)
+      Effect.runSync(inventory.restoreStorage({
+        ...storage,
+        inventory: {
+          slots: storage.inventory.slots.map((stack, slot) =>
+            slot === 0 && stack !== undefined ? withEnchantments(stack, sharpness) : stack),
+        },
+      }))
       harness.customNames.set('0', 'Old Faithful')
     }
+    const slotZeroEnchantments = (harness: Awaited<ReturnType<typeof makeContext>>) =>
+      enchantmentsOf(Effect.runSync(harness.context.h5a.world.inventory.snapshot).slots[0])
 
     it('drops the metadata of a slot that gameplay emptied by breaking its tool', async () => {
       const harness = await makeContext(cell(false))
@@ -1348,7 +1354,7 @@ describe('tick post-frame processing', () => {
 
       tick(harness)
 
-      expect(harness.enchantedItems.has('0')).toBe(false)
+      expect(Effect.runSync(world.inventory.snapshot).slots[0]).toBeUndefined()
       expect(harness.customNames.has('0')).toBe(false)
       expect([...harness.customNames.keys()].sort()).toEqual(['container:chest-1:0', 'equipment:head'])
       expect(harness.sessionDirtyCount()).toBe(1)
@@ -1361,7 +1367,7 @@ describe('tick post-frame processing', () => {
 
       tick(harness)
 
-      expect(harness.enchantedItems.get('0')).toEqual(sharpSword)
+      expect(slotZeroEnchantments(harness)).toEqual(sharpness)
       expect(harness.customNames.get('0')).toBe('Old Faithful')
       expect(harness.sessionDirtyCount()).toBe(0)
     })
@@ -1374,22 +1380,161 @@ describe('tick post-frame processing', () => {
 
       const pickedUp = Effect.runSync(inventory.click({ _tag: 'LeftClick', slotIndex: 0, carried: undefined }))
       if (pickedUp._tag !== 'PickedUp') throw new Error(`expected PickedUp, got ${pickedUp._tag}`)
-      // The player UI moves a picked-up stack's metadata off the slot and onto the cursor.
-      harness.enchantedItems.delete('0')
+      // The player UI moves a picked-up stack's name off the slot and onto the cursor.
       harness.customNames.delete('0')
       tick(harness)
       expect(Effect.runSync(inventory.snapshot).slots[0]).toBeUndefined()
 
       const placed = Effect.runSync(inventory.click({ _tag: 'LeftClick', slotIndex: 0, carried: pickedUp.carried }))
       if (placed._tag !== 'Placed') throw new Error(`expected Placed, got ${placed._tag}`)
-      harness.enchantedItems.set('0', sharpSword)
       harness.customNames.set('0', 'Old Faithful')
       tick(harness)
 
-      expect(harness.enchantedItems.get('0')).toEqual(sharpSword)
+      expect(slotZeroEnchantments(harness)).toEqual(sharpness)
       expect(harness.customNames.get('0')).toBe('Old Faithful')
       expect(harness.sessionDirtyCount()).toBe(0)
     })
+  })
+
+  it('keeps the enchantments on one sword through a chest and the ground', async () => {
+    const harness = await makeContext(cell(false))
+    const { world } = harness.context.h5a
+    const { inventory } = world
+    const enchantments = [
+      { id: 'sharpness' as const, level: EnchantmentLevel(5) },
+      { id: 'unbreaking' as const, level: EnchantmentLevel(3) },
+    ]
+    const swords = () => Effect.runSync(inventory.snapshot).slots.flatMap((stack, slot) =>
+      stack?.item === 'diamond_sword' ? [{ slot, enchantments: enchantmentsOf(stack) }] : [])
+    const empty = Effect.runSync(inventory.storageSnapshot)
+    const sword = withEnchantments(Result.getOrThrow(itemStack('diamond_sword', 1)), enchantments)
+    Effect.runSync(inventory.restoreStorage({
+      ...empty,
+      inventory: { slots: empty.inventory.slots.map((stack, slot) => slot === 0 ? sword : stack) },
+      inventoryDurability: empty.inventoryDurability.map((durability, slot) =>
+        slot === 0 ? { current: 1000, max: 1561 } : durability),
+    }))
+
+    expect(Effect.runSync(inventory.moveStack(0, 4))._tag).toBe('Moved')
+    expect(swords()).toEqual([{ slot: 4, enchantments }])
+
+    const containerId = containerIdAt('overworld', { x: 1, y: 64, z: 1 })
+    expect(Effect.runSync(inventory.createContainer(containerId, 'chest'))._tag).toBe('Created')
+    const transfer = { containerId, containerSlot: 3, count: 1 }
+    expect(Effect.runSync(inventory.transferContainerItem({ ...transfer, direction: 'PlayerToContainer', playerSlot: 4 }))._tag)
+      .toBe('Transferred')
+    expect(swords()).toEqual([])
+    expect(Effect.runSync(inventory.transferContainerItem({ ...transfer, direction: 'ContainerToPlayer', playerSlot: 2 }))._tag)
+      .toBe('Transferred')
+    expect(swords()).toEqual([{ slot: 2, enchantments }])
+
+    const feetPosition = position(PositionAxis(8.5), PositionAxis(64), PositionAxis(8.5))
+    expect(Effect.runSync(throwSelectedItem({
+      slotIndex: 2,
+      storage: Effect.runSync(inventory.storageSnapshot),
+      restoreStorage: (storage) => Effect.orDie(inventory.restoreStorage(storage)),
+      pose: { feetPosition, yawRadians: AngleRadians(0) },
+      dimension: 'overworld',
+      currentTick: 5,
+      isSolid: (_x, y) => y < 64,
+      customNames: harness.customNames,
+      droppedItemMetadata: harness.droppedItemMetadata,
+      droppedItemMetadataKey: harness.context.h5a.droppedItemMetadataKey,
+      spawnDroppedItem: (drop) => Effect.orDie(gameplay.spawnDroppedItem(harness.context.h5a.entityManager, drop)),
+    }, 'one'))).toBe(true)
+    expect(swords()).toEqual([])
+
+    const [dropped] = Effect.runSync(world.entities.snapshot).entities
+    if (dropped === undefined) throw new Error('the thrown sword is not in the world')
+    await Effect.runPromise(world.player.restore({
+      feetPosition: dropped.feetPosition,
+      yawRadians: 0,
+      pitchRadians: 0,
+    }, 'overworld'))
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 100,
+    })
+
+    expect(swords()).toEqual([{ slot: 0, enchantments }])
+    expect(Effect.runSync(inventory.storageSnapshot).inventoryDurability[0]).toEqual({ current: 1000, max: 1561 })
+  })
+
+  it('spills a broken chest with the enchantments of its sword', async () => {
+    const harness = await makeContext(cell(false))
+    const { world } = harness.context.h5a
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+    const enchantments = [{ id: 'sharpness' as const, level: EnchantmentLevel(4) }]
+    const durability = { current: 900, max: 1561 }
+    const sword = withEnchantments(Result.getOrThrow(itemStack('diamond_sword', 1)), enchantments)
+    Effect.runSync(world.inventory.restoreContainerStorage({
+      version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+      containers: [{
+        id: containerIdAt('overworld', at),
+        kind: 'chest',
+        slots: [{ ...sword, durability }, ...Array.from({ length: 26 }, () => null)],
+      }],
+    }))
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    harness.context.pendingBlockBreakConfirmations.push({
+      dimension: 'overworld',
+      position: at,
+      blockId: Option.getOrThrow(blockIdOf('chest')),
+      slotsBefore: [],
+    })
+
+    runTickPostFrame({
+      ...inOverworld({ ...harness.context, containerIdAt }),
+      dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
+    }, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect([...harness.droppedItemMetadata.values()]).toEqual([
+      { enchantedItem: { item: 'diamond_sword', durability, enchantments } },
+    ])
+  })
+
+  it('drops the enchanted bow in the fuel slot of a broken furnace', async () => {
+    const harness = await makeContext(cell(false))
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+    const enchantments = [{ id: 'power' as const, level: EnchantmentLevel(3) }]
+    const fuel = withEnchantments(Result.getOrThrow(itemStack('bow', 1)), enchantments)
+    const context = inOverworld(harness.context)
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    harness.context.pendingBlockBreakConfirmations.push({
+      dimension: 'overworld',
+      position: at,
+      blockId: Option.getOrThrow(blockIdOf('furnace')),
+      slotsBefore: [],
+    })
+
+    runTickPostFrame({
+      ...context,
+      furnaceKeyOf: () => 'furnace',
+      h5a: {
+        ...context.h5a,
+        furnaceStates: new Map([['furnace', {
+          dimension: 'overworld' as const,
+          position: at,
+          state: { ...Result.getOrThrow(emptyFurnaceState()), fuel },
+        }]]),
+      },
+      dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
+    }, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect([...harness.droppedItemMetadata.values()]).toEqual([
+      { enchantedItem: { item: 'bow', durability: durabilityForItem('bow'), enchantments } },
+    ])
   })
 
   it('queues a crop harvest before changing its block', async () => {

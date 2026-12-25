@@ -1,5 +1,6 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
+import { INITIAL_MOB_DEATH_MEMORY } from '../apps/web/experience-orbs'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import {
   type InputSnapshot,
@@ -505,6 +506,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     dragonEggRewarded: cell(false).state,
     exitPortalMaterialized: cell(false).state,
     nextMobDropId: cell(0).state,
+    mobDeathMemory: cell(INITIAL_MOB_DEATH_MEMORY).state,
     lastObservedItemUse: cell<ItemUseResult | undefined>(undefined).state,
     eating: cell<Eating | undefined>(undefined).state,
   }
@@ -1844,6 +1846,98 @@ describe('tick post-frame gameplay processing', () => {
       })
 
       expect(harness.playedCues.filter((cue) => cue === 'mobDeath')).toHaveLength(1)
+    })
+  })
+
+  const leaveOrb = (harness: Harness, source: string) => Effect.runSync(Effect.gen(function* () {
+    yield* harness.coordinator.commit({
+      expectedRevision: yield* harness.coordinator.revision,
+      expectedDimensions: [],
+      changes: [{
+        ownerId: gameplay.GAMEPLAY_EXPERIENCE_ORBS_OWNER_ID,
+        state: yield* Schema.decodeUnknownEffect(gameplay.ExperienceOrbOwnerSnapshotSchema)({
+          orbs: [
+            { id: `mx-gameplay:experience-orb/${source}/7/0/0`, value: 3, position: { dimension: 'overworld', x: 1, y: 64, z: 1 }, spawnedAt: 7 },
+            { id: `mx-gameplay:experience-orb/${source}/7/0/1`, value: 1, position: { dimension: 'overworld', x: 1, y: 64, z: 1 }, spawnedAt: 7 },
+          ],
+        }),
+      }],
+    })
+  }))
+  const runFrame = (harness: Harness) => runTickPostFrameGameplay(harness.context, {
+    frame: harness.frame,
+    movement: harness.movement,
+    postFrame: harness.postFrame,
+    nowSecs: MonotonicTimeSecs(2),
+  })
+  const deathCues = (harness: Harness) => harness.playedCues.filter((cue) => cue === 'mobDeath')
+
+  it('sounds once the death of a mob that left only experience orbs', async () => {
+    await withHarness({}, (harness) => {
+      leaveOrb(harness, 'mob:1')
+      runFrame(harness)
+      expect(deathCues(harness)).toHaveLength(1)
+      runFrame(harness)
+      expect(deathCues(harness)).toHaveLength(1)
+    })
+  })
+
+  it('leaves queued experience to become orbs and sounds that death once', async () => {
+    await withHarness({}, (harness) => {
+      const { mobExperience } = harness.context.h5a.gameplayState
+      const queued = [{
+        source: EntityId('mob:1'),
+        kind: EntityKind('zombie'),
+        at: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)),
+        amount: 5,
+      }]
+      const vitals = Effect.runSync(harness.world.vitals.snapshot)
+      Effect.runSync(Ref.set(mobExperience, queued))
+      runFrame(harness)
+      expect(Effect.runSync(Ref.get(mobExperience))).toEqual(queued)
+      expect(Effect.runSync(harness.world.vitals.snapshot)).toEqual(vitals)
+
+      Effect.runSync(Ref.set(mobExperience, []))
+      leaveOrb(harness, 'mob:1')
+      runFrame(harness)
+      expect(deathCues(harness)).toHaveLength(1)
+    })
+  })
+
+  it('stays silent for the orbs a newborn animal leaves', async () => {
+    await withHarness({}, (harness) => {
+      const newborn = Effect.runSync(harness.world.entities.spawn({
+        kind: EntityKind('cow'),
+        feetPosition: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)),
+        healthPoints: EntityHealthPoints(10),
+        behaviour: gameplay.initialBehaviourOfKind(EntityKind('cow')),
+      }))
+      leaveOrb(harness, String(newborn.id))
+      runFrame(harness)
+      expect(deathCues(harness)).toEqual([])
+    })
+  })
+
+  it('marks the session dirty when an orb is absorbed', async () => {
+    await withHarness({}, (harness) => {
+      const { experienceOrbAbsorptionExecutions } = harness.context.h5a.gameplayState
+      const request = {
+        actor: 'mx-gameplay:player-avatar',
+        orb: 'mx-gameplay:experience-orb/mob:1/7/0/0',
+        tick: 8,
+        position: { dimension: 'overworld' as const, x: 1, y: 64, z: 1 },
+      }
+      Effect.runSync(Ref.set(experienceOrbAbsorptionExecutions, [
+        { request, outcome: { _tag: 'Unsupported', reason: 'OwnerRegistrationUnavailable' } },
+      ]))
+      runFrame(harness)
+      expect(harness.dirtyMarks).toEqual([])
+
+      Effect.runSync(Ref.set(experienceOrbAbsorptionExecutions, [
+        { request, outcome: { _tag: 'Completed' } } as never,
+      ]))
+      runFrame(harness)
+      expect(harness.dirtyMarks).toEqual([undefined])
     })
   })
 
