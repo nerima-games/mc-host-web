@@ -364,7 +364,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     setBrewingOpen: (open: boolean) => brewingOpenCalls.push({ open, standAt: state.activeBrewingStandAt.get() }),
     setFishingResult: (result: string) => fishingResults.push(result),
     markSessionDirty: (change?: 'continuous') => { dirtyMarks.push(change) },
-    sendVitalsCommand: () => undefined,
     renderCrosshair: (nowSecs: MonotonicTimeSecs) => { crosshairCalls.push(nowSecs) },
     playerSettings: { ...DEFAULT_PLAYER_SETTINGS, captionsEnabled: false },
     currentChunkContext: () => currentChunkContext,
@@ -2259,6 +2258,23 @@ describe('eating by holding the use button', () => {
 
       expect(queuedItemUses(harness)).toEqual([])
       expect(harness.context.state.eating.get()).toBeUndefined()
+    })
+  })
+
+  it('drinks a potion on a full stomach once the hold reaches the consume time', async () => {
+    await withHarness({ selectedItem: 'potion_of_poison' }, (harness) => {
+      lookAt(harness, 'stone')
+      holdUse(harness, TICKS_TO_EAT - 1)
+      expect(queuedItemUses(harness)).toEqual([])
+
+      useTick(harness, false)
+      expect(queuedItemUses(harness)).toMatchObject([{ action: 'DrinkPotion', slotIndex: 0 }])
+
+      Effect.runSync(harness.runInteractions())
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.itemUseResults))).toMatchObject([
+        { action: 'DrinkPotion', success: true, outcome: { _tag: 'Consumed', item: 'potion_of_poison' } },
+      ])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots[0]?.item).toBe('glass_bottle')
     })
   })
 

@@ -84,7 +84,7 @@ describe('projectile runtime', () => {
   it('damages through entity impacts, despawns, and observes shooter grace', () => {
     const target = { id: EntityId('mob'), bounds: box(2, 0, -1, 3, 2, 1) }
     const hit = advanceProjectileRuntime(launched(), world({ entities: [target] }), 'overworld', DeltaTimeSecs(0.05))
-    expect(hit.impacts[0]).toMatchObject({ damage: 7, knockback: 1, hit: { kind: 'entity', entityId: 'mob' } })
+    expect(hit.impacts[0]).toMatchObject({ damage: 7, knockback: 1, shooterId: 'player', hit: { kind: 'entity', entityId: 'mob' } })
     expect(hit.state.projectiles).toHaveLength(0)
 
     const shooter = { id: EntityId('player'), bounds: box(0, 0, -1, 1, 2, 1) }
