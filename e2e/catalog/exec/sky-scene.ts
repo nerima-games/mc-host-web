@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import { BlockId, blockTypeOfId, type BlockType } from '@nerima-games/mc-kernel'
 import type { TotalExperience } from '@nerima-games/mc-sim'
+import { initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
 
 import type { SessionState } from '../../../apps/web/session-persistence'
@@ -20,8 +21,19 @@ export type CatalogScene = {
   readonly ticks: number
   readonly enchantmentSeed?: number
   readonly totalExperience?: TotalExperience
-  readonly vitals?: Partial<Pick<SessionState['vitals'], 'healthPoints' | 'hungerPoints'>>
+  readonly vitals?: Partial<Pick<SessionState['vitals'], 'healthPoints' | 'hungerPoints' | 'saturation'>>
   readonly statusEffects?: SessionState['statusEffects']
+  readonly equipment?: Scene['equipment']
+  readonly difficulty?: Scene['difficulty']
+  /** Everything alive in the overworld when the world opens. */
+  readonly mobs?: ReadonlyArray<SceneMob>
+}
+
+export type SceneMob = {
+  readonly id: string
+  readonly kind: string
+  readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
+  readonly healthPoints: number
 }
 
 const blockOf = (id: number): BlockType => {
@@ -30,7 +42,7 @@ const blockOf = (id: number): BlockType => {
   return block
 }
 
-const sceneOf = (slots: ReadonlyArray<SlotSpec>, sky: CatalogScene | undefined): Scene => {
+const sceneOf = (slots: ReadonlyArray<SlotSpec | undefined>, sky: CatalogScene | undefined): Scene => {
   // Stated in full so that nothing the base world holds leaks into a case.
   const workstations = { enchantmentSeed: sky?.enchantmentSeed ?? 1, customNames: {}, enchantedItems: {}, respawn: null }
   if (sky === undefined) return { slots, state: { workstations } }
@@ -38,6 +50,8 @@ const sceneOf = (slots: ReadonlyArray<SlotSpec>, sky: CatalogScene | undefined):
   const { state } = savedWorld(base.records, base.sessionId)
   return {
     slots,
+    ...(sky.equipment === undefined ? {} : { equipment: sky.equipment }),
+    ...(sky.difficulty === undefined ? {} : { difficulty: sky.difficulty }),
     blocks: sky.blocks.map(([x, y, z, id]) => ({ dimension: 'overworld', at: { x, y, z }, block: blockOf(id) })),
     state: {
       workstations,
@@ -50,6 +64,15 @@ const sceneOf = (slots: ReadonlyArray<SlotSpec>, sky: CatalogScene | undefined):
         ...(sky.totalExperience === undefined ? {} : { totalExperience: sky.totalExperience }),
       },
       ...(sky.statusEffects === undefined ? {} : { statusEffects: sky.statusEffects }),
+      ...(sky.mobs === undefined ? {} : {
+        entities: {
+          ...state.entities,
+          overworld: {
+            ...state.entities.overworld,
+            entities: sky.mobs.map((mob) => ({ ...mob, behaviour: initialBehaviourOfKind(mob.kind as Parameters<typeof initialBehaviourOfKind>[0]) })),
+          },
+        } as unknown as SessionState['entities'],
+      }),
     },
   }
 }
@@ -66,7 +89,7 @@ export const waitForWorld = async (page: Page): Promise<void> => {
 /** Opens a world holding `slots`, built as `sky` when given, and waits until it is on screen. */
 export const openSave = async (
   page: Page,
-  slots: ReadonlyArray<SlotSpec>,
+  slots: ReadonlyArray<SlotSpec | undefined>,
   sky?: CatalogScene,
 ): Promise<CatalogSave['refused']> => {
   const refused = await openScene(page, BASE, sceneOf(slots, sky))
