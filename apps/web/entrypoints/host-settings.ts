@@ -200,12 +200,13 @@ export const reportPlayerSettingsLoadFailure = (
   console.error('[mc-compose] player settings could not be read', failure)
 }
 
-// Both boot notices share the pause menu's one error line, so they are written together.
+// The boot notices share the pause menu's one error line, so they are written together.
 export const reportHostBootNotices = (
   settingsView: Pick<SettingsView, 'reportLoadFailure'>,
   pauseMenu: Pick<SettingsPauseMenu, 'reportError'>,
   settingsFailure: unknown | undefined,
   sessionNotice: Option.Option<string>,
+  recipeNotice: Option.Option<string>,
 ): void => {
   const notices: Array<string> = []
   if (settingsFailure !== undefined) {
@@ -214,6 +215,8 @@ export const reportHostBootNotices = (
   }
   if (Option.isSome(sessionNotice)) {
     document.body.setAttribute('data-session-source', 'checkpoint')
-    pauseMenu.reportError([...notices, sessionNotice.value].join(' '))
+    notices.push(sessionNotice.value)
   }
+  if (Option.isSome(recipeNotice)) notices.push(recipeNotice.value)
+  if (notices.length > 0) pauseMenu.reportError(notices.join(' '))
 }

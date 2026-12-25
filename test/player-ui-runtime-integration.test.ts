@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Deferred, Effect, Fiber, Option, Result, Schema } from 'effect'
-import { blockIdOf, EntityHealthPoints, PositionAxis, propertyOfBlockId, WorldId, WorldWriteConflict } from '@nerima-games/mc-kernel'
+import {
+  blockIdOf,
+  EntityHealthPoints,
+  PositionAxis,
+  propertyOfBlockId,
+  VANILLA_CRAFTING_RECIPES,
+  WorldId,
+  WorldWriteConflict,
+} from '@nerima-games/mc-kernel'
 import {
   advanceFurnace,
   emptyFurnaceState,
@@ -104,6 +112,21 @@ describe('H4b player UI runtime input paths', () => {
     expect(harness.elements.inventoryParent.getAttribute('aria-hidden')).toBe('true')
     expect(harness.elements.body.getAttribute('data-inventory-open')).toBe('false')
     expect(harness.views.inventoryView.render).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows the recipes of the session in the inventory and at the crafting table', () => {
+    const recipes = VANILLA_CRAFTING_RECIPES.slice(0, 1)
+    const { inventoryService } = createPlayerUiRuntimeHarness().context
+    const harness = createPlayerUiRuntimeHarness({ inventoryService: { ...inventoryService, recipes: Effect.succeed(recipes) } })
+
+    harness.runtime.setInventoryOpen(true, 'player')
+    expect(harness.views.inventoryView.render).toHaveBeenLastCalledWith(expect.objectContaining({ recipes }), expect.anything())
+
+    harness.runtime.setInventoryOpen(true, 'craftingTable')
+    expect(harness.views.craftingTableView.render).toHaveBeenLastCalledWith(
+      expect.objectContaining({ recipes: { craftable: [], uncraftable: [expect.objectContaining({ recipe: recipes[0] })] } }),
+      expect.anything(),
+    )
   })
 
   it('moves a fixed stack between slots from click input and emits the inventory command', () => {

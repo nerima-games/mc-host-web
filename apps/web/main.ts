@@ -632,6 +632,7 @@ const bootGame = async (
     worldSeed: WORLD_SEED,
     bonusChestEnabled: route.kind === 'create' && route.bonusChest === true,
     serverSeed: worldHandshake.seed,
+    recipeTable: adapters.sessionRecipes.table,
     storageContext,
     runStorage,
     droppedItemLifetime,
@@ -1843,7 +1844,7 @@ const bootGame = async (
     ),
     onFailure: (failure) => console.error('[mc-compose] pause menu failed', failure),
   })
-  reportHostBootNotices(settingsView, pauseMenu, adapters.playerSettingsLoadFailure, adapters.sessionOpenNotice)
+  reportHostBootNotices(settingsView, pauseMenu, adapters.playerSettingsLoadFailure, adapters.sessionOpenNotice, adapters.sessionRecipes.notice)
 
   // -------------------------------------------------------------------------
   // 5. QA surface

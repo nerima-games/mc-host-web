@@ -1,12 +1,11 @@
 import { createMutableState, mutableState } from '../apps/web/mutable-state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Result } from 'effect'
-import { position, PositionAxis } from '@nerima-games/mc-kernel'
+import { position, PositionAxis, VANILLA_CRAFTING_RECIPES } from '@nerima-games/mc-kernel'
 import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 import { emptyPlayerStorage, SPAWN_VITALS, type InventoryServiceApi, type PlayerStorage } from '@nerima-games/mc-sim'
 import type { ChestStorageSlotTarget } from '@nerima-games/mx-ui'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
-import type { InventoryInteractionInventory } from '../apps/web/inventory-interaction'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
 import { TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import {
@@ -94,11 +93,12 @@ describe('player inventory runtime', () => {
     const anvilView = makeView() as unknown as PlayerUiRuntimeContext['anvilView']
     const enchantingView = makeView() as unknown as PlayerUiRuntimeContext['enchantingView']
     const renderHud = vi.fn()
-    const inventoryService: InventoryInteractionInventory = {
+    const inventoryService: PlayerUiRuntimeContext['inventoryService'] = {
       click: () => Effect.succeed({ _tag: 'NoChange', carried: undefined }),
       snapshot: Effect.sync(() => emptyPlayerStorage().inventory),
       previewCraft: () => Effect.succeed({ _tag: 'NoMatch' }),
       craft: () => Effect.succeed({ _tag: 'NoMatch' }),
+      recipes: Effect.succeed(VANILLA_CRAFTING_RECIPES),
     }
     const context: PlayerUiRuntimeContext = {
       // This test drives the listeners' logic; frame-boundary routing is covered elsewhere.
