@@ -266,6 +266,7 @@ import {
   launchRuntimeProjectile,
 } from './projectile-runtime'
 import { experienceOrbRenderDescriptors, INITIAL_MOB_DEATH_MEMORY } from './experience-orbs'
+import { litTntRenderDescriptors } from './lit-tnt'
 import { mobProjectileRenderDescriptors } from './mob-projectiles'
 import { makeHostGameplayCommit } from './entrypoints/host-gameplay-commit'
 import {
@@ -1884,7 +1885,10 @@ const bootGame = async (
     getAuthoritativeEntities: () => [...multiplayerEntities.entries()],
     getProjectileEntities: () => [
       ...projectileRenderDescriptors(hostProjectile.projectileRuntimeState.get(), currentChunkContext.dimension),
-      ...Effect.runSync(mobProjectileRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
+      ...Effect.runSync(Effect.all([
+        mobProjectileRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension),
+        litTntRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension),
+      ])).flat(),
     ],
     getExperienceOrbEntities: () => Effect.runSync(experienceOrbRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
     getEyeOfEnderEntities: () => eyeOfEnderRenderDescriptors(hostEye.eyeOfEnderRuntimeState.get(), currentChunkContext.dimension),

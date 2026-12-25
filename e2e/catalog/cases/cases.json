@@ -2,8 +2,8 @@
   "source": {
     "repository": "nerima-games/mc-compose",
     "path": "docs/execution/verification-catalog.md",
-    "commit": "3a23a6c57cf6def8f5673aced26da89843fa1982",
-    "sha256": "ec80c6205be7066e322e8d345e1749822bc90b8af28a03dd3f6fbf671cfd3e84"
+    "commit": "4d489dffe02f5dbdaf5eb649c0890a3ae112bc83",
+    "sha256": "e5299e1059fa2d4c0bdf3f80f4accbc0fe9326ed2db4298a226110fc23e69486"
   },
   "cases": [
     {
@@ -254,7 +254,7 @@
       "id": "t1/D-08",
       "tier": "t1",
       "ref": "D-08",
-      "title": "はしご、つた、ソウルサンド、氷など特殊ブロック（ブロックがあるかを先に確認）",
+      "title": "はしご、ソウルサンド、氷など特殊ブロック（ブロックがあるかを先に確認）",
       "method": "実",
       "specs": [],
       "stream": "S01"
@@ -1212,7 +1212,7 @@
       "id": "t1/O-07",
       "tier": "t1",
       "ref": "O-07",
-      "title": "オブザーバー、ホッパー、コンパレーターの2モード、ディスペンサー（矢、TNT）、ターゲットブロック",
+      "title": "オブザーバー、ホッパー、コンパレーターの2モード、ディスペンサー（矢、TNT）",
       "method": "実",
       "specs": [],
       "stream": "S09"
