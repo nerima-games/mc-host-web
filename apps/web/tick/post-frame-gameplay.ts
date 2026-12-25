@@ -12,9 +12,7 @@ import {
   CROP_OF_SEED,
   drainItemUseResults,
   GAMEPLAY_CROPS_OWNER_ID,
-  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
-  DroppedItemOwnerSnapshotSchema,
   drainMobDrops,
   drainExperienceOrbAbsorptionExecutions,
   isBucketItem,
@@ -1378,32 +1376,6 @@ export const runTickPostFrameGameplay = (
   const mobDrops = multiplayer === undefined
     ? Effect.runSync(drainMobDrops(gameplayState))
     : []
-  // Gameplay appends every drop to this owner, including the mob loot it also
-  // publishes above, so items enter the world from the owner alone.
-  if (multiplayer === undefined) {
-    const dropped = yield* targeting.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema).pipe(Effect.orDie)
-    if (dropped.state.items.length > 0) {
-      // Clear first: every spawn commits the entities owner and moves the world revision.
-      yield* targeting.coordinator.commit({
-        expectedRevision: dropped.revision,
-        expectedDimensions: [],
-        changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { items: [] } }],
-      }).pipe(Effect.orDie)
-      yield* spawnDroppedItems(entityManager, dropped.state.items.map(
-        ({ feetPosition, dimension, behaviour: { item, count, durability, customName, itemComponents, enchantments } }) => ({
-          item,
-          count,
-          durability,
-          ...(customName === undefined ? {} : { customName }),
-          ...(itemComponents === undefined ? {} : { itemComponents }),
-          ...(enchantments === undefined ? {} : { enchantments }),
-          at: feetPosition,
-          ...(dimension === undefined ? {} : { dimension }),
-        }),
-      )).pipe(Effect.orDie)
-      markSessionDirty()
-    }
-  }
   for (const drop of mobDrops) {
     increment(state.nextMobDropId)
     observedMobDrops.push({ ...drop, renderId: `mob-drop-${state.nextMobDropId.get()}` })
@@ -1421,7 +1393,7 @@ export const runTickPostFrameGameplay = (
     playMobDeaths(adapters.audio, observed.deaths)
     const absorbed = (yield* drainExperienceOrbAbsorptionExecutions(gameplayState))
       .some(({ outcome }) => outcome._tag === 'Completed')
-    if (absorbed || playerHeals.length > 0) markSessionDirty()
+    if (mobDrops.length > 0 || absorbed || playerHeals.length > 0) markSessionDirty()
   }
 
   const dragonEvents = multiplayer === undefined

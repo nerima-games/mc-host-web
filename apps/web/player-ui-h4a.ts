@@ -132,7 +132,7 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     lostLevels: context.getExperienceLevel(),
   }
   if (drops.length > 0) {
-    const dropped = context.spawnDroppedItems(drops.map(({ customName: _customName, enchantments: _enchantments, ...drop }) => ({
+    const dropped = context.spawnDroppedItems(drops.map(({ enchantments: _enchantments, ...drop }) => ({
       ...drop,
       eligibleFromFrame: context.getFramesTotal() + 1,
     })))

@@ -12,14 +12,17 @@ import {
   type WorldCommitCoordinatorApi,
 } from '@nerima-games/mc-sim'
 import {
+  DroppedItemOwnerSnapshotSchema,
   ExperienceOrbVitalsOwnerSnapshotSchema,
   GAMEPLAY_CROPS_OWNER_ID,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_MAPS_OWNER_ID,
   GameplayEntityRosterSchema,
   type GameplayEntityRoster,
 } from '@nerima-games/mx-gameplay'
 
 import { coordKey, viewArchivedChunk, type ChunkArchive, type ChunkArchiveEntry } from './chunk-archive'
+import { rosterOfOwners } from './dropped-item-owner'
 import { poseOfPlayerOwner, type OwnerBackedOwnerIds } from './owner-backed-services'
 import { SessionIncompatibleError, type DimensionChunk, type SessionState } from './session-persistence'
 
@@ -41,6 +44,7 @@ export const snapshotOwnedSessionState = (
     const storage = yield* coordinator.snapshot(ownerIds.playerStorage, PlayerStorageSnapshotSchema)
     const vitals = yield* coordinator.snapshot(ownerIds.vitals, ExperienceOrbVitalsOwnerSnapshotSchema)
     const entities = yield* coordinator.snapshot(ownerIds.entities, GameplayEntityRosterSchema)
+    const droppedItems = yield* coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)
     const crops = yield* coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema)
     const maps = yield* coordinator.snapshot(GAMEPLAY_MAPS_OWNER_ID, MapLedgerSchema)
     return {
@@ -48,7 +52,7 @@ export const snapshotOwnedSessionState = (
       player: poseOfPlayerOwner(player),
       storage: storage.state,
       vitals: vitals.state.vitals,
-      entities: entityRostersOf(entities.state),
+      entities: entityRostersOf(rosterOfOwners(entities.state, droppedItems.state, player.pose.feetPosition.dimension)),
       crops: crops.state,
       maps: snapshotMapLedger(maps.state),
     }
