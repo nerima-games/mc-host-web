@@ -17,12 +17,14 @@ import { InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET } from '@nerima-games/
 import {
   DomainEventBus,
   DomainEventBusLayer,
+  type Entity,
   EventSubscriberCapacitySchema,
   makeBrewingService,
   makeMapService,
   makeSimFrameState,
   makeTimeService,
   makeVehicleService,
+  type WorldCommitCoordinatorApi,
 } from '@nerima-games/mc-sim'
 import { blockIndex, CHUNK_HEIGHT, CHUNK_SIZE_XZ, ChunkCapacity, makeChunkStore, type ChunkSource, type ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
 import {
@@ -33,6 +35,7 @@ import {
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
+  type GameplayFrameState,
   gameplayOwnerRegistrations,
   initialBehaviourOfKind,
   makeGameplayFrameStateForOwner,
@@ -41,12 +44,12 @@ import {
 } from '@nerima-games/mx-gameplay'
 import { makeUiFrameState } from '@nerima-games/mx-ui'
 import { RedstoneWorldRuntimeLayer } from '@nerima-games/mx-redstone'
-import { Context, Effect, Layer, Schema } from 'effect'
+import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { makeHostGameplayCommit } from '../../apps/web/entrypoints/host-gameplay-commit'
 import { makeHostGameplayBlockStateWorld } from '../../apps/web/gameplay-block-state-world'
 import { makeHostServiceContext, registerHostModules, splitStages } from '../../apps/web/host-modules'
 import { makeMapSurface } from '../../apps/web/map-surface'
-import { makeOwnerBackedHost } from '../../apps/web/owner-backed-services'
+import { makeOwnerBackedHost, type OwnerBackedHost } from '../../apps/web/owner-backed-services'
 import { FIXED_TICK_SECS } from '../../apps/web/tick/fixed-step-frame'
 import { makeHostWorldWrite } from '../../apps/web/world-write-port'
 
@@ -64,8 +67,21 @@ const arenaChunkSource = (floor: number): ChunkSource => (coord) => Effect.sync(
   return { coord, blocks, biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'plains' as const) }
 })
 
+export type GameplayArena = Readonly<{
+  shooter: Entity<MobBehaviour>
+  owned: OwnerBackedHost
+  tick: Effect.Effect<void>
+  health: Effect.Effect<number, unknown>
+  coordinator: WorldCommitCoordinatorApi
+  gameplayState: GameplayFrameState
+}>
+
 /** One mob and the player on a bare floor, ticked by the stages and commit services main.ts runs with. */
-export const makeArena = (kind: string, distance: number, isCreativeMode = false) => Effect.gen(function* () {
+export const makeArena = (
+  kind: string,
+  distance: number,
+  isCreativeMode = false,
+): Effect.Effect<GameplayArena, unknown, Scope.Scope> => Effect.gen(function* () {
   const stone = yield* Effect.fromOption(blockIdOf('stone'))
   const chunkStore = yield* makeChunkStore(arenaChunkSource(stone), ChunkCapacity(64))
   const chunkStores: ChunkStoreRegistryApi = { forDimension: () => chunkStore }

@@ -27,13 +27,10 @@ describe('experience orbs through the host wiring', () => {
     assert.isNotEmpty(spawned)
     assert.isTrue(spawned.every(({ kind }) => kind === 'experience_orb'))
     assert.isEmpty(yield* experienceOrbRenderDescriptors(arena.coordinator, 'nether'))
-    assert.strictEqual((yield* vitals).experienceProgress, 0)
+    assert.strictEqual((yield* vitals).totalExperience, 0)
 
     for (let tick = 0; tick < MAX_TICKS && (yield* drawn).length > 0; tick += 1) yield* arena.tick
     assert.isEmpty(yield* drawn)
-    const after = yield* vitals
-    assert.strictEqual(after.experienceLevel, 0)
-    // The first level takes seven points.
-    assert.closeTo(after.experienceProgress, 5 / 7, 1e-9)
+    assert.strictEqual((yield* vitals).totalExperience, 5)
   }))
 })
