@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import type { BlockType, ItemType } from '@nerima-games/mc-kernel'
 import {
-  INVENTORY_SLOT_COUNT, durabilityForItem, equip, equipmentItem, itemStack, storageFromInventory, type EntityKind, type EquipmentSlot,
+  EntityKind, INVENTORY_SLOT_COUNT, durabilityForItem, equip, equipmentItem, itemStack, storageFromInventory, type EquipmentSlot,
 } from '@nerima-games/mc-sim'
 import { StatusEffectStateSchema, initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
 import { Result, Schema } from 'effect'
@@ -42,7 +42,7 @@ type Snapshot = {
   readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly feetPosition: Vec; readonly healthPoints: number }>
 }
 
-test.use({ viewport: { width: 640, height: 360 } })
+test.use({ viewport: { width: 640, height: 360 }, trace: 'retain-on-failure' })
 
 const box = (
   [x0, x1]: readonly [number, number],
@@ -73,7 +73,7 @@ type Stage = {
   readonly worn?: Partial<Record<EquipmentSlot, ItemType>>
   readonly vitals?: Partial<Vitals>
   readonly ticks?: number
-  readonly mob?: { readonly kind: EntityKind; readonly at: Vec; readonly health: number }
+  readonly mob?: { readonly kind: 'zombie'; readonly at: Vec; readonly health: number }
   readonly effects?: ReadonlyArray<{ readonly type: string; readonly amplifier: number; readonly remainingSecs: number }>
 }
 
@@ -107,7 +107,7 @@ const open = async (page: Page, stage: Stage): Promise<void> => {
       entities: {
         overworld: {
           entities: mob === undefined ? [] : [{
-            id: 'target', kind: mob.kind, feetPosition: mob.at, healthPoints: mob.health, behaviour: initialBehaviourOfKind(mob.kind),
+            id: 'target', kind: mob.kind, feetPosition: mob.at, healthPoints: mob.health, behaviour: initialBehaviourOfKind(EntityKind(mob.kind)),
           }],
           nextSerial: 1,
         },
@@ -119,6 +119,8 @@ const open = async (page: Page, stage: Stage): Promise<void> => {
   await waitForWorld(page)
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true')
   await ensurePointerLock(page)
+  // A button pressed before the page hears that the pointer is locked is never counted as held.
+  await advance(page, 0.5)
 }
 
 const until = (page: Page, done: (value: Snapshot) => boolean, description: string): Promise<Snapshot> =>
@@ -154,8 +156,7 @@ const DRY = { hungerPoints: 20, saturation: 0, exhaustion: 0 } as const
 test('plain running, jumping and mining make the player hungry', {}, async ({ page }) => {
   const cost = async (act: () => Promise<void>, stage: Partial<Stage> = {}): Promise<{ readonly spent: number; readonly blocks: number }> => {
     await open(page, { blocks: FIELD, vitals: DRY, ...stage })
-    // The click that captures the pointer is a swing of its own.
-    const before = await advance(page, 0.5)
+    const before = await snapshot(page)
     await act()
     const after = await snapshot(page)
     return {
@@ -212,7 +213,7 @@ test('plain running, jumping and mining make the player hungry', {}, async ({ pa
 })
 
 test('INVERTED H-02 saturation goes before hunger', {}, async ({ page }) => {
-  await open(page, { blocks: FIELD, vitals: { hungerPoints: 20, saturation: 1, exhaustion: 3.9 } })
+  await open(page, { blocks: FIELD, vitals: { hungerPoints: 20, saturation: 1, exhaustion: 3.5 } })
   const run = async (done: (vitals: Vitals) => boolean): Promise<Vitals> => {
     await page.keyboard.down('ControlLeft')
     await page.keyboard.down('KeyW')
@@ -224,7 +225,7 @@ test('INVERTED H-02 saturation goes before hunger', {}, async ({ page }) => {
   const first = await run(({ saturation }) => saturation < 1)
   expect([first.hungerPoints, first.saturation], 'the first four points of exhaustion take saturation').toEqual([19, 1])
 
-  await open(page, { blocks: FIELD, vitals: { hungerPoints: 20, saturation: 0, exhaustion: 3.9 } })
+  await open(page, { blocks: FIELD, vitals: { hungerPoints: 20, saturation: 0, exhaustion: 3.5 } })
   const second = await run(({ hungerPoints }) => hungerPoints < 20)
   expect([second.hungerPoints, second.saturation], 'without saturation they take hunger').toEqual([19, 0])
 })

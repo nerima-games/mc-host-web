@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import type { BlockStateValues, BlockType, ItemType } from '@nerima-games/mc-kernel'
-import { INVENTORY_SLOT_COUNT, itemStack, storageFromInventory, type PlayerStorage } from '@nerima-games/mc-sim'
+import { EntityKind, INVENTORY_SLOT_COUNT, itemStack, storageFromInventory, type PlayerStorage } from '@nerima-games/mc-sim'
 import { initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
 
@@ -337,7 +337,7 @@ test('plain a block does not go where a mob stands', {}, async ({ page }) => {
 
   await open(page, { ...stage, state: { entities: {
     overworld: {
-      entities: [{ id: 'chicken-1', kind: 'chicken', feetPosition: { x: 8.5, y: cell[1], z: 6.5 }, healthPoints: 4, behaviour: initialBehaviourOfKind('chicken') }],
+      entities: [{ id: 'chicken-1', kind: 'chicken', feetPosition: { x: 8.5, y: cell[1], z: 6.5 }, healthPoints: 4, behaviour: initialBehaviourOfKind(EntityKind('chicken')) }],
       nextSerial: 2,
     },
     nether: { entities: [], nextSerial: 1 },
