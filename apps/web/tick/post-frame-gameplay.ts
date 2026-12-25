@@ -10,6 +10,7 @@ import {
   drainBlockUseResults,
   drainBowKnockbacks,
   drainItemUseResults,
+  drainMeleeKnockbacks,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   drainMobDrops,
   drainExperienceOrbAbsorptionExecutions,
@@ -42,6 +43,7 @@ import { hostHeldSlotIndex } from '../held-tool-inventory'
 import { useAimedBlock } from './block-use'
 import { advanceEating, isFoodItem, startEating } from './eating'
 
+import { shoveMeleeTarget } from '../melee-knockback'
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
 import { targetsInteractiveBlock } from '../block-screen-target'
@@ -889,6 +891,10 @@ export const runTickPostFrameGameplay = (
         }
       }))
       if (applied) markSessionDirty()
+    }
+    for (const knockback of yield* drainMeleeKnockbacks(gameplayState)) {
+      const shoved = yield* shoveMeleeTarget(world.entities, knockback, h5b.isGameplayBlockSolid).pipe(Effect.orDie)
+      if (shoved) markSessionDirty()
     }
   }
   const confirmedPlacementItems: GameplayItemType[] = []
