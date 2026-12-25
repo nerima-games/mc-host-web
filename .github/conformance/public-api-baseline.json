@@ -381,12 +381,6 @@
     "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runPromise(makeProductionWorldRenderer< HTMLCanvasElement, THREE.BufferGeometry, THREE.MeshBasicMaterial, THREE.InstancedBufferGeometry, THREE.ShaderMaterial >( THREE, canvas, { width: canvas.clientWidth, height: canvas.clientHeight }, atlasTexture, { dimension: initialDimension }, ))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Scope.make())"
   },
   {

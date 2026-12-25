@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type ConditionEvidence, type PlayerObservation, verifyConditions } from '../perf/conditions'
 
 const player: PlayerObservation = { x: 8, y: 46.4, z: 32, yaw: 0, pitch: -0.16, dimension: 'overworld', health: 20, dead: false }
-const canvas = { width: '1280', height: '720', renderQuality: 'high', streamRadius: '5' }
+const canvas = { width: '1280', height: '720', renderQuality: 'high', adaptiveQuality: 'off', streamRadius: '5' }
 const evidence = {
   catalog: ['gameplay.snapshot', 'perf.debug.teleport'],
   start: { worldSource: 'generated', worldSeed: '20260728', player },
@@ -17,10 +17,8 @@ const start = (change: Partial<NonNullable<ConditionEvidence['start']>>): Condit
 const teleport = (change: Partial<ConditionEvidence['teleports'][number]>): ConditionEvidence => ({ ...evidence, teleports: [{ ...evidence.teleports[0], ...change }] })
 
 const broken: ReadonlyArray<readonly [string, ConditionEvidence, ReadonlyArray<Condition>]> = [
-  ['catalog unread', { ...evidence, catalog: null }, ['fixedPose', 'freezeAdaptive', 'teleport']],
+  ['catalog unread', { ...evidence, catalog: null }, ['fixedPose', 'teleport']],
   ['no teleport command', { ...evidence, catalog: ['gameplay.snapshot'] }, ['fixedPose', 'teleport']],
-  ['adaptive quality', { ...evidence, catalog: [...evidence.catalog, 'perf.adaptive'] }, ['freezeAdaptive']],
-  ['freeze command', { ...evidence, catalog: [...evidence.catalog, 'perf.debug.freezeAdaptive'] }, ['freezeAdaptive']],
   ['start unread', { ...evidence, start: null }, ['fixedPose']],
   ['persisted world', start({ worldSource: 'persisted' }), ['fixedPose']],
   ['other seed', start({ worldSeed: '1' }), ['fixedPose']],
@@ -37,6 +35,9 @@ const broken: ReadonlyArray<readonly [string, ConditionEvidence, ReadonlyArray<C
   ['no canvas state', window({ canvas: [] }), ['freezeAdaptive']],
   ['resized', window({ canvas: [canvas, { ...canvas, width: '640' }] }), ['freezeAdaptive']],
   ['low quality', window({ canvas: [{ ...canvas, renderQuality: 'low' }] }), ['freezeAdaptive']],
+  ['adaptive quality on', window({ canvas: [{ ...canvas, adaptiveQuality: 'on' }] }), ['freezeAdaptive']],
+  ['adaptive quality turned on', window({ canvas: [canvas, { ...canvas, adaptiveQuality: 'on' }] }), ['freezeAdaptive']],
+  ['adaptive quality unread', window({ canvas: [{ ...canvas, adaptiveQuality: null }] }), ['freezeAdaptive']],
   ['other radius', window({ canvas: [{ ...canvas, streamRadius: '2' }] }), ['freezeAdaptive']],
   ['missing size', window({ canvas: [{ ...canvas, height: null }] }), ['freezeAdaptive']],
   ['input unrecorded', window({ input: null }), ['realInput']],

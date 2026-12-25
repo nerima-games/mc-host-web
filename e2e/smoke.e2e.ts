@@ -417,6 +417,9 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'perf.meshes',
       'perf.memory',
       'perf.columns',
+      'perf.gpu',
+      'perf.adaptive',
+      'perf.graphics',
       'redstone.powerAt',
       'hitFeedback.snapshot',
       'world.terrain',
@@ -602,11 +605,23 @@ test.describe('the player', () => {
     await settleOnSmokeTerrain(page)
 
     const before = await page.locator('#game-canvas').getAttribute('data-player-feet')
+    const [startX = NaN, , startZ = NaN] = (before ?? '').split(',').map(Number)
 
     await page.locator('#game-canvas').click()
     await page.keyboard.down('KeyW')
-    await page.waitForTimeout(700)
-    await page.keyboard.up('KeyW')
+    try {
+      await waitForSimulationProgress(
+        page,
+        () => page.locator('#game-canvas').evaluate((element) => ({
+          frames: Number(document.body.getAttribute('data-frames')),
+          value: (element.getAttribute('data-player-feet') ?? '').split(',').map(Number),
+        })),
+        ([x = NaN, , z = NaN]) => Math.hypot(x - startX, z - startZ) >= 3,
+        { description: 'player walks three blocks forward' },
+      )
+    } finally {
+      await page.keyboard.up('KeyW')
+    }
 
     const after = await page.locator('#game-canvas').getAttribute('data-player-feet')
 
