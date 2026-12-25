@@ -87,7 +87,7 @@ const deleteWorld = (parent: TitleElement): void => {
     return found
   }
   parent.press('…')
-  parent.press('削除する')
+  parent.press('削除…')
   const name = byTestId('input-S03-confirm-name')
   name.value = 'World 1'
   name.dispatch('input', name)

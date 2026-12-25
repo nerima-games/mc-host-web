@@ -56,5 +56,5 @@ export const playWorld = (row: Locator): Promise<void> => row.getByRole('button'
 /** Opens the menu of the row and presses Delete, which asks for the name of the world. */
 export const askToDeleteWorld = async (row: Locator): Promise<void> => {
   await row.getByRole('button', { name: 'その他', exact: true }).click()
-  await row.getByRole('button', { name: '削除する', exact: true }).click()
+  await row.getByRole('button', { name: '削除…', exact: true }).click()
 }

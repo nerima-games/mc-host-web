@@ -72,7 +72,7 @@ describe('world export', () => {
 
     const file = await exported(storage, 'alpha')
 
-    expect(file.fileName).toBe('World alpha-2026-12-23.zip')
+    expect(file.fileName).toBe('World_alpha-2026-12-23.zip')
     expect(Object.keys(unzipSync(file.bytes))).toEqual(['world.json'])
     await expectSameWorld(file, session('alpha'))
     expect((await reopen(file, 'alpha')).opened.head).toEqual(
