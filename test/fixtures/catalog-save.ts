@@ -1,5 +1,13 @@
 import { StoragePort, SaveKey, type SaveEnvelope, type StorageService } from '@nerima-games/mc-save'
-import { INVENTORY_SLOT_COUNT, itemStack, storageFromInventory } from '@nerima-games/mc-sim'
+import {
+  INVENTORY_SLOT_COUNT,
+  durabilityForItem,
+  equipmentItem,
+  itemStack,
+  storageFromInventory,
+  type Durability,
+  type EquipmentSlot,
+} from '@nerima-games/mc-sim'
 import {
   BlockId,
   ChunkAxis,
@@ -56,6 +64,9 @@ export type Scene = {
   readonly state?: Partial<SessionState>
   /** The first inventory slots; the rest of the inventory is emptied. */
   readonly slots?: ReadonlyArray<SlotSpec>
+  /** What the player wears, at full durability. Needs `slots`; a slot left out is empty. */
+  readonly equipment?: Partial<Record<EquipmentSlot, SlotSpec>>
+  readonly difficulty?: SessionHead['metadata']['difficulty']
   readonly blocks?: ReadonlyArray<SceneBlock>
   readonly settings?: Partial<PlayerSettingsV1>
 }
@@ -103,6 +114,15 @@ const generatedChunk = (seed: number, dimension: Dimension, cx: number, cz: numb
   return { ...generated, blocks, blockStates: Uint32Array.from(blocks, defaultStateCode) }
 }
 
+const encodedEnchantments = ({ item, enchantments }: SlotSpec, durability: Durability | null) => {
+  const wanted = Object.entries(enchantments ?? {}).filter(([, level]) => level > 0)
+  return wanted.length === 0 ? undefined : encodeEnchantedItem({
+    item,
+    durability,
+    enchantments: wanted.map(([id, level]) => ({ id: id as EnchantmentId, level: Result.getOrThrow(EnchantmentLevel.result(level)) })),
+  })
+}
+
 const chunkKey = (dimension: Dimension, cx: number, cz: number): string =>
   `${dimension}:${String(cx)},${String(cz)}`
 
@@ -136,6 +156,7 @@ export const catalogRecords = (
   fixture: FixtureFile,
   scene: Scene,
 ): CatalogSave => {
+  if (scene.equipment !== undefined && scene.slots === undefined) throw new Error('catalog save: equipment needs slots')
   const source = Layer.succeed(
     StoragePort,
     memoryStorage(new Map(fixture.records.map((record) => [record.key, record.envelope]))),
@@ -155,18 +176,23 @@ export const catalogRecords = (
     })
     const enchantedItems: Record<string, string> = {}
     slots.forEach((slot, index) => {
-      const wanted = Object.entries(slot.enchantments ?? {}).filter(([, level]) => level > 0)
-      if (wanted.length === 0) return
-      const encoded = encodeEnchantedItem({
-        item: slot.item,
-        durability: storage.inventoryDurability[index] ?? null,
-        enchantments: wanted.map(([id, level]) => ({ id: id as EnchantmentId, level: Result.getOrThrow(EnchantmentLevel.result(level)) })),
-      })
+      const encoded = encodedEnchantments(slot, storage.inventoryDurability[index] ?? null)
+      if (encoded === undefined) return
       if (encoded.ok) enchantedItems[String(index)] = encoded.encoded
       else refused.set(index, encoded.issues.map((issue) => issue.reason).join(', '))
     })
+    const worn = Object.entries(scene.equipment ?? {}).map(([slot, spec]) => {
+      const durability = durabilityForItem(spec.item)
+      const encoded = encodedEnchantments(spec, durability)
+      if (encoded !== undefined) {
+        if (!encoded.ok) throw new Error(`catalog save: ${spec.item} cannot carry ${JSON.stringify(spec.enchantments)}`)
+        // The key `apps/web/item-metadata-store.ts` gives an equipment slot.
+        enchantedItems[`equipment:${slot}`] = encoded.encoded
+      }
+      return [slot, Result.getOrThrow(equipmentItem(Result.getOrThrow(itemStack(spec.item as never, 1)), durability))] as const
+    })
     return {
-      storage,
+      storage: { ...storage, equipment: { slots: { ...storage.equipment.slots, ...Object.fromEntries(worn) } } },
       workstations: { enchantmentSeed: 1, customNames: {}, respawn: null, ...state.workstations, enchantedItems },
     }
   }
@@ -175,7 +201,7 @@ export const catalogRecords = (
   Effect.runSync(saveSession({
     sessionId: CATALOG_SESSION_ID,
     revision: 'catalog-r1',
-    metadata: head.metadata,
+    metadata: scene.difficulty === undefined ? head.metadata : { ...head.metadata, difficulty: scene.difficulty },
     state: scene.slots === undefined ? state : { ...state, ...inventory(scene.slots) },
     chunks: editedChunks(head, saved, state.seed, scene.blocks ?? []),
   }).pipe(Effect.provide(target)))
