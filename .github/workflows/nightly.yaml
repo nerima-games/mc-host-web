@@ -337,7 +337,8 @@ jobs:
         shell: bash
         run: |
           scenes="$(node -e 'const s = require("./test-results/recording-scenes.json"); if (!Array.isArray(s) || s.length === 0 || !s.every(x => typeof x === "number" && Number.isFinite(x) && x >= 0)) process.exit(1); process.stdout.write(s.join(","))')"
-          pnpm exec mc-audio-analyze test-results/recording.webm --scenes "$scenes" > test-results/recording-analysis.json
+          tracks="$(node -e 'const t = require("./test-results/recording-scene-tracks.json"); if (!Array.isArray(t) || t.length < 2 || !t.every(x => typeof x === "string" && /^[a-z]+$/u.test(x))) process.exit(1); process.stdout.write(t.join(","))')"
+          pnpm exec mc-audio-analyze test-results/recording.webm --scenes "$scenes" --scene-tracks "$tracks" > test-results/recording-analysis.json
       - name: Upload recording results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

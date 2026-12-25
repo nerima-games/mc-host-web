@@ -85,16 +85,16 @@ import {
   type MobBehaviour,
   type WeatherState,
 } from '@nerima-games/mx-gameplay'
-import { enchantedItemWithLevels } from './enchanted-item-state'
+import { enchantedItemWithLevels, withEnchantments } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
+import type { ServerBlockOverlay } from './server-block-overlay'
 import { namespacedKey } from './storage-namespace'
-import type { OwnerBackedWorld } from './owner-backed-services'
+import type { OwnerBackedWorld, UpdatePlayerStorage } from './owner-backed-services'
 import {
   initialSleepRuntimeState,
   enterSleep,
   sleepRatioFromPercentage,
-  type BedRespawnLocation,
 } from './sleep-runtime'
 import {
   applySleepCommandResult,
@@ -269,7 +269,6 @@ export type MultiplayerClientContext = {
     anvilStatus: string
     enchantingStatus: string
     readonly customNames: Map<string, string>
-    readonly enchantedItems: Map<string, EnchantedItem>
     eyeOfEnderRuntimeState: ReturnType<typeof initialEyeOfEnderRuntimeState>
     sleepRuntimeState: ReturnType<typeof initialSleepRuntimeState>
     witherRevision: number
@@ -277,7 +276,6 @@ export type MultiplayerClientContext = {
     authoritativeEnderDragonSnapshot: EnderDragonSnapshot
     enderDragonRevision: number
     redstoneDirty: boolean
-    readonly respawnLocation: MutableState<BedRespawnLocation | null>
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
     fishingResult: string
@@ -312,6 +310,7 @@ export type MultiplayerClientContext = {
     /** Runs `work` at the next frame boundary, for DOM events that read the world. */
     readonly deferToFrameBoundary: (work: () => void) => void
     readonly world: Pick<OwnerBackedWorld, 'inventory' | 'vitals'>
+    readonly updatePlayerStorage: UpdatePlayerStorage
     readonly gameplayState: GameplayFrameState
     /** The gameplay owners' commit services; server deltas for owner state are committed through them. */
     readonly gameplayCommit: GameplayCommitServices
@@ -320,6 +319,8 @@ export type MultiplayerClientContext = {
     readonly weather: WeatherService
     readonly currentChunkContext: () => ClientChunkContext
     readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => ClientChunkContext
+    /** Keeps a server block for chunks that load later; the chunk store drops writes to them. */
+    readonly rememberServerBlock: ServerBlockOverlay['record']
     readonly leverKeyOf: (lever: Pick<PersistedLeverState, 'dimension' | 'position'>) => string
     readonly vehicleById: (id: string) => Vehicle | undefined
     readonly vehicleService: VehicleService
@@ -839,6 +840,18 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   const { commandIdFor, requestIdFor } = makeMultiplayerCommandIds(multiplayerCommandSessionId, CommandId.make)
 
   let multiplayerRevision = 0
+  // The server sends inventory stacks without their enchantments, which arrive in a message of their own.
+  let serverEnchantments: ReadonlyMap<number, EnchantedItem> = new Map()
+  const withServerEnchantments = (storage: PlayerStorage, enchanted = serverEnchantments): PlayerStorage => ({
+    ...storage,
+    inventory: {
+      slots: storage.inventory.slots.map((stack, slot) => {
+        if (stack === undefined) return undefined
+        const item = enchanted.get(slot)
+        return withEnchantments(stack, item?.item === stack.item ? item.enchantments : [])
+      }),
+    },
+  })
   let nextVitalsCommand = 0
   let nextEntityCommand = 0
   let nextFacilityCommand = 0
@@ -1601,10 +1614,15 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         reportServerStateFailure(invalidServerState('enchantments')(items.failure))
         continue
       }
+      const enchanted = new Map(items.success.map(({ slot, item }) => [slot, item]))
+      const applied = clientContext.services.updatePlayerStorage((storage) => withServerEnchantments(storage, enchanted))
+      if (Result.isFailure(applied)) {
+        reportServerStateFailure(new ServerStateNotApplied({ what: 'inventory', failure: applied.failure }))
+        continue
+      }
+      serverEnchantments = enchanted
       multiplayerRevision = Math.max(multiplayerRevision, message.revision)
       clientContext.state.enchantmentSeed = message.seed
-      for (const key of [...clientContext.state.enchantedItems.keys()]) if (/^\d+$/u.test(key)) clientContext.state.enchantedItems.delete(key)
-      for (const { slot, item } of items.success) clientContext.state.enchantedItems.set(String(slot), item)
       clientContext.callbacks.renderPlayerUi()
     }
   }
@@ -1665,21 +1683,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   type DecodedAuthoritativeSnapshot = Effect.Success<ReturnType<typeof decodeAuthoritativeSnapshot>>
 
-  // setBlock drops an edit to an unloaded chunk, so the respawn check would
-  // later read the bed a peer has already removed.
-  const clearRespawnLocationIfBedRemoved = ({ dimension, cell, id }: DecodedBlockEdit): void => {
-    const location = clientContext.state.respawnLocation.get()
-    if (location === null || location.dimension !== dimension) return
-    const { x, y, z } = location.bedPosition
-    if (cell.x !== x || cell.y !== y || cell.z !== z) return
-    if (!Option.contains(blockIdOf('bed'), id)) clientContext.state.respawnLocation.set(null)
-  }
-
   const applyNetworkBlockEdit = (edit: DecodedBlockEdit): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       const context = clientContext.services.getOrCreateDimensionChunkContext(edit.dimension)
       yield* appliedAs('block', context.chunkStore.setBlock(edit.cell, edit.id))
-      clearRespawnLocationIfBedRemoved(edit)
+      yield* appliedAs('block', Effect.fromResult(
+        clientContext.services.rememberServerBlock(edit.dimension, edit.cell, edit.id),
+      ))
       if (edit.dimension === clientContext.services.currentChunkContext().dimension) clientContext.state.redstoneDirty = true
     })
 
@@ -1743,7 +1753,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   const applyNetworkInventory = (inventory: DecodedInventory): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
-      yield* appliedAs('inventory', clientContext.services.world.inventory.restoreStorage(inventory.storage))
+      yield* appliedAs('inventory', clientContext.services.world.inventory.restoreStorage(withServerEnchantments(inventory.storage)))
       clientContext.state.selectedHotbarIndex = inventory.selectedSlot
     })
 

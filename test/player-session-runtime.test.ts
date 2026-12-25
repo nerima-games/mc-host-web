@@ -21,6 +21,7 @@ const sessionContext = (overrides: Partial<PlayerSessionRuntimeContext> = {}): P
   getLocalEntities: () => [],
   getAuthoritativeEntities: () => [],
   getProjectileEntities: () => [],
+  getExperienceOrbEntities: () => [],
   getEyeOfEnderEntities: () => [],
   getWitherEntities: () => [],
   getRemotePlayers: () => [],
@@ -283,6 +284,9 @@ describe('player session runtime', () => {
       getProjectileEntities: () => [{
         id: 'projectile:arrow-1', kind: 'arrow', category: 'item', feetPosition: { x: 1, y: 65, z: 2 }, facingRadians: 0.25,
       }],
+      getExperienceOrbEntities: () => [{
+        id: 'mx-gameplay:experience-orb/zombie-1/7/0/0', kind: 'experience_orb', category: 'item', feetPosition: { x: 2, y: 65, z: 3 },
+      }],
       getEyeOfEnderEntities: () => [{
         id: 'projectile:eye-1', kind: 'eye_of_ender', category: 'item', feetPosition: { x: 3, y: 66, z: 4 }, facingRadians: 0.5,
       }],
@@ -290,6 +294,7 @@ describe('player session runtime', () => {
 
     expect(runtime.entityRenderProjection()).toEqual(Result.succeed([
       { id: 'projectile:arrow-1', kind: 'arrow', category: 'item', feetPosition: { x: 1, y: 65, z: 2 }, facingRadians: 0.25 },
+      { id: 'mx-gameplay:experience-orb/zombie-1/7/0/0', kind: 'experience_orb', category: 'item', feetPosition: { x: 2, y: 65, z: 3 } },
       { id: 'projectile:eye-1', kind: 'eye_of_ender', category: 'item', feetPosition: { x: 3, y: 66, z: 4 }, facingRadians: 0.5 },
     ]))
   })

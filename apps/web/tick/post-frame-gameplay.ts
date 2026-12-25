@@ -14,7 +14,7 @@ import {
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   DroppedItemOwnerSnapshotSchema,
   drainMobDrops,
-  drainMobExperience,
+  drainExperienceOrbAbsorptionExecutions,
   isBucketItem,
   requestBlockPlacementCommand,
   requestFoodUse,
@@ -38,6 +38,7 @@ import {
 import { captionLines } from '@nerima-games/mx-ui'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
+import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
 import { useAimedBlock } from './block-use'
@@ -90,6 +91,7 @@ type TickGameplayFailure = Effect.Error<
   | ReturnType<typeof requestEnderPearlThrow>
   | ReturnType<typeof targetedRightClickRoute>
   | H5cTickContext['services']['time']['timeOfDay']
+  | H5cTickContext['h5a']['world']['entities']['snapshot']
   | ReturnType<H5cTickContext['services']['worldWrite']['applyBatch']>
   | ReturnType<H5cTickContext['services']['streamAround']>
   | ReturnType<ReturnType<H5cTickContext['h5a']['getOrCreateDimensionChunkContext']>['chunkStore']['load']>
@@ -1357,15 +1359,21 @@ export const runTickPostFrameGameplay = (
     increment(state.nextMobDropId)
     observedMobDrops.push({ ...drop, renderId: `mob-drop-${state.nextMobDropId.get()}` })
   }
-  const mobExperience = multiplayer === undefined
-    ? Effect.runSync(drainMobExperience(gameplayState))
-    : []
-  playMobDeaths(adapters.audio, [...mobDrops, ...mobExperience])
-  for (const event of mobExperience) {
-    const currentVitals = Effect.runSync(world.vitals.snapshot)
-    Effect.runSync(world.vitals.restore(addVitalsExperience(currentVitals, ExperienceDelta(event.amount))))
+  if (multiplayer === undefined) {
+    const living = new Set((yield* world.entities.snapshot).entities.map(({ id }) => String(id)))
+    const observed = observeMobDeaths(state.mobDeathMemory.get(), {
+      drops: mobDrops,
+      // Read, not drained: mx-gameplay still has to turn it into orbs.
+      queuedExperience: yield* Ref.get(gameplayState.mobExperience),
+      orbs: yield* experienceOrbs(targeting.coordinator).pipe(Effect.orDie),
+      isAlive: (source) => living.has(source),
+    })
+    state.mobDeathMemory.set(observed.memory)
+    playMobDeaths(adapters.audio, observed.deaths)
+    const absorbed = (yield* drainExperienceOrbAbsorptionExecutions(gameplayState))
+      .some(({ outcome }) => outcome._tag === 'Completed')
+    if (absorbed || playerHeals.length > 0) markSessionDirty()
   }
-  if (mobExperience.length > 0 || (multiplayer === undefined && playerHeals.length > 0)) markSessionDirty()
 
   const dragonEvents = multiplayer === undefined
     ? Effect.runSync(gameplayState.enderDragonEncounter.drainEvents)
