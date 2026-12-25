@@ -77,6 +77,8 @@ const CENTRE: Vec = { x: 8.5, y: GROUND, z: 8.5 }
 
 /** All of it is nearer than 24 blocks to its middle, so that no other mob comes there by itself. */
 const ARENA = box([-8, 24], [GROUND - 1, GROUND - 1], [-8, 24], 'stone')
+/** The nether is solid rock at this height: a stage there needs its own room, laid before the rest. */
+const CAVE = box([-8, 24], [GROUND, GROUND + 10], [-12, 24], 'air')
 
 type Stage = {
   readonly blocks: ReadonlyArray<Placed>
@@ -406,12 +408,12 @@ test('J-07 a blaze and a ghast shoot, a zombified piglin only strikes back', { t
     ['blaze', { ...CENTRE, z: -2.5 }, 20],
     ['ghast', { ...CENTRE, y: GROUND + 4, z: -6.5 }, 10],
   ] as const) {
-    await open(page, { dimension: 'nether', blocks: ARENA, mobs: [{ id: kind, kind, at, health }] })
+    await open(page, { dimension: 'nether', blocks: [...CAVE, ...ARENA], mobs: [{ id: kind, kind, at, health }] })
     const samples = await record(page, 30, 'hurt')
     expect.soft(awayAtFirstLoss(samples, kind) ?? 0, `${kind}: how far away it was when it hurt the player`).toBeGreaterThan(4)
   }
   await open(page, {
-    dimension: 'nether', blocks: POCKET, from: BEFORE_CELL, yaw: AWAY, slots: [{ item: 'wooden_sword' }],
+    dimension: 'nether', blocks: [...CAVE, ...POCKET], from: BEFORE_CELL, yaw: AWAY, slots: [{ item: 'wooden_sword' }],
     mobs: [{ id: 'piglin', kind: 'zombified_piglin', at: CELL, health: 20 }],
   })
   await ensurePointerLock(page)
@@ -429,7 +431,7 @@ test('J-07 the other mobs keep moving after a fireball hits', { tag: ['@catalog:
   // A cow stands for "the other mobs": it wanders whatever the player does.
   const cow: Vec = { x: 19.5, y: GROUND, z: 19.5 }
   await open(page, {
-    dimension: 'nether', blocks: ARENA,
+    dimension: 'nether', blocks: [...CAVE, ...ARENA],
     mobs: [
       { id: 'ghast', kind: 'ghast', at: { ...CENTRE, y: GROUND + 4, z: -6.5 }, health: 10 },
       { id: 'cow', kind: 'cow', at: cow, health: 10 },
@@ -526,7 +528,7 @@ test('J-10 two fed cows have a calf', { tag: ['@catalog:t1/J-10'] }, async ({ pa
       ...box([6, 10], [GROUND, GROUND + 1], [5, 7], 'stone').filter(([x, , z]) => z !== 6 || (x !== 7 && x !== 9)),
     ],
     ticks: NOON,
-    from: { x: 8.5, y: GROUND + 2, z: 7.35 },
+    from: { x: 8.5, y: GROUND + 2, z: 6.5 },
     yaw: AWAY,
     slots: [{ item: 'wheat', count: 8 }],
     mobs: [
@@ -539,7 +541,7 @@ test('J-10 two fed cows have a calf', { tag: ['@catalog:t1/J-10'] }, async ({ pa
     (value.entities.find((entity) => entity.id === id)?.behaviour?.behaviour?.animal?.loveTicks ?? 0) > 0
   for (const id of ['cow-a', 'cow-b']) {
     for (let attempt = 0; attempt < 10 && !inLove(await snapshot(page), id); attempt += 1) {
-      await aimAt(page, id, 1.2)
+      await aimAt(page, id, 0.9)
       await page.mouse.down({ button: 'right' })
       await page.mouse.up({ button: 'right' })
       await advance(page, 0.5)
@@ -665,7 +667,8 @@ test('J-13 a squid swims, a bat flies and a bee flies and stings back', { tag: [
     ...walls([3, 13], [GROUND, GROUND + 4], [-6, 4], 'stone'),
     ...box([4, 12], [GROUND, GROUND + 3], [-5, 3], 'water'),
   ]
-  await open(page, { blocks: pool, ticks: NOON, from: { ...CENTRE, z: 16.5 }, mobs: [{ id: 'squid', kind: 'squid', at: { x: 8.5, y: GROUND + 1.5, z: -0.5 }, health: 10 }] })
+  // Mobs move only in loaded chunks, and one chunk around the player is loaded.
+  await open(page, { blocks: pool, ticks: NOON, from: { ...CENTRE, z: 14.5 }, mobs: [{ id: 'squid', kind: 'squid', at: { x: 8.5, y: GROUND + 1.5, z: -0.5 }, health: 10 }] })
   const squid = pathOf(await record(page, 12), 'squid')
   expect.soft(reachOf(squid), 'how far the squid swam').toBeGreaterThan(1)
   expect.soft(squid.every(({ x, y, z }) => x > 4 && x < 13 && z > -5 && z < 4 && y < GROUND + 4), 'the squid stays in the water').toBe(true)
