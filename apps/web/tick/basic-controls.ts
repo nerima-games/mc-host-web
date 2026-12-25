@@ -3,7 +3,7 @@ import { createCreativeFlightState } from '@nerima-games/mc-physics'
 import type { InputAction, InputSnapshot } from '@nerima-games/mc-render'
 import { targetBlockFromPlayerPose, type PlayerStorage, type SimFrameState } from '@nerima-games/mc-sim'
 import { CHUNK_HEIGHT, type Dimension } from '@nerima-games/mc-worldgen'
-import { EYE_LEVEL_OFFSET, type EnchantedItem } from '@nerima-games/mx-gameplay'
+import { EYE_LEVEL_OFFSET } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Ref, Result } from 'effect'
 
 import type { DroppedItemMetadata } from '../dropped-item-metadata'
@@ -60,7 +60,6 @@ export type ThrowContext = Readonly<{
   currentTick: number
   isSolid: (x: number, y: number, z: number) => boolean
   customNames: Map<string, string>
-  enchantedItems: Map<string, EnchantedItem>
   droppedItemMetadata: Map<string, DroppedItemMetadata>
   droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
   spawnDroppedItem: (drop: DeathDropSpawn) => Effect.Effect<Readonly<{ id: unknown }>>
@@ -111,10 +110,7 @@ export const throwSelectedItem = (context: ThrowContext, request: DropRequest): 
   const stack = storage.inventory.slots[slotIndex]
   if (stack === undefined) return false
   const count = request === 'stack' ? stack.count : 1
-  const drop = slotDropFromPlayerStorage(storage, slotIndex, count, throwPosition(context), {
-    customNames: Object.fromEntries(context.customNames),
-    enchantedItems: Object.fromEntries(context.enchantedItems),
-  })
+  const drop = slotDropFromPlayerStorage(storage, slotIndex, count, throwPosition(context), context.customNames)
   if (drop === undefined) return false
   const { customName: _customName, enchantments: _enchantments, ...spawn } = drop
   const entity = yield* context.spawnDroppedItem({ ...spawn, eligibleFromFrame: context.currentTick + THROW_PICKUP_DELAY_TICKS })
@@ -129,7 +125,6 @@ export const throwSelectedItem = (context: ThrowContext, request: DropRequest): 
     slots[slotIndex] = undefined
     durability[slotIndex] = null
     context.customNames.delete(String(slotIndex))
-    context.enchantedItems.delete(String(slotIndex))
   } else {
     slots[slotIndex] = { ...stack, count: StackCount(stack.count - count) }
   }

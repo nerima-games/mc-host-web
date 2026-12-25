@@ -2,12 +2,13 @@ import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { addExperience as addVitalsExperience, changed, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, changed, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
 import { playAudioEvent } from '../audio-runtime'
 import { withDroppedItemComponents } from '../dropped-item-metadata'
+import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../enchanted-item-state'
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
@@ -15,8 +16,6 @@ import { inventoryGained, type CountedSlots } from '../mining-completion'
 import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
-
-type LegacyGameplayItemType = Exclude<ItemStack['item'], 'arrow' | 'bow'>
 
 export const runTickPostFrame = (
   context: H5bPostFrameContext,
@@ -42,7 +41,6 @@ export const runTickPostFrame = (
     pendingBlockBreakConfirmations,
     pendingMiningToolDamage,
     customNames,
-    enchantedItems,
     containerMetadataKey,
     deleteContainerMetadata,
     containerIdAt,
@@ -237,11 +235,11 @@ export const runTickPostFrame = (
       const sameDurability = (slot: number): boolean =>
         JSON.stringify(durability[slot] ?? null)
           === JSON.stringify(behaviour.durability ?? null)
+      const enchantments = metadata.enchantedItem?.enchantments ?? []
       const metadataMatches = (slot: number): boolean => {
         const key = String(slot)
         return customNames.get(key) === metadata.customName
-          && JSON.stringify(enchantedItems.get(key) ?? null)
-            === JSON.stringify(metadata.enchantedItem ?? null)
+          && JSON.stringify(enchantmentsOf(slots[slot])) === JSON.stringify(enchantments)
       }
 
       for (let slot = 0; slot < slots.length && remaining > 0; slot += 1) {
@@ -250,7 +248,11 @@ export const runTickPostFrame = (
           || current.count >= maxCount || !sameDurability(slot) || !metadataMatches(slot)) continue
         const accepted = Math.min(maxCount - current.count, remaining)
         // Both counts are bounded by this item's stack limit.
-        slots[slot] = Result.getOrThrow(itemStack(current.item, current.count + accepted))
+        slots[slot] = Result.getOrThrow(itemStack(
+          current.item,
+          current.count + accepted,
+          { components: current.components },
+        ))
         destinations.push(slot)
         remaining -= accepted
       }
@@ -258,13 +260,13 @@ export const runTickPostFrame = (
         if (slots[slot] !== undefined) continue
         const accepted = Math.min(maxCount, remaining)
         // Accepted is positive and bounded by this item's stack limit.
-        slots[slot] = Result.getOrThrow(itemStack(
+        slots[slot] = withEnchantments(Result.getOrThrow(itemStack(
           entity.behaviour.item,
           accepted,
           behaviour.itemComponents === undefined
             ? {}
             : { components: { ...behaviour.itemComponents, customName: undefined, enchantments: undefined } },
-        ))
+        )), enchantments)
         durability[slot] = behaviour.durability ?? null
         destinations.push(slot)
         remaining -= accepted
@@ -280,8 +282,6 @@ export const runTickPostFrame = (
         const key = String(slot)
         if (metadata.customName === undefined) customNames.delete(key)
         else customNames.set(key, metadata.customName)
-        if (metadata.enchantedItem === undefined) enchantedItems.delete(key)
-        else enchantedItems.set(key, metadata.enchantedItem)
       }
       if (remaining === 0) {
         Effect.runSync(world.entities.despawn(entity.id))
@@ -380,7 +380,7 @@ export const runTickPostFrame = (
           ? []
           : [{
               customName: customNames.get(containerMetadataKey(id, slot)),
-              enchantedItem: enchantedItems.get(containerMetadataKey(id, slot)),
+              enchantedItem: enchantedItemOf(stack, stack.durability),
             }]) ?? []
         const drainage = Effect.runSync(world.inventory.drainContainer(id))
         const drained = drainage._tag === 'Drained'
@@ -438,13 +438,21 @@ export const runTickPostFrame = (
           PositionAxis(pending.position.z + 0.5),
         )
         const contents = [furnace.state.input, furnace.state.fuel, furnace.state.output]
-          .filter(
-            (stack): stack is ItemStack & { readonly item: LegacyGameplayItemType } =>
-              stack !== undefined && isLegacyGameplayItemType(stack.item),
-          )
-          .map((stack) => ({ ...stack, at }))
+          .filter((stack): stack is ItemStack => stack !== undefined)
+          .map((stack) => ({
+            ...withDroppedItemComponents(stack),
+            at,
+            ...(enchantmentsOf(stack).length === 0 ? {} : { eligibleFromFrame: ticksTotal + 1 }),
+          }))
         if (contents.length > 0) {
-          Effect.runSync(spawnDroppedItems(entityManager, contents))
+          const dropped = Effect.runSync(spawnDroppedItems(entityManager, contents))
+          dropped.forEach((entity, index) => {
+            const stack = contents[index]
+            if (stack === undefined) return
+            const enchantedItem = enchantedItemOf(stack, durabilityForItem(stack.item))
+            if (enchantedItem === undefined) return
+            droppedItemMetadata.set(droppedItemMetadataKey(pending.dimension, String(entity.id)), { enchantedItem })
+          })
         }
         // The server owns experience in multiplayer.
         const { output } = furnace.state
@@ -486,7 +494,6 @@ export const runTickPostFrame = (
         ),
       )
       if (damageResult._tag === 'Broken') {
-        enchantedItems.delete(String(pending.slotIndex))
         customNames.delete(String(pending.slotIndex))
       }
       if (damageResult._tag === 'Damaged' || damageResult._tag === 'Broken') {
@@ -505,7 +512,6 @@ export const runTickPostFrame = (
         currentTick: ticksTotal,
         isSolid: cellSolidity(isGameplayBlockSolid),
         customNames,
-        enchantedItems,
         droppedItemMetadata,
         droppedItemMetadataKey,
         spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
@@ -566,12 +572,11 @@ export const runTickPostFrame = (
     // mx-gameplay removes a broken tool from the inventory without reporting it, so metadata
     // left on a now-empty inventory slot would pass to the next item stored there. Only
     // slot keys (decimal indices) are pruned: equipment and container keys are cleared by
-    // their own paths, and multiplayer replaces both maps from server messages.
+    // their own paths, and multiplayer replaces the names from server messages.
     if (multiplayer === undefined) {
       const { slots } = yield* world.inventory.snapshot
-      for (const key of new Set([...enchantedItems.keys(), ...customNames.keys()])) {
+      for (const key of [...customNames.keys()]) {
         if (!/^\d+$/u.test(key) || slots[Number(key)] !== undefined) continue
-        enchantedItems.delete(key)
         customNames.delete(key)
         markSessionDirty()
       }
@@ -943,7 +948,6 @@ export const runTickPostFrame = (
           '_tag' in damage &&
           damage._tag === 'Broken'
         ) {
-          enchantedItems.delete(String(bowAdvance.release.bowSlotIndex))
           customNames.delete(String(bowAdvance.release.bowSlotIndex))
         }
         const charge = bowCharge(bowAdvance.release.chargeSecs)
@@ -1131,7 +1135,6 @@ export const runTickPostFrame = (
         const enchantedMiningItem = projectEnchantedItem(
           inventorySnapshot.slots[selectedSlotIndex],
           inventoryStorage.inventoryDurability[selectedSlotIndex],
-          enchantedItems.get(String(selectedSlotIndex)),
         )
         const resolution = yield* resolveTargetedPrimaryAttack(
             currentChunkStore,

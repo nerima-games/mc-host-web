@@ -125,6 +125,7 @@ export const installPlayerOnboarding = (context: {
 export type TitleMenuContext = {
   readonly document: Document
   readonly window: Window & typeof globalThis
+  readonly version: string
   readonly storage: HostStorage
   readonly crypto: Pick<Crypto, 'randomUUID'>
   readonly requireElement: (id: string) => HTMLElement
@@ -148,10 +149,13 @@ export type TitleMenuContext = {
   ) => () => void
 }
 
-export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> => {
+export type TitleMenu = { readonly changeLanguage: (language: UiLanguage) => void }
+
+export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMenu> => {
   const {
     document,
     window,
+    version,
     storage,
     crypto,
     requireElement,
@@ -443,9 +447,13 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     screens.refresh()
   }
 
+  const changeLanguage = (next: UiLanguage): void =>
+    changePlayerSettings({ ...playerSettingsWrites.applied, language: next })
   const screens = createHostTitleScreens({
     document,
     parent: menuParent,
+    version,
+    language,
     worlds: () => worldListItems({ sessions, records, openElsewhere, now: Date.now(), language: language() }),
     createWorld: (request) => { void createWorld(request) },
     openWorld: ({ sessionId }) => { void openSession(sessionId) },
@@ -464,7 +472,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
       onboarding.success.showControls()
       onboardingParent.scrollIntoView({ block: 'start' })
     },
-    changeLanguage: (next) => changePlayerSettings({ ...playerSettingsWrites.applied, language: next }),
+    changeLanguage,
     localize: () => applyDisplaySettings(document, playerSettingsWrites.applied),
     pageUrl: () => window.location.href,
     getStorage: () => window.localStorage,
@@ -490,4 +498,5 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     settingsView.dispose()
   })
   document.body.setAttribute('data-mc-compose-boot', 'running')
+  return { changeLanguage }
 }
