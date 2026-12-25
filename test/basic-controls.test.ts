@@ -1,9 +1,10 @@
 import { describe, expect, it } from '@effect/vitest'
-import { AngleRadians, itemStack, MonotonicTimeSecs, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
+import { AngleRadians, EnchantmentLevel, itemStack, MonotonicTimeSecs, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import type { DrawPort, InputAction, InputSnapshot } from '@nerima-games/mc-render'
 import { emptyPlayerStorage, makeSimFrameState, type PlayerStorage } from '@nerima-games/mc-sim'
 import { Effect, Ref, Result } from 'effect'
 
+import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { createHostPerspective, perspectiveCamera } from '../apps/web/perspective-camera'
 import {
   applyMovementAbilities,
@@ -96,7 +97,6 @@ describe('throwing the selected item', () => {
       currentTick: 100,
       isSolid,
       customNames: new Map(),
-      enchantedItems: new Map(),
       droppedItemMetadata: new Map(),
       droppedItemMetadataKey: (dimension, entityId) => `${dimension}:${entityId}`,
       spawnDroppedItem: (drop) => Effect.sync(() => {
@@ -128,6 +128,24 @@ describe('throwing the selected item', () => {
     expect(restored[0]!.inventoryDurability[0]).toBeNull()
     expect(context.customNames.size).toBe(0)
     expect(context.droppedItemMetadata.get('overworld:dropped')).toMatchObject({ customName: 'Keeper' })
+  })
+
+  it('hands the enchantments of the item to the dropped entity', () => {
+    const storage = storageWith('iron_sword', 1)
+    const enchantments = [{ id: 'sharpness' as const, level: EnchantmentLevel(3) }]
+    const { context, restored } = harness({
+      ...storage,
+      inventory: {
+        slots: storage.inventory.slots.map((stack) => stack === undefined ? undefined : withEnchantments(stack, enchantments)),
+      },
+    })
+
+    expect(Effect.runSync(throwSelectedItem(context, 'one'))).toBe(true)
+
+    expect(restored[0]!.inventory.slots[0]).toBeUndefined()
+    expect(context.droppedItemMetadata.get('overworld:dropped')).toMatchObject({
+      enchantedItem: { item: 'iron_sword', enchantments },
+    })
   })
 
   it('lands short of a wall', () => {

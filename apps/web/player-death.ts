@@ -1,7 +1,8 @@
-import { EQUIPMENT_SLOTS, type PlayerStorage } from '@nerima-games/mc-sim'
-import type { DroppedItemSpawn, Enchantment, EnchantedItem } from '@nerima-games/mx-gameplay'
+import { EQUIPMENT_SLOTS, type ItemStack, type PlayerStorage } from '@nerima-games/mc-sim'
+import type { DroppedItemSpawn, Enchantment } from '@nerima-games/mx-gameplay'
 
 import { droppedItemComponentsOf, type DroppedItemMetadata } from './dropped-item-metadata'
+import { enchantmentsOf } from './enchanted-item-state'
 
 export type DeathDropMetadata = {
   readonly customName?: string
@@ -10,25 +11,14 @@ export type DeathDropMetadata = {
 
 export type DeathDropSpawn = DroppedItemSpawn & DeathDropMetadata
 
-export type PlayerSlotMetadata = {
-  readonly customNames: Readonly<Record<string, string>>
-  readonly enchantedItems: Readonly<Record<string, EnchantedItem>>
-}
+type CustomNames = ReadonlyMap<string, string>
 
-const metadataForSlot = (
-  key: string,
-  item: DroppedItemSpawn['item'],
-  metadata: PlayerSlotMetadata | undefined,
-): DeathDropMetadata => {
-  if (metadata === undefined) return {}
-  const customName = metadata.customNames[key]
-  const enchantedItem = metadata.enchantedItems[key]
-  const enchantments = enchantedItem?.item === item
-    ? enchantedItem.enchantments.map((enchantment) => ({ ...enchantment }))
-    : undefined
+const metadataForSlot = (key: string, stack: ItemStack, customNames: CustomNames): DeathDropMetadata => {
+  const customName = customNames.get(key)
+  const enchantments = enchantmentsOf(stack)
   return {
     ...(customName === undefined ? {} : { customName }),
-    ...(enchantments === undefined ? {} : { enchantments }),
+    ...(enchantments.length === 0 ? {} : { enchantments }),
   }
 }
 
@@ -37,7 +27,7 @@ export const slotDropFromPlayerStorage = (
   index: number,
   count: number,
   at: DroppedItemSpawn['at'],
-  metadata?: PlayerSlotMetadata,
+  customNames: CustomNames = new Map(),
 ): DeathDropSpawn | undefined => {
   const stack = storage.inventory.slots[index]
   if (stack === undefined) return undefined
@@ -48,7 +38,7 @@ export const slotDropFromPlayerStorage = (
     at,
     durability: durability === null ? null : { ...durability },
     ...droppedItemComponentsOf(stack),
-    ...metadataForSlot(String(index), stack.item, metadata),
+    ...metadataForSlot(String(index), stack, customNames),
   }
 }
 
@@ -75,13 +65,13 @@ export const recordDroppedItemMetadata = (
 export const deathDropsFromPlayerStorage = (
   storage: PlayerStorage,
   at: DroppedItemSpawn['at'],
-  metadata?: PlayerSlotMetadata,
+  customNames: CustomNames = new Map(),
 ): Array<DeathDropSpawn> => {
   const drops: Array<DeathDropSpawn> = []
 
   storage.inventory.slots.forEach((stack, index) => {
     if (stack === undefined) return
-    const drop = slotDropFromPlayerStorage(storage, index, stack.count, at, metadata)
+    const drop = slotDropFromPlayerStorage(storage, index, stack.count, at, customNames)
     if (drop !== undefined) drops.push(drop)
   })
 
@@ -94,7 +84,7 @@ export const deathDropsFromPlayerStorage = (
       at,
       durability: stack.durability === null ? null : { ...stack.durability },
       ...droppedItemComponentsOf(stack),
-      ...metadataForSlot(`equipment:${slot}`, stack.item, metadata),
+      ...metadataForSlot(`equipment:${slot}`, stack, customNames),
     })
   })
 
