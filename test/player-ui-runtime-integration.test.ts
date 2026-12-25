@@ -611,6 +611,7 @@ describe('player damage armour mitigation', () => {
     { amount: 4, cause: 'lava', under: 'resistance V', effects: withEffect('resistance', 4) },
     { amount: 1, cause: 'cactus', under: '4 points of absorption', effects: withAbsorptionLeft(4), absorptionLeft: 3 },
     { amount: 4, cause: 'lava', under: '4 points of absorption', effects: withAbsorptionLeft(4), absorptionLeft: 0 },
+    { amount: 4, cause: 'void', under: '4 points of absorption', effects: withAbsorptionLeft(4), absorptionLeft: 0 },
   ])('leaves the vitals alone when $under takes all $amount $cause damage', ({ amount, cause, effects, absorptionLeft }) => {
     const damaged = makeDamageHarness(effects, NO_ARMOUR)
 
@@ -641,6 +642,13 @@ describe('player damage armour mitigation', () => {
     resistant.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
 
     expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
+  })
+
+  it('takes void damage in full through resistance and armour', () => {
+    const { harness, health } = makeDamageHarness(withEffect('resistance', 4))
+    harness.runtime.applyPlayerDamage({ amount: 4, cause: 'void' })
+
+    expect(health()).toBe(16)
   })
 
   it('spends absorption before health and stores what is left', () => {

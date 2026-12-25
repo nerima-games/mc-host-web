@@ -2,8 +2,8 @@ import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { addExperience as addVitalsExperience, changed, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage } from '@nerima-games/mx-gameplay'
+import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
+import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
 import { playAudioEvent } from '../audio-runtime'
@@ -13,6 +13,7 @@ import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
+import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
 import { cellSolidity, throwSelectedItem } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
@@ -105,6 +106,8 @@ export const runTickPostFrame = (
     requestBlockBreak,
     requestPotatoHarvest,
     pendingItemUses,
+    vehicleList,
+    vehicleService,
     spawnDroppedItems,
   } = context
   const {
@@ -140,6 +143,7 @@ export const runTickPostFrame = (
 
   let blockBreakCounters = state.blockBreakCounters.get()
   let environmentalContactDamageState = state.environmentalContactDamageState.get()
+  let voidDamageState = state.voidDamageState.get()
   let witherRuntimeState = state.witherRuntimeState.get()
   let projectileRuntimeState = state.projectileRuntimeState.get()
   let eyeOfEnderRuntimeState = state.eyeOfEnderRuntimeState.get()
@@ -178,9 +182,22 @@ export const runTickPostFrame = (
       resetSimStateAction(physicsEnabled)
     } finally {
       environmentalContactDamageState = state.environmentalContactDamageState.get()
+      voidDamageState = state.voidDamageState.get()
       bowUseState = state.bowUseState.get()
     }
   }
+
+  // World generation places nether wart without a crop record, and gameplay refuses to harvest a crop it has no record of.
+  const isRecordedCrop = (
+    dimension: string,
+    at: Readonly<{ x: number; y: number; z: number }>,
+    blockId: BlockId,
+  ) => Effect.map(
+    targeting.coordinator.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema),
+    ({ state: { crops } }) => crops.some((entry) => entry.dimension === dimension
+      && entry.position.x === at.x && entry.position.y === at.y && entry.position.z === at.z
+      && blockId === Option.getOrThrow(blockIdOf(entry.crop))),
+  )
 
   // Effect finalizers also run when targeting fails or the frame is interrupted.
   return yield* Effect.gen(function* () {
@@ -352,10 +369,7 @@ export const runTickPostFrame = (
       )
       if (nextBlockBreakCounters === blockBreakCounters) {
         // A conflicted harvest stays queued until its atomic commit succeeds.
-        if (
-          pending.blockId === Option.getOrThrow(blockIdOf('potato_crop'))
-          && retryingHarvestPositions.has(blockPositionKeyOf(blockPosition(pending.position.x, pending.position.y, pending.position.z)))
-        ) {
+        if (retryingHarvestPositions.has(blockPositionKeyOf(blockPosition(pending.position.x, pending.position.y, pending.position.z)))) {
           pendingBlockBreakConfirmations.push({ ...pending, slotsBefore: (yield* world.inventory.snapshot).slots })
         }
         continue
@@ -659,8 +673,18 @@ export const runTickPostFrame = (
         h5aState.simulationElapsedSecs.get(),
       ))
       environmentalContactDamageState = environmentalDamage.state
-      for (const damage of environmentalDamage.damages) applyPlayerDamage(damage)
-      if (environmentalDamage.damages.length > 0) {
+      const voidDamage = Result.getOrThrow(resolveVoidDamage(
+        voidDamageState,
+        {
+          feetY: PositionAxis(postFramePose.feetPosition.y),
+          gameMode: isCreativeMode ? 'creative' : 'survival',
+        },
+        VoidDamageElapsedSecs(h5aState.simulationElapsedSecs.get()),
+      ))
+      voidDamageState = voidDamage.state
+      const damages = [...environmentalDamage.damages, ...voidDamage.damages]
+      for (const damage of damages) applyPlayerDamage(damage)
+      if (damages.length > 0) {
         markSessionDirty()
         if (playerIsDead()) {
           setInventoryOpen(false)
@@ -669,6 +693,7 @@ export const runTickPostFrame = (
       }
     } else if (deadAfterFrame) {
       environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
+      voidDamageState = INITIAL_VOID_DAMAGE_STATE
     }
     deadAfterFrame = playerIsDead()
     syncTouchControls()
@@ -1164,7 +1189,39 @@ export const runTickPostFrame = (
               meleeDamage: inventoryMeleeDamage(selectedSlotIndex),
             },
           )
-        if (resolution._tag === 'Melee') {
+        const horizontal = Math.cos(postFramePose.pitchRadians)
+        const sight = {
+          origin: {
+            x: postFramePose.feetPosition.x,
+            y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET,
+            z: postFramePose.feetPosition.z,
+          },
+          direction: {
+            x: -Math.sin(postFramePose.yawRadians) * horizontal,
+            y: Math.sin(postFramePose.pitchRadians),
+            z: -Math.cos(postFramePose.yawRadians) * horizontal,
+          },
+          reach: DEFAULT_MELEE_REACH,
+        }
+        const aimed = multiplayer === undefined && resolution._tag !== 'Melee'
+          ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
+              && String(candidate.id) !== h5a.mountedVehicleId()), sight)
+          : undefined
+        let vehicle = aimed?.vehicle
+        for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
+          if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) vehicle = undefined
+        }
+        if (vehicle !== undefined) {
+          miningProgress = null
+          if (attackTriggered) {
+            yield* vehicleService.despawn(vehicle.id)
+            if (!isCreativeMode) {
+              yield* Effect.orDie(spawnDroppedItems(entityManager, [{ item: VEHICLE_ITEM[vehicle.type], count: 1, at: vehicle.position }]))
+            }
+            primaryAttackGestureConsumed = true
+            markSessionDirty()
+          }
+        } else if (resolution._tag === 'Melee') {
           miningProgress = null
           if (attackTriggered) {
             nextMeleeAttackRequestId += 1
@@ -1231,7 +1288,7 @@ export const runTickPostFrame = (
                 world: WorldId.make(dimension),
                 at: target.position,
               }))
-            } else if (target.blockId === Option.getOrThrow(blockIdOf('potato_crop'))) {
+            } else if (yield* isRecordedCrop(dimension, target.position, target.blockId)) {
               h5aState.nextItemUseRequestId.set(h5aState.nextItemUseRequestId.get() + 1)
               const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
               Effect.runSync(
@@ -1305,6 +1362,7 @@ export const runTickPostFrame = (
   }).pipe(Effect.ensuring(Effect.sync(() => {
     state.blockBreakCounters.set(blockBreakCounters)
     state.environmentalContactDamageState.set(environmentalContactDamageState)
+    state.voidDamageState.set(voidDamageState)
     state.witherRuntimeState.set(witherRuntimeState)
     state.projectileRuntimeState.set(projectileRuntimeState)
     state.eyeOfEnderRuntimeState.set(eyeOfEnderRuntimeState)

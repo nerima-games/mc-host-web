@@ -18,7 +18,7 @@ const MAXIMUM_HEAP_GROWTH_BYTES = 192 * 1024 * 1024
 interface PerformanceSample {
   readonly frames: number
   readonly fps: number
-  readonly heapBytes: number
+  readonly heapBytes: number | undefined
   readonly observedAt: number
 }
 
@@ -29,18 +29,15 @@ const readSample = (page: Page): Promise<PerformanceSample> =>
     const memory = performance as Performance & {
       readonly memory?: { readonly usedJSHeapSize?: number }
     }
-    const heapBytes = memory.memory?.usedJSHeapSize
-    if (heapBytes === undefined) throw new Error('performance.memory is unavailable, so heap growth cannot be measured')
-
     return {
       frames,
       fps,
-      heapBytes,
+      heapBytes: memory.memory?.usedJSHeapSize,
       observedAt: performance.now(),
     }
   })
 
-const measureSustainedPerformance = async (page: Page): Promise<void> => {
+const measureSustainedPerformance = async (page: Page, browserName: string): Promise<void> => {
   await startGameSession(page, `performance-${crypto.randomUUID()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-world-source', 'generated')
@@ -84,19 +81,25 @@ const measureSustainedPerformance = async (page: Page): Promise<void> => {
   }
   expect(longestStallMs).toBeLessThanOrEqual(MAXIMUM_STALL_MS)
 
-  expect(last.heapBytes - first.heapBytes).toBeLessThanOrEqual(MAXIMUM_HEAP_GROWTH_BYTES)
+  const heaps = samples.flatMap(({ heapBytes }) => heapBytes === undefined ? [] : [heapBytes])
+  if (heaps.length === 0 && browserName !== 'chromium') {
+    test.info().annotations.push({ type: 'unmeasured', description: 'heap growth: the browser has no performance.memory' })
+    return
+  }
+  expect(heaps, 'every sample has a heap size').toHaveLength(samples.length)
+  expect(heaps.at(-1)! - heaps[0]!).toBeLessThanOrEqual(MAXIMUM_HEAP_GROWTH_BYTES)
 }
 
 test.describe('browser performance budget', () => {
-  test('desktop 1280x720 sustains an interactive frame rate', { tag: CATALOG_TAGS.concat('@ledger:perf/fr-0.3') }, async ({ page }) => {
-    await measureSustainedPerformance(page)
+  test('desktop 1280x720 sustains an interactive frame rate', { tag: CATALOG_TAGS.concat('@ledger:perf/fr-0.3') }, async ({ page, browserName }) => {
+    await measureSustainedPerformance(page, browserName)
   })
 
   test.describe('touch mobile 390x844', () => {
     test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
-    test('sustains an interactive frame rate', { tag: CATALOG_TAGS.concat('@ledger:perf/fr-0.3') }, async ({ page }) => {
-      await measureSustainedPerformance(page)
+    test('sustains an interactive frame rate', { tag: CATALOG_TAGS.concat('@ledger:perf/fr-0.3') }, async ({ page, browserName }) => {
+      await measureSustainedPerformance(page, browserName)
     })
   })
 })

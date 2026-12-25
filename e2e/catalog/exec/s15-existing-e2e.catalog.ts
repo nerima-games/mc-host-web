@@ -131,7 +131,9 @@ for (const { tag, name, engine, specs, load } of CASES) {
     const failures = all.filter((spec) => !spec.ok || isFlaky(spec)).map(({ file, title, tests }) =>
       `${file}: ${title}: ${firstLines(tests.flatMap(({ results }) => results).find(({ error }) => error !== undefined)?.error?.message ?? 'no error message')}`)
     const flaky = all.filter(isFlaky).map(({ file, title }) => `${file}: ${title}`)
-    await testInfo.attach('summary', { contentType: 'application/json', body: JSON.stringify({ tests: all.length, failures, flaky, leftOut }, null, 2) })
+    const unmeasured = [...new Set(all.flatMap(({ file, title, tests }) => tests.flatMap(({ annotations }) => annotations)
+      .filter(({ type }) => type === 'unmeasured').map(({ description }) => `${file}: ${title}: ${description ?? ''}`)))]
+    await testInfo.attach('summary', { contentType: 'application/json', body: JSON.stringify({ tests: all.length, failures, flaky, leftOut, unmeasured }, null, 2) })
     expect(failures, `${String(failures.length)} of ${String(all.length)} tests failed or passed only on a retry`).toEqual([])
   })
 }

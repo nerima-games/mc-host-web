@@ -7,8 +7,8 @@ import { AngleRadians, BlockAxis, blockIdOf, blockPosition, blockTypeOfId, Chunk
 import { BlockLength, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import type { InputAction } from '@nerima-games/mc-render'
 import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, makeCropService, simStages, HungerPoints, type FurnaceState, type SimPhysicsConfig, type Vehicle, type Vitals } from '@nerima-games/mc-sim'
-import { BIOMES, CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
-import { advanceFishing, cancelFishing, castFishing, enderPearlDisplacement, EnderPearlOutcomeSchema, isDroppedItemBehaviour, makeGameplayFrameState, makeGeneratedWorld, spawnDroppedItems, type FishingSession, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { BIOMES, CHUNK_HEIGHT, CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
+import { advanceFishing, cancelFishing, castFishing, enderPearlDisplacement, EnderPearlOutcomeSchema, isDroppedItemBehaviour, makeGameplayFrameState, makeGeneratedWorld, spawnDroppedItems, VOID_DAMAGE_BELOW_Y, type FishingSession, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { PlayerId, PlayerName, WorldId } from '@nerima-games/mx-multiplayer'
 
 import { ChunkRenderFailure } from '../apps/web/chunk-streaming'
@@ -310,6 +310,7 @@ describe('tick player movement walking speed', () => {
         stepHeight: PLAYER_STEP_HEIGHT_M,
         walkSpeed: WALK_SPEED_M_PER_S,
         jumpSpeed: 1,
+        openBelowWorld: true,
       }).simPhysicsConfig,
       getPlayerMovementSpeedMultiplier: () => Effect.succeed(1),
       runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
@@ -348,6 +349,7 @@ describe('tick player movement walking speed', () => {
         stepHeight: PLAYER_STEP_HEIGHT_M,
         walkSpeed: WALK_SPEED_M_PER_S,
         jumpSpeed: 1,
+        openBelowWorld: true,
       }).simPhysicsConfig,
       getPlayerMovementSpeedMultiplier: () => Effect.succeed(1),
       runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
@@ -361,6 +363,57 @@ describe('tick player movement walking speed', () => {
     const walked = 14.5 - Effect.runSync(world.player.pose).feetPosition.z
     expect(walked).toBeGreaterThan(0)
     expect(walked).toBeLessThan(WALK_SPEED_M_PER_S / 2)
+  })
+})
+
+describe('tick player movement below the world', () => {
+  const hostPhysicsIn = async (openBelowWorld: boolean) => {
+    const harness = await makeHarness()
+    Effect.runSync(harness.world.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    const { simPhysicsConfig } = createHostPhysics(harness.world.chunkStore, {
+      stepHeight: PLAYER_STEP_HEIGHT_M,
+      walkSpeed: WALK_SPEED_M_PER_S,
+      jumpSpeed: 1,
+      openBelowWorld,
+    })
+    return { harness, simPhysicsConfig }
+  }
+
+  const fallForTenSeconds = async (openBelowWorld: boolean) => {
+    const { harness, simPhysicsConfig } = await hostPhysicsIn(openBelowWorld)
+    const { world, simState } = harness
+    Effect.runSync(world.player.moveTo(position(PositionAxis(8.5), PositionAxis(15), PositionAxis(8.5))))
+    const stages = simStages(simState, world.time, world.player, await Effect.runPromise(makeCropService()))
+    const context: H5aMovementContext = {
+      ...harness.context,
+      playerApi: world.player,
+      simPhysicsConfig,
+      runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
+        Effect.provide(FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(12), wallClockEpochMillis: EpochMillis(0) })),
+      ),
+    }
+    for (let tick = 0; tick < 200; tick += 1) runTickPlayerMovement(context, makeFrame(0.05))
+    expect(harness.failureEvents).toEqual([])
+    return Effect.runSync(world.player.pose).feetPosition.y
+  }
+
+  it('falls past the height where the void deals damage', async () => {
+    expect(await fallForTenSeconds(true)).toBeLessThan(VOID_DAMAGE_BELOW_Y)
+  })
+
+  it('stands on the bottom of the world when the space below it is closed', async () => {
+    expect(await fallForTenSeconds(false)).toBeCloseTo(0, 3)
+  })
+
+  it.each([
+    ['below the world', 8, -1, true, false],
+    ['below the world while it is closed', 8, -1, false, true],
+    ['above the height limit', 8, CHUNK_HEIGHT, true, true],
+    ['in a chunk that is not loaded', 8 + CHUNK_SIZE_XZ * 4, 64, true, true],
+  ])('collides with a cell %s: x %i, y %i', async (_case, x, y, openBelowWorld, solid) => {
+    const { simPhysicsConfig } = await hostPhysicsIn(openBelowWorld)
+    const properties = Result.getOrThrow(simPhysicsConfig.resolve.blockPropertiesAt(BlockAxis(x), BlockAxis(y), BlockAxis(8)))
+    expect(properties?.collisionShape).toBe(solid ? 'full' : undefined)
   })
 })
 
@@ -520,6 +573,7 @@ describe('tick player movement branches', () => {
       stepHeight: PLAYER_STEP_HEIGHT_M,
       walkSpeed: WALK_SPEED_M_PER_S,
       jumpSpeed: 1,
+      openBelowWorld: true,
     }).simPhysicsConfig
 
     runTickPlayerMovement({ ...context, simPhysicsConfig }, { ...makeFrame(0.25), held: (action) => action === 'jump' ? 1 : 0 })
