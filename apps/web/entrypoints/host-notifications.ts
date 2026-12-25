@@ -8,7 +8,8 @@ import {
   type DomHoverElement,
   type UiLanguage,
 } from '@nerima-games/mx-ui'
-import { Schema } from 'effect'
+import type { DomainEvent, DomainEventBusApi } from '@nerima-games/mc-sim'
+import { Effect, Schema } from 'effect'
 
 import { namespacedKey } from '../storage-namespace'
 
@@ -18,11 +19,11 @@ const milliseconds = Schema.decodeUnknownSync(UiQaMillisecondsSchema)
 export type HostNotificationKind = 'spawnSet' | 'reconnected' | 'travelFailed'
 
 const LIFETIME_MS = 5000
-// mx-ui shows this many at once and replaces the oldest beyond it.
-const CAPACITY = 3
 
 export type HostNotifications = {
   readonly push: (kind: HostNotificationKind) => void
+  /** Announces the unlocked advancements published on `bus`. */
+  readonly observeBus: (bus: DomainEventBusApi) => DomainEventBusApi
   /**
    * Once per animation frame, paused or not: expires the visible notifications, and announces
    * a rejoin the first time the multiplayer handshake is complete.
@@ -43,7 +44,7 @@ export const createHostNotifications = (context: {
   /** This boot follows a rejoin. */
   readonly rejoined: boolean
 }): HostNotifications => {
-  let pushed: ReadonlyArray<{ readonly kind: HostNotificationKind; readonly at: number }> = []
+  let pushed: ReadonlyArray<{ readonly show: () => void; readonly at: number }> = []
   // Set while redrawing, so that a redrawn notification keeps the time it has left.
   let replayedAt: number | undefined
   let announceRejoin = context.rejoined
@@ -66,18 +67,29 @@ export const createHostNotifications = (context: {
     pushed = pushed.filter((notification) => now - notification.at < LIFETIME_MS)
     for (const notification of pushed) {
       replayedAt = notification.at
-      show(notification.kind)
+      notification.show()
     }
     replayedAt = undefined
     view.update()
   }
-  const push = (kind: HostNotificationKind): void => {
+  const announce = (showNow: () => void): void => {
     relabel()
-    pushed = [...pushed, { kind, at: context.now() }].slice(-CAPACITY)
-    show(kind)
+    const now = context.now()
+    pushed = [...pushed.filter(({ at }) => now - at < LIFETIME_MS), { show: showNow, at: now }]
+    showNow()
+  }
+  const announceEvent = (event: DomainEvent): void => {
+    if (event._tag === 'AchievementUnlocked') announce(() => view.event(event))
+  }
+  const push = (kind: HostNotificationKind): void => {
+    announce(() => show(kind))
   }
   return {
     push,
+    observeBus: (bus) => ({
+      ...bus,
+      publish: (event) => bus.publish(event).pipe(Effect.tap(() => Effect.sync(() => announceEvent(event)))),
+    }),
     relabel,
     update: (connected) => {
       relabel()

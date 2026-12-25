@@ -2142,6 +2142,7 @@
       }
 
       .binding-row {
+        flex-wrap: wrap;
         min-width: 0;
         min-height: 42px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -2150,6 +2151,14 @@
       .binding-row button {
         min-width: 150px;
         max-width: 60%;
+      }
+
+      .binding-row span {
+        margin-right: auto;
+      }
+
+      .binding-row [data-reset-binding] {
+        min-width: 0;
       }
 
       .settings-status {

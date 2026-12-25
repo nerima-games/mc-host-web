@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { AIR_BLOCK_ID, BlockAxis, ChunkAxis, QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, blockPosition, chunkCoord } from '@nerima-games/mc-kernel'
-import { makeBrewingService, makeTimeService, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
+import { AIR_BLOCK_ID, BlockAxis, ChunkAxis, NonNegativeTickCount, QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, blockPosition, chunkCoord } from '@nerima-games/mc-kernel'
+import { UNCHANGED, changed, makeBrewingService, makeTimeService, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { CHUNK_HEIGHT, CHUNK_SIZE_XZ, CHUNK_VOLUME, ChunkCapacity, makeChunkStore, type ChunkBiomeType } from '@nerima-games/mc-worldgen'
-import { GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_STATUS_EFFECTS_OWNER_ID, GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGameplayFrameStateForOwner, makeInMemoryWorld, snapshotStatusEffects, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_STATUS_EFFECTS_OWNER_ID, GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, initialEcosystemMobState, makeGameplayFrameStateForOwner, makeInMemoryWorld, snapshotStatusEffects, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
@@ -59,6 +59,24 @@ describe('world.debug', () => {
     await run('setStatusEffects', effects)
     expect(Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))).toMatchObject(effects)
     expect(f.transport.stateChangingQaCommands).toBe(8)
+  })
+  it('ages every animal without going below zero', async () => {
+    const f = await fixture(true)
+    await f.dispatch('spawn', { kind: 'sheep', x: 0, y: 0, z: 0 })
+    await f.dispatch('spawn', { kind: 'zombie', x: 1, y: 0, z: 0 })
+    const zombie = Effect.runSync(f.world.entities.snapshot).entities[1]
+    const animal = { growthTicks: NonNegativeTickCount(24_000), loveTicks: NonNegativeTickCount(600), breedingCooldownTicks: NonNegativeTickCount(6_000), sheared: true }
+    Effect.runSync(f.world.entities.sweep((entity) => ({
+      transition: entity.kind === 'sheep'
+        ? changed({ feetPosition: entity.feetPosition, healthPoints: entity.healthPoints, behaviour: { ...initialEcosystemMobState(), animal } })
+        : UNCHANGED,
+      emit: undefined,
+    })))
+    expect(await f.dispatch('ageAnimals', { ticks: 23_900 })).toMatchObject({ _tag: 'Success' })
+    const [sheep, unchanged] = Effect.runSync(f.world.entities.snapshot).entities
+    expect(sheep?.behaviour).toMatchObject({ animal: { growthTicks: 100, loveTicks: 600, breedingCooldownTicks: 0, sheared: true } })
+    expect(unchanged).toEqual(zombie)
+    expect(await f.dispatch('ageAnimals', { ticks: -1 })).toMatchObject({ _tag: 'Failure' })
   })
   it('spawns entities that have no behaviour', async () => {
     const f = await fixture(true)

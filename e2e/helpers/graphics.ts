@@ -4,11 +4,12 @@ import type { QualityPreset } from '@nerima-games/mc-render'
 
 import { titleSettingsButton } from './title'
 
-type GraphicsChoice = { readonly quality?: QualityPreset; readonly adaptive?: boolean }
+type GraphicsChoice = { readonly quality?: QualityPreset; readonly adaptive?: boolean; readonly fovDegrees?: number }
 
-const choose = async (page: Page, { quality, adaptive }: GraphicsChoice): Promise<void> => {
+const choose = async (page: Page, { quality, adaptive, fovDegrees }: GraphicsChoice): Promise<void> => {
   if (quality !== undefined) await page.locator('[data-graphics-quality]').selectOption(quality)
   if (adaptive !== undefined) await page.locator('[data-adjust-graphics]').setChecked(adaptive)
+  if (fovDegrees !== undefined) await page.locator('[data-fov]').fill(String(fovDegrees))
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await page.locator('[data-settings-close]').click()
 }
