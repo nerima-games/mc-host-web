@@ -289,6 +289,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     enqueueMultiplayerPlayerMove: () => undefined,
     sendEntityCommand: () => undefined,
     applyPortalTravels: () => Effect.void,
+    applyEndPortalTravels: () => Effect.void,
     notify: () => {},
     applyPlayerDamage: () => undefined,
     alignActiveDimension: () => true,
@@ -603,6 +604,31 @@ describe('tick post-frame processing', () => {
     expect(owner.state).toEqual(harness.ownerBeforeFrame.state)
     expect(owner.revision).toBeGreaterThan(harness.ownerBeforeFrame.revision)
     expect(alignActiveDimension).not.toHaveBeenCalled()
+  })
+
+  it('rolls the player back when the End arrival fails after the portal travels', async () => {
+    const harness = await makePortalContext()
+    const notify = vi.fn()
+    const order: Array<string> = []
+    const context: H5bPostFrameContext = {
+      ...harness.context,
+      notify,
+      applyPortalTravels: () => Effect.sync(() => { order.push('nether') }),
+      applyEndPortalTravels: () => Effect.gen(function* () {
+        order.push('end')
+        yield* harness.write(32)
+      }),
+    }
+
+    const exit = await Effect.runPromiseExit(runTickPostFrameEffect(context, {
+      frame: harness.input, movement: harness.movement, ticksTotal: 5,
+    }))
+
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(order).toEqual(['nether', 'end'])
+    expect(notify).toHaveBeenCalledExactlyOnceWith('travelFailed')
+    expect(await Effect.runPromise(context.h5a.playerApi.pose)).toEqual(harness.movement.poseBeforeFrame)
+    expect(await Effect.runPromise(context.h5a.playerApi.dimension)).toBe('overworld')
   })
 
   it('restores the player owner and view when a suspended portal application is interrupted', async () => {
@@ -1720,15 +1746,30 @@ describe('tick post-frame processing', () => {
     Effect.runSync(world.inventory.add('bow', 1))
     Effect.runSync(world.inventory.add('arrow', 1))
     harness.context.state.projectileRuntimeState.set(initialProjectileRuntimeState())
-    const context = inOverworld(harness.context)
+    const base = inOverworld(harness.context)
+    const yawRadians = AngleRadians(0.7)
+    const context: H5bPostFrameContext = {
+      ...base,
+      h5a: {
+        ...base.h5a,
+        playerApi: { ...base.h5a.playerApi, pose: Effect.map(base.h5a.playerApi.pose, (pose) => ({ ...pose, yawRadians })) },
+      },
+    }
     const movement = inOverworldMovement(harness.movement)
     runTickPostFrame(context, { frame: { ...harness.input, raw: 0.25, useTriggered: true, useHeld: true }, movement, ticksTotal: 5 })
     runTickPostFrame(context, { frame: harness.input, movement, ticksTotal: 6 })
 
-    const [arrow] = context.state.projectileRuntimeState.get().projectiles
+    const [launched] = context.state.projectileRuntimeState.get().projectiles
+    if (launched === undefined) throw new Error('the bow launched no arrow')
+    const eye = launched.arrow.position
     expect(harness.observedHits).toEqual([expect.objectContaining({
       _tag: 'ProjectileLaunched', tick: 6, projectile: 'arrow-1', shooter: 'player',
-      origin: { dimension: 'overworld', ...arrow?.arrow.position },
+      origin: {
+        dimension: 'overworld',
+        x: expect.closeTo(eye.x + 0.25 * Math.cos(yawRadians), 9),
+        y: expect.closeTo(eye.y - 0.2, 9),
+        z: expect.closeTo(eye.z - 0.25 * Math.sin(yawRadians), 9),
+      },
     })])
 
     harness.observedHits.length = 0

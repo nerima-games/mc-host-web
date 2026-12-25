@@ -1791,7 +1791,7 @@ describe('redstone parts read their block state', () => {
       expect(await openDoor(before)).toBe(DOOR_CELL)
       await placeStated(before, DOOR, 'door_open')
       after = await reopen(before)
-      expect((await settleRedstone(after, 40)).powered).toEqual([])
+      expect((await settleRedstone(after, 40)).powered).toEqual([true])
       expect((await Effect.runPromise(after.runtime.savedRedstoneOutputs))).toEqual(await Effect.runPromise(before.runtime.savedRedstoneOutputs))
     } finally {
       await before.close()
@@ -1816,7 +1816,7 @@ describe('redstone parts read their block state', () => {
       Effect.runSync(harness.runtime.syncRedstoneSnapshot(withoutChunk))
       await tickRedstone(harness)
       expect(await outputs()).toEqual(saved)
-      expect((await settleRedstone(harness)).powered).toEqual([])
+      expect((await settleRedstone(harness)).powered).toEqual([true])
 
       harness.dimensionContext.streamLoaded.add('0,0')
       await placeStated(harness, centre, 'air')
@@ -1826,6 +1826,60 @@ describe('redstone parts read their block state', () => {
       await harness.close()
       await elsewhere.close()
     }
+  })
+
+  describe('an open door', () => {
+    const LEVER = towards('south')
+    const openedByHand = { facing: 'east', half: 'lower', hinge: 'left', open: true, powered: false } as const
+    const withHarness = async (run: (harness: Harness) => Promise<void>) => {
+      const harness = await makeRuntimeHarness()
+      try {
+        await run(harness)
+      } finally {
+        await harness.close()
+      }
+    }
+
+    it.each([['door_open', undefined], ['door', openedByHand]] as const)('stays open with no circuit: %s', (type, state) =>
+      withHarness(async (harness) => {
+        await placeStated(harness, centre, type, state)
+        expect((await settleRedstone(harness, 40)).powered).toEqual([])
+      }))
+
+    it('stays open when a player opens it after the circuit has seen it closed', () => withHarness(async (harness) => {
+      await placeStated(harness, centre, 'door', { ...openedByHand, open: false })
+      expect((await settleRedstone(harness)).powered).toEqual([])
+      await placeStated(harness, centre, 'door', openedByHand)
+      expect((await settleRedstone(harness, 40)).powered).toEqual([])
+    }))
+
+    it('stays open beside a lever that is on, and closes once when the lever goes off', () => withHarness(async (harness) => {
+      await placeStated(harness, centre, 'door_open')
+      await placeStated(harness, LEVER, 'lever')
+      setLever(harness, LEVER, true)
+      expect((await settleRedstone(harness, 40)).powered).toEqual([true])
+      setLever(harness, LEVER, false)
+      expect((await settleRedstone(harness, 40)).powered).toEqual([false])
+    }))
+
+    it('stays open until its lever loads, and closes when that lever goes off', () => withHarness(async (harness) => {
+      await placeStated(harness, centre, 'door_open')
+      expect((await settleRedstone(harness)).powered).toEqual([])
+      await placeStated(harness, LEVER, 'lever')
+      setLever(harness, LEVER, true)
+      expect((await settleRedstone(harness)).powered).toEqual([true])
+      setLever(harness, LEVER, false)
+      expect((await settleRedstone(harness)).powered).toEqual([false])
+    }))
+
+    it('closes when the lever that holds it open is gone', () => withHarness(async (harness) => {
+      await placeStated(harness, centre, 'door_open')
+      await placeStated(harness, LEVER, 'lever')
+      setLever(harness, LEVER, true)
+      expect((await settleRedstone(harness)).powered).toEqual([true])
+      await placeStated(harness, LEVER, 'air')
+      expect((await settleRedstone(harness)).powered).toEqual([false])
+    }))
   })
 
   it.each([['piston', 'normal'], ['sticky_piston', 'sticky']] as const)('installs a %s as a %s piston', async (type, kind) => {

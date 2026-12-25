@@ -10,7 +10,7 @@ overrides:
   # Resolve one copy of these packages so their branded types agree across dependencies.
   '@nerima-games/mc-worldgen': 0.14.0
   '@nerima-games/mc-sim': 0.20.0
-  '@nerima-games/mc-kernel': 0.21.0
+  '@nerima-games/mc-kernel': 0.21.1
   '@nerima-games/mc-audio': 0.9.0
   '@nerima-games/mc-meshing': 0.7.4
   '@nerima-games/mx-gameplay': 0.24.0
@@ -20,7 +20,7 @@ allowBuilds:
   esbuild: true
 
 minimumReleaseAgeExclude:
-  - '@nerima-games/mc-kernel@0.5.1 || 0.7.0 || 0.7.1 || 0.17.0 || 0.18.0 || 0.19.0 || 0.20.0 || 0.21.0'
+  - '@nerima-games/mc-kernel@0.5.1 || 0.7.0 || 0.7.1 || 0.17.0 || 0.18.0 || 0.19.0 || 0.20.0 || 0.21.0 || 0.21.1'
   - '@nerima-games/mc-audio@0.2.7 || 0.2.8 || 0.6.0 || 0.7.0 || 0.8.0 || 0.9.0'
   - '@nerima-games/mc-physics@0.2.1 || 0.2.2 || 0.6.0 || 0.6.1'
   - '@nerima-games/mc-playground-kit@0.2.0 || 0.3.1'

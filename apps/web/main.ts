@@ -139,6 +139,7 @@ import {
 import {
   advanceFishing,
   cancelFishing,
+  drainEndPortalTravels,
   EYE_LEVEL_OFFSET,
   GAMEPLAY_BREWING_OWNER_ID,
   GAMEPLAY_CROPS_OWNER_ID,
@@ -411,6 +412,7 @@ const INVENTORY_PRESENTATIONS = {
 const bootGame = async (
   route: SessionRoute,
   storage: HostStorage,
+  releaseWorld: () => void,
 ): Promise<void> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
@@ -433,7 +435,7 @@ const bootGame = async (
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
   startHostSessionDisplay(gameShell, route, hostLoading)
-  const worldVisit = createHostWorldVisit({ window, sessionId })
+  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
@@ -891,6 +893,7 @@ const bootGame = async (
     runStorage,
     storageContext,
     baseRevision: liveRevision,
+    superseded: worldVisit.superseded,
     onPublished: worldVisit.saved,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
@@ -1381,6 +1384,7 @@ const bootGame = async (
         },
         getVehicleControls: hostVehicle.vehicleControls.get,
         multiplayer,
+        sendPortalUseCommand,
         isCreativeMode,
   }, failBoot)
   if (composed === undefined) return
@@ -1586,6 +1590,7 @@ const bootGame = async (
     getEndPortalComplete: hostEnd.complete.get,
     setEndPortalComplete: hostEnd.complete.set,
     getExitPortalMaterialized: hostEnd.exitPortalMaterialized.get,
+    drainEndPortalTravels: () => drainEndPortalTravels(gameplayState),
     getEyeOfEnderRuntimeState: hostEye.eyeOfEnderRuntimeState.get,
     setEyeOfEnderRuntimeState: hostEye.eyeOfEnderRuntimeState.set,
     getNextEyeOfEnderBreaks: () => nextEyeOfEnderBreaks,
@@ -1708,6 +1713,7 @@ const bootGame = async (
     targetedBlock,
     bucketTargetedBlock,
     fishingEnvironmentAt,
+    applyEndPortalTravels,
     useEndFeature,
     installInventoryListeners,
     applyPlayerDamage,
@@ -2273,6 +2279,7 @@ const bootGame = async (
       enqueueMultiplayerPlayerMove,
       sendEntityCommand,
       applyPortalTravels,
+      applyEndPortalTravels,
       applyPlayerDamage,
       alignActiveDimension,
       resetSimState,
@@ -2362,6 +2369,7 @@ const bootGame = async (
         playerSettings: () => playerSettingsWrites.applied,
         vehicleService,
         vehicleList,
+        touchAvailable,
         localVehicleOccupant,
         replaceVehicle,
         multiplayerClient: {
@@ -2406,7 +2414,6 @@ const bootGame = async (
         },
         endDragonSnapshot,
         adapters: { ...adapters, placementAudio },
-        uiFrameState,
         fpsValue,
         captionView,
         observedMobDrops,

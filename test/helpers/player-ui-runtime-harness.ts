@@ -337,6 +337,7 @@ export const createPlayerUiRuntimeHarness = (
     getEndPortalComplete: () => false,
     setEndPortalComplete: vi.fn(),
     getExitPortalMaterialized: () => false,
+    drainEndPortalTravels: () => Effect.succeed([]),
     getEyeOfEnderRuntimeState: () => ({ nextId: 0, eyes: [] }),
     setEyeOfEnderRuntimeState: vi.fn(),
     getNextEyeOfEnderBreaks: () => undefined,

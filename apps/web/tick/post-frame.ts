@@ -23,6 +23,7 @@ export const runTickPostFrame = (
 ): Effect.Effect<H5bPostFrameResult, Effect.Error<
   | ReturnType<H5bPostFrameContext['resolveTargetedPrimaryAttack']>
   | ReturnType<H5bPostFrameContext['applyPortalTravels']>
+  | ReturnType<H5bPostFrameContext['applyEndPortalTravels']>
   | H5bPostFrameContext['h5a']['world']['inventory']['snapshot']
 > | Result.Result.Failure<
   | ReturnType<H5bPostFrameContext['applyWorldExplosion']>
@@ -60,6 +61,7 @@ export const runTickPostFrame = (
     enqueueMultiplayerPlayerMove,
     sendEntityCommand,
     applyPortalTravels,
+    applyEndPortalTravels,
     notify,
     applyPlayerDamage,
     alignActiveDimension,
@@ -321,7 +323,7 @@ export const runTickPostFrame = (
     // The stage commits the destination before its world batch, so a failed
     // batch puts the player back through the owner-backed view.
     if (multiplayer === undefined) yield* recoverTravel(
-      applyPortalTravels(),
+      Effect.andThen(applyPortalTravels(), applyEndPortalTravels()),
       playerApi.restore(poseBeforeFrame, dimensionBeforeFrame),
       () => notify('travelFailed'),
     )
@@ -969,7 +971,7 @@ export const runTickPostFrame = (
           shooterId: EntityId('player'),
         })
         const launched = projectileRuntimeState.projectiles.at(-1)
-        if (launched !== undefined) hitFeedback.observe(projectileLaunchedEvent(ticksTotal, launched))
+        if (launched !== undefined) hitFeedback.observe(projectileLaunchedEvent(ticksTotal, launched, postFramePose.yawRadians))
         markSessionDirty()
       }
     }
