@@ -1032,6 +1032,23 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each([
+    { from: 'end', shown: 1 },
+    { from: 'nether', shown: 0 },
+  ] as const)('shows the first ending $shown times to a player who walked out of the $from', async ({ from, shown }) => {
+    await withHarness({}, (harness) => {
+      const showFirstEnding = vi.fn()
+      runTickPostFrameGameplay({ ...harness.context, services: { ...harness.context.services, showFirstEnding } }, {
+        frame: harness.frame,
+        movement: { ...harness.movement, dimensionBeforeFrame: from },
+        postFrame: { ...harness.postFrame, dimensionChanged: true, dimensionAfterFrame: 'overworld' },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(showFirstEnding).toHaveBeenCalledTimes(shown)
+    })
+  })
+
   it('opens the nearby villager trade on a use trigger', async () => {
     const villager: PersistedVillager = {
       id: 'villager-7',

@@ -1093,7 +1093,7 @@ export const runTickPostFrameGameplay = (
       ? undefined
       : { pose: movement.poseBeforeFrame, dimension: movement.dimensionBeforeFrame }
     overlays.travel.begin({ destination: arrivedDimension, x: feetPosition.x, z: feetPosition.z, departure })
-    if (dimensionAfterFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
+    if (movement.dimensionBeforeFrame === 'end' && arrivedDimension === 'overworld') showFirstEnding()
   } else {
     yield* streamAround(
       currentChunkContext(),
