@@ -156,22 +156,26 @@ type Climate = {
 
 /**
  * Java Edition's climates (https://github.com/misode/mcmeta/tree/data/data/minecraft/worldgen/biome)
- * and grass colours (https://minecraft.wiki/w/Block_colors).
+ * and grass colours (https://minecraft.wiki/w/Block_colors). Mountains have one climate for each kind of slope.
  */
-const CLIMATES: Readonly<Record<BiomeType, Climate>> = {
-  PLAINS: { names: ['plains', 'sunflower_plains'], temperature: 0.8, grass: [[0x91, 0xBD, 0x59]] },
-  FOREST: { names: ['forest'], temperature: 0.7, grass: [[0x79, 0xC0, 0x5A]] },
-  FLOWER_FOREST: { names: ['flower_forest'], temperature: 0.7, grass: [[0x79, 0xC0, 0x5A]] },
-  SWAMP: { names: ['swamp'], temperature: 0.8, grass: [[0x6A, 0x70, 0x39], [0x4C, 0x76, 0x3C]] },
-  JUNGLE: { names: ['jungle', 'bamboo_jungle'], temperature: 0.95, grass: [[0x59, 0xC9, 0x3C]] },
-  TAIGA: { names: ['taiga', 'old_growth_spruce_taiga'], temperature: 0.25, grass: [[0x86, 0xB7, 0x83]] },
-  SAVANNA: { names: ['savanna', 'savanna_plateau', 'windswept_savanna'], temperature: 2, dry: true, grass: [[0xBF, 0xB7, 0x55]] },
-  DESERT: { names: ['desert'], temperature: 2, dry: true, grass: [[0xBF, 0xB7, 0x55]] },
-  BEACH: { names: ['beach'], temperature: 0.8, grass: [[0x91, 0xBD, 0x59]] },
-  OCEAN: { names: ['ocean', 'deep_ocean', 'cold_ocean', 'deep_cold_ocean', 'lukewarm_ocean', 'warm_ocean'], temperature: 0.5, grass: [[0x8E, 0xB9, 0x71]] },
-  RIVER: { names: ['river'], temperature: 0.5, grass: [[0x8E, 0xB9, 0x71]] },
-  MOUNTAINS: { names: ['windswept_hills', 'windswept_forest', 'windswept_gravelly_hills'], temperature: 0.2, grass: [[0x8A, 0xB6, 0x89]] },
-  SNOW: { names: ['snowy_plains', 'ice_spikes'], temperature: 0, grass: [[0x80, 0xB4, 0x97]] },
+const CLIMATES: Readonly<Record<BiomeType, readonly [Climate, ...ReadonlyArray<Climate>]>> = {
+  PLAINS: [{ names: ['plains', 'sunflower_plains'], temperature: 0.8, grass: [[0x91, 0xBD, 0x59]] }],
+  FOREST: [{ names: ['forest'], temperature: 0.7, grass: [[0x79, 0xC0, 0x5A]] }],
+  FLOWER_FOREST: [{ names: ['flower_forest'], temperature: 0.7, grass: [[0x79, 0xC0, 0x5A]] }],
+  SWAMP: [{ names: ['swamp'], temperature: 0.8, grass: [[0x6A, 0x70, 0x39], [0x4C, 0x76, 0x3C]] }],
+  JUNGLE: [{ names: ['jungle', 'bamboo_jungle'], temperature: 0.95, grass: [[0x59, 0xC9, 0x3C]] }],
+  TAIGA: [{ names: ['taiga', 'old_growth_spruce_taiga'], temperature: 0.25, grass: [[0x86, 0xB7, 0x83]] }],
+  SAVANNA: [{ names: ['savanna', 'savanna_plateau', 'windswept_savanna'], temperature: 2, dry: true, grass: [[0xBF, 0xB7, 0x55]] }],
+  DESERT: [{ names: ['desert'], temperature: 2, dry: true, grass: [[0xBF, 0xB7, 0x55]] }],
+  BEACH: [{ names: ['beach'], temperature: 0.8, grass: [[0x91, 0xBD, 0x59]] }],
+  OCEAN: [{ names: ['ocean', 'deep_ocean', 'cold_ocean', 'deep_cold_ocean', 'lukewarm_ocean', 'warm_ocean'], temperature: 0.5, grass: [[0x8E, 0xB9, 0x71]] }],
+  RIVER: [{ names: ['river'], temperature: 0.5, grass: [[0x8E, 0xB9, 0x71]] }],
+  MOUNTAINS: [
+    { names: ['meadow'], temperature: 0.5, grass: [[0x83, 0xBB, 0x6D]] },
+    { names: ['grove'], temperature: -0.2, grass: [[0x80, 0xB4, 0x97]] },
+    { names: ['windswept_hills', 'windswept_forest', 'windswept_gravelly_hills'], temperature: 0.2, grass: [[0x8A, 0xB6, 0x89]] },
+  ],
+  SNOW: [{ names: ['snowy_plains', 'ice_spikes'], temperature: 0, grass: [[0x80, 0xB4, 0x97]] }],
 }
 
 const SNOW_TEMPERATURE = 0.15
@@ -190,13 +194,13 @@ const precipitationAt = ({ temperature, dry }: Climate, groundY: number): 'rain'
 }
 
 const EXACT_SEARCH_CHUNKS = 400
-type Site = { readonly x: number; readonly z: number; readonly groundY: number }
+type Site = { readonly x: number; readonly z: number; readonly groundY: number; readonly climate: Climate }
 const sites = new Map<BiomeType, Site>()
 /** The middle of the nearest chunk that stores one of the biome's own names, on ground where Java Edition's weather is certain. */
 const siteOf = (biome: BiomeType): Site => {
   const known = sites.get(biome)
   if (known !== undefined) return known
-  const climate = CLIMATES[biome]
+  const climates = CLIMATES[biome]
   const seen = new Set<string>()
   let tried = 0
   for (const [cx, cz] of rings(BIOME_SEARCH_CHUNKS)) {
@@ -207,12 +211,13 @@ const siteOf = (biome: BiomeType): Site => {
     const name = String(biomeAt(chunkAt('overworld', cx, cz), LocalAxis(8), LocalAxis(8)))
     seen.add(name)
     const groundY = Math.max(surfaceHeightAt(SEED, BlockAxis(x), BlockAxis(z)), DEFAULT_TERRAIN_LEVELS.seaLevel)
-    if (!climate.names.includes(name) || precipitationAt(climate, groundY) === undefined) continue
-    const site = { x, z, groundY }
+    const climate = climates.find(({ names }) => names.includes(name))
+    if (climate === undefined || precipitationAt(climate, groundY) === undefined) continue
+    const site = { x, z, groundY, climate }
     sites.set(biome, site)
     return site
   }
-  throw new Error(`none of ${String(tried)} chunks of ${biome} is ${climate.names.join(' or ')}; they are ${[...seen].join(', ')}`)
+  throw new Error(`none of ${String(tried)} chunks of ${biome} is ${climates.flatMap(({ names }) => names).join(' or ')}; they are ${[...seen].join(', ')}`)
 }
 
 /** Opens a world whose player stands on a square of `block` that reaches `reach` blocks from the middle of the site. */
@@ -250,8 +255,10 @@ const grassSeenIn = async (page: Page, biome: BiomeType): Promise<Colour> => {
   return [mean(0), mean(1), mean(2)]
 }
 
-/** Half the smallest difference from plains that a biome with a colour of its own has: an ocean's. */
-const SAME_TINT = 0.13
+const PLAINS_TINT = tintOf(CLIMATES.PLAINS[0].grass[0]!)
+/** Half the smallest difference from plains that a biome with a colour of its own has. */
+const SAME_TINT = Math.min(...Object.values(CLIMATES).flat().flatMap(({ grass }) => grass)
+  .map((colour) => sizeOf(between(PLAINS_TINT, tintOf(colour)))).filter((size) => size > 0)) / 2
 
 for (const biome of BIOMES) {
   const tag = { tag: '@catalog:t2/G-12' }
@@ -312,7 +319,7 @@ for (const biome of BIOMES) {
     const { weather } = await callQa<{ readonly weather: { readonly weather: string } }>(page, 'gameplay.snapshot')
     expect(weather.weather).toBe('rain')
     const canvas = page.locator('#game-canvas')
-    const expected = precipitationAt(CLIMATES[biome], site.groundY)
+    const expected = precipitationAt(site.climate, site.groundY)
     expect(await canvas.getAttribute('data-weather-precipitation'), `at ${JSON.stringify(site)}`).toBe(expected)
     const particles = Number(await canvas.getAttribute('data-weather-particles'))
     if (expected === 'none') expect(particles).toBe(0)
@@ -323,7 +330,7 @@ for (const biome of BIOMES) {
     const reference: BiomeType = biome === 'PLAINS' ? 'JUNGLE' : 'PLAINS'
     const from = tintOf(await grassSeenIn(page, reference))
     const seen = between(from, tintOf(await grassSeenIn(page, biome)))
-    const wanted = CLIMATES[biome].grass.map((colour) => between(tintOf(CLIMATES[reference].grass[0]!), tintOf(colour)))
+    const wanted = siteOf(biome).climate.grass.map((colour) => between(tintOf(siteOf(reference).climate.grass[0]!), tintOf(colour)))
     // The texture and the light are the same in both pictures, so only the biome's tint can move the colour.
     const right = wanted.some((tint) => sizeOf(tint) === 0
       ? sizeOf(seen) < SAME_TINT
