@@ -9,16 +9,14 @@ import { startGameSession } from './helpers/session'
 
 test.use({ baseURL: E2E_DEBUG_BASE_URL })
 
-const SESSION = 'achievement-toast'
-
-const start = async (page: Page): Promise<void> => {
-  await startGameSession(page, SESSION, 'peaceful')
+const start = async (page: Page, session: string): Promise<void> => {
+  await startGameSession(page, session, 'peaceful')
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
 }
 
 test('an advancement is announced once, for five seconds, and never again in that world', { tag: '@ledger:ux/fov-celebration' }, async ({ page }, testInfo) => {
-  await start(page)
+  await start(page, 'achievement-toast')
   const toasts = page.getByTestId('toast-advancement')
   await expect(toasts).toHaveCount(0)
 
@@ -38,7 +36,7 @@ test('an advancement is announced once, for five seconds, and never again in tha
   await expect(toast).toBeHidden()
 
   await callQa(page, 'persistence.flush')
-  await start(page)
+  await start(page, 'achievement-toast')
   const { inventory } = await callQa<{ readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string } | null> } }>(page, 'gameplay.snapshot')
   expect(inventory.slots.some((slot) => slot?.item === 'crafting_table')).toBe(true)
   await waitForFrames(page, 10, 10_000)
@@ -47,4 +45,34 @@ test('an advancement is announced once, for five seconds, and never again in tha
 
   await give(page, 'diamond')
   await expect(page.getByRole('status', { name: '進捗を達成: ダイヤモンド！' })).toBeVisible()
+})
+
+test('every fifth level is announced as it is reached, and not when its world loads', { tag: '@ledger:ux/fov-celebration' }, async ({ page }, testInfo) => {
+  const grant = (amount: number): Promise<void> => page.evaluate(async (input) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; error?: unknown }>
+    }
+    const result = await qa.dispatch('world.debug', 'grantExperience', { amount: input })
+    if (result._tag !== 'Success') throw new Error(`grantExperience: ${JSON.stringify(result.error)}`)
+  }, amount)
+  const toasts = page.getByTestId('toast-levelUp')
+  await start(page, 'level-up-toast')
+
+  // 40 points make level 4, 55 level 5, and 72 level 6.
+  await grant(40)
+  await waitForFrames(page, 10, 10_000)
+  await expect(toasts).toHaveCount(0)
+  await grant(32)
+  const toast = page.getByRole('status', { name: 'レベル 5 になりました' })
+  await expect(toast).toBeVisible()
+  await expect(toasts).toHaveCount(1)
+  await testInfo.attach('level up', { body: await page.screenshot(), contentType: 'image/png' })
+  await expect(toast).toBeHidden({ timeout: 10_000 })
+
+  await callQa(page, 'persistence.flush')
+  await start(page, 'level-up-toast')
+  const { vitals } = await callQa<{ readonly vitals: { readonly totalExperience: number } }>(page, 'gameplay.snapshot')
+  expect(vitals.totalExperience).toBe(72)
+  await waitForFrames(page, 10, 10_000)
+  await expect(toasts).toHaveCount(0)
 })

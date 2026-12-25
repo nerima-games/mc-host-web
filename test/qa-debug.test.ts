@@ -60,6 +60,13 @@ describe('world.debug', () => {
     expect(Effect.runSync(snapshotStatusEffects(f.gameplayState, f.commit))).toMatchObject(effects)
     expect(f.transport.stateChangingQaCommands).toBe(8)
   })
+  it('grants experience on top of what the player has', async () => {
+    const f = await fixture(true)
+    for (const amount of [40, 32]) expect(await f.dispatch('grantExperience', { amount })).toMatchObject({ _tag: 'Success' })
+    expect(Effect.runSync(f.world.vitals.snapshot).totalExperience).toBe(72)
+    expect(Effect.runSync(f.world.vitals.view).experienceLevel).toBe(6)
+    expect(await f.dispatch('grantExperience', { amount: 0 })).toMatchObject({ _tag: 'Failure' })
+  })
   it('ages every animal without going below zero', async () => {
     const f = await fixture(true)
     await f.dispatch('spawn', { kind: 'sheep', x: 0, y: 0, z: 0 })

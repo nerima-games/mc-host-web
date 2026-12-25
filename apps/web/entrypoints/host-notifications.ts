@@ -22,7 +22,7 @@ const LIFETIME_MS = 5000
 
 export type HostNotifications = {
   readonly push: (kind: HostNotificationKind) => void
-  /** Announces the unlocked advancements published on `bus`. */
+  /** Announces the unlocked advancements and the level-ups published on `bus`; mx-ui picks which level-ups. */
   readonly observeBus: (bus: DomainEventBusApi) => DomainEventBusApi
   /**
    * Once per animation frame, paused or not: expires the visible notifications, and announces
@@ -79,7 +79,7 @@ export const createHostNotifications = (context: {
     showNow()
   }
   const announceEvent = (event: DomainEvent): void => {
-    if (event._tag === 'AchievementUnlocked') announce(() => view.event(event))
+    if (event._tag === 'AchievementUnlocked' || event._tag === 'LevelUp') announce(() => view.event(event))
   }
   const push = (kind: HostNotificationKind): void => {
     announce(() => show(kind))

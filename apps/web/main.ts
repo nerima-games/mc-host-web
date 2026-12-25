@@ -202,6 +202,7 @@ import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostAchievements } from './entrypoints/host-achievements'
+import { createHostLevelUps } from './entrypoints/host-level-ups'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostStartup } from './entrypoints/host-startup-errors'
@@ -796,6 +797,13 @@ const bootGame = async (
     ticksTotal: () => hostFrame.ticksTotal.get(),
     markDirty: () => { markSessionDirty() },
   }))
+  const levelUps = createHostLevelUps({
+    eventBus: gameplayEventBus,
+    position: Effect.all([world.player.pose, world.player.dimension]).pipe(
+      Effect.map(([{ feetPosition }, dimension]) => ({ ...feetPosition, dimension })),
+    ),
+    ticksTotal: () => hostFrame.ticksTotal.get(),
+  })
   let endingSeen = loadedSessionState?.endingSeen ?? false
   const hostWither = createHostWitherState(loadedSession)
   const hostDragon = createHostDragonState(gameplayState.enderDragonEncounter.snapshot, () => multiplayer !== undefined)
@@ -1752,6 +1760,7 @@ const bootGame = async (
         completedStages: new Set(views.flatMap((view) => view.completed)),
       }).pipe(Effect.orDie)
     }
+    if (multiplayer === undefined || multiplayerClientApi.serverVitalsApplied()) yield* levelUps.observe((yield* world.vitals.view).experienceLevel)
     const language = playerSettingsWrites.applied.language
     const model = goalPanelModel(
       (goal) => views.find((view) => view.goal === goal)?.completed ?? [],

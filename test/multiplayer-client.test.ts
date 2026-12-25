@@ -226,6 +226,16 @@ describe('multiplayer client server-state rejection', () => {
     expect(slotZero()?.components.enchantments).toBeUndefined()
   })
 
+  it('reports server vitals only after a message that carries them', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    expect(harness.client.serverVitalsApplied()).toBe(false)
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), revision: 1, vitals: [] })
+    expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('1')
+    expect(harness.client.serverVitalsApplied()).toBe(false)
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), revision: 2 })
+    expect(harness.client.serverVitalsApplied()).toBe(true)
+  })
+
   it('leaves the inventory, the pending craft and the pending inventory command alone for an unknown item', async () => {
     const harness = await makeMultiplayerClientHarness()
     harness.deliver({

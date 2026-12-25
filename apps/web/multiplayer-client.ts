@@ -707,6 +707,8 @@ export type MultiplayerClientApi = Readonly<{
   drainMultiplayerInbound: () => Effect.Effect<void>
   /** Applies messages received before the client existed, in order. */
   applyServerMessages: (messages: ReadonlyArray<NetworkMessage>) => Effect.Effect<void>
+  /** True once the local player's vitals are the server's; until then they are the client's own defaults. */
+  serverVitalsApplied: () => boolean
   sendVitalsCommand: (action: Extract<NetworkMessage, { readonly _tag: 'PlayerVitalsCommand' }>['action']) => void
   sendPortalUseCommand: (portal: MultiplayerPosition, tag: 'EndPortalUseCommand' | 'NetherPortalUseCommand') => boolean
   sendEndProgressCommand: (
@@ -840,6 +842,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   const { commandIdFor, requestIdFor } = makeMultiplayerCommandIds(multiplayerCommandSessionId, CommandId.make)
 
   let multiplayerRevision = 0
+  let serverVitalsApplied = false
   // The server sends inventory stacks without their enchantments, which arrive in a message of their own.
   let serverEnchantments: ReadonlyMap<number, EnchantedItem> = new Map()
   const withServerEnchantments = (storage: PlayerStorage, enchanted = serverEnchantments): PlayerStorage => ({
@@ -1748,6 +1751,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const current = yield* appliedAs('vitals', clientContext.services.world.vitals.snapshot)
       yield* appliedAs('vitals', clientContext.services.world.vitals.restore({ ...current, ...vitals }))
+      serverVitalsApplied = true
       clientContext.callbacks.renderPlayerUi()
     })
 
@@ -2282,6 +2286,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     enqueueMultiplayerPlayerMove,
     drainMultiplayerInbound,
     applyServerMessages,
+    serverVitalsApplied: () => serverVitalsApplied,
     sendVitalsCommand,
     sendPortalUseCommand,
     sendEndProgressCommand,

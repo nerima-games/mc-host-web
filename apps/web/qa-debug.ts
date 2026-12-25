@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from 'effect'
 import { BlockAxis, EntityHealthPoints, EntityKind, NonNegativeTickCount, PositionAxis, QaOperationNameSchema, blockIdOf, blockPosition, isBlockType, isEntityType, type QaOperation } from '@nerima-games/mc-kernel'
 import { StatusEffectStateSchema, initialBehaviourOfKind, isHostileMobSnapshot, restoreStatusEffects, type GameplayFrameState, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { UNCHANGED, changed } from '@nerima-games/mc-sim'
+import { ExperienceDelta, UNCHANGED, addExperience, changed } from '@nerima-games/mc-sim'
 import type { ChunkStoreApi } from '@nerima-games/mc-worldgen'
 import type { GameplayCommitServices } from './host-modules'
 import { makeScreensDebugNamespaces } from './qa-screens-debug'
@@ -83,6 +83,12 @@ export const makeDebugNamespaces = (deps: DebugDeps): ReturnType<typeof makeQaNa
             emit: undefined,
           }
         }).pipe(Effect.andThen(Effect.sync(() => { deps.markSessionDirty(); return null })))),
+      grantExperience: frameOperation('grantExperience', Schema.Struct({ amount: Schema.Int.check(Schema.isGreaterThan(0)) }), ({ amount }) => Effect.gen(function* () {
+        yield* deps.world.vitals.restore(addExperience(yield* deps.world.vitals.snapshot, ExperienceDelta(amount)))
+        deps.markSessionDirty()
+        deps.renderPlayerUi()
+        return null
+      })),
       setStatusEffects: frameOperation('setStatusEffects', StatusEffectStateSchema, (state) => Effect.gen(function* () {
         yield* restoreStatusEffects(deps.gameplayState, state, deps.commit)
         deps.markSessionDirty()

@@ -113,6 +113,8 @@ describe('createHostNotifications', () => {
 const event = Schema.decodeUnknownSync(DomainEventSchema)
 const unlocked = (achievement: typeof AchievementIdSchema.Encoded) =>
   event({ _tag: 'AchievementUnlocked', tick: 1, player: 'player', achievement })
+const levelUp = (level: number) =>
+  event({ _tag: 'LevelUp', tick: 1, entity: 'player', position: { dimension: 'overworld', x: 0, y: 64, z: 0 }, level })
 
 describe('announcing gameplay events', () => {
   const observed = (initial: 'ja' | 'en' = 'ja') => {
@@ -136,11 +138,11 @@ describe('announcing gameplay events', () => {
     expect(published).toEqual(['AchievementUnlocked'])
   })
 
-  it('announces no other event', () => {
-    const { publish, published, shown } = observed()
-    publish(event({ _tag: 'LevelUp', tick: 1, entity: 'player', position: { dimension: 'overworld', x: 0, y: 64, z: 0 }, level: 5 }))
-    expect(shown()).toHaveLength(0)
-    expect(published).toEqual(['LevelUp'])
+  it('announces only every fifth level, and delivers them all', () => {
+    const { publish, published, texts } = observed()
+    for (const level of [1, 4, 5, 6]) publish(levelUp(level))
+    expect(texts()).toEqual([['toast-levelUp', 'status', 'レベル 5 になりました']])
+    expect(published).toEqual(['LevelUp', 'LevelUp', 'LevelUp', 'LevelUp'])
   })
 
   it('redraws an advancement in the new language', () => {
