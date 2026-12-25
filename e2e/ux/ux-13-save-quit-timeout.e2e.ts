@@ -71,7 +71,7 @@ test.beforeEach(async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   // The loading screen stays up for a minimum time after boot and takes the keys.
-  await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+  await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
 })
 
 // docs/ux 80 §4.4: a save the player waits for shows its failure after 10 s.

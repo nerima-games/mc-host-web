@@ -4,6 +4,7 @@ import { catalogTags, test } from './catalog/cases/measured'
 import { PLAYER_SETTINGS_KEY } from '../apps/web/settings'
 import { callQa } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
+import { createWorldFromTitle, openWorldList, playWorld, titleSettingsButton, worldRow } from './helpers/title'
 
 const CATALOG_TAGS = catalogTags('player-settings')
 
@@ -59,7 +60,7 @@ const expectSettingsWriteFaultConsumed = async (
 test('player settings persist and preserve Escape priority from title and pause', { tag: CATALOG_TAGS.concat('@ledger:ux/pause-settings-savequit') }, async ({ page }) => {
   await page.goto('/')
   const settingsRoot = page.getByTestId('settings-root')
-  const titleSettings = page.locator('[data-menu-entry="settings"]')
+  const titleSettings = titleSettingsButton(page)
 
   await titleSettings.click()
   await expect(settingsRoot).toBeVisible()
@@ -133,7 +134,7 @@ test('player settings persist and preserve Escape priority from title and pause'
 test('settings dialog stays within a narrow mobile viewport', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
 
   const layout = await page.getByTestId('settings-root').evaluate((root) => {
     const dialog = root.querySelector<HTMLElement>('.settings-dialog')
@@ -155,7 +156,7 @@ test('settings dialog stays within a narrow mobile viewport', { tag: CATALOG_TAG
 test('rapid setting changes finish saving before title navigation', { tag: CATALOG_TAGS }, async ({ page }) => {
   await autoStartSessions(page)
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
 
   await page.getByTestId('settings-root').evaluate((root) => {
     const sensitivity = root.querySelector<HTMLInputElement>('[data-sensitivity]')
@@ -168,15 +169,12 @@ test('rapid setting changes finish saving before title navigation', { tag: CATAL
     }
     close.click()
 
-    const singlePlayer = document.querySelector<HTMLButtonElement>('[data-menu-entry="single-player"]')
-    if (singlePlayer === null) throw new Error('single player control missing')
-    singlePlayer.click()
-    const newWorld = document.querySelector<HTMLButtonElement>('[data-menu-action="new-world"]')
+    const newWorld = document.querySelector<HTMLButtonElement>('[data-testid="btn-S01-primary"]')
     if (newWorld === null) throw new Error('new world control missing')
     newWorld.click()
 
-    const name = document.querySelector<HTMLInputElement>('[data-mx-ui="menu-world-name"]')
-    const confirm = document.querySelector<HTMLButtonElement>('[data-menu-action="confirm"]')
+    const name = document.querySelector<HTMLInputElement>('[data-testid="input-S02-name"]')
+    const confirm = document.querySelector<HTMLButtonElement>('[data-testid="btn-S02-create"]')
     if (name === null || confirm === null) throw new Error('new world form missing')
     name.value = 'Rapid Settings'
     name.dispatchEvent(new Event('input', { bubbles: true }))
@@ -227,7 +225,7 @@ test('settings write failures block navigation until a later save succeeds', { t
   await failure.getByTestId('btn-S13-retry').click()
   await expect(page).toHaveURL('/')
 
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   await expect(page.locator('[data-audio-enabled]')).toBeChecked()
   await page.locator('[data-audio-enabled]').uncheck()
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
@@ -240,27 +238,27 @@ test('settings write failures block navigation until a later save succeeds', { t
   await expect(page.locator('[data-audio-enabled]')).toBeChecked()
   await expect(page.locator('[data-settings-error]')).toHaveText('Settings could not be saved.')
   await page.locator('[data-settings-close]').click()
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-mx-ui="menu-world-row"][data-session-id="settings-write-failure"]').click()
+  await openWorldList(page)
+  await playWorld(worldRow(page, 'settings-write-failure'))
   await expect(page).toHaveURL('/')
   await expect(page.locator('#title-status')).toHaveText(
     'Could not finish saving settings. Please try again.',
   )
 
-  await page.locator('[data-menu-panel="load-world"] [data-menu-action="back"]').click()
-  await page.locator('[data-menu-entry="settings"]').click()
+  await page.locator('[data-screen="S03"]').getByRole('button', { name: '戻る', exact: true }).click()
+  await titleSettingsButton(page).click()
   await expect(page.locator('[data-audio-enabled]')).toBeChecked()
   await page.locator('[data-audio-enabled]').uncheck()
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await page.locator('[data-settings-close]').click()
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-mx-ui="menu-world-row"][data-session-id="settings-write-failure"]').click()
+  await openWorldList(page)
+  await playWorld(worldRow(page, 'settings-write-failure'))
   await expect(page).toHaveURL('/?session=settings-write-failure')
 })
 
 test('corrupt saved settings warn until a valid change replaces the record', { tag: CATALOG_TAGS }, async ({ page }) => {
   await page.goto('/')
-  const settings = page.locator('[data-menu-entry="settings"]')
+  const settings = titleSettingsButton(page)
   const error = page.locator('[data-settings-error]')
   const sensitivity = page.locator('[data-sensitivity]')
   await settings.click()
@@ -320,21 +318,14 @@ type DifficultySnapshot = {
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
 }
 
-// The button starts at Normal and cycles through Hard to Peaceful.
-for (const { difficulty, label, presses, spawnsZombie } of [
-  { difficulty: 'normal', label: 'ノーマル', presses: 0, spawnsZombie: true },
-  { difficulty: 'peaceful', label: 'ピースフル', presses: 2, spawnsZombie: false },
-]) {
+for (const { difficulty, spawnsZombie } of [
+  { difficulty: 'normal', spawnsZombie: true },
+  { difficulty: 'peaceful', spawnsZombie: false },
+] as const) {
   test(`keeps ${difficulty} difficulty across a reload and applies it to hostile spawns`, { tag: CATALOG_TAGS.concat('@ledger:ux/difficulty-selector') }, async ({ page }) => {
     await autoStartSessions(page)
     await page.goto('/')
-    await page.locator('[data-menu-entry="single-player"]').click()
-    await page.locator('[data-menu-action="new-world"]').click()
-    await page.locator('[data-mx-ui="menu-world-name"]').fill(`Difficulty ${difficulty}`)
-    const selector = page.locator('[data-mx-ui="menu-difficulty"]')
-    for (let press = 0; press < presses; press += 1) await selector.click()
-    await expect(selector).toHaveAttribute('aria-label', `難易度: ${label}`)
-    await page.locator('[data-menu-action="confirm"]').click()
+    await createWorldFromTitle(page, { name: `Difficulty ${difficulty}`, difficulty })
 
     // The title screen also reports `running`, so wait for the navigation first.
     await page.waitForURL(new RegExp(`\\?session=difficulty-${difficulty}-`, 'u'))

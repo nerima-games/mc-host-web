@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { validateMultiplayerUrl } from '../apps/web/multiplayer-url'
+import { multiplayerServerUrl, validateMultiplayerUrl } from '../apps/web/multiplayer-url'
 
 describe('multiplayer WebSocket URL validation', () => {
   it('allows wss from HTTPS and non-HTTPS pages', () => {
@@ -45,5 +45,22 @@ describe('multiplayer WebSocket URL validation', () => {
       ok: false,
       message: 'Multiplayer server must use ws:// or wss://.',
     })
+  })
+})
+
+describe('multiplayer server addresses', () => {
+  it.each([
+    ['play.example:8787', 'https://game.example', 'wss://play.example:8787/ws'],
+    ['localhost:8787', 'https://game.example', 'wss://localhost:8787/ws'],
+    ['localhost:8787', 'http://127.0.0.1:5173', 'ws://localhost:8787/ws'],
+    [' play.example ', 'http://localhost:5173', 'wss://play.example/ws'],
+  ])('reads %s typed on %s as %s', (address, page, expected) => {
+    const result = multiplayerServerUrl(address, page)
+    expect(result.ok && result.url.href).toBe(expected)
+  })
+
+  it('rejects an address that names no server', () => {
+    expect(multiplayerServerUrl('', 'https://game.example').ok).toBe(false)
+    expect(multiplayerServerUrl('two words', 'https://game.example').ok).toBe(false)
   })
 })

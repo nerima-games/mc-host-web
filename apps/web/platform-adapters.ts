@@ -66,10 +66,12 @@ import { createHostSky, drawAfterSky, type SkyTime } from './host-sky'
 import { hostStorageLayer, type HostStorage } from './host-storage'
 import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
+import { loadSessionRecipes, type SessionRecipes } from './recipe-packs'
 import { readMultiplayerQuery } from './multiplayer-client'
+import { withLegacyEnchantedItems } from './legacy-enchanted-items'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
-import { createSessionHref, sessionHref, type SessionRoute } from './session-navigation'
+import { createSessionHref, keepMultiplayerQuery, sessionHref, type SessionRoute } from './session-navigation'
 import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
@@ -139,6 +141,8 @@ export const makeSettingsWriteQueue = (): SettingsWriteQueue => ({
  * binding later through the setters without rebuilding the runtime.
  */
 export type PlatformAdapters = {
+  /** Asks for the pointer lock and sound with the user gesture of `event`. */
+  readonly enterGame: (event: { readonly isTrusted: boolean }) => void
   readonly storageContext: Context.Context<StoragePort>
   readonly runStorage: <A, E>(effect: Effect.Effect<A, E, never>) => Promise<A>
   readonly playerSettings: PlayerSettingsV1
@@ -146,6 +150,7 @@ export type PlatformAdapters = {
   // the defaults, and the host must warn the player before a change replaces
   // the stored record.
   readonly playerSettingsLoadFailure: PlayerSettingsPersistenceError | undefined
+  readonly sessionRecipes: SessionRecipes
   readonly settingsWrites: SettingsWriteQueue
   readonly setReadAudioListener: (listener: () => Vec3) => void
   readonly setReadFovScale: (read: () => number) => void
@@ -283,16 +288,17 @@ export const makePlatformAdapters = async (deps: {
   if (Result.isFailure(opened)) {
     throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
   }
-  const loadedSession = Option.map(opened.success, ({ head }) => head)
+  const sessionRecipes = await runStorage(Effect.provide(loadSessionRecipes({ multiplayer }), storageContext))
+  const loadedSession = Option.map(opened.success, ({ head }) => ({ ...head, state: withLegacyEnchantedItems(head.state) }))
   const liveRevision = openedLiveRevision(opened.success)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
     throw new RequestedSessionNotFoundError(MISSING_SESSION_ERROR)
   }
   // Until a first save exists, the URL is the only record of how to create this world.
   if (route.kind === 'create') {
-    window.history.replaceState(null, '', Option.isSome(loadedSession)
+    window.history.replaceState(null, '', keepMultiplayerQuery(Option.isSome(loadedSession)
       ? sessionHref(sessionId)
-      : createSessionHref(sessionId, route.metadata, route.bonusChest))
+      : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), window.location.search))
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
@@ -319,13 +325,14 @@ export const makePlatformAdapters = async (deps: {
     touchControls,
   })
 
-  canvas.addEventListener('click', createCanvasPointerLockClick({
+  const enterGame = createCanvasPointerLockClick({
     canvas,
     document,
     pointer,
     uiModalOpen,
     unlockAudio: () => audio.unlock(),
-  }))
+  })
+  canvas.addEventListener('click', enterGame)
   canvas.addEventListener('keydown', (event) => {
     if (event.isTrusted) audio.unlock()
   })
@@ -543,10 +550,12 @@ export const makePlatformAdapters = async (deps: {
   })
 
   return {
+    enterGame,
     storageContext,
     runStorage,
     playerSettings,
     playerSettingsLoadFailure,
+    sessionRecipes,
     settingsWrites,
     setReadAudioListener: (listener: () => Vec3): void => { readAudioListener = listener },
     setReadFovScale: (read: () => number): void => { readFovScale = read },

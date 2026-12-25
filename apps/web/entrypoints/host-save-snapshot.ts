@@ -38,7 +38,6 @@ type SnapshotContext = {
   readonly endingSeen: () => boolean
   readonly enchantmentSeed: () => number
   readonly customNames: ReadonlyMap<string, string>
-  readonly enchantedItems: ReadonlyMap<string, unknown>
   readonly deathDropDimension: () => Workstations['deathDropDimension']
   readonly respawn: () => Workstations['respawn']
 }
@@ -59,6 +58,8 @@ export const createHostSessionSave = (context: {
   /** The live revision the page opened; `undefined` makes the next save write every chunk. */
   readonly baseRevision: string | undefined
   readonly quit: Pick<HostQuit, 'progress' | 'saving'>
+  /** Runs after every save that succeeds. */
+  readonly onPublished?: () => void
   /** Runs once, after the first save of this page succeeds. */
   readonly onFirstPublished?: () => void
 }): SessionSaveCoordinator<SessionState> => {
@@ -86,6 +87,7 @@ export const createHostSessionSave = (context: {
     sweep: () => context.runStorage(Effect.provide(sweepSessionRecords(context.sessionId), context.storageContext)),
     onPublished: (generation) => {
       advanceHostSavedGeneration(context.savedGeneration, generation)
+      context.onPublished?.()
       onFirstPublished?.()
       onFirstPublished = undefined
     },
@@ -134,9 +136,7 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     workstations: {
       enchantmentSeed: context.enchantmentSeed(),
       customNames: Object.fromEntries(context.customNames),
-      enchantedItems: Object.fromEntries(
-        [...context.enchantedItems].map(([slot, item]) => [slot, JSON.stringify(item)]),
-      ),
+      enchantedItems: {},
       // `SessionStateSchema`'s `deathDropDimension` is `optionalWith(...,
       // { exact: true })`: it requires the key to be OMITTED, not merely
       // `undefined`-valued, or mc-save's integrity checksum rejects the
