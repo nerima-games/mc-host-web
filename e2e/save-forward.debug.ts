@@ -2,6 +2,7 @@ import { expect, test, type CDPSession, type Page } from '@playwright/test'
 import { callQa } from './helpers/qa'
 import { startGameSession } from './helpers/session'
 import { E2E_PERF_DEBUG_BASE_URL } from '../playwright.config'
+import { titleSettingsButton } from './helpers/title'
 
 test.use({ baseURL: E2E_PERF_DEBUG_BASE_URL })
 // A retry would take the CI shard past its job limit and lose every other result in it.
@@ -55,7 +56,7 @@ test('moving into new chunks keeps the heap bounded and keeps edits', async ({ p
   })
 
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   await page.locator('[data-render-distance]').fill(String(RENDER_DISTANCE))
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await startGameSession(page, SESSION_ID)
