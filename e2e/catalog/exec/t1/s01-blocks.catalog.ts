@@ -159,9 +159,12 @@ const stateIn = (world: SavedWorld, cell: Cell): BlockStateValues => {
 
 const BASELINES = 'e2e/catalog/exec/t1/baselines/s01-blocks'
 
+/** Nothing but the world belongs in a picture: the texts over it change for reasons of their own. */
+const WORLD_ONLY = '#hud-root, #session-onboarding { visibility: hidden !important; }'
+
 /** Keeps the picture with the results, then holds it against the approved baseline. */
 const expectPicture = async (page: Page, info: TestInfo, id: string): Promise<void> => {
-  const actual = await canvas(page).screenshot({ path: info.outputPath(`${id}.png`) })
+  const actual = await canvas(page).screenshot({ path: info.outputPath(`${id}.png`), style: WORLD_ONLY })
   const read = (name: string): Promise<Buffer | undefined> => readFile(path.join(BASELINES, name)).catch(() => undefined)
   const baseline = await read(`${id}.png`)
   expect(baseline, `${BASELINES}/${id}.png is missing`).toBeDefined()
@@ -356,7 +359,9 @@ for (const block of ['piston', 'furnace'] as const) {
       ['north', { x: 8.5, y: GROUND, z: 10.7 }, [8, GROUND, 10]],
       ['east', { x: 6.3, y: GROUND, z: 8.5 }, [6, GROUND, 8]],
     ]
-    await open(page, { blocks: FLOOR, slots: [{ item: block, count: 4 }] })
+    // The picture is taken from a pillar: the head of a piston shows from above.
+    const stage = [...FLOOR, ...box([8, 8], [GROUND, GROUND + 3], [13, 13], 'stone')]
+    await open(page, { blocks: stage, slots: [{ item: block, count: 4 }] })
     for (const [index, [facing, aim]] of sides.entries()) {
       await lookAtPoint(page, aim)
       expect.soft(countOf(await rightClick(page), block), `placed to face ${facing}`).toBe(3 - index)
@@ -365,8 +370,8 @@ for (const block of ['piston', 'furnace'] as const) {
     for (const [facing, , cell] of sides) {
       expect.soft(world.blockAt('overworld', at(cell)), `the ${block} at ${cell.join(', ')}`).toMatchObject({ block, state: { facing } })
     }
-    await showSaved(page, world, [...FLOOR, ...sides.map(([, , cell]) => [...cell, block] as const)], {
-      from: { x: 8.5, y: GROUND, z: 14 }, pitch: -0.25,
+    await showSaved(page, world, [...stage, ...sides.map(([, , cell]) => [...cell, block] as const)], {
+      from: { x: 8.5, y: GROUND + 4, z: 13.2 }, pitch: -0.8,
     })
     await expectPicture(page, info, `e-06-${block}`)
   })
