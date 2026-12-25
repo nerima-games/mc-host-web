@@ -2082,6 +2082,50 @@ describe('melee attack named by the selected slot', () => {
     })
   })
 
+  const shovedZombie = (harness: Harness, strength: number, isBlockSolid: (cell: { readonly x: number }) => boolean = () => false) => {
+    const zombieNow = () => {
+      const zombie = Effect.runSync(harness.world.entities.entities).find(({ kind }) => kind === 'zombie')
+      if (zombie === undefined) throw new Error('the zombie is gone')
+      return zombie
+    }
+    const { id, feetPosition: before } = zombieNow()
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.meleeKnockbacks, [{
+      id,
+      direction: { _tag: 'Away', x: PositionAxis(1), z: PositionAxis(0) },
+      strength: strength as gameplay.MeleeKnockback['strength'],
+    }]))
+    runTickPostFrameGameplay({
+      ...harness.context,
+      h5b: { ...harness.context.h5b, isGameplayBlockSolid: (cell) => Result.succeed(isBlockSolid(cell)) },
+    }, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+    const { feetPosition: after } = zombieNow()
+    return { x: after.x - before.x, y: after.y - before.y, z: after.z - before.z, feet: after }
+  }
+
+  it('shoves the mob it struck away, and farther for a stronger blow', async () => {
+    const shoves: number[] = []
+    for (const strength of [2.4, 5.4, 8.4]) {
+      await withHarness({ zombieAhead: true }, (harness) => {
+        const shove = shovedZombie(harness, strength)
+        expect(shove).toMatchObject({ y: 0, z: 0 })
+        expect(Effect.runSync(gameplay.drainMeleeKnockbacks(harness.context.h5a.gameplayState))).toEqual([])
+        shoves.push(shove.x)
+      })
+    }
+    expect(shoves[0]).toBeCloseTo(0.35)
+    expect(shoves[1]).toBeCloseTo(0.7875)
+    expect(shoves[2]).toBeCloseTo(1.225)
+  })
+
+  it('stops a shoved mob at a wall', async () => {
+    await withHarness({ zombieAhead: true }, (harness) => {
+      const wall = Math.floor(Effect.runSync(harness.world.player.pose).feetPosition.x) + 1
+      const { x, feet } = shovedZombie(harness, 8.4, (cell) => cell.x >= wall)
+      expect(x).toBeGreaterThan(0)
+      expect(feet.x + 0.3).toBeLessThanOrEqual(wall)
+    })
+  })
+
   it('hits for bare hands when the slot is empty and wears nothing', async () => {
     await withHarness({ zombieAhead: true }, (harness) => {
       const { results, zombieHealth, storage } = attackSelectedSlot(harness)
