@@ -25,6 +25,7 @@ import {
   savePlayerSettings,
   type PlayerSettingsV1,
 } from './settings'
+import { createRecipePackSettings } from './recipe-pack-settings'
 import { applyDisplaySettings, createSettingsView } from './settings-view'
 import { listSessionEntries, type SessionHead } from './session-persistence'
 import { sessionLoadErrorMessage, sessionOpenFailureMessage } from './session-restoration'
@@ -314,7 +315,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     if (Result.isSuccess(onboarding)) onboarding.success.render()
     screens.refresh()
   }
+  const recipePackSettings = createRecipePackSettings(document, storageContext)
   settingsView = createSettingsView(document, settingsRoot, {
+    mountSection: recipePackSettings.mount,
     onChange: (next) => changePlayerSettings(next),
     onClose: () => {
       titleScreen.inert = false
@@ -340,6 +343,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<void> =>
     setTitleNavigationPending(true)
     try {
       await drainSettingsWrites(settingsWrites)
+      await recipePackSettings.settled()
       window.location.assign(href)
     } catch (error: unknown) {
       setTitleNavigationPending(false)
