@@ -57,7 +57,8 @@ test('far chunks are simplified by distance while their water keeps full detail'
   await travel(page, { x: 5 * 16 + 8, z: 8 })
   const after = await settledMeshes(page, { cx: 5, cz: 0 })
 
-  // The outermost ring has no neighbour on one side, which changes its water on its own.
+  // The outermost ring has no neighbour on one side, which changes its water on its own. It is also the only
+  // ring at the coarsest level, so test/host-level-of-detail.test.ts compares the water of that level.
   const inner = Object.keys(before).filter((key) =>
     distanceOf(key, { cx: 0, cz: 0 }) < RENDER_DISTANCE && distanceOf(key, { cx: 5, cz: 0 }) < RENDER_DISTANCE)
   const changedLevel = inner.filter((key) => before[key]!.lod !== after[key]!.lod && before[key]!.quads.water > 0)

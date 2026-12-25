@@ -19,17 +19,19 @@ class GpuSurface {
   dispose = vi.fn<() => void>()
 }
 
-const row = (cx: number) => chunkCoord(ChunkAxis(cx), ChunkAxis(0))
+const column = (cx: number, cz: number) => chunkCoord(ChunkAxis(cx), ChunkAxis(cz))
+const row = (cx: number) => column(cx, 0)
 
 const stone = Option.getOrThrow(blockIdOf('stone'))
+const water = Option.getOrThrow(blockIdOf('water'))
 
-/** Ground with steps of up to 3 blocks between columns and nothing above it, so that every top face is in daylight. */
-const steppedGround: ChunkSource = (coord) => Effect.sync(() => {
+/** Ground with steps of up to 3 blocks between columns, under water up to `waterLevel` and an open sky. */
+const steppedGround = (waterLevel = 0): ChunkSource => (coord) => Effect.sync(() => {
   const blocks = new Uint16Array(CHUNK_VOLUME).fill(Option.getOrThrow(blockIdOf('air')))
   for (let lx = 0; lx < CHUNK_SIZE_XZ; lx += 1) {
     for (let lz = 0; lz < CHUNK_SIZE_XZ; lz += 1) {
       const height = 10 + ((lx * 7 + lz * 5 + ((lx * lz) % 3)) % 4)
-      for (let y = 0; y <= height; y += 1) blocks[blockIndex(lx, y, lz)] = stone
+      for (let y = 0; y <= Math.max(height, waterLevel); y += 1) blocks[blockIndex(lx, y, lz)] = y <= height ? stone : water
     }
   }
   return { coord, blocks, biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => BIOMES[0]) }
@@ -117,12 +119,30 @@ describe('level of detail of the host chunks', () => {
   it.effect('keeps the sky light on open ground at every tier', () =>
     Effect.gen(function* () {
       for (const [cx, level] of [[0, 0], [4, 1], [8, 2]] as const) {
-        const { levels, scenes } = yield* contextWith(undefined, [cx], steppedGround)
+        const { levels, scenes } = yield* contextWith(undefined, [cx], steppedGround())
         expect(yield* levels).toEqual([level])
 
         const light = scenes.flatMap(skyLightOfTopFaces)
         expect(light.length, `top faces at level ${level}`).toBeGreaterThan(0)
         expect(new Set(light), `sky light at level ${level}`).toEqual(new Set([255]))
       }
+    }).pipe(Effect.scoped))
+
+  it.effect('keeps the water of the coarsest tier at full detail', () =>
+    Effect.gen(function* () {
+      const { camera, context, levels, settle, store } = yield* contextWith(undefined, [8], steppedGround(12))
+      for (const [cx, cz] of [[7, 0], [9, 0], [8, 1], [8, -1]] as const) yield* store.load(column(cx, cz))
+      yield* settle
+      expect(yield* levels).toEqual([2])
+      const coarsest = yield* context.renderAttachment.chunkStatistics(row(8))
+
+      camera.x = 8 * 16 + 8
+      yield* settle
+      expect(yield* levels).toEqual([0])
+      const finest = yield* context.renderAttachment.chunkStatistics(row(8))
+
+      expect(finest?.quads.water).toBeGreaterThan(0)
+      expect(coarsest?.quads.water).toBe(finest?.quads.water)
+      expect(coarsest?.quads.opaque, 'the ground of the same chunk is simplified').toBeLessThan(finest?.quads.opaque ?? 0)
     }).pipe(Effect.scoped))
 })
