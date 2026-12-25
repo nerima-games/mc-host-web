@@ -90,7 +90,7 @@ const DROP_DISTANCE = 0.75
 const stateOf = <Value,>(schema: Schema.Codec<Value, unknown>, block: BlockType, encoded: unknown): Value =>
   Schema.decodeUnknownSync(schema)(Result.getOrThrow(decodeBlockState(blockIdOf(block), encoded)))
 
-const doorHalfOf = (block: number, encoded: unknown): 'lower' | 'upper' | undefined => {
+const doorHalfOf = (block: number | undefined, encoded: unknown): 'lower' | 'upper' | undefined => {
   if (block === blockIdOf('door')) return stateOf(DoorStateSchema, 'door', encoded).half
   if (block === blockIdOf('door_open')) return stateOf(DoorStateSchema, 'door_open', encoded).half
   return undefined

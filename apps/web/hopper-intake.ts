@@ -1,4 +1,4 @@
-import { itemStack } from '@nerima-games/mc-kernel'
+import { itemStack, StackCount } from '@nerima-games/mc-kernel'
 import { maxStackCountForItem, type ContainerSlot } from '@nerima-games/mc-sim'
 import type { DroppedItemBehaviour } from '@nerima-games/mx-gameplay'
 import { Equal, Result } from 'effect'
@@ -27,7 +27,7 @@ export const takeDropIntoSlots = (
   const incoming = (count: number): ContainerSlot => ({
     // `count` is positive and bounded by the item's stack limit.
     ...withEnchantments(
-      Result.getOrThrow(itemStack(drop.item, count, drop.itemComponents === undefined
+      Result.getOrThrow(itemStack(drop.item, StackCount(count), drop.itemComponents === undefined
         ? {}
         : { components: { ...drop.itemComponents, customName: undefined, enchantments: undefined } })),
       metadata.enchantedItem?.enchantments ?? [],

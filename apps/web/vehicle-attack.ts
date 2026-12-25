@@ -1,3 +1,4 @@
+import type { ItemType } from '@nerima-games/mc-kernel'
 import type { Vehicle } from '@nerima-games/mc-sim'
 
 type Vector = Readonly<{ x: number; y: number; z: number }>
@@ -8,7 +9,7 @@ const VEHICLE_BOX = {
   minecart: { halfWidth: 0.45, height: 0.7 },
 } as const satisfies Record<Vehicle['type'], { readonly halfWidth: number; readonly height: number }>
 
-export const VEHICLE_ITEM = { boat: 'oak_boat', minecart: 'minecart' } as const satisfies Record<Vehicle['type'], string>
+export const VEHICLE_ITEM: Readonly<Record<Vehicle['type'], ItemType>> = { boat: 'oak_boat', minecart: 'minecart' }
 
 /** How far along the ray it enters the vehicle's box, or `undefined` when it misses. */
 const entryDistance = (origin: Vector, direction: Vector, { type, position }: Vehicle): number | undefined => {
