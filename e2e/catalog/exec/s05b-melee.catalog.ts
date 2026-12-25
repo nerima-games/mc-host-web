@@ -12,8 +12,8 @@ import { openSave } from './sky-scene'
 
 /** Attack damage in Java Edition; the empty hand comes last because it is the empty slot after the weapons. */
 const WEAPONS = [
-  ['wooden_sword', 4], ['golden_sword', 4], ['stone_sword', 5], ['iron_sword', 6], ['diamond_sword', 7], ['netherite_sword', 8],
-  ['wooden_axe', 7], ['golden_axe', 7], ['stone_axe', 9], ['iron_axe', 9], ['diamond_axe', 9], ['netherite_axe', 10],
+  ['wooden_sword', 4], ['gold_sword', 4], ['stone_sword', 5], ['iron_sword', 6], ['diamond_sword', 7], ['netherite_sword', 8],
+  ['wooden_axe', 7], ['gold_axe', 7], ['stone_axe', 9], ['iron_axe', 9], ['diamond_axe', 9], ['netherite_axe', 10],
   ['hand', 1],
 ] as const
 type Weapon = (typeof WEAPONS)[number]
