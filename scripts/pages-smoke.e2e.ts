@@ -1,16 +1,15 @@
 import { expect, test } from '@playwright/test'
+import { createWorldFromTitle } from '../e2e/helpers/title'
 
 test('Pages build starts a world under its base path', async ({ page }) => {
   await page.goto('/mc-host-web/')
   await expect(page.getByTestId('title-screen')).toBeVisible()
   await page.getByRole('region', { name: 'かんたん操作ガイド' }).getByRole('button', { name: '操作ガイドを閉じる' }).click()
   expect(await page.evaluate(() => localStorage.getItem('tsumiki-lands:quick-controls-dismissed'))).toBe('true')
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-menu-action="new-world"]').click()
-  await page.locator('[data-mx-ui="menu-world-name"]').fill('Pages smoke')
-  await page.locator('[data-menu-action="confirm"]').click()
+  await createWorldFromTitle(page, { name: 'Pages smoke' })
   await expect(page).toHaveURL(/\/mc-host-web\/\?session=/u)
   await expect(page.getByTestId('game-shell')).toBeVisible()
+  await page.getByTestId('btn-S04-start').click({ timeout: 30_000 })
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 30_000 }).toBeGreaterThan(30)
   const renderer = await page.locator('#game-canvas').evaluate((canvas: HTMLCanvasElement) => ({

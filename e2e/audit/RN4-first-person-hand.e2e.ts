@@ -45,7 +45,7 @@ test.describe('with items in the hotbar', () => {
   test('the hand draws another object for each kind of held item', { tag: '@audit:RN4/first-person-hand' }, async ({ page }, testInfo) => {
     await startGameSession(page, `hand-${crypto.randomUUID()}`)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-    await expect(page.locator('#loading-root [data-mx-ui="loading"]')).toBeHidden()
+    await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
     const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
     const x = Math.floor(pose.feetPosition.x / 16) * 16 + 8
     const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
@@ -56,6 +56,7 @@ test.describe('with items in the hotbar', () => {
     for (const item of ['stone', 'iron_sword', 'bread', 'iron_pickaxe']) await worldDebug(page, 'give', { item, count: 1 })
 
     const canvas = page.locator('#game-canvas')
+    await expect(canvas).toHaveAttribute('data-first-person-hand', 'block')
     const drawn: Array<readonly [string, Buffer]> = []
     for (const [key, kind] of [['Digit9', 'arm'], ['Digit1', 'block'], ['Digit2', 'weapon'], ['Digit3', 'food'], ['Digit4', 'tool']] as const) {
       await page.keyboard.press(key)

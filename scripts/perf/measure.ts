@@ -15,6 +15,7 @@ import { measureSoak } from './measure-soak'
 import { readPowerLog } from '../../perf/power'
 import { lookUntilReady, makeViewTurner, measureMovement, offsetOf, prepareRing, type ViewSide } from '../../perf/scenarios'
 import { verifyGpu, verifyRotation, verifyServedBuild } from '../../perf/verify'
+import { titleSettingsButton } from '../../e2e/helpers/title'
 
 const execute = promisify(execFile)
 const chromeArguments = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-angle=metal', '--mute-audio']
@@ -73,8 +74,9 @@ try {
         const build = { commit, servedBuildVerified: verifyServedBuild(manifest, commit), served: manifest }
         await autoStartSessions(page)
         await page.goto(baseUrl)
-        await page.locator('[data-menu-entry="settings"]').click()
+        await titleSettingsButton(page).click()
         await page.locator('[data-render-distance]').fill(String(distance))
+        await page.locator('[data-adjust-graphics]').uncheck()
         await page.locator('[data-settings-close]').click()
         const url = new URL(baseUrl)
         url.search = new URLSearchParams({ session: id, create: '1', name: id, mode: 'survival' }).toString()

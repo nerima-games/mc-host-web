@@ -111,13 +111,17 @@ const countOf = (value: Snapshot, item: string): number =>
 const expectFallAndRest = (samples: ReadonlyArray<Sample>, what: string): void => {
   const path = samples.filter(({ drops }) => drops.length > 0).map(({ secs, drops }) => ({ secs, y: drops[0]!.feetPosition.y }))
   expect(path.length, `${what} is an item in the world`).toBeGreaterThan(3)
-  const top = path.reduce((best, here) => (here.y > best.y ? here : best))
+  const top = path.reduce((best, here) => (here.y >= best.y ? here : best))
   const landed = path.find(({ secs, y }) => secs > top.secs && y < GROUND + 0.3)
   expect(top.y, `${what} starts in the air`).toBeGreaterThan(GROUND + 0.3)
   expect(landed, `${what} reaches the floor`).toBeDefined()
-  const half = path.filter(({ secs }) => secs >= top.secs && secs <= (top.secs + landed!.secs) / 2).at(-1)!
-  expect((half.y - landed!.y) / (landed!.secs - half.secs), `${what} falls faster and faster`)
-    .toBeGreaterThan((top.y - half.y) / Math.max(half.secs - top.secs, 0.05))
+  // The step onto the floor is left out: the floor cuts it short.
+  const fall = path.filter(({ secs }) => secs >= top.secs && secs < landed!.secs)
+  expect(fall.filter(({ y }) => y < top.y).length, `${what} is seen between its highest point and the floor`).toBeGreaterThanOrEqual(2)
+  const speeds = fall.slice(1).map(({ secs, y }, index) => (fall[index]!.y - y) / (secs - fall[index]!.secs))
+  for (const [index, speed] of speeds.slice(1).entries()) {
+    expect(speed, `${what} falls faster and faster: ${speeds.map((value) => value.toFixed(2)).join(', ')} b/s`).toBeGreaterThan(speeds[index]!)
+  }
   const rest = path.filter(({ secs }) => secs >= path.at(-1)!.secs - 1)
   expect(Math.max(...rest.map(({ y }) => y)) - Math.min(...rest.map(({ y }) => y)), `${what} lies still`).toBeLessThan(0.01)
   expect(Math.abs(rest.at(-1)!.y - GROUND), `${what} lies on the floor`).toBeLessThan(0.3)
@@ -153,7 +157,13 @@ test('F-04 equal items side by side become one stack, and others do not', { tag:
   for (const [thrown, key] of ['KeyQ', 'KeyQ', 'Digit2', 'KeyQ'].entries()) {
     await page.keyboard.press(key)
     await advance(page, 0.5)
-    if (key === 'KeyQ') expect(dropsIn(await snapshot(page)).length, `after key ${String(thrown + 1)}`).toBeGreaterThan(0)
+    const now = await snapshot(page)
+    if (key === 'KeyQ') expect(dropsIn(now).length, `after key ${String(thrown + 1)}`).toBeGreaterThan(0)
+    // One key press throws one item: two that left the hand as a stack would never have to merge.
+    if (thrown === 0) {
+      expect(countOf(now, 'cobblestone'), 'cobblestone still in the hand after the first throw').toBe(1)
+      expect(dropsIn(now).map(({ item, count }) => [item, count]), 'the first throw').toEqual([['cobblestone', 1]])
+    }
   }
   const after = await advance(page, 3)
   expect(countOf(after, 'cobblestone') + countOf(after, 'dirt'), 'everything is thrown').toBe(0)

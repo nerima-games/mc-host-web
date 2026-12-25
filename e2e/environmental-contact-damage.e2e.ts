@@ -3,7 +3,7 @@ import { catalogTags, test } from './catalog/cases/measured'
 
 import { holdFrames } from './helpers/frame-step'
 import { callQa, callQaWithFrames } from './helpers/qa'
-import { regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
+import { foodTimerSpentSecs, minimumHealCostSecs, regenerationHeals, type NutritionSnapshot } from './helpers/regeneration'
 import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { FIXED_TICK_SECS, HOST_MAX_CATCH_UP_TICKS, ticksBetween } from './helpers/ticks'
@@ -13,6 +13,8 @@ const CATALOG_TAGS = catalogTags('environmental-contact-damage')
 const PLAYER_HALF_WIDTH = 0.3
 const PLAYER_HEIGHT = 1.8
 const PHYSICS_CONTACT_EPSILON = 1e-9
+// Before the first simulated second, so any hit counts as later.
+const NEVER_DAMAGED = -1
 
 type Position = { readonly x: number; readonly y: number; readonly z: number }
 type EnvironmentalContactCell = {
@@ -219,20 +221,16 @@ test('resets lava cadence and preserves its half-second repeat interval', { tag:
       expect(elapsedSecs).toBeCloseTo(elapsedTicks * FIXED_TICK_SECS, 9)
       expect(elapsedTicks).toBeGreaterThanOrEqual(0)
       expect(elapsedTicks).toBeLessThanOrEqual(HOST_MAX_CATCH_UP_TICKS)
-      if (value.environmentalContact.lastDamageElapsedSecs !== previous.environmentalContact.lastDamageElapsedSecs) {
-        expect(value.environmentalContact.lastDamageElapsedSecs).not.toBeNull()
-        hits += 1
-      }
+      const lastDamageAt = value.environmentalContact.lastDamageElapsedSecs ?? NEVER_DAMAGED
+      const previousDamageAt = previous.environmentalContact.lastDamageElapsedSecs ?? NEVER_DAMAGED
+      expect(lastDamageAt).toBeGreaterThanOrEqual(previousDamageAt)
+      if (lastDamageAt > previousDamageAt) hits += 1
       const heals = regenerationHeals(initial.vitals, value.vitals)
       const previousHeals = regenerationHeals(initial.vitals, previous.vitals)
       expect(heals).toBeGreaterThanOrEqual(previousHeals)
       expect(heals).toBeCloseTo(Math.round(heals), 5)
-      // A heal consumes one regeneration interval from the food timer. A frame
-      // can run 10 ticks, exactly one fast-regen interval (0.5 s), so the timer
-      // may return to its previous value: it grew by less than the elapsed time.
-      if (heals > previousHeals) {
-        expect(value.vitals.foodTimerSecs).toBeLessThan(previous.vitals.foodTimerSecs + elapsedSecs)
-      }
+      expect(foodTimerSpentSecs(previous.vitals, value.vitals, elapsedSecs))
+        .toBeGreaterThanOrEqual(minimumHealCostSecs(heals - previousHeals))
       expect(value.vitals.healthPoints - heals).toBe(20 - 4 * hits)
       previous = value
       previousFrames = current.frames
