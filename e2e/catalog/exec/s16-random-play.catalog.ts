@@ -5,13 +5,15 @@ import { random } from './random'
 import { observe } from '../../drivers/observe'
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
+import { waitForWorld } from './sky-scene'
 
 /**
  * Catalog case t4/R-02: random real input for `S16_DURATION_MS`, with
  * invariants checked on every animation frame (no exception, finite pose) and
- * after every operation (no item appears outside mining, and no carried item
- * vanishes without an operation that can consume it), plus a save and reload
- * comparison of a non-empty inventory at a fixed interval. The comparison
+ * after every operation (no item appears that was not mined, crafted or dropped
+ * by a mob, and no carried item vanishes without an operation that can consume
+ * it), plus a save and reload comparison of a non-empty inventory at a fixed
+ * interval. What was loaded is read before the game moves on. The comparison
  * covers pose, vitals, carried and stored items, and the top block of the few
  * columns `world.terrain` reads; no QA operation reads other blocks, so a lost
  * edit elsewhere is not detected. The seed of the operation sequence is
@@ -32,9 +34,11 @@ type Snapshot = {
   readonly pose: { readonly feetPosition: Position }
   readonly dimension: string
   readonly dead: boolean
-  readonly vitals: { readonly healthPoints: number; readonly hunger: number; readonly totalExperience: number }
+  readonly vitals: { readonly healthPoints: number; readonly hungerPoints: number; readonly totalExperience: number }
   readonly inventory: { readonly slots: ReadonlyArray<unknown>; readonly equipment: unknown }
   readonly containerStorage: unknown
+  /** Every item a mob has dropped since the page was opened or the player last respawned. */
+  readonly mobDrops: ReadonlyArray<{ readonly item: string; readonly count: number }>
   readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
 }
 
@@ -48,7 +52,13 @@ const columnsOf = async (page: Page): Promise<string[]> =>
 /** A column in an unloaded chunk reads as empty and says nothing about what was saved. */
 const unloaded = (column: string): boolean => column.endsWith(':-1:0')
 
-type Monitor = { frames: number; samples: number; violations: string[] }
+type Monitor = {
+  frames: number
+  samples: number
+  violations: string[]
+  /** The first reading of the loaded game, and how many frames the game had run before it. */
+  first?: { readonly gameFrames: number; readonly snapshot: unknown }
+}
 type MonitorWindow = Window & { __s16?: Monitor }
 
 /** Item totals over every `{ item, count }` record reachable from `value`. */
@@ -85,12 +95,15 @@ const vanished = (before: Map<string, number>, after: Map<string, number>, allow
     : undefined
 }
 
-/** An increase is allowed only where a craft can happen, and a craft always consumes something. */
-const appeared = (before: Map<string, number>, after: Map<string, number>, canCraft: boolean): string | undefined => {
-  const gained = [...after].filter(([item, count]) => count > (before.get(item) ?? 0))
+/**
+ * An increase is allowed only for what mobs dropped in between, for example when daylight
+ * burns them, and where a craft can happen; a craft always consumes something.
+ */
+const appeared = (before: Map<string, number>, after: Map<string, number>, dropped: Map<string, number>, canCraft: boolean): string | undefined => {
+  const gained = [...after].filter(([item, count]) => count > (before.get(item) ?? 0) + (dropped.get(item) ?? 0))
   const spent = [...before].some(([item, count]) => (after.get(item) ?? 0) < count)
   return gained.length > 0 && !(canCraft && spent)
-    ? gained.map(([item, count]) => `${item} ${String(before.get(item) ?? 0)} -> ${String(count)}`).join(', ')
+    ? gained.map(([item, count]) => `${item} ${String(before.get(item) ?? 0)} -> ${String(count)}, ${String(dropped.get(item) ?? 0)} of them from mobs`).join(', ')
     : undefined
 }
 
@@ -111,12 +124,14 @@ const installMonitor = (): void => {
     const transport = window.__NERIMA_GAMES_QA__
     if (transport !== undefined && !reading) {
       reading = true
+      const gameFrames = Number(document.body.dataset['frames'] ?? 0)
       transport.dispatch('gameplay', 'snapshot', null).then((result) => {
         if (result._tag === 'Failure') {
           monitor.violations.push(`snapshot failed: ${JSON.stringify(result.error)}`)
           return
         }
         monitor.samples += 1
+        monitor.first ??= { gameFrames, snapshot: result.value }
         const { pose } = result.value as { pose: { feetPosition: Record<string, number>; yawRadians: number; pitchRadians: number } }
         const values = [pose.feetPosition['x'], pose.feetPosition['y'], pose.feetPosition['z'], pose.yawRadians, pose.pitchRadians]
         if (!values.every((value) => Number.isFinite(value)) && monitor.violations.length < 20) {
@@ -307,7 +322,8 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let generated: string[] = []
   let canGather = false
 
-  const saveAndReload = async (): Promise<void> => {
+  /** Returns the state the next operation is compared with. */
+  const saveAndReload = async (): Promise<Snapshot> => {
     doing = 'save and reload'
     await resume(page)
     // Comparing two empty inventories would show nothing about saving.
@@ -328,14 +344,16 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     totalFrames += frames
     totalSamples += samples
     await page.reload()
-    await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames')), { timeout: 30_000 }).toBeGreaterThan(0)
-    const restored = await observe<Snapshot>(page, 'gameplay.snapshot')
+    await waitForWorld(page)
+    const first = await page.evaluate(() => (window as MonitorWindow).__s16?.first)
+    if (first === undefined) throw new Error('the frame monitor took no sample of the loaded game')
+    const restored = first.snapshot as Snapshot
     const restoredColumns = await columnsOf(page)
     if (savedColumns.some((column, index) => !unloaded(column) && restoredColumns[index] !== column)) {
       violations.push(`reload changed the terrain: ${savedColumns.join(' ')} -> ${restoredColumns.join(' ')}`)
     }
-    const vitals = ({ vitals: { healthPoints, hunger, totalExperience } }: Snapshot) => JSON.stringify({ healthPoints, hunger, totalExperience })
-    if (vitals(restored) !== vitals(saved)) violations.push(`reload changed the vitals: ${vitals(saved)} -> ${vitals(restored)}`)
+    const vitals = ({ vitals: { healthPoints, hungerPoints, totalExperience } }: Snapshot) => JSON.stringify({ healthPoints, hungerPoints, totalExperience })
+    if (vitals(restored) !== vitals(saved)) violations.push(`reload changed the vitals: ${vitals(saved)} -> ${vitals(restored)} after ${String(first.gameFrames)} frames`)
     const drift = Math.hypot(
       restored.pose.feetPosition.x - saved.pose.feetPosition.x,
       restored.pose.feetPosition.z - saved.pose.feetPosition.z,
@@ -346,10 +364,11 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     if (fall > 0.5) violations.push(`reload moved the player ${fall.toFixed(2)} blocks vertically`)
     const state = ({ inventory, containerStorage }: Snapshot) => JSON.stringify([inventory.slots, inventory.equipment, containerStorage])
     if (state(restored) !== state(saved)) violations.push(`reload changed the inventory or containers: ${state(saved)} -> ${state(restored)}`)
-    await resume(page)
+    return (await resume(page)) ? observe<Snapshot>(page, 'gameplay.snapshot') : restored
   }
 
   const next = random(SEED)
+  await waitForWorld(page)
   await resume(page)
   generated = await columnsOf(page)
   // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
@@ -374,8 +393,9 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
       await operation.run(page, next)
       const current = await observe<Snapshot>(page, 'gameplay.snapshot')
       const crafts = operation.name === 'inventory clicks'
+      const dropped = countItems(current.mobDrops.slice(previous.mobDrops.length), new Map())
       // Drops from a broken block or a killed mob can land one operation later.
-      const gained = operation.mines || minedSinceCheck ? undefined : appeared(held(previous), held(current), crafts)
+      const gained = operation.mines || minedSinceCheck ? undefined : appeared(held(previous), held(current), dropped, crafts)
       if (gained !== undefined) violations.push(`step ${String(step)} (${operation.name}): items appeared: ${gained} (${whereabouts(current)})`)
       const lost = current.dead
         ? undefined
@@ -386,8 +406,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
       previous = current
       await collect()
       if (Date.now() >= reloadAt) {
-        await saveAndReload()
-        previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+        previous = await saveAndReload()
         minedSinceCheck = true
         reloadAt = Date.now() + RELOAD_EVERY_MS
       }

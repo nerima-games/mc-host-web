@@ -91,7 +91,8 @@ const finite = (value: unknown): boolean => {
 }
 
 for (let sequence = 0; sequence < SEQUENCES; sequence += 1) {
-  test(`R-03 random messages, sequence ${String(sequence)}`, { tag: '@catalog:t4/R-03' }, async ({}, testInfo) => {
+  test(`R-03 random messages, sequence ${String(sequence)}`, { tag: '@catalog:t4/R-03' }, async () => {
+    const testInfo = test.info()
     const next = random(SEED * 1_000 + sequence)
     let refused = 0
     let stillValid = 0

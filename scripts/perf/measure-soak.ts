@@ -70,6 +70,7 @@ export const measureSoak = async ({ baseUrl, commit, directory, chromeArguments 
         await page.goto(baseUrl)
         await page.locator('[data-menu-entry="settings"]').click()
         await page.locator('[data-render-distance]').fill(String(DISTANCE))
+        await page.locator('[data-adjust-graphics]').uncheck()
         await page.locator('[data-settings-close]').click()
         const url = new URL(baseUrl)
         url.search = new URLSearchParams({ session: sessionId, create: '1', name: sessionId, mode: 'survival' }).toString()

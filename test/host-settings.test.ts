@@ -1,7 +1,12 @@
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-import { drainSettingsWrites, enqueueSettingsWrite, retrySettingsWrites } from '../apps/web/entrypoints/host-settings'
+import {
+  drainSettingsWrites,
+  enqueueSettingsWrite,
+  reportHostBootNotices,
+  retrySettingsWrites,
+} from '../apps/web/entrypoints/host-settings'
 import type { SettingsWriteQueue } from '../apps/web/platform-adapters'
 import { DEFAULT_PLAYER_SETTINGS, initialPlayerSettingsWrites, loadPlayerSettings } from '../apps/web/settings'
 
@@ -91,5 +96,13 @@ describe('retrying the settings write', () => {
     const { retry } = await makeRetry(queue, failure)
     vi.spyOn(console, 'error').mockImplementationOnce(() => {})
     await expect(retry()).rejects.toBe(failure)
+  })
+})
+
+describe('boot notices', () => {
+  it('shows why the recipe pack was not used', () => {
+    const reportError = vi.fn()
+    reportHostBootNotices({ reportLoadFailure: vi.fn() }, { reportError }, undefined, Option.none(), Option.some('The recipe pack was not used.'))
+    expect(reportError).toHaveBeenCalledExactlyOnceWith('The recipe pack was not used.')
   })
 })
