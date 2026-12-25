@@ -149,7 +149,7 @@
         overflow-y: visible !important;
       }
 
-      /* mx-ui 0.17 lays these screens out in inline styles, which only !important overrides. */
+      /* mx-ui lays these screens out in inline styles, which only !important overrides. */
       :where(#main-menu-root, #loading-root) button {
         box-shadow: inset 0 -4px 0 #1a1d24, inset 0 2px 0 #4a5160;
         font-family: 'DotGothic16', monospace;
@@ -559,7 +559,7 @@
 
       [data-screen="S03"] article {
         display: grid;
-        grid-template-columns: repeat(4, auto) minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) auto auto;
         gap: 8px;
         align-items: center;
         margin: 0 !important;
@@ -572,7 +572,7 @@
       }
 
       [data-screen="S03"] article > :is(h2, p) {
-        grid-column: 1 / -2;
+        grid-column: 1;
         min-width: 0;
         margin: 0;
         overflow-wrap: anywhere;
@@ -606,15 +606,27 @@
       html[lang="en"] [data-screen="S03"] article[data-last-played] > p::before { content: "Last played"; }
 
       [data-screen="S03"] article > button {
-        font-size: 14px;
+        grid-row: 1 / span 2;
+        grid-column: 3;
+        min-height: 52px !important;
+        font-size: 20px;
       }
 
       [data-screen="S03"] article > p + button {
-        grid-row: 1 / span 2;
-        grid-column: -2 / -1;
+        grid-column: 2;
         min-width: 112px;
-        min-height: 52px !important;
-        font-size: 20px;
+      }
+
+      [data-screen="S03"] article > [role="group"] {
+        display: flex;
+        flex-wrap: wrap;
+        grid-column: 1 / -1;
+        gap: 8px;
+        justify-content: end;
+      }
+
+      [data-screen="S03"] article > [role="group"] > button {
+        font-size: 14px;
       }
 
       #main-menu-root [data-screen="S03"] [role="dialog"] + button {
@@ -1008,8 +1020,12 @@
           flex-wrap: wrap;
         }
 
-        [data-screen="S03"] article > :is(h2, p) {
+        [data-screen="S03"] article > :is(h2, p, [role="group"]) {
           flex: 1 1 100%;
+        }
+
+        [data-screen="S03"] article > [role="group"] {
+          justify-content: start;
         }
 
         [data-screen="S03"] [role="alertdialog"] > button {
@@ -2008,6 +2024,12 @@
       /* The open guide starts under the multiplayer status. */
       body:has(#multiplayer-status:not([hidden])) #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) {
         top: max(42px, var(--guide-top, 0px));
+      }
+
+      /* The status line is empty unless saving fails, and its margins would push the button
+         down to the notices on a narrow screen. */
+      #session-onboarding:has([data-mx-ui="onboarding"]:not([hidden])) > p {
+        margin: 0;
       }
 
       #session-onboarding [data-mx-ui="onboarding"] {

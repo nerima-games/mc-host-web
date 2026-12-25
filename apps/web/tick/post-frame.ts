@@ -214,6 +214,8 @@ export const runTickPostFrame = (
       looked,
     } = frame
     let deadAfterFrame = dead
+    // Only the frame of the death can name its cause; hits on the body afterwards must not.
+    if (!dead) state.lastDamageDetail.set({})
     const {
       poseBeforeFrame,
       groundedBeforeFrame,
@@ -551,6 +553,9 @@ export const runTickPostFrame = (
       if ((event._tag === 'HostileContact' || event._tag === 'Explosion') && event.damage.amount > 0) {
         hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at))
       }
+      if (event._tag === 'HostileContact' && event.damage.amount > 0 && multiplayer === undefined && !dead) {
+        state.lastDamageDetail.set({ deathMob: event.kind })
+      }
       switch (event._tag) {
         case 'StatusEffect':
           applyPlayerDamage(event.damage, EntityHealthPoints(event.minimumHealthPoints))
@@ -626,6 +631,7 @@ export const runTickPostFrame = (
       // Landing impacts contain validated finite fall distances.
       const fallDamage = Result.getOrThrow(resolveFallDamage(landingImpact.value.fallDistance))
       if (fallDamage !== undefined) {
+        if (multiplayer === undefined) state.lastDamageDetail.set({ deathFallBlocks: landingImpact.value.fallDistance })
         applyPlayerDamage(fallDamage)
         markSessionDirty()
         if (playerIsDead()) {
