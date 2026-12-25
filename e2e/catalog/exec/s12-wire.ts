@@ -196,25 +196,33 @@ const writeState = async (stateFile: string, state: ServerState, players: readon
   }))
 }
 
-/** A fresh server per call, started from `state` when given, so that nothing sees the state another left. */
-export const onStage = async (run: (stage: Stage) => Promise<void>, state?: ServerState): Promise<void> => {
+/** Runs `run` against a fresh server, started from `state` when given, so that nothing sees the state another left. */
+export const withServer = async (run: (server: { readonly url: string }) => Promise<void>, state?: ServerState): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'mc-s12-'))
   const stateFile = join(directory, 'state.json')
   if (state !== undefined) await writeState(stateFile, state, ['alice', 'bob'])
   const server = await startServer(stateFile)
-  const clients: Client[] = []
   try {
-    clients.push(await Client.joined(server.url, 'alice'))
-    clients.push(await Client.joined(server.url, 'bob'))
-    const [alice, bob] = clients as [Client, Client]
-    await alice.barrier()
-    await run({ url: server.url, alice, bob })
+    await run({ url: server.url })
     const probe = await Client.joined(server.url, 'probe')
-    clients.push(probe)
+    probe.close()
     expect(server.child.exitCode, 'the server is still running').toBeNull()
   } finally {
-    for (const client of clients) client.close()
     await stopServer(server.child)
     await rm(directory, { recursive: true, force: true })
   }
 }
+
+/** Two players on a server of their own. */
+export const onStage = (run: (stage: Stage) => Promise<void>, state?: ServerState): Promise<void> => withServer(async ({ url }) => {
+  const clients: Client[] = []
+  try {
+    clients.push(await Client.joined(url, 'alice'))
+    clients.push(await Client.joined(url, 'bob'))
+    const [alice, bob] = clients as [Client, Client]
+    await alice.barrier()
+    await run({ url, alice, bob })
+  } finally {
+    for (const client of clients) client.close()
+  }
+}, state)
