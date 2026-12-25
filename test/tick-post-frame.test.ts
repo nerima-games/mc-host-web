@@ -357,6 +357,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     useTriggered: false,
     useHeld: false,
     dropRequest: undefined,
+    canPick: false,
     looked: false,
   }
   const movement: H5aMovementResult = {

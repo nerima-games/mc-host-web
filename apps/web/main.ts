@@ -266,6 +266,7 @@ import {
   launchRuntimeProjectile,
 } from './projectile-runtime'
 import { experienceOrbRenderDescriptors, INITIAL_MOB_DEATH_MEMORY } from './experience-orbs'
+import { litTntRenderDescriptors } from './lit-tnt'
 import { mobProjectileRenderDescriptors } from './mob-projectiles'
 import { makeHostGameplayCommit } from './entrypoints/host-gameplay-commit'
 import {
@@ -328,6 +329,7 @@ import { createHostPerspective } from './perspective-camera'
 import { createHostHeldItemUse } from './tick/held-item-use'
 import { startEating } from './tick/eating'
 import { cellSolidity } from './tick/basic-controls'
+import { createHostPickBlock } from './tick/pick-block'
 import { makeHostServiceContext } from './host-modules'
 import { makeHostGameplayBlockStateWorld } from './gameplay-block-state-world'
 import {
@@ -1886,7 +1888,10 @@ const bootGame = async (
     getAuthoritativeEntities: () => [...multiplayerEntities.entries()],
     getProjectileEntities: () => [
       ...projectileRenderDescriptors(hostProjectile.projectileRuntimeState.get(), currentChunkContext.dimension),
-      ...Effect.runSync(mobProjectileRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
+      ...Effect.runSync(Effect.all([
+        mobProjectileRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension),
+        litTntRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension),
+      ])).flat(),
     ],
     getExperienceOrbEntities: () => Effect.runSync(experienceOrbRenderDescriptors(hostWorldWrite.coordinator, currentChunkContext.dimension)),
     getEyeOfEnderEntities: () => eyeOfEnderRenderDescriptors(hostEye.eyeOfEnderRuntimeState.get(), currentChunkContext.dimension),
@@ -2291,6 +2296,20 @@ const bootGame = async (
       },
       spawnDroppedItems,
     }
+    const hostPickBlock = createHostPickBlock({
+      gameplayState,
+      mode: isCreativeMode ? 'creative' : 'survival',
+      targetedBlock,
+      blockTypeOfId,
+      slots: world.inventory.snapshot.pipe(Effect.map((inventory) => inventory.slots), Effect.orDie),
+      selectedHotbarIndex: () => inventoryInteractionState.selectedHotbarIndex.get(),
+      selectHotbarIndex: (index) => inventoryInteractionState.selectedHotbarIndex.set(index),
+      metadata: { moveItemMetadata, deleteItemMetadata },
+      onPicked: () => {
+        markSessionDirty()
+        renderPlayerUi()
+      },
+    })
     const hostHeldItemUse = createHostHeldItemUse({
       gameplayState,
       mode: isCreativeMode ? 'creative' : 'survival',
@@ -2334,6 +2353,7 @@ const bootGame = async (
         nearestVillagerForTrade,
         setTradeOpen,
         setInventoryOpen,
+        pickBlock: hostPickBlock,
         heldItemUse: hostHeldItemUse,
         targetedBlock,
         bucketTargetedBlock,
@@ -2448,6 +2468,9 @@ const bootGame = async (
         if (pressed !== heldUsePressed) {
           heldUsePressed = pressed
           yield* setUseHeld(gameplayState, pressed)
+        }
+        if (frame?.canPick === true && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
+          yield* hostPickBlock.request
         }
       }),
       drainChunkRenderFaults: () => drainChunkRenderFaults([...dimensionContexts.values()]),
