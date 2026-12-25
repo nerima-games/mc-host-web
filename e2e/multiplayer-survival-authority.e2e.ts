@@ -9,6 +9,7 @@ import { Result } from 'effect'
 
 import { callQa } from './helpers/qa'
 import { autoStartSessions } from './helpers/session'
+import { createWorldFromTitle, HOST_WORLD_SEED } from './helpers/title'
 
 const PLAYER_AT = { x: 8.5, y: 65, z: 10.5 } as const
 const ENVIRONMENT_PLAYER_AT = { x: 24.95, y: 65, z: 8.5 } as const
@@ -120,14 +121,7 @@ const revision = async (page: Page): Promise<number> =>
 const createSurvivalWorld = async (page: Page, name: string): Promise<string> => {
   await autoStartSessions(page)
   await page.goto('/')
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-menu-action="new-world"]').click()
-  await page.locator('[data-mx-ui="menu-world-name"]').fill(name)
-  await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
-    'aria-label',
-    'ゲームモード: サバイバル',
-  )
-  await page.locator('[data-menu-action="confirm"]').click()
+  await createWorldFromTitle(page, { name, seed: HOST_WORLD_SEED })
   await expect(page.locator('body')).toHaveAttribute(
     'data-mc-compose-boot',
     'running',

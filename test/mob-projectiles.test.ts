@@ -61,10 +61,8 @@ const clock = FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEp
 
 const arenaChunkSource = (floor: number): ChunkSource => (coord) => Effect.sync(() => {
   const blocks = new Uint16Array(CHUNK_SIZE_XZ * CHUNK_SIZE_XZ * CHUNK_HEIGHT)
-  if (Number(coord.cx) === 0 && (Number(coord.cz) === 0 || Number(coord.cz) === 1)) {
-    for (let x = 0; x < CHUNK_SIZE_XZ; x += 1) {
-      for (let z = 0; z < CHUNK_SIZE_XZ; z += 1) blocks[blockIndex(x, FLOOR_Y, z)] = floor
-    }
+  for (let x = 0; x < CHUNK_SIZE_XZ; x += 1) {
+    for (let z = 0; z < CHUNK_SIZE_XZ; z += 1) blocks[blockIndex(x, FLOOR_Y, z)] = floor
   }
   return { coord, blocks, biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'plains' as const) }
 })
@@ -73,9 +71,7 @@ const makeArena = (kind: string, distance: number, isCreativeMode = false) => Ef
   const stone = yield* Effect.fromOption(blockIdOf('stone'))
   const chunkStore = yield* makeChunkStore(arenaChunkSource(stone), ChunkCapacity(64))
   const chunkStores: ChunkStoreRegistryApi = { forDimension: () => chunkStore }
-  for (let cx = -2; cx <= 2; cx += 1) {
-    for (let cz = -2; cz <= 2; cz += 1) yield* chunkStore.load(chunkCoord(ChunkAxis(cx), ChunkAxis(cz)))
-  }
+  for (const cz of [0, 1]) yield* chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(cz)))
   const hostWorldWrite = yield* makeHostWorldWrite({
     world: yield* Schema.decodeEffect(WorldIdSchema)('mob-projectiles-test'),
     owners: yield* Effect.fromResult(gameplayOwnerRegistrations({

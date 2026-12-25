@@ -3,8 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   createSessionHref,
   createUniqueSessionId,
+  keepMultiplayerQuery,
+  isServerSessionId,
+  multiplayerHref,
   readSessionId,
   readSessionRoute,
+  serverSessionId,
   sessionHref,
   sessionIdFromSearch,
 } from '../apps/web/session-navigation'
@@ -77,6 +81,31 @@ describe('session navigation', () => {
     }
   })
 
+  it('writes a creation URL that reads back with the same seed', () => {
+    const metadata = { name: 'World', mode: 'survival', difficulty: 'hard' } as const
+    for (const seed of [0, -42, 20_260_728, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]) {
+      expect(readSessionRoute(createSessionHref('world-123', metadata, false, seed).slice(2))).toStrictEqual({
+        kind: 'create', sessionId: 'world-123', metadata, seed,
+      })
+    }
+  })
+
+  it('rejects a seed that is not a safe integer or has no creation metadata', () => {
+    const route = '?session=world-123&create=1&name=World&mode=survival'
+    for (const value of ['', '-0', '1.5', '1e3', '007', 'abc', '9007199254740992']) {
+      expect(readSessionRoute(`${route}&seed=${value}`)).toBeUndefined()
+    }
+    expect(readSessionRoute('?session=world-123&seed=1')).toBeUndefined()
+  })
+
+  it('keeps only the multiplayer query when a creation URL is rewritten', () => {
+    const join = { url: 'wss://game.example/a?b=1&c=2', player: 'player-1', name: 'アレックス' }
+    const created = multiplayerHref(createSessionHref('world-123', { name: 'World', mode: 'survival', difficulty: 'hard' }), join)
+    const rewritten = keepMultiplayerQuery(sessionHref('world-123'), new URL(created, 'https://example.test').search)
+    expect(rewritten).toBe(multiplayerHref(sessionHref('world-123'), join))
+    expect(keepMultiplayerQuery(sessionHref('world-123'), '?session=world-123&loadError=x')).toBe(sessionHref('world-123'))
+  })
+
   it('accepts Creative creation routes', () => {
     const href = createSessionHref('creative-world', {
       name: 'Creative World',
@@ -124,6 +153,20 @@ describe('session navigation', () => {
       .toMatchObject({ metadata: { name: name128 } })
     expect(readSessionRoute(`?session=world-123&create=1&name=${name129}&mode=survival`))
       .toBeUndefined()
+  })
+
+  it('gives each server one session id that no named world can have', () => {
+    const hosts = ['localhost:8787', 'localhost-8787', 'play.example.com', 'play-example.com', '[::1]:8787']
+    const ids = hosts.map(serverSessionId)
+    expect(new Set(ids).size).toBe(hosts.length)
+    for (const id of [...ids, serverSessionId('a.'.repeat(100))]) {
+      expect(readSessionId(`?session=${id}`)).toBe(id)
+      expect(isServerSessionId(id)).toBe(true)
+    }
+    expect(serverSessionId('Play.Example.com')).toBe(serverSessionId('play.example.com'))
+    for (const name of ['mp', 'mp--', 'MP  x']) {
+      expect(isServerSessionId(createUniqueSessionId(name, [], () => '123e4567-e89b-12d3-a456-426614174000'))).toBe(false)
+    }
   })
 
   it('retries random ids that already exist', () => {
