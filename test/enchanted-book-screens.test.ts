@@ -182,11 +182,11 @@ describe('a book on the anvil', () => {
   })
 
   it.each([
-    ['diamond_pickaxe', { 'minecraft:mending': 1 }],
     ['diamond_pickaxe', { 'minecraft:efficiency': 2, 'minecraft:silk_touch': 1 }],
     ['fishing_rod', { 'minecraft:lure': 2 }],
     ['iron_shovel', { 'minecraft:unbreaking': 2 }],
     ['diamond_hoe', { 'minecraft:efficiency': 2 }],
+    ['shield', { 'minecraft:mending': 1 }],
   ] as const)('spends neither the book nor levels when a %s would not get the effect of %o', (item, levels) => {
     const book = enchantedBook(levels)
     const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack(item, 1)), 5: book } })
@@ -200,7 +200,7 @@ describe('a book on the anvil', () => {
   })
 
   it.each([
-    ['an effect that does not work', { 'minecraft:mending': 1 }],
+    ['an effect that does not work', { 'minecraft:silk_touch': 1 }],
     ['effects no single item takes', { 'minecraft:power': 2 }],
   ] as const)('does not make a book with %s', (_case, levels) => {
     const anvil = openAnvil({ stacks: { 0: enchantedBook(levels), 5: efficiencyBook() } })
@@ -216,6 +216,8 @@ describe('a book on the anvil', () => {
     ['bow', { 'minecraft:power': 2, 'minecraft:unbreaking': 2 }],
     ['iron_shovel', { 'minecraft:fortune': 2 }],
     ['iron_boots', { 'minecraft:feather_falling': 2 }],
+    ['diamond_pickaxe', { 'minecraft:mending': 1 }],
+    ['bow', { 'minecraft:mending': 1 }],
     ['diamond_sword', { 'minecraft:unbreaking': 2 }],
     ['diamond_sword', { 'minecraft:fire_aspect': 1, 'minecraft:looting': 1, 'minecraft:sharpness': 2 }],
     ['diamond_chestplate', { 'minecraft:mending': 1, 'minecraft:protection': 1, 'minecraft:unbreaking': 1 }],
