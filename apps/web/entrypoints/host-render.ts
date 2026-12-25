@@ -1,15 +1,21 @@
 import { BrowserClockLayer } from '../clock'
 import { createDebugOverlayRuntime, type DebugOverlayRuntime } from '../debug-overlay-runtime'
 import type { DebugTarget } from './host-debug-target'
+import type { GpuFrameTimer } from './host-frame-metrics'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import {
   BIOME_PROPERTY_DEFAULTS,
   blockPositionOfPosition,
+  ChunkAxis,
+  chunkCoord,
   chunkCoordOfBlock,
+  isBiomeType,
+  LocalAxis,
   localCoordOfBlock,
   position as worldPosition,
   PositionAxis,
   propertiesOfBiome,
+  type BiomeType,
   type MonotonicTimeSecs,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
@@ -18,10 +24,11 @@ import {
   attachChunkStoreRenderer,
   makeChunkStoreLightColor,
   type DrawPort,
+  type QualityPreset,
   type WorldRenderer,
 } from '@nerima-games/mc-render'
 import { AudioEventId, AudioVolume } from '@nerima-games/mc-audio'
-import { biomeAt, type Dimension } from '@nerima-games/mc-worldgen'
+import { biomeAt, CHUNK_SIZE_XZ, type ChunkStoreApi, type Dimension } from '@nerima-games/mc-worldgen'
 import { EYE_LEVEL_OFFSET, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Result } from 'effect'
 
@@ -244,6 +251,23 @@ export const createHostWeatherPresentation = (
   return { presentWeather, presentWeatherRuntime }
 }
 
+// mc-worldgen fills the other two dimensions with one id each, outside the vanilla registry the overlay accepts.
+const vanillaBiome = (biome: ReturnType<typeof biomeAt>): BiomeType | undefined => {
+  if (biome === 'NETHER') return 'nether_wastes'
+  if (biome === 'END') return 'the_end'
+  return isBiomeType(biome) ? biome : undefined
+}
+
+export const biomeOfColumn = (
+  store: Pick<ChunkStoreApi, 'peek'>,
+  at: { readonly x: number; readonly z: number },
+): Effect.Effect<BiomeType | undefined> => {
+  const [x, z] = [Math.floor(at.x), Math.floor(at.z)]
+  const [cx, cz] = [Math.floor(x / CHUNK_SIZE_XZ), Math.floor(z / CHUNK_SIZE_XZ)]
+  return Effect.map(store.peek(chunkCoord(ChunkAxis(cx), ChunkAxis(cz))), (chunk) =>
+    chunk === undefined ? undefined : vanillaBiome(biomeAt(chunk, LocalAxis(x - cx * CHUNK_SIZE_XZ), LocalAxis(z - cz * CHUNK_SIZE_XZ))))
+}
+
 export const createHostDebugOverlay = (context: {
   readonly gameShell: HTMLElement
   readonly player: OwnerBackedPlayer
@@ -251,6 +275,9 @@ export const createHostDebugOverlay = (context: {
   readonly worldRenderer: Parameters<typeof makeDimensionChunkContext>[0]
   readonly bindToggle: PlatformAdapters['bindDebugOverlayToggle']
   readonly readTarget: Effect.Effect<DebugTarget | undefined, unknown>
+  readonly chunkStore: () => Pick<ChunkStoreApi, 'peek'>
+  readonly gpu: Pick<GpuFrameTimer, 'observe'>
+  readonly quality: () => QualityPreset
 }): {
   readonly debugOverlay: DebugOverlayRuntime<unknown, never>
   readonly dispose: () => void
@@ -261,15 +288,17 @@ export const createHostDebugOverlay = (context: {
   Object.assign(debugMount.style, { position: 'absolute', top: '0', left: '0', right: '0', zIndex: '28', pointerEvents: 'none' })
   context.gameShell.appendChild(debugMount)
   const debugOverlay = createDebugOverlayRuntime(document, debugMount, Effect.gen(function* () {
+    const { feetPosition } = (yield* context.player.snapshot).state.pose
+    const gpu = context.gpu.observe()
     return {
       cameraPose: yield* context.player.cameraPose.pipe(Effect.provide(BrowserClockLayer)),
-      dimension: (yield* context.player.snapshot).state.pose.feetPosition.dimension,
+      dimension: feetPosition.dimension,
       worldTime: yield* context.time.snapshot,
       loadedChunkCount: (yield* context.worldRenderer.chunkKeys).length,
-      gpuTimingSupported: undefined,
-      latestGpuTimeMs: undefined,
-      qualityPreset: undefined,
-      biome: undefined,
+      gpuTimingSupported: gpu.timerAvailable,
+      latestGpuTimeMs: gpu.gpuMs ?? undefined,
+      qualityPreset: context.quality(),
+      biome: yield* biomeOfColumn(context.chunkStore(), feetPosition),
       faultCount: undefined,
       target: yield* context.readTarget,
     }

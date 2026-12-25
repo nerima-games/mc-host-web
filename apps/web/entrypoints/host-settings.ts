@@ -88,6 +88,7 @@ export type HostSettingsContext = {
   readonly audio: Pick<PlatformAdapters['audio'], 'configure'>
   readonly inputApi: Pick<InputServiceApi, 'rebind'>
   readonly setMotion: (motion: 'full' | 'reduced') => void
+  readonly applyGraphics: (settings: PlayerSettingsV1) => void
   readonly getPlayerSettingsWrites: () => PlayerSettingsWrites
   readonly setPlayerSettingsWrites: (writes: PlayerSettingsWrites) => void
   readonly renderOnboarding: () => void
@@ -115,6 +116,7 @@ export const installHostSettings = (context: HostSettingsContext): SettingsView 
   const applyPlayerSettings = (settings: PlayerSettingsV1): void => {
     applyDisplaySettings(context.document, settings)
     context.setMotion(resolveMotion(context.document, settings.reducedMotion))
+    context.applyGraphics(settings)
     applyBindings(context.inputApi, settings.bindings)
     if (context.shouldRender?.() === false) pendingOnboarding = true
     else context.renderOnboarding()
