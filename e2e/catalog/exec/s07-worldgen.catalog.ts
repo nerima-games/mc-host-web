@@ -82,10 +82,16 @@ const chunksOfBiome = (biome: BiomeType): ReadonlyArray<Land> => {
 const count = (lands: ReadonlyArray<Land>, blocks: ReadonlySet<BlockType>): number =>
   lands.reduce((total, { chunk }) => total + chunk.blocks.reduce((sum, id) => sum + (id !== 0 && blocks.has(nameOf(id)) ? 1 : 0), 0), 0)
 
-const GRASSY: ReadonlyArray<BiomeType> = ['PLAINS', 'FOREST', 'FLOWER_FOREST', 'SWAMP', 'JUNGLE', 'TAIGA', 'SAVANNA']
+const GRASSY = new Set<BlockType>(['grass_block', 'dirt'])
 /** What Java Edition puts on top of dry land in each biome. */
 const GROUND: Readonly<Record<BiomeType, ReadonlySet<BlockType>>> = {
-  ...(Object.fromEntries(GRASSY.map((biome) => [biome, new Set<BlockType>(['grass_block', 'dirt'])])) as Record<BiomeType, ReadonlySet<BlockType>>),
+  PLAINS: GRASSY,
+  FOREST: GRASSY,
+  FLOWER_FOREST: GRASSY,
+  SWAMP: GRASSY,
+  JUNGLE: GRASSY,
+  TAIGA: GRASSY,
+  SAVANNA: GRASSY,
   DESERT: new Set<BlockType>(['sand']),
   BEACH: new Set<BlockType>(['sand']),
   OCEAN: new Set<BlockType>(['sand', 'gravel', 'dirt']),
