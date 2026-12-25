@@ -6,6 +6,7 @@ import {
   type CreateWorldRequest,
   type UiLanguage,
   type WorldListItem,
+  type WorldListStorage,
 } from '@nerima-games/mx-ui'
 
 import { isServerSessionId } from '../session-navigation'
@@ -20,7 +21,8 @@ export type HostTitleScreensContext = Omit<HostJoinContext, 'back' | 'servers'> 
   readonly worlds: () => ReadonlyArray<ListedWorld>
   readonly createWorld: (request: CreateWorldRequest) => void
   readonly openWorld: (world: { readonly sessionId: string }) => void
-  readonly removeWorld: (world: WorldListItem) => void
+  readonly removeWorld: (world: WorldListItem) => Promise<void>
+  readonly storageUsage: () => Promise<WorldListStorage | undefined>
   readonly exportWorld: (world: WorldListItem) => void
   readonly openSettings: () => void
   readonly showHelp: () => void
@@ -86,26 +88,48 @@ export const createHostTitleScreens = (context: HostTitleScreensContext): HostTi
     },
     S03: () => {
       let worlds = context.worlds()
+      let storage: WorldListStorage | undefined
+      let measurement = 0
+      let left = false
+      const measure = async (): Promise<void> => {
+        measurement += 1
+        const started = measurement
+        const measured = await context.storageUsage()
+        if (left || started !== measurement) return
+        storage = measured
+        // mx-ui puts every row in place again, which drops the focus from it.
+        const focused = parent.querySelector<HTMLElement>(':focus')
+        render()
+        focused?.focus({ preventScroll: true })
+        context.localize()
+      }
       // An open confirmation keeps the world it was opened with, and its play time follows the language.
       const current = (world: ListedWorld): WorldListItem => Object.defineProperty({ ...world }, 'playTime', {
         get: () => worlds.find(({ sessionId }) => sessionId === world.sessionId)?.playTime,
       })
       const view = createWorldListView(document, parent, {
         play: context.openWorld,
-        remove: context.removeWorld,
+        remove: (world) => { void context.removeWorld(world).then(measure) },
         exportWorld: context.exportWorld,
         create: () => showCreate('S03'),
         back: () => show('S01'),
       })
-      const refresh = (): void => {
+      const render = (): void => {
         worlds = context.worlds()
-        view.render(worlds.map(current))
+        view.render(worlds.map(current), storage)
         // A removed world keeps its hidden row before the listed ones.
         const rows = [...parent.querySelectorAll('article')]
         const lastPlayed = worlds[0]?.lastPlayed === undefined ? undefined : rows.at(-worlds.length)
         for (const row of rows) row.toggleAttribute('data-last-played', row === lastPlayed)
       }
-      return { refresh, destroy: view.destroy }
+      void measure()
+      return {
+        refresh: render,
+        destroy: () => {
+          left = true
+          view.destroy()
+        },
+      }
     },
     S15: () => createHostJoin({
       ...context,

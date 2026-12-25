@@ -1943,6 +1943,21 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('marks the session dirty when the player was healed', async () => {
+    await withHarness({}, (harness) => {
+      runFrame(harness)
+      expect(harness.dirtyMarks).toEqual([])
+
+      runTickPostFrameGameplay(harness.context, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, playerHeals: [{ _tag: 'StatusEffect', effect: 'regeneration', amount: 1, maximumHealthPoints: 20 }] },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(harness.dirtyMarks).toEqual([undefined])
+    })
+  })
+
   it('sounds a non-lethal dragon hit and stays silent for damage the defeated dragon ignores', async () => {
     await withHarness({ dimension: 'end' }, (harness) => {
       for (const cx of [-1, 0]) {

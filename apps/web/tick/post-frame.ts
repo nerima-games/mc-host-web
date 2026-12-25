@@ -541,16 +541,6 @@ export const runTickPostFrame = (
       }
     }
     const playerHeals = Effect.runSync(drainPlayerHeals(gameplayState))
-    if (multiplayer === undefined) {
-      for (const event of playerHeals) {
-        const vitals = Effect.runSync(world.vitals.view)
-        const allowed = Math.max(
-          0,
-          Math.min(event.maximumHealthPoints, vitals.maxHealthPoints) - vitals.healthPoints,
-        )
-        if (allowed > 0) Effect.runSync(world.vitals.heal(Math.min(event.amount, allowed)))
-      }
-    }
     if (multiplayer === undefined && playerDamages.length > 0) {
       markSessionDirty()
       if (playerIsDead()) {

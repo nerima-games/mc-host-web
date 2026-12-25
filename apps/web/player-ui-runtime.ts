@@ -71,7 +71,6 @@ import {
 } from '@nerima-games/mc-sim'
 import {
   applyEnchantmentOffer,
-  enchantmentOffers,
   fishingPhase,
   DEFAULT_BLOCK_REACH,
   meleeDamageForItem,
@@ -83,7 +82,6 @@ import {
   durabilityWearWithEnchantments,
   isBucketCollectTarget,
   type EnchantedItem,
-  type EnchantmentOffer,
   type FishingSession,
   type Damage as PlayerDamage,
   type ValidatedStatusEffectState,
@@ -121,6 +119,7 @@ import {
 import type { ContainerMachineStatus } from './container-machine-status'
 import type { CreativeInventoryScreen } from './creative-inventory-screen'
 import { chestStorageSlotCount } from './redstone-container-runtime'
+import { TABLE_BOOKSHELVES, appliedEnchantmentsText, enchantingTableOffers, type TableOffer } from './enchanting-offers'
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
@@ -762,27 +761,30 @@ export const createPlayerUiRuntime = (
       )
       const playerLevel = context.getExperienceLevel()
       const screenOffers: EnchantingScreenOffer[] = []
-      const offerSnapshot = (offer: EnchantmentOffer) => {
+      const offerSnapshot = (offer: TableOffer | undefined, slot: 0 | 1 | 2) => {
+        if (offer === undefined) return undefined
         const result = applyEnchantmentOffer({
           seed: context.getEnchantmentSeed(),
-          bookshelfCount: 15,
+          bookshelfCount: TABLE_BOOKSHELVES,
           playerLevel,
           lapis,
           item,
-        }, offer)
+        }, offer.rolled)
         const rejectionReason = result.ok ? undefined : result.reason
-        screenOffers.push(enchantingScreenOffer(offer, rejectionReason))
+        screenOffers[slot] = enchantingScreenOffer(offer, rejectionReason)
         return {
-          enchantmentId: offer.enchantment.id,
-          enchantmentLevel: offer.enchantment.level,
+          enchantmentId: offer.enchantments[0].id,
+          enchantmentLevel: offer.enchantments[0].level,
           levelCost: offer.requiredPlayerLevel,
           lapisCost: offer.lapisCost,
           rejectionReason,
         }
       }
-      const offers = enchantmentOffers(context.getEnchantmentSeed(), 15)
+      const offers = enchantingTableOffers({
+        seed: context.getEnchantmentSeed(), item, multiplayer: context.getMultiplayer(),
+      })
       const offerSnapshots: EnchantingTableSnapshot['offers'] = Result.isSuccess(offers)
-        ? [offerSnapshot(offers.success[0]), offerSnapshot(offers.success[1]), offerSnapshot(offers.success[2])]
+        ? [offerSnapshot(offers.success[0], 0), offerSnapshot(offers.success[1], 1), offerSnapshot(offers.success[2], 2)]
         : [undefined, undefined, undefined]
       const snapshot: EnchantingTableSnapshot = {
         item: selectedSlot,
@@ -2040,19 +2042,22 @@ export const createPlayerUiRuntime = (
     )
     const playerLevel = context.getExperienceLevel()
     const seed = context.getEnchantmentSeed()
-    const offers = enchantmentOffers(seed, 15)
+    const item = projectEnchantedItem(selected, storage.inventoryDurability[selectedHotbarIndex])
+    const offers = enchantingTableOffers({ seed, item, multiplayer: false })
     if (Result.isFailure(offers)) {
       context.setEnchantingStatus(offers.failure._tag)
       renderPlayerUi()
       return
     }
+    const offer = offers.success[slot]
+    if (offer === undefined) return
     const result = applyEnchantmentOffer({
       seed,
-      bookshelfCount: 15,
+      bookshelfCount: TABLE_BOOKSHELVES,
       playerLevel,
       lapis,
-      item: projectEnchantedItem(selected, storage.inventoryDurability[selectedHotbarIndex]),
-    }, offers.success[slot])
+      item,
+    }, offer.rolled)
     if (!result.ok || result.state.item === null) {
       context.setEnchantingStatus(result.ok ? 'No item selected' : result.reason)
       renderPlayerUi()
@@ -2086,7 +2091,7 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    const status = `Applied ${result.state.item.enchantments.at(-1)?.id ?? 'enchantment'}`
+    const status = appliedEnchantmentsText(offer)
     context.setEnchantingStatus(status)
     context.documentBody.setAttribute('data-enchanting-result', status)
     context.markSessionDirty()

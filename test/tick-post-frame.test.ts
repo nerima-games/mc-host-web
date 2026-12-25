@@ -1,6 +1,6 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
-import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
   makeChunkStoreLightColor,
@@ -11,6 +11,7 @@ import {
 } from '@nerima-games/mc-render'
 import {
   makeSimFrameState,
+  makeTimeService,
   makeWorldCommitCoordinator,
   makeWeatherService,
   maxStackCountForItem,
@@ -811,6 +812,47 @@ describe('tick post-frame processing', () => {
 
     expect(routed).toEqual(['applied'])
     expect(Effect.runSync(world.vitals.view).healthPoints).toBe(7)
+  })
+
+  it('heals a regeneration pulse once and hands it to the stage that saves', async () => {
+    const harness = await makeContext(cell(false))
+    const { world, gameplayState, entityManager } = harness.context.h5a
+    const startingVitals = Effect.runSync(world.vitals.snapshot)
+    await Effect.runPromise(world.vitals.restore({ ...startingVitals, healthPoints: EntityHealthPoints(10) }))
+    const interactions = gameplay.gameplayStages(
+      gameplayState,
+      harness.generated.chunkStore,
+      entityManager,
+      undefined,
+      undefined,
+      await Effect.runPromise(makeTimeService()),
+      undefined,
+      { droppedItemPickup: false, mobSimulation: false },
+      {
+        coordinator: harness.coordinator,
+        playerOwnerId: gameplay.GAMEPLAY_PLAYER_OWNER_ID,
+        playerStorageOwnerId: gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+        vitalsOwnerId: gameplay.GAMEPLAY_VITALS_OWNER_ID,
+        statusEffectsOwnerId: gameplay.GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
+      },
+    ).find((stage) => stage.id === gameplay.GAMEPLAY_STAGE_IDS.interactions)
+    if (interactions === undefined) throw new Error('expected the interactions stage')
+    await Effect.runPromise(gameplay.requestStatusEffect(gameplayState, { type: 'regeneration', durationSecs: 30 }))
+    await Effect.runPromise(Effect.provide(
+      interactions.run(DeltaTimeSecs(2.5)),
+      FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }),
+    ))
+    expect(Effect.runSync(Ref.get(gameplayState.playerHeals))).toHaveLength(1)
+
+    const result = runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(Effect.runSync(world.vitals.view).healthPoints).toBe(11)
+    expect(Effect.runSync(Ref.get(gameplayState.playerHeals))).toEqual([])
+    expect(result.playerHeals).toHaveLength(1)
   })
 
   it('queues the FireContact damage unchanged for multiplayer', async () => {

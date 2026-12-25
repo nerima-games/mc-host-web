@@ -37,6 +37,7 @@ import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypo
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
 import { createHostRecipePack } from './entrypoints/host-recipe-pack'
 import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
+import { readStorageUsage } from './entrypoints/host-storage-usage'
 import { createHostTitleScreens } from './entrypoints/host-title-screens'
 import {
   DATABASE_NAME,
@@ -457,7 +458,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     worlds: () => worldListItems({ sessions, records, openElsewhere, now: Date.now(), language: language() }),
     createWorld: (request) => { void createWorld(request) },
     openWorld: ({ sessionId }) => { void openSession(sessionId) },
-    removeWorld: (world) => { void removeWorld(world) },
+    removeWorld,
+    storageUsage: () => readStorageUsage(window.navigator.storage, savedWorlds.bytes),
     exportWorld: ({ sessionId }) => { void exportWorld(sessionId) },
     openSettings: () => {
       const returnFocus = document.activeElement instanceof window.HTMLElement

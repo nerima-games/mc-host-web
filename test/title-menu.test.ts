@@ -1,4 +1,4 @@
-import { Brand, Effect, Layer, Result, Schema } from 'effect'
+import { Brand, Effect, Layer, Option, Result, Schema } from 'effect'
 import { InputAction, KeyCode } from '@nerima-games/mc-kernel'
 import { defineFormat, makeInMemoryStorage, SaveKey, saveTo, StorageError, StoragePort } from '@nerima-games/mc-save'
 import { decodeWorldNameText, parseWorldSeed, type DomNode } from '@nerima-games/mx-ui'
@@ -500,11 +500,46 @@ describe('title menu worlds', () => {
     const [world] = context.worlds()
     expect(world).toMatchObject({ sessionId: 'saved-world', access: 'needs-recovery' })
 
-    context.removeWorld(world!)
+    void context.removeWorld(world!)
 
     await vi.waitFor(() => expect(context.worlds()).toEqual([]))
     await vi.waitFor(() => expect(state.multiplayerJoinButton.disabled).toBe(true))
     expect(await Effect.runPromise(Effect.provideService(listWorldRecords(), StoragePort, storage))).toEqual(new Map())
+  })
+
+  it('reads how much the site and its worlds store', async () => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    mocks.storage.layer = Layer.succeed(StoragePort, storage)
+    const anything = Result.getOrThrow(defineFormat({ name: PLAYER_SETTINGS_FORMAT_NAME, version: 1, schema: Schema.Unknown }))
+    const worldKeys = [SaveKey('mc-compose/session/saved-world/head'), SaveKey('mc-compose/session/other/checkpoint/head')]
+    for (const key of [...worldKeys, SaveKey('mc-compose/elsewhere')]) {
+      await Effect.runPromise(saveTo(anything, key, { key }).pipe(Effect.provideService(StoragePort, storage)))
+    }
+    const sealed = await Effect.runPromise(storage.readBatch(worldKeys))
+    const worldBytes = sealed.reduce((sum, envelope) => sum + Option.getOrThrow(envelope).integrity.byteLength, 0)
+    const state = makeTitleMenuContext()
+    Object.assign(state.window.navigator, {
+      storage: { estimate: async () => ({ usage: 950, quota: 1000 }), persisted: async () => false },
+    })
+    const { context } = await bootedScreens(state)
+
+    expect(worldBytes).toBeGreaterThan(0)
+    expect(await context.storageUsage()).toEqual({ used: 950, total: 1000, worldBytes, persistenceGranted: false })
+  })
+
+  it('tells no storage usage when the browser has none or fails to read it', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { context } = await bootedScreens()
+    expect(await context.storageUsage()).toBeUndefined()
+    expect(reported).not.toHaveBeenCalled()
+
+    const state = makeTitleMenuContext()
+    Object.assign(state.window.navigator, {
+      storage: { estimate: async () => { throw new Error('blocked') }, persisted: async () => false },
+    })
+    const failing = await bootedScreens(state)
+    expect(await failing.context.storageUsage()).toBeUndefined()
+    expect(reported).toHaveBeenCalledOnce()
   })
 
   it('keeps a world another tab has open', async () => {
@@ -518,7 +553,7 @@ describe('title menu worlds', () => {
     const [world] = context.worlds()
     expect(world?.access).toBe('locked')
 
-    context.removeWorld(world!)
+    void context.removeWorld(world!)
 
     await vi.waitFor(() => expect(state.titleStatus.textContent).toBe('別のタブで開かれています'))
     expect(context.worlds()).toHaveLength(1)
