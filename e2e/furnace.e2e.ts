@@ -30,6 +30,14 @@ const grantPointerLock = async (page: Page): Promise<void> => {
   })
 }
 
+// While the faked lock still reads as held, the mouse travelling over an open screen turns the view.
+const releasePointerLock = async (page: Page): Promise<void> => {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null })
+    document.dispatchEvent(new Event('pointerlockchange'))
+  })
+}
+
 const startRunningGame = async (page: Page, sessionId: string): Promise<void> => {
   await startGameSession(page, sessionId)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -124,6 +132,7 @@ test('a furnace burns fuel and pays smelting experience once per removed output'
     await canvas.click({ button: 'right' })
     await expect(inventory).toHaveAttribute('aria-label', 'Furnace')
     await expect(inventory).toBeVisible()
+    await releasePointerLock(page)
   }
   const close = async (): Promise<void> => {
     await page.keyboard.press('KeyE')

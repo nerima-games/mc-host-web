@@ -174,6 +174,7 @@ import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPla
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { bindPlayerListKey, createHostNetOverlay, probeMultiplayerServer } from './entrypoints/host-net-overlay'
 import { createHostSessionOverlays, type SessionModal } from './entrypoints/host-session-overlays'
+import { createCreativeInventoryActions } from './creative-inventory-actions'
 import { createHostCrosshairContext, createHostScreenViews, renderHostHud, restoreHostVitalsAtExperience } from './entrypoints/host-hud'
 import { applyDisplaySettings, resolveMotion } from './settings-view'
 import { observeHostTerrain } from './entrypoints/host-qa-terrain'
@@ -186,6 +187,7 @@ import { hostHudPresentation } from './hud-presentation'
 import { secondsUntilHostileSpawns } from './spawn-window'
 import { readVisibleText } from './visible-text'
 import { createPointerStateController } from './pointer-state'
+import { createContainerMachineStatus } from './container-machine-status'
 import { createScreensFlushHold, createScreensLoadingHold, makeScreensDebugNamespaces } from './qa-screens-debug'
 import { composeQaBridge, installQaDispatch, makeQaNamespaces, type QaDispatchTransport } from './qa-surface'
 import { makeDebugNamespaces } from './qa-debug'
@@ -381,10 +383,11 @@ const disposeStartupQa = ((): (() => void) | undefined => {
   return installQaDispatch(globalThis, bridge.success)
 })()
 
-type InventoryMode = 'player' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
+type InventoryMode = 'player' | 'creative' | 'craftingTable' | 'furnace' | 'chest' | 'anvil' | 'enchanting'
 
 const INVENTORY_PRESENTATIONS = {
   player: { label: 'Inventory', width: 2, height: 2 },
+  creative: { label: 'Creative Inventory', width: 0, height: 0 },
   craftingTable: { label: 'Crafting Table', width: 3, height: 3 },
   furnace: { label: 'Furnace', width: 0, height: 0 },
   chest: { label: 'Chest', width: 0, height: 0 },
@@ -915,7 +918,9 @@ const bootGame = async (
     setChunksDropped: (count) => { chunksDropped = count },
   })
 
+  const containerMachineStatus = createContainerMachineStatus()
   const redstoneContainerRuntime = makeHostRedstoneContainerRuntime({
+    containerMachineStatus,
     dimensionContexts,
     world: { inventory: world.inventory, entities: ownerBacked.entityManager },
     writeBlocks: writeBlocksThroughPort,
@@ -943,6 +948,7 @@ const bootGame = async (
     syncRedstoneSnapshot,
     containerIdForStorageBlock,
     applyHopperTransfer,
+    observeHopper,
     applyDispenserTrigger,
     applyDropperTrigger,
     applyPoweredPistonTransition,
@@ -1361,11 +1367,23 @@ const bootGame = async (
   //
   // mx-ui exposes UiMount, but this host also owns specialized furnace, chest,
   // anvil, enchanting, and trade overlays, so it composes those screens here.
-  const { hud, inventoryView, craftingTableView, furnaceView, mountScreen, chestView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
+  const { hud, inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
+    creativeActions: createCreativeInventoryActions({
+      inventory: world.inventory,
+      copyItemMetadata,
+      deleteItemMetadata,
+      getSelectedHotbarIndex: () => inventoryInteractionState.selectedHotbarIndex.get(),
+      setSelectedHotbarIndex: (index) => inventoryInteractionState.selectedHotbarIndex.set(index),
+      commit: (change) => deferToFrameBoundary(() => {
+        Effect.runSync(change)
+        markSessionDirty()
+        renderPlayerUi()
+      }),
+    }),
     getLanguage: () => playerSettingsWrites.applied.language,
   })
   const heldToolScreen = createHeldToolScreenView(document, gameShell)
@@ -1483,10 +1501,13 @@ const bootGame = async (
     isOverlayOpen: gameplayOverlay.isOpen,
     inventoryPresentations: INVENTORY_PRESENTATIONS,
     inventoryView,
+    creativeView,
     craftingTableView,
     furnaceView,
     mountScreen,
     chestView,
+    machineView,
+    containerMachineStatus,
     anvilView,
     enchantingView,
     inventoryService: world.inventory,
@@ -1874,7 +1895,7 @@ const bootGame = async (
     },
   }
   const screensDebug = debugDeps === undefined ? [] : makeScreensDebugNamespaces(debugDeps)
-  const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit })
+  const debug = debugDeps === undefined ? [] : makeDebugNamespaces({ ...debugDeps, chunkStore: currentChunkStore, gameplayState, commit: gameplayCommit, markRedstoneDirty: () => { hostRedstone.redstoneDirty.set(true) } })
   const perf = makePerfNamespace(performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } }, {
     frameStatistics: worldRenderer.frameStatistics,
     pose: world.player.pose,
@@ -2302,6 +2323,7 @@ const bootGame = async (
           syncRedstoneSnapshot,
           containerIdForStorageBlock,
           applyHopperTransfer,
+          observeHopper,
           applyDispenserTrigger,
           applyDropperTrigger,
           applyPoweredPistonTransition,
