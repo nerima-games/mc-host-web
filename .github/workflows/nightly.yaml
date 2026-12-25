@@ -37,6 +37,21 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium 
+      - name: Print the render faults the page only logs as an object
+        run: |
+          python3 - <<'PY'
+          p = 'e2e/nightly/journey-J09.nightly.ts'
+          s = open(p).read()
+          listen = """  page.on('console', (message) => {
+              if (message.type() !== 'error') return
+              void message.args()[1]?.evaluate((error) => JSON.stringify((error as { faults?: unknown })?.faults ?? null, (_, value: unknown) =>
+                value instanceof Error ? { name: value.name, text: value.message, stack: value.stack, ...value } : value))
+                .then((text) => { console.log('FAULTS', text?.slice(0, 6000)) }, () => undefined)
+            })
+          """
+          assert s.count('  await runSection') == 1
+          open(p, 'w').write(s.replace('  await runSection', listen + '  await runSection'))
+          PY
       - run: pnpm exec playwright test --config playwright.nightly.config.ts 'nightly/journey-J09' --repeat-each=6 --retries=0 --trace=retain-on-failure
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
