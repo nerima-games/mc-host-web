@@ -1458,16 +1458,6 @@ const bootGame = async (
   })
 
   const inventoryInteractionState = createHostInventoryInteractionState()
-  let hw3Hud = -1
-  let hw3Renders = 0
-  {
-    const selection = inventoryInteractionState.selectedHotbarIndex
-    const set = selection.set
-    Object.assign(selection, { set: (value: number) => {
-      console.warn(`HW3DBG set ${String(selection.get())}->${String(value)} t=${String(Math.round(performance.now()))} by=${String(new Error().stack?.split('\n').slice(2, 4).map((line) => line.trim().split(' ').slice(0, 2).join(' ')).join(' | '))}`)
-      set(value)
-    } })
-  }
   let primaryAttackGestureConsumed = false
   const resetPrimaryAttackGesture = (): void => resetHostPrimaryAttack(
     inputState.miningProgress,
@@ -1593,13 +1583,7 @@ const bootGame = async (
     renderHud: (storage, _durabilityBySlot) => renderHostHud({
       render: (viewModel) => hud.render(viewModel),
       getVitals: () => Effect.runSync(world.vitals.snapshot),
-      getSelectedHotbarIndex: () => {
-        const index = inventoryInteractionState.selectedHotbarIndex.get()
-        hw3Renders += 1
-        if (index !== hw3Hud) console.warn(`HW3DBG hud ${String(hw3Hud)}->${String(index)} render=${String(hw3Renders)} t=${String(Math.round(performance.now()))}`)
-        hw3Hud = index
-        return index
-      },
+      getSelectedHotbarIndex: inventoryInteractionState.selectedHotbarIndex.get,
       getLanguage: () => playerSettingsWrites.applied.language,
       getPresentation: () => hostHudPresentation({
         time: Effect.runSync(time.snapshot),
@@ -2417,10 +2401,6 @@ const bootGame = async (
         if (pressed !== heldUsePressed) {
           heldUsePressed = pressed
           yield* setUseHeld(gameplayState, pressed)
-        }
-        if (frame !== undefined && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
-          console.warn(`HW3DBG pose ${JSON.stringify(yield* Effect.exit(playerApi.pose))} cell=${JSON.stringify(yield* Effect.exit(currentChunkStore.getBlockWithState(asBlockPosition(blockPosition(BlockAxis(8), BlockAxis(66), BlockAxis(8))))))}`)
-          console.warn(`HW3DBG tick-pick canPick=${String(frame.canPick)} canUse=${String(frame.canUse)} selected=${String(inventoryInteractionState.selectedHotbarIndex.get())}`)
         }
         if (frame?.canPick === true && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
           yield* hostPickBlock.request

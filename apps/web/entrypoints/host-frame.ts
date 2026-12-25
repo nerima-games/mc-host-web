@@ -97,14 +97,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       console.error('[gamepad] axes rejected; gamepad input released', gamepadPolled.failure)
     }
     yield* runHostFrame({
-      input: {
-        snapshot: () => {
-          const snapshot = Effect.runSync(context.input.snapshot)
-          if (Effect.runSync(context.input.wasActionJustTriggered('pickBlock', snapshot))) console.warn(`HW3DBG frame-has-pick t=${String(Math.round(performance.now()))}`)
-          return snapshot
-        },
-        endFrame: context.input.endFrame,
-      },
+      input: { snapshot: () => Effect.runSync(context.input.snapshot), endFrame: context.input.endFrame },
       fixedStep: context.fixedStep,
       nativeInputQueue: context.h5a.state.nativeInputQueue,
       previousFrameSecs: context.previousFrameSecs,
