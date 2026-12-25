@@ -7,8 +7,11 @@ import { E2E_PERF_DEBUG_BASE_URL } from '../playwright.config'
 import { test } from './catalog/cases/measured'
 import { startGameSession } from './helpers/session'
 
-// Pointer lock needs the full Chromium, as in the real-input project.
-test.use({ baseURL: E2E_PERF_DEBUG_BASE_URL, channel: 'chromium' })
+// In Chromium, pointer lock needs the full browser, as in the real-input project. The other engines have no such channel.
+test.use({
+  baseURL: E2E_PERF_DEBUG_BASE_URL,
+  channel: [async ({ browserName }, use) => { await use(browserName === 'chromium' ? 'chromium' : undefined) }, { scope: 'worker' }],
+})
 
 const DIRECTIONS = ['north', 'east', 'south', 'west'] as const
 const TELEPORT_BLOCKS = 200

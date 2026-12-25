@@ -14,15 +14,10 @@ export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly titl
     title: 'moving into new chunks keeps the heap bounded and keeps edits',
     reason: 'measures the heap through the Chrome DevTools Protocol',
   },
-  ...[
-    'performance QA reads heap and completes a relative teleport',
-    'performance observations reads a ready ring, real input and a teleport, and rejects synthetic input',
-    'performance observations the soak driver walks towards its waypoint and its save inspection accepts a sound world',
-  ].map((title) => ({ file: 'perf-debug.debug.ts', title, reason: 'the file asks for the full Chromium' })),
   {
-    file: 'teleport-readiness.debug.ts',
-    title: 'every column in view distance is ready after each 200-block teleport',
-    reason: 'the file asks for the full Chromium',
+    file: 'perf-debug.debug.ts',
+    title: 'performance QA reads heap and completes a relative teleport',
+    reason: 'reads performance.memory',
   },
   {
     file: 'touch-controls.e2e.ts',
