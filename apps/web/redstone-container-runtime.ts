@@ -175,7 +175,7 @@ export type RedstoneContainerRuntime = {
     dimension: Dimension,
     position: RedstoneBlockPosition,
   ) => string | undefined
-  readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition, tick: HopperTick) => void
+  readonly applyHopperTransfer: (dimension: Dimension, position: RedstoneBlockPosition, tick: HopperTick) => Effect.Effect<void>
   /** Records what the screen of the hopper at `position` says about it. */
   readonly observeHopper: (dimension: Dimension, position: RedstoneBlockPosition, powered: boolean) => void
   readonly applyDispenserTrigger: (dimension: Dimension, position: RedstoneBlockPosition) => Effect.Effect<void, Effect.Error<ReturnType<typeof spawnDroppedItems> | ReturnType<FireDispenser>>>
@@ -281,7 +281,7 @@ export type HopperTransferOperations = {
     dimension: Dimension,
     position: RedstoneBlockPosition,
     hopperId: string,
-  ) => boolean
+  ) => Effect.Effect<boolean>
 }
 
 const neighbourOf = (position: RedstoneBlockPosition, facing: PistonFacing): RedstoneBlockPosition => ({
@@ -296,7 +296,7 @@ export const transferHopperItem = (
   position: RedstoneBlockPosition,
   operations: HopperTransferOperations,
   facing: PistonFacing = 'down',
-): boolean => {
+): Effect.Effect<boolean> => Effect.gen(function* () {
   if (operations.isMultiplayer()) return false
 
   const hopperId = operations.resolveContainerId(dimension, position)
@@ -311,10 +311,10 @@ export const transferHopperItem = (
     z: position.z,
   })
   const pulled = aboveId === undefined
-    ? operations.collectItemAbove(dimension, position, hopperId)
+    ? yield* operations.collectItemAbove(dimension, position, hopperId)
     : operations.moveOneContainerItem(aboveId, hopperId)
   return pushed || pulled
-}
+})
 
 export const makeRedstoneContainerRuntime = (
   deps: RedstoneContainerRuntimeContext,
@@ -617,11 +617,11 @@ export const makeRedstoneContainerRuntime = (
     markSessionDirty,
   })
 
-  const collectItemAbove: HopperTransferOperations['collectItemAbove'] = (dimension, position, hopperId) => {
+  const collectItemAbove: HopperTransferOperations['collectItemAbove'] = (dimension, position, hopperId) => Effect.gen(function* () {
     if (dimension !== currentDimension()) return false
     const container = containerSnapshotOf(hopperId)
     if (container === null || container === undefined) return false
-    for (const entity of Effect.runSync(world.entities.entities)) {
+    for (const entity of yield* world.entities.entities) {
       const { behaviour } = entity
       if (!isDroppedItemBehaviour(behaviour) || !isInHopperIntake(position, entity.feetPosition)) continue
       const dropKey = droppedItemMetadataKey(dimension, String(entity.id))
@@ -631,21 +631,21 @@ export const makeRedstoneContainerRuntime = (
       )
       if (taken.filled.length === 0) continue
 
-      const storage = Effect.runSync(world.inventory.containerStorageSnapshot)
-      Effect.runSync(world.inventory.restoreContainerStorage({
+      const storage = yield* world.inventory.containerStorageSnapshot
+      yield* world.inventory.restoreContainerStorage({
         ...storage,
         containers: storage.containers.map((entry) => entry.id === hopperId ? { ...entry, slots: taken.slots } : entry),
-      }))
+      })
       for (const slot of taken.filled) {
         const key = containerMetadataKey(hopperId, slot)
         if (metadata.customName === undefined) deleteItemMetadata(key)
         else customNames.set(key, metadata.customName)
       }
       if (taken.remaining === 0) {
-        Effect.runSync(world.entities.despawn(entity.id))
+        yield* world.entities.despawn(entity.id)
         droppedItemMetadata.delete(dropKey)
       } else {
-        Effect.runSync(world.entities.sweep((candidate) => ({
+        yield* world.entities.sweep((candidate) => ({
           transition: candidate.id === entity.id
             ? changed({
                 feetPosition: candidate.feetPosition,
@@ -654,21 +654,21 @@ export const makeRedstoneContainerRuntime = (
               })
             : UNCHANGED,
           emit: undefined,
-        })))
+        }))
       }
       markSessionDirty()
       return true
     }
     return false
-  }
+  }).pipe(Effect.orDie)
 
   const applyHopperTransfer = (
     dimension: Dimension,
     position: { readonly x: number; readonly y: number; readonly z: number },
     tick: HopperTick,
-  ): void => {
+  ): Effect.Effect<void> => {
     const key = leverKeyOf({ dimension, position: asBlockPosition(position) })
-    runHopper(key, tick, () => transferHopperItem(dimension, position, {
+    return runHopper(key, tick, transferHopperItem(dimension, position, {
       isMultiplayer,
       resolveContainerId: containerIdForStorageBlock,
       moveOneContainerItem,

@@ -1049,7 +1049,7 @@ export const runTickPostFrameGameplay = (
     const hopperEvents = Effect.runSync(redstoneRuntime.drainHopperTransferEvents)
     for (const event of hopperEvents) {
       observeHopper(event.dimension as Dimension, event.position, event.powered)
-      applyHopperTransfer(event.dimension as Dimension, event.position, event)
+      yield* applyHopperTransfer(event.dimension as Dimension, event.position, event)
     }
     if (triggerEvents.length + hopperEvents.length > 0 && h5aState.inventoryOpen.get() && inventoryMode() === 'chest') {
       renderPlayerUi()

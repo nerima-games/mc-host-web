@@ -438,7 +438,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     weather,
     redstoneContainerRuntime: {
       containerIdForStorageBlock: () => undefined,
-      applyHopperTransfer: (_dimension: string, _position: unknown, tick: { readonly powered: boolean }) => { hopperCalls.push(`transfer:${String(tick.powered)}`) },
+      applyHopperTransfer: (_dimension: string, _position: unknown, tick: { readonly powered: boolean }) => Effect.sync(() => { hopperCalls.push(`transfer:${String(tick.powered)}`) }),
       observeHopper: (_dimension: string, _position: unknown, powered: boolean) => { hopperCalls.push(`observe:${String(powered)}`) },
       applyDispenserTrigger: () => Effect.void,
       applyDropperTrigger: () => Effect.void,

@@ -1194,7 +1194,7 @@ export const runTickPostFrame = (
           miningProgress = null
           yield* vehicleService.despawn(vehicle.id)
           if (!isCreativeMode) {
-            Effect.runSync(spawnDroppedItems(entityManager, [{ item: VEHICLE_ITEM[vehicle.type], count: 1, at: vehicle.position }]))
+            yield* Effect.orDie(spawnDroppedItems(entityManager, [{ item: VEHICLE_ITEM[vehicle.type], count: 1, at: vehicle.position }]))
           }
           primaryAttackGestureConsumed = true
           markSessionDirty()
