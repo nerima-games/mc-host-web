@@ -70,7 +70,7 @@ import { loadSessionRecipes, type SessionRecipes } from './recipe-packs'
 import { readMultiplayerQuery } from './multiplayer-client'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
-import { createSessionHref, sessionHref, type SessionRoute } from './session-navigation'
+import { createSessionHref, keepMultiplayerQuery, sessionHref, type SessionRoute } from './session-navigation'
 import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
@@ -140,6 +140,8 @@ export const makeSettingsWriteQueue = (): SettingsWriteQueue => ({
  * binding later through the setters without rebuilding the runtime.
  */
 export type PlatformAdapters = {
+  /** Asks for the pointer lock and sound with the user gesture of `event`. */
+  readonly enterGame: (event: { readonly isTrusted: boolean }) => void
   readonly storageContext: Context.Context<StoragePort>
   readonly runStorage: <A, E>(effect: Effect.Effect<A, E, never>) => Promise<A>
   readonly playerSettings: PlayerSettingsV1
@@ -293,9 +295,9 @@ export const makePlatformAdapters = async (deps: {
   }
   // Until a first save exists, the URL is the only record of how to create this world.
   if (route.kind === 'create') {
-    window.history.replaceState(null, '', Option.isSome(loadedSession)
+    window.history.replaceState(null, '', keepMultiplayerQuery(Option.isSome(loadedSession)
       ? sessionHref(sessionId)
-      : createSessionHref(sessionId, route.metadata, route.bonusChest))
+      : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), window.location.search))
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
@@ -322,13 +324,14 @@ export const makePlatformAdapters = async (deps: {
     touchControls,
   })
 
-  canvas.addEventListener('click', createCanvasPointerLockClick({
+  const enterGame = createCanvasPointerLockClick({
     canvas,
     document,
     pointer,
     uiModalOpen,
     unlockAudio: () => audio.unlock(),
-  }))
+  })
+  canvas.addEventListener('click', enterGame)
   canvas.addEventListener('keydown', (event) => {
     if (event.isTrusted) audio.unlock()
   })
@@ -546,6 +549,7 @@ export const makePlatformAdapters = async (deps: {
   })
 
   return {
+    enterGame,
     storageContext,
     runStorage,
     playerSettings,

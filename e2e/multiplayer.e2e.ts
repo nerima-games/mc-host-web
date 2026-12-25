@@ -16,6 +16,7 @@ import { claimsFor, startServer as spawnServer, stopServer, type MultiplayerServ
 import { callQa } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
 import { E2E_MULTIPLAYER_URL } from '../playwright.config'
+import { createWorldFromTitle, HOST_WORLD_SEED } from './helpers/title'
 
 const LEGACY_SECRETS = {
   'alice-e2e': 'alice-e2e-registration-secret',
@@ -80,15 +81,7 @@ const useTargetedBlock = async (page: Page): Promise<void> => {
 const createCreativeWorld = async (page: Page, name: string, bootTimeout?: number): Promise<string> => {
   await autoStartSessions(page)
   await page.goto('/')
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-menu-action="new-world"]').click()
-  await page.locator('input[data-mx-ui="menu-world-name"]').fill(name)
-  await page.locator('[data-mx-ui="menu-game-mode"]').click()
-  await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
-    'aria-label',
-    'ゲームモード: クリエイティブ',
-  )
-  await page.locator('[data-menu-action="confirm"]').click()
+  await createWorldFromTitle(page, { name, mode: 'creative', seed: HOST_WORLD_SEED })
   await expect(page.locator('body')).toHaveAttribute(
     'data-mc-compose-boot',
     'running',
@@ -104,14 +97,7 @@ const createCreativeWorld = async (page: Page, name: string, bootTimeout?: numbe
 const createSurvivalWorld = async (page: Page, name: string, bootTimeout?: number): Promise<string> => {
   await autoStartSessions(page)
   await page.goto('/')
-  await page.locator('[data-menu-entry="single-player"]').click()
-  await page.locator('[data-menu-action="new-world"]').click()
-  await page.locator('input[data-mx-ui="menu-world-name"]').fill(name)
-  await expect(page.locator('[data-mx-ui="menu-game-mode"]')).toHaveAttribute(
-    'aria-label',
-    'ゲームモード: サバイバル',
-  )
-  await page.locator('[data-menu-action="confirm"]').click()
+  await createWorldFromTitle(page, { name, seed: HOST_WORLD_SEED })
   await expect(page.locator('body')).toHaveAttribute(
     'data-mc-compose-boot',
     'running',
@@ -509,7 +495,7 @@ test('fires a bow through the authoritative multiplayer server', async ({ browse
   try {
     const playerSession = await openPlayer(
       browser,
-      'Authoritative Multiplayer Bow E2E',
+      'Authoritative Bow E2E',
       player,
       'Alice',
       server.url,
@@ -561,11 +547,6 @@ test('fires a bow through the authoritative multiplayer server', async ({ browse
     await rm(stateDirectory, { recursive: true, force: true })
   }
 })
-
-// The seed a host's own new world uses (`WORLD_SEED` in apps/web/main.ts). A
-// server on this seed matches the saved world these tests create first, so
-// the saved chunks they edit are read; a server on any other seed replaces them.
-const HOST_WORLD_SEED = 20_260_728
 
 // A seed no other fixture uses, so terrain generated from the local default
 // seed (20260728) or from seed 0 cannot match it by accident.
