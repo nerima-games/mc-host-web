@@ -97,6 +97,8 @@ import {
   type WorldCommitCoordinatorError,
   type TimeServiceApi,
   ReplicatedPlayerPoseSchema,
+  FoodSaturation,
+  HungerPoints,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -110,6 +112,7 @@ import {
   emptyStatusEffectState,
   initialBehaviourOfKind,
   isDroppedItemBehaviour,
+  isHostileMobSnapshot,
   requestBowShot,
   requestItemUse,
   requestMobSpawn,
@@ -779,6 +782,43 @@ export const makeQaSurface = (
   const enchantFirstSlot = (enchantments: EnchantedItem['enchantments']): void => {
     Result.getOrThrow(updatePlayerStorage((storage) => withSlotEnchantments(storage, 0, enchantments)))
   }
+  // The player faces -z in a one-block-wide corridor, so the attacker cannot walk round to the other side.
+  const clearZombies = Effect.gen(function* () {
+    for (const { id, kind } of (yield* world.entities.snapshot).entities) {
+      if (kind === ZOMBIE_KIND) yield* world.entities.despawn(id)
+    }
+    return gameplaySnapshot()
+  })
+  const seedShieldAttacker = (side: -1 | 1, heldItem?: 'iron_axe') => Effect.gen(function* () {
+    respawnPlayer()
+    yield* clearZombies
+    const { x, z } = QA_IGNITION_FLOOR_BLOCK
+    // A write to a chunk that is not loaded does nothing, and the spawn point can be far from the corridor.
+    yield* streamAround(getCurrentChunkContext(), x, z)
+    for (let dz = -3; dz <= 3; dz += 1) {
+      for (const dx of [-1, 0, 1]) {
+        yield* currentChunkStore.setBlock(blockPosition(x + dx, 64, z + dz), blockIdOf('stone'))
+        for (const y of [65, 66]) {
+          const open = dx === 0 && Math.abs(dz) < 3
+          yield* currentChunkStore.setBlock(blockPosition(x + dx, y, z + dz), blockIdOf(open ? 'air' : 'stone'))
+        }
+      }
+    }
+    yield* restorePlayer(QA_IGNITION_POSE, yield* playerApi.dimension)
+    resetSimState(true)
+    // Too hungry to heal, so the health lost is the damage taken.
+    yield* world.vitals.restore({ ...(yield* world.vitals.snapshot), hungerPoints: HungerPoints(17), saturation: FoodSaturation(0) })
+    const { feetPosition } = yield* playerApi.pose
+    const zombie = initialBehaviourOfKind(ZOMBIE_KIND)
+    yield* world.entities.spawn({
+      kind: ZOMBIE_KIND,
+      feetPosition: { ...feetPosition, z: PositionAxis(feetPosition.z + side) },
+      healthPoints: EntityHealthPoints(20),
+      behaviour: heldItem === undefined || !isHostileMobSnapshot(zombie) ? zombie : { ...zombie, heldItem },
+    })
+    markSessionDirty()
+    return gameplaySnapshot()
+  })
   // An operation whose body is an Effect run to completion at the frame boundary. The body
   // yields Effects (such as a spawn request) instead of running each with Effect.runSync.
   const frameEffectOperation = <Input extends Schema.Codec<unknown>>(
@@ -1075,6 +1115,19 @@ export const makeQaSurface = (
           renderPlayerUi()
           return gameplaySnapshot()
         }),
+        seedShield: frameOperation('seedShield', Schema.Null, () => {
+          Effect.runSync(world.inventory.reset)
+          Effect.runSync(world.inventory.add('shield', 1))
+          Effect.runSync(world.inventory.add('stone', 2))
+          inventoryInteraction.reset()
+          markSessionDirty()
+          renderPlayerUi()
+          return gameplaySnapshot()
+        }),
+        clearZombies: frameEffectOperation('clearZombies', Schema.Null, () => clearZombies),
+        seedZombieInFront: frameEffectOperation('seedZombieInFront', Schema.Null, () => seedShieldAttacker(-1)),
+        seedZombieBehind: frameEffectOperation('seedZombieBehind', Schema.Null, () => seedShieldAttacker(1)),
+        seedAxeZombieInFront: frameEffectOperation('seedAxeZombieInFront', Schema.Null, () => seedShieldAttacker(-1, 'iron_axe')),
         damage: frameOperation('damage', Schema.Null, () => {
           applyPlayerDamage({ amount: 4, cause: 'generic' })
           markSessionDirty()

@@ -223,6 +223,7 @@ import { makeStructureChunkLoader } from './structure-markers'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
 import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
+import { advanceHeldUse, type HeldUse } from './held-use'
 import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
@@ -1115,6 +1116,7 @@ const bootGame = async (
   let mobDeathMemory = INITIAL_MOB_DEATH_MEMORY
   let lastObservedItemUse: ObservedItemUse | undefined
   let eating: import('./tick/eating').Eating | undefined
+  let useSpent = false
   type PendingItemUse =
     | {
         readonly kind: 'ignition'
@@ -1466,7 +1468,7 @@ const bootGame = async (
   const heldToolScreen = createHeldToolScreenView(document, gameShell)
   let heldToolScale = 1
   let heldToolSensitivityScale = 1
-  let heldUsePressed = false
+  let heldUse: HeldUse = { dimension: Effect.runSync(playerApi.dimension), phase: 'up' }
   adapters.setReadFovScale(() => {
     canvas.setAttribute('data-fov-scale', String(heldToolScale))
     return heldToolScale * playerSettingsWrites.applied.fovDegrees / CAMERA_FOV_DEGREES
@@ -2409,6 +2411,7 @@ const bootGame = async (
         mobDeathMemory: mutableState(() => mobDeathMemory, (value) => { mobDeathMemory = value }),
         lastObservedItemUse: mutableState(() => lastObservedItemUse, (value) => { lastObservedItemUse = value }),
         eating: mutableState(() => eating, (value) => { eating = value }),
+        useSpent: mutableState(() => useSpent, (value) => { useSpent = value }),
       },
       services: {
         nearestVillagerForTrade,
@@ -2528,11 +2531,15 @@ const bootGame = async (
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)
-        const pressed = heldSlotIndex !== undefined && (frame?.useHeld ?? false)
-        if (pressed !== heldUsePressed) {
-          heldUsePressed = pressed
-          yield* setUseHeld(gameplayState, pressed)
-        }
+        const previousUse = heldUse
+        heldUse = advanceHeldUse(previousUse, {
+          dimension: yield* Effect.orDie(playerApi.dimension),
+          held: heldSlotIndex !== undefined && (frame?.useHeld ?? false),
+          triggered: frame?.useTriggered ?? false,
+          spent: useSpent,
+        })
+        const down = heldUse.phase === 'down'
+        if (down !== (previousUse.phase === 'down')) yield* setUseHeld(gameplayState, down)
         if (frame?.canPick === true && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
           yield* hostPickBlock.request
         }

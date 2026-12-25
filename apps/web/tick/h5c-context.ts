@@ -87,6 +87,8 @@ export type H5cTickContext = {
     readonly mobDeathMemory: MutableState<import('../experience-orbs').MobDeathMemory>
     readonly lastObservedItemUse: MutableState<ObservedItemUse | undefined>
     readonly eating: MutableState<import('./eating').Eating | undefined>
+    /** Whether this tick's click was used up, so holding the button must not raise a shield. */
+    readonly useSpent: MutableState<boolean>
   }
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined

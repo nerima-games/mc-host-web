@@ -283,6 +283,7 @@ export const runTickPostFrameGameplay = (
   } catch (error) {
     console.warn('Unable to resolve nearby villager for interaction', error)
   }
+  let useSpent = nearbyVillager !== undefined || bowAdvance.capturedUse
   if (nearbyVillager !== undefined && !bowAdvance.capturedUse) {
     setTradeOpen(true, nearbyVillager.id)
   }
@@ -546,6 +547,7 @@ export const runTickPostFrameGameplay = (
       ? undefined
       : yield* targetedRightClickRoute(currentChunkStore, postFramePose, DEFAULT_BLOCK_REACH)
     const route = routeResult !== undefined && 'kind' in routeResult ? routeResult : undefined
+    useSpent = true
     if (usedEndFeature || usedMultiplayerLever) {
       renderPlayerUi()
     } else if (opensBrewing) {
@@ -553,6 +555,7 @@ export const runTickPostFrameGameplay = (
       if (brewingTarget !== undefined) state.activeBrewingStandAt.set({ ...brewingTarget.position })
       setBrewingOpen(true)
     } else if (routeResult !== undefined && '_tag' in routeResult) {
+      useSpent = false
       console.warn('Unable to route use to an unavailable block', routeResult)
     } else if (route?.kind === 'craftingTable') {
       setInventoryOpen(true, 'craftingTable')
@@ -708,6 +711,7 @@ export const runTickPostFrameGameplay = (
     }))) {
       markSessionDirty()
     } else {
+      useSpent = false
       const inventoryBeforeUse = Effect.runSync(world.inventory.snapshot)
       const selected = inventoryBeforeUse.slots[h5aState.selectedHotbarIndex.get()]
       let shouldAttemptPlacement = selected !== undefined
@@ -720,9 +724,10 @@ export const runTickPostFrameGameplay = (
       if (selected?.item === 'map' && multiplayer === undefined && heldSlotIndex !== undefined) {
         increment(h5aState.nextItemUseRequestId)
         yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
+        useSpent = true
         shouldAttemptPlacement = false
       } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
-        yield* context.services.heldItemUse.useBoneMeal
+        useSpent = yield* context.services.heldItemUse.useBoneMeal
         shouldAttemptPlacement = false
       } else if (selected !== undefined && multiplayer === undefined && isDrinkableItem(selected.item)) {
         if (route?.kind !== 'door') state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
@@ -740,6 +745,7 @@ export const runTickPostFrameGameplay = (
           : Option.none()
         if (Option.isSome(soil)) {
           increment(h5aState.nextItemUseRequestId)
+          useSpent = true
           pendingItemUses.set(requestId, {
             kind: 'plant',
             slotIndex: h5aState.selectedHotbarIndex.get(),
@@ -764,6 +770,7 @@ export const runTickPostFrameGameplay = (
             selected.item,
           )
           if (Option.isSome(target)) {
+            useSpent = true
             pendingItemUses.set(requestId, {
               kind: 'till',
               slotIndex: h5aState.selectedHotbarIndex.get(),
@@ -784,6 +791,7 @@ export const runTickPostFrameGameplay = (
             blockReading?._tag === 'Block' &&
             typeOfBlock(blockReading.block) === 'tnt'
           ) {
+            useSpent = true
             sendEntityCommand({ _tag: 'IgniteTntCommand', at: blockTarget.value.position })
           } else {
             const target = yield* requestTargetedItemUse(
@@ -794,6 +802,7 @@ export const runTickPostFrameGameplay = (
               selected.item,
             )
             if (Option.isSome(target)) {
+              useSpent = true
               pendingItemUses.set(requestId, {
                 kind: 'ignition',
                 slotIndex: h5aState.selectedHotbarIndex.get(),
@@ -826,6 +835,7 @@ export const runTickPostFrameGameplay = (
             )
             Effect.runSync(Ref.set(gameplayState.pendingPlacements, []))
             if (Option.isSome(target)) {
+              useSpent = true
               Effect.runSync(multiplayer.host.enqueueOutbound({
                 _tag: 'BlockPlace',
                 player: multiplayer.query.player,
@@ -850,6 +860,7 @@ export const runTickPostFrameGameplay = (
             heldItem,
           )
           if (Option.isSome(target)) {
+            useSpent = true
             const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
             increment(state.nextBlockPlacementRequestId)
             const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
@@ -886,6 +897,7 @@ export const runTickPostFrameGameplay = (
     deltaSecs,
   })
   state.eating.set(meal.eating)
+  state.useSpent.set(useSpent || meal.eating !== undefined)
   if (meal.consumed !== undefined && isDrinkableItem(meal.consumed)) {
     increment(h5aState.nextItemUseRequestId)
     const requestId = `brewing-${String(h5aState.nextItemUseRequestId.get())}`
