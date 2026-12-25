@@ -170,6 +170,7 @@ import {
   WorldId,
   type AuthoritativeEntityState,
 } from '@nerima-games/mx-multiplayer'
+import { createHostWorldVisit } from './entrypoints/host-world-visit'
 import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
@@ -216,6 +217,7 @@ import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
 import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
+import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
 import { createHostPhysics, resetHostSimState } from './entrypoints/host-physics'
@@ -312,6 +314,7 @@ import {
   type SessionState,
 } from './session-persistence'
 import {
+  keepMultiplayerQuery,
   sessionHref,
   type SessionRoute,
 } from './session-navigation'
@@ -362,7 +365,8 @@ const startup = createHostStartup({
   version: __APP_VERSION__,
   worldSeed: WORLD_SEED,
 })
-const { reportLoading, failBoot, startLoading, renderLoading } = createHostLoading(() => startup.crash('unexpected'))
+const hostLoading = createHostLoading(() => startup.crash('unexpected'))
+const { reportLoading, failBoot, renderLoading } = hostLoading
 
 // The capture harness switches the language on the title and startup screens too, where no game has registered its QA surface.
 const disposeStartupQa = ((): (() => void) | undefined => {
@@ -421,7 +425,8 @@ const bootGame = async (
     disposeEarlyQa = installQaDispatch(globalThis, bridge.success.qaBridge)
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
-  startHostSessionDisplay(gameShell, sessionId, { startLoading, reportLoading, failBoot, renderLoading })
+  startHostSessionDisplay(gameShell, route, hostLoading)
+  const worldVisit = createHostWorldVisit({ window, sessionId })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
   const hudParent = requireElement('hud-root')
@@ -450,6 +455,7 @@ const bootGame = async (
     saveSession: async () => {
       await flushHold?.wait()
       await requestFlush()
+      await worldVisit.finish()
     },
     saveSettings: (again) => again
       ? retrySettingsWrites({ settingsWrites, runStorage, storageContext, getPlayerSettingsWrites: () => playerSettingsWrites })
@@ -591,6 +597,7 @@ const bootGame = async (
     softwareRenderer,
     worldRenderer,
   } = adapters
+  hostLoading.describeWorld(sessionMetadata)
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.25 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.25')
   let playerSettingsWrites = initialPlayerSettingsWrites(adapters.playerSettings)
@@ -631,9 +638,10 @@ const bootGame = async (
   const sessionWorld = await initializeHostWorld({
     loadedSession,
     initialDimension,
-    worldSeed: WORLD_SEED,
+    worldSeed: (route.kind === 'create' ? route.seed : undefined) ?? WORLD_SEED,
     bonusChestEnabled: route.kind === 'create' && route.bonusChest === true,
     serverSeed: worldHandshake.seed,
+    recipeTable: adapters.sessionRecipes.table,
     storageContext,
     runStorage,
     droppedItemLifetime,
@@ -662,6 +670,8 @@ const bootGame = async (
   })
   if (hostOwners === undefined) return
   const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
+  const stageTimings = makeStageTimings(performance)
+  const gpuFrameTimer = makeGpuFrameTimer(canvas.getContext('webgl2'), softwareRenderer)
   const { debugOverlay, dispose: disposeDebugOverlay } = createHostDebugOverlay({
     gameShell,
     player: world.player,
@@ -669,6 +679,9 @@ const bootGame = async (
     worldRenderer,
     bindToggle: adapters.bindDebugOverlayToggle,
     readTarget: Effect.suspend(() => readDebugTarget()),
+    chunkStore: () => currentChunkStore,
+    gpu: gpuFrameTimer,
+    quality: adapters.graphicsQuality.preset,
   })
   let debugObservation: DebugTargetObservation | undefined
   const readDebugTarget = () => Effect.gen(function* () {
@@ -867,9 +880,10 @@ const bootGame = async (
     runStorage,
     storageContext,
     baseRevision: liveRevision,
+    onPublished: worldVisit.saved,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
-    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', sessionHref(sessionId)) } : {}),
+    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search)) } : {}),
   })
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
   clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
@@ -1331,13 +1345,13 @@ const bootGame = async (
   // 3. Composition
   // -------------------------------------------------------------------------
 
-  const screenshotDrawPort = makeScreenshotDrawPort(adapters.worldRenderer, screenshots.runtime)
+  const screenshotDrawPort = makeScreenshotDrawPort(gpuFrameTimer.timeDraws(adapters.worldRenderer), screenshots.runtime)
   const perspective = createHostPerspective(canvas)
   adapters.bindPerspectiveToggle(perspective.cycle)
 
   const composed = await composeHostStages({
         services,
-        renderQuality: adapters.renderQuality,
+        renderQuality: adapters.graphicsQuality.quality,
         draw: perspective.drawPort(hitFeedback.drawPort(screenshotDrawPort), cellSolidity(isGameplayBlockSolid)),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
@@ -1516,6 +1530,7 @@ const bootGame = async (
     anvilView,
     enchantingView,
     inventoryService: world.inventory,
+    recipeTable: adapters.sessionRecipes.table,
     worldInventory: world.inventory,
     inventoryStorageSnapshot: world.inventory.storageSnapshot,
     getPlayerPose: () => playerApi.pose,
@@ -1807,6 +1822,7 @@ const bootGame = async (
     audio,
     inputApi,
     setMotion: (motion) => { hud.setMotion(motion); crosshair.setMotion(motion); captionView.setMotion(motion) },
+    applyGraphics: adapters.graphicsQuality.apply,
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
     renderOnboarding: () => renderHostOnboarding(onboarding),
@@ -1848,7 +1864,7 @@ const bootGame = async (
     ),
     onFailure: (failure) => console.error('[mc-compose] pause menu failed', failure),
   })
-  reportHostBootNotices(settingsView, pauseMenu, adapters.playerSettingsLoadFailure, adapters.sessionOpenNotice)
+  reportHostBootNotices(settingsView, pauseMenu, adapters.playerSettingsLoadFailure, adapters.sessionOpenNotice, adapters.sessionRecipes.notice)
 
   // -------------------------------------------------------------------------
   // 5. QA surface
@@ -1906,7 +1922,7 @@ const bootGame = async (
     pose: world.player.pose,
     distance: () => playerSettingsWrites.applied.renderDistance ?? STREAM_RADIUS_CHUNKS,
     attachment: () => currentChunkContext.renderAttachment,
-  })
+  }, gpuFrameTimer.observe, adapters)
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty(), saveCoordinator, dimensionContext: (dimension) => dimensionContexts.get(dimension) }) : []
   const hostFrame = createHostFrameState()
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
@@ -2080,15 +2096,21 @@ const bootGame = async (
   // The tick body's `runFrame` runs the tick stages only; `runFrameStages`
   // runs the presentation stages once per render frame.
   const { runFrame, readNow } = createPlayerFramePreparation({
-    makeRunFrame: () => runHostStages(tickStages),
+    makeRunFrame: () => runHostStages(tickStages, stageTimings),
     readNow: () => Effect.runSync(browserClock.monotonicSecs),
   })
 
-  const runFrameStages = runHostStages(frameStages)
+  const runFrameStages = runHostStages(frameStages, stageTimings)
   const fixedStep = Effect.runSync(makeFixedStepFrameLoop())
   // Fixed ticks run this session. Dropped items record the tick from which
   // they can be picked up (`eligibleFromFrame`, named before the split).
-  markHostRunning(document.body)
+  hostLoading.onStart((event) => {
+    markHostRunning(document.body)
+    if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
+    if (!event.isTrusted) return
+    canvas.focus({ preventScroll: true })
+    adapters.enterGame(event)
+  })
 
   const tick = (() => {
     const h5aTickContext: H5aTickContext = {
@@ -2120,7 +2142,7 @@ const bootGame = async (
         isLockedToCanvas: () => document.pointerLockElement === canvas,
         exit: () => document.exitPointerLock(),
       },
-      paused: () => paused,
+      paused: () => paused || hostLoading.startPending(),
       multiplayer,
       syncRedstoneSnapshot: () => Effect.runSync(syncRedstoneSnapshot(currentChunkContext)),
       refreshWatchedParts: () => Effect.runSync(redstoneContainerRuntime.refreshWatchedParts(currentChunkContext)),
@@ -2386,6 +2408,7 @@ const bootGame = async (
       frameBoundary,
       readNow,
       isFrozen: captureFreeze.isFrozen,
+      beginStageTimings: stageTimings.beginFrame,
       renderLoading,
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)

@@ -1,7 +1,7 @@
 import type { HostBootFailure } from './host-boot'
 import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import { makeOwnerBackedHost, type OwnerBackedInventory, type OwnerBackedOwnerIds } from '../owner-backed-services'
-import { AngleRadians, BlockAxis, PositionAxis, WorldIdSchema, position, type WorldWriteBatch } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockAxis, PositionAxis, WorldIdSchema, position, type RecipeTable, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { forEachSessionChunk, type SessionState } from '../session-persistence'
@@ -26,7 +26,7 @@ export const locateNewWorldSpawn: HostWorldInitialization['locateNewWorldSpawn']
 
 export const initializeHostWorld = async (
   context: Omit<HostWorldInitialization, 'loadSavedChunks' | 'locateNewWorldSpawn' | 'makeWorld' | 'restoreEntities' | 'snapshotEntities'> &
-    Pick<PlatformAdapters, 'runStorage' | 'storageContext'>,
+    Pick<PlatformAdapters, 'runStorage' | 'storageContext'> & { readonly recipeTable: RecipeTable },
   failBoot: HostBootFailure,
 ): Promise<(Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>> & { readonly loadedSessionState: SessionState | undefined }) | undefined> => {
   const result = await initializeSessionWorld<HostWorld>({
@@ -38,7 +38,7 @@ export const initializeHostWorld = async (
     makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(
       // Saved worlds that recorded no spawn point were created at the origin column, so a loaded session keeps it.
       // A server places its players on the origin column. Without coordinates mx-gameplay searches for dry land.
-      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, ...(Option.isSome(context.loadedSession) || context.serverSeed !== undefined ? { spawnX: 0.5, spawnZ: 0.5 } : {}) }),
+      makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, chunkCapacity: MAX_STREAM_CHUNK_CAPACITY, recipeTable: context.recipeTable, ...(Option.isSome(context.loadedSession) || context.serverSeed !== undefined ? { spawnX: 0.5, spawnZ: 0.5 } : {}) }),
     ),
     restoreEntities: (targetWorld, roster) => Effect.runSync(
       targetWorld.entities.restore(roster as Parameters<typeof targetWorld.entities.restore>[0]),

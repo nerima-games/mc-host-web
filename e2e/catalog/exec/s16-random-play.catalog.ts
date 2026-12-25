@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 import { test } from '../cases/measured'
+import { random } from './random'
 import { observe } from '../../drivers/observe'
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
@@ -47,17 +48,6 @@ const unloaded = (column: string): boolean => column.endsWith(':-1:0')
 
 type Monitor = { frames: number; samples: number; violations: string[] }
 type MonitorWindow = Window & { __s16?: Monitor }
-
-/** mulberry32. */
-const random = (seed: number): (() => number) => {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let value = Math.imul(state ^ (state >>> 15), state | 1)
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
-    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296
-  }
-}
 
 /** Item totals over every `{ item, count }` record reachable from `value`. */
 const countItems = (value: unknown, totals: Map<string, number>): Map<string, number> => {

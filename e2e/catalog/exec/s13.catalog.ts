@@ -5,6 +5,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
 import { test } from '../cases/measured'
+import { titleSettingsButton } from '../../helpers/title'
 
 type Snapshot = { readonly pose: { readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number } } }
 
@@ -63,7 +64,7 @@ const holdKey = (page: Page, code: string, axis: 'horizontal' | 'up' = 'horizont
 
 const openSettings = async (page: Page): Promise<Locator> => {
   await page.goto('/')
-  await page.locator('[data-menu-entry="settings"]').click()
+  await titleSettingsButton(page).click()
   const root = page.getByTestId('settings-root')
   await expect(root).toBeVisible()
   return root
@@ -208,11 +209,11 @@ const sweepScreens = async (page: Page, results: Results, session: string): Prom
     await page.setViewportSize(size)
     await results.check(`title menu fits ${at}`, async () => {
       await page.goto('/')
-      await onScreen(page, page.locator('[data-menu-entry="settings"]'))
+      await onScreen(page, titleSettingsButton(page))
     })
     await results.check(`settings by keyboard ${at}`, async () => {
       await page.goto('/')
-      await page.locator('[data-menu-entry="settings"]').focus()
+      await titleSettingsButton(page).focus()
       await page.keyboard.press('Enter')
       await onScreen(page, page.locator('[data-settings-close]'))
       await page.keyboard.press('Escape')
