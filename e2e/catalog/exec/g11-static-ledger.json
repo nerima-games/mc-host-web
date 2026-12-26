@@ -680,7 +680,8 @@
       "kind": "tnt",
       "status": "entry-found",
       "owner": "mx-gameplay / mc-sim",
-      "route": "mx-gameplay@0.24.0:dist/stages/interactions-stage.js:4524; mc-sim@0.20.1:dist/domain/primed-tnt.js:10"
+      "route": "mx-gameplay@0.24.0:dist/stages/interactions-stage.js:4524; mc-sim@0.20.1:dist/domain/primed-tnt.js:10",
+      "routeGap": "Single-player flint-and-steel use observed Fire at (8,201,11) after targeting TNT at (8,200,11), rather than a new TNT owner ID; apps/web/tick/post-frame-gameplay.ts:764-790 sends multiplayer TNT directly but delegates single-player to mx-gameplay@0.24.0:dist/stages/registration-core.js:2674-2681, which enqueues the adjacent cell. Expected behavior: e2e/catalog/exec/t1/s01-blocks.catalog.ts:473-489. Other TNT entry points remain untraced"
     }
   ]
 }
