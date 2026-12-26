@@ -10,5 +10,6 @@ test('measures complete journal writes for 1, 25 and 100 fixture chunks', async 
   })
   console.log(JSON.stringify({ browser: browserName, fixture: 'uniform archived chunks; no resident chunks or active frame', samples }))
   expect(samples).toHaveLength(9)
-  expect(samples.filter((sample) => sample.count === 25).every((sample) => sample.millis <= 100)).toBe(true)
+  expect(samples.every((sample) => sample.error === null)).toBe(true)
+  expect(samples.filter((sample) => sample.count === 25).every((sample) => sample.millis !== null && sample.millis <= 100)).toBe(true)
 })
