@@ -87,8 +87,8 @@ test('a player standing still sees the line of the arrow they shot', { tag: '@le
     await page.mouse.up({ button: 'right' })
     frozen = await watched
   }
-  expect(frozen, 'no arrow left a tracer on a drawn frame').toBe(true)
   console.log(`ARROW_STATE ${JSON.stringify(await callQa<HitFeedbackSnapshot>(page, 'hitFeedback.snapshot'))}`)
+  expect(frozen, 'no arrow left a tracer on a drawn frame').toBe(true)
   expect(await poseOf(page)).toEqual(stance)
   const withTracer = await captureWorld(page)
 

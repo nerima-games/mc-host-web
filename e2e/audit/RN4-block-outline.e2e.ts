@@ -87,7 +87,13 @@ test('the cracks grow while the block is mined and leave when the mining stops',
     const shift = (whole.data[offset + farthest]! - image.data[offset + farthest]!) * Math.sign(distance)
     return shift > Math.abs(distance) * STAGE_TWO_OPACITY / 2
   })
-  const stageOf = async (): Promise<number> => Number(await canvas.getAttribute('data-crack-stage'))
+  let lastObservedStage: number | undefined
+  const stageOf = async (): Promise<number> => {
+    const stage = Number(await canvas.getAttribute('data-crack-stage'))
+    if (stage !== lastObservedStage) console.log(`CRACK_STAGE_OBSERVATION ${stage}`)
+    lastObservedStage = stage
+    return stage
+  }
 
   await canvas.hover()
   await page.evaluate(() => {
