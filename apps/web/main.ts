@@ -210,6 +210,7 @@ import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoin
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostStartup } from './entrypoints/host-startup-errors'
 import { createHostQuit } from './entrypoints/host-quit'
+import { playAudioEvent } from './audio-runtime'
 import type { HostStorage } from './host-storage'
 import { createHostRespawn } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
@@ -1037,6 +1038,9 @@ const bootGame = async (
   // mc-compose is allowed to import mx-gameplay. Nothing here reaches past it.
   //
   const playerApi = world.player
+  const playEnchantCueAtPlayer = (): void => {
+    playAudioEvent(audio, { kind: 'enchant' }, { position: Effect.runSync(playerApi.pose).feetPosition })
+  }
   installHostAudioListener(adapters, playerApi)
   const inputApi = Context.get(inputContext, InputService)
   const hostGamepad = makeHostGamepadInput(inputApi, browserGamepadSource(navigator))
@@ -1316,6 +1320,7 @@ const bootGame = async (
       resetSimState,
       presentWeather,
       queueEndAudio,
+      playEnchantCueAtPlayer,
       audio,
       endDragonPosition,
       craftingStaleRetryLimit: CRAFTING_STALE_RETRY_LIMIT,
@@ -1593,6 +1598,7 @@ const bootGame = async (
     inventoryStorageSnapshot: world.inventory.storageSnapshot,
     updatePlayerStorage,
     getPlayerPose: () => playerApi.pose,
+    playEnchantCueAtPlayer,
     getPlayerDimension: () => playerApi.dimension,
     restorePlayerForDimension: (pose, dimension) => playerApi.restore(pose, dimension),
     notify: notifications.push,
