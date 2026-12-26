@@ -1,15 +1,17 @@
 import type { Dimension } from '@nerima-games/mc-kernel'
 
-type FenceContext = Pick<
-  WebGL2RenderingContext,
-  'fenceSync' | 'clientWaitSync' | 'deleteSync' | 'SYNC_GPU_COMMANDS_COMPLETE' | 'SYNC_FLUSH_COMMANDS_BIT' | 'TIMEOUT_EXPIRED'
->
+/**
+ * Frames drawn after the last chunk of the view is meshed. The browser holds a
+ * frame back while the GPU still works on the ones before it, so by then those
+ * chunks are on screen, first use of their shaders included. A WebGL fence does
+ * not serve here: Chromium can leave it unsignalled while another tab draws.
+ */
+const FRAMES_IN_FLIGHT = 2
 
 /**
  * How much of the first view is on screen, from 0 to 1. It is 1 only when every
- * chunk resident when the view began has been meshed and the GPU has finished
- * drawing them, first use of their shaders included. The browser holds the next
- * frames back until that work is done, and a held frame reads no input.
+ * chunk resident when the view began has been meshed and drawn. A held frame
+ * reads no input, so the player must not start before that.
  *
  * A change of dimension removes every mesh and queues the chunks of the new
  * one, so the wait starts again from the frames drawn by then.
@@ -19,37 +21,20 @@ type FenceContext = Pick<
  * frame draws nothing, so only drawn frames count.
  */
 export const createFirstView = (options: {
-  readonly context: FenceContext | null
   readonly dimension: () => Dimension
   readonly residentChunks: () => number
   readonly framesDrawn: () => number
   readonly chunksPerFrame: number
 }): (() => number) => {
-  const { context, dimension, residentChunks, framesDrawn, chunksPerFrame } = options
+  const { dimension, residentChunks, framesDrawn, chunksPerFrame } = options
   const viewFrom = (firstFrame: number) => ({
     dimension: dimension(),
     firstFrame,
-    framesNeeded: Math.max(1, Math.ceil(residentChunks() / chunksPerFrame)),
+    framesNeeded: Math.ceil(residentChunks() / chunksPerFrame) + FRAMES_IN_FLIGHT,
   })
   let view = viewFrom(0)
-  let fence: WebGLSync | null | undefined
   return () => {
-    if (view.dimension !== dimension()) {
-      view = viewFrom(framesDrawn())
-      if (fence !== undefined) context?.deleteSync(fence)
-      fence = undefined
-    }
-    const { firstFrame, framesNeeded } = view
-    const drawn = framesDrawn() - firstFrame
-    if (drawn < framesNeeded) return drawn / (framesNeeded + 1)
-    if (context === null || fence === null) return 1
-    fence ??= context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    // A lost context gives no fence, or a failed wait; neither may hold the player back.
-    if (fence !== null && context.clientWaitSync(fence, context.SYNC_FLUSH_COMMANDS_BIT, 0) === context.TIMEOUT_EXPIRED) {
-      return framesNeeded / (framesNeeded + 1)
-    }
-    context.deleteSync(fence)
-    fence = null
-    return 1
+    if (view.dimension !== dimension()) view = viewFrom(framesDrawn())
+    return Math.min(1, (framesDrawn() - view.firstFrame) / view.framesNeeded)
   }
 }

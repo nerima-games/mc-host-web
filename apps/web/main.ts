@@ -1998,7 +1998,6 @@ const bootGame = async (
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty(), saveCoordinator, dimensionContext: (dimension) => dimensionContexts.get(dimension) }) : []
   const hostFrame = createHostFrameState()
   const firstView = createFirstView({
-    context: canvas.getContext('webgl2'),
     dimension: () => currentChunkContext.dimension,
     residentChunks: () => Effect.runSync(currentChunkContext.worldgenChunkStore.loadedCoords).length,
     framesDrawn: hostFrame.framesTotal.get,

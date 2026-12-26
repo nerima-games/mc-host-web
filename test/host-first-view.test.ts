@@ -19,103 +19,57 @@ vi.mock('@nerima-games/mx-ui', async (importOriginal) => ({
 import { createHostLoading, startHostSessionDisplay } from '../apps/web/entrypoints/host-boot'
 import { createFirstView } from '../apps/web/entrypoints/host-first-view'
 
-const TIMEOUT_EXPIRED = 2
-const WAIT_FAILED = 3
-const CONDITION_SATISFIED = 4
-
 const overworld = () => 'overworld' as const
 
-const gpu = (options: { readonly fence?: WebGLSync | null } = {}) => {
-  const state = { status: TIMEOUT_EXPIRED, fences: 0, waits: 0, deleted: 0 }
-  const context = {
-    SYNC_GPU_COMMANDS_COMPLETE: 0,
-    SYNC_FLUSH_COMMANDS_BIT: 1,
-    TIMEOUT_EXPIRED,
-    fenceSync: () => {
-      state.fences += 1
-      return options.fence === undefined ? {} : options.fence
-    },
-    clientWaitSync: () => {
-      state.waits += 1
-      return state.status
-    },
-    deleteSync: () => { state.deleted += 1 },
-  } as unknown as WebGL2RenderingContext
-  return { state, context }
-}
-
 describe('first view', () => {
-  it('waits for every resident chunk to be meshed, then for the GPU', () => {
-    const { state, context } = gpu()
+  it('waits until every resident chunk is meshed and the frames in flight are drawn', () => {
     let frames = 0
-    const firstView = createFirstView({ context, dimension: overworld, residentChunks: () => 9, framesDrawn: () => frames, chunksPerFrame: 4 })
-    const afterFrame = (): number => {
+    const firstView = createFirstView({ dimension: overworld, residentChunks: () => 9, framesDrawn: () => frames, chunksPerFrame: 4 })
+    const shares = Array.from({ length: 7 }, () => {
+      const share = firstView()
       frames += 1
-      return firstView()
-    }
-    expect([firstView(), afterFrame(), afterFrame()]).toEqual([0, 1 / 4, 2 / 4])
-    expect(state.fences).toBe(0)
-    expect([afterFrame(), afterFrame()]).toEqual([3 / 4, 3 / 4])
-    expect(state).toMatchObject({ fences: 1, waits: 2, deleted: 0 })
-    state.status = CONDITION_SATISFIED
-    expect([afterFrame(), afterFrame()]).toEqual([1, 1])
-    expect(state).toMatchObject({ fences: 1, waits: 3, deleted: 1 })
+      return share
+    })
+    expect(shares).toEqual([0, 1 / 5, 2 / 5, 3 / 5, 4 / 5, 1, 1])
+  })
+
+  it('does not wait longer when more chunks load meanwhile', () => {
+    let residents = 9
+    const firstView = createFirstView({ dimension: overworld, residentChunks: () => residents, framesDrawn: () => 5, chunksPerFrame: 4 })
+    residents = 400
+    expect(firstView()).toBe(1)
   })
 
   it('does not advance while a paused game draws nothing', () => {
-    const { state, context } = gpu()
-    state.status = CONDITION_SATISFIED
-    const firstView = createFirstView({ context, dimension: overworld, residentChunks: () => 9, framesDrawn: () => 1, chunksPerFrame: 4 })
-    expect(Array.from({ length: 10 }, firstView)).toEqual(Array.from({ length: 10 }, () => 1 / 4))
-    expect(state.fences).toBe(0)
+    const firstView = createFirstView({ dimension: overworld, residentChunks: () => 9, framesDrawn: () => 1, chunksPerFrame: 4 })
+    expect(Array.from({ length: 10 }, firstView)).toEqual(Array.from({ length: 10 }, () => 1 / 5))
   })
 
   it('counts no frame drawn before a change of dimension that came before the first call', () => {
     let dimension: 'nether' | 'overworld' = 'nether'
-    const firstView = createFirstView({
-      context: null,
-      dimension: () => dimension,
-      residentChunks: () => 4,
-      framesDrawn: () => 1,
-      chunksPerFrame: 4,
-    })
+    const firstView = createFirstView({ dimension: () => dimension, residentChunks: () => 4, framesDrawn: () => 1, chunksPerFrame: 4 })
     dimension = 'overworld'
     expect(firstView()).toBe(0)
   })
 
   it.each([
-    ['before every chunk is meshed', 2, { fences: 0, deleted: 0 }],
-    ['while the GPU is still drawing', 3, { fences: 1, deleted: 1 }],
-  ])('starts again when the dimension changes %s', (_name, framesBefore, atChange) => {
-    const { state, context } = gpu()
+    ['before every chunk is meshed', 2],
+    ['while the last frames are in flight', 4],
+  ])('starts again when the dimension changes %s', (_name, framesBefore) => {
     let frames = 0
     let dimension: 'nether' | 'overworld' = 'nether'
     const residents = { nether: 9, overworld: 5 }
-    const firstView = createFirstView({
-      context,
-      dimension: () => dimension,
-      residentChunks: () => residents[dimension],
-      framesDrawn: () => frames,
-      chunksPerFrame: 4,
-    })
-    const afterFrame = (): number => {
-      frames += 1
-      return firstView()
-    }
+    const firstView = createFirstView({ dimension: () => dimension, residentChunks: () => residents[dimension], framesDrawn: () => frames, chunksPerFrame: 4 })
     firstView()
-    for (let frame = 0; frame < framesBefore; frame += 1) afterFrame()
+    frames = framesBefore
+    expect(firstView()).toBe(framesBefore / 5)
 
     dimension = 'overworld'
-    state.status = CONDITION_SATISFIED
     expect(firstView()).toBe(0)
-    expect(state).toMatchObject(atChange)
-    expect(afterFrame()).toBe(1 / 3)
-    expect(state).toMatchObject(atChange)
-    state.status = TIMEOUT_EXPIRED
-    expect(afterFrame()).toBe(2 / 3)
-    expect(state.fences).toBe(atChange.fences + 1)
-    state.status = CONDITION_SATISFIED
-    expect(afterFrame()).toBe(1)
+    frames += 3
+    expect(firstView()).toBe(3 / 4)
+    frames += 1
+    expect(firstView()).toBe(1)
   })
 
   it('counts enough frames for each waiting chunk, even while one is edited every frame', () => {
@@ -123,7 +77,7 @@ describe('first view', () => {
     const queue = Result.getOrThrow(makeBudgetedDirtySource({ drain: Effect.succeed({ changed: [], removed: [] }) }, 4))
     queue.enqueue({ changed: chunks, removed: [] })
     let frames = 0
-    const firstView = createFirstView({ context: null, dimension: overworld, residentChunks: () => chunks.length, framesDrawn: () => frames, chunksPerFrame: 4 })
+    const firstView = createFirstView({ dimension: overworld, residentChunks: () => chunks.length, framesDrawn: () => frames, chunksPerFrame: 4 })
     const drawn = new Set<number>()
     do {
       for (const chunk of Effect.runSync(queue.drain).changed) drawn.add(chunk.cx)
@@ -131,18 +85,6 @@ describe('first view', () => {
       frames += 1
     } while (firstView() < 1)
     expect(drawn.size).toBe(9)
-  })
-
-  it.each([
-    ['there is no WebGL2 context', () => null],
-    ['a lost context gives no fence', () => gpu({ fence: null }).context],
-    ['waiting for the fence fails', () => {
-      const failing = gpu()
-      failing.state.status = WAIT_FAILED
-      return failing.context
-    }],
-  ])('does not hold the player back when %s', (_name, context) => {
-    expect(createFirstView({ context: context(), dimension: overworld, residentChunks: () => 0, framesDrawn: () => 1, chunksPerFrame: 4 })()).toBe(1)
   })
 })
 
