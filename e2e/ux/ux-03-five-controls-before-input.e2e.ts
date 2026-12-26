@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { openFixture } from '../helpers/open-fixture'
 import { startWorld as startCreativeWorld } from '../helpers/world'
+import { startGameSession } from '../helpers/session'
 
 // docs/ux/50 section 2, UX#3: with no input at all, five operations are visible
 // (docs/ux/20 S05: look, walk, dig, inventory, pause).
@@ -58,4 +59,17 @@ test('the old guide dismissal does not complete the creative first steps', async
   await page.addInitScript(() => { localStorage.setItem('tsumiki-lands:quick-controls-dismissed', 'true') })
   await startCreativeWorld(page, 'guide-creative')
   await expect(page.locator('[data-mx-ui="S05"]:visible [role="checkbox"]')).toHaveCount(5)
+})
+
+test('the guide reflects a changed movement binding', async ({ page }) => {
+  await startGameSession(page, 'guide-bindings')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  const keys = page.getByTestId('row-S05-move').locator('kbd')
+  await expect(keys).toContainText('W')
+  await page.keyboard.press('Escape')
+  await page.getByTestId('options-button').click()
+  await page.locator('[data-binding-action="moveForward"]').click()
+  await page.keyboard.press('KeyP')
+  await expect(page.locator('[data-binding-action="moveForward"]')).toHaveText('KeyP')
+  await expect(keys).toContainText('P')
 })
