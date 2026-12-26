@@ -325,16 +325,26 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let generated: string[] = []
   let canGather = false
 
+  /** Escape does not pause a dead player, so a death on the way here starts again from the respawn. */
+  const pauseAlive = async (): Promise<void> => {
+    const paused = async (): Promise<boolean> => await page.locator('body').getAttribute('data-session-paused') === 'true'
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await resume(page)
+      // Comparing two empty inventories would show nothing about saving.
+      if (canGather) await gather(page)
+      await page.waitForTimeout(2_000)
+      await page.keyboard.press('Escape')
+      await expect.poll(async () => await paused() || (await observe<Snapshot>(page, 'gameplay.snapshot')).dead, 'Escape pauses a living player').toBe(true)
+      if (await paused()) return
+    }
+    throw new Error('the player died before each of three saves')
+  }
+
   /** Returns the state the next operation is compared with. */
   const saveAndReload = async (): Promise<Snapshot> => {
     doing = 'save and reload'
-    await resume(page)
-    // Comparing two empty inventories would show nothing about saving.
-    if (canGather) await gather(page)
-    await page.waitForTimeout(2_000)
     // Paused, so nothing moves on between the flush and the reading it is compared with.
-    await page.keyboard.press('Escape')
-    await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
+    await pauseAlive()
     await callQa(page, 'persistence.flush')
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
     const saved = await observe<Snapshot>(page, 'gameplay.snapshot')
