@@ -17,6 +17,7 @@ const NEW_SHIELD_COMPONENTS: Stored = {
   repairCost: 0,
   rarity: 'common',
 }
+const OLD_SHIELD_STACK_SIZE = 64
 const SHULKER_BOX_CAPACITY = 27
 const ROSTER_DIMENSIONS = ['overworld', 'nether', 'end'] as const
 
@@ -24,26 +25,51 @@ const StoredRecord = Schema.Record(Schema.String, Schema.Unknown)
 const withRest = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.StructWithRest(Schema.Struct(fields), [StoredRecord] as const)
 
-const RosterSchema = withRest({ entities: Schema.Array(Schema.Unknown), nextSerial: Schema.Finite })
+const storedRecord = (value: unknown): Stored | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Stored : undefined
+
+const isOldShieldCount = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: OLD_SHIELD_STACK_SIZE })))
+
+const hasPossibleCount = (stack: Stored | undefined): boolean =>
+  stack?.['item'] !== SHIELD || isOldShieldCount(stack['count'])
+
+/** Whether a stack, and every stack in the shulker box it may be, holds a possible number of shields. */
+const holdsPossibleShields = (stack: Stored | undefined, components: unknown): boolean => {
+  const contents = storedRecord(components)?.['container']
+  return hasPossibleCount(stack)
+    && (!Array.isArray(contents)
+      || contents.every((entry: unknown) => hasPossibleCount(storedRecord(storedRecord(entry)?.['item']))))
+}
+
+const IMPOSSIBLE_COUNT = `a stack of shields must hold 1 to ${String(OLD_SHIELD_STACK_SIZE)}`
+
+const StoredSlot = Schema.Unknown.check(Schema.makeFilter((slot) => {
+  const stack = storedRecord(slot)
+  return holdsPossibleShields(stack, stack?.['components']) ? undefined : IMPOSSIBLE_COUNT
+}))
+
+const StoredEntity = Schema.Unknown.check(Schema.makeFilter((entity) => {
+  const drop = storedRecord(storedRecord(entity)?.['behaviour'])
+  return drop?.['_tag'] !== 'DroppedItem' || holdsPossibleShields(drop, drop['itemComponents']) ? undefined : IMPOSSIBLE_COUNT
+}))
+
+const RosterSchema = withRest({ entities: Schema.Array(StoredEntity), nextSerial: Schema.Finite })
 
 const HeadSchema = withRest({
   state: withRest({
     dimension: Schema.Literals(ROSTER_DIMENSIONS),
     player: withRest({ feetPosition: Schema.Struct({ x: Schema.Finite, y: Schema.Finite, z: Schema.Finite }) }),
     storage: withRest({
-      inventory: withRest({ slots: Schema.Array(Schema.Unknown) }),
+      inventory: withRest({ slots: Schema.Array(StoredSlot) }),
       inventoryDurability: Schema.Array(Schema.Unknown),
     }),
     containerStorage: withRest({
-      containers: Schema.Array(withRest({ id: Schema.String, slots: Schema.Array(Schema.Unknown) })),
+      containers: Schema.Array(withRest({ id: Schema.String, slots: Schema.Array(StoredSlot) })),
     }),
     entities: withRest({ overworld: RosterSchema, nether: RosterSchema, end: RosterSchema }),
     workstations: Schema.optionalKey(withRest({ customNames: Schema.Record(Schema.String, Schema.String) })),
   }),
 })
-
-const storedRecord = (value: unknown): Stored | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Stored : undefined
 
 const singleShieldComponents = (components: unknown): unknown => {
   const recorded = storedRecord(components)
@@ -55,7 +81,7 @@ const singleShieldComponents = (components: unknown): unknown => {
 /** The shields of one stack as stacks of one, or `undefined` for anything else. */
 const singleShields = (stack: Stored): ReadonlyArray<Stored> | undefined => {
   const count = stack['count']
-  if (stack['item'] !== SHIELD || typeof count !== 'number' || !Number.isInteger(count) || count < 1) return undefined
+  if (stack['item'] !== SHIELD || !isOldShieldCount(count)) return undefined
   const single = { ...stack, count: 1, components: singleShieldComponents(stack['components']) }
   return Array.from({ length: count }, () => single)
 }

@@ -56,6 +56,9 @@ const box = (contents: ReadonlyArray<Readonly<{ slot: number; item: unknown }>>)
 const fullBox = (first: unknown) =>
   box(Array.from({ length: 27 }, (_, slot) => ({ slot, item: slot === 0 ? first : stone })))
 
+const dropped = (stack: object) =>
+  ({ id: 'e:7', kind: 'dropped_item', feetPosition: FEET, healthPoints: 1, behaviour: { _tag: 'DroppedItem', enchantments: [], elapsedSecs: 0, ...stack } })
+
 describe('migrateStackedShields', () => {
   it('spreads a carried stack over the empty slots, each at full durability', () => {
     const { storage, entities } = migrated({ inventory: { 0: stone, 1: shield(3), 2: stone } })
@@ -159,6 +162,35 @@ describe('migrateStackedShields', () => {
     const payload = saved({ inventory: { 0: stone, 4: box([{ slot: 0, item: stone }]) }, chest: { 3: stone }, customNames: { 0: 'Rock' } })
 
     expect(Result.getOrThrow(migrateStackedShields(payload))).toEqual(payload)
+  })
+
+  describe.each<[string, (stack: object) => Saved]>([
+    ['the inventory', (stack) => ({ inventory: { 3: stack } })],
+    ['a chest', (stack) => ({ chest: { 3: stack } })],
+    ['a carried shulker box', (stack) => ({ inventory: { 3: box([{ slot: 5, item: stack }]) } })],
+    ['a shulker box in a chest', (stack) => ({ chest: { 3: box([{ slot: 5, item: stack }]) } })],
+    ['the ground', (stack) => ({ drops: [dropped(stack)] })],
+    ['a shulker box on the ground', (stack) => ({
+      drops: [dropped({ item: 'shulker_box', count: 1, itemComponents: box([{ slot: 5, item: stack }]).components })],
+    })],
+  ])('shields in %s', (_place, holding) => {
+    it.each([1, 64])('are split when there are %d', (count) => {
+      expect(Result.isSuccess(migrateStackedShields(saved(holding({ item: 'shield', count }))))).toBe(true)
+    })
+
+    it.each([
+      ['65', { count: 65 }],
+      ['2 ** 32', { count: 2 ** 32 }],
+      ['0', { count: 0 }],
+      ['-1', { count: -1 }],
+      ['1.5', { count: 1.5 }],
+      ['NaN', { count: Number.NaN }],
+      ['a string', { count: '2' }],
+      ['null', { count: null }],
+      ['missing', {}],
+    ])('fail the migration when their count is %s', (_name, stored) => {
+      expect(Result.isFailure(migrateStackedShields(saved(holding({ item: 'shield', ...stored }))))).toBe(true)
+    })
   })
 
   it('fails on a head that is not a session', () => {

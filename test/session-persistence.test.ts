@@ -1994,6 +1994,31 @@ describe('session persistence', () => {
       }).pipe(Effect.provide(storage.layer))
     })
 
+    it.effect.each([0, 1, 2, 3, 4, 5, 6, 7, 8])('stays as it was when its shield stack #%d holds 65', (changed) => {
+      const storage = controlledStorage()
+      const store = (count: number): void => {
+        let seen = 0
+        const text = fixtureEnvelopeText(`session-v${String(version)}-shields-envelope.json`)
+          .replace(/"item":"shield","count":\d+/g, (stack) => seen++ === changed ? `"item":"shield","count":${count}` : stack)
+        expect(seen).toBe(9)
+        const { format, payload } = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(text))
+        expect(shieldCounts(payload)).toContain(count)
+        storage.setEnvelope(headKey, { format, version, payload })
+      }
+      return Effect.gen(function* () {
+        store(64)
+        assert(Option.getOrThrow(yield* openSession(sessionId))._tag === 'Live')
+
+        store(65)
+        const before = storage.envelope(headKey)
+        yield* loadFailureOf(sessionId)
+        expect((yield* listSessionEntries()).sessions).toEqual([])
+        expect(storage.mutationCount).toBe(0)
+        expect(storage.keys).toEqual([headKey])
+        expect(storage.envelope(headKey)).toBe(before)
+      }).pipe(Effect.provide(storage.layer))
+    })
+
     it.effect('stays as it was when the migrated save cannot be written', () => {
       const storage = controlledStorage()
       storage.setEnvelope(headKey, fixture())
