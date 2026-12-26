@@ -44,7 +44,7 @@ type Snapshot = {
   readonly containerStorage: unknown
   /** Every item a mob has dropped since the page was opened or the player last respawned. */
   readonly mobDrops: ReadonlyArray<{ readonly item: string; readonly count: number }>
-  readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
+  readonly entities: ReadonlyArray<{ readonly kind?: string; readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
 }
 
 type Terrain = {
@@ -343,6 +343,40 @@ const digNearby = async (page: Page): Promise<Dug | undefined> => {
   return dug
 }
 
+const HOSTILE: ReadonlySet<string> = new Set(['creeper', 'drowned', 'skeleton', 'spider', 'witch', 'zombie', 'zombie_villager'])
+const SAFE_DISTANCE = 12
+const STRIDE_MS = 800
+
+/**
+ * Walks away from the monsters nearby, which is faster than any that chase on foot, for at most
+ * `strides`. At night they gather where the player respawns and kill within seconds.
+ */
+const leaveMonsters = async (page: Page, strides: number): Promise<void> => {
+  let turn = 0
+  let last: Position | undefined
+  try {
+    for (let stride = 0; stride < strides; stride += 1) {
+      const { pose: { feetPosition: here }, entities, dead } = await observe<Snapshot>(page, 'gameplay.snapshot')
+      const near = entities.filter(({ kind, feetPosition }) => kind !== undefined && HOSTILE.has(kind) && horizontalDistance(here, feetPosition) < SAFE_DISTANCE)
+      if (dead || near.length === 0) return
+      // A bank or a wall stops the way straight ahead: go on along it.
+      if (last !== undefined && horizontalDistance(last, here) < 0.5) turn += Math.PI / 2
+      last = here
+      const away = near.reduce((sum, { feetPosition: { x, z } }) => {
+        const weight = 1 / Math.max(0.01, (here.x - x) ** 2 + (here.z - z) ** 2)
+        return { x: sum.x + (here.x - x) * weight, z: sum.z + (here.z - z) * weight }
+      }, { x: 0, z: 0 })
+      await lookAt(page, anglesTo(here, { x: here.x + away.x, y: here.y, z: here.z + away.z }).yaw + turn, 0)
+      await page.keyboard.down('KeyW')
+      await page.keyboard.down('Space')
+      await page.waitForTimeout(STRIDE_MS)
+    }
+  } finally {
+    await page.keyboard.up('Space')
+    await page.keyboard.up('KeyW')
+  }
+}
+
 const isDead = async (page: Page): Promise<boolean> => (await observe<Snapshot>(page, 'gameplay.snapshot')).dead
 
 const carries = async (page: Page): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
@@ -484,6 +518,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     let dug: Dug | undefined
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
+        await leaveMonsters(page, 12)
         const latest = await digNearby(page)
         if (latest === undefined) break
         dugColumns.add(latest.column)
@@ -512,6 +547,13 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
       const { alive, dug } = await dig(canGather)
       if (!alive) continue
       await page.waitForTimeout(2_000)
+      try {
+        // Few enough strides to keep the dug column among those read around the player.
+        await leaveMonsters(page, 3)
+      } catch (error) {
+        if (!(await isDead(page))) throw error
+        continue
+      }
       await page.keyboard.press('Escape')
       await expect.poll(async () => await paused() || await isDead(page), 'Escape pauses a living player').toBe(true)
       if (await paused()) return dug
