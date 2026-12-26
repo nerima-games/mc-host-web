@@ -202,7 +202,7 @@ import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa
 import { makeRedstoneNamespace } from './qa-redstone'
 import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
-import { createPlayerStorageUpdate } from './entrypoints/host-player-storage'
+import { createPlayerSlotCount, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostAchievements } from './entrypoints/host-achievements'
 import { createHostLevelUps } from './entrypoints/host-level-ups'
@@ -227,6 +227,7 @@ import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
+import { createHostNetworkVehicles, portalUseOnFoot } from './entrypoints/host-network-vehicles'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
 import { createHostPhysics, resetHostSimState } from './entrypoints/host-physics'
 import { createHostEnvironmentalContacts } from './entrypoints/host-environmental-contacts'
@@ -1173,6 +1174,7 @@ const bootGame = async (
   } = multiplayerConnection
   let authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
   const multiplayerEntities = new Map<string, AuthoritativeEntityState>()
+  const thrownDrops = new Map<string, number>()
   type MultiplayerInventorySelection = Readonly<{
     source: number
     remaining: number
@@ -1264,6 +1266,7 @@ const bootGame = async (
       get authoritativeLightning() { return authoritativeLightning },
       set authoritativeLightning(value) { authoritativeLightning = value },
       get multiplayerEntities() { return multiplayerEntities },
+      thrownDrops,
       get multiplayerInventorySelection() { return multiplayerInventorySelection },
       set multiplayerInventorySelection(value) { multiplayerInventorySelection = value },
       get queuedPlayerDamages() { return queuedPlayerDamages },
@@ -1293,8 +1296,10 @@ const bootGame = async (
     },
     services: {
       deferToFrameBoundary,
+      ticksTotal: () => hostFrame.ticksTotal.get(),
       world,
       updatePlayerStorage,
+      playerSlotCount: createPlayerSlotCount(world.inventory),
       gameplayState,
       gameplayCommit,
       playerApi,
@@ -1353,6 +1358,7 @@ const bootGame = async (
     sendToggleLeverCommand,
     sendInventoryCommand,
     sendInventorySelection,
+    sendItemThrow,
     sendVillagerTradeCommand,
     sendEntityCommand,
     sendFacilityCommand,
@@ -1367,6 +1373,12 @@ const bootGame = async (
     drainEnchantingInbound,
     requestIdFor,
   } = multiplayerClientApi
+  const networkVehicles = createHostNetworkVehicles({
+    entities: multiplayerEntities,
+    player: () => multiplayer?.query.player,
+    sendEntityCommand,
+  })
+  const enterPortal = portalUseOnFoot(networkVehicles, sendPortalUseCommand)
 
   const services = makeHostServiceContext({
     time,
@@ -1413,7 +1425,7 @@ const bootGame = async (
         },
         getVehicleControls: hostVehicle.vehicleControls.get,
         multiplayer,
-        sendPortalUseCommand,
+        sendPortalUseCommand: enterPortal,
         isCreativeMode,
   }, failBoot)
   if (composed === undefined) return
@@ -2232,6 +2244,7 @@ const bootGame = async (
       blockTypeOfId,
       mountedVehicleId: hostVehicle.mountedVehicleId.get,
       vehicleById,
+      networkVehicle: networkVehicles.ridden,
       advanceSwimming: advancePlayerSwimmingRuntime,
       presentSwimmingState,
       simPhysicsConfig,
@@ -2303,6 +2316,7 @@ const bootGame = async (
       activeVillagerId: () => activeVillagerId,
       sendVitalsCommand,
       multiplayerEntities,
+      thrownDrops,
       dimensionContexts,
       pendingBlockBreakConfirmations,
       pendingMiningToolDamage,
@@ -2315,6 +2329,7 @@ const bootGame = async (
       renderTradeUi,
       enqueueMultiplayerPlayerMove,
       sendEntityCommand,
+      sendItemThrow,
       applyPortalTravels,
       applyEndPortalTravels,
       applyPlayerDamage,
@@ -2408,12 +2423,13 @@ const bootGame = async (
         playerSettings: () => playerSettingsWrites.applied,
         vehicleService,
         vehicleList,
+        networkVehicles,
         touchAvailable,
         localVehicleOccupant,
         replaceVehicle,
         multiplayerClient: {
           sendVitalsCommand,
-          sendPortalUseCommand,
+          sendPortalUseCommand: enterPortal,
           sendToggleLeverCommand,
           sendEntityCommand,
           sendFacilityCommand,

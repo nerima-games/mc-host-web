@@ -5,8 +5,55 @@ import { advance, floor, press, seenPlayer, snapshot, withServer, Y, type Player
 const SYNC_MS = 30_000
 const WALK_MS = 240_000
 
+export const traceLook = async (page: Page, label: string): Promise<void> => {
+  page.on('console', (message) => {
+    if (message.text().startsWith('[look-observation]')) console.log(label, message.text())
+  })
+  await page.evaluate(() => {
+    let count = 0
+    console.info('[look-observation]', JSON.stringify({
+      pointerLock: document.pointerLockElement?.id ?? null,
+      focus: document.hasFocus(),
+      paused: document.body.getAttribute('data-session-paused'),
+    }))
+    document.addEventListener('mousemove', (event) => {
+      if (count++ >= 40) return
+      console.info('[look-observation]', JSON.stringify({
+        movementX: event.movementX,
+        movementY: event.movementY,
+        trusted: event.isTrusted,
+        target: (event.target as Element | null)?.id,
+        pointerLock: document.pointerLockElement?.id ?? null,
+        focus: document.hasFocus(),
+        paused: document.body.getAttribute('data-session-paused'),
+      }))
+      if (count === 1 || count === 40) {
+        const qa = window.__NERIMA_GAMES_QA__
+        if (qa !== undefined) {
+          void qa.dispatch('pointer', 'state', null).then((state) => {
+            console.info('[look-observation]', JSON.stringify({ uiPointerState: state }))
+          })
+        }
+      }
+    }, true)
+  })
+}
+
+const tracedPages = new WeakSet<Page>()
 const strike = async (page: Page, target: { x: number; y: number; z: number }): Promise<void> => {
+  if (!tracedPages.has(page)) {
+    await traceLook(page, 'pvp')
+    tracedPages.add(page)
+  }
   await page.bringToFront()
+  await page.evaluate(() => {
+    console.info('[look-observation]', JSON.stringify({
+      stage: 'before-press',
+      pointerLock: document.pointerLockElement?.id ?? null,
+      focus: document.hasFocus(),
+      paused: document.body.getAttribute('data-session-paused'),
+    }))
+  })
   await press(page, target, 'left')
 }
 
@@ -19,7 +66,18 @@ const observeAttacks = async (page: Page, attacks: string[]): Promise<void> => {
       if (tag === 'PlayerAttackCommand' || tag === 'EntityAttackCommand') attacks.push(tag)
       upstream.send(data)
     })
-    upstream.onMessage((data) => { client.send(data) })
+    upstream.onMessage((data) => {
+      try {
+        const frame = JSON.parse(String(data)) as { readonly _tag?: string; readonly message?: { readonly _tag?: string; readonly entities?: ReadonlyArray<{ readonly entityId?: string }> }; readonly entities?: ReadonlyArray<{ readonly entityId?: string }> }
+        const message = frame.message ?? frame
+        if (message._tag === 'AuthoritativeSnapshot') {
+          console.log('[entity-observation]', JSON.stringify({ ids: message.entities?.map((entity) => entity.entityId) }))
+        }
+      } catch {
+        console.log('[entity-observation] non-JSON frame')
+      }
+      client.send(data)
+    })
   })
 }
 
@@ -95,6 +153,7 @@ export const mobInFrontOfPlayer = async (browser: Browser): Promise<void> => {
 }
 
 export const playerBehindBlock = async (browser: Browser): Promise<void> => {
+  const attacks: string[] = []
   await withServer(browser, {
     players: {
       alice: { at: { x: 8.5, y: Y, z: 10.5 }, item: { item: 'iron_sword', count: 1 } },
@@ -108,5 +167,6 @@ export const playerBehindBlock = async (browser: Browser): Promise<void> => {
     await strike(alice!.page, { x: target.x, y: target.y + 1, z: target.z })
     await advance(alice!.page, 1)
     expect((await snapshot(bob!.page)).vitals.healthPoints).toBe(before)
-  })
+    expect(attacks).toEqual([])
+  }, { alice: (page) => observeAttacks(page, attacks) })
 }

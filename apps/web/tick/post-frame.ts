@@ -40,6 +40,7 @@ export const runTickPostFrame = (
   const state = context.state
   const {
     multiplayerEntities,
+    thrownDrops,
     dimensionContexts,
     pendingBlockBreakConfirmations,
     pendingMiningToolDamage,
@@ -62,6 +63,7 @@ export const runTickPostFrame = (
     renderTradeUi,
     enqueueMultiplayerPlayerMove,
     sendEntityCommand,
+    sendItemThrow,
     applyPortalTravels,
     applyEndPortalTravels,
     notify,
@@ -237,6 +239,7 @@ export const runTickPostFrame = (
         const dy = entity.at.y - playerPosition.y
         const dz = entity.at.z - playerPosition.z
         if (dx * dx + dy * dy + dz * dz > 1.5 * 1.5) continue
+        if (!isDroppedItemPickupEligible(ticksTotal, thrownDrops.get(entity.entityId))) continue
         sendEntityCommand({ _tag: 'EntityPickupCommand', entityId: entity.entityId })
       }
     } else for (const entity of Effect.runSync(world.entities.entities)) {
@@ -526,7 +529,9 @@ export const runTickPostFrame = (
     }
 
     // After the pending mining wear, so a tool is worn before it leaves the inventory.
-    if (frame.dropRequest !== undefined) {
+    if (frame.dropRequest !== undefined && multiplayer !== undefined) {
+      sendItemThrow(h5aState.selectedHotbarIndex.get(), frame.dropRequest)
+    } else if (frame.dropRequest !== undefined) {
       const thrown = yield* throwSelectedItem({
         slotIndex: h5aState.selectedHotbarIndex.get(),
         storage: yield* world.inventory.storageSnapshot,
@@ -1170,7 +1175,7 @@ export const runTickPostFrame = (
 
     // Resolve click rays from the authoritative post-simulation pose. Requests
     // enter gameplay's inbox and are consumed by the next frame.
-    if (!deadAfterFrame && !dimensionChanged && attackHeld) {
+    if (!deadAfterFrame && !dimensionChanged && (attackHeld || (multiplayer !== undefined && attackTriggered))) {
       if (primaryAttackGestureConsumed) {
         miningProgress = null
       } else {
@@ -1232,13 +1237,21 @@ export const runTickPostFrame = (
           if (attackTriggered) {
             if (networkTarget.kind === 'player') {
               const player = players[Number(networkTarget.hit.id)]
-              if (player !== undefined) sendEntityCommand({ _tag: 'PlayerAttackCommand', target: player[0], heldSlot: selectedSlotIndex })
+              if (player !== undefined) {
+                yield* tireFromAttacks(1)
+                sendEntityCommand({ _tag: 'PlayerAttackCommand', target: player[0], heldSlot: selectedSlotIndex })
+              }
             } else {
               const entity = living[Number(networkTarget.hit.id)]
-              if (entity !== undefined) sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: entity.entityId, heldSlot: selectedSlotIndex })
+              if (entity !== undefined) {
+                yield* tireFromAttacks(1)
+                sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: entity.entityId, heldSlot: selectedSlotIndex })
+              }
             }
             primaryAttackGestureConsumed = true
           }
+        } else if (!attackHeld) {
+          miningProgress = null
         } else if (vehicle !== undefined) {
           miningProgress = null
           if (attackTriggered) {

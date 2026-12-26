@@ -152,6 +152,7 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
     },
     mountedVehicleId: () => mountedVehicleId,
     vehicleById: (id) => vehicle !== undefined && String(vehicle.id) === id ? vehicle : undefined,
+    networkVehicle: () => undefined,
     playerApi: {
       pose: Effect.succeed(pose),
       dimension: Effect.succeed('overworld'),
@@ -819,6 +820,20 @@ describe('tick player movement branches', () => {
     expect(Effect.runSync(Ref.get(harness.simState.movementIntent))).toEqual({ forward: 0, strafe: 0 })
     expect(Effect.runSync(Ref.get(harness.simState.jumpIntent))).toBe(false)
     expect(Option.isNone(Effect.runSync(Ref.get(harness.simState.physicsConfig)))).toBe(true)
+  })
+
+  it('keeps the rider of a server vehicle at the position the server last sent', async () => {
+    const harness = await makeHarness()
+    let at = position(PositionAxis(0), PositionAxis(64), PositionAxis(0))
+    harness.setFrameRunner(() => {
+      at = position(PositionAxis(4.5), PositionAxis(66), PositionAxis(-3.25))
+      return Effect.void
+    })
+
+    runTickPlayerMovement({ ...harness.context, networkVehicle: () => ({ id: 'boat', position: at }) }, makeFrame())
+
+    expect(harness.moveToCalls).toEqual([{ x: 4.5, y: 66, z: -3.25 }])
+    expect(Effect.runSync(Ref.get(harness.simState.movementIntent))).toEqual({ forward: 0, strafe: 0 })
   })
 
   it('despawns a dropped item at its fixed lifetime and removes metadata', async () => {
