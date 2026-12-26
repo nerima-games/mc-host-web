@@ -145,7 +145,7 @@ const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectile
       const records = owner === 'withers' ? state.wither.withers : owner === 'witherSkulls' ? state.wither.skulls : state[owner]
       const record = records.find((candidate) =>
         candidate.id.startsWith(prefix) && !ids.includes(candidate.id)
-        && (item === undefined || ('kind' in candidate && candidate.kind === 'dropped_item' && candidate.item === item))
+        && (item === undefined || ('kind' in candidate && candidate.kind === 'dropped_item' && 'item' in candidate && candidate.item === item))
         && (kind === undefined || ('kind' in candidate && candidate.kind === kind) || ('type' in candidate && candidate.type === kind)),
       )
       if (record !== undefined) return record
