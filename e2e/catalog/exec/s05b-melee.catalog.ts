@@ -82,6 +82,8 @@ const open = async (page: Page, kind: string, room: Room, weapons: ReadonlyArray
       feetPosition: { x: 8.5, y: FLOOR_Y + 1, z: PLAYER_Z },
       ticks: 0,
       vitals: { healthPoints: EntityHealthPoints(20), hungerPoints: HungerPoints(20) },
+      // A quarter of a witch's close throws are Weakness, which cuts melee damage. No potion affects a creative player.
+      ...(kind === 'witch' ? { mode: 'creative' as const } : {}),
       equipment: { head: piece('helmet'), chest: piece('chestplate'), legs: piece('leggings'), feet: piece('boots') },
       mobs: [{ id: MOB_ID, kind, feetPosition: { x: 8.5, y: FLOOR_Y + 1, z: room.mobZ }, healthPoints: MOB_HEALTH }],
     },
