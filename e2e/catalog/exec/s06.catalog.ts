@@ -26,6 +26,7 @@ type Snapshot = {
   readonly eyesOfEnder: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
   readonly vehicles: ReadonlyArray<{ readonly id: string; readonly type: string; readonly dimension: string }>
   readonly ownerTnt: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
+  readonly itemUse: unknown
   readonly wither: { readonly withers: ReadonlyArray<{ readonly id: string }> }
   readonly entities: ReadonlyArray<{
     readonly id: string
@@ -295,7 +296,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     await page.mouse.down({ button: 'right' })
     await page.mouse.up({ button: 'right' })
     const observed = await watched
-    if (observed === undefined) throw new Error(`未確認: igniting the block did not reveal a new ${type}`)
+    if (observed === undefined) throw new Error(`未確認: igniting the block did not reveal a new ${type}; itemUse=${JSON.stringify((await snapshot(page)).itemUse)}`)
     await test.info().attach(`${type}-spawn.json`, {
       body: JSON.stringify({ kind: type, input: 'ignite TNT block', preparation: 'F01 with TNT block and flint and steel', owner: 'gameplay.snapshot.ownerTnt', route: 'mx-gameplay@0.24.0:dist/stages/interactions-stage.js:4524; mc-sim@0.20.1:dist/domain/primed-tnt.js:10', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
       contentType: 'application/json',
