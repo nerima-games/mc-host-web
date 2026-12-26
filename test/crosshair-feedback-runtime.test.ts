@@ -35,6 +35,24 @@ describe('crosshair feedback selection', () => {
 })
 
 describe('crosshair feedback runtime', () => {
+  it('updates the damage direction when the player turns during the feedback', () => {
+    const dom = createOverlayDom()
+    let yawRadians = 0
+    const runtime = createCrosshairFeedbackRuntime({
+      document: dom.factory,
+      parent: dom.parent,
+      language: () => 'en',
+      pose: () => ({ feetPosition: { x: 0, z: 0 }, yawRadians }),
+    })
+    runtime.playerHurt('front', { x: 0, z: -5 })
+    runtime.frame(0.1)
+    expect(runtime.damageDirection()).toBe('front')
+    yawRadians = Math.PI / 2
+    runtime.frame(0.1)
+    expect(runtime.damageDirection()).toBe('right')
+    runtime.dispose()
+  })
+
   it('shows fall damage without a directional edge and clears it after 0.6 seconds', () => {
     const dom = createOverlayDom()
     const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })

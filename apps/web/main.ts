@@ -764,6 +764,7 @@ const bootGame = async (
     document,
     parent: hudParent,
     language: () => playerSettingsWrites.applied.language,
+    pose: () => Effect.runSync(world.player.pose),
   })
   const hitFeedback = Effect.runSync(createHitFeedback({
     crosshairFeedback,

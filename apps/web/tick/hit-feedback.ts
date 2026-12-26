@@ -38,7 +38,7 @@ export type HitFeedbackSnapshot = Readonly<{
 /** What the simulation tick reports; everything else runs once per render frame. */
 export type HitFeedbackSink = Readonly<{
   observe: (event: DomainEvent) => void
-  playerHurt: (direction: DamageDirection) => void
+  playerHurt: (direction: DamageDirection, source?: Readonly<{ x: number; z: number }>) => void
   playerFell: (amount: number) => void
 }>
 
@@ -177,7 +177,7 @@ export const createHitFeedback = (deps: {
 
   return {
     observe,
-    playerHurt: (direction) => { deps.crosshairFeedback.playerHurt(direction) },
+    playerHurt: (direction, source) => { deps.crosshairFeedback.playerHurt(direction, source) },
     playerFell: (amount) => { deps.crosshairFeedback.playerFell(amount) },
     observeBus: (bus) => ({
       ...bus,

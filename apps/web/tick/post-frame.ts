@@ -552,7 +552,7 @@ export const runTickPostFrame = (
     // go through the host's own armour rules.
     for (const event of playerDamages) {
       if ((event._tag === 'HostileContact' || event._tag === 'Explosion') && event.damage.amount > 0) {
-        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at))
+        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at), event.at)
       }
       if (event._tag === 'HostileContact' && event.damage.amount > 0 && multiplayer === undefined && !dead) {
         state.lastDamageDetail.set({ deathMob: event.kind })
@@ -844,10 +844,11 @@ export const runTickPostFrame = (
         if (impact.hit.kind === 'entity' && impact.hit.entityId === 'player') {
           if (impact.shooterId === 'player' || isCreativeMode) continue
           const { feetPosition, yawRadians } = postFramePose
-          hitFeedback.playerHurt(damageDirection({ feetPosition, yawRadians }, {
+          const source = {
             x: feetPosition.x - impact.velocity.x,
             z: feetPosition.z - impact.velocity.z,
-          }))
+          }
+          hitFeedback.playerHurt(damageDirection({ feetPosition, yawRadians }, source), source)
           applyPlayerDamage({ amount: impact.damage, cause: 'projectile' })
           markSessionDirty()
           continue

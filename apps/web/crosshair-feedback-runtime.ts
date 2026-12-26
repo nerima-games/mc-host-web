@@ -2,6 +2,7 @@ import { blockTypeOfId, getDisplayName, MonotonicTimeSecs, type ItemType } from 
 import { miningProgressFraction, miningView, type MiningProgressState } from '@nerima-games/mx-gameplay'
 import { advanceTimedCrosshair, createCrosshairFeedbackView, initialTimedCrosshairState, ScreenNumberSchema, UiMessageTextSchema, type CrosshairFeedback, type DomElement, type DomElementFactory, type UiLanguage } from '@nerima-games/mx-ui'
 import { Result, Schema } from 'effect'
+import { damageDirection } from './tick/hit-feedback'
 
 type Candidate = Readonly<{ feedback: CrosshairFeedback; startedAt: number }>
 type MiningObservation = Readonly<{
@@ -58,10 +59,11 @@ export const createCrosshairFeedbackRuntime = (deps: {
   readonly document: DomElementFactory
   readonly parent: DomElement
   readonly language: () => UiLanguage
+  readonly pose?: () => Readonly<{ feetPosition: Readonly<{ x: number; z: number }>; yawRadians: number }>
 }) => {
   const view = createCrosshairFeedbackView(deps.document, deps.parent)
   let now = 0
-  let hurt: { feedback: Extract<CrosshairFeedback, { kind: 'damageDirection' }>; remainingSecs: number; startedAt: number } | undefined
+  let hurt: { feedback: Extract<CrosshairFeedback, { kind: 'damageDirection' }>; remainingSecs: number; startedAt: number; source?: Readonly<{ x: number; z: number }> } | undefined
   let starts = new Map<CrosshairFeedback['kind'], number>()
   let riding = initialTimedCrosshairState()
   let hunger = initialTimedCrosshairState()
@@ -75,10 +77,13 @@ export const createCrosshairFeedbackRuntime = (deps: {
   let wrongToolSource: MiningObservation | undefined
   let shown: CrosshairFeedback | undefined
   return {
-    playerHurt: (direction: DamageDirection): void => { hurt = { feedback: { kind: 'damageDirection', direction }, remainingSecs: 0.6, startedAt: now } },
+    playerHurt: (direction: DamageDirection, source?: Readonly<{ x: number; z: number }>): void => { hurt = { feedback: { kind: 'damageDirection', direction }, remainingSecs: 0.6, startedAt: now, ...(source === undefined ? {} : { source }) } },
     playerFell: (amount: number): void => { hurt = { feedback: { kind: 'damageDirection', direction: 'front', fallDamage: Schema.decodeUnknownSync(ScreenNumberSchema)(amount) }, remainingSecs: 0.6, startedAt: now } },
     damageDirection: (): DamageDirection | null => hurt?.feedback.fallDamage === undefined ? hurt?.feedback.direction ?? null : null,
     frame: (deltaSecs: number, observations: readonly CrosshairFeedback[] = [], mining?: MiningObservation): void => {
+      if (hurt?.source !== undefined && deps.pose !== undefined) {
+        hurt = { ...hurt, feedback: { ...hurt.feedback, direction: damageDirection(deps.pose(), hurt.source) } }
+      }
       const nextStarts = new Map<CrosshairFeedback['kind'], number>()
       const candidates: Candidate[] = []
       for (const feedback of observations) {
