@@ -429,7 +429,7 @@ jobs:
 
       - name: Publish status
         if: steps.convert.outputs.publish == 'true'
-        uses: nerima-games/mc-compose/.github/actions/status-publish@0a6348f577619718b0ce142a918dde240db6dc1c
+        uses: nerima-games/mc-compose/.github/actions/status-publish@640e7ededcf9c5f044a0934208247c19bba75ab5
         with:
           workflow: nightly
           checks-file: status-checks.json
