@@ -13,13 +13,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  proof:
+  start:
     strategy:
       fail-fast: false
       matrix:
-        part: [relock, death-after, death-before]
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -34,18 +34,11 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - if: matrix.part == 'relock'
-        run: pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 e2e/catalog/exec/relock-click.catalog.ts
-      - if: matrix.part != 'relock'
-        run: node probe/die-before-save.mjs
-      - if: matrix.part == 'death-after'
-        run: S16_SEED=1 S16_DURATION_MS=60000 pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 e2e/catalog/exec/s16-random-play.catalog.ts
-      - if: matrix.part == 'death-before'
-        run: S16_SEED=1 S16_DURATION_MS=60000 pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 e2e/catalog/exec/s16-before.catalog.ts
+      - run: S16_SEED=${{ matrix.part }} pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 e2e/catalog/exec/start-gather.catalog.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-relock-${{ matrix.part }}
+          name: probe-start-${{ matrix.part }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
