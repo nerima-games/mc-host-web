@@ -5,9 +5,10 @@ import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 // The reference roster's other two kinds, `villager` and `ender_dragon`, come from the generated world.
+// The creeper is last because its blast kills a mob that is still being checked.
 const SPAWNED_KINDS = [
-  'zombie', 'skeleton', 'spider', 'creeper', 'enderman', 'witch', 'zombie_villager', 'drowned', 'blaze', 'ghast',
-  'shulker', 'cow', 'pig', 'sheep', 'chicken', 'squid', 'bat', 'bee',
+  'zombie', 'skeleton', 'spider', 'enderman', 'witch', 'zombie_villager', 'drowned', 'blaze', 'ghast',
+  'shulker', 'cow', 'pig', 'sheep', 'chicken', 'squid', 'bat', 'bee', 'creeper',
 ] as const
 
 type Snapshot = {

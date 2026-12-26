@@ -1,5 +1,5 @@
 import { mutableState } from '../apps/web/mutable-state'
-import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, FixedClockLayer, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, StageId, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
 import { INITIAL_MOB_DEATH_MEMORY } from '../apps/web/experience-orbs'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import {
@@ -21,6 +21,7 @@ import { IDLE_BOW_USE } from '../apps/web/bow-use'
 import { enterSleep, initialSleepRuntimeState, type BedRespawnLocation, type SleepLocation } from '../apps/web/sleep-runtime'
 import { initialSleepClientState } from '@nerima-games/mc-server/shared'
 import type { PersistedVillager, SessionPosition } from '../apps/web/session-persistence'
+import { askServerForPortalTravel } from '../apps/web/multiplayer-portal-walk'
 import { type H5aFrameInputResult, type H5aMovementResult, type H5aTickContext } from '../apps/web/tick/h5a-context'
 import type { Eating } from '../apps/web/tick/eating'
 import type { H5bPostFrameResult } from '../apps/web/tick/h5b-context'
@@ -2504,6 +2505,7 @@ describe('leaving a vehicle', () => {
       readonly occupants: () => ReadonlyArray<string | undefined>
       readonly dirtyMarks: Harness['dirtyMarks']
       readonly boat: string
+      readonly harness: Harness
     }) => void,
   ): Promise<void> => {
     await withHarness(options, (harness) => {
@@ -2548,6 +2550,7 @@ describe('leaving a vehicle', () => {
         occupants: () => vehicleList().map(({ occupant }) => occupant === undefined ? undefined : String(occupant)),
         dirtyMarks: harness.dirtyMarks,
         boat: String(boat.id),
+        harness,
       })
     })
   }
@@ -2604,6 +2607,49 @@ describe('leaving a vehicle', () => {
     await ride({ targetedBlock: endPortal, sendPortalUseCommand: () => false }, ({ step, mountedVehicle, boat }) => {
       step({ use: true })
       expect(mountedVehicle()).toBe(boat)
+    })
+  })
+
+  it('uses a portal on a server again only after stepping out of the one the player arrived in', async () => {
+    let sent = 0
+    const sendPortalUseCommand = () => {
+      sent += 1
+      return true
+    }
+    await ride({ mounted: false, targetedBlock: endPortal, sendPortalUseCommand }, ({ step, harness: { context, world } }) => {
+      const pose = Effect.runSync(world.player.pose)
+      const { x, y, z } = pose.feetPosition
+      Effect.runSync(world.chunkStore.load(chunkCoord(Math.floor(x / 16), Math.floor(z / 16))))
+      const placeAtFeet = (block: 'nether_portal' | 'air') => expect(Effect.runSync(world.chunkStore.setBlock(
+        blockPosition(Math.floor(x), Math.floor(y), Math.floor(z)),
+        Option.getOrThrow(blockIdOf(block)),
+      ))).toMatchObject({ _tag: 'Written' })
+      const useWithoutBoarding = { sneak: true, use: true }
+      const walk = askServerForPortalTravel({ id: StageId('test:interactions'), run: () => Effect.void }, {
+        state: context.h5a.gameplayState,
+        player: world.player,
+        store: world.chunkStore,
+        sendPortalUse: () => true,
+      })
+      const tick = () => {
+        Effect.runSync(Effect.provide(
+          walk.run(DeltaTimeSecs(0.05)),
+          FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }),
+        ))
+        step(useWithoutBoarding)
+      }
+      placeAtFeet('nether_portal')
+
+      tick()
+      expect(sent).toBe(1)
+      Effect.runSync(world.player.restore(pose, 'nether'))
+      tick()
+      tick()
+      expect(sent).toBe(1)
+
+      placeAtFeet('air')
+      tick()
+      expect(sent).toBe(2)
     })
   })
 
