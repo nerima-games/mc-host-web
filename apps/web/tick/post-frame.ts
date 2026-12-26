@@ -1204,12 +1204,14 @@ export const runTickPostFrame = (
           reach: DEFAULT_MELEE_REACH,
         }
         const origin = position(PositionAxis(sight.origin.x), PositionAxis(sight.origin.y), PositionAxis(sight.origin.z))
-        const candidates = (entries: ReadonlyArray<readonly [string, { readonly x: number; readonly y: number; readonly z: number }]>) =>
-          entries.map(([id, at]) => ({ id: EntityId(id), feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)) }))
+        const candidates = (entries: ReadonlyArray<{ readonly x: number; readonly y: number; readonly z: number }>) =>
+          entries.flatMap((at, index) => Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z)
+            ? [{ id: EntityId(String(index)), feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)) }]
+            : [])
         const players = [...(multiplayer?.players.entries() ?? [])].filter(([, player]) => player.world === dimensionAfterFrame)
         const living = multiplayer === undefined ? [] : [...multiplayerEntities.values()].filter((entity) => entity._tag === 'living')
-        const aimedPlayer = shotTarget(candidates(players.map(([id, player]) => [id, player.at] as const)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
-        const aimedMob = shotTarget(candidates(living.map((entity) => [entity.entityId, entity.at] as const)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const aimedPlayer = shotTarget(candidates(players.map(([, player]) => player.at)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const aimedMob = shotTarget(candidates(living.map((entity) => entity.at)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
         const networkTarget = aimedMob !== undefined && (aimedPlayer === undefined || aimedMob.distance <= aimedPlayer.distance)
           ? { kind: 'mob' as const, hit: aimedMob }
           : aimedPlayer === undefined ? undefined : { kind: 'player' as const, hit: aimedPlayer }
@@ -1229,10 +1231,10 @@ export const runTickPostFrame = (
           miningProgress = null
           if (attackTriggered) {
             if (networkTarget.kind === 'player') {
-              const player = players.find(([id]) => String(id) === networkTarget.hit.id)
+              const player = players[Number(networkTarget.hit.id)]
               if (player !== undefined) sendEntityCommand({ _tag: 'PlayerAttackCommand', target: player[0], heldSlot: selectedSlotIndex })
             } else {
-              const entity = living.find((candidate) => String(candidate.entityId) === networkTarget.hit.id)
+              const entity = living[Number(networkTarget.hit.id)]
               if (entity !== undefined) sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: entity.entityId, heldSlot: selectedSlotIndex })
             }
             primaryAttackGestureConsumed = true
