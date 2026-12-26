@@ -721,7 +721,7 @@ export type MultiplayerClientApi = Readonly<{
   sendVillagerTradeCommand: (villagerId: string, offerId: string) => boolean
   sendEntityCommand: (
     command: WithoutAuthority<Extract<NetworkMessage, {
-      readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand'
+      readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand'
     }>>,
   ) => void
   sendFacilityCommand: (
@@ -889,7 +889,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     acceptedRevision: number | null
   } | null = null
   type RetryableEntityCommand = WithoutAuthority<Extract<NetworkMessage, {
-    readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'VehicleCommand'
+    readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'VehicleCommand'
   }>>
   let pendingEntityCommand: { readonly commandId: CommandId; readonly command: RetryableEntityCommand } | null = null
   let queuedEntityCommands: ReadonlyArray<RetryableEntityCommand> = []
@@ -1195,10 +1195,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const sendEntityCommand = (
-    command: WithoutAuthority<Extract<NetworkMessage, { readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand' }>>,
+    command: WithoutAuthority<Extract<NetworkMessage, { readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand' }>>,
   ): void => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return
-    if (command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
+    if (command._tag === 'PlayerAttackCommand' || command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
       const pickupIsPendingOrQueued = command._tag === 'EntityPickupCommand'
         && (
           (pendingEntityCommand?.command._tag === 'EntityPickupCommand'
@@ -1751,6 +1751,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const current = yield* appliedAs('vitals', clientContext.services.world.vitals.snapshot)
       yield* appliedAs('vitals', clientContext.services.world.vitals.restore({ ...current, ...vitals }))
+      if (current.healthPoints > 0 && vitals.healthPoints <= 0) {
+        clientContext.callbacks.setInventoryOpen(false)
+        if (document.pointerLockElement === clientContext.ui.canvas) document.exitPointerLock()
+      }
       serverVitalsApplied = true
       clientContext.callbacks.renderPlayerUi()
     })

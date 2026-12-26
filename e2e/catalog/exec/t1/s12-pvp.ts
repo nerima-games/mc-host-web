@@ -1,0 +1,63 @@
+import { expect, type Browser } from '@playwright/test'
+import { walkTo } from '../../../drivers/navigate'
+import { advance, floor, press, seenPlayer, snapshot, withServer, Y, type Player } from './s12-multiplayer-server'
+
+const SYNC_MS = 30_000
+const WALK_MS = 240_000
+
+export const playerCombat = async (browser: Browser): Promise<void> => {
+  await withServer(browser, {
+    players: {
+      alice: { at: { x: 8.5, y: Y, z: 15.5 }, item: { item: 'iron_sword', count: 1 } },
+      bob: { at: { x: 8.5, y: Y, z: 8.5 }, item: { item: 'iron_sword', count: 1 } },
+    },
+    blocks: floor([0, 0], [15, 17]),
+  }, async ({ alice, bob }) => {
+    await expect.poll(() => seenPlayer(alice!.page, bob!.name), { timeout: SYNC_MS }).toBeDefined()
+    await expect.poll(() => seenPlayer(bob!.page, alice!.name), { timeout: SYNC_MS }).toBeDefined()
+    const health = async ({ page }: Player): Promise<number> => (await snapshot(page)).vitals.healthPoints
+    const standing = async ({ page }: Player) => (await snapshot(page)).pose.feetPosition
+    const farHealth = await health(bob!)
+    const farTarget = await standing(bob!)
+    await press(alice!.page, { x: farTarget.x, y: farTarget.y + 1, z: farTarget.z }, 'left')
+    await advance(alice!.page, 1)
+    expect(await health(bob!), 'a player beyond reach takes no damage').toBe(farHealth)
+    expect(await walkTo(alice!.page, { x: 8.5, y: Y, z: 10.5 }, { timeoutMs: WALK_MS }), 'alice walked into reach').toBe(true)
+    for (const [attacker, victim] of [[alice!, bob!], [bob!, alice!]] as const) {
+      const before = await health(victim)
+      for (let swing = 0; swing < 5 && await health(victim) >= before; swing += 1) {
+        const target = await standing(victim)
+        await press(attacker.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
+        await advance(attacker.page, 1)
+      }
+      expect(await health(victim), `${victim.name}’s health after ${attacker.name} struck five times`).toBeLessThan(before)
+    }
+    for (let swing = 0; swing < 10 && await health(bob!) > 0; swing += 1) {
+      const target = await standing(bob!)
+      await press(alice!.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
+      await advance(alice!.page, 1)
+    }
+    await expect.poll(() => health(bob!), { timeout: SYNC_MS }).toBe(0)
+    const respawn = bob!.page.getByRole('button', { name: 'リスポーン' })
+    await expect(respawn).toBeVisible({ timeout: SYNC_MS })
+    await respawn.click()
+    await expect.poll(() => health(bob!), { timeout: SYNC_MS }).toBe(20)
+  })
+}
+
+export const playerBehindBlock = async (browser: Browser): Promise<void> => {
+  await withServer(browser, {
+    players: {
+      alice: { at: { x: 8.5, y: Y, z: 10.5 }, item: { item: 'iron_sword', count: 1 } },
+      bob: { at: { x: 8.5, y: Y, z: 8.5 } },
+    },
+    blocks: [...floor([0, 0], [15, 15]), { at: { x: 8, y: Y + 1, z: 9 }, block: 'stone' }],
+  }, async ({ alice, bob }) => {
+    await expect.poll(() => seenPlayer(alice!.page, bob!.name), { timeout: SYNC_MS }).toBeDefined()
+    const before = (await snapshot(bob!.page)).vitals.healthPoints
+    const target = (await snapshot(bob!.page)).pose.feetPosition
+    await press(alice!.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
+    await advance(alice!.page, 1)
+    expect((await snapshot(bob!.page)).vitals.healthPoints).toBe(before)
+  })
+}
