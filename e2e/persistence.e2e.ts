@@ -264,10 +264,12 @@ const leaveGame = async (page: Page): Promise<void> => {
 // Every readwrite transaction throws while armed. The fault stays armed until
 // the test disarms it, so an autosave that takes the fault first does not let
 // the Save and Quit under test through.
-const installStorageWriteFault = async (page: Page, armedOnFirstLoad = false): Promise<void> => {
+const installStorageWriteFault = async (page: Page, armedOnFirstLoad: boolean | 'until-recovered' = false): Promise<void> => {
   await page.addInitScript((armFirst) => {
-    const first = armFirst && sessionStorage.getItem('journal-fault-installed') === null
-    if (first) sessionStorage.setItem('journal-fault-installed', 'true')
+    const first = armFirst === 'until-recovered'
+      ? sessionStorage.getItem('journal-url-test-recovered') !== 'yes'
+      : armFirst && sessionStorage.getItem('journal-fault-installed') === null
+    if (first && armFirst === true) sessionStorage.setItem('journal-fault-installed', 'true')
     const faultState = { armed: first }
     const originalTransaction = IDBDatabase.prototype.transaction
     const transactionWithFault = function (
@@ -334,11 +336,7 @@ test('keeps the creation URL until the first save of a new world succeeds', { ta
   const faults = watchForFaults(page)
   const creationUrl = '/?session=unsaved-e2e&create=1&name=Unsaved&mode=survival&difficulty=normal&bonusChest=true'
   await clearDatabase(page)
-  await installStorageWriteFault(page)
-  await page.addInitScript(() => {
-    const armed = sessionStorage.getItem('journal-url-test-recovered') !== 'yes'
-    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(armed)
-  })
+  await installStorageWriteFault(page, 'until-recovered')
   await autoStartSessions(page)
   const body = page.locator('body')
 
