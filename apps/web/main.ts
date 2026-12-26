@@ -139,6 +139,8 @@ import {
   applyUiLanguage,
   createNotSavingBadge,
   keyDisplayName,
+  ScreenIndexSchema,
+  ScreenNumberSchema,
   type CrosshairFeedback,
 } from '@nerima-games/mx-ui'
 import {
@@ -1141,6 +1143,7 @@ const bootGame = async (
     | { readonly kind: 'brewing'; readonly action: 'collect' | 'drink' }
   const pendingItemUses = new Map<string, PendingItemUse>()
   let bowUseState: BowUseState = IDLE_BOW_USE
+  let bowFeedbackActive = false
   const hostProjectile = createHostProjectileState()
   const hostEye = createHostEyeOfEnderState()
   let nextEyeOfEnderBreaks: boolean | undefined
@@ -2298,6 +2301,7 @@ const bootGame = async (
         ),
         voidDamageState: mutableState(() => voidDamageState, (value) => { voidDamageState = value }),
         bowUseState: mutableState(() => bowUseState, (value) => { bowUseState = value }),
+        bowFeedbackActive: mutableState(() => bowFeedbackActive, (value) => { bowFeedbackActive = value }),
         footstepRuntimeState: mutableState(() => footstepRuntimeState, (value) => { footstepRuntimeState = value }),
         nextMeleeAttackRequestId: mutableState(() => nextMeleeAttackRequestId, (value) => { nextMeleeAttackRequestId = value }),
         lastDamageDetail: mutableState(() => lastDamageDetail, (value) => { lastDamageDetail = value }),
@@ -2523,9 +2527,18 @@ const bootGame = async (
         const observations: CrosshairFeedback[] = fishing ? [{ kind: 'fishing' }] : []
         if (sprintDenied) observations.push({ kind: 'hungerNoSprint' })
         const miningProgress = inputState.miningProgress.get()
-        const selectedItem = miningProgress === null ? undefined : Effect.runSync(world.inventory.snapshot).slots[inventoryInteractionState.selectedHotbarIndex.get()]?.item
+        const inventory = miningProgress !== null || bowFeedbackActive ? Effect.runSync(world.inventory.snapshot) : undefined
+        const selectedItem = inventory?.slots[inventoryInteractionState.selectedHotbarIndex.get()]?.item
         const miningItem = selectedItem !== undefined && h5bMiningAndInventoryOperations.isLegacyGameplayItemType(selectedItem) ? selectedItem : null
         const mining = miningFeedbackOf(miningProgress, miningItem, playerSettingsWrites.applied.language)
+        if (bowFeedbackActive && !paused && inventory !== undefined) {
+          const arrows = inventory.slots.reduce((count, slot) => count + (slot?.item === 'arrow' ? slot.count : 0), 0)
+          observations.push({
+            kind: 'bow',
+            drawSecs: Schema.decodeUnknownSync(ScreenNumberSchema)(bowUseState._tag === 'Drawing' ? bowUseState.chargeSecs : 0),
+            arrows: Schema.decodeUnknownSync(ScreenIndexSchema)(arrows),
+          })
+        }
         const dismountKey = playerSettingsWrites.applied.bindings['sneak']
         if (hostVehicle.mountedVehicleId.get() !== undefined && dismountKey !== undefined) {
           observations.push({ kind: 'riding', key: keyDisplayName(KeyCode(dismountKey), playerSettingsWrites.applied.language) })

@@ -5,6 +5,7 @@ import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH }
 import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { targetsInteractiveBlock } from '../block-screen-target'
+import { advanceBowFeedback } from '../bow-use'
 
 import { playAudioEvent } from '../audio-runtime'
 import { withDroppedItemComponents } from '../dropped-item-metadata'
@@ -947,6 +948,11 @@ export const runTickPostFrame = (
     })
     const previousBowUseState = bowUseState
     bowUseState = bowAdvance.state
+    state.bowFeedbackActive.set(advanceBowFeedback(
+      state.bowFeedbackActive.get(), useHeld,
+      selectedBowItem === 'bow' && !deadAfterFrame && !dimensionChanged && !h5aState.inventoryOpen.get(),
+      bowAdvance.capturedUse,
+    ))
     if (multiplayer !== undefined) {
       if (previousBowUseState._tag === 'Idle' && (bowUseState._tag === 'Drawing' || bowAdvance.release !== null)) {
         sendEntityCommand({ _tag: 'BowUseCommand', action: 'start' })

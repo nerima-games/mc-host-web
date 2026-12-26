@@ -107,7 +107,7 @@ const freezeOnCrosshairHit = (page: Page): Promise<void> => page.evaluate((selec
 
 const HELD_TOOL = '[data-screen="S32"]'
 
-const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'riding' | 'hungerNoSprint' | 'wrongTool' | 'longMining'): Promise<void> => page.evaluate((wanted) => {
+const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'riding' | 'hungerNoSprint' | 'wrongTool' | 'longMining' | 'bow'): Promise<void> => page.evaluate((wanted) => {
   const root = document.querySelector('[data-mx-ui="crosshair-feedback"]')
   if (root === null) throw new Error('missing crosshair feedback')
   new MutationObserver((_, observer) => {
@@ -244,6 +244,26 @@ export const LANE_D: readonly ScreenEntry[] = [{
   debugEntry('endFrame', 88, 'end_portal_frame_filled'),
   miningEntry('wrongTool'),
   miningEntry('longMining'),
+  {
+    screen: 'S33',
+    state: 'bow',
+    title: 'S33 Crosshair feedback · bow',
+    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'bow' } },
+    spec: 'docs/ux/20-screens-play.md#S33',
+    how: 'Draw a bow.',
+    world: 'hidden',
+    arrange: async (page) => {
+      await startWorld(page)
+      await callQa(page, 'gameplay.seedBowProjectileEncounter')
+      await freezeOnFeedback(page, 'bow')
+      await lockOnCanvas(page)
+      await page.mouse.down({ button: 'right' })
+      await expect(page.locator('[data-screen="S33"][data-screen-state="bow"]')).toBeVisible()
+      await freezeScreen(page)
+      await page.mouse.up({ button: 'right' })
+      await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="bow"]')
+    },
+  },
   {
     screen: 'S33',
     state: 'fishing',

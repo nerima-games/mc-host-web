@@ -81,6 +81,7 @@ export type H5bPostFrameContext = {
     readonly projectileRuntimeState: MutableState<ReturnType<typeof import('../projectile-runtime').initialProjectileRuntimeState>>
     readonly eyeOfEnderRuntimeState: MutableState<ReturnType<typeof import('../eye-of-ender-runtime').initialEyeOfEnderRuntimeState>>
     readonly bowUseState: MutableState<import('../bow-use').BowUseState>
+    readonly bowFeedbackActive: MutableState<boolean>
     readonly footstepRuntimeState: MutableState<ReturnType<typeof import('../footstep-runtime').initialFootstepRuntimeState>>
     readonly nextWitherCommand: MutableState<number>
     readonly nextEnderDragonCommand: MutableState<number>

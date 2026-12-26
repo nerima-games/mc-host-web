@@ -30,6 +30,9 @@ export type AdvanceBowUseResult = {
 
 export const IDLE_BOW_USE: BowUseState = { _tag: 'Idle' }
 
+export const advanceBowFeedback = (active: boolean, held: boolean, eligible: boolean, capturedUse: boolean): boolean =>
+  held && eligible && (active || capturedUse)
+
 const elapsedCharge = (elapsedSecs: number): number =>
   Number.isFinite(elapsedSecs) ? Math.max(0, elapsedSecs) : 0
 
