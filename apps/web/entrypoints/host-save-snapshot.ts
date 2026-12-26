@@ -6,7 +6,7 @@ import type { Vehicle } from '@nerima-games/mc-sim'
 import { StorageError, StoragePort } from '@nerima-games/mc-save'
 import { Cause, Context, Effect, Fiber, Option, Result, Scheduler } from 'effect'
 import { peekResidentChunks, sealSessionJournal, sweepSessionRecords, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
-import type { ChunkArchive } from '../chunk-archive'
+import { restoreArchivedChunk, type ChunkArchive } from '../chunk-archive'
 import { createSessionPublisher } from '../session-publisher'
 import type { DimensionChunkContext } from '../chunk-streaming'
 import { createSessionSaveCoordinator, type SessionSaveCoordinator, type ResidentChunk, type SessionSavePublication, type snapshotOwnedSessionState } from '../session-save-coordinator'
@@ -15,7 +15,6 @@ import { SCREEN_STRINGS, type UiLanguage } from '@nerima-games/mx-ui'
 import type { FrameBoundary } from '../frame-boundary-queue'
 import type { PlatformAdapters } from '../platform-adapters'
 import { removeSupersededJournal, removeUnloadJournal, writeUnloadJournal, type JournalStorage } from '../unload-journal'
-import { restoreArchivedChunk } from '../chunk-archive'
 
 type Workstations = NonNullable<SessionState['workstations']>
 type SnapshotContext = {
