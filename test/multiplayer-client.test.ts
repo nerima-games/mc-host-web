@@ -29,6 +29,7 @@ import { browserClock, createScreensClock } from '../apps/web/clock'
 
 import {
   BREWING_STALE_RETRY_LIMIT,
+  MULTIPLAYER_REPLICATION_OWNERS,
   connectMultiplayer,
   makeMultiplayerChatCommand,
   makeMultiplayerCommandIds,
@@ -52,7 +53,7 @@ describe('multiplayer client', () => {
     const worldChange = Result.getOrThrow(encodeFrame({
       _tag: 'ReplicatedWorldSnapshot', world: OVERWORLD, revision, owners: [],
       blocks: [{ dimension: 'overworld', position: cell, reading: { _tag: 'Block', block: stone }, state }],
-    }))
+    }, MULTIPLAYER_REPLICATION_OWNERS))
     const setBlock = vi.spyOn(harness.context.services.currentChunkContext().chunkStore, 'setBlock')
     harness.receiveFrames(overflow, leave, worldChange)
     expect(multiplayer.transport.state()).toBe('closed')
