@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 import { startGameSession } from './session'
+import { callQa } from './qa'
 import { ONBOARDING_COMPLETED_KEY } from '../../apps/web/onboarding-progress'
 
 const HIDDEN_WORLD = '#game-canvas { visibility: hidden !important; } body { background: #202020 !important; }'
@@ -15,6 +16,7 @@ export const completeOnboardingBeforeStart = (page: Page): Promise<void> =>
   page.addInitScript((key) => { localStorage.setItem(key, 'true') }, ONBOARDING_COMPLETED_KEY)
 
 export const reloadWithCompletedOnboarding = async (page: Page): Promise<void> => {
+  await callQa(page, 'persistence.flush')
   await page.evaluate((key) => { localStorage.setItem(key, 'true') }, ONBOARDING_COMPLETED_KEY)
   await page.reload()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
