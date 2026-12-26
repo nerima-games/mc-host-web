@@ -1642,6 +1642,7 @@ export const makeQaSurface = (
       villagerTrades: Effect.runSync(commit.coordinator.snapshot(GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GameplayVillagerTradeSnapshotSchema).pipe(Effect.map((snapshot) => snapshot.state))),
       ownerProjectiles: Effect.runSync(commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema).pipe(Effect.map((snapshot) => snapshot.state.projectiles))),
       experienceOrbs: Effect.runSync(experienceOrbs(commit.coordinator)),
+      vehicles: vehicleList(),
       brewing,
       statusEffects,
       end: {
