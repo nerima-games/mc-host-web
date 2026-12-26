@@ -1139,6 +1139,30 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('opens a furnace instead of placing a held boat', async () => {
+    await withHarness({ useTriggered: true, selectedItem: 'oak_boat' }, (harness) => {
+      const feet = Effect.runSync(harness.world.player.pose).feetPosition
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(
+        blockPosition(0, Math.floor(feet.y + 1.62), -1),
+        Option.getOrThrow(blockIdOf('furnace')),
+      ))
+
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(opened).toEqual([[true, 'furnace']])
+    })
+  })
+
   it('records the targeted brewing stand before opening it', async () => {
     const target = {
       position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),
