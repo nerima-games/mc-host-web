@@ -171,7 +171,7 @@ overrides:
   '@nerima-games/mc-worldgen': 0.15.0
   '@nerima-games/mc-sim': 0.20.1
   '@nerima-games/mc-kernel': 0.22.0
-  '@nerima-games/mc-audio': 0.10.0
+  '@nerima-games/mc-audio': 0.10.1
   '@nerima-games/mc-meshing': 0.7.4
   '@nerima-games/mx-gameplay': 0.24.0
   '@nerima-games/mc-physics': 0.6.2
@@ -184,8 +184,8 @@ importers:
   .:
     dependencies:
       '@nerima-games/mc-audio':
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.10.1
+        version: 0.10.1
       '@nerima-games/mc-compose':
         specifier: 0.4.0
         version: 0.4.0
@@ -587,8 +587,8 @@ packages:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
 
-  '@nerima-games/mc-audio@0.10.0':
-    resolution: {integrity: sha512-85vV9+0OCAPuB7RMU3IlxxICUuTt85AHhC5XooLNYsSW3IqDHYo7pHADQ/W7TkjdaSkGO3dd1VPIgmgexCYgXg==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-audio/0.10.0/b76e0f2099d582b6289b3044fe9cf25ebef73244}
+  '@nerima-games/mc-audio@0.10.1':
+    resolution: {integrity: sha512-3L26K53j1XPLwjpV9zyBDyT7F4bs0GbkCxI1++WNc6uqSgjYKimxkxurTbxCPHnEJ2xxSNpEd7hWxCsakR0Pmw==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-audio/0.10.1/da88dfe817095acf3f197741a6d4ca0bc5fc3a7f}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
     hasBin: true
 
@@ -1620,7 +1620,7 @@ snapshots:
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@nerima-games/mc-audio@0.10.0':
+  '@nerima-games/mc-audio@0.10.1':
     dependencies:
       '@nerima-games/mc-kernel': 0.22.0
       effect: 4.0.5
@@ -1719,7 +1719,7 @@ snapshots:
 
   '@nerima-games/mx-gameplay@0.24.0':
     dependencies:
-      '@nerima-games/mc-audio': 0.10.0
+      '@nerima-games/mc-audio': 0.10.1
       '@nerima-games/mc-kernel': 0.22.0
       '@nerima-games/mc-physics': 0.6.2
       '@nerima-games/mc-sim': 0.20.1
@@ -1754,7 +1754,7 @@ snapshots:
 
   '@nerima-games/mx-ui@0.11.1':
     dependencies:
-      '@nerima-games/mc-audio': 0.10.0
+      '@nerima-games/mc-audio': 0.10.1
       '@nerima-games/mc-kernel': 0.22.0
       '@nerima-games/mc-render': 0.15.1
       '@nerima-games/mc-sim': 0.20.1
@@ -1762,7 +1762,7 @@ snapshots:
 
   '@nerima-games/mx-ui@0.18.1':
     dependencies:
-      '@nerima-games/mc-audio': 0.10.0
+      '@nerima-games/mc-audio': 0.10.1
       '@nerima-games/mc-kernel': 0.22.0
       '@nerima-games/mc-render': 0.15.1
       '@nerima-games/mc-sim': 0.20.1
