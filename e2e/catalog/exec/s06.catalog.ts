@@ -133,8 +133,8 @@ const openArena = async (page: Page, kind: string, healthPoints: number, room: R
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
-const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities' | 'vehicles' | 'ownerTnt' | 'withers' | 'witherSkulls', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
-  page.evaluate(async ({ owner, prefix, ids, item, kind }) => {
+const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities' | 'vehicles' | 'ownerTnt' | 'withers' | 'witherSkulls', prefix: string, ids: readonly string[], item?: string, kind?: string, ownerId?: string) =>
+  page.evaluate(async ({ owner, prefix, ids, item, kind, ownerId }) => {
     const qa = window.__NERIMA_GAMES_QA__
     if (qa === undefined) throw new Error('missing QA transport')
     const deadline = performance.now() + 30_000
@@ -146,13 +146,14 @@ const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectile
       const record = records.find((candidate) =>
         candidate.id.startsWith(prefix) && !ids.includes(candidate.id)
         && (item === undefined || ('kind' in candidate && candidate.kind === 'dropped_item' && 'item' in candidate && candidate.item === item))
-        && (kind === undefined || ('kind' in candidate && candidate.kind === kind) || ('type' in candidate && candidate.type === kind)),
+        && (kind === undefined || ('kind' in candidate && candidate.kind === kind) || ('type' in candidate && candidate.type === kind))
+        && (ownerId === undefined || ('ownerId' in candidate && candidate.ownerId === ownerId)),
       )
       if (record !== undefined) return record
       await new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) })
     }
     return undefined
-  }, { owner, prefix, ids, item, kind })
+  }, { owner, prefix, ids, item, kind, ownerId })
 
 const mobIn = (seen: Snapshot) => seen.entities.find((entity) => entity.id === MOB_ID)
 
@@ -251,7 +252,40 @@ test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11'
 })
 
 const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
-  if (type === 'wither' || type === 'wither_skull') {
+  if (type === 'wither_skull') {
+    const sourceId = 'catalog-wither-source'
+    await openScene(page, BASE, {
+      blocks: arena(FIELD).map((at) => ({ dimension: 'overworld' as const, at, block: 'stone' as const })),
+      state: {
+        player: { feetPosition: APART.player, yawRadians: 0, pitchRadians: 0 },
+        wither: {
+          nextWitherId: 1,
+          nextSkullId: 0,
+          withers: [{
+            id: sourceId,
+            dimension: 'overworld',
+            snapshot: { kind: 'wither', version: 1, state: { phase: 'airborne', healthPoints: 300, chargeRemainingSecs: 0, feetPosition: APART.mob, velocity: { x: 0, y: 0, z: 0 } } },
+            rangedCooldownSecs: 6,
+            meleeCooldownSecs: 1,
+            shotsFired: 0,
+          }],
+          skulls: [],
+        } as unknown as SessionState['wither'],
+      },
+    })
+    await waitForWorld(page)
+    const before = (await snapshot(page)).wither
+    expect(before.withers.map(({ id }) => id), 'the attacking wither is present').toContain(sourceId)
+    expect(before.skulls, `未確認: ${type} already exists before observation`).toEqual([])
+    const observed = await watchNewOwnerRecord(page, 'witherSkulls', '', before.skulls.map(({ id }) => id), undefined, undefined, sourceId)
+    if (observed === undefined) throw new Error(`未確認: the wither did not reveal a new ${type}; wither=${JSON.stringify((await snapshot(page)).wither)}`)
+    await test.info().attach(`${type}-spawn.json`, {
+      body: JSON.stringify({ kind: type, input: 'wither attacks', preparation: 'F01 with an active wither', owner: 'gameplay.snapshot.wither.skulls', route: 'mc-server@0.3.2:dist/apps/multiplayer-shared/wither-runtime.js:222-276', before: before.skulls, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      contentType: 'application/json',
+    })
+    return
+  }
+  if (type === 'wither') {
     const body = [cell(8, 5, Y - 1), cell(7, 5), cell(8, 5), cell(9, 5)]
     await openPlatform(page, {
       player: { x: 8.5, z: 8 },
@@ -263,20 +297,15 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
         ...fill(cell(7, 4), cell(9, 4), 'bedrock'),
       ],
     })
-    const beforeState = (await snapshot(page)).wither
-    expect(beforeState.withers, `未確認: a wither already exists before ${type} observation`).toEqual([])
-    const before = type === 'wither' ? beforeState.withers : beforeState.skulls
+    const before = (await snapshot(page)).wither.withers
     expect(before, `未確認: ${type} already exists before observation`).toEqual([])
-    const watched = watchNewOwnerRecord(page, type === 'wither' ? 'withers' : 'witherSkulls', '', before.map(({ id }) => id))
-    const summoned = type === 'wither_skull' ? watchNewOwnerRecord(page, 'withers', '', beforeState.withers.map(({ id }) => id)) : undefined
+    const watched = watchNewOwnerRecord(page, 'withers', '', before.map(({ id }) => id))
     await page.keyboard.press('Digit1')
     await click(page, { x: 8.5, y: Y + 1, z: 5.5 })
-    const summonedRecord = summoned === undefined ? undefined : await summoned
     const observed = await watched
-    if (summoned !== undefined && summonedRecord === undefined) throw new Error('未確認: completing the structure did not reveal a new wither')
     if (observed === undefined) throw new Error(`未確認: completing the structure did not reveal a new ${type}; wither=${JSON.stringify((await snapshot(page)).wither)}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: type === 'wither' ? 'place the final skull' : 'summoned wither attacks', preparation: 'F01 with soul sand and two skulls', owner: type === 'wither' ? 'gameplay.snapshot.wither.withers' : 'gameplay.snapshot.wither.skulls', route: type === 'wither' ? 'apps/web/tick/post-frame-gameplay.ts:978' : 'mc-server@0.3.2:dist/apps/multiplayer-shared/wither-runtime.js:222-276', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: 'place the final skull', preparation: 'F01 with soul sand and two skulls', owner: 'gameplay.snapshot.wither.withers', route: 'apps/web/tick/post-frame-gameplay.ts:978', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
       contentType: 'application/json',
     })
     return
