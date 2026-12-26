@@ -16,10 +16,10 @@ import { waitForWorld } from './sky-scene'
  * interval. The vitals are read before the loaded game moves on, since a mob can
  * hit the player at once; everything else once the world is on screen, so a
  * change shortly after loading is seen too. The comparison covers pose, vitals,
- * carried and stored items, and the top block of the few columns `world.terrain`
- * reads; no QA operation reads other blocks, so a lost edit elsewhere is not
- * detected. The seed of the operation sequence is `S16_SEED`, so a failing run
- * can be repeated.
+ * carried and stored items, the top block of the few columns `world.terrain`
+ * reads, and every block of the columns the test itself has dug while they are
+ * near the player; a lost edit elsewhere is not detected. The seed of the
+ * operation sequence is `S16_SEED`, so a failing run can be repeated.
  */
 
 const DURATION_MS = Number(process.env['S16_DURATION_MS'] ?? String(3 * 60_000))
@@ -54,6 +54,15 @@ const columnsOf = async (page: Page): Promise<string[]> =>
 
 /** A column in an unloaded chunk reads as empty and says nothing about what was saved. */
 const unloaded = (column: string): boolean => column.endsWith(':-1:0')
+
+type Nearby = {
+  readonly columns: ReadonlyArray<{ readonly x: number; readonly z: number; readonly runs: ReadonlyArray<readonly [block: string, height: number]> }>
+}
+
+/** Every block of each loaded column around the player, from the ground up, by position. */
+const nearbyColumns = async (page: Page): Promise<Map<string, string>> =>
+  new Map((await observe<Nearby>(page, 'world.chunks')).columns.map(({ x, z, runs }) =>
+    [`${String(x)},${String(z)}`, runs.map(([block, height]) => `${block}*${String(height)}`).join(' ')]))
 
 type Monitor = {
   frames: number
@@ -176,6 +185,31 @@ const resume = async (page: Page): Promise<boolean> => {
   throw new Error('the game no longer accepts input: pointer lock could not be taken back')
 }
 
+/** Down by more than two right angles, so the view ends straight down from any pitch. */
+const lookStraightDown = async (page: Page): Promise<void> => {
+  await page.mouse.move(640, -1_000, { steps: 8 })
+  await page.mouse.move(640, 720, { steps: 8 })
+}
+
+const columnUnderfoot = async (page: Page): Promise<string> => {
+  const { x, z } = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
+  return `${String(Math.floor(x))},${String(Math.floor(z))}`
+}
+
+type Dug = { readonly column: string; readonly before: string | undefined }
+
+/** Digs into the column under the player with real input, and tells how that column was before. */
+const digUnderfoot = async (page: Page): Promise<Dug> => {
+  const column = await columnUnderfoot(page)
+  const read = async (): Promise<string | undefined> => (await nearbyColumns(page)).get(column)
+  const before = await read()
+  await lookStraightDown(page)
+  await page.mouse.down()
+  for (let held = 0; held < 30 && (await read()) === before; held += 1) await page.waitForTimeout(1_000)
+  await page.mouse.up()
+  return { column, before }
+}
+
 /**
  * Digs straight down with real input until something is carried. The button is
  * held for as long as that takes: digging by hand under water is several times
@@ -186,9 +220,7 @@ const gather = async (page: Page): Promise<boolean> => {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (await holding()) return true
     await resume(page)
-    // Down by more than two right angles, so the view ends straight down from any pitch.
-    await page.mouse.move(640, -1_000, { steps: 8 })
-    await page.mouse.move(640, 720, { steps: 8 })
+    await lookStraightDown(page)
     await page.mouse.down()
     for (let held = 0; held < 30 && !(await holding()); held += 1) await page.waitForTimeout(1_000)
     await page.mouse.up()
@@ -324,18 +356,23 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let uneditedReloads = 0
   let generated: string[] = []
   let canGather = false
+  /** Every column the test dug outside the random operations, and how many of them each reload compared. */
+  const dugColumns = new Set<string>()
+  const dugCompared: number[] = []
 
   /** Escape does not pause a dead player, so a death on the way here starts again from the respawn. */
-  const pauseAlive = async (): Promise<void> => {
+  const pauseAlive = async (): Promise<Dug> => {
     const paused = async (): Promise<boolean> => await page.locator('body').getAttribute('data-session-paused') === 'true'
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await resume(page)
       // Comparing two empty inventories would show nothing about saving.
       if (canGather) await gather(page)
+      const dug = await digUnderfoot(page)
+      dugColumns.add(dug.column)
       await page.waitForTimeout(2_000)
       await page.keyboard.press('Escape')
       await expect.poll(async () => await paused() || (await observe<Snapshot>(page, 'gameplay.snapshot')).dead, 'Escape pauses a living player').toBe(true)
-      if (await paused()) return
+      if (await paused()) return dug
     }
     throw new Error('the player died before each of three saves')
   }
@@ -344,12 +381,16 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   const saveAndReload = async (): Promise<Snapshot> => {
     doing = 'save and reload'
     // Paused, so nothing moves on between the flush and the reading it is compared with.
-    await pauseAlive()
+    const dug = await pauseAlive()
     await callQa(page, 'persistence.flush')
     await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
     const saved = await observe<Snapshot>(page, 'gameplay.snapshot')
     const savedColumns = await columnsOf(page)
+    const savedNearby = await nearbyColumns(page)
+    const compared = [...dugColumns].filter((column) => savedNearby.has(column))
+    dugCompared.push(compared.length)
     const edited = savedColumns.some((column, index) => !unloaded(column) && !unloaded(generated[index]!) && column !== generated[index])
+      || (dug.before !== undefined && savedNearby.has(dug.column) && savedNearby.get(dug.column) !== dug.before)
     if (!edited) uneditedReloads += 1
     if (carried(saved).size > 0) heldReloads += 1
     else emptyReloads += 1
@@ -365,6 +406,16 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     const restoredColumns = await columnsOf(page)
     if (savedColumns.some((column, index) => !unloaded(column) && restoredColumns[index] !== column)) {
       violations.push(`reload changed the terrain: ${savedColumns.join(' ')} -> ${restoredColumns.join(' ')}`)
+    }
+    let restoredNearby = new Map<string, string>()
+    await expect.poll(async () => {
+      restoredNearby = await nearbyColumns(page)
+      return compared.filter((column) => !restoredNearby.has(column))
+    }, 'the dug columns load again').toEqual([])
+    for (const column of compared) {
+      if (restoredNearby.get(column) !== savedNearby.get(column)) {
+        violations.push(`reload changed the dug column ${column}: ${savedNearby.get(column)!} -> ${restoredNearby.get(column)!}`)
+      }
     }
     const vitals = ({ vitals: { healthPoints, hungerPoints, totalExperience } }: Snapshot) => JSON.stringify({ healthPoints, hungerPoints, totalExperience })
     if (vitals(loaded) !== vitals(saved)) violations.push(`reload changed the vitals: ${vitals(saved)} -> ${vitals(loaded)} after ${String(first.gameFrames)} frames`)
@@ -390,6 +441,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   generated = await columnsOf(page)
   // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
   doing = 'gathering'
+  dugColumns.add(await columnUnderfoot(page))
   canGather = await gather(page)
   const endsAt = Date.now() + DURATION_MS
   let reloadAt = Date.now() + RELOAD_EVERY_MS
@@ -436,7 +488,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
 
   await testInfo.attach('s16-run', {
     contentType: 'application/json',
-    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, violations }),
+    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, dugCompared, violations }),
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
