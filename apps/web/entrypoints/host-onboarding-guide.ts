@@ -50,12 +50,12 @@ export const installHostOnboardingGuide = (context: {
       done: progress.done,
       keys: {
         look: text(settings.language === 'ja' ? 'マウス' : 'Mouse'),
-        move: text([bindings.moveForward!, bindings.moveLeft!, bindings.moveBackward!, bindings.moveRight!].map(display).join(' ')),
-        mine: display(bindings.attack!),
-        inventory: display(bindings.openInventory!),
+        move: text([bindings['moveForward']!, bindings['moveLeft']!, bindings['moveBackward']!, bindings['moveRight']!].map(display).join(' ')),
+        mine: display(bindings['attack']!),
+        inventory: display(bindings['openInventory']!),
         pause: display('Escape'),
       },
-      jumpKey: display(bindings.jump!),
+      jumpKey: display(bindings['jump']!),
       overdue: progress.overdue,
       collapsed: completionSaved || progress.collapsed,
     })
