@@ -83,7 +83,7 @@ test('the cracks grow while the block is mined and leave when the mining stops',
   await expect(canvas).toHaveAttribute('data-crack-stage', '0')
   const whole = await faceOf(page)
   await freezeScreen(page)
-  await recordObservedFrame(page, testInfo, 'cracks-before', FACE)
+  await recordObservedFrame(page, testInfo, 'cracks-before', FACE, 'zero')
   await unfreezeObservedFrames(page)
   const crackPixels = (image: PNG): number => countPixels(image, (offset) => {
     const distances = CRACK.map((level, channel) => whole.data[offset + channel]! - level)
@@ -119,7 +119,7 @@ test('the cracks grow while the block is mined and leave when the mining stops',
       console.log(`CRACK_OBSERVATION ${JSON.stringify({ goal, stage, pixels })}`)
       if (goal === 6) {
         await freezeScreen(page)
-        await recordObservedFrame(page, testInfo, 'cracks-active', FACE)
+        await recordObservedFrame(page, testInfo, 'cracks-active', FACE, 'active')
         await unfreezeObservedFrames(page)
       }
       await testInfo.attach(`stage ${String(stage)}`, { body: picture, contentType: 'image/png' })
@@ -132,7 +132,7 @@ test('the cracks grow while the block is mined and leave when the mining stops',
 
   await expect(canvas).toHaveAttribute('data-crack-stage', '0')
   await freezeScreen(page)
-  await recordObservedFrame(page, testInfo, 'cracks-after', FACE)
+  await recordObservedFrame(page, testInfo, 'cracks-after', FACE, 'zero')
   await unfreezeObservedFrames(page)
   await expect.poll(async () => crackPixels(await faceOf(page))).toBeLessThan(earlier.pixels / 4)
 

@@ -19,7 +19,7 @@ export const preserveObservedFrames = (page: Page): Promise<void> => page.addIni
   })
 })
 
-export const recordObservedFrame = async (page: Page, testInfo: TestInfo, label: string, clip?: { x: number; y: number; width: number; height: number }): Promise<void> => {
+export const recordObservedFrame = async (page: Page, testInfo: TestInfo, label: string, clip?: { x: number; y: number; width: number; height: number }, expectedCrack?: 'zero' | 'active'): Promise<void> => {
   const frame = await page.locator('#game-canvas').evaluate((canvas: HTMLCanvasElement) => {
     const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
     if (gl === null || !gl.getContextAttributes()?.preserveDrawingBuffer) throw new Error('preserved WebGL drawing buffer unavailable')
@@ -37,7 +37,12 @@ export const recordObservedFrame = async (page: Page, testInfo: TestInfo, label:
     }
   })
   const { data, ...metadata } = frame
-  console.log(`FRAME_OBSERVATION ${label} ${JSON.stringify(metadata)}`)
+  const screen = await page.screenshot({ ...(clip === undefined ? {} : { clip }), style: 'body *:not(#game-canvas):not(:has(#game-canvas)) { visibility: hidden !important; }' })
+  const afterFrames = await page.locator('body').getAttribute('data-frames')
+  console.log(`FRAME_OBSERVATION ${label} ${JSON.stringify({ ...metadata, afterFrames })}`)
   await testInfo.attach(`${label}-buffer`, { body: Buffer.from(data, 'base64'), contentType: 'image/png' })
-  await testInfo.attach(`${label}-screen`, { body: await page.screenshot({ ...(clip === undefined ? {} : { clip }), style: 'body *:not(#game-canvas):not(:has(#game-canvas)) { visibility: hidden !important; }' }), contentType: 'image/png' })
+  await testInfo.attach(`${label}-screen`, { body: screen, contentType: 'image/png' })
+  if (metadata.frames === null || metadata.frames !== afterFrames) throw new Error(`frame changed during ${label} capture`)
+  if (expectedCrack === 'zero' && metadata.crack !== '0') throw new Error(`crack stage changed during ${label} capture`)
+  if (expectedCrack === 'active' && !(Number(metadata.crack) >= 6)) throw new Error(`crack stage changed during ${label} capture`)
 }
