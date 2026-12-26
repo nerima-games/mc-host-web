@@ -110,7 +110,7 @@ test('P-07 a summoned wither can be slain for its nether star', { tag: ['@catalo
     // Neither the summoning blast nor a skull breaks bedrock, so nobody falls out of the sky.
     floor: 'bedrock',
     blocks: [
-      ...fill(cell(0, 0, Y - 2), cell(15, 15, Y - 2), 'bedrock'),
+      ...fill(cell(0, 0, Y - 2), cell(31, 31, Y - 2), 'bedrock'),
       ...fill(cell(7, 5, Y - 1), cell(9, 5, Y - 1), 'air'),
       ...fill(cell(7, 4), cell(9, 4), 'bedrock'),
     ],
@@ -144,8 +144,23 @@ test('P-07 a summoned wither can be slain for its nether star', { tag: ['@catalo
   const born = await within(page, 5, () => withers(page), (found) => found.length === 1)
   expect(born, 'withers after the third skull').toHaveLength(1)
   for (const at of body) expect(await isThere(at, 'soul_sand'), `the soul sand at ${JSON.stringify(at)} is used up`).toBe(false)
+  await lookAt(page, 0, 0)
+  await page.keyboard.down('KeyS')
+  try {
+    const away = await within(page, 8, () => snapshot(page), (current) => current.pose.feetPosition.z >= 24)
+    expect(away.pose.feetPosition.z, 'the player leaves the spawn blast area during charge').toBeGreaterThanOrEqual(24)
+  } finally {
+    await page.keyboard.up('KeyS')
+  }
   const awake = await within(page, 20, () => withers(page), (found) => found[0]?.snapshot.state.phase === 'airborne')
   expect(awake[0]?.snapshot.state.phase, 'the wither once it has charged').toBe('airborne')
+  await page.keyboard.down('KeyW')
+  try {
+    await within(page, 8, () => snapshot(page), (current) => current.pose.feetPosition.z <= 9)
+  } finally {
+    await page.keyboard.up('KeyW')
+  }
+  expect((await snapshot(page)).dead, 'the player returns after the spawn blast').toBe(false)
 
   await page.keyboard.press('Digit3')
   const left = await within(page, 180, async () => {
