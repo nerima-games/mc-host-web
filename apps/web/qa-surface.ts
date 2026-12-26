@@ -52,7 +52,6 @@ import {
   WorldPositionSchema,
 } from '@nerima-games/mc-kernel'
 import {
-  biomeFor,
   DEFAULT_TERRAIN_LEVELS,
   END_PORTAL_BLOCK,
   END_PORTAL_FRAME_OFFSETS,
@@ -60,6 +59,7 @@ import {
   nearestStrongholdSite,
   overworldToNether,
   surfaceHeightAt,
+  terrainColumnAt,
   VILLAGE_REGION_SIZE,
   villageSiteForRegion,
   villageVillagerSpawnsForSite,
@@ -2442,9 +2442,9 @@ export const makeQaSurface = (
     // for minutes. The search bound is the old 256 chunks, expressed in regions.
     const seed = NoiseSeed(getActiveSeed())
     const sampleTerrain = (x: BlockAxis, z: BlockAxis) => {
-      const surfaceY = surfaceHeightAt(seed, x, z)
+      const { biome, surfaceY } = terrainColumnAt(seed, x, z, DEFAULT_TERRAIN_LEVELS)
       return {
-        biome: biomeFor(seed, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
+        biome,
         surfaceY,
         seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
       }
