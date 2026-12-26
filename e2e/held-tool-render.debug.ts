@@ -24,7 +24,7 @@ const captureStable = async (page: Page): Promise<Buffer> => {
     return { frames, value: frames }
   }, (frames) => frames > before + 1, { description: 'a frame drawing the current tool' })
   await dispatch(page, 'freeze', null)
-  const first = await page.screenshot()
+  const first = await page.screenshot({ scale: 'css' })
   for (let capture = 1; capture < CAPTURES; capture += 1) {
     const ratio = await page.evaluate(async ([expected, actual]) => {
       const decode = async (base64: string): Promise<ImageData> => {
@@ -43,7 +43,7 @@ const captureStable = async (page: Page): Promise<Buffer> => {
         if ([0, 1, 2, 3].some((channel) => left.data[offset + channel] !== right.data[offset + channel])) different += 1
       }
       return different / (left.width * left.height)
-    }, [first.toString('base64'), (await page.screenshot()).toString('base64')])
+    }, [first.toString('base64'), (await page.screenshot({ scale: 'css' })).toString('base64')])
     expect(ratio).toBeLessThanOrEqual(MAX_DIFFERENT_PIXEL_RATIO)
   }
   await dispatch(page, 'unfreeze', null)

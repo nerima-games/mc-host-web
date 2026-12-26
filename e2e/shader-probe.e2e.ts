@@ -120,7 +120,7 @@ test.describe('post-processing of the game\'s own draw', () => {
   /** Mean colour of the ground ahead, left of the arm and above the hotbar. */
   const groundColor = async (page: Page, testInfo: TestInfo, name: string): Promise<ReadonlyArray<number>> => {
     await waitForFrames(page, 3, EFFECTS_MS)
-    const body = await page.screenshot()
+    const body = await page.screenshot({ scale: 'css' })
     await testInfo.attach(name, { body, contentType: 'image/png' })
     return page.evaluate(async (bytes) => {
       const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
