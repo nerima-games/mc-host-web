@@ -98,19 +98,21 @@ const advanceWorld = async ({ bob }: Stage): Promise<void> => {
 const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision(), advance = advanceWorld, refusal, duplicateReason, silentOnSpoof = false, movesTo, unverified, state, prepare = async () => {}, applications }: CommandKind): void => {
   const outcome = refusal ?? 'accepted'
   const stale = unverified === undefined ? 'stale-revision' : outcome
-  const answersTo = (messages: readonly Message[], id: string, arrivals: ReadonlyArray<string> = []): Message[] => {
-    const replies = repliesTo(messages, id)
-    const announced = replies.filter(({ _tag }) => _tag === 'RealmTransferSnapshot')
-    expect.soft(announced.map((message) => message['destinationWorld']), `${tag}: arrivals announced for ${id}`).toStrictEqual(arrivals)
-    return replies.filter((message) => !announced.includes(message))
+  /** The answers to one command, once the messages hold exactly the arrivals that the accepted commands announce. */
+  const answersTo = (messages: readonly Message[], id: string, accepted: ReadonlyArray<string> = []): Message[] => {
+    const announced = messages.filter(({ _tag }) => _tag === 'RealmTransferSnapshot')
+    expect.soft(
+      announced.map((message) => [message['commandId'], message['destinationWorld']]),
+      `${tag}: arrivals announced`,
+    ).toStrictEqual(movesTo === undefined ? [] : accepted.map((commandId) => [commandId, movesTo]))
+    return repliesTo(messages, id).filter((message) => !announced.includes(message))
   }
-  const arrival = movesTo === undefined ? [] : [movesTo]
   declare(tag, {
     normal: async (stage) => {
       await prepare(stage)
       const revision = await revisionOf(stage.alice)
       stage.alice.send(frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn }))
-      const replies = answersTo(await stage.alice.barrier(), 'c1', arrival)
+      const replies = answersTo(await stage.alice.barrier(), 'c1', ['c1'])
       expect.soft(stage.alice.closeCode, `${tag}: a well-formed frame keeps the connection`).toBeUndefined()
       if (unverified === undefined || refusal !== undefined) expect.soft(reasonsOf(replies), `${tag}: one result, ${outcome}`).toEqual([outcome])
     },
@@ -129,7 +131,7 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const once = frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn })
       stage.alice.send(once)
       stage.alice.send(once)
-      const replies = answersTo(await stage.alice.barrier(), 'c1', arrival)
+      const replies = answersTo(await stage.alice.barrier(), 'c1', ['c1'])
       if (unverified === undefined || refusal !== undefined) {
         expect.soft(reasonsOf(replies), `${tag}: one answer per copy`).toEqual([outcome, duplicateReason ?? outcome])
         if (duplicateReason === undefined) {
@@ -144,9 +146,9 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const revision = await revisionOf(stage.alice)
       stage.alice.send(frame({ id: 'later', revision: revision + 1, player: 'alice', spawn: stage.alice.spawn }))
       stage.alice.send(frame({ id: 'earlier', revision, player: 'alice', spawn: stage.alice.spawn }))
-      const messages = await stage.alice.barrier()
+      const late = answersTo(await stage.alice.barrier(), 'later', ['earlier'])
       if (unverified === undefined || refusal !== undefined) {
-        expect.soft(reasonsOf(answersTo(messages, 'later')), `${tag}: a command from the future is stale`).toEqual(['stale-revision'])
+        expect.soft(reasonsOf(late), `${tag}: a command from the future is stale`).toEqual(['stale-revision'])
       }
       expect.soft(stage.alice.closeCode, `${tag}: overtaking keeps the connection`).toBeUndefined()
     },
