@@ -2,7 +2,7 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { vi } from 'vitest'
 import { Deferred, Effect, Fiber, Option, Result } from 'effect'
 
-import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, CHUNK_SIZE_XZ, WorldId } from '@nerima-games/mc-kernel'
+import { AIR_BLOCK_ID, BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, CHUNK_SIZE_XZ, WorldId } from '@nerima-games/mc-kernel'
 import {
   attachChunkStoreRenderer,
   chunkKeyOf,
@@ -13,11 +13,13 @@ import {
 import { makeWorldCommitCoordinator, ReplicatedOwnerUnknown, type WorldCommitCoordinatorApi } from '@nerima-games/mc-sim'
 import { StorageError } from '@nerima-games/mc-save'
 import {
+  blockIndex,
   CHUNK_VOLUME,
   ChunkCapacity,
   generatedChunkSource,
   makeChunkStore,
   NoiseSeed,
+  VILLAGE_BLOCK,
   type Chunk,
   type ChunkSource,
   type ChunkWithBlockStates,
@@ -290,6 +292,49 @@ describe('chunk streaming', () => {
     expect((await Effect.runPromise(owner.snapshot(
       GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GameplayVillagerTradeSnapshotSchema,
     ))).state).toEqual(intervening)
+  })
+
+  it.each([
+    { seed: 1337, cx: 4, cz: 53, villagers: 1 },
+    { seed: 1337, cx: 5, cz: 55, villagers: 1 },
+    { seed: 1337, cx: 2, cz: 53, villagers: 0 },
+    { seed: 71, cx: -17, cz: 45, villagers: 1 },
+  ])('puts villagers only on the floor of a generated village: seed $seed, chunk ($cx, $cz)', async ({ seed, cx, cz, villagers }) => {
+    const coord = chunkCoord(ChunkAxis(cx), ChunkAxis(cz))
+    const terrain = await Effect.runPromise(generatedChunkSource(NoiseSeed(seed))(coord))
+    const blockAt = (x: number, y: number, z: number): number | undefined => terrain.blocks[
+      blockIndex(x - cx * CHUNK_SIZE_XZ, y, z - cz * CHUNK_SIZE_XZ)
+    ]
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: WorldId('chunk-streaming-villager-floor'),
+      owners: gameplayOwnerRegistrations(),
+    }))
+    const villagerResidents = new Map<string, PersistedVillager>()
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => 0,
+      activeSeed: seed,
+      loadChunk: () => Effect.void,
+      coordinator,
+      canvas: { setAttribute: () => {} },
+      villagerResidents,
+      saveCoordinator: { retainChunk: () => {} },
+      getMarkSessionDirty: () => () => {},
+      markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0,
+      setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0,
+      setChunksDropped: () => {},
+    })
+
+    await Effect.runPromise(streaming.streamAround(
+      { ...chunkContext([]), dimension: 'overworld' }, cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ,
+    ))
+
+    expect(villagerResidents.size).toBe(villagers)
+    for (const { feetPosition } of villagerResidents.values()) {
+      const [x, z] = [Math.floor(feetPosition.x), Math.floor(feetPosition.z)]
+      expect([-1, 0, 1].map((dy) => blockAt(x, feetPosition.y + dy, z))).toEqual([VILLAGE_BLOCK.TIMBER, AIR_BLOCK_ID, AIR_BLOCK_ID])
+    }
   })
 
   it('uses the latest radius on the next pass after an in-flight change', async () => {
