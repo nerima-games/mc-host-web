@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test'
 
-import { callQa } from '../../helpers/qa'
+import { callQa, callQaWithFrames } from '../../helpers/qa'
 import { freezeScreen, lockOnCanvas, startWorld } from '../../helpers/screens'
+import { waitForSimulationProgress } from '../../helpers/simulation-wait'
 import type { ScreenEntry } from '../catalog'
 
 const HUD_ROOT = '#hud-root [data-mx-ui="hud"]'
@@ -10,7 +11,7 @@ const CROSSHAIR = '[data-mx-ui="crosshair"]'
 /** Inside the first 15 s of the sunset warning, which starts 45 s before tick 18000. */
 const SUNSET_WARNING_TICK = 17_200
 
-const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave' | 'give' | 'setLanguage', input: unknown): Promise<unknown> => {
+const screensDebug = async (page: Page, operation: 'setTime' | 'holdSave' | 'give' | 'setLanguage' | 'setVitals', input: unknown): Promise<unknown> => {
   const result = await page.evaluate(async (request) => {
     const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
       dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; value?: unknown }>
@@ -105,6 +106,17 @@ const freezeOnCrosshairHit = (page: Page): Promise<void> => page.evaluate((selec
 }, CROSSHAIR)
 
 const HELD_TOOL = '[data-screen="S32"]'
+
+const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'riding' | 'hungerNoSprint'): Promise<void> => page.evaluate((wanted) => {
+  const root = document.querySelector('[data-mx-ui="crosshair-feedback"]')
+  if (root === null) throw new Error('missing crosshair feedback')
+  new MutationObserver((_, observer) => {
+    if (root.getAttribute('data-screen-state') !== wanted) return
+    observer.disconnect()
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: null) => Promise<unknown> }
+    void qa.dispatch('screens.debug', 'freeze', null)
+  }).observe(root, { attributes: true, attributeFilter: ['data-screen-state'] })
+}, state)
 
 // The held item is drawn by WebGL, so these captures keep the world visible.
 const heldEntry = (state: 'map' | 'compass' | 'clock' | 'spyglass', how: string, use?: (page: Page) => Promise<void>): ScreenEntry => ({
@@ -207,6 +219,29 @@ export const LANE_D: readonly ScreenEntry[] = [{
   debugEntry('endFrame', 88, 'end_portal_frame_filled'),
   {
     screen: 'S33',
+    state: 'fishing',
+    title: 'S33 Crosshair feedback · fishing',
+    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'fishing' } },
+    spec: 'docs/ux/20-screens-play.md#S33',
+    how: 'Cast a fishing rod and wait for the float to bite.',
+    world: 'hidden',
+    arrange: async (page) => {
+      await startWorld(page)
+      await callQa(page, 'gameplay.seedFishingEncounter')
+      await freezeOnFeedback(page, 'fishing')
+      await lockOnCanvas(page)
+      await page.locator('#game-canvas').click({ button: 'right' })
+      await waitForSimulationProgress(page, () => page.evaluate(() => ({
+        frames: Number(document.body.getAttribute('data-frames')),
+        value: document.body.getAttribute('data-fishing-phase'),
+      })), (phase) => phase === 'bite', { description: 'fishing bite' })
+      await expect(page.locator('[data-screen="S33"][data-screen-state="fishing"]')).toBeVisible()
+      await freezeScreen(page)
+      await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="fishing"]')
+    },
+  },
+  {
+    screen: 'S33',
     state: 'damageDirection',
     title: 'S33 Crosshair feedback · damage direction',
     board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'damageDirection' } },
@@ -215,18 +250,56 @@ export const LANE_D: readonly ScreenEntry[] = [{
     world: 'hidden',
     arrange: async (page) => {
       await startWorld(page)
-      await page.evaluate(() => {
-        const root = document.querySelector('[data-mx-ui="crosshair-feedback"]')
-        if (root === null) throw new Error('missing crosshair feedback')
-        new MutationObserver((_, observer) => {
-          if (root.getAttribute('data-screen-state') !== 'damageDirection') return
-          observer.disconnect()
-          const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: null) => Promise<unknown> }
-          void qa.dispatch('screens.debug', 'freeze', null)
-        }).observe(root, { attributes: true, attributeFilter: ['data-screen-state'] })
-      })
+      await freezeOnFeedback(page, 'damageDirection')
       await callQa(page, 'gameplay.seedZombiePursuitEncounter')
       await expect(page.locator('[data-screen="S33"][data-screen-state="damageDirection"]')).toBeVisible()
+    },
+  },
+  {
+    screen: 'S33',
+    state: 'riding',
+    title: 'S33 Crosshair feedback · riding',
+    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'riding' } },
+    spec: 'docs/ux/20-screens-play.md#S33',
+    how: 'Place and board a boat.',
+    world: 'hidden',
+    arrange: async (page) => {
+      await startWorld(page)
+      await callQa(page, 'gameplay.seedBoatWaterEncounter')
+      await freezeOnFeedback(page, 'riding')
+      await lockOnCanvas(page)
+      const canvas = page.locator('#game-canvas')
+      await canvas.click({ button: 'right' })
+      type BoatSnapshot = { boat: { mounted: boolean } | null }
+      await waitForSimulationProgress(page, () => callQaWithFrames<BoatSnapshot>(page, 'gameplay.boatWaterSnapshot'),
+        (snapshot) => snapshot.boat !== null, { description: 'boat placement' })
+      await canvas.click({ button: 'right' })
+      await expect(page.locator('[data-screen="S33"][data-screen-state="riding"]')).toBeVisible()
+      await freezeScreen(page)
+      await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="riding"]')
+    },
+  },
+  {
+    screen: 'S33',
+    state: 'hungerNoSprint',
+    title: 'S33 Crosshair feedback · hunger',
+    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'hungerNoSprint' } },
+    spec: 'docs/ux/20-screens-play.md#S33',
+    how: 'Try to sprint with six hunger points.',
+    world: 'hidden',
+    arrange: async (page) => {
+      await startWorld(page)
+      await callQa(page, 'gameplay.setPose', STONE_BLOCK_ID)
+      await screensDebug(page, 'setVitals', { health: 20, hunger: 6, oxygen: 10 })
+      await freezeOnFeedback(page, 'hungerNoSprint')
+      await lockOnCanvas(page)
+      await page.keyboard.down('ControlLeft')
+      await page.keyboard.down('KeyW')
+      await expect(page.locator('[data-screen="S33"][data-screen-state="hungerNoSprint"]')).toBeVisible()
+      await freezeScreen(page)
+      await page.keyboard.up('KeyW')
+      await page.keyboard.up('ControlLeft')
+      await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="hungerNoSprint"]')
     },
   },
   heldEntry('map', 'Get an empty map and use it.', async (page) => { await page.locator('#game-canvas').click({ button: 'right' }) }),

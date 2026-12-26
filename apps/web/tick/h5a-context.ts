@@ -148,6 +148,7 @@ export type H5aTickContext = {
   readonly presentSwimmingState: () => void
   readonly simPhysicsConfig: SimPhysicsConfig
   readonly sprintSpeedMPerSec: number
+  readonly observeSprintDenied: (denied: boolean) => void
   readonly getPlayerMovementSpeedMultiplier: (state: GameplayFrameState) => Effect.Effect<number>
   readonly gameplayState: GameplayFrameState
   readonly time: Pick<import('@nerima-games/mc-sim').TimeServiceApi, 'timeOfDay'>
@@ -266,6 +267,7 @@ export type H5aMovementContext = {
   readonly presentSwimmingState: H5aTickContext['presentSwimmingState']
   readonly simPhysicsConfig: H5aTickContext['simPhysicsConfig']
   readonly sprintSpeedMPerSec: H5aTickContext['sprintSpeedMPerSec']
+  readonly observeSprintDenied: H5aTickContext['observeSprintDenied']
   readonly getPlayerMovementSpeedMultiplier: H5aTickContext['getPlayerMovementSpeedMultiplier']
   readonly gameplayState: GameplayFrameState
   readonly time: H5aTickContext['time']

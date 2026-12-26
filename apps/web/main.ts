@@ -92,6 +92,7 @@ import {
   blockPositionOfPosition,
   blockTypeOfId,
   EnchantmentLevel,
+  KeyCode,
   type Position as Vec3,
   QaOperationNameSchema,
 } from '@nerima-games/mc-kernel'
@@ -137,6 +138,8 @@ import {
   makeUiFrameState,
   applyUiLanguage,
   createNotSavingBadge,
+  keyDisplayName,
+  type CrosshairFeedback,
 } from '@nerima-games/mx-ui'
 import {
   advanceFishing,
@@ -846,6 +849,7 @@ const bootGame = async (
     pressurePlateObservation,
   } = hostRedstone
   const hostVehicle = createHostVehicleState(loadedSession)
+  let sprintDenied = false
   const { vehicleService, vehicleList, vehicleById, replaceVehicle, applyAuthoritativeVehicle, localVehicleOccupant } = createHostVehicles({
     loadedSession,
     state: hostVehicle,
@@ -1974,7 +1978,8 @@ const bootGame = async (
       hostSaveIndicator.relabel(language)
       // The frame loop does not reach the notifications while the frame is frozen.
       notifications.relabel()
-      crosshairFeedback.relabel()
+      const dismountKey = playerSettingsWrites.applied.bindings['sneak']
+      crosshairFeedback.relabel(dismountKey === undefined ? undefined : keyDisplayName(KeyCode(dismountKey), language))
       debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
     },
   }
@@ -2242,6 +2247,7 @@ const bootGame = async (
       presentSwimmingState,
       simPhysicsConfig,
       sprintSpeedMPerSec: SPRINT_SPEED_M_PER_S,
+      observeSprintDenied: (denied) => { sprintDenied = denied },
       getPlayerMovementSpeedMultiplier,
       gameplayState,
       time,
@@ -2513,8 +2519,15 @@ const bootGame = async (
       showLightning: (strike) => { authoritativeLightning = strike },
       runFrameStages: (deltaSecs) => {
         viewBobbing.frame(deltaSecs)
+        const fishing = snapshotFishing().phase === 'bite'
+        const observations: CrosshairFeedback[] = fishing ? [{ kind: 'fishing' }] : []
+        if (sprintDenied) observations.push({ kind: 'hungerNoSprint' })
+        const dismountKey = playerSettingsWrites.applied.bindings['sneak']
+        if (hostVehicle.mountedVehicleId.get() !== undefined && dismountKey !== undefined) {
+          observations.push({ kind: 'riding', key: keyDisplayName(KeyCode(dismountKey), playerSettingsWrites.applied.language) })
+        }
         return hitFeedback.frame(deltaSecs).pipe(
-          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs))),
+          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs, observations))),
           Effect.andThen(runFrameStages(deltaSecs)),
         )
       },
