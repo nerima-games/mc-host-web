@@ -269,6 +269,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       })).state,
       eyeOfEnderRuntimeState: cell(initialEyeOfEnderRuntimeState()).state,
       bowUseState: bowUseState.state,
+      bowFeedbackActive: cell(false).state,
       footstepRuntimeState: cell(initialFootstepRuntimeState()).state,
       nextWitherCommand: cell(0).state,
       nextEnderDragonCommand: cell(0).state,

@@ -42,3 +42,14 @@ test('shows the dismount binding for five seconds after boarding', async ({ page
   })), (visible) => !visible, { description: 'riding feedback expires' })
 })
 
+test('shows bow feedback while drawing and hides it on release', async ({ page }) => {
+  await startWorld(page)
+  await callQa(page, 'gameplay.seedBowProjectileEncounter')
+  await lockOnCanvas(page)
+  await page.mouse.down({ button: 'right' })
+  const feedback = page.locator('[data-screen="S33"][data-screen-state="bow"]')
+  await expect(feedback).toBeVisible()
+  await page.mouse.up({ button: 'right' })
+  await expect(feedback).toHaveCount(0)
+})
+

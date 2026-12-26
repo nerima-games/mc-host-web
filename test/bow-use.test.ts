@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   advanceBowUse,
+  advanceBowFeedback,
   IDLE_BOW_USE,
   takeBowSettlement,
   type BowUseState,
@@ -20,6 +21,15 @@ const advance = (state: BowUseState, overrides: Partial<Parameters<typeof advanc
   })
 
 describe('advanceBowUse', () => {
+  it('keeps an empty-bow message only while the captured use remains held', () => {
+    const captured = advance(IDLE_BOW_USE, { useTriggered: true, useHeld: true, arrowCount: 0 })
+    expect(advanceBowFeedback(false, true, true, captured.capturedUse)).toBe(true)
+    expect(advanceBowFeedback(true, true, true, false)).toBe(true)
+    expect(advanceBowFeedback(true, false, true, false)).toBe(false)
+    expect(advanceBowFeedback(true, true, false, false)).toBe(false)
+    expect(advanceBowFeedback(false, true, true, false)).toBe(false)
+  })
+
   it('starts only from a triggered bow use with an available arrow', () => {
     expect(advance(IDLE_BOW_USE, { useTriggered: true, useHeld: true }).state).toEqual({
       _tag: 'Drawing',
