@@ -1,6 +1,6 @@
 import { EntityId, PlayerId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { describe, expect, it, vi } from 'vitest'
-import { createHostNetworkVehicles } from '../apps/web/entrypoints/host-network-vehicles'
+import { createHostNetworkVehicles, portalUseOnFoot } from '../apps/web/entrypoints/host-network-vehicles'
 
 const boat = (id: string, x: number, occupant: string | null = null): AuthoritativeEntityState => ({
   _tag: 'vehicle',
@@ -66,6 +66,35 @@ describe('vehicles the server owns', () => {
     vehicles.settle(false)
     expect(next).toHaveBeenCalledOnce()
     expect(vehicles.leave(next)).toBe(false)
+  })
+
+  it('stops moving from the request to leave until the server has freed the vehicle', () => {
+    const { vehicles, place, actions } = setup([boat('boat', 0.5, 'alice')])
+    vehicles.leave()
+    vehicles.settle(false)
+    vehicles.drive(1, 1)
+    expect(actions()).toEqual([['boat', 'dismount']])
+    place(boat('boat', 0.5))
+    vehicles.settle(false)
+    place(boat('boat', 0.5, 'alice'))
+    vehicles.drive(1, 2)
+    expect(actions()).toHaveLength(2)
+  })
+
+  it('enters a portal at once on foot, and only after leaving from a vehicle', () => {
+    const { vehicles, place, actions } = setup([boat('boat', 0.5, 'alice')])
+    const send = vi.fn(() => false)
+    const enter = portalUseOnFoot(vehicles, send)
+    const portal = { x: 1, y: 64, z: 2 }
+    expect(enter(portal, 'NetherPortalUseCommand')).toBe(true)
+    expect(actions()).toEqual([['boat', 'dismount']])
+    expect(send).not.toHaveBeenCalled()
+    place(boat('boat', 0.5))
+    vehicles.settle(false)
+    expect(send.mock.calls).toEqual([[portal, 'NetherPortalUseCommand']])
+
+    expect(enter(portal, 'EndPortalUseCommand')).toBe(false)
+    expect(send).toHaveBeenLastCalledWith(portal, 'EndPortalUseCommand')
   })
 
   it('drops the follow-up of a player who died meanwhile', () => {

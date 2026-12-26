@@ -1914,7 +1914,7 @@ describe('tick post-frame processing', () => {
       const behind = await online([villager(2.5)])
       behind.step(click)
       const dead = await online([villager(-1.5)])
-      dead.step({ ...click, dead: true })
+      dead.step(click, { h5a: { ...dead.context.h5a, playerIsDead: () => true } })
       for (const { sendEntityCommand } of [walled, far, behind, dead]) expect(sendEntityCommand).not.toHaveBeenCalled()
     })
 

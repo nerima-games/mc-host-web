@@ -227,7 +227,7 @@ import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
-import { createHostNetworkVehicles } from './entrypoints/host-network-vehicles'
+import { createHostNetworkVehicles, portalUseOnFoot } from './entrypoints/host-network-vehicles'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
 import { createHostPhysics, resetHostSimState } from './entrypoints/host-physics'
 import { createHostEnvironmentalContacts } from './entrypoints/host-environmental-contacts'
@@ -1375,6 +1375,7 @@ const bootGame = async (
     player: () => multiplayer?.query.player,
     sendEntityCommand,
   })
+  const enterPortal = portalUseOnFoot(networkVehicles, sendPortalUseCommand)
 
   const services = makeHostServiceContext({
     time,
@@ -1414,7 +1415,7 @@ const bootGame = async (
         },
         getVehicleControls: hostVehicle.vehicleControls.get,
         multiplayer,
-        sendPortalUseCommand,
+        sendPortalUseCommand: enterPortal,
         isCreativeMode,
   }, failBoot)
   if (composed === undefined) return
@@ -2418,7 +2419,7 @@ const bootGame = async (
         replaceVehicle,
         multiplayerClient: {
           sendVitalsCommand,
-          sendPortalUseCommand,
+          sendPortalUseCommand: enterPortal,
           sendToggleLeverCommand,
           sendEntityCommand,
           sendFacilityCommand,

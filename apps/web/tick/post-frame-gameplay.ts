@@ -517,13 +517,12 @@ export const runTickPostFrameGameplay = (
       ? yield* targetedBlock()
       : undefined
     const portalBlock = portalTarget === undefined ? undefined : typeOfBlock(portalTarget.block)
-    const enterPortal = portalTarget !== undefined && (portalBlock === 'end_portal' || portalBlock === 'nether_portal')
-      ? () => sendPortalUseCommand(
-          portalTarget.position,
-          portalBlock === 'end_portal' ? 'EndPortalUseCommand' : 'NetherPortalUseCommand',
-        )
-      : undefined
-    const usedMultiplayerPortal = enterPortal !== undefined && (networkVehicles.leave(enterPortal) || enterPortal())
+    const usedMultiplayerPortal = portalTarget !== undefined
+      && (portalBlock === 'end_portal' || portalBlock === 'nether_portal')
+      && sendPortalUseCommand(
+        portalTarget.position,
+        portalBlock === 'end_portal' ? 'EndPortalUseCommand' : 'NetherPortalUseCommand',
+      )
     if (usedMultiplayerPortal) dismountVehicle()
     const usedMultiplayerLever = portalTarget !== undefined
       && typeOfBlock(portalTarget.block) === 'lever'

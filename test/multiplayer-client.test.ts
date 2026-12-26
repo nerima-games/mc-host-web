@@ -1084,6 +1084,36 @@ describe('multiplayer item throws and vehicle commands', () => {
     expect(sent()).toHaveLength(2)
   })
 
+  it('counts the stack again when a stale throw is sent after the resync', async () => {
+    const { harness, sent } = await setup()
+    harness.client.sendItemThrow(0, 'stack')
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('inventory', 1),
+      reason: 'stale-revision', resyncRequired: true, revision: 2, world: OVERWORLD,
+    })
+    harness.deliver({
+      ...authoritativeSnapshot(harness.localPlayer, []),
+      inventories: [{ player: harness.localPlayer, state: inventoryWith({ item: 'stone', count: 6 }) }],
+    })
+    expect(sent()).toEqual([dropItem(5), 'AuthoritativeResyncRequest', dropItem(6)])
+  })
+
+  it('takes no throw after the connection closed', async () => {
+    const { harness, sent } = await setup()
+    harness.context.state.multiplayerClosed = true
+    harness.client.sendItemThrow(0, 'one')
+    expect(sent()).toEqual([])
+  })
+
+  it('keeps one more attack on the same mob while an attack is open', async () => {
+    const { harness, accept, sent } = await setup()
+    for (const id of ['cow', 'cow', 'cow', 'pig']) {
+      harness.client.sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: EntityId.make(id), heldSlot: 0 })
+    }
+    for (const sequence of [1, 2, 3, 4]) accept('entity', sequence, sequence + 1)
+    expect(sent()).toEqual(['EntityAttackCommand', 'EntityAttackCommand', 'EntityAttackCommand'])
+  })
+
   it('selects the slot the player moved to before the queued throw', async () => {
     const { harness, stock, accept, sent } = await setup()
     harness.client.sendItemThrow(0, 'one')

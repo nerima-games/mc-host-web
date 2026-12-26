@@ -20,11 +20,19 @@ export type HostNetworkVehicles = Readonly<{
   settle: (dead: boolean) => void
 }>
 
+/** Sends a portal command at once on foot, or once the ridden vehicle is freed: the server moves only the player. */
+export const portalUseOnFoot = (
+  vehicles: Pick<HostNetworkVehicles, 'leave'>,
+  send: MultiplayerClientApi['sendPortalUseCommand'],
+): MultiplayerClientApi['sendPortalUseCommand'] => (portal, tag) =>
+  vehicles.leave(() => { send(portal, tag) }) || send(portal, tag)
+
 export const createHostNetworkVehicles = ({ entities, player, sendEntityCommand }: {
   readonly entities: ReadonlyMap<string, AuthoritativeEntityState>
   readonly player: () => string | undefined
   readonly sendEntityCommand: MultiplayerClientApi['sendEntityCommand']
 }): HostNetworkVehicles => {
+  let leaving = false
   let afterLeaving: (() => void) | undefined
   let lastMoveAtSecs = Number.NEGATIVE_INFINITY
   const vehicles = (): ReadonlyArray<NetworkVehicle> =>
@@ -57,12 +65,13 @@ export const createHostNetworkVehicles = ({ entities, player, sendEntityCommand 
     leave: (next) => {
       const vehicle = occupied()
       if (vehicle === undefined) return false
+      leaving = true
       if (next !== undefined) afterLeaving = next
       sendEntityCommand({ _tag: 'VehicleCommand', entityId: vehicle.entityId, action: 'dismount' })
       return true
     },
     drive: (throttle, nowSecs) => {
-      if (throttle === 0 || nowSecs - lastMoveAtSecs < MOVE_INTERVAL_SECS) return
+      if (leaving || throttle === 0 || nowSecs - lastMoveAtSecs < MOVE_INTERVAL_SECS) return
       const vehicle = occupied()
       if (vehicle === undefined) return
       lastMoveAtSecs = nowSecs
@@ -73,11 +82,12 @@ export const createHostNetworkVehicles = ({ entities, player, sendEntityCommand 
       })
     },
     settle: (dead) => {
-      if (afterLeaving === undefined) return
-      if (!dead && occupied() !== undefined) return
+      if (dead) afterLeaving = undefined
+      if (!leaving || occupied() !== undefined) return
       const next = afterLeaving
+      leaving = false
       afterLeaving = undefined
-      if (!dead) next()
+      next?.()
     },
   }
 }

@@ -29,7 +29,7 @@ export const aimedNetworkMob = (
   const target = meleeTarget(candidates, {
     requestId: 'network-melee',
     origin: position(PositionAxis(origin.x), PositionAxis(origin.y), PositionAxis(origin.z)),
-    direction,
+    direction: position(PositionAxis(direction.x), PositionAxis(direction.y), PositionAxis(direction.z)),
     reach: DEFAULT_MELEE_REACH,
     damage: 0,
   })

@@ -2638,7 +2638,7 @@ describe('riding a vehicle the server owns', () => {
     options: HarnessOptions & { readonly touchAvailable?: boolean; readonly riding?: boolean },
     run: (sailor: {
       readonly step: (input?: { readonly held?: ReadonlyArray<string>; readonly use?: boolean }) => void
-      readonly sent: Array<Command | 'portal'>
+      readonly sent: Array<Command>
       readonly occupy: (occupant: string | null) => void
     }) => void,
   ): Promise<void> => {
@@ -2653,7 +2653,7 @@ describe('riding a vehicle the server owns', () => {
         })
       }
       occupy(options.riding === false ? null : 'alice')
-      const sent: Array<Command | 'portal'> = []
+      const sent: Array<Command> = []
       const sendEntityCommand = (command: Command): void => { sent.push(command) }
       h5a.state.multiplayerHandshakeComplete.set(true)
       const context: H5cTickContext = {
@@ -2669,7 +2669,6 @@ describe('riding a vehicle the server owns', () => {
           multiplayerClient: {
             ...services.multiplayerClient,
             sendEntityCommand,
-            sendPortalUseCommand: () => { sent.push('portal'); return true },
           },
         },
       }
@@ -2723,25 +2722,11 @@ describe('riding a vehicle the server owns', () => {
     await sail({ selectedItem: 'ender_pearl' }, ({ step, sent, occupy }) => {
       step({ use: true })
       step()
+      step({ held: ['moveForward'] })
       expect(sent).toEqual([vehicle('dismount')])
       occupy(null)
       step()
       expect(sent).toEqual([vehicle('dismount'), { _tag: 'EnderPearlCommand' }])
-    })
-  })
-
-  it('enters a portal only after the server has freed the vehicle', async () => {
-    const targetedBlock = {
-      position: position(PositionAxis(2), PositionAxis(64), PositionAxis(-3)),
-      adjacentPosition: position(PositionAxis(2), PositionAxis(65), PositionAxis(-3)),
-      block: Option.getOrThrow(blockIdOf('end_portal')),
-    }
-    await sail({ targetedBlock }, ({ step, sent, occupy }) => {
-      step({ use: true })
-      expect(sent).toEqual([vehicle('dismount')])
-      occupy(null)
-      step()
-      expect(sent).toEqual([vehicle('dismount'), 'portal'])
     })
   })
 

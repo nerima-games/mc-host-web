@@ -904,7 +904,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let pendingInventoryRetry: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action'] | null = null
   let pendingVillagerTradeCommand: CommandId | null = null
   let queuedHotbarSelection: number | null = null
-  let queuedItemThrows: ReadonlyArray<{ readonly slot: number; readonly request: DropRequest }> = []
+  type ItemThrow = { readonly slot: number; readonly request: DropRequest }
+  let queuedItemThrows: ReadonlyArray<ItemThrow> = []
+  let sentItemThrow: ItemThrow | null = null
   let acceptedThrowRevision: number | null = null
   let pendingPlayerDamage: {
     readonly commandId: string
@@ -1208,6 +1210,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       queuedItemThrows = remaining
       const stack = Effect.runSync(clientContext.services.world.inventory.storageSnapshot).inventory.slots[next.slot]
       if (stack === undefined) continue
+      sentItemThrow = next
       sendInventoryCommand({
         _tag: 'drop-item',
         count: next.request === 'stack' ? stack.count : 1,
@@ -1223,7 +1226,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const sendItemThrow = (slot: number, request: DropRequest): void => {
-    if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return
+    if (
+      clientContext.multiplayer === undefined
+      || !clientContext.state.multiplayerHandshakeComplete
+      || clientContext.state.multiplayerClosed
+    ) return
     queuedItemThrows = [...queuedItemThrows, { slot, request }]
     flushQueuedItemThrows()
   }
@@ -1232,14 +1239,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     if (pendingInventoryRetry === null || pendingInventoryCommand !== null) return
     const action = pendingInventoryRetry
     pendingInventoryRetry = null
-    sendInventoryCommand(action)
+    if (action._tag === 'drop-item' && sentItemThrow !== null) queuedItemThrows = [sentItemThrow, ...queuedItemThrows]
+    else sendInventoryCommand(action)
   }
 
   const repeatsEntityCommand = (earlier: RetryableEntityCommand, next: RetryableEntityCommand): boolean => {
     if (earlier.entityId !== next.entityId) return false
-    if (next._tag === 'EntityPickupCommand') return earlier._tag === 'EntityPickupCommand'
-    return next._tag === 'VehicleCommand'
-      && earlier._tag === 'VehicleCommand'
+    if (next._tag !== 'VehicleCommand') return earlier._tag === next._tag
+    return earlier._tag === 'VehicleCommand'
       && vehicleActionName(earlier.action) === vehicleActionName(next.action)
   }
 
@@ -1249,7 +1256,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return
     if (command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
       if (
-        (pendingEntityCommand !== null && repeatsEntityCommand(pendingEntityCommand.command, command))
+        (pendingEntityCommand !== null
+          && command._tag !== 'EntityAttackCommand'
+          && repeatsEntityCommand(pendingEntityCommand.command, command))
         || queuedEntityCommands.some((queued) => repeatsEntityCommand(queued, command))
       ) return
       if (pendingEntityCommand !== null) {
