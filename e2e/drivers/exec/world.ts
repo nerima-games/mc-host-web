@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
+import { blockTypeOfId } from '@nerima-games/mc-kernel'
 import type { AutopilotIntent, AutopilotObservation, AutopilotOutcome } from '@nerima-games/mx-gameplay'
+import { Result } from 'effect'
 
 import { EYE_HEIGHT, ensurePointerLock, feet, horizontalDistance, lookAtPoint, walkTo, type Point } from '../navigate'
 import { autopilotObservation, totalItems } from './observation'
@@ -13,9 +15,46 @@ const BREAK_TIMEOUT_MS = 30_000
 const EFFECT_TIMEOUT_MS = 10_000
 const PICKUP_TIMEOUT_MS = 5_000
 
-const blockAt = async (page: Page, position: Point): Promise<boolean> =>
-  (await autopilotObservation(page)).blocks.some(({ position: seen }) =>
-    seen.x === position.x && seen.y === position.y && seen.z === position.z)
+const shows = ({ blocks }: AutopilotObservation, position: Point): boolean =>
+  blocks.some(({ position: seen }) => seen.x === position.x && seen.y === position.y && seen.z === position.z)
+
+const blockAt = async (page: Page, position: Point): Promise<boolean> => shows(await autopilotObservation(page), position)
+
+const RAY_STEP = 0.02
+const SIGHT = 6
+
+const cellKey = ({ x, y, z }: Point): string =>
+  `${String(Math.floor(x))},${String(Math.floor(y))},${String(Math.floor(z))}`
+
+/** The cells on the straight line from the eyes to `point`, the one the eyes are in first. */
+const cellsToward = (from: Point, point: Point): ReadonlyArray<string> => {
+  const eye = { x: from.x, y: from.y + EYE_HEIGHT, z: from.z }
+  const delta = { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z }
+  const steps = Math.ceil(Math.hypot(delta.x, delta.y, delta.z) / RAY_STEP)
+  const cells = [cellKey(eye)]
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / steps
+    const cell = cellKey({ x: eye.x + delta.x * t, y: eye.y + delta.y * t, z: eye.z + delta.z * t })
+    if (cell !== cells.at(-1)) cells.push(cell)
+  }
+  return cells
+}
+
+const isFluid = ({ block }: AutopilotObservation['blocks'][number]): boolean => {
+  const type = Result.getOrThrow(blockTypeOfId(block))
+  return type === 'water' || type === 'lava'
+}
+
+/** The block under the crosshair, which is the one a held button digs. */
+const targeted = ({ blocks, pose: { feetPosition: from, yawRadians, pitchRadians } }: AutopilotObservation): string | undefined => {
+  const solid = new Set(blocks.filter((block) => !isFluid(block)).map(({ position }) => cellKey(position)))
+  const level = Math.cos(pitchRadians) * SIGHT
+  return cellsToward(from, {
+    x: from.x - Math.sin(yawRadians) * level,
+    y: from.y + EYE_HEIGHT + Math.sin(pitchRadians) * SIGHT,
+    z: from.z - Math.cos(yawRadians) * level,
+  }).find((cell) => solid.has(cell))
+}
 
 const approach = async (page: Page, target: Point, reach: number): Promise<boolean> =>
   horizontalDistance(await feet(page), target) <= reach || walkTo(page, target, { within: reach - 0.5 })
@@ -54,30 +93,46 @@ export const look = async (page: Page, intent: Intent<'Look'>): Promise<Autopilo
   return { _tag: 'Completed' }
 }
 
+/** Digs whatever is under the crosshair until `done`. One press breaks one block, so each block takes a press of its own. */
+const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): Promise<boolean> => {
+  let digging = targeted(await autopilotObservation(page))
+  await page.mouse.down()
+  const finished = await eventually(page, async () => {
+    const seen = await autopilotObservation(page)
+    if (done(seen)) return true
+    const next = targeted(seen)
+    if (next !== digging) {
+      await page.mouse.up()
+      await page.mouse.down()
+      digging = next
+    }
+    return false
+  }, BREAK_TIMEOUT_MS)
+  await page.mouse.up()
+  return finished
+}
+
 export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<AutopilotOutcome> => {
   const centre = centreOf(intent.target)
   await ensurePointerLock(page)
   if (!(await approach(page, centre, BLOCK_REACH))) return { _tag: 'Failed', reason: 'OutOfReach' }
   await lookAtPoint(page, centre)
+  // Turning towards the target can put a nearer block in front of it that was out of view before.
+  const facing = await autopilotObservation(page)
+  const inFront = shows(facing, intent.target) ? undefined : targeted(facing)
+  if (inFront !== undefined) await dig(page, (seen) => shows(seen, intent.target) || targeted(seen) !== inFront)
   // "Gone" is judged by sight, so the block has to be in sight before the button goes down.
   if (!(await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS))) {
     return { _tag: 'Failed', reason: 'Blocked' }
   }
   const held = totalItems(await autopilotObservation(page))
-  await page.mouse.down()
-  const broken = await eventually(page, async () => !(await blockAt(page, intent.target)), BREAK_TIMEOUT_MS)
-  await page.mouse.up()
-  if (!broken) return { _tag: 'TimedOut' }
+  if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { _tag: 'TimedOut' }
   await collect(page, centre, held)
   return { _tag: 'Completed' }
 }
 
 /** The six neighbours a block can be placed against, the one below first. */
 const NEIGHBOURS = [[0, -1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0], [0, 1, 0]] as const
-const RAY_STEP = 0.02
-
-const cellKey = ({ x, y, z }: Point): string =>
-  `${String(Math.floor(x))},${String(Math.floor(y))},${String(Math.floor(z))}`
 
 /**
  * A point to right click so that the block lands in `target`: just inside a neighbour whose face
@@ -85,25 +140,15 @@ const cellKey = ({ x, y, z }: Point): string =>
  */
 const placementAim = async (page: Page, target: Point): Promise<Point> => {
   const from = await feet(page)
-  const eye = { x: from.x, y: from.y + EYE_HEIGHT, z: from.z }
   const solid = new Set((await autopilotObservation(page)).blocks.map(({ position }) => cellKey(position)))
   const aimAt = ([dx, dy, dz]: (typeof NEIGHBOURS)[number]): Point =>
     ({ x: target.x + 0.5 + dx * 0.51, y: target.y + 0.5 + dy * 0.51, z: target.z + 0.5 + dz * 0.51 })
   const face = NEIGHBOURS.find((offset) => {
     const [dx, dy, dz] = offset
     const neighbour = cellKey({ x: target.x + dx, y: target.y + dy, z: target.z + dz })
-    if (!solid.has(neighbour)) return false
-    const point = aimAt(offset)
-    const delta = { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z }
-    const steps = Math.ceil(Math.hypot(delta.x, delta.y, delta.z) / RAY_STEP)
-    let previous = cellKey(eye)
-    for (let step = 1; step <= steps; step += 1) {
-      const t = step / steps
-      const cell = cellKey({ x: eye.x + delta.x * t, y: eye.y + delta.y * t, z: eye.z + delta.z * t })
-      if (solid.has(cell)) return cell === neighbour && previous === cellKey(target)
-      previous = cell
-    }
-    return false
+    const cells = cellsToward(from, aimAt(offset))
+    const hit = cells.findIndex((cell) => solid.has(cell))
+    return hit > 0 && cells[hit] === neighbour && cells[hit - 1] === cellKey(target)
   })
   return aimAt(face ?? NEIGHBOURS[0])
 }

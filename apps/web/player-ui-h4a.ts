@@ -108,7 +108,7 @@ export type H4aDeathContext = {
   readonly getPlayerPosition: () => Parameters<typeof deathDropsFromPlayerStorage>[1]
   readonly getStorageSnapshot: () => Parameters<typeof deathDropsFromPlayerStorage>[0]
   readonly customNames: Map<string, string>
-  readonly getFramesTotal: () => number
+  readonly getGameplayTick: () => number
   readonly spawnDroppedItems: (drops: ReadonlyArray<SpawnDrop>) => ReadonlyArray<{ readonly id: string }>
   readonly getPlayerDimension: () => Dimension
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
@@ -135,9 +135,9 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     lostLevels: context.getExperienceLevel(),
   }
   if (drops.length > 0) {
-    const dropped = context.spawnDroppedItems(drops.map(({ customName: _customName, enchantments: _enchantments, ...drop }) => ({
+    const dropped = context.spawnDroppedItems(drops.map(({ enchantments: _enchantments, ...drop }) => ({
       ...drop,
-      eligibleFromFrame: context.getFramesTotal() + 1,
+      eligibleFromFrame: context.getGameplayTick() + 1,
     })))
     const dimension = context.getPlayerDimension()
     context.recordDeathSite({

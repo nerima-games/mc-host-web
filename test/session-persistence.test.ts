@@ -761,7 +761,7 @@ describe('session persistence', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'unsupported-version',
           storedVersion: version,
-          currentVersion: 23,
+          currentVersion: 24,
         })
       }
     }).pipe(Effect.provide(storage.layer))
@@ -1012,8 +1012,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 24,
-        currentVersion: 23,
+        storedVersion: 25,
+        currentVersion: 24,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -1925,8 +1925,134 @@ describe('session persistence', () => {
       expect(head.state).toEqual({ ...sessionState(22), redstone: { ...sessionState(22).redstone, outputs: [] } })
 
       yield* persistSession({ sessionId: head.sessionId, revision: 'r2', metadata: head.metadata, state: head.state, chunks: [] })
-      expect(storage.envelope(sessionHeadKey('v22-fixture'))?.version).toBe(23)
+      expect(storage.envelope(sessionHeadKey('v22-fixture'))?.version).toBe(24)
       expect(Option.getOrThrow(yield* loadSession('v22-fixture')).state).toEqual(head.state)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  const shieldCounts = (value: unknown): ReadonlyArray<number> => {
+    if (Array.isArray(value)) return value.flatMap(shieldCounts)
+    if (!isRecord(value)) return []
+    const own = value['item'] === 'shield' && typeof value['count'] === 'number' ? [value['count']] : []
+    return [...own, ...Object.values(value).flatMap(shieldCounts)]
+  }
+  const SAVED_SHIELDS = 26
+
+  // Each fixture is the head that version's build wrote, verbatim; never regenerate it.
+  describe.each([20, 23])('a v%d save with stacked shields', (version) => {
+    const sessionId = `v${String(version)}-shields`
+    const headKey = sessionHeadKey(sessionId)
+    const checkpointKey = `mc-compose/session/${sessionId}/checkpoint/head`
+    const fixture = () => Schema.decodeUnknownSync(SaveEnvelopeSchema)(
+      parseJson(fixtureEnvelopeText(`session-v${String(version)}-shields-envelope.json`)),
+    )
+    const expectSingleShields = (state: SessionState): void => {
+      const counts = shieldCounts(state)
+      expect(counts).toHaveLength(SAVED_SHIELDS)
+      expect(new Set(counts)).toEqual(new Set([1]))
+    }
+
+    it.effect('opens with every shield on its own and writes it back as the current version', () => {
+      const storage = controlledStorage()
+      const envelope = fixture()
+      storage.setEnvelope(headKey, envelope)
+      return Effect.gen(function* () {
+        expect(envelope.version).toBe(version)
+        const stacked = shieldCounts(envelope.payload)
+        expect(stacked.reduce((total, count) => total + count, 0)).toBe(SAVED_SHIELDS)
+        expect(Math.max(...stacked)).toBeGreaterThan(1)
+
+        const opened = Option.getOrThrow(yield* openSession(sessionId))
+        assert(opened._tag === 'Live')
+        const { head } = opened
+        expectSingleShields(head.state)
+        expect(head.state.storage.inventoryDurability[0]).toEqual({ current: 336, max: 336 })
+        expect(head.state.workstations?.customNames['1']).toBe('Old Guard')
+        const dropped = head.state.entities.overworld.entities
+        expect(dropped).toHaveLength(5)
+        for (const { behaviour, feetPosition } of dropped) {
+          expect(isDroppedItemBehaviour(behaviour)).toBe(true)
+          expect(feetPosition).toEqual(head.state.player.feetPosition)
+        }
+        expect(yield* listSessionEntries()).toEqual({ sessions: [head], unavailable: [] })
+
+        yield* persistSession({ sessionId, revision: 'r2', metadata: head.metadata, state: head.state, chunks: [] })
+        expect(storage.envelope(headKey)?.version).toBe(24)
+        expect(Option.getOrThrow(yield* loadSession(sessionId)).state).toEqual(head.state)
+      }).pipe(Effect.provide(storage.layer))
+    })
+
+    it.effect('opens from the checkpoint when the live head is corrupt', () => {
+      const storage = controlledStorage()
+      const envelope = fixture()
+      storage.setEnvelope(checkpointKey, envelope)
+      storage.setEnvelope(headKey, { ...envelope, payload: { tampered: true } })
+      return Effect.gen(function* () {
+        const opened = Option.getOrThrow(yield* openSession(sessionId))
+        assert(opened._tag === 'Checkpoint')
+        expectSingleShields(opened.head.state)
+      }).pipe(Effect.provide(storage.layer))
+    })
+
+    it.effect.each([0, 1, 2, 3, 4, 5, 6, 7, 8])('stays as it was when its shield stack #%d holds 65', (changed) => {
+      const storage = controlledStorage()
+      const store = (count: number): void => {
+        let seen = 0
+        const text = fixtureEnvelopeText(`session-v${String(version)}-shields-envelope.json`)
+          .replace(/"item":"shield","count":\d+/g, (stack) => seen++ === changed ? `"item":"shield","count":${count}` : stack)
+        expect(seen).toBe(9)
+        const { format, payload } = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(text))
+        expect(shieldCounts(payload)).toContain(count)
+        storage.setEnvelope(headKey, { format, version, payload })
+      }
+      return Effect.gen(function* () {
+        store(64)
+        assert(Option.getOrThrow(yield* openSession(sessionId))._tag === 'Live')
+
+        store(65)
+        const before = storage.envelope(headKey)
+        yield* loadFailureOf(sessionId)
+        expect((yield* listSessionEntries()).sessions).toEqual([])
+        expect(storage.mutationCount).toBe(0)
+        expect(storage.keys).toEqual([headKey])
+        expect(storage.envelope(headKey)).toBe(before)
+      }).pipe(Effect.provide(storage.layer))
+    })
+
+    it.effect('stays as it was when the migrated save cannot be written', () => {
+      const storage = controlledStorage()
+      storage.setEnvelope(headKey, fixture())
+      return Effect.gen(function* () {
+        const { head } = Option.getOrThrow(yield* openSession(sessionId))
+        storage.failNextHeadWrite = true
+        yield* Effect.flip(persistSession({ sessionId, revision: 'r2', metadata: head.metadata, state: head.state, chunks: [] }))
+        expect(storage.keys).toEqual([headKey])
+        expect(storage.envelope(headKey)).toEqual(fixture())
+      }).pipe(Effect.provide(storage.layer))
+    })
+  })
+
+  it.effect('leaves a v23 save untouched when its shields cannot be migrated', () => {
+    const storage = controlledStorage()
+    const headKey = sessionHeadKey('broken-v23')
+    storage.setEnvelope(headKey, {
+      format: SESSION_FORMAT_NAME,
+      version: 23,
+      payload: {
+        sessionId: 'broken-v23',
+        revision: 'r1',
+        metadata: defaultMetadata,
+        state: storedStateWithout(sessionState(23), 'player'),
+        chunks: [],
+      },
+    })
+    const before = storage.envelope(headKey)
+    return Effect.gen(function* () {
+      yield* loadFailureOf('broken-v23')
+      expect((yield* listSessionEntries()).sessions).toEqual([])
+      expect(storage.mutationCount).toBe(0)
+      expect(storage.keys).toEqual([headKey])
+      expect(storage.envelope(headKey)).toBe(before)
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2348,13 +2474,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 24,
-      currentVersion: 23,
+      storedVersion: 25,
+      currentVersion: 24,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 24))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 25))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2380,7 +2506,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 23,
+      currentVersion: 24,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {
@@ -2905,7 +3031,7 @@ describe('dimension terrain migration', () => {
   const snapshotOf = (storage: ControlledStorage) =>
     storage.keys.map((key) => [key, JSON.stringify(storage.envelope(key))])
 
-  it.effect('rebuilds an unedited Nether chunk once, as format 23, keeping the old revision as checkpoint', () => {
+  it.effect('rebuilds an unedited Nether chunk once, as format 24, keeping the old revision as checkpoint', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       const legacy = yield* savedTerrain(SEED, 'overworld')
@@ -2915,7 +3041,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks, (yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(23)
+      expect(storage.envelope(headKey)?.version).toBe(24)
       expect(storage.envelope(checkpointHeadKey)).toEqual(previous)
       expect(storage.keys.filter((key) => key.includes('/revision/r1/') && !key.includes('/checkpoint/'))).toEqual([])
 
@@ -2939,7 +3065,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([(yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(23)
+      expect(storage.envelope(headKey)?.version).toBe(24)
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2999,7 +3125,7 @@ describe('dimension terrain migration', () => {
       yield* seedPrevious(storage, [{ dimension: 'nether', chunk: yield* savedTerrain(SEED, 'overworld') }])
       const service = yield* StoragePort
       const concurrent = Result.getOrThrow(sealSaveEnvelope({
-        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(23), payload: { concurrent: true },
+        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(24), payload: { concurrent: true },
       }))
 
       const failed = yield* Effect.flip(openSession(SESSION).pipe(Effect.provideService(StoragePort, {

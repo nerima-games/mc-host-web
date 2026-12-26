@@ -223,6 +223,7 @@ import { makeStructureChunkLoader } from './structure-markers'
 import { makeMapSurface, mapColorForBlock } from './map-surface'
 import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
+import { advanceHeldUse, type HeldUse } from './held-use'
 import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
@@ -295,7 +296,6 @@ import {
 import {
   EMPTY_BLOCK_BREAK_COUNTERS,
   type BlockBreakCounters,
-  type CountedSlots,
 } from './mining-completion'
 import {
   consumeNativeInput,
@@ -997,7 +997,7 @@ const bootGame = async (
     deleteItemMetadata,
     sameItemMetadata,
     droppedItemMetadataKey,
-    getFramesTotal: () => hostFrame.ticksTotal.get(),
+    getGameplayTick: () => Effect.runSync(Ref.get(gameplayState.tickCount)),
     asBlockPosition,
     leverKeyOf,
   }, () => markSessionDirty)
@@ -1115,6 +1115,7 @@ const bootGame = async (
   let mobDeathMemory = INITIAL_MOB_DEATH_MEMORY
   let lastObservedItemUse: ObservedItemUse | undefined
   let eating: import('./tick/eating').Eating | undefined
+  let useSpent = false
   type PendingItemUse =
     | {
         readonly kind: 'ignition'
@@ -1163,7 +1164,6 @@ const bootGame = async (
     readonly dimension: Dimension
     readonly position: { readonly x: number; readonly y: number; readonly z: number }
     readonly blockId: number
-    readonly slotsBefore: CountedSlots
   }> = []
 
   const {
@@ -1467,7 +1467,7 @@ const bootGame = async (
   const heldToolScreen = createHeldToolScreenView(document, gameShell)
   let heldToolScale = 1
   let heldToolSensitivityScale = 1
-  let heldUsePressed = false
+  let heldUse: HeldUse = { dimension: Effect.runSync(playerApi.dimension), phase: 'up' }
   adapters.setReadFovScale(() => {
     canvas.setAttribute('data-fov-scale', String(heldToolScale))
     return heldToolScale * playerSettingsWrites.applied.fovDegrees / CAMERA_FOV_DEGREES
@@ -1821,7 +1821,7 @@ const bootGame = async (
       getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
       getStorageSnapshot: () => Effect.runSync(world.inventory.storageSnapshot),
       customNames,
-      getFramesTotal: () => hostFrame.ticksTotal.get(),
+      getGameplayTick: () => Effect.runSync(Ref.get(gameplayState.tickCount)),
       spawnDroppedItems: (drops) => Effect.runSync(spawnDroppedItems(ownerBacked.entityManager, drops)),
       getPlayerDimension: () => Effect.runSync(world.player.dimension),
       droppedItemMetadataKey,
@@ -2178,8 +2178,6 @@ const bootGame = async (
 
   const runFrameStages = runHostStages(frameStages, stageTimings)
   const fixedStep = Effect.runSync(makeFixedStepFrameLoop())
-  // Fixed ticks run this session. Dropped items record the tick from which
-  // they can be picked up (`eligibleFromFrame`, named before the split).
   hostLoading.onStart((event) => {
     markHostRunning(document.body)
     if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
@@ -2418,6 +2416,7 @@ const bootGame = async (
         mobDeathMemory: mutableState(() => mobDeathMemory, (value) => { mobDeathMemory = value }),
         lastObservedItemUse: mutableState(() => lastObservedItemUse, (value) => { lastObservedItemUse = value }),
         eating: mutableState(() => eating, (value) => { eating = value }),
+        useSpent: mutableState(() => useSpent, (value) => { useSpent = value }),
       },
       services: {
         nearestVillagerForTrade,
@@ -2537,11 +2536,15 @@ const bootGame = async (
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)
-        const pressed = heldSlotIndex !== undefined && (frame?.useHeld ?? false)
-        if (pressed !== heldUsePressed) {
-          heldUsePressed = pressed
-          yield* setUseHeld(gameplayState, pressed)
-        }
+        const previousUse = heldUse
+        heldUse = advanceHeldUse(previousUse, {
+          dimension: yield* Effect.orDie(playerApi.dimension),
+          held: heldSlotIndex !== undefined && (frame?.useHeld ?? false),
+          triggered: frame?.useTriggered ?? false,
+          spent: useSpent,
+        })
+        const down = heldUse.phase === 'down'
+        if (down !== (previousUse.phase === 'down')) yield* setUseHeld(gameplayState, down)
         if (frame?.canPick === true && (yield* inputApi.wasActionJustTriggered('pickBlock', frame.walk))) {
           yield* hostPickBlock.request
         }

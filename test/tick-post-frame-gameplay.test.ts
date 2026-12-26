@@ -85,7 +85,7 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'wheat_seeds' | 'nether_wart' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs' | 'wither_skeleton_skull'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'wheat_seeds' | 'nether_wart' | 'bread' | 'bone_meal' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs' | 'wither_skeleton_skull'
   /** Durability points already worn off the selected item before the frame. */
   selectedItemWear?: number
   /** A zombie one block and a half in front of the player, at full health. */
@@ -236,6 +236,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   )
   const runInteractions = () => runStage('gameplay:interactions')
   const runBlockStateRules = () => runStage('gameplay:block-state-rules')
+  const runEntities = () => runStage('gameplay:entities')
   const syncPlayerOwner = () => Effect.gen(function* () {
     const registrations = yield* Effect.fromResult(gameplay.gameplayOwnerRegistrations({
       playerPose: yield* world.player.pose,
@@ -409,9 +410,10 @@ const makeHarness = async (options: HarnessOptions = {}) => {
   }
   const services = {
     pickBlock: { request: Effect.void, follow: Effect.void, settle: () => Effect.succeed(false) },
-    heldItemUse: { useOnAnimal: () => Effect.succeed(false), useBoneMeal: Effect.void, settle: () => Effect.succeed(false) },
+    heldItemUse: { useOnAnimal: () => Effect.succeed(false), useBoneMeal: Effect.succeed(false), settle: () => Effect.succeed(false) },
     observedMobDrops: [],
     nearestVillagerForTrade: () => options.nearbyVillager,
+    setInventoryOpen: () => undefined,
     setTradeOpen: (open: boolean, villagerId?: string) => tradeOpenCalls.push({
       open,
       ...(villagerId === undefined ? {} : { villagerId }),
@@ -516,6 +518,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     mobDeathMemory: cell(INITIAL_MOB_DEATH_MEMORY).state,
     lastObservedItemUse: cell<ItemUseResult | undefined>(undefined).state,
     eating: cell<Eating | undefined>(undefined).state,
+    useSpent: cell(false).state,
   }
   const context = { h5a, h5b, services, state } as H5cTickContext
   const presentationContext = {
@@ -544,6 +547,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     worldWriteBatches,
     runInteractions,
     runBlockStateRules,
+    runEntities,
     syncPlayerOwner,
     damageCalls,
     frame,
@@ -868,17 +872,17 @@ describe('tick post-frame gameplay processing', () => {
       expect(Effect.runSync(harness.world.chunkStore.getBlock(cropPosition))).toMatchObject({
         _tag: 'Block', block: Option.getOrThrow(blockIdOf('air')),
       })
-      expect(storage.state.inventory.slots.filter((stack) => stack?.item === 'potato').reduce((total, stack) => total + (stack?.count ?? 0), 0)).toBe(fullInventory ? 0 : 3)
-      expect(dropped.state.items).toHaveLength(fullInventory ? 1 : 0)
-      if (fullInventory) expect(dropped.state.items[0]?.behaviour).toMatchObject({ item: 'potato', count: 3 })
+      expect(storage.state.inventory.slots.filter((stack) => stack?.item === 'potato').reduce((total, stack) => total + (stack?.count ?? 0), 0)).toBe(0)
+      expect(dropped.state.items).toHaveLength(1)
+      expect(dropped.state.items[0]?.behaviour).toMatchObject({ item: 'potato', count: 3 })
       expect(Effect.runSync(gameplay.drainGameplayEntityStageFaults(harness.context.h5a.gameplayState))).toEqual([])
 
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
 
-      // What did not fit in the inventory is now an item in the world.
+      // The harvest lies in the world whether or not the inventory has room.
       expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
-        .toMatchObject(fullInventory ? [{ _tag: 'DroppedItem', item: 'potato', count: 3 }] : [])
-      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state.items).toEqual([])
+        .toMatchObject([{ _tag: 'DroppedItem', item: 'potato', count: 3 }])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state).toEqual(dropped.state)
       const committedRevision = Effect.runSync(harness.coordinator.revision)
       const liveStorage = Effect.runSync(harness.world.inventory.storageSnapshot)
       const liveEntities = Effect.runSync(harness.context.h5a.entityManager.snapshot)
@@ -912,6 +916,23 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
         .toMatchObject([{ _tag: 'DroppedItem', item: 'wooden_hoe', count: 1, durability: { current: 7, max: 59 }, customName: 'Old hoe' }])
+    })
+  })
+
+  it('lets an item the host spawned fall with the gameplay frame', async () => {
+    await withHarness({ ownerBackedEntities: true }, (harness) => {
+      Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, 0)))
+      const [spawned] = Effect.runSync(gameplay.spawnDroppedItems(harness.context.h5a.entityManager, [{
+        item: 'dirt', count: 1, at: position(PositionAxis(4.5), PositionAxis(80), PositionAxis(4.5)),
+      }]))
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+
+      for (let tick = 0; tick < 10; tick += 1) Effect.runSync(harness.runEntities())
+
+      const fallen = Effect.runSync(harness.context.h5a.entityManager.entities)
+        .find(({ id }) => id === spawned?.id)
+      expect(fallen?.feetPosition).toMatchObject({ x: 4.5, z: 4.5 })
+      expect(fallen?.feetPosition.y).toBeLessThan(79)
     })
   })
 
@@ -2344,24 +2365,90 @@ describe('frame presentation split from the tick', () => {
   })
 })
 
+const lookingPose = {
+  feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+  yawRadians: AngleRadians(0),
+  pitchRadians: AngleRadians(0),
+}
+
+const useTick = (harness: Harness, useTriggered: boolean) => {
+  runTickPostFrameGameplay(harness.context, {
+    frame: { ...harness.frame, canUse: true, useHeld: true, useTriggered },
+    movement: harness.movement,
+    postFrame: { ...harness.postFrame, postFramePose: lookingPose },
+    nowSecs: MonotonicTimeSecs(2),
+  })
+}
+
+const lookAt = (harness: Harness, block: 'air' | 'stone' | 'farmland' | 'soul_sand' | 'door' | 'crafting_table' | 'lever') => {
+  const target = blockPosition(0, 65, -2)
+  Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
+  Effect.runSync(harness.world.player.restore(lookingPose, 'overworld'))
+  Effect.runSync(harness.syncPlayerOwner())
+  Effect.runSync(harness.world.chunkStore.setBlock(target, Option.getOrThrow(blockIdOf(block))))
+}
+
+describe('spending the click that also raises a shield', () => {
+  type Click = Readonly<{
+    options: Parameters<typeof withHarness>[0]
+    block: Parameters<typeof lookAt>[1]
+    heldItemUse?: Partial<H5cTickContext['services']['heldItemUse']>
+    capturedByBow?: boolean
+  }>
+
+  const spentBy = async ({ options, block, heldItemUse, capturedByBow = false }: Click): Promise<boolean> => {
+    let spent: boolean | undefined
+    await withHarness(options, (harness) => {
+      lookAt(harness, block)
+      Object.assign(harness.context.services.heldItemUse, heldItemUse)
+      useTick({
+        ...harness,
+        postFrame: { ...harness.postFrame, bowAdvance: { ...harness.postFrame.bowAdvance, capturedUse: capturedByBow } },
+      }, true)
+      spent = harness.context.state.useSpent.get()
+    })
+    if (spent === undefined) throw new Error('the click was never processed')
+    return spent
+  }
+
+  it.each<readonly [string, Click]>([
+    ['places a block', { options: { selectedItem: 'stone' }, block: 'stone' }],
+    ['feeds an animal', { options: { selectedItem: 'bread' }, block: 'air', heldItemUse: { useOnAnimal: () => Effect.succeed(true) } }],
+    ['spreads bone meal', { options: { selectedItem: 'bone_meal' }, block: 'stone', heldItemUse: { useBoneMeal: Effect.succeed(true) } }],
+    ['opens a workstation', { options: { selectedItem: 'wooden_sword' }, block: 'crafting_table' }],
+    ['toggles a lever', { options: { selectedItem: 'wooden_sword' }, block: 'lever' }],
+    ['eats', { options: { selectedItem: 'bread', hungry: true }, block: 'air' }],
+    ['plants', { options: { selectedItem: 'potato' }, block: 'farmland' }],
+    ['lights a block', { options: { selectedItem: 'flint_and_steel' }, block: 'stone' }],
+    ['throws an ender pearl', { options: { selectedItem: 'ender_pearl' }, block: 'air' }],
+    ['draws a bow', { options: { selectedItem: 'wooden_sword' }, block: 'air', capturedByBow: true }],
+  ])('is spent when it %s', async (_name, click) => {
+    expect(await spentBy(click)).toBe(true)
+  })
+
+  it.each<readonly [string, Click]>([
+    ['a sword is held', { options: { selectedItem: 'wooden_sword' }, block: 'stone' }],
+    ['a block has nowhere to go', { options: { selectedItem: 'stone' }, block: 'air' }],
+    ['bone meal has no target', { options: { selectedItem: 'bone_meal' }, block: 'air' }],
+    ['the player is too full to eat', { options: { selectedItem: 'bread' }, block: 'air' }],
+  ])('stays free when %s', async (_name, click) => {
+    expect(await spentBy(click)).toBe(false)
+  })
+
+  it('is free again on the next tick', async () => {
+    await withHarness({ selectedItem: 'stone' }, (harness) => {
+      lookAt(harness, 'stone')
+      useTick(harness, true)
+      expect(harness.context.state.useSpent.get()).toBe(true)
+      useTick(harness, false)
+      expect(harness.context.state.useSpent.get()).toBe(false)
+    })
+  })
+})
+
 describe('eating by holding the use button', () => {
   // 1.6 seconds of consumption at 0.05 seconds per tick.
   const TICKS_TO_EAT = 32
-
-  const lookingPose = {
-    feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
-    yawRadians: AngleRadians(0),
-    pitchRadians: AngleRadians(0),
-  }
-
-  const useTick = (harness: Harness, useTriggered: boolean) => {
-    runTickPostFrameGameplay(harness.context, {
-      frame: { ...harness.frame, canUse: true, useHeld: true, useTriggered },
-      movement: harness.movement,
-      postFrame: { ...harness.postFrame, postFramePose: lookingPose },
-      nowSecs: MonotonicTimeSecs(2),
-    })
-  }
 
   const holdUse = (harness: Harness, ticks: number) => {
     for (let tick = 0; tick < ticks; tick += 1) useTick(harness, tick === 0)
@@ -2369,14 +2456,6 @@ describe('eating by holding the use button', () => {
 
   const queuedItemUses = (harness: Harness) =>
     Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))
-
-  const lookAt = (harness: Harness, block: 'air' | 'stone' | 'farmland' | 'soul_sand' | 'door') => {
-    const target = blockPosition(0, 65, -2)
-    Effect.runSync(harness.world.worldgenChunkStore.load(chunkCoord(0, -1)))
-    Effect.runSync(harness.world.player.restore(lookingPose, 'overworld'))
-    Effect.runSync(harness.syncPlayerOwner())
-    Effect.runSync(harness.world.chunkStore.setBlock(target, Option.getOrThrow(blockIdOf(block))))
-  }
 
   it('eats bread once the hold reaches the consume time', async () => {
     await withHarness({ selectedItem: 'bread', hungry: true }, (harness) => {

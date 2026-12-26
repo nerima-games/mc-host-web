@@ -114,7 +114,6 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty('continuous')
       },
       tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
-        // Counted per tick: dropped-item pickup eligibility is in ticks.
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
         const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)

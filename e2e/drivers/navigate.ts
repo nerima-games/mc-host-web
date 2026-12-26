@@ -29,9 +29,22 @@ export const ensurePointerLock = async (page: Page): Promise<void> => {
   if (!locked) await lockPointer(page)
 }
 
+const AIM_ERROR_RADIANS = 0.05
+const MAX_AIMS = 5
+
+/**
+ * Looks at `target` from where the player comes to rest. A walk or a jump carries on for some
+ * frames after its key is up, so an aim taken from the first position read can miss the target.
+ */
 export const lookAtPoint = async (page: Page, target: Point): Promise<void> => {
-  const { yaw, pitch } = anglesTo(await feet(page), target)
-  await lookAt(page, yaw, pitch)
+  let aim = anglesTo(await feet(page), target)
+  for (let taken = 1; taken <= MAX_AIMS; taken += 1) {
+    await lookAt(page, aim.yaw, aim.pitch)
+    const { yaw, pitch } = anglesTo(await feet(page), target)
+    const turned = Math.atan2(Math.sin(yaw - aim.yaw), Math.cos(yaw - aim.yaw))
+    if (Math.abs(turned) < AIM_ERROR_RADIANS && Math.abs(pitch - aim.pitch) < AIM_ERROR_RADIANS) return
+    aim = { yaw, pitch }
+  }
 }
 
 export type WalkOptions = Readonly<{

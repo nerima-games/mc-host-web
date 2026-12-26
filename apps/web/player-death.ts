@@ -43,7 +43,7 @@ export const slotDropFromPlayerStorage = (
   return { ...dropOfStack(stack, storage.inventoryDurability[index], customNames.get(String(index)), at), count }
 }
 
-/** A spawned item entity carries no name or enchantments, so the host keeps them beside it. */
+/** Keeps a spawned item's name and enchantments under its entity id, for its pickup and the next save. */
 export const recordDroppedItemMetadata = (
   store: Map<string, DroppedItemMetadata>,
   key: string,

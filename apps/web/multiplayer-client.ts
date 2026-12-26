@@ -565,12 +565,28 @@ const decodeNetworkVitals = (state: NetworkVitalsState) =>
     }
   }), invalidServerState('vitals'))
 
+const OLD_SHIELD_STACK_SIZE = 64
+
+/**
+ * A server on a kernel older than 0.23 stacks shields. Showing one per slot keeps
+ * the rest of its state usable; the server still holds the others.
+ */
+const unstackShield = <Stack extends Readonly<{ item: string; count: number }>>(stack: Stack): Stack =>
+  stack.item === 'shield' && Number.isInteger(stack.count) && stack.count > 1 && stack.count <= OLD_SHIELD_STACK_SIZE
+    ? { ...stack, count: 1 }
+    : stack
+
+const networkItemStack = (stack: Readonly<{ item: string; count: number }>) => {
+  const { item, count } = unstackShield(stack)
+  return itemStackFromUnknown(item, count)
+}
+
 /** The server's inventory over the local storage, validated as `restoreStorage` validates it. */
 const decodeNetworkInventory = (state: NetworkInventoryState, storage: PlayerStorage) =>
   Result.mapError(Result.gen(function* () {
     const slots: Array<ItemStack | undefined> = []
     for (const stack of state.slots) {
-      slots.push(stack === null ? undefined : yield* itemStackFromUnknown(stack.item, stack.count))
+      slots.push(stack === null ? undefined : yield* networkItemStack(stack))
     }
     const equipmentSlots = { ...storage.equipment.slots }
     if (state.equipment !== undefined) {
@@ -587,7 +603,7 @@ const decodeNetworkInventory = (state: NetworkInventoryState, storage: PlayerSto
     const validated = validatePlayerStorageSnapshot({
       inventory: { slots },
       inventoryDurability: slots.map((stack, index) => {
-        const durability = state.slots[index]?.durability ?? state.durability?.[index]
+        const durability = state.slots[index]?.durability ?? state.durability?.[index] ?? undefined
         if (durability !== undefined) return durability
         const previous = storage.inventory.slots[index]
         return previous?.item === stack?.item
@@ -646,9 +662,12 @@ const decodeNetworkContainer = (state: NetworkContainerState) =>
   Result.mapError(Result.gen(function* () {
     const slots: Array<ContainerSlot> = []
     for (const stack of state.slots) {
-      slots.push(stack === null
-        ? null
-        : { ...(yield* itemStackFromUnknown(stack.item, stack.count)), durability: stack.durability ?? null })
+      if (stack === null) {
+        slots.push(null)
+        continue
+      }
+      const held = yield* networkItemStack(stack)
+      slots.push({ ...held, durability: stack.durability ?? durabilityForItem(held.item) })
     }
     return { id: state.containerId, kind: state.kind, slots }
   }), invalidServerState('container'))
@@ -703,7 +722,12 @@ const decodeNetworkFurnace = (state: NetworkFurnaceState, known: FurnaceLocation
     const furnace: PersistedFurnaceState = {
       dimension: location.dimension,
       position: location.position,
-      state: yield* furnaceStateFromWire(state),
+      state: yield* furnaceStateFromWire({
+        ...state,
+        input: state.input === null ? null : unstackShield(state.input),
+        fuel: state.fuel === null ? null : unstackShield(state.fuel),
+        output: state.output === null ? null : unstackShield(state.output),
+      }),
     }
     return { furnaceId: state.furnaceId, furnace }
   }), invalidServerState('furnace'))
