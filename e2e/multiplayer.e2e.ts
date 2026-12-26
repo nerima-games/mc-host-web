@@ -1339,6 +1339,22 @@ const bottlesInStand = async (page: Page): Promise<ReadonlyArray<string | null>>
   (await callQa<{ brewing: { bottles: ReadonlyArray<{ item: string } | null> } }>(page, 'gameplay.snapshot'))
     .brewing.bottles.map((bottle) => bottle?.item ?? null)
 
+test('drinks a held potion in multiplayer without a brewing stand', async ({ browser }) => {
+  test.setTimeout(150_000)
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice }) => {
+    const canvas = alice.page.locator('#game-canvas')
+    await canvas.hover()
+    await grantPointerLock(alice.page)
+    await alice.page.mouse.down({ button: 'right' })
+    try {
+      await expect.poll(async () => itemCount(await snapshot(alice.page), 'glass_bottle')).toBe(1)
+      expect(itemCount(await snapshot(alice.page), 'potion_of_regeneration')).toBe(0)
+    } finally {
+      await alice.page.mouse.up({ button: 'right' })
+    }
+  }, { aliceSlot: { item: 'potion_of_regeneration', count: 1 } })
+})
+
 test('shows a bottle one player puts in a brewing stand to another player who opens it', async ({ browser }) => {
   test.setTimeout(150_000)
   await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice, bob }) => {
