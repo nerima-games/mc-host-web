@@ -289,7 +289,7 @@ for (const type of entityTypes) {
       const observed = await watched
       if (observed === undefined) throw new Error(`未確認: igniting the block did not reveal a new ${type}`)
       await test.info().attach(`${type}-spawn.json`, {
-        body: JSON.stringify({ kind: type, input: 'ignite TNT block', preparation: 'F01 with TNT block and flint and steel', owner: 'gameplay.snapshot.ownerTnt', route: 'apps/web/lit-tnt.ts:23; mc-sim@0.20.1:TntService', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+        body: JSON.stringify({ kind: type, input: 'ignite TNT block', preparation: 'F01 with TNT block and flint and steel', owner: 'gameplay.snapshot.ownerTnt', route: 'mx-gameplay@0.24.0:dist/stages/interactions-stage.js:4524; mc-sim@0.20.1:dist/domain/primed-tnt.js:10', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
         contentType: 'application/json',
       })
       return
