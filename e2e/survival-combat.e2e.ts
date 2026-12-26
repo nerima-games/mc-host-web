@@ -362,14 +362,14 @@ test('renders a zombie pursuing the player and persists contact damage', { tag: 
     { description: 'zombie pursuit closing distance' },
   )
 
-  await waitForSimulationProgress(
+  // A full player heals within half a second, so the hit is judged on the snapshot that showed it.
+  const damaged = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
     (current) => current.vitals.healthPoints < pursuitStart.vitals.healthPoints,
     { description: 'zombie contact damage' },
   )
 
-  const damaged = await snapshot(page)
   expect(damaged.entities.map((entity) => entity.id)).toContain(zombieId)
   expect(damaged.renderedEntities.map((entity) => entity.id)).toContain(zombieId)
   expect(damaged.vitals.healthPoints).toBeLessThan(damaged.vitals.maxHealthPoints)

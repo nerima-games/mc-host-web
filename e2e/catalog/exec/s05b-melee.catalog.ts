@@ -48,7 +48,7 @@ const PLAYER_Z = 3.5
 type Room = { readonly southWall: number; readonly mobZ: number }
 const CELL: Room = { southWall: 7, mobZ: 5.5 }
 /** A bat flees to the far wall, which has to stay within reach. */
-const BAT_CELL: Room = { southWall: 6, mobZ: 5.5 }
+const BAT_CELL: Room = { southWall: Number(process.env['BAT_SOUTH'] ?? '6'), mobZ: 5.5 }
 /** A creeper that starts within reach explodes before the first swing lands, so it has to walk up. */
 const CORRIDOR: Room = { southWall: 13, mobZ: 11.38 }
 /** A creeper steps an eighth of a block until it is this near, then lights its fuse. From 11.38 it stops at 2.88, in reach. */
@@ -113,6 +113,7 @@ const hit = async (page: Page, slot: number, kind: string): Promise<number | str
     const settled = await gameSeconds(page) + 0.25
     await expect.poll(() => gameSeconds(page), { intervals: [50], timeout: 60_000 }).toBeGreaterThanOrEqual(settled)
     const after = await mobOf(page)
+    console.log(`SWING ${kind} slot ${String(slot)} at ${JSON.stringify(before.feetPosition)} health ${String(before.healthPoints)} to ${String(after?.healthPoints)}`)
     if (after === undefined) return GONE
     if (after.healthPoints < before.healthPoints) return before.healthPoints - after.healthPoints
   }

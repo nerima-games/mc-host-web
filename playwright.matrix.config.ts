@@ -6,7 +6,8 @@ type Use = NonNullable<PlaywrightTestConfig['use']>
 
 /**
  * The gate's tests that only Chromium can run, titled with the describe blocks around them. The other two
- * engines leave out these tests and no others: `test/matrix-exclusions.test.ts` checks it.
+ * engines select every other test: `test/matrix-exclusions.test.ts` checks it. `shader-probe.e2e.ts` skips its
+ * GPU time test itself where another engine has no timer.
  */
 export const CHROMIUM_ONLY: ReadonlyArray<{ readonly file: string; readonly title: string; readonly reason: string }> = [
   {
