@@ -44,6 +44,7 @@ import { endPortalClearance } from '../end-portal-clearance'
 import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
+import { awaitsPortalExit } from '../multiplayer-portal-walk'
 import { useAimedBlock } from './block-use'
 import { advanceEating, isDrinkableItem, isFoodItem, startEating } from './eating'
 
@@ -508,6 +509,7 @@ export const runTickPostFrameGameplay = (
     const portalBlock = portalTarget === undefined ? undefined : typeOfBlock(portalTarget.block)
     const usedMultiplayerPortal = portalTarget !== undefined
       && (portalBlock === 'end_portal' || portalBlock === 'nether_portal')
+      && !awaitsPortalExit(yield* Ref.get(gameplayState.portalDwell))
       && sendPortalUseCommand(
         portalTarget.position,
         portalBlock === 'end_portal' ? 'EndPortalUseCommand' : 'NetherPortalUseCommand',
