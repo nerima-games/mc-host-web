@@ -175,6 +175,9 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
               context.h5b.notify('travelFailed')
             })
           if (Option.isSome(loaded)) overlays.travel.progress(loaded.value.done, loaded.value.total)
+        } else if (arrival === undefined && !overlays.ending.isOpen()) {
+          const { feetPosition } = yield* context.h5a.playerApi.pose
+          yield* streamAround(context.h5a.currentChunkContext(), feetPosition.x, feetPosition.z, TRAVEL_CHUNKS_PER_FRAME)
         }
         yield* runFramePresentation(
           { ...context.h5c, updateDebugOverlay: context.updateDebugOverlay },

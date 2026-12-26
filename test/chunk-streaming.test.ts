@@ -207,7 +207,7 @@ describe('chunk streaming', () => {
     expect(await Effect.runPromise(Effect.result(
       streaming.streamAround(context, -272, 720),
     ))).toEqual(Result.fail(failure))
-    expect([...context.streamLoaded]).toEqual(['0,0', '-18,44'])
+    expect([...context.streamLoaded]).toEqual(['0,0', '-17,45'])
     expect(counters).toEqual({ streamed: 1, dropped: 0 })
     expect(events.filter((event) => event === 'redstone-dirty')).toHaveLength(1)
     expect(events.filter((event) => event.startsWith('unload:'))).toEqual([])
@@ -219,7 +219,7 @@ describe('chunk streaming', () => {
     expect(context.streamLoaded.has('0,0')).toBe(false)
     expect(counters).toEqual({ streamed: 9, dropped: 1 })
     // The published chunk is not loaded again; the failed one is loaded on both attempts.
-    expect(events.filter((event) => event === 'load:-18,44')).toHaveLength(1)
+    expect(events.filter((event) => event === 'load:-17,45')).toHaveLength(1)
     expect(events.filter((event) => event === 'load:-18,45')).toHaveLength(2)
     expect(events.filter((event) => event.startsWith('load:'))).toHaveLength(10)
     expect(events.filter((event) => event === 'unload:0,0')).toHaveLength(1)

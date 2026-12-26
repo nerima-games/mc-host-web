@@ -1014,7 +1014,10 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.5')
   if (!await streamInitialHostChunks(
-    streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z), failBoot,
+    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, 1, 1),
+    failBoot,
+    (done) => reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 + done / 9 * 0.25 }),
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
   )) return
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('render-preparation-0.75')
