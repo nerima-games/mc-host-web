@@ -1,8 +1,9 @@
 import { Effect } from 'effect'
 
+import type { snapshotHostSession } from '../../apps/web/entrypoints/host-save-snapshot'
 import type { sessionState } from './session-state'
 
-export const journalSnapshot = (state: ReturnType<typeof sessionState>, seed: number) => ({
+export const journalSnapshot = (state: ReturnType<typeof sessionState>, seed: number): Parameters<typeof snapshotHostSession>[0] => ({
   seed,
   owned: () => Effect.succeed({ dimension: state.dimension, player: state.player, storage: state.storage,
     vitals: state.vitals, entities: state.entities, crops: state.crops, maps: state.maps }),
