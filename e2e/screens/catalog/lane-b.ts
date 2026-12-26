@@ -198,7 +198,16 @@ const debug = async (page: Page, operation: string, input: unknown): Promise<voi
   expect(result).toMatchObject({ _tag: 'Success' })
 }
 
-const prepareDeath = (page: Page): Promise<void> => debug(page, 'give', { item: 'cobblestone', count: 27 })
+type DeathSnapshot = {
+  readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
+  readonly entities: ReadonlyArray<{ readonly kind: string; readonly item?: string; readonly count?: number }>
+}
+
+const prepareDeath = async (page: Page): Promise<void> => {
+  await debug(page, 'give', { item: 'cobblestone', count: 27 })
+  const snapshot = await callQa<DeathSnapshot>(page, 'gameplay.snapshot')
+  expect(snapshot.inventory.slots.reduce((sum, slot) => sum + (slot?.item === 'cobblestone' ? slot.count : 0), 0)).toBeGreaterThanOrEqual(27)
+}
 
 const setVitals = (page: Page, hunger: number, oxygen: number): Promise<void> =>
   debug(page, 'setVitals', { health: 1, hunger, oxygen })
@@ -207,6 +216,10 @@ const freezeDeath = async (page: Page, cause: string | RegExp): Promise<void> =>
   const death = page.locator(DEATH_ROOT)
   await expect(death.locator('[data-mx-ui="death-cause"]')).toHaveText(cause, WAIT)
   await expect(death.getByRole('button', { name: 'リスポーン', exact: true })).toBeEnabled(WAIT)
+  await expect.poll(async () => {
+    const snapshot = await callQa<DeathSnapshot>(page, 'gameplay.snapshot')
+    return snapshot.entities.reduce((sum, entity) => sum + (entity.kind === 'dropped_item' && entity.item === 'cobblestone' ? entity.count ?? 0 : 0), 0)
+  }, WAIT).toBeGreaterThanOrEqual(27)
   await expect(death.locator('[data-mx-ui="death-expiry"]')).toContainText(/\d+:\d{2}/u)
   await expect(death.getByRole('button', { name: '保存してタイトルへ' })).toBeEnabled()
   await freezeScreen(page)
