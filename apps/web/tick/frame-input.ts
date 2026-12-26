@@ -167,7 +167,7 @@ export const runTickFrameInput = (
   const useHeld = held('use') > 0
   const dropRequest = dropRequestFromInput(
     frameInput,
-    canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
+    canUse && !context.bowInteractionLocked(),
   )
 
   const canPick = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()

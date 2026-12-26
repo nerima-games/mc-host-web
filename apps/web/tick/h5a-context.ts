@@ -144,6 +144,7 @@ export type H5aTickContext = {
   readonly blockTypeOfId: typeof import('@nerima-games/mc-kernel').blockTypeOfId
   readonly mountedVehicleId: () => string | undefined
   readonly vehicleById: (id: string) => Vehicle | undefined
+  readonly networkVehicle: import('../entrypoints/host-network-vehicles').HostNetworkVehicles['ridden']
   readonly advanceSwimming: typeof import('../player-swimming-runtime').advancePlayerSwimmingRuntime
   readonly presentSwimmingState: () => void
   readonly simPhysicsConfig: SimPhysicsConfig
@@ -261,6 +262,7 @@ export type H5aMovementContext = {
   readonly blockTypeOfId: H5aTickContext['blockTypeOfId']
   readonly mountedVehicleId: H5aTickContext['mountedVehicleId']
   readonly vehicleById: H5aTickContext['vehicleById']
+  readonly networkVehicle: H5aTickContext['networkVehicle']
   readonly advanceSwimming: H5aTickContext['advanceSwimming']
   readonly isCreativeMode: H5aTickContext['isCreativeMode']
   readonly presentSwimmingState: H5aTickContext['presentSwimmingState']

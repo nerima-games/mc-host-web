@@ -39,6 +39,7 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import * as gameplay from '@nerima-games/mx-gameplay'
+import { EntityId as NetworkEntityId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -285,6 +286,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     activeVillagerId: () => undefined,
     sendVitalsCommand: () => undefined,
     multiplayerEntities: new Map(),
+    thrownDrops: new Set(),
     dimensionContexts: new Map(),
     pendingBlockBreakConfirmations: [],
     pendingMiningToolDamage: [],
@@ -307,6 +309,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     renderTradeUi: () => undefined,
     enqueueMultiplayerPlayerMove: () => undefined,
     sendEntityCommand: () => undefined,
+    sendItemThrow: () => undefined,
     applyPortalTravels: () => Effect.void,
     applyEndPortalTravels: () => Effect.void,
     notify: () => {},
@@ -1849,6 +1852,92 @@ describe('tick post-frame processing', () => {
     })
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
     expect(harness.playedCues).toEqual(cues)
+  })
+
+  describe('acting on entities the server owns', () => {
+    const online = async (entities: ReadonlyArray<AuthoritativeEntityState>) => {
+      const harness = await makeContext(cell(false))
+      for (const cz of [-1, 0]) Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(cz))))
+      await Effect.runPromise(harness.context.h5a.world.player.restore({
+        feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+        yawRadians: AngleRadians(0),
+        pitchRadians: AngleRadians(-0.3),
+      }, 'overworld'))
+      const base = inOverworld(harness.context)
+      const sendEntityCommand = vi.fn()
+      const sendItemThrow = vi.fn()
+      const context: H5bPostFrameContext = {
+        ...base,
+        h5a: {
+          ...base.h5a,
+          multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5bPostFrameContext['h5a']['multiplayer']>,
+        },
+        multiplayerEntities: new Map(entities.map((entity) => [entity.entityId, entity])),
+        thrownDrops: new Set<string>(),
+        sendEntityCommand,
+        sendItemThrow,
+      }
+      const step = (
+        frame: Partial<H5aFrameInputResult> = {},
+        overrides: Partial<H5bPostFrameContext> = {},
+      ) => runTickPostFrame({ ...context, ...overrides }, {
+        frame: { ...harness.input, ...frame },
+        movement: { ...inOverworldMovement(harness.movement), poseBeforeFrame: Effect.runSync(harness.context.h5a.world.player.pose) },
+        ticksTotal: 5,
+      })
+      return { harness, context, sendEntityCommand, sendItemThrow, step }
+    }
+    const villager = (z: number): AuthoritativeEntityState => ({
+      _tag: 'living', entityId: NetworkEntityId.make('villager'), entityType: 'villager',
+      at: { x: 0.5, y: 64, z }, health: 20, maxHealth: 20,
+    })
+    const drop = (x: number): AuthoritativeEntityState => ({
+      _tag: 'item-drop', entityId: NetworkEntityId.make('drop'), at: { x, y: 64, z: 0.5 }, stack: { item: 'stone', count: 1 },
+    })
+    const click = { attackTriggered: true, attackHeld: true }
+
+    it('attacks the aimed mob with the held slot, once per click', async () => {
+      const { harness, context, sendEntityCommand, step } = await online([villager(-1.5)])
+      context.h5a.state.selectedHotbarIndex.set(3)
+      step(click)
+      expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityAttackCommand', entityId: 'villager', heldSlot: 3 }]])
+      expect(harness.primaryAttackConsumed.get()).toBe(true)
+      step({ attackHeld: true })
+      expect(sendEntityCommand).toHaveBeenCalledOnce()
+    })
+
+    it('attacks nothing behind a wall, out of reach, behind the player, or when dead', async () => {
+      const walled = await online([villager(-1.5)])
+      walled.step(click, { isGameplayBlockSolid: ({ z }) => Result.succeed(z === -1) })
+      const far = await online([villager(-4.5)])
+      far.step(click)
+      const behind = await online([villager(2.5)])
+      behind.step(click)
+      const dead = await online([villager(-1.5)])
+      dead.step({ ...click, dead: true })
+      for (const { sendEntityCommand } of [walled, far, behind, dead]) expect(sendEntityCommand).not.toHaveBeenCalled()
+    })
+
+    it('asks the server to throw, and leaves the inventory to its answer', async () => {
+      const { harness, context, sendItemThrow, step } = await online([])
+      await Effect.runPromise(harness.context.h5a.world.inventory.add('stone', 5))
+      const before = Effect.runSync(context.h5a.world.inventory.storageSnapshot)
+      step({ dropRequest: 'stack' })
+      expect(sendItemThrow.mock.calls).toEqual([[0, 'stack']])
+      expect(Effect.runSync(context.h5a.world.inventory.storageSnapshot)).toEqual(before)
+      expect(Effect.runSync(context.h5a.world.entities.entities)).toEqual([])
+    })
+
+    it('does not pick a thrown item back up until the player has walked away from it', async () => {
+      const { context, sendEntityCommand, step } = await online([])
+      context.thrownDrops.add('drop')
+      step({}, { multiplayerEntities: new Map([['drop', drop(0.5)]]) })
+      expect(sendEntityCommand).not.toHaveBeenCalled()
+      step({}, { multiplayerEntities: new Map([['drop', drop(2.5)]]) })
+      expect(sendEntityCommand).not.toHaveBeenCalled()
+      step({}, { multiplayerEntities: new Map([['drop', drop(0.5)]]) })
+      expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityPickupCommand', entityId: 'drop' }]])
+    })
   })
 
   describe('attacking a vehicle', () => {

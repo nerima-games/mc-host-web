@@ -47,9 +47,9 @@ export const runTickPlayerMovement = (
   const groundedBeforeFrame = Effect.runSync(Ref.get(context.simState.isGrounded))
   const dimensionBeforeFrame = Effect.runSync(context.playerApi.dimension)
   const mountedVehicleId = context.mountedVehicleId()
-  const mountedVehicle = mountedVehicleId === undefined
+  const mountedVehicle = context.networkVehicle() ?? (mountedVehicleId === undefined
     ? undefined
-    : context.vehicleById(mountedVehicleId)
+    : context.vehicleById(mountedVehicleId))
   const input = movementInput(mountedVehicle !== undefined, frame.held)
   const movementForward = input.forward
   const movementStrafe = input.strafe
@@ -254,7 +254,7 @@ export const runTickPlayerMovement = (
     context.markSessionDirty()
   }
   if (mountedVehicle !== undefined) {
-    const moved = context.vehicleById(String(mountedVehicle.id))
+    const moved = context.networkVehicle() ?? context.vehicleById(String(mountedVehicle.id))
     if (moved !== undefined && !pearlTeleported) Effect.runSync(context.playerApi.moveTo(moved.position))
   }
 
