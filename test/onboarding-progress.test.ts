@@ -18,6 +18,13 @@ describe('onboarding progress', () => {
     expect(reached.done).toMatchObject({ mine: true, inventory: true, pause: true })
   })
 
+  it('does not combine mining held on opposite sides of a release', () => {
+    const held = advanceOnboarding(initialOnboarding(), { elapsedSecs: 1, lookDegrees: 0, movedBlocks: 0, miningSecs: 0.3, inventoryOpened: false, resumed: false })
+    const released = advanceOnboarding(held, { elapsedSecs: 2, lookDegrees: 0, movedBlocks: 0, miningSecs: 0, inventoryOpened: false, resumed: false })
+    const heldAgain = advanceOnboarding(released, { elapsedSecs: 3, lookDegrees: 0, movedBlocks: 0, miningSecs: 0.3, inventoryOpened: false, resumed: false })
+    expect(heldAgain.done.mine).toBe(false)
+  })
+
   it('highlights unfinished actions at three minutes and collapses 1.5 seconds after completion', () => {
     const initial = initialOnboarding()
     const partial = advanceOnboarding(initial, { elapsedSecs: 179.9, lookDegrees: 90, movedBlocks: 0, miningSecs: 0, inventoryOpened: false, resumed: false })
