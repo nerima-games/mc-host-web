@@ -13,6 +13,7 @@ import { test } from '../cases/measured.ts'
 import { MOB_KINDS, NEVER_SPAWNED } from './mob-kinds'
 import { openScene } from './save-fixture'
 import { waitForWorld } from './sky-scene'
+import { cell, click, fill, openPlatform, Y } from './t1/s10-progress-scene'
 
 type Vec = { readonly x: number; readonly y: number; readonly z: number }
 
@@ -22,6 +23,8 @@ type Snapshot = {
   readonly experienceOrbs: ReadonlyArray<{ readonly id: string }>
   readonly eyesOfEnder: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
   readonly vehicles: ReadonlyArray<{ readonly id: string; readonly type: string; readonly dimension: string }>
+  readonly ownerTnt: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
+  readonly wither: { readonly withers: ReadonlyArray<{ readonly id: string }> }
   readonly entities: ReadonlyArray<{
     readonly id: string
     readonly kind: string
@@ -127,7 +130,7 @@ const openArena = async (page: Page, kind: string, healthPoints: number, room: R
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
-const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities' | 'vehicles', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
+const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities' | 'vehicles' | 'ownerTnt' | 'withers', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
   page.evaluate(async ({ owner, prefix, ids, item, kind }) => {
     const qa = window.__NERIMA_GAMES_QA__
     if (qa === undefined) throw new Error('missing QA transport')
@@ -135,7 +138,9 @@ const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectile
     while (performance.now() < deadline) {
       const result = await qa.dispatch('gameplay', 'snapshot', null)
       if (result._tag !== 'Success') throw new Error(`gameplay.snapshot failed: ${JSON.stringify(result.error)}`)
-      const record = (result.value as Snapshot)[owner].find((candidate) =>
+      const state = result.value as Snapshot
+      const records = owner === 'withers' ? state.wither.withers : state[owner]
+      const record = records.find((candidate) =>
         candidate.id.startsWith(prefix) && !ids.includes(candidate.id)
         && (item === undefined || ('kind' in candidate && candidate.kind === 'dropped_item' && candidate.item === item))
         && (kind === undefined || ('kind' in candidate && candidate.kind === kind) || ('type' in candidate && candidate.type === kind)),
@@ -237,6 +242,58 @@ test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11'
 
 for (const type of entityTypes) {
   test(`t2/G-11 ${type} appears in the game`, { tag: '@catalog:t2/G-11' }, async ({ page }) => {
+    if (type === 'wither') {
+      const body = [cell(8, 5, Y - 1), cell(7, 5), cell(8, 5), cell(9, 5)]
+      await openPlatform(page, {
+        player: { x: 8.5, z: 8 },
+        floor: 'bedrock',
+        slots: [{ item: 'wither_skeleton_skull' }],
+        blocks: [
+          ...body.map((at) => ({ dimension: 'overworld' as const, at, block: 'soul_sand' as const })),
+          ...[7, 9].map((x) => ({ dimension: 'overworld' as const, at: cell(x, 5, Y + 1), block: 'wither_skeleton_skull' as const })),
+          ...fill(cell(7, 4), cell(9, 4), 'bedrock'),
+        ],
+      })
+      const before = (await snapshot(page)).wither.withers
+      expect(before, `未確認: ${type} already exists before observation`).toEqual([])
+      const watched = watchNewOwnerRecord(page, 'withers', '', before.map(({ id }) => id))
+      await page.keyboard.press('Digit1')
+      await click(page, { x: 8.5, y: Y + 1, z: 5.5 })
+      const observed = await watched
+      if (observed === undefined) throw new Error(`未確認: completing the structure did not reveal a new ${type}`)
+      await test.info().attach(`${type}-spawn.json`, {
+        body: JSON.stringify({ kind: type, input: 'place the final skull', preparation: 'F01 with soul sand and two skulls', owner: 'gameplay.snapshot.wither.withers', route: 'apps/web/tick/post-frame-gameplay.ts:978', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
+    if (type === 'tnt') {
+      const target = { x: 8, y: FLOOR_Y + 1, z: 11 }
+      await openScene(page, BASE, {
+        slots: [{ item: 'flint_and_steel' }],
+        blocks: [
+          ...arena(FIELD).map((at) => ({ dimension: 'overworld' as const, at, block: 'stone' as const })),
+          { dimension: 'overworld', at: target, block: 'tnt' },
+        ],
+        state: { player: { feetPosition: APART.player, yawRadians: 0, pitchRadians: 0 } },
+      })
+      await waitForWorld(page)
+      await page.keyboard.press('Digit1')
+      await ensurePointerLock(page)
+      const before = (await snapshot(page)).ownerTnt
+      expect(before, `未確認: ${type} already exists before observation`).toEqual([])
+      const watched = watchNewOwnerRecord(page, 'ownerTnt', '', before.map(({ id }) => id))
+      await lookAtPoint(page, { x: target.x + 0.5, y: target.y + 0.5, z: target.z + 0.5 })
+      await page.mouse.down({ button: 'right' })
+      await page.mouse.up({ button: 'right' })
+      const observed = await watched
+      if (observed === undefined) throw new Error(`未確認: igniting the block did not reveal a new ${type}`)
+      await test.info().attach(`${type}-spawn.json`, {
+        body: JSON.stringify({ kind: type, input: 'ignite TNT block', preparation: 'F01 with TNT block and flint and steel', owner: 'gameplay.snapshot.ownerTnt', route: 'apps/web/lit-tnt.ts:23; mc-sim@0.20.1:TntService', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
     if (type === 'boat' || type === 'minecart') {
       const target = { x: 8, y: FLOOR_Y + 1, z: 11 }
       await openScene(page, BASE, {
