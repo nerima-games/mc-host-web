@@ -1126,20 +1126,22 @@ describe('multiplayer item throws and vehicle commands', () => {
     expect(sent()).toEqual([dropItem(1), { _tag: 'select-slot', slot: 4 }, dropItem(1)])
   })
 
-  it('holds back only the drop its own throw made, for 40 ticks or until the drop is gone', async () => {
-    const { harness, stock, accept, spawnDrop } = await setup()
-    const { thrownDrops } = harness.context.state
+  it('waits before asking again for a drop the server refused, and forgets the wait when the drop is gone', async () => {
+    const { harness, accept, spawnDrop } = await setup()
+    const { pickupRetryTicks } = harness.context.state
     vi.spyOn(harness.context.services, 'ticksTotal').mockReturnValue(7)
-    spawnDrop('mined', 2)
-    harness.client.sendItemThrow(0, 'one')
-    accept('inventory', 1, 3)
-    stock(3, 4)
-    spawnDrop('thrown', 3)
-    spawnDrop('later', 4)
-    expect([...thrownDrops]).toEqual([['thrown', 47]])
+    spawnDrop('refused', 2)
+    spawnDrop('taken', 3)
+    for (const id of ['refused', 'taken']) harness.client.sendEntityCommand({ _tag: 'EntityPickupCommand', entityId: EntityId.make(id) })
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('entity', 1),
+      reason: 'invalid-command', resyncRequired: false, revision: 3, world: OVERWORLD,
+    })
+    accept('entity', 2, 4)
+    expect([...pickupRetryTicks]).toEqual([['refused', 12]])
 
-    harness.deliver({ _tag: 'EntityDespawnDelta', revision: 5, world: OVERWORLD, entityId: EntityId.make('thrown') })
-    expect(thrownDrops.size).toBe(0)
+    harness.deliver({ _tag: 'EntityDespawnDelta', revision: 5, world: OVERWORLD, entityId: EntityId.make('refused') })
+    expect(pickupRetryTicks.size).toBe(0)
   })
 
   it('does not send a vehicle action again while the same one is open or queued', async () => {

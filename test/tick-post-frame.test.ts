@@ -286,7 +286,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     activeVillagerId: () => undefined,
     sendVitalsCommand: () => undefined,
     multiplayerEntities: new Map(),
-    thrownDrops: new Map(),
+    pickupRetryTicks: new Map(),
     dimensionContexts: new Map(),
     pendingBlockBreakConfirmations: [],
     pendingMiningToolDamage: [],
@@ -1873,7 +1873,7 @@ describe('tick post-frame processing', () => {
           multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5bPostFrameContext['h5a']['multiplayer']>,
         },
         multiplayerEntities: new Map(entities.map((entity) => [entity.entityId, entity])),
-        thrownDrops: new Map<string, number>(),
+        pickupRetryTicks: new Map<string, number>(),
         sendEntityCommand,
         sendItemThrow,
       }
@@ -1929,19 +1929,19 @@ describe('tick post-frame processing', () => {
       expect(Effect.runSync(context.h5a.world.entities.entities)).toEqual([])
     })
 
-    it('picks a thrown item back up once its delay has passed, without the player moving', async () => {
+    it('asks again for a refused pickup once its wait has passed, without the player moving', async () => {
       const { sendEntityCommand, step } = await online([drop(0.5)])
-      const thrownDrops = new Map([['drop', 45]])
-      step({}, { thrownDrops }, 5)
-      step({}, { thrownDrops }, 44)
+      const pickupRetryTicks = new Map([['drop', 10]])
+      step({}, { pickupRetryTicks }, 5)
+      step({}, { pickupRetryTicks }, 9)
       expect(sendEntityCommand).not.toHaveBeenCalled()
-      step({}, { thrownDrops }, 45)
+      step({}, { pickupRetryTicks }, 10)
       expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityPickupCommand', entityId: 'drop' }]])
     })
 
-    it('leaves a thrown item out of reach after its delay', async () => {
+    it('leaves a refused item that is out of reach', async () => {
       const { sendEntityCommand, step } = await online([drop(2.5)])
-      step({}, { thrownDrops: new Map([['drop', 45]]) }, 45)
+      step({}, { pickupRetryTicks: new Map([['drop', 10]]) }, 10)
       expect(sendEntityCommand).not.toHaveBeenCalled()
     })
   })
