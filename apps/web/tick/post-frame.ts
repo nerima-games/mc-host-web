@@ -1312,6 +1312,8 @@ export const runTickPostFrame = (
                   target.position,
                   {
                     ...miningLootContextForItem(miningItem),
+                    silkTouch: enchantedMiningItem !== null
+                      && enchantmentLevel(enchantedMiningItem, 'silk_touch') > EnchantmentLevel(0),
                     fortuneLevel: enchantedMiningItem === null
                       ? EnchantmentLevel(0)
                       : enchantmentLevel(enchantedMiningItem, 'fortune'),

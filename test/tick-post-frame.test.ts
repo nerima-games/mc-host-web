@@ -2129,6 +2129,51 @@ describe('tick post-frame processing', () => {
     expect(harness.activities).toEqual([{ _tag: 'mine', blocks: 1 }])
   })
 
+  it('passes silk touch to the block-break loot context', async () => {
+    const harness = await makeContext(cell(false))
+    const { inventory } = harness.context.h5a.world
+    const storage = Effect.runSync(inventory.storageSnapshot)
+    const pickaxe = withEnchantments(Result.getOrThrow(itemStack('diamond_pickaxe', 1)), [
+      { id: 'silk_touch', level: EnchantmentLevel(1) },
+    ])
+    Effect.runSync(inventory.restoreStorage({
+      ...storage,
+      inventory: {
+        ...storage.inventory,
+        slots: storage.inventory.slots.map((stack, slot) => slot === 0 ? pickaxe : stack),
+      },
+    }))
+    const { chunkStore } = harness.generated
+    const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
+    const aimed = position(PositionAxis(0), PositionAxis(64), PositionAxis(1))
+    Effect.runSync(chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('stone'))))
+    const lootContexts: Array<Readonly<{ silkTouch: boolean }>> = []
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
+      resolveTargetedPrimaryAttack: () => Effect.succeed({
+        _tag: 'Block',
+        target: { position: aimed, adjacentPosition: aimed, distance: 1 },
+      }),
+      advanceMiningProgress: () => ({ nextProgress: null, shouldBreak: true }),
+      requestBlockBreak: (_state, _position, lootContext) => {
+        lootContexts.push(lootContext)
+        return Effect.succeed(undefined)
+      },
+    }
+
+    runTickPostFrame(context, {
+      frame: { ...harness.input, attackTriggered: true, attackHeld: true },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(lootContexts).toHaveLength(1)
+    expect(lootContexts[0]?.silkTouch).toBe(true)
+    expect(lootContexts[0]).not.toHaveProperty('toolLocation')
+  })
+
   it.each([
     ['on the ground', true, [{ _tag: 'sprint', distance: 3 }]],
     ['in the air', false, []],
