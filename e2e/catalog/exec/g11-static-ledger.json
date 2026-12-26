@@ -1,0 +1,629 @@
+{
+  "kernelVersion": "0.22.0",
+  "source": "mc-kernel@0.22.0:dist/domain/entity/entity-type-data.js",
+  "rows": [
+    {
+      "kind": "player",
+      "status": "not-fully-traced",
+      "trace": "apps/web/player-session-runtime.ts:204-210; e2e/helpers/session.ts:29-39"
+    },
+    {
+      "kind": "allay",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "armadillo",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "axolotl",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "bat",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "camel",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "cat",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "chicken",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119",
+      "additionalRoute": "mx-gameplay@0.24.0:dist/domain/mob/animal-breeding.js:8,29-37,53-67; dist/stages/entities-stage.js:2322-2327"
+    },
+    {
+      "kind": "cod",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "cow",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119",
+      "additionalRoute": "mx-gameplay@0.24.0:dist/domain/mob/animal-breeding.js:8,29-37,53-67; dist/stages/entities-stage.js:2322-2327"
+    },
+    {
+      "kind": "dolphin",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "donkey",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "fox",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "frog",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "glow_squid",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "horse",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "mooshroom",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "mule",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "ocelot",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "parrot",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "pig",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119",
+      "additionalRoute": "mx-gameplay@0.24.0:dist/domain/mob/animal-breeding.js:8,29-37,53-67; dist/stages/entities-stage.js:2322-2327"
+    },
+    {
+      "kind": "pufferfish",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "rabbit",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "salmon",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "sheep",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119",
+      "additionalRoute": "mx-gameplay@0.24.0:dist/domain/mob/animal-breeding.js:8,29-37,53-67; dist/stages/entities-stage.js:2322-2327"
+    },
+    {
+      "kind": "skeleton_horse",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "sniffer",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "squid",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "strider",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "tadpole",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "tropical_fish",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "turtle",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "villager",
+      "status": "entry-found",
+      "owner": "mc-host-web",
+      "route": "apps/web/chunk-streaming.ts:142-150,164-196"
+    },
+    {
+      "kind": "wandering_trader",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "zombie_horse",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "bee",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "cave_spider",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "enderman",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "goat",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "iron_golem",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "llama",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "trader_llama",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "panda",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "piglin",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "polar_bear",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "snow_golem",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "spider",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "wolf",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "zombified_piglin",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119",
+      "routeGap": "mx-gameplay@0.24.0:dist/domain/weather-gameplay.js:59-65 requests pig transformation; apps/web/tick/weather-input.ts:137-142 ignores it; natural spawning is a separate entry"
+    },
+    {
+      "kind": "blaze",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:95-137; dist/stages/entities-stage.js:1847-1850,1881",
+      "additionalRoute": "mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:167-185"
+    },
+    {
+      "kind": "bogged",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "breeze",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "creeper",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "drowned",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "elder_guardian",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "endermite",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/stages/interactions-stage.js:2224-2231,2344-2351"
+    },
+    {
+      "kind": "evoker",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "ghast",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "giant",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "guardian",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "hoglin",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "husk",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "magma_cube",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "phantom",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "piglin_brute",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "pillager",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "ravager",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "shulker",
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/entities/mob-spawn-search.js:115-116 returns empty for the End; other entry points remain untraced"
+    },
+    {
+      "kind": "silverfish",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "skeleton",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "slime",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "stray",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "vex",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "vindicator",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "warden",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "witch",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "wither_skeleton",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:95-137; dist/stages/entities-stage.js:1847-1850,1881"
+    },
+    {
+      "kind": "zoglin",
+      "status": "not-fully-traced"
+    },
+    {
+      "kind": "zombie",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "zombie_villager",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119"
+    },
+    {
+      "kind": "ender_dragon",
+      "status": "not-fully-traced",
+      "trace": "apps/web/session-persistence.ts:447-449; apps/web/main.ts:815-817; apps/web/player-session-runtime.ts:218-226"
+    },
+    {
+      "kind": "wither",
+      "status": "entry-found",
+      "owner": "mc-host-web",
+      "route": "apps/web/tick/post-frame-gameplay.ts:942,978-982"
+    },
+    {
+      "kind": "arrow",
+      "status": "entry-found",
+      "owner": "mc-host-web",
+      "route": "apps/web/projectile-runtime.ts:55-70; apps/web/tick/post-frame.ts:1012"
+    },
+    {
+      "kind": "breeze_wind_charge",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "dragon_fireball",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "egg",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "ender_pearl",
+      "status": "not-fully-traced",
+      "trace": "apps/web/tick/post-frame-gameplay.ts:384-419; mx-gameplay@0.24.0:dist/stages/interactions-stage.js:2209-2305; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2428-2512"
+    },
+    {
+      "kind": "experience_bottle",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "fireball",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:624-668"
+    },
+    {
+      "kind": "firework_rocket",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "fishing_bobber",
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/stages/interactions-stage.js:1105-1138 creates a record, but reachability from ordinary input is unconfirmed; apps/web/tick/post-frame-gameplay.ts:328-354 and mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2602-2667 create fishing sessions"
+    },
+    {
+      "kind": "llama_spit",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "potion",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:624-668"
+    },
+    {
+      "kind": "shulker_bullet",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:624-668"
+    },
+    {
+      "kind": "small_fireball",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:624-668"
+    },
+    {
+      "kind": "snowball",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "spectral_arrow",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "trident",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "wind_charge",
+      "status": "not-fully-traced",
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+    },
+    {
+      "kind": "wither_skull",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/domain/boss/wither.js:194-236"
+    },
+    {
+      "kind": "boat",
+      "status": "entry-found",
+      "owner": "mc-host-web / mc-sim",
+      "route": "apps/web/tick/post-frame-gameplay.ts:457-464,485-493"
+    },
+    {
+      "kind": "chest_boat",
+      "status": "not-fully-traced",
+      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+    },
+    {
+      "kind": "chest_minecart",
+      "status": "not-fully-traced",
+      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+    },
+    {
+      "kind": "command_block_minecart",
+      "status": "not-fully-traced",
+      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+    },
+    {
+      "kind": "furnace_minecart",
+      "status": "not-fully-traced",
+      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+    },
+    {
+      "kind": "hopper_minecart",
+      "status": "not-fully-traced",
+      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+    },
+    {
+      "kind": "minecart",
+      "status": "entry-found",
+      "owner": "mc-host-web / mc-sim",
+      "route": "apps/web/tick/post-frame-gameplay.ts:457-464,485-493"
+    },
+    {
+      "kind": "spawner_minecart",
+      "status": "not-fully-traced",
+      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+    },
+    {
+      "kind": "tnt_minecart",
+      "status": "not-fully-traced",
+      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+    },
+    {
+      "kind": "block_display",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "interaction",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "item_display",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "marker",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "text_display",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "area_effect_cloud",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "armor_stand",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "end_crystal",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "evoker_fangs",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "experience_orb",
+      "status": "entry-found",
+      "owner": "mx-gameplay",
+      "route": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:2577"
+    },
+    {
+      "kind": "eye_of_ender",
+      "status": "entry-found",
+      "owner": "mc-host-web",
+      "route": "apps/web/player-ui-runtime.ts:1142; apps/web/eye-of-ender-runtime.ts:32"
+    },
+    {
+      "kind": "falling_block",
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:3330-3350; dist/domain/entities/falling-block-move.js:77-124"
+    },
+    {
+      "kind": "glow_item_frame",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "item",
+      "status": "entry-found",
+      "owner": "mc-host-web",
+      "route": "apps/web/tick/post-frame.ts:530-541"
+    },
+    {
+      "kind": "item_frame",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "leash_knot",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "lightning_bolt",
+      "status": "not-fully-traced",
+      "trace": "apps/web/tick/weather-input.ts:117-124; apps/web/entrypoints/host-render.ts:209-215"
+    },
+    {
+      "kind": "painting",
+      "status": "not-fully-traced",
+      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+    },
+    {
+      "kind": "tnt",
+      "status": "entry-found",
+      "owner": "mx-gameplay / mc-sim",
+      "route": "mx-gameplay@0.24.0:dist/stages/interactions-stage.js:4524; mc-sim@0.20.1:dist/domain/primed-tnt.js:10"
+    }
+  ]
+}

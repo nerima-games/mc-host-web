@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { expect, type Page } from '@playwright/test'
 import { blockIdOf, ENTITY_TYPES } from '@nerima-games/mc-kernel'
 import { initialBehaviourOfKind, MOB_DROP_TABLES, PASSIVE_MOB_KINDS } from '@nerima-games/mx-gameplay'
@@ -225,6 +227,10 @@ const entityTypes = ENTITY_TYPES.map(String)
 test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11' }, async () => {
   expect(entityTypes).toHaveLength(128)
   expect(new Set(entityTypes).size).toBe(entityTypes.length)
+  const ledger = JSON.parse(readFileSync(new URL('./g11-static-ledger.json', import.meta.url), 'utf8')) as { readonly rows: ReadonlyArray<{ readonly kind: string; readonly status: string }> }
+  expect(ledger.rows.map(({ kind }) => kind).sort()).toEqual([...entityTypes].sort())
+  expect(ledger.rows.every(({ status }) => ['entry-found', 'no-entry', 'not-fully-traced'].includes(status))).toBe(true)
+  await test.info().attach('static-route-ledger.json', { body: JSON.stringify(ledger, null, 2), contentType: 'application/json' })
   const grouped = Object.values(routeGroups).flat()
   expect(new Set(grouped).size).toBe(grouped.length)
   expect(grouped.filter((kind) => !entityTypes.includes(kind))).toEqual([])
