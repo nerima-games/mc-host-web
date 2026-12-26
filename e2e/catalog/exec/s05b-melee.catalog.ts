@@ -44,19 +44,30 @@ const MOB_HEALTH = 1000
 const RECOVERY_SECS = 1.5
 const HOTBAR_SLOTS = 9
 
-/** A closed cell whose every corner is within the player's reach. */
-const CELL = Array.from({ length: 5 * 6 * 6 }, (_, index) => ({
-  x: 6 + index % 5,
-  y: FLOOR_Y + Math.floor(index / 30),
-  z: 2 + Math.floor(index / 5) % 6,
-})).filter(({ x, y, z }) => y === FLOOR_Y || y === CEILING || x === 6 || x === 10 || z === 2 || z === 7)
+const PLAYER_Z = 3.5
+type Room = { readonly southWall: number; readonly mobZ: number }
+/** Every corner is within the player's reach. */
+const CELL: Room = { southWall: 7, mobZ: 5.5 }
+/** A creeper that starts within reach explodes before the first swing lands, so it has to walk up. */
+const CORRIDOR: Room = { southWall: 13, mobZ: 11.38 }
+/** A creeper steps an eighth of a block until it is this near, then lights its fuse. From 11.38 it stops at 2.88, in reach. */
+const CREEPER_STOP = 3
+
+const walls = ({ southWall }: Room) => {
+  const depth = southWall - 1
+  return Array.from({ length: 5 * depth * 6 }, (_, index) => ({
+    x: 6 + index % 5,
+    y: FLOOR_Y + Math.floor(index / (5 * depth)),
+    z: 2 + Math.floor(index / 5) % depth,
+  })).filter(({ x, y, z }) => y === FLOOR_Y || y === CEILING || x === 6 || x === 10 || z === 2 || z === southWall)
+}
 
 type Mob = { readonly id: string; readonly healthPoints: number; readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number } }
 
 const mobOf = async (page: Page): Promise<Mob | undefined> =>
   (await callQa<{ entities: ReadonlyArray<Mob> }>(page, 'gameplay.snapshot')).entities.find(({ id }) => id === MOB_ID)
 
-const open = async (page: Page, kind: string, weapons: ReadonlyArray<Weapon>, enchantment: Enchantment): Promise<void> => {
+const open = async (page: Page, kind: string, room: Room, weapons: ReadonlyArray<Weapon>, enchantment: Enchantment): Promise<void> => {
   const stone = Option.getOrThrow(blockIdOf('stone'))
   const piece = (name: 'helmet' | 'chestplate' | 'leggings' | 'boots') => ({ item: `netherite_${name}` as const, enchantments: { protection: 4 } })
   const refused = await openSave(
@@ -66,12 +77,12 @@ const open = async (page: Page, kind: string, weapons: ReadonlyArray<Weapon>, en
       ...(enchantment === undefined ? {} : { enchantments: { [enchantment.id]: enchantment.level } }),
     }]),
     {
-      blocks: CELL.map(({ x, y, z }) => [x, y, z, stone] as const),
-      feetPosition: { x: 8.5, y: FLOOR_Y + 1, z: 3.5 },
+      blocks: walls(room).map(({ x, y, z }) => [x, y, z, stone] as const),
+      feetPosition: { x: 8.5, y: FLOOR_Y + 1, z: PLAYER_Z },
       ticks: 0,
       vitals: { healthPoints: EntityHealthPoints(20), hungerPoints: HungerPoints(20) },
       equipment: { head: piece('helmet'), chest: piece('chestplate'), legs: piece('leggings'), feet: piece('boots') },
-      mobs: [{ id: MOB_ID, kind, feetPosition: { x: 8.5, y: FLOOR_Y + 1, z: 5.5 }, healthPoints: MOB_HEALTH }],
+      mobs: [{ id: MOB_ID, kind, feetPosition: { x: 8.5, y: FLOOR_Y + 1, z: room.mobZ }, healthPoints: MOB_HEALTH }],
     },
   )
   expect([...refused.values()], 'the weapons carry the enchantment').toEqual([])
@@ -80,24 +91,31 @@ const open = async (page: Page, kind: string, weapons: ReadonlyArray<Weapon>, en
 
 const gameSeconds = async (page: Page): Promise<number> => (await autopilotObservation(page)).tick / 20
 
-/** Health one hit takes, or undefined when the mob is gone or ten swings all miss. */
-const hit = async (page: Page, slot: number, recovery: number): Promise<number | undefined> => {
+const GONE = 'the mob is gone'
+
+/** Health one hit takes, or why there is none. */
+const hit = async (page: Page, slot: number, kind: string): Promise<number | string> => {
   await page.keyboard.press(`Digit${String(slot + 1)}`)
   for (let swing = 0; swing < 10; swing += 1) {
-    const ready = await gameSeconds(page) + recovery
-    await expect.poll(() => gameSeconds(page), { intervals: [50], timeout: 60_000 }).toBeGreaterThanOrEqual(ready)
+    if (kind === 'creeper') {
+      await expect.poll(async () => (await mobOf(page))?.feetPosition.z ?? 0, { intervals: [50], timeout: 60_000 })
+        .toBeLessThanOrEqual(PLAYER_Z + CREEPER_STOP)
+    } else {
+      const ready = await gameSeconds(page) + RECOVERY_SECS
+      await expect.poll(() => gameSeconds(page), { intervals: [50], timeout: 60_000 }).toBeGreaterThanOrEqual(ready)
+    }
     const before = await mobOf(page)
-    if (before === undefined) return undefined
+    if (before === undefined) return GONE
     await lookAtPoint(page, { ...before.feetPosition, y: before.feetPosition.y + 0.4 })
     await page.mouse.down()
     await page.mouse.up()
     const settled = await gameSeconds(page) + 0.25
     await expect.poll(() => gameSeconds(page), { intervals: [50], timeout: 60_000 }).toBeGreaterThanOrEqual(settled)
     const after = await mobOf(page)
-    if (after === undefined) return undefined
+    if (after === undefined) return GONE
     if (after.healthPoints < before.healthPoints) return before.healthPoints - after.healthPoints
   }
-  return undefined
+  return 'ten swings missed'
 }
 
 for (const kind of MOB_KINDS) {
@@ -105,15 +123,15 @@ for (const kind of MOB_KINDS) {
     const name = enchantment === undefined ? 'no enchantment' : `${enchantment.id} ${String(enchantment.level)}`
     test(`t3/X-05 ${kind} hit by every weapon with ${name}`, { tag: '@catalog:t3/X-05' }, async ({ page }) => {
       test.skip(NEVER_SPAWNED.has(kind), 'not checked: the game never spawns this kind, so it is not a mob that appears')
-      // A creeper is gone before a second weapon has recovered, so each weapon meets a new one and swings at once.
+      // A creeper is gone before a second weapon has recovered, so each weapon meets a new one. The first swing has full strength.
       const creeper = kind === 'creeper'
       const perScene = creeper ? 1 : HOTBAR_SLOTS - 1
       for (let first = 0; first < WEAPONS.length; first += perScene) {
         const weapons = WEAPONS.slice(first, first + perScene)
-        await open(page, kind, weapons, enchantment)
+        await open(page, kind, creeper ? CORRIDOR : CELL, weapons, enchantment)
         for (const [slot, weapon] of weapons.entries()) {
           const expected = expectedDamage(kind, weapon, enchantment)
-          expect.soft(await hit(page, slot, creeper ? 0 : RECOVERY_SECS), weapon[0]).toBeCloseTo(expected, 3)
+          expect.soft(await hit(page, slot, kind), weapon[0]).toBeCloseTo(expected, 3)
         }
       }
     })
