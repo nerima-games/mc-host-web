@@ -110,7 +110,6 @@ import {
   CropSnapshotSchema,
   type ItemStack,
 } from '@nerima-games/mc-sim'
-import { createServerDropPickup } from './dropped-item-pickup'
 import { MUSIC_CREDITS_URL } from './music-assets'
 import {
   CAMERA_FOV_DEGREES,
@@ -203,7 +202,7 @@ import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa
 import { makeRedstoneNamespace } from './qa-redstone'
 import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
-import { createPlayerStorageUpdate } from './entrypoints/host-player-storage'
+import { createPlayerSlotCount, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostAchievements } from './entrypoints/host-achievements'
 import { createHostLevelUps } from './entrypoints/host-level-ups'
@@ -228,6 +227,7 @@ import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
+import { createHostNetworkVehicles, portalUseOnFoot } from './entrypoints/host-network-vehicles'
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
 import { createHostPhysics, resetHostSimState } from './entrypoints/host-physics'
 import { createHostEnvironmentalContacts } from './entrypoints/host-environmental-contacts'
@@ -333,6 +333,7 @@ import {
   makePlatformAdapters,
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
+import { createViewBobbing } from './view-bobbing'
 import { createHostHeldItemUse } from './tick/held-item-use'
 import { startEating } from './tick/eating'
 import { cellSolidity } from './tick/basic-controls'
@@ -1173,6 +1174,7 @@ const bootGame = async (
   } = multiplayerConnection
   let authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
   const multiplayerEntities = new Map<string, AuthoritativeEntityState>()
+  const thrownDrops = new Map<string, number>()
   type MultiplayerInventorySelection = Readonly<{
     source: number
     remaining: number
@@ -1264,6 +1266,7 @@ const bootGame = async (
       get authoritativeLightning() { return authoritativeLightning },
       set authoritativeLightning(value) { authoritativeLightning = value },
       get multiplayerEntities() { return multiplayerEntities },
+      thrownDrops,
       get multiplayerInventorySelection() { return multiplayerInventorySelection },
       set multiplayerInventorySelection(value) { multiplayerInventorySelection = value },
       get queuedPlayerDamages() { return queuedPlayerDamages },
@@ -1293,8 +1296,10 @@ const bootGame = async (
     },
     services: {
       deferToFrameBoundary,
+      ticksTotal: () => hostFrame.ticksTotal.get(),
       world,
       updatePlayerStorage,
+      playerSlotCount: createPlayerSlotCount(world.inventory),
       gameplayState,
       gameplayCommit,
       playerApi,
@@ -1354,6 +1359,7 @@ const bootGame = async (
     sendToggleLeverCommand,
     sendInventoryCommand,
     sendInventorySelection,
+    sendItemThrow,
     sendVillagerTradeCommand,
     sendEntityCommand,
     sendFacilityCommand,
@@ -1368,6 +1374,12 @@ const bootGame = async (
     drainEnchantingInbound,
     requestIdFor,
   } = multiplayerClientApi
+  const networkVehicles = createHostNetworkVehicles({
+    entities: multiplayerEntities,
+    player: () => multiplayer?.query.player,
+    sendEntityCommand,
+  })
+  const enterPortal = portalUseOnFoot(networkVehicles, sendPortalUseCommand)
 
   const services = makeHostServiceContext({
     time,
@@ -1387,11 +1399,18 @@ const bootGame = async (
   const screenshotDrawPort = makeScreenshotDrawPort(gpuFrameTimer.timeDraws(adapters.worldRenderer), screenshots.runtime)
   const perspective = createHostPerspective(canvas)
   adapters.bindPerspectiveToggle(perspective.cycle)
+  let motion = resolveMotion(document, playerSettingsWrites.applied.reducedMotion)
+  const viewBobbing = createViewBobbing(canvas, {
+    enabled: () => playerSettingsWrites.applied.viewBobbing && motion === 'full' && perspective.current() === 'first',
+    walking: () => Effect.runSync(Ref.get(simState.isGrounded))
+      && hostVehicle.mountedVehicleId.get() === undefined
+      && !hostSwimming.swimmingState.get().active,
+  })
 
   const composed = await composeHostStages({
         services,
         renderQuality: adapters.graphicsQuality.quality,
-        draw: perspective.drawPort(hitFeedback.drawPort(screenshotDrawPort), cellSolidity(isGameplayBlockSolid)),
+        draw: viewBobbing.drawPort(perspective.drawPort(hitFeedback.drawPort(screenshotDrawPort), cellSolidity(isGameplayBlockSolid))),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
         simState,
@@ -1407,7 +1426,7 @@ const bootGame = async (
         },
         getVehicleControls: hostVehicle.vehicleControls.get,
         multiplayer,
-        sendPortalUseCommand,
+        sendPortalUseCommand: enterPortal,
         isCreativeMode,
   }, failBoot)
   if (composed === undefined) return
@@ -1428,7 +1447,7 @@ const bootGame = async (
   // anvil, enchanting, and trade overlays, so it composes those screens here.
   const { hud, inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
-    motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
+    motion,
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
     creativeActions: createCreativeInventoryActions({
@@ -1874,7 +1893,7 @@ const bootGame = async (
     storageContext,
     audio,
     inputApi,
-    setMotion: (motion) => { hud.setMotion(motion); crosshair.setMotion(motion); captionView.setMotion(motion) },
+    setMotion: (next) => { motion = next; hud.setMotion(next); crosshair.setMotion(next); captionView.setMotion(next) },
     applyGraphics: adapters.graphicsQuality.apply,
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
@@ -2232,6 +2251,7 @@ const bootGame = async (
       blockTypeOfId,
       mountedVehicleId: hostVehicle.mountedVehicleId.get,
       vehicleById,
+      networkVehicle: networkVehicles.ridden,
       advanceSwimming: advancePlayerSwimmingRuntime,
       presentSwimmingState,
       simPhysicsConfig,
@@ -2303,6 +2323,7 @@ const bootGame = async (
       activeVillagerId: () => activeVillagerId,
       sendVitalsCommand,
       multiplayerEntities,
+      thrownDrops,
       dimensionContexts,
       pendingBlockBreakConfirmations,
       pendingMiningToolDamage,
@@ -2315,6 +2336,7 @@ const bootGame = async (
       renderTradeUi,
       enqueueMultiplayerPlayerMove,
       sendEntityCommand,
+      sendItemThrow,
       applyPortalTravels,
       applyEndPortalTravels,
       applyPlayerDamage,
@@ -2329,7 +2351,6 @@ const bootGame = async (
       projectileHud,
       projectedInventoryEnchantedItem,
       takeHoveredItem,
-      mayPickUpServerDrop: createServerDropPickup(multiplayer?.query.player),
       takeOverflow,
       witherRevision: hostWither.revision.get,
       enderDragonRevision: hostDragon.revision.get,
@@ -2411,12 +2432,13 @@ const bootGame = async (
         playerSettings: () => playerSettingsWrites.applied,
         vehicleService,
         vehicleList,
+        networkVehicles,
         touchAvailable,
         localVehicleOccupant,
         replaceVehicle,
         multiplayerClient: {
           sendVitalsCommand,
-          sendPortalUseCommand,
+          sendPortalUseCommand: enterPortal,
           sendToggleLeverCommand,
           sendEntityCommand,
           sendFacilityCommand,
@@ -2508,7 +2530,10 @@ const bootGame = async (
       h5b: h5bTickContext,
       h5c: h5cTickContext,
       showLightning: (strike) => { authoritativeLightning = strike },
-      runFrameStages: (deltaSecs) => hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs))),
+      runFrameStages: (deltaSecs) => {
+        viewBobbing.frame(deltaSecs)
+        return hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs)))
+      },
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)

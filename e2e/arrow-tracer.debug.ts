@@ -35,6 +35,7 @@ const freezeOnTracer = (page: Page, drawnBefore: number): Promise<boolean> => pa
 }, drawnBefore)
 
 const captureWorld = (page: Page): Promise<Buffer> => page.screenshot({
+  scale: 'css',
   style: 'body *:not(#game-canvas):not(:has(#game-canvas)) { visibility: hidden !important; }',
 })
 

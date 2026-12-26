@@ -86,10 +86,12 @@ import {
   type MobBehaviour,
   type WeatherState,
 } from '@nerima-games/mx-gameplay'
+import { THROW_PICKUP_DELAY_TICKS } from './dropped-item-pickup'
 import { enchantedItemWithLevels, withEnchantments } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
 import type { ServerBlockOverlay } from './server-block-overlay'
+import type { DropRequest } from './tick/basic-controls'
 import { namespacedKey } from './storage-namespace'
 import type { OwnerBackedWorld, UpdatePlayerStorage } from './owner-backed-services'
 import {
@@ -289,6 +291,8 @@ export type MultiplayerClientContext = {
     furnaceStatus: string
     authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
     readonly multiplayerEntities: Map<string, AuthoritativeEntityState>
+    /** The drops the local player threw, with the first tick at which each may be picked up again. */
+    readonly thrownDrops: Map<string, number>
     multiplayerInventorySelection: MultiplayerInventorySelection | null
     queuedPlayerDamages: QueuedPlayerDamage[]
     pendingCrafting: { readonly commandId: string; readonly acceptedRevision: number | null } | null
@@ -310,8 +314,11 @@ export type MultiplayerClientContext = {
   readonly services: {
     /** Runs `work` at the next frame boundary, for DOM events that read the world. */
     readonly deferToFrameBoundary: (work: () => void) => void
+    readonly ticksTotal: () => number
     readonly world: Pick<OwnerBackedWorld, 'inventory' | 'vitals'>
     readonly updatePlayerStorage: UpdatePlayerStorage
+    /** How many items the player's inventory slot holds, 0 when it is empty. */
+    readonly playerSlotCount: (slot: number) => number
     readonly gameplayState: GameplayFrameState
     /** The gameplay owners' commit services; server deltas for owner state are committed through them. */
     readonly gameplayCommit: GameplayCommitServices
@@ -721,6 +728,8 @@ export type MultiplayerClientApi = Readonly<{
   sendToggleLeverCommand: (lever: MultiplayerPosition) => boolean
   sendInventoryCommand: (action: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action']) => boolean
   sendInventorySelection: (slot: number) => boolean
+  /** Throws from a hotbar slot; a throw made while another inventory command is open waits for it. */
+  sendItemThrow: (slot: number, request: DropRequest) => void
   sendVillagerTradeCommand: (villagerId: string, offerId: string) => boolean
   sendEntityCommand: (
     command: WithoutAuthority<Extract<NetworkMessage, {
@@ -839,6 +848,9 @@ export const connectMultiplayer = (
   }
 })
 
+const vehicleActionName = (action: Extract<NetworkMessage, { readonly _tag: 'VehicleCommand' }>['action']): string =>
+  typeof action === 'string' ? action : action.direction
+
 export const createMultiplayerClient = (clientContext: MultiplayerClientContext): MultiplayerClientApi => {
   // The server deduplicates commands across reconnects, so a fresh page must not reuse its counters.
   const multiplayerCommandSessionId = crypto.randomUUID()
@@ -899,6 +911,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let pendingInventoryRetry: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action'] | null = null
   let pendingVillagerTradeCommand: CommandId | null = null
   let queuedHotbarSelection: number | null = null
+  type ItemThrow = { readonly slot: number; readonly request: DropRequest }
+  let queuedItemThrows: ReadonlyArray<ItemThrow> = []
+  /** The throw behind the latest inventory command, or null when that command was not a queued throw. */
+  let sentItemThrow: ItemThrow | null = null
+  let acceptedThrowRevision: number | null = null
   let pendingPlayerDamage: {
     readonly commandId: string
     readonly acceptedRevision: number | null
@@ -1147,6 +1164,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     nextInventoryCommand += 1
     const commandId = commandIdFor('inventory', nextInventoryCommand)
     pendingInventoryCommand = { commandId, action, acceptedRevision: null }
+    sentItemThrow = null
     Effect.runSync(clientContext.multiplayer.host.enqueueOutbound({
       _tag: 'PlayerInventoryCommand',
       commandId,
@@ -1192,11 +1210,50 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     sendInventorySelection(slot)
   }
 
+  const flushQueuedItemThrows = (): void => {
+    while (clientContext.state.multiplayerHandshakeComplete && !inventoryCommandUnsettled()) {
+      const [next, ...remaining] = queuedItemThrows
+      if (next === undefined) return
+      queuedItemThrows = remaining
+      const held = clientContext.services.playerSlotCount(next.slot)
+      if (held === 0) continue
+      if (sendInventoryCommand({
+        _tag: 'drop-item',
+        count: next.request === 'stack' ? held : 1,
+        destination: 'world',
+        source: next.slot,
+      })) sentItemThrow = next
+    }
+  }
+
+  const flushQueuedInventoryCommands = (): void => {
+    flushQueuedHotbarSelection()
+    flushQueuedItemThrows()
+  }
+
+  const sendItemThrow = (slot: number, request: DropRequest): void => {
+    if (
+      clientContext.multiplayer === undefined
+      || !clientContext.state.multiplayerHandshakeComplete
+      || clientContext.state.multiplayerClosed
+    ) return
+    queuedItemThrows = [...queuedItemThrows, { slot, request }]
+    flushQueuedItemThrows()
+  }
+
   const replayPendingInventoryCommand = (): void => {
     if (pendingInventoryRetry === null || pendingInventoryCommand !== null) return
     const action = pendingInventoryRetry
     pendingInventoryRetry = null
-    sendInventoryCommand(action)
+    if (sentItemThrow !== null) queuedItemThrows = [sentItemThrow, ...queuedItemThrows]
+    else sendInventoryCommand(action)
+  }
+
+  const repeatsEntityCommand = (earlier: RetryableEntityCommand, next: RetryableEntityCommand): boolean => {
+    if (earlier.entityId !== next.entityId) return false
+    if (next._tag !== 'VehicleCommand') return earlier._tag === next._tag
+    return earlier._tag === 'VehicleCommand'
+      && vehicleActionName(earlier.action) === vehicleActionName(next.action)
   }
 
   const sendEntityCommand = (
@@ -1204,14 +1261,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   ): void => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return
     if (command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
-      const pickupIsPendingOrQueued = command._tag === 'EntityPickupCommand'
-        && (
-          (pendingEntityCommand?.command._tag === 'EntityPickupCommand'
-            && pendingEntityCommand.command.entityId === command.entityId)
-          || queuedEntityCommands.some((queued) =>
-            queued._tag === 'EntityPickupCommand' && queued.entityId === command.entityId)
-        )
-      if (pickupIsPendingOrQueued) return
+      if (
+        (pendingEntityCommand !== null
+          && command._tag !== 'EntityAttackCommand'
+          && repeatsEntityCommand(pendingEntityCommand.command, command))
+        || queuedEntityCommands.some((queued) => repeatsEntityCommand(queued, command))
+      ) return
       if (pendingEntityCommand !== null) {
         queuedEntityCommands = [...queuedEntityCommands, command]
         return
@@ -1248,7 +1303,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   const resumeCommandsAfterResync = (): void => {
     replayPendingInventoryCommand()
-    flushQueuedHotbarSelection()
+    flushQueuedInventoryCommands()
     pumpEntityCommands()
   }
 
@@ -1839,6 +1894,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
       clientContext.state.multiplayerEntities.clear()
       for (const entity of message.entities ?? []) clientContext.state.multiplayerEntities.set(entity.entityId, entity)
+      for (const id of clientContext.state.thrownDrops.keys()) {
+        if (!clientContext.state.multiplayerEntities.has(id)) clientContext.state.thrownDrops.delete(id)
+      }
       for (const vehicle of decoded.vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
       if (playerDamageResyncPending) {
         playerDamageResyncPending = false
@@ -1927,6 +1985,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const vehicles = yield* Effect.fromResult(decodeNetworkVehicles([message.entity]))
           multiplayerRevision = message.revision
           clientContext.state.multiplayerEntities.set(message.entity.entityId, message.entity)
+          if (
+            message._tag === 'EntitySpawnDelta'
+            && message.entity._tag === 'item-drop'
+            && message.revision === acceptedThrowRevision
+          ) clientContext.state.thrownDrops.set(message.entity.entityId, clientContext.services.ticksTotal() + THROW_PICKUP_DELAY_TICKS)
           for (const vehicle of vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
           return
         }
@@ -1934,6 +1997,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.revision < multiplayerRevision) return
           multiplayerRevision = message.revision
           clientContext.state.multiplayerEntities.delete(message.entityId)
+          clientContext.state.thrownDrops.delete(message.entityId)
           const existingVehicle = clientContext.services.vehicleById(String(message.entityId))
           if (existingVehicle !== undefined) Effect.runSync(clientContext.services.vehicleService.despawn(existingVehicle.id))
           return
@@ -1964,7 +2028,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           ) {
             pendingInventoryCommand = null
             clientContext.callbacks.slotCommandSettled('inventory', true)
-            flushQueuedHotbarSelection()
+            flushQueuedInventoryCommands()
           }
           return
         }
@@ -2125,6 +2189,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.commandId === pendingPortalCommand) pendingPortalCommand = null
           if (message.commandId === pendingInventoryCommand?.commandId) {
             pendingInventoryCommand.acceptedRevision = message.revision
+            if (pendingInventoryCommand.action._tag === 'drop-item') acceptedThrowRevision = message.revision
           }
           if (message.commandId === pendingEntityCommand?.commandId) {
             if (pendingEntityCommand.command._tag === 'EntityPickupCommand') {
@@ -2160,7 +2225,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             pendingInventoryCommand = null
             if (!message.resyncRequired) {
               clientContext.callbacks.slotCommandSettled('inventory', false)
-              flushQueuedHotbarSelection()
+              flushQueuedInventoryCommands()
             }
           }
           if (message.commandId === pendingEntityCommand?.commandId) {
@@ -2303,6 +2368,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     sendToggleLeverCommand,
     sendInventoryCommand,
     sendInventorySelection,
+    sendItemThrow,
     sendVillagerTradeCommand,
     sendEntityCommand,
     sendFacilityCommand,

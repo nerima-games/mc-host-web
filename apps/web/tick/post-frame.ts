@@ -12,6 +12,7 @@ import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../enchanted-
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
+import { aimedNetworkMob } from '../network-melee'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
 import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
 import { cellSolidity, throwHeldItem, throwSelectedItem, type ThrowSpawnContext } from './basic-controls'
@@ -40,6 +41,7 @@ export const runTickPostFrame = (
   const state = context.state
   const {
     multiplayerEntities,
+    thrownDrops,
     dimensionContexts,
     pendingBlockBreakConfirmations,
     pendingMiningToolDamage,
@@ -62,6 +64,7 @@ export const runTickPostFrame = (
     renderTradeUi,
     enqueueMultiplayerPlayerMove,
     sendEntityCommand,
+    sendItemThrow,
     applyPortalTravels,
     applyEndPortalTravels,
     notify,
@@ -77,7 +80,6 @@ export const runTickPostFrame = (
     resetBowUse: resetBowUseAction,
     projectedInventoryEnchantedItem,
     takeHoveredItem,
-    mayPickUpServerDrop,
     takeOverflow,
     durabilityWearWithEnchantments,
     endDragonPosition,
@@ -236,11 +238,11 @@ export const runTickPostFrame = (
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
-        if (!mayPickUpServerDrop(multiplayerEntities, entity.entityId, ticksTotal)) continue
         const dx = entity.at.x - playerPosition.x
         const dy = entity.at.y - playerPosition.y
         const dz = entity.at.z - playerPosition.z
         if (dx * dx + dy * dy + dz * dz > 1.5 * 1.5) continue
+        if (!isDroppedItemPickupEligible(ticksTotal, thrownDrops.get(entity.entityId))) continue
         sendEntityCommand({ _tag: 'EntityPickupCommand', entityId: entity.entityId })
       }
     } else for (const entity of Effect.runSync(world.entities.entities)) {
@@ -530,8 +532,12 @@ export const runTickPostFrame = (
     }
 
     // After the pending mining wear, so a tool is worn before it leaves the inventory.
+    if (frame.dropRequest !== undefined && multiplayer !== undefined) {
+      sendItemThrow(h5aState.selectedHotbarIndex.get(), frame.dropRequest)
+    }
+    const localDropRequest = multiplayer === undefined ? frame.dropRequest : undefined
     const overflow = takeOverflow()
-    if (frame.dropRequest !== undefined || frame.hoveredDropRequest !== undefined || overflow.length > 0) {
+    if (localDropRequest !== undefined || frame.hoveredDropRequest !== undefined || overflow.length > 0) {
       const spawnContext: ThrowSpawnContext = {
         pose: yield* playerApi.pose,
         dimension: yield* playerApi.dimension,
@@ -544,13 +550,13 @@ export const runTickPostFrame = (
       const hovered = frame.hoveredDropRequest === undefined ? undefined : yield* takeHoveredItem(frame.hoveredDropRequest)
       const held = hovered === undefined ? overflow : [...overflow, hovered]
       for (const item of held) yield* throwHeldItem(spawnContext, item)
-      const thrown = frame.dropRequest !== undefined && (yield* throwSelectedItem({
+      const thrown = localDropRequest !== undefined && (yield* throwSelectedItem({
         ...spawnContext,
         slotIndex: h5aState.selectedHotbarIndex.get(),
         storage: yield* world.inventory.storageSnapshot,
         restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
         customNames,
-      }, frame.dropRequest))
+      }, localDropRequest))
       if (thrown || held.length > 0) {
         markSessionDirty()
         renderPlayerUi()
@@ -1176,6 +1182,34 @@ export const runTickPostFrame = (
         }
         primaryAttackGestureConsumed = true
         if (multiplayer === undefined) markSessionDirty()
+      }
+    }
+
+    if (
+      multiplayer !== undefined
+      && attackTriggered
+      && !primaryAttackGestureConsumed
+      && !deadAfterFrame
+      && !dimensionChanged
+    ) {
+      const horizontal = Math.cos(postFramePose.pitchRadians)
+      const sight = {
+        origin: { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET },
+        direction: {
+          x: -Math.sin(postFramePose.yawRadians) * horizontal,
+          y: Math.sin(postFramePose.pitchRadians),
+          z: -Math.cos(postFramePose.yawRadians) * horizontal,
+        },
+      }
+      const aimed = aimedNetworkMob(multiplayerEntities.values(), sight)
+      let mob = aimed?.entity
+      for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
+        if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) mob = undefined
+      }
+      if (mob !== undefined) {
+        yield* tireFromAttacks(1)
+        sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: mob.entityId, heldSlot: h5aState.selectedHotbarIndex.get() })
+        primaryAttackGestureConsumed = true
       }
     }
 

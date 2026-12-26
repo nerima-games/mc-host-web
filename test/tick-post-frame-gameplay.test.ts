@@ -1,5 +1,5 @@
 import { mutableState } from '../apps/web/mutable-state'
-import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, FixedClockLayer, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, StageId, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
 import { INITIAL_MOB_DEATH_MEMORY } from '../apps/web/experience-orbs'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import {
@@ -21,10 +21,13 @@ import { IDLE_BOW_USE } from '../apps/web/bow-use'
 import { enterSleep, initialSleepRuntimeState, type BedRespawnLocation, type SleepLocation } from '../apps/web/sleep-runtime'
 import { initialSleepClientState } from '@nerima-games/mc-server/shared'
 import type { PersistedVillager, SessionPosition } from '../apps/web/session-persistence'
+import { askServerForPortalTravel } from '../apps/web/multiplayer-portal-walk'
 import { type H5aFrameInputResult, type H5aMovementResult, type H5aTickContext } from '../apps/web/tick/h5a-context'
 import type { Eating } from '../apps/web/tick/eating'
 import type { H5bPostFrameResult } from '../apps/web/tick/h5b-context'
 import type { H5cTickContext } from '../apps/web/tick/h5c-context'
+import { createHostNetworkVehicles } from '../apps/web/entrypoints/host-network-vehicles'
+import { EntityId as NetworkEntityId, PlayerId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { REDSTONE_LAMP_LOG_LIMIT, runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
@@ -424,6 +427,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     networkFishingPhase: () => 'idle',
     vehicleService: {},
     vehicleList: () => [],
+    networkVehicles: { ridden: () => undefined, board: () => false, leave: () => false, drive: () => undefined, settle: () => undefined },
     touchAvailable: false,
     localVehicleOccupant: 'player',
     replaceVehicle: () => undefined,
@@ -2503,6 +2507,7 @@ describe('leaving a vehicle', () => {
       readonly occupants: () => ReadonlyArray<string | undefined>
       readonly dirtyMarks: Harness['dirtyMarks']
       readonly boat: string
+      readonly harness: Harness
     }) => void,
   ): Promise<void> => {
     await withHarness(options, (harness) => {
@@ -2547,6 +2552,7 @@ describe('leaving a vehicle', () => {
         occupants: () => vehicleList().map(({ occupant }) => occupant === undefined ? undefined : String(occupant)),
         dirtyMarks: harness.dirtyMarks,
         boat: String(boat.id),
+        harness,
       })
     })
   }
@@ -2606,6 +2612,49 @@ describe('leaving a vehicle', () => {
     })
   })
 
+  it('uses a portal on a server again only after stepping out of the one the player arrived in', async () => {
+    let sent = 0
+    const sendPortalUseCommand = () => {
+      sent += 1
+      return true
+    }
+    await ride({ mounted: false, targetedBlock: endPortal, sendPortalUseCommand }, ({ step, harness: { context, world } }) => {
+      const pose = Effect.runSync(world.player.pose)
+      const { x, y, z } = pose.feetPosition
+      Effect.runSync(world.chunkStore.load(chunkCoord(Math.floor(x / 16), Math.floor(z / 16))))
+      const placeAtFeet = (block: 'nether_portal' | 'air') => expect(Effect.runSync(world.chunkStore.setBlock(
+        blockPosition(Math.floor(x), Math.floor(y), Math.floor(z)),
+        Option.getOrThrow(blockIdOf(block)),
+      ))).toMatchObject({ _tag: 'Written' })
+      const useWithoutBoarding = { sneak: true, use: true }
+      const walk = askServerForPortalTravel({ id: StageId('test:interactions'), run: () => Effect.void }, {
+        state: context.h5a.gameplayState,
+        player: world.player,
+        store: world.chunkStore,
+        sendPortalUse: () => true,
+      })
+      const tick = () => {
+        Effect.runSync(Effect.provide(
+          walk.run(DeltaTimeSecs(0.05)),
+          FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }),
+        ))
+        step(useWithoutBoarding)
+      }
+      placeAtFeet('nether_portal')
+
+      tick()
+      expect(sent).toBe(1)
+      Effect.runSync(world.player.restore(pose, 'nether'))
+      tick()
+      tick()
+      expect(sent).toBe(1)
+
+      placeAtFeet('air')
+      tick()
+      expect(sent).toBe(2)
+    })
+  })
+
   it('leaves with use on a touch device, which has no sneak button', async () => {
     await ride({ touchAvailable: true }, ({ step, mountedVehicle, occupants }) => {
       step({ use: true })
@@ -2627,6 +2676,112 @@ describe('leaving a vehicle', () => {
     await ride({ deadAfterFrame: true }, ({ step, mountedVehicle, boat }) => {
       step({ sneak: true })
       expect(mountedVehicle()).toBe(boat)
+    })
+  })
+})
+
+describe('riding a vehicle the server owns', () => {
+  type Command = Parameters<H5cTickContext['services']['multiplayerClient']['sendEntityCommand']>[0]
+  const sail = async (
+    options: HarnessOptions & { readonly touchAvailable?: boolean; readonly riding?: boolean },
+    run: (sailor: {
+      readonly step: (input?: { readonly held?: ReadonlyArray<string>; readonly use?: boolean }) => void
+      readonly sent: Array<Command>
+      readonly occupy: (occupant: string | null) => void
+    }) => void,
+  ): Promise<void> => {
+    await withHarness(options, (harness) => {
+      const { h5a, services } = harness.context
+      const { x, y, z } = Effect.runSync(harness.world.player.pose).feetPosition
+      const entities = new Map<string, AuthoritativeEntityState>()
+      const occupy = (occupant: string | null): void => {
+        entities.set('boat', {
+          _tag: 'vehicle', entityId: NetworkEntityId.make('boat'), vehicleType: 'boat',
+          at: { x, y, z }, occupant: occupant === null ? null : PlayerId.make(occupant),
+        })
+      }
+      occupy(options.riding === false ? null : 'alice')
+      const sent: Array<Command> = []
+      const sendEntityCommand = (command: Command): void => { sent.push(command) }
+      h5a.state.multiplayerHandshakeComplete.set(true)
+      const context: H5cTickContext = {
+        ...harness.context,
+        h5a: {
+          ...h5a,
+          multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']>,
+        },
+        services: {
+          ...services,
+          touchAvailable: options.touchAvailable ?? false,
+          networkVehicles: createHostNetworkVehicles({ entities, player: () => 'alice', sendEntityCommand }),
+          multiplayerClient: {
+            ...services.multiplayerClient,
+            sendEntityCommand,
+          },
+        },
+      }
+      run({
+        step: ({ held = [], use = false } = {}) => runTickPostFrameGameplay(context, {
+          frame: { ...harness.frame, held: (action) => held.includes(action) ? 1 : 0, useTriggered: use },
+          movement: harness.movement,
+          postFrame: harness.postFrame,
+          nowSecs: MonotonicTimeSecs(2),
+        }),
+        sent,
+        occupy,
+      })
+    })
+  }
+  const vehicle = (action: Extract<Command, { readonly _tag: 'VehicleCommand' }>['action']) =>
+    ({ _tag: 'VehicleCommand', entityId: 'boat', action })
+
+  it('boards with use, but not while sneak is held', async () => {
+    await sail({ riding: false }, ({ step, sent }) => {
+      step({ held: ['sneak'], use: true })
+      expect(sent).toEqual([])
+      step({ use: true })
+      expect(sent).toEqual([vehicle('mount')])
+    })
+  })
+
+  it('moves with the walking keys, and leaves with sneak instead of moving', async () => {
+    await sail({}, ({ step, sent }) => {
+      step()
+      expect(sent).toEqual([])
+      step({ held: ['moveBackward'] })
+      expect(sent).toEqual([vehicle({ _tag: 'move', direction: 'backward' })])
+      step({ held: ['moveForward', 'sneak'] })
+      expect(sent.slice(1)).toEqual([vehicle('dismount')])
+    })
+  })
+
+  it('leaves with use on a touch device, and stays with use elsewhere', async () => {
+    await sail({ touchAvailable: true }, ({ step, sent }) => {
+      step({ use: true })
+      expect(sent).toEqual([vehicle('dismount')])
+    })
+    await sail({}, ({ step, sent }) => {
+      step({ use: true })
+      expect(sent).toEqual([])
+    })
+  })
+
+  it('throws an ender pearl only after the server has freed the vehicle', async () => {
+    await sail({ selectedItem: 'ender_pearl' }, ({ step, sent, occupy }) => {
+      step({ use: true })
+      step()
+      step({ held: ['moveForward'] })
+      expect(sent).toEqual([vehicle('dismount')])
+      occupy(null)
+      step()
+      expect(sent).toEqual([vehicle('dismount'), { _tag: 'EnderPearlCommand' }])
+    })
+  })
+
+  it('leaves when the player dies, so the respawn does not return to the vehicle', async () => {
+    await sail({ deadAfterFrame: true }, ({ step, sent }) => {
+      step({ held: ['moveForward'] })
+      expect(sent).toEqual([vehicle('dismount')])
     })
   })
 })

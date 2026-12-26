@@ -103,6 +103,7 @@ export type H5bPostFrameContext = {
     readonly amount: number
   }) => void
   readonly multiplayerEntities: ReadonlyMap<string, import('@nerima-games/mx-multiplayer').AuthoritativeEntityState>
+  readonly thrownDrops: ReadonlyMap<string, number>
   readonly dimensionContexts: Map<import('../session-persistence').SessionState['dimension'], import('../chunk-streaming').DimensionChunkContext>
   readonly pendingBlockBreakConfirmations: Array<{
     readonly dimension: import('../session-persistence').SessionState['dimension']
@@ -138,6 +139,7 @@ export type H5bPostFrameContext = {
   readonly renderTradeUi: () => void
   readonly enqueueMultiplayerPlayerMove: (nowSecs: MonotonicTimeSecs) => void
   readonly sendEntityCommand: import('../multiplayer-client').MultiplayerClientApi['sendEntityCommand']
+  readonly sendItemThrow: import('../multiplayer-client').MultiplayerClientApi['sendItemThrow']
   readonly applyPortalTravels: () => Effect.Effect<void,
     | import('@nerima-games/mc-sim').PlayerServiceInputError
     | import('../owner-backed-services').OwnerBackedPlayerWriteError
@@ -182,7 +184,6 @@ export type H5bPostFrameContext = {
   ) => Result.Result<void, WorldExplosionFailure>
   readonly resetBowUse: () => void
   readonly projectileHud: Pick<HTMLElement, 'textContent' | 'hidden'>
-  readonly mayPickUpServerDrop: ReturnType<typeof import('../dropped-item-pickup').createServerDropPickup>
   readonly takeHoveredItem: import('../player-ui-runtime').PlayerUiRuntime['takeHoveredItem']
   readonly takeOverflow: import('../player-ui-runtime').PlayerUiRuntime['takeOverflow']
   readonly projectedInventoryEnchantedItem: (slotIndex: number) => import('@nerima-games/mx-gameplay').EnchantedItem | null

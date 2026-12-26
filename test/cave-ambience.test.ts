@@ -7,9 +7,10 @@ import {
 } from '@nerima-games/mc-kernel'
 import { describe, expect, it } from '@effect/vitest'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, blockIndex, type ChunkSource, type Dimension } from '@nerima-games/mc-worldgen'
-import { makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { EYE_LEVEL_OFFSET, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Option } from 'effect'
 
+import type { AudioRuntime } from '../apps/web/audio-runtime'
 import { createMutableState } from '../apps/web/mutable-state'
 import { caveAmbienceInterval, runCaveAmbience } from '../apps/web/tick/cave-ambience'
 import { FIXED_TICK_SECS } from '../apps/web/tick/fixed-step-frame'
@@ -44,6 +45,11 @@ const makeHarness = Effect.gen(function* () {
   const world = yield* makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', chunkSource: caves, spawnX: 8.5, spawnZ: 8.5 })
   yield* world.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0)))
   const played: string[] = []
+  const sources: Array<Readonly<{ x: number; y: number; z: number }> | undefined> = []
+  const play: AudioRuntime['play'] = (cueId, options) => {
+    played.push(cueId)
+    sources.push(options?.position)
+  }
   const conditions = { dead: false, dimension: 'overworld' as Dimension, feet: DARK_ROOM }
   const context = {
     h5a: {
@@ -54,7 +60,7 @@ const makeHarness = Effect.gen(function* () {
         pose: Effect.sync(() => ({ feetPosition: conditions.feet, yawRadians: 0, pitchRadians: 0 })),
       },
     },
-    audio: { play: (cueId: string) => { played.push(cueId) } },
+    audio: { play },
     random: () => 1,
     remainingSecs: createMutableState(caveAmbienceInterval(() => 1)),
   }
@@ -62,7 +68,7 @@ const makeHarness = Effect.gen(function* () {
     Effect.suspend(() => runCaveAmbience(context, conditions.dead)),
     { times: Math.round(secs / FIXED_TICK_SECS) - 1 },
   )
-  return { conditions, context, played, spend }
+  return { conditions, context, played, sources, spend }
 })
 
 describe('cave ambience', () => {
@@ -113,6 +119,19 @@ describe('cave ambience', () => {
     expect(played).toEqual([])
     yield* spend(2)
     expect(played).toEqual(['caveAmbient'])
+  }))
+
+  it.effect.each([
+    { roll: 0, offset: -8 },
+    { roll: 0.5, offset: 0 },
+    { roll: 1, offset: 8 },
+  ])('sounds from a place $offset blocks from the eye on each axis when chance gives $roll', ({ roll, offset }) => Effect.gen(function* () {
+    const { context, sources, spend } = yield* makeHarness
+    context.random = () => roll
+    yield* spend(301)
+    expect(sources).toEqual([
+      { x: DARK_ROOM.x + offset, y: DARK_ROOM.y + EYE_LEVEL_OFFSET + offset, z: DARK_ROOM.z + offset },
+    ])
   }))
 
   it('waits between two and five minutes', () => {

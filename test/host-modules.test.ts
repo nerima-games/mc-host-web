@@ -738,6 +738,49 @@ describe('walking into a portal in multiplayer', () => {
       yield* stand(3)
       expect(attempts).toBe(0)
     }))
+
+  it.effect('does not ask to go back while the player stays in a portal on the other side', () =>
+    Effect.gen(function* () {
+      let attempts = 0
+      const { stand, writeFeet, player } = yield* standInPortal('nether_portal', () => {
+        attempts += 1
+        return true
+      })
+
+      yield* stand(4.5)
+      expect(attempts).toBe(1)
+      yield* player.restore(yield* player.pose, 'nether')
+      yield* stand(30)
+      expect(attempts).toBe(1)
+
+      yield* writeFeet('air')
+      yield* stand(FIXED_TICK_SECS)
+      yield* writeFeet('nether_portal')
+      yield* stand(7.5)
+      expect(attempts).toBe(1)
+      yield* stand(1)
+      expect(attempts).toBe(2)
+    }))
+
+  it.effect('does not count terrain that is still loading as stepping out of the portal', () =>
+    Effect.gen(function* () {
+      let attempts = 0
+      const { stand, player } = yield* standInPortal('nether_portal', () => {
+        attempts += 1
+        return true
+      })
+      const inPortal = yield* player.pose
+
+      yield* stand(4.5)
+      yield* player.restore({
+        ...inPortal,
+        feetPosition: position(PositionAxis(1000.5), PositionAxis(100), PositionAxis(1000.5)),
+      }, 'nether')
+      yield* stand(5)
+      yield* player.restore(inPortal, 'nether')
+      yield* stand(30)
+      expect(attempts).toBe(1)
+    }))
 })
 
 describe('splitStages', () => {

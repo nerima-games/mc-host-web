@@ -1136,3 +1136,137 @@ describe('multiplayer block replication', () => {
     expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('0')
   })
 })
+
+describe('multiplayer item throws and vehicle commands', () => {
+  const setup = async (count = 5) => {
+    const harness = await makeMultiplayerClientHarness()
+    const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    const stock = (revision: number, left: number): void => harness.deliver({
+      _tag: 'PlayerInventoryDelta', revision, world: OVERWORLD, player: harness.localPlayer,
+      state: inventoryWith(left === 0 ? null : { item: 'stone', count: left }),
+    })
+    const accept = (scope: 'inventory' | 'entity', sequence: number, revision: number): void => harness.deliver({
+      _tag: 'AuthoritativeCommandAccepted', commandId: harness.commandIds.commandIdFor(scope, sequence), revision, world: OVERWORLD,
+    })
+    const spawnDrop = (id: string, revision: number): void => harness.deliver({
+      _tag: 'EntitySpawnDelta', revision, world: OVERWORLD,
+      entity: { _tag: 'item-drop', entityId: EntityId.make(id), at: { x: 0.5, y: 64, z: 0.5 }, stack: { item: 'stone', count: 1 } },
+    })
+    const sent = () => enqueueOutbound.mock.calls.map(([message]) =>
+      message._tag === 'PlayerInventoryCommand' || message._tag === 'VehicleCommand' ? message.action : message._tag)
+    stock(1, count)
+    return { harness, stock, accept, spawnDrop, sent }
+  }
+  const dropItem = (count: number) => ({ _tag: 'drop-item', count, destination: 'world', source: 0 })
+
+  it('queues a throw behind the open command and counts the stack when it is sent', async () => {
+    const { harness, stock, accept, sent } = await setup()
+    harness.client.sendItemThrow(0, 'one')
+    harness.client.sendItemThrow(0, 'stack')
+    harness.client.sendItemThrow(0, 'one')
+    expect(sent()).toEqual([dropItem(1)])
+
+    accept('inventory', 1, 2)
+    stock(2, 4)
+    expect(sent()).toEqual([dropItem(1), dropItem(4)])
+
+    accept('inventory', 2, 3)
+    stock(3, 0)
+    expect(sent()).toHaveLength(2)
+  })
+
+  it('counts the stack again when a stale throw is sent after the resync', async () => {
+    const { harness, sent } = await setup()
+    harness.client.sendItemThrow(0, 'stack')
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('inventory', 1),
+      reason: 'stale-revision', resyncRequired: true, revision: 2, world: OVERWORLD,
+    })
+    harness.deliver({
+      ...authoritativeSnapshot(harness.localPlayer, []),
+      inventories: [{ player: harness.localPlayer, state: inventoryWith({ item: 'stone', count: 6 }) }],
+    })
+    expect(sent()).toEqual([dropItem(5), 'AuthoritativeResyncRequest', dropItem(6)])
+  })
+
+  it('sends a stale drop from another slot again as it was, not as the last throw', async () => {
+    const { harness, stock, accept, spawnDrop, sent } = await setup()
+    harness.client.sendItemThrow(0, 'one')
+    accept('inventory', 1, 2)
+    stock(2, 4)
+    const fromMain = { _tag: 'drop-item' as const, count: 3, destination: 'world' as const, source: 9 }
+    harness.client.sendInventoryCommand(fromMain)
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('inventory', 2),
+      reason: 'stale-revision', resyncRequired: true, revision: 3, world: OVERWORLD,
+    })
+    harness.deliver(authoritativeSnapshot(harness.localPlayer, []))
+    expect(sent()).toEqual([dropItem(1), fromMain, 'AuthoritativeResyncRequest', fromMain])
+
+    accept('inventory', 3, 4)
+    spawnDrop('from-main', 4)
+    expect([...harness.context.state.thrownDrops.keys()]).toEqual(['from-main'])
+  })
+
+  it('takes no throw after the connection closed', async () => {
+    const { harness, sent } = await setup()
+    harness.context.state.multiplayerClosed = true
+    harness.client.sendItemThrow(0, 'one')
+    expect(sent()).toEqual([])
+  })
+
+  it('keeps one more attack on the same mob while an attack is open', async () => {
+    const { harness, accept, sent } = await setup()
+    for (const id of ['cow', 'cow', 'cow', 'pig']) {
+      harness.client.sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: EntityId.make(id), heldSlot: 0 })
+    }
+    for (const sequence of [1, 2, 3, 4]) accept('entity', sequence, sequence + 1)
+    expect(sent()).toEqual(['EntityAttackCommand', 'EntityAttackCommand', 'EntityAttackCommand'])
+  })
+
+  it('selects the slot the player moved to before the queued throw', async () => {
+    const { harness, stock, accept, sent } = await setup()
+    harness.client.sendItemThrow(0, 'one')
+    harness.client.sendInventorySelection(4)
+    harness.client.sendItemThrow(0, 'one')
+    accept('inventory', 1, 2)
+    stock(2, 4)
+    accept('inventory', 2, 3)
+    stock(3, 4)
+    expect(sent()).toEqual([dropItem(1), { _tag: 'select-slot', slot: 4 }, dropItem(1)])
+  })
+
+  it('holds back only the drop its own throw made, for 40 ticks or until the drop is gone', async () => {
+    const { harness, stock, accept, spawnDrop } = await setup()
+    const { thrownDrops } = harness.context.state
+    vi.spyOn(harness.context.services, 'ticksTotal').mockReturnValue(7)
+    spawnDrop('mined', 2)
+    harness.client.sendItemThrow(0, 'one')
+    accept('inventory', 1, 3)
+    stock(3, 4)
+    spawnDrop('thrown', 3)
+    spawnDrop('later', 4)
+    expect([...thrownDrops]).toEqual([['thrown', 47]])
+
+    harness.deliver({ _tag: 'EntityDespawnDelta', revision: 5, world: OVERWORLD, entityId: EntityId.make('thrown') })
+    expect(thrownDrops.size).toBe(0)
+  })
+
+  it('does not send a vehicle action again while the same one is open or queued', async () => {
+    const { harness, accept, sent } = await setup()
+    const act = (action: 'dismount' | 'forward'): void => harness.client.sendEntityCommand({
+      _tag: 'VehicleCommand',
+      entityId: EntityId.make('boat'),
+      action: action === 'dismount' ? action : { _tag: 'move', direction: action },
+    })
+    act('forward')
+    act('forward')
+    act('dismount')
+    act('dismount')
+    accept('entity', 1, 2)
+    accept('entity', 2, 3)
+    expect(sent()).toEqual([{ _tag: 'move', direction: 'forward' }, 'dismount'])
+    act('dismount')
+    expect(sent()).toHaveLength(3)
+  })
+})

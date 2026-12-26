@@ -751,3 +751,24 @@ describe('tick frame input branches', () => {
     ])
   })
 })
+
+describe('throwing an item from the keyboard', () => {
+  const request = (options: FrameInputFixtureOptions = {}) => {
+    const { context, frameInput } = makeFrameInputFixture(options)
+    return runTickFrameInput(
+      { ...context, multiplayer: {} as unknown as NonNullable<H5aFrameInputContext['multiplayer']> },
+      MonotonicTimeSecs(10),
+      { ...frameInput, pressed: new Set(['KeyQ']), justPressed: new Set(['KeyQ']) },
+    )?.dropRequest
+  }
+
+  it('asks for a throw on a server too', () => {
+    expect(request()).toBe('one')
+  })
+
+  it('asks for none while dead, in a screen, or drawing a bow', () => {
+    expect(request({ playerDead: true })).toBeUndefined()
+    expect(request({ inventoryOpen: true })).toBeUndefined()
+    expect(request({ bowInteractionLocked: true })).toBeUndefined()
+  })
+})

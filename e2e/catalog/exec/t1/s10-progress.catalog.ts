@@ -70,7 +70,7 @@ test('P-05 the last eye opens the End portal and walking in leads to the End', {
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true')
 })
 
-type Wither = { readonly id: string; readonly snapshot: { readonly phase: string; readonly healthPoints: number; readonly feetPosition: BlockAt } }
+type Wither = { readonly id: string; readonly snapshot: { readonly state: { readonly phase: string; readonly healthPoints: number; readonly feetPosition: BlockAt } } }
 const withers = async (page: Page): Promise<ReadonlyArray<Wither>> =>
   (await observe<{ readonly wither: { readonly withers: ReadonlyArray<Wither> } }>(page, 'gameplay.snapshot')).wither.withers
 
@@ -144,13 +144,13 @@ test('P-07 a summoned wither can be slain for its nether star', { tag: ['@catalo
   const born = await within(page, 5, () => withers(page), (found) => found.length === 1)
   expect(born, 'withers after the third skull').toHaveLength(1)
   for (const at of body) expect(await isThere(at, 'soul_sand'), `the soul sand at ${JSON.stringify(at)} is used up`).toBe(false)
-  const awake = await within(page, 20, () => withers(page), (found) => found[0]?.snapshot.phase === 'airborne')
-  expect(awake[0]?.snapshot.phase, 'the wither once it has charged').toBe('airborne')
+  const awake = await within(page, 20, () => withers(page), (found) => found[0]?.snapshot.state.phase === 'airborne')
+  expect(awake[0]?.snapshot.state.phase, 'the wither once it has charged').toBe('airborne')
 
   await page.keyboard.press('Digit3')
   const left = await within(page, 180, async () => {
     const found = await withers(page)
-    const target = found[0]?.snapshot.feetPosition
+    const target = found[0]?.snapshot.state.feetPosition
     if (target !== undefined) await click(page, { x: target.x, y: target.y + 1.75, z: target.z }, 'left')
     return { found, dead: (await snapshot(page)).dead }
   }, ({ found, dead }) => found.length === 0 || dead)

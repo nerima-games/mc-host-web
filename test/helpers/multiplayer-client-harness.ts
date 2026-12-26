@@ -36,7 +36,7 @@ import {
   type NetworkMessage,
 } from '@nerima-games/mx-multiplayer'
 import { initialSleepClientState, restoreWitherRuntime } from '@nerima-games/mc-server/shared'
-import { createPlayerStorageUpdate } from '../../apps/web/entrypoints/host-player-storage'
+import { createPlayerSlotCount, createPlayerStorageUpdate } from '../../apps/web/entrypoints/host-player-storage'
 import { initialEyeOfEnderRuntimeState } from '../../apps/web/eye-of-ender-runtime'
 import {
   createMultiplayerClient,
@@ -234,6 +234,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       furnaceStatus: '',
       authoritativeLightning: undefined,
       multiplayerEntities: new Map(),
+      thrownDrops: new Map(),
       multiplayerInventorySelection: null,
       queuedPlayerDamages: [],
       pendingCrafting: null,
@@ -250,8 +251,10 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     },
     services: {
       deferToFrameBoundary: (work) => work(),
+      ticksTotal: () => 0,
       world,
       updatePlayerStorage: createPlayerStorageUpdate(world.inventory),
+      playerSlotCount: createPlayerSlotCount(world.inventory),
       gameplayState,
       gameplayCommit: {
         coordinator,
