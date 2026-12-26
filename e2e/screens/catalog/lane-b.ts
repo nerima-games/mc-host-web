@@ -7,8 +7,8 @@ import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 import { E2E_MULTIPLAYER_PORT, E2E_MULTIPLAYER_URL } from '../../../playwright.config'
 import { claimsFor, joinOverSocket, startServer, stopServer } from '../../helpers/multiplayer-server'
 import { callQa } from '../../helpers/qa'
-import { freezeScreen, lockOnCanvas, startWorld, useTargetedBlock, type CanvasPoint } from '../../helpers/screens'
-import { E2E_SESSION_ID } from '../../helpers/session'
+import { dismissOnboarding, freezeScreen, lockOnCanvas, startWorld, useTargetedBlock, type CanvasPoint } from '../../helpers/screens'
+import { autoStartSessions, E2E_SESSION_ID } from '../../helpers/session'
 import { observeAt } from '../../helpers/world'
 import type { ScreenEntry } from '../catalog'
 
@@ -169,11 +169,12 @@ const entry = (
   how: string,
   arrange: ScreenEntry['arrange'],
   root?: string,
+  tweaks: ScreenEntry['board']['tweaks'] = {},
 ): ScreenEntry => ({
   screen,
   state: name,
   title: `${board.replace('-', ' ')} · ${name}`,
-  board: { png: `docs/ux/design/png/${board}.png`, tweaks: {} },
+  board: { png: `docs/ux/design/png/${board}.png`, tweaks },
   spec: `docs/ux/30-screens-interrupt.md#${screen}`,
   how,
   world: 'hidden',
@@ -181,7 +182,72 @@ const entry = (
   arrange,
 })
 
+const DEATH_ROOT = '#hud-root [data-mx-ui="death"]'
+type DeathCause = 'zombie' | 'fall' | 'drown' | 'starve'
+
+const deathEntry = (cause: DeathCause, how: string, arrange: ScreenEntry['arrange']): ScreenEntry =>
+  entry('S11', cause, 'S11-Death', how, arrange, DEATH_ROOT, { cause })
+
+const debug = async (page: Page, operation: string, input: unknown): Promise<void> => {
+  const result = await page.evaluate(({ operation, input }) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown>
+    }
+    return qa.dispatch('screens.debug', operation, input)
+  }, { operation, input })
+  expect(result).toMatchObject({ _tag: 'Success' })
+}
+
+const prepareDeath = (page: Page): Promise<void> => debug(page, 'give', { item: 'cobblestone', count: 27 })
+
+const setVitals = (page: Page, hunger: number, oxygen: number): Promise<void> =>
+  debug(page, 'setVitals', { health: 1, hunger, oxygen })
+
+const freezeDeath = async (page: Page, cause: string | RegExp): Promise<void> => {
+  const death = page.locator(DEATH_ROOT)
+  await expect(death.locator('[data-mx-ui="death-cause"]')).toHaveText(cause, WAIT)
+  await expect(death.getByRole('button', { name: 'リスポーン', exact: true })).toBeEnabled(WAIT)
+  await expect(death.locator('[data-mx-ui="death-expiry"]')).toContainText(/\d+:\d{2}/u)
+  await expect(death.getByRole('button', { name: '保存してタイトルへ' })).toBeEnabled()
+  await freezeScreen(page)
+}
+
+const startHardWorld = async (page: Page): Promise<void> => {
+  await autoStartSessions(page)
+  await page.goto(`/?${new URLSearchParams({ session: E2E_SESSION_ID, create: '1', name: E2E_SESSION_ID, mode: 'survival', difficulty: 'hard' }).toString()}`)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', WAIT)
+  await dismissOnboarding(page)
+  await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden(WAIT)
+}
+
 export const LANE_B: readonly ScreenEntry[] = [
+  deathEntry('zombie', 'Be defeated by a zombie.', async (page) => {
+    await startWorld(page)
+    await prepareDeath(page)
+    await debug(page, 'setTime', 0)
+    await callQa(page, 'gameplay.seedZombiePursuitEncounter')
+    await setVitals(page, 17, 10)
+    await freezeDeath(page, 'ゾンビに倒されました')
+  }),
+  deathEntry('fall', 'Fall from a lethal height.', async (page) => {
+    await startWorld(page)
+    await prepareDeath(page)
+    await callQa(page, 'gameplay.seedLethalFall')
+    await freezeDeath(page, '高いところから落ちました（23ブロック）')
+  }),
+  deathEntry('drown', 'Run out of air underwater.', async (page) => {
+    await startWorld(page)
+    await prepareDeath(page)
+    await callQa(page, 'gameplay.seedSubmergedSwimmingEncounter')
+    await setVitals(page, 17, 0)
+    await freezeDeath(page, 'おぼれました')
+  }),
+  deathEntry('starve', 'Run out of food in a hard world.', async (page) => {
+    await startHardWorld(page)
+    await prepareDeath(page)
+    await setVitals(page, 0, 10)
+    await freezeDeath(page, '空腹で力尽きました')
+  }),
   entry('S18', 'sleeping', 'S18-Sleep', 'Use a bed during a storm.', async (page) => {
     await useBed(page, 'storm')
     await freezeOn(page, state('S18', 'sleeping'))
