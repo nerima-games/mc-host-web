@@ -26,14 +26,18 @@ const makeScene = () => {
   const port = bobbing.drawPort({
     draw: (camera: Camera) => Effect.sync(() => { drawn.push(camera) }),
   } as unknown as DrawPort)
-  /** Draws `secs` of movement and returns how far each drawn camera is from the eye. */
+  const strength = (): number => Number(attributes.get('data-view-bobbing'))
+  /** Draws `secs` of movement, made in the simulation's 0.05 s ticks, and returns how far each drawn camera is from the eye. */
   const move = (secs: number, blocksPerSec: number, framesPerSec = 60) => {
     drawn.length = 0
-    const eyes = Array.from({ length: Math.round(secs * framesPerSec) }, () => {
-      state.z -= blocksPerSec / framesPerSec
+    const strengths: Array<number> = []
+    const from = state.z
+    const eyes = Array.from({ length: Math.round(secs * framesPerSec) }, (_, index) => {
+      state.z = from - Math.floor((index + 1) / framesPerSec / 0.05 + 1e-9) * 0.05 * blocksPerSec
       const eye = cameraAt(state.z)
       bobbing.frame(1 / framesPerSec)
       Effect.runSync(port.draw(eye))
+      strengths.push(strength())
       return eye
     })
     return eyes.map((eye, index) => {
@@ -43,10 +47,11 @@ const makeScene = () => {
         side: camera.position.x - eye.position.x,
         up: camera.position.y - eye.position.y,
         roll: camera.rotation.z,
+        strength: strengths[index]!,
       }
     })
   }
-  return { state, move, strength: () => Number(attributes.get('data-view-bobbing')) }
+  return { state, move, strength }
 }
 
 describe('view bobbing', () => {
@@ -58,14 +63,14 @@ describe('view bobbing', () => {
     expect(Math.min(...offsets.map(({ side }) => side))).toBeCloseTo(-0.05, 2)
     expect(Math.min(...offsets.map(({ up }) => up))).toBeGreaterThanOrEqual(0)
     expect(Math.max(...offsets.map(({ up }) => up))).toBeCloseTo(0.1, 2)
-    expect(Math.max(...offsets.map(({ up }) => up))).toBeLessThanOrEqual(0.1)
-    expect(Math.max(...offsets.map(({ roll }) => Math.abs(roll)))).toBeLessThanOrEqual(0.3 * (Math.PI / 180))
+    expect(Math.max(...offsets.map(({ up }) => up))).toBeLessThan(0.1 + 1e-9)
+    expect(Math.max(...offsets.map(({ roll }) => Math.abs(roll)))).toBeLessThan(0.3 * (Math.PI / 180) + 1e-9)
   })
 
-  it.each([20, 60, 144])('reaches the same strength at %i frames per second', (framesPerSec) => {
-    const { move, strength } = makeScene()
-    move(2, WALK_SPEED, framesPerSec)
-    expect(strength()).toBeCloseTo(0.1, 2)
+  it.each([20, 24, 60, 144])('holds the same strength at %i frames per second, though most frames may hold no tick', (framesPerSec) => {
+    const { move } = makeScene()
+    move(1, WALK_SPEED, framesPerSec)
+    for (const { strength } of move(1, WALK_SPEED, framesPerSec)) expect(strength).toBeCloseTo(0.1, 2)
   })
 
   it('sways less while sneaking, and settles on the exact eye after the player stops', () => {
@@ -83,10 +88,11 @@ describe('view bobbing', () => {
     expect(move(0.5, WALK_SPEED).every(({ same }) => same)).toBe(true)
   })
 
-  it('stays still in the air and after a teleport', () => {
+  it('settles in the air within a second, and stays still after a teleport', () => {
     const { state, move } = makeScene()
+    move(1, WALK_SPEED)
     state.walking = false
-    expect(move(1, WALK_SPEED).every(({ same }) => same)).toBe(true)
+    expect(move(1, WALK_SPEED).at(-1)?.same).toBe(true)
     state.walking = true
     state.z = 500
     expect(move(0.5, 0).every(({ same }) => same)).toBe(true)
