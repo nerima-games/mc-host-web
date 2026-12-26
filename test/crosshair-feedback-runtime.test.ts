@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ScreenIndexSchema, ScreenNumberSchema } from '@nerima-games/mx-ui'
+import { ScreenIndexSchema, ScreenNumberSchema, UiMessageTextSchema } from '@nerima-games/mx-ui'
 import { Schema } from 'effect'
 
 import { createCrosshairFeedbackRuntime, selectCrosshairFeedback } from '../apps/web/crosshair-feedback-runtime'
@@ -34,6 +34,35 @@ describe('crosshair feedback selection', () => {
 })
 
 describe('crosshair feedback runtime', () => {
+  it('shows riding for five seconds only once per mount', () => {
+    const dom = createOverlayDom()
+    const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })
+    const root = dom.parent.children[0] as unknown as FakeElement
+    const riding = { kind: 'riding' as const, key: Schema.decodeUnknownSync(UiMessageTextSchema)('Shift') }
+    runtime.frame(4.9, [riding])
+    expect(root.attributes.get('data-screen-state')).toBe('riding')
+    runtime.frame(0.1, [riding])
+    expect(root.attributes.get('data-screen-state')).toBe('riding')
+    runtime.frame(0, [riding])
+    expect(root.attributes.has('hidden')).toBe(true)
+    runtime.frame(0, [])
+    runtime.frame(0, [riding])
+    expect(root.attributes.get('data-screen-state')).toBe('riding')
+    runtime.dispose()
+  })
+
+  it('keeps a sprint refusal for three seconds after the input stops', () => {
+    const dom = createOverlayDom()
+    const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })
+    const root = dom.parent.children[0] as unknown as FakeElement
+    runtime.frame(2.9, [{ kind: 'hungerNoSprint' }])
+    runtime.frame(0.1)
+    expect(root.attributes.get('data-screen-state')).toBe('hungerNoSprint')
+    runtime.frame(0)
+    expect(root.attributes.has('hidden')).toBe(true)
+    runtime.dispose()
+  })
+
   it('shows a newer fishing event after a hit, then clears it when fishing stops', () => {
     const dom = createOverlayDom()
     const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })
