@@ -564,7 +564,7 @@
     {
       "kind": "end_crystal",
       "status": "not-fully-traced",
-      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/end-crystals.js:35-38 derives candidates; dist/stages/ender-dragon-encounter-stage.js:62-73 registers them, but no host invocation was found and reachability remains untraced"
     },
     {
       "kind": "evoker_fangs",
