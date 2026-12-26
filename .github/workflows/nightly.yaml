@@ -35,9 +35,7 @@ jobs:
           set -e
           cat mutation.log
           if [ "$result" -eq 0 ]; then exit 1; fi
-          grep -F 'expect(page).toHaveURL(expected) failed' mutation.log
-          grep -F 'loadError=session-storage-failure' mutation.log
-          grep -F '1 failed' mutation.log
+          node scripts/check-journal-mutation.mjs test-results/e2e-browser.json
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
