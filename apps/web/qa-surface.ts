@@ -873,7 +873,12 @@ export const makeQaSurface = (
     {
       namespace: 'gameplay',
       observe: {
-        snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
+        snapshot: frameEffectOperation('snapshot', Schema.Null, () => Effect.gen(function* () {
+          const ownerProjectiles = yield* commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema)
+          const ownerTnt = yield* commit.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema)
+          const orbs = yield* experienceOrbs(commit.coordinator)
+          return { ...gameplaySnapshot(), ownerProjectiles: ownerProjectiles.state.projectiles, ownerTnt: ownerTnt.state.tnts, experienceOrbs: orbs, vehicles: vehicleList() }
+        })),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           const dimension = yield* playerApi.dimension
           return yield* observeHostAutopilot({
@@ -1642,10 +1647,6 @@ export const makeQaSurface = (
       },
       villagers: [...villagerResidents.values()],
       villagerTrades: Effect.runSync(commit.coordinator.snapshot(GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GameplayVillagerTradeSnapshotSchema).pipe(Effect.map((snapshot) => snapshot.state))),
-      ownerProjectiles: Effect.runSync(commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema).pipe(Effect.map((snapshot) => snapshot.state.projectiles))),
-      ownerTnt: Effect.runSync(commit.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema).pipe(Effect.map((snapshot) => snapshot.state.tnts))),
-      experienceOrbs: Effect.runSync(experienceOrbs(commit.coordinator)),
-      vehicles: vehicleList(),
       brewing,
       statusEffects,
       end: {
