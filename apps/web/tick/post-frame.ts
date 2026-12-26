@@ -3,7 +3,8 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
 import { playAudioEvent } from '../audio-runtime'
@@ -13,7 +14,6 @@ import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { aimedNetworkMob } from '../network-melee'
-import { inventoryGained, type CountedSlots } from '../mining-completion'
 import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
 import { launchDroppedItem } from '../dropped-item-owner'
 import { throwSelectedItem } from './basic-controls'
@@ -231,9 +231,6 @@ export const runTickPostFrame = (
     // Missing ids are a dependency invariant violation, not an air fallback.
     const playerPosition = Effect.runSync(playerApi.pose).feetPosition
     const playerDimension = Effect.runSync(playerApi.dimension)
-    const slotsAfterGameplay: CountedSlots = pendingBlockBreakConfirmations.length === 0
-      ? []
-      : (yield* world.inventory.snapshot).slots
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
@@ -375,7 +372,7 @@ export const runTickPostFrame = (
       if (nextBlockBreakCounters === blockBreakCounters) {
         // A conflicted harvest stays queued until its atomic commit succeeds.
         if (retryingHarvestPositions.has(blockPositionKeyOf(blockPosition(pending.position.x, pending.position.y, pending.position.z)))) {
-          pendingBlockBreakConfirmations.push({ ...pending, slotsBefore: (yield* world.inventory.snapshot).slots })
+          pendingBlockBreakConfirmations.push(pending)
         }
         continue
       }
@@ -393,8 +390,6 @@ export const runTickPostFrame = (
           ),
         },
       )
-      // Gameplay puts mining loot straight into the inventory, so no dropped item announces it.
-      if (inventoryGained(pending.slotsBefore, slotsAfterGameplay)) playAudioEvent(audio, { kind: 'pickup' })
       if (
         pending.blockId === Option.getOrThrow(blockIdOf('chest')) ||
         pending.blockId === Option.getOrThrow(blockIdOf('shulker_box')) ||
@@ -931,7 +926,7 @@ export const runTickPostFrame = (
     // Do not fold this back into `deltaSecs` to "simplify" it.
     // Aimed at a workstation, the press opens it and the bow does not draw.
     const useOpensBlock = useTriggered && selectedBowItem === 'bow'
-      && (yield* Effect.orDie(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose)))
+      && (yield* Effect.orDie(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose, blockReachFor(isCreativeMode))))
     const bowAdvance = advanceBowUse({
       state: bowUseState,
       useTriggered: useTriggered && !useOpensBlock,
@@ -1089,7 +1084,7 @@ export const runTickPostFrame = (
           const alignment = distance === 0 ? 1 : (dx * forward.x + dy * forward.y + dz * forward.z) / distance
           return { wither, distance, alignment }
         })
-        .filter(({ distance, alignment }) => distance <= DEFAULT_BLOCK_REACH && alignment >= 0.8)
+        .filter(({ distance, alignment }) => distance <= WITHER_MELEE_REACH && alignment >= 0.8)
         .sort((left, right) => left.distance - right.distance)[0]
       if (target !== undefined) {
         if (multiplayer === undefined) {
@@ -1148,7 +1143,7 @@ export const runTickPostFrame = (
         z: -Math.cos(postFramePose.yawRadians) * horizontal,
       }
       const alignment = distance === 0 ? 1 : (dx * forward.x + dy * forward.y + dz * forward.z) / distance
-      if (distance <= DEFAULT_BLOCK_REACH + 3 && alignment >= 0.8) {
+      if (distance <= ENDER_DRAGON_MELEE_REACH && alignment >= 0.8) {
         const damage = inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())
         if (multiplayer === undefined) {
           const outcome = Effect.runSync(gameplayState.enderDragonEncounter.damageByPlayer(Math.max(1, damage)))
@@ -1215,6 +1210,7 @@ export const runTickPostFrame = (
             targeting,
             {
               meleeDamage: inventoryMeleeDamage(selectedSlotIndex),
+              blockReach: blockReachFor(isCreativeMode),
             },
           )
         const horizontal = Math.cos(postFramePose.pitchRadians)
@@ -1326,7 +1322,6 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
-                slotsBefore: (yield* world.inventory.snapshot).slots,
               })
               pendingItemUses.set(requestId, {
                 kind: 'harvest',
@@ -1350,7 +1345,6 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
-                slotsBefore: (yield* world.inventory.snapshot).slots,
               })
               const wear = isCreativeMode || selectedItem === null ? 0 : miningWearOf(selectedItem, target.blockId)
               if (selectedItem !== null && wear > 0) {

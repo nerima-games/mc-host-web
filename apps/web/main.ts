@@ -296,7 +296,6 @@ import {
 import {
   EMPTY_BLOCK_BREAK_COUNTERS,
   type BlockBreakCounters,
-  type CountedSlots,
 } from './mining-completion'
 import {
   consumeNativeInput,
@@ -1165,7 +1164,6 @@ const bootGame = async (
     readonly dimension: Dimension
     readonly position: { readonly x: number; readonly y: number; readonly z: number }
     readonly blockId: number
-    readonly slotsBefore: CountedSlots
   }> = []
 
   const {

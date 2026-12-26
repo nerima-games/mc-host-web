@@ -27,7 +27,6 @@ import {
   requestTargetedSoilTill,
   reelFishing,
   resolveTargetedBlock,
-  DEFAULT_BLOCK_REACH,
   resolveBedSleep,
   targetedRightClickRoute,
   useBrewingPotion,
@@ -47,6 +46,7 @@ import { advanceEating, isDrinkableItem, isFoodItem, startEating } from './eatin
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
+import { blockReachFor } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 import { requestPlacementFromSelectedSlot } from '../player-experience'
 import {
@@ -163,6 +163,7 @@ export const runTickPostFrameGameplay = (
     deferredFurnaceAdvanceSecs,
   } = h5a
   const EYE_LEVEL_OFFSET = h5a.eyeLevelOffset
+  const blockReach = blockReachFor(isCreativeMode)
   // Targeted blocks and store readings come from the kernel registry.
   const typeOfBlock = (id: number) => Result.getOrThrow(h5a.blockTypeOfId(BlockId(id)))
   const {
@@ -299,7 +300,7 @@ export const runTickPostFrameGameplay = (
     // A line already out still reels in; only a new cast gives way to a workstation.
     const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
       && h5aState.fishingSession.get() === undefined
-      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose))
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach))
     if (
       multiplayer !== undefined
       && h5aState.multiplayerHandshakeComplete.get()
@@ -542,7 +543,7 @@ export const runTickPostFrameGameplay = (
     const opensBrewing = brewingTarget !== undefined && typeOfBlock(brewingTarget.block) === 'brewing_stand'
     const routeResult = usedEndFeature || usedMultiplayerLever || opensBrewing
       ? undefined
-      : yield* targetedRightClickRoute(currentChunkStore, postFramePose, DEFAULT_BLOCK_REACH)
+      : yield* targetedRightClickRoute(currentChunkStore, postFramePose, blockReach)
     const route = routeResult !== undefined && 'kind' in routeResult ? routeResult : undefined
     useSpent = true
     if (usedEndFeature || usedMultiplayerLever) {
@@ -696,6 +697,7 @@ export const runTickPostFrameGameplay = (
       gameplayState,
       chunkStore: currentChunkStore,
       targeting,
+      reach: blockReach,
       dimension: currentChunkContext().dimension,
       nextRequestId: () => {
         increment(state.nextBlockUseRequestId)
@@ -738,6 +740,7 @@ export const runTickPostFrameGameplay = (
               { ...targeting, cropOwnerId: GAMEPLAY_CROPS_OWNER_ID },
               requestId,
               selected.item,
+              blockReach,
             )
           : Option.none()
         if (Option.isSome(soil)) {
@@ -765,6 +768,7 @@ export const runTickPostFrameGameplay = (
             targeting,
             requestId,
             selected.item,
+            blockReach,
           )
           if (Option.isSome(target)) {
             useSpent = true
@@ -778,7 +782,7 @@ export const runTickPostFrameGameplay = (
           isLegacyGameplayItemType(selected.item) &&
           isGameplayIgnitionItem(selected.item)
         ) {
-          const blockTarget = yield* resolveTargetedBlock(currentChunkStore, targeting)
+          const blockTarget = yield* resolveTargetedBlock(currentChunkStore, targeting, blockReach)
           const blockReading = Option.isSome(blockTarget)
             ? Effect.runSync(currentChunkStore.getBlock(blockPosition(blockTarget.value.position.x, blockTarget.value.position.y, blockTarget.value.position.z)))
             : undefined
@@ -797,6 +801,7 @@ export const runTickPostFrameGameplay = (
               targeting,
               requestId,
               selected.item,
+              blockReach,
             )
             if (Option.isSome(target)) {
               useSpent = true
@@ -829,6 +834,7 @@ export const runTickPostFrameGameplay = (
               currentChunkStore,
               targeting,
               heldItem,
+              blockReach,
             )
             Effect.runSync(Ref.set(gameplayState.pendingPlacements, []))
             if (Option.isSome(target)) {
@@ -855,6 +861,7 @@ export const runTickPostFrameGameplay = (
             targeting,
             requestId,
             heldItem,
+            blockReach,
           )
           if (Option.isSome(target)) {
             useSpent = true
