@@ -21,9 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [seed-1, seed-2, seed-3-dies-once, broken]
+        part: [two-hours, seed-1, seed-2, seed-3-dies-once, broken]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.part == 'two-hours' && 160 || 30 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,7 +38,8 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - name: Compare once a minute
+      - if: matrix.part != 'two-hours'
+        name: Compare once a minute
         run: |
           grep -c '^const RELOAD_EVERY_MS = ' e2e/catalog/exec/s16-random-play.catalog.ts
           sed -i 's/^const RELOAD_EVERY_MS = .*/const RELOAD_EVERY_MS = 60_000/' e2e/catalog/exec/s16-random-play.catalog.ts
@@ -54,7 +55,7 @@ jobs:
       - env:
           PART: ${{ matrix.part }}
         run: |
-          case "$PART" in seed-1) seed=1 ms=600000 ;; seed-2) seed=2 ms=600000 ;; seed-3-dies-once) seed=3 ms=600000 ;; broken) seed=1 ms=120000 ;; esac
+          case "$PART" in two-hours) seed=1 ms=7200000 ;; seed-1) seed=1 ms=600000 ;; seed-2) seed=2 ms=600000 ;; seed-3-dies-once) seed=3 ms=600000 ;; broken) seed=1 ms=120000 ;; esac
           S16_SEED=$seed S16_DURATION_MS=$ms pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 e2e/catalog/exec/s16-random-play.catalog.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

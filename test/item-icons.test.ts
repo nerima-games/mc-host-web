@@ -76,6 +76,7 @@ describe('slot icons', () => {
       getSelectedHotbarIndex: () => 0,
       getLanguage: () => 'ja',
       getPresentation: () => hostHudPresentation({
+        dimension: 'overworld',
         time: { ticks: 0, dayLengthTicks: 24_000 },
         feetPosition: { x: 0, y: 64, z: 0 },
         effects: [],
