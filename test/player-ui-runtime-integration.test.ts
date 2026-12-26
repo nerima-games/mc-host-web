@@ -560,6 +560,13 @@ describe('player damage armour mitigation', () => {
     feet: Result.getOrThrow(itemStack('iron_boots', 1)),
     offhand: null,
   }
+  const DIAMOND_ARMOUR = {
+    head: Result.getOrThrow(itemStack('diamond_helmet', 1)),
+    chest: Result.getOrThrow(itemStack('diamond_chestplate', 1)),
+    legs: Result.getOrThrow(itemStack('diamond_leggings', 1)),
+    feet: Result.getOrThrow(itemStack('diamond_boots', 1)),
+    offhand: null,
+  }
   const NO_ARMOUR = { head: null, chest: null, legs: null, feet: null, offhand: null }
 
   const makeDamageHarness = (
@@ -668,6 +675,16 @@ describe('player damage armour mitigation', () => {
     expect(20 - health()).toBeCloseTo(ONE_HIT_AFTER_ARMOUR, 10)
     expect(damageAt).toHaveBeenCalledTimes(4)
     expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
+  })
+
+  // Diamond armour is 20 armour points with 8 toughness: 10 damage becomes
+  // 10 * (1 - (20 - 4 * 10 / 16) / 25) = 3, and would be 4 without the toughness.
+  it('counts the toughness of diamond armour against a heavy hit', () => {
+    const { harness, health } = makeDamageHarness(emptyStatusEffectState(), DIAMOND_ARMOUR)
+
+    harness.runtime.applyPlayerDamage({ amount: 10, cause: 'projectile' })
+
+    expect(20 - health()).toBeCloseTo(3, 10)
   })
 
   it('subtracts already armour-mitigated damage without reducing or wearing it again', () => {
