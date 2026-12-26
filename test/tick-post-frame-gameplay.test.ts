@@ -26,6 +26,8 @@ import { type H5aFrameInputResult, type H5aMovementResult, type H5aTickContext }
 import type { Eating } from '../apps/web/tick/eating'
 import type { H5bPostFrameResult } from '../apps/web/tick/h5b-context'
 import type { H5cTickContext } from '../apps/web/tick/h5c-context'
+import { createHostNetworkVehicles } from '../apps/web/entrypoints/host-network-vehicles'
+import { EntityId as NetworkEntityId, PlayerId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { REDSTONE_LAMP_LOG_LIMIT, runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
@@ -423,6 +425,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     networkFishingPhase: () => 'idle',
     vehicleService: {},
     vehicleList: () => [],
+    networkVehicles: { ridden: () => undefined, board: () => false, leave: () => false, drive: () => undefined, settle: () => undefined },
     touchAvailable: false,
     localVehicleOccupant: 'player',
     replaceVehicle: () => undefined,
@@ -2671,6 +2674,112 @@ describe('leaving a vehicle', () => {
     await ride({ deadAfterFrame: true }, ({ step, mountedVehicle, boat }) => {
       step({ sneak: true })
       expect(mountedVehicle()).toBe(boat)
+    })
+  })
+})
+
+describe('riding a vehicle the server owns', () => {
+  type Command = Parameters<H5cTickContext['services']['multiplayerClient']['sendEntityCommand']>[0]
+  const sail = async (
+    options: HarnessOptions & { readonly touchAvailable?: boolean; readonly riding?: boolean },
+    run: (sailor: {
+      readonly step: (input?: { readonly held?: ReadonlyArray<string>; readonly use?: boolean }) => void
+      readonly sent: Array<Command>
+      readonly occupy: (occupant: string | null) => void
+    }) => void,
+  ): Promise<void> => {
+    await withHarness(options, (harness) => {
+      const { h5a, services } = harness.context
+      const { x, y, z } = Effect.runSync(harness.world.player.pose).feetPosition
+      const entities = new Map<string, AuthoritativeEntityState>()
+      const occupy = (occupant: string | null): void => {
+        entities.set('boat', {
+          _tag: 'vehicle', entityId: NetworkEntityId.make('boat'), vehicleType: 'boat',
+          at: { x, y, z }, occupant: occupant === null ? null : PlayerId.make(occupant),
+        })
+      }
+      occupy(options.riding === false ? null : 'alice')
+      const sent: Array<Command> = []
+      const sendEntityCommand = (command: Command): void => { sent.push(command) }
+      h5a.state.multiplayerHandshakeComplete.set(true)
+      const context: H5cTickContext = {
+        ...harness.context,
+        h5a: {
+          ...h5a,
+          multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']>,
+        },
+        services: {
+          ...services,
+          touchAvailable: options.touchAvailable ?? false,
+          networkVehicles: createHostNetworkVehicles({ entities, player: () => 'alice', sendEntityCommand }),
+          multiplayerClient: {
+            ...services.multiplayerClient,
+            sendEntityCommand,
+          },
+        },
+      }
+      run({
+        step: ({ held = [], use = false } = {}) => runTickPostFrameGameplay(context, {
+          frame: { ...harness.frame, held: (action) => held.includes(action) ? 1 : 0, useTriggered: use },
+          movement: harness.movement,
+          postFrame: harness.postFrame,
+          nowSecs: MonotonicTimeSecs(2),
+        }),
+        sent,
+        occupy,
+      })
+    })
+  }
+  const vehicle = (action: Extract<Command, { readonly _tag: 'VehicleCommand' }>['action']) =>
+    ({ _tag: 'VehicleCommand', entityId: 'boat', action })
+
+  it('boards with use, but not while sneak is held', async () => {
+    await sail({ riding: false }, ({ step, sent }) => {
+      step({ held: ['sneak'], use: true })
+      expect(sent).toEqual([])
+      step({ use: true })
+      expect(sent).toEqual([vehicle('mount')])
+    })
+  })
+
+  it('moves with the walking keys, and leaves with sneak instead of moving', async () => {
+    await sail({}, ({ step, sent }) => {
+      step()
+      expect(sent).toEqual([])
+      step({ held: ['moveBackward'] })
+      expect(sent).toEqual([vehicle({ _tag: 'move', direction: 'backward' })])
+      step({ held: ['moveForward', 'sneak'] })
+      expect(sent.slice(1)).toEqual([vehicle('dismount')])
+    })
+  })
+
+  it('leaves with use on a touch device, and stays with use elsewhere', async () => {
+    await sail({ touchAvailable: true }, ({ step, sent }) => {
+      step({ use: true })
+      expect(sent).toEqual([vehicle('dismount')])
+    })
+    await sail({}, ({ step, sent }) => {
+      step({ use: true })
+      expect(sent).toEqual([])
+    })
+  })
+
+  it('throws an ender pearl only after the server has freed the vehicle', async () => {
+    await sail({ selectedItem: 'ender_pearl' }, ({ step, sent, occupy }) => {
+      step({ use: true })
+      step()
+      step({ held: ['moveForward'] })
+      expect(sent).toEqual([vehicle('dismount')])
+      occupy(null)
+      step()
+      expect(sent).toEqual([vehicle('dismount'), { _tag: 'EnderPearlCommand' }])
+    })
+  })
+
+  it('leaves when the player dies, so the respawn does not return to the vehicle', async () => {
+    await sail({ deadAfterFrame: true }, ({ step, sent }) => {
+      step({ held: ['moveForward'] })
+      expect(sent).toEqual([vehicle('dismount')])
     })
   })
 })

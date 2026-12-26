@@ -194,6 +194,7 @@ export const runTickPostFrameGameplay = (
     networkFishingPhase,
     vehicleService,
     vehicleList,
+    networkVehicles,
     touchAvailable,
     localVehicleOccupant,
     replaceVehicle,
@@ -268,6 +269,11 @@ export const runTickPostFrameGameplay = (
   }
   const sneakHeld = frame.held('sneak') > 0
   if (sneakHeld && !deadAfterFrame) dismountVehicle()
+  if (sneakHeld || deadAfterFrame) networkVehicles.leave()
+  networkVehicles.settle(deadAfterFrame)
+  if (!sneakHeld && !deadAfterFrame && !dimensionChanged) {
+    networkVehicles.drive(frame.held('moveForward') - frame.held('moveBackward'), nowSecs)
+  }
 
   let nearbyVillager: PersistedVillager | undefined
   try {
@@ -354,10 +360,12 @@ export const runTickPostFrameGameplay = (
       }
       usedSpecialItem = true
     }
-    if (!usedSpecialItem && touchAvailable && state.mountedVehicleId.get() !== undefined) {
+    const riding = state.mountedVehicleId.get() !== undefined || networkVehicles.ridden() !== undefined
+    if (!usedSpecialItem && touchAvailable && riding) {
       dismountVehicle()
+      networkVehicles.leave()
       usedSpecialItem = true
-    } else if (!usedSpecialItem && !sneakHeld && state.mountedVehicleId.get() === undefined) {
+    } else if (!usedSpecialItem && !sneakHeld && !riding) {
       const pose = Effect.runSync(playerApi.pose)
       const nearbyVehicle = vehicleList()
         .filter((vehicle) => vehicle.dimension === currentChunkContext().dimension && vehicle.occupant === undefined)
@@ -373,6 +381,8 @@ export const runTickPostFrameGameplay = (
         if (boarded.occupant !== undefined) Effect.runSync(vehicleService.mount(boarded.id, localVehicleOccupant))
         state.mountedVehicleId.set(String(boarded.id))
         usedSpecialItem = true
+      } else {
+        usedSpecialItem = networkVehicles.board(pose.feetPosition)
       }
     }
     const specialInventory = Effect.runSync(world.inventory.snapshot)
@@ -384,7 +394,8 @@ export const runTickPostFrameGameplay = (
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
       dismountVehicle()
       if (multiplayer !== undefined) {
-        sendEntityCommand({ _tag: 'EnderPearlCommand' })
+        const throwPearl = (): void => sendEntityCommand({ _tag: 'EnderPearlCommand' })
+        if (!networkVehicles.leave(throwPearl)) throwPearl()
       } else {
         const pose = Effect.runSync(playerApi.pose)
         const horizontal = Math.cos(pose.pitchRadians)
