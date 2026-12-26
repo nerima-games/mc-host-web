@@ -63,7 +63,7 @@
     "e2e:screens": "playwright test --config playwright.screens.config.ts"
   },
   "dependencies": {
-    "@nerima-games/mc-audio": "0.10.0",
+    "@nerima-games/mc-audio": "0.10.1",
     "@nerima-games/mc-compose": "0.4.0",
     "@nerima-games/mc-kernel": "0.22.0",
     "@nerima-games/mc-physics": "0.6.2",
