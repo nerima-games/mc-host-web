@@ -20,6 +20,8 @@ const TIMEOUT_EXPIRED = 2
 const WAIT_FAILED = 3
 const CONDITION_SATISFIED = 4
 
+const overworld = () => 'overworld' as const
+
 const gpu = (options: { readonly fence?: WebGLSync | null } = {}) => {
   const state = { status: TIMEOUT_EXPIRED, fences: 0, waits: 0, deleted: 0 }
   const context = {
@@ -43,7 +45,7 @@ describe('first view', () => {
   it('waits for every resident chunk to be meshed, then for the GPU', () => {
     const { state, context } = gpu()
     let frames = 0
-    const firstView = createFirstView({ context, residentChunks: () => 9, framesDrawn: () => frames, chunksPerFrame: 4 })
+    const firstView = createFirstView({ context, dimension: overworld, residentChunks: () => 9, framesDrawn: () => frames, chunksPerFrame: 4 })
     const afterFrame = (): number => {
       frames += 1
       return firstView()
@@ -60,9 +62,57 @@ describe('first view', () => {
   it('does not advance while a paused game draws nothing', () => {
     const { state, context } = gpu()
     state.status = CONDITION_SATISFIED
-    const firstView = createFirstView({ context, residentChunks: () => 9, framesDrawn: () => 1, chunksPerFrame: 4 })
+    const firstView = createFirstView({ context, dimension: overworld, residentChunks: () => 9, framesDrawn: () => 1, chunksPerFrame: 4 })
     expect(Array.from({ length: 10 }, firstView)).toEqual(Array.from({ length: 10 }, () => 1 / 4))
     expect(state.fences).toBe(0)
+  })
+
+  it('counts no frame drawn before a change of dimension that came before the first call', () => {
+    let dimension: 'nether' | 'overworld' = 'nether'
+    const firstView = createFirstView({
+      context: null,
+      dimension: () => dimension,
+      residentChunks: () => 4,
+      framesDrawn: () => 1,
+      chunksPerFrame: 4,
+    })
+    dimension = 'overworld'
+    expect(firstView()).toBe(0)
+  })
+
+  it.each([
+    ['before every chunk is meshed', 2, { fences: 0, deleted: 0 }],
+    ['while the GPU is still drawing', 3, { fences: 1, deleted: 1 }],
+  ])('starts again when the dimension changes %s', (_name, framesBefore, atChange) => {
+    const { state, context } = gpu()
+    let frames = 0
+    let dimension: 'nether' | 'overworld' = 'nether'
+    const residents = { nether: 9, overworld: 5 }
+    const firstView = createFirstView({
+      context,
+      dimension: () => dimension,
+      residentChunks: () => residents[dimension],
+      framesDrawn: () => frames,
+      chunksPerFrame: 4,
+    })
+    const afterFrame = (): number => {
+      frames += 1
+      return firstView()
+    }
+    firstView()
+    for (let frame = 0; frame < framesBefore; frame += 1) afterFrame()
+
+    dimension = 'overworld'
+    state.status = CONDITION_SATISFIED
+    expect(firstView()).toBe(0)
+    expect(state).toMatchObject(atChange)
+    expect(afterFrame()).toBe(1 / 3)
+    expect(state).toMatchObject(atChange)
+    state.status = TIMEOUT_EXPIRED
+    expect(afterFrame()).toBe(2 / 3)
+    expect(state.fences).toBe(atChange.fences + 1)
+    state.status = CONDITION_SATISFIED
+    expect(afterFrame()).toBe(1)
   })
 
   it('counts enough frames for each waiting chunk, even while one is edited every frame', () => {
@@ -70,7 +120,7 @@ describe('first view', () => {
     const queue = Result.getOrThrow(makeBudgetedDirtySource({ drain: Effect.succeed({ changed: [], removed: [] }) }, 4))
     queue.enqueue({ changed: chunks, removed: [] })
     let frames = 0
-    const firstView = createFirstView({ context: null, residentChunks: () => chunks.length, framesDrawn: () => frames, chunksPerFrame: 4 })
+    const firstView = createFirstView({ context: null, dimension: overworld, residentChunks: () => chunks.length, framesDrawn: () => frames, chunksPerFrame: 4 })
     const drawn = new Set<number>()
     do {
       for (const chunk of Effect.runSync(queue.drain).changed) drawn.add(chunk.cx)
@@ -89,7 +139,7 @@ describe('first view', () => {
       return failing.context
     }],
   ])('does not hold the player back when %s', (_name, context) => {
-    expect(createFirstView({ context: context(), residentChunks: () => 0, framesDrawn: () => 1, chunksPerFrame: 4 })()).toBe(1)
+    expect(createFirstView({ context: context(), dimension: overworld, residentChunks: () => 0, framesDrawn: () => 1, chunksPerFrame: 4 })()).toBe(1)
   })
 })
 

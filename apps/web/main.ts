@@ -1999,6 +1999,7 @@ const bootGame = async (
   const hostFrame = createHostFrameState()
   const firstView = createFirstView({
     context: canvas.getContext('webgl2'),
+    dimension: () => currentChunkContext.dimension,
     residentChunks: () => Effect.runSync(currentChunkContext.worldgenChunkStore.loadedCoords).length,
     framesDrawn: hostFrame.framesTotal.get,
     chunksPerFrame: MAX_CHUNK_UPDATES_PER_FRAME,
