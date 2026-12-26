@@ -91,13 +91,13 @@ const hasTimer = (page: Page): Promise<boolean> => page.evaluate((extension) => 
 
 test.describe('GPU time of the game\'s own draw', { tag: ['@ledger:perf/fr-0.1'] }, () => {
   test('is measured where the driver has the timer', async ({ page, browserName }) => {
-    await startGameSession(page)
-    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     if (browserName !== 'chromium' && !await hasTimer(page)) {
       const reason = 'GPU time: the browser has no timer extension'
       test.info().annotations.push({ type: 'unmeasured', description: reason })
       test.skip(true, reason)
     }
+    await startGameSession(page)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await expect.poll(async () => (await callQa<GpuObservation>(page, 'perf.gpu')).gpuMs, { timeout: 15_000 }).toBeGreaterThan(0)
     expect((await callQa<GpuObservation>(page, 'perf.gpu')).timerAvailable).toBe(true)
     await page.locator('#game-canvas').focus()
