@@ -4,8 +4,9 @@
   "rows": [
     {
       "kind": "player",
-      "status": "not-fully-traced",
-      "trace": "apps/web/player-session-runtime.ts:204-210; e2e/helpers/session.ts:29-39"
+      "status": "entry-found",
+      "owner": "mc-host-web / mc-server",
+      "route": "apps/web/entrypoints/host-multiplayer.ts:94-99; apps/web/multiplayer-client.ts:1721-1723,2172-2180; apps/web/player-session-runtime.ts:204-210"
     },
     {
       "kind": "allay",
@@ -176,12 +177,13 @@
       "kind": "villager",
       "status": "entry-found",
       "owner": "mc-host-web",
-      "route": "apps/web/chunk-streaming.ts:142-150,164-196"
+      "route": "apps/web/chunk-streaming.ts:142-150,164-196",
+      "additionalRoute": "mc-worldgen@0.15.0:dist/domain/village.js:71-101; apps/web/chunk-streaming.ts:142-150,164-196"
     },
     {
       "kind": "wandering_trader",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "apps/web/player-session-runtime.ts:43-50 configures a model; mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 list natural spawn candidates; other routes remain untraced"
     },
     {
       "kind": "zombie_horse",
@@ -213,7 +215,7 @@
     {
       "kind": "iron_golem",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-drop.js:281,287,390,396 defines drops and experience; traced structure interactions and natural candidates do not establish a spawn route; other owners and routes remain untraced"
     },
     {
       "kind": "llama",
@@ -243,7 +245,7 @@
     {
       "kind": "snow_golem",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-drop.js:281,287,390,396 defines drops and experience; traced structure interactions and natural candidates do not establish a spawn route; other owners and routes remain untraced"
     },
     {
       "kind": "spider",
@@ -432,7 +434,7 @@
     {
       "kind": "ender_dragon",
       "status": "not-fully-traced",
-      "trace": "apps/web/session-persistence.ts:447-449; apps/web/main.ts:815-817; apps/web/player-session-runtime.ts:218-226"
+      "trace": "mx-gameplay@0.24.0:dist/stages/gameplay-owner-registrations.js:307-309 initializes encounter owner; dist/domain/mob/end-crystals.js:20-23 and ender-dragon-encounter.js:21-23 initialize encounter state; apps/web/player-session-runtime.ts:217-225 derives a fixed render ID from that state, so an authoritative entity ID entry remains untraced"
     },
     {
       "kind": "wither",
