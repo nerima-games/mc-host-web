@@ -17,6 +17,9 @@ import { waitForWorld } from './sky-scene'
 type Vec = { readonly x: number; readonly y: number; readonly z: number }
 
 type Snapshot = {
+  readonly projectiles: ReadonlyArray<{ readonly id: string; readonly dimension: string; readonly state: string }>
+  readonly ownerProjectiles: ReadonlyArray<{ readonly id: string; readonly dimension: string; readonly projectile: { readonly state: string } }>
+  readonly experienceOrbs: ReadonlyArray<{ readonly id: string }>
   readonly entities: ReadonlyArray<{
     readonly id: string
     readonly kind: string
@@ -122,6 +125,21 @@ const openArena = async (page: Page, kind: string, healthPoints: number, room: R
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
+const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs', prefix: string, ids: readonly string[]) =>
+  page.evaluate(async ({ owner, prefix, ids }) => {
+    const qa = window.__NERIMA_GAMES_QA__
+    if (qa === undefined) throw new Error('missing QA transport')
+    const deadline = performance.now() + 30_000
+    while (performance.now() < deadline) {
+      const result = await qa.dispatch('gameplay', 'snapshot', null)
+      if (result._tag !== 'Success') throw new Error(`gameplay.snapshot failed: ${JSON.stringify(result.error)}`)
+      const record = (result.value as Snapshot)[owner].find(({ id }) => id.startsWith(prefix) && !ids.includes(id))
+      if (record !== undefined) return record
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) })
+    }
+    return undefined
+  }, { owner, prefix, ids })
+
 const mobIn = (seen: Snapshot) => seen.entities.find((entity) => entity.id === MOB_ID)
 
 for (const kind of MOB_KINDS) {
@@ -191,10 +209,92 @@ test('t2/G-10 spawn conditions, sound, saving and multiplayer', { tag: '@catalog
   test.skip(true, 'not checked: spawn conditions, per-mob sound, survival across a reload and multiplayer sync have no judge here')
 })
 
-for (const type of ENTITY_TYPES.map(String)) {
+const entityTypes = ENTITY_TYPES.map(String)
+
+test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11' }, async () => {
+  expect(entityTypes).toHaveLength(128)
+  expect(new Set(entityTypes).size).toBe(entityTypes.length)
+  await test.info().attach('entity-registry.json', {
+    body: JSON.stringify({
+      kernelVersion: '0.22.0',
+      source: 'mc-kernel@0.22.0:dist/domain/entity/entity-type-data.js',
+      kinds: entityTypes.map((kind) => ({
+        kind,
+        status: 'unconfirmed',
+        reason: 'no completed observation is recorded in this registry',
+        expectedSource: 'mc-kernel@0.22.0:dist/domain/entity/entity-type-data.js',
+      })),
+    }, null, 2),
+    contentType: 'application/json',
+  })
+})
+
+for (const type of entityTypes) {
   test(`t2/G-11 ${type} appears in the game`, { tag: '@catalog:t2/G-11' }, async ({ page }) => {
-    test.skip(!MOB_KINDS.includes(type) || NEVER_SPAWNED.has(type), 'not checked: it never spawns by itself, and whether an action or a world event creates it is not judged here')
-    await openArena(page, type, 20, FIELD, APART)
-    await expect.poll(async () => (await snapshot(page)).renderedEntities.find((entity) => entity.id === MOB_ID)?.kind).toBe(type)
+    if (type === 'arrow') {
+      await openScene(page, BASE, {
+        slots: [{ item: 'bow' }, { item: 'arrow', count: 8 }],
+        blocks: arena(FIELD).map((at) => ({ dimension: 'overworld' as const, at, block: 'stone' as const })),
+        state: { player: { feetPosition: APART.player, yawRadians: 0, pitchRadians: 0 } },
+      })
+      await waitForWorld(page)
+      await page.keyboard.press('Digit1')
+      await ensurePointerLock(page)
+      const before = (await snapshot(page)).projectiles
+      expect(before).toEqual([])
+      const watched = watchNewOwnerRecord(page, 'projectiles', '', before.map(({ id }) => id))
+      await page.mouse.down({ button: 'right' })
+      await page.waitForTimeout(1_500)
+      await page.mouse.up({ button: 'right' })
+      const observed = await watched
+      expect(observed, 'drawing and releasing a bow creates an arrow').toBeDefined()
+      await test.info().attach('arrow-spawn.json', {
+        body: JSON.stringify({ kind: type, input: 'draw and release bow', before, after: observed, gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
+    const mobProjectile = type === 'fireball' ? { shooter: 'ghast', projectile: 'ghast-fireball' }
+      : type === 'small_fireball' ? { shooter: 'blaze', projectile: 'fireball' }
+        : type === 'potion' ? { shooter: 'witch', projectile: 'potion' }
+          : type === 'shulker_bullet' ? { shooter: 'shulker', projectile: 'shulker-bullet-guided' }
+            : undefined
+    if (mobProjectile !== undefined) {
+      await openArena(page, mobProjectile.shooter, 20, FIELD, APART)
+      const before = (await snapshot(page)).ownerProjectiles
+      const prefix = `mx-gameplay:mob:${mobProjectile.projectile}:`
+      expect(before.filter(({ id }) => id.startsWith(prefix))).toEqual([])
+      const observed = await watchNewOwnerRecord(page, 'ownerProjectiles', prefix, before.map(({ id }) => id))
+      expect(observed, `the ${mobProjectile.shooter} creates ${type}`).toBeDefined()
+      await test.info().attach(`${type}-spawn.json`, {
+        body: JSON.stringify({ kind: type, input: `${mobProjectile.shooter} attack`, before, after: observed, gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
+    if (type === 'experience_orb') {
+      await openArena(page, 'cow', 1, CAGE, CLOSE)
+      await page.keyboard.press('Digit1')
+      await ensurePointerLock(page)
+      const before = (await snapshot(page)).experienceOrbs
+      expect(before).toEqual([])
+      const watched = watchNewOwnerRecord(page, 'experienceOrbs', `mx-gameplay:experience-orb/${MOB_ID}/`, before.map(({ id }) => id))
+      for (let swing = 0; swing < 60; swing += 1) {
+        const mob = mobIn(await snapshot(page))
+        if (mob === undefined) break
+        await lookAtPoint(page, { ...mob.feetPosition, y: mob.feetPosition.y + 0.4 })
+        await page.mouse.down()
+        await page.mouse.up()
+        await page.waitForTimeout(500)
+      }
+      const observed = await watched
+      expect(observed, 'the cow creates an experience orb').toBeDefined()
+      await test.info().attach('experience-orb-spawn.json', {
+        body: JSON.stringify({ kind: type, input: 'kill cow', before, after: observed, gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
+    throw new Error(`unconfirmed: no observed creation route for ${type}`)
   })
 }

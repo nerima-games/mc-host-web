@@ -2,6 +2,7 @@ import { type MutableState } from './mutable-state'
 import { encodeAutopilotObservation } from './autopilot-observation-wire'
 import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
 import { beginPressurePlateObservation } from './pressure-plate-observation'
+import { experienceOrbs } from './experience-orbs'
 import { enchantedItemOf, withSlotEnchantments } from './enchanted-item-state'
 import { containerMetadataKey, equipmentMetadataKey } from './item-metadata-store'
 /**
@@ -99,6 +100,8 @@ import {
   ReplicatedPlayerPoseSchema,
   FoodSaturation,
   HungerPoints,
+  PROJECTILE_REPLICATED_OWNER_ID,
+  ProjectileServiceSnapshotSchema,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -1637,6 +1640,8 @@ export const makeQaSurface = (
       },
       villagers: [...villagerResidents.values()],
       villagerTrades: Effect.runSync(commit.coordinator.snapshot(GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GameplayVillagerTradeSnapshotSchema).pipe(Effect.map((snapshot) => snapshot.state))),
+      ownerProjectiles: Effect.runSync(commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema).pipe(Effect.map((snapshot) => snapshot.state.projectiles))),
+      experienceOrbs: Effect.runSync(experienceOrbs(commit.coordinator)),
       brewing,
       statusEffects,
       end: {
