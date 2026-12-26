@@ -9,15 +9,17 @@ export const unfreezeObservedFrames = async (page: Page): Promise<void> => {
   if (result._tag !== 'Success') throw new Error('unfreeze failed')
 }
 
-export const preserveObservedFrames = (page: Page): Promise<void> => page.addInitScript(() => {
-  const original = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: unknown) => unknown
-  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-    configurable: true,
-    value(this: HTMLCanvasElement, kind: string, options?: Record<string, unknown>): unknown {
-      return original.call(this, kind, kind === 'webgl' || kind === 'webgl2' ? { ...options, preserveDrawingBuffer: true } : options)
-    },
+export const preserveObservedFrames = async (page: Page): Promise<void> => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: unknown) => unknown
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value(this: HTMLCanvasElement, kind: string, options?: Record<string, unknown>): unknown {
+        return original.call(this, kind, kind === 'webgl' || kind === 'webgl2' ? { ...options, preserveDrawingBuffer: true } : options)
+      },
+    })
   })
-})
+}
 
 export const recordObservedFrame = async (page: Page, testInfo: TestInfo, label: string, clip?: { x: number; y: number; width: number; height: number }, expectedCrack?: 'zero' | 'active'): Promise<void> => {
   const frame = await page.locator('#game-canvas').evaluate((canvas: HTMLCanvasElement) => {
