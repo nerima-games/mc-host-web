@@ -8,6 +8,7 @@ import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
 import { decodeSessionJournal } from '../apps/web/session-persistence'
 import { sessionState } from './fixtures/session-state'
+import { journalSnapshot } from './fixtures/journal-snapshot'
 
 describe('pagehide during a frame', () => {
   it('finishes the yielded frame and includes its change in the journal', () => {
@@ -38,34 +39,7 @@ describe('pagehide during a frame', () => {
       currentGeneration: saveState.dirtyGeneration.get,
       savedGeneration: saveState.savedGeneration,
       frameBoundary,
-      snapshot: () => ({
-        seed,
-        owned: () => Effect.succeed({ dimension: state.dimension, player: state.player, storage: state.storage,
-          vitals: state.vitals, entities: state.entities, crops: state.crops, maps: state.maps }),
-        containerStorage: Effect.succeed(state.containerStorage),
-        time: Effect.succeed(state.time),
-        worldSpawn: Effect.succeed(state.worldSpawn),
-        weather: Effect.succeed(state.weather),
-        levers: () => state.redstone.levers,
-        redstoneOutputs: Effect.succeed(state.redstone.outputs),
-        furnaces: () => state.furnaces,
-        portals: () => state.portals,
-        villagers: () => state.villagers.residents,
-        trades: Effect.succeed(state.villagers.trades),
-        brewing: Effect.succeed(state.brewing),
-        statusEffects: () => Effect.succeed(state.statusEffects),
-        wither: () => state.wither,
-        fishing: () => ({ result: 'idle', phase: 'idle', water: null }),
-        vehicles: () => [],
-        mountedVehicleId: () => undefined,
-        end: () => state.end,
-        statistics: Effect.succeed({ counters: {}, unlocked: [] }),
-        endingSeen: () => false,
-        enchantmentSeed: () => 1,
-        customNames: new Map<string, string>(),
-        deathDropDimension: () => undefined,
-        respawn: () => null,
-      }),
+      snapshot: () => journalSnapshot(state, seed),
       sessionId: 'world',
       sessionMetadata: () => ({ name: 'World', mode: 'survival', difficulty: 'normal' }),
       storageContext: Context.make(StoragePort, Effect.runSync(makeInMemoryStorage)),
