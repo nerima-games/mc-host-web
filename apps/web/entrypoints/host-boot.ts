@@ -1,6 +1,5 @@
 import { Effect, Schema } from 'effect'
 import { createLoadingSessionView, ScreenNumberSchema, UiMessageTextSchema, type LoadingSessionView, type LoadingStageProgress } from '@nerima-games/mx-ui'
-import type { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
 import { multiplayerRegistrationTokenKey, readMultiplayerQuery } from '../multiplayer-client'
@@ -93,7 +92,8 @@ export type HostLoading = {
   readonly onStart: (handler: (event: StartEvent) => void) => void
   /** True until the player starts the session: the world is drawn but does not run. */
   readonly startPending: () => boolean
-  readonly renderLoading: (nowSecs: MonotonicTimeSecs) => void
+  /** `firstView` is how much of the first view is on screen, from 0 to 1. */
+  readonly renderLoading: (firstView: () => number) => void
 }
 
 export const createHostLoading = (onFailure: (detail: unknown) => void = () => {}): HostLoading => {
@@ -194,10 +194,15 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
     render()
   }
 
-  // Called at the start of each frame: the second call follows the first drawn frame.
-  const renderLoading = (_nowSecs: MonotonicTimeSecs): void => {
+  // Called at the start of each frame.
+  const renderLoading = (firstView: () => number): void => {
     if (loading === undefined || loading.phase.phase !== 'loading') return
     if (loading.phase.stage !== 3) return advance({ phase: 'loading', stage: 3, fraction: 0 })
+    const fraction = firstView()
+    if (fraction < 1) {
+      if (fraction > loading.phase.fraction) advance({ phase: 'loading', stage: 3, fraction })
+      return
+    }
     advance({ phase: 'ready' })
     loading.root.querySelector<HTMLElement>('[data-testid="btn-S04-start"]')?.focus({ preventScroll: true })
   }

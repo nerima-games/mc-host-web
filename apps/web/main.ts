@@ -225,6 +225,7 @@ import { hostHeldSlotIndex } from './held-tool-inventory'
 import { heldToolPresentation } from './held-tool-presentation'
 import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
+import { createFirstView } from './entrypoints/host-first-view'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostNetworkVehicles, portalUseOnFoot } from './entrypoints/host-network-vehicles'
@@ -239,6 +240,7 @@ import {
   downloadBlob,
   installHostScreenshots,
   makeScreenshotDrawPort,
+  MAX_CHUNK_UPDATES_PER_FRAME,
 } from './entrypoints/host-render'
 import {
   createFurnaceStates,
@@ -1995,6 +1997,12 @@ const bootGame = async (
   }, gpuFrameTimer.observe, adapters)
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty(), saveCoordinator, dimensionContext: (dimension) => dimensionContexts.get(dimension) }) : []
   const hostFrame = createHostFrameState()
+  const firstView = createFirstView({
+    context: canvas.getContext('webgl2'),
+    residentChunks: () => Effect.runSync(currentChunkContext.worldgenChunkStore.loadedCoords).length,
+    framesDrawn: hostFrame.framesTotal.get,
+    chunksPerFrame: MAX_CHUNK_UPDATES_PER_FRAME,
+  })
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
   const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))
   const qaInstalled = installPlayerQaSurface({
@@ -2501,7 +2509,7 @@ const bootGame = async (
       readNow,
       isFrozen: captureFreeze.isFrozen,
       beginStageTimings: stageTimings.beginFrame,
-      renderLoading,
+      renderLoading: () => renderLoading(firstView),
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)
         notifications.update(multiplayerHandshakeComplete)
