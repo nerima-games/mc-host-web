@@ -1,7 +1,7 @@
 import type { OnboardingGuideAction } from '@nerima-games/mx-ui'
 import { namespacedKey } from './storage-namespace'
 
-export const ONBOARDING_COMPLETED_KEY = namespacedKey('onboarding-completed')
+export const ONBOARDING_COMPLETED_KEY: string = namespacedKey('onboarding-completed')
 
 type ProgressInput = {
   readonly elapsedSecs: number

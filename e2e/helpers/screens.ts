@@ -12,8 +12,9 @@ export const screenRootSelector = (screen: string, state: string, root?: string)
 
 export type CanvasPoint = { readonly x: number; readonly y: number }
 
-export const completeOnboardingBeforeStart = (page: Page): Promise<void> =>
-  page.addInitScript((key) => { localStorage.setItem(key, 'true') }, ONBOARDING_COMPLETED_KEY)
+export const completeOnboardingBeforeStart = async (page: Page): Promise<void> => {
+  await page.addInitScript((key) => { localStorage.setItem(key, 'true') }, ONBOARDING_COMPLETED_KEY)
+}
 
 export const reloadWithCompletedOnboarding = async (page: Page): Promise<void> => {
   await callQa(page, 'persistence.flush')
