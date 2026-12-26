@@ -20,6 +20,10 @@ const HELD: PortalDwell = { _tag: 'Cooling', remainingSecs: Number.POSITIVE_INFI
 const REENTRY: PortalDwell = { _tag: 'Cooling', remainingSecs: PORTAL_REENTRY_SECS }
 const OUTSIDE: PortalDwell = { _tag: 'Outside' }
 
+/** True from the player's arrival in another dimension until they step out of the portal. */
+export const awaitsPortalExit = (dwell: PortalDwell): boolean =>
+  dwell._tag === 'Cooling' && dwell.remainingSecs === Number.POSITIVE_INFINITY
+
 /**
  * Runs the interactions stage for a multiplayer client, where only the server
  * may move a player between dimensions. The stage would commit the travel
@@ -51,8 +55,8 @@ export const askServerForPortalTravel = (
     portal: Effect.Success<typeof portalAtFeet>,
     dt: number,
   ): PortalDwell => {
+    if (awaitsPortalExit(dwell)) return portal === undefined ? REENTRY : HELD
     if (dwell._tag === 'Cooling') {
-      if (dwell.remainingSecs === Number.POSITIVE_INFINITY) return portal === undefined ? REENTRY : HELD
       const remainingSecs = dwell.remainingSecs - dt
       return remainingSecs > 0 ? { _tag: 'Cooling', remainingSecs } : OUTSIDE
     }
