@@ -7,7 +7,7 @@ import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoints/host-save-snapshot'
 import { chunk, sessionState } from './fixtures/session-state'
 
-const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boolean } = {}) => {
+const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boolean; readonly worldLockHeld?: boolean; readonly duringCommit?: () => void } = {}) => {
   const state = sessionState(1)
   const values = new Map<string, string>()
   const setItem = vi.fn((key: string, value: string) => { values.set(key, value) })
@@ -20,6 +20,7 @@ const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boo
   let enabled = true
   let superseded = false
   const finishFrame = vi.fn()
+  const storage = Effect.runSync(makeInMemoryStorage)
   const save = createHostSessionSave({
     archive,
     onFailure: () => {},
@@ -57,12 +58,16 @@ const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boo
     }),
     sessionId: 'world',
     sessionMetadata: () => ({ name: 'World', mode: 'survival', difficulty: 'normal' }),
-    storageContext: Context.make(StoragePort, Effect.runSync(makeInMemoryStorage)),
+    storageContext: Context.make(StoragePort, {
+      ...storage,
+      commitBatch: (mutations) => storage.commitBatch(mutations).pipe(Effect.tap(() => Effect.sync(() => options.duringCommit?.()))),
+    }),
     runStorage: Effect.runPromise,
     baseRevision: undefined,
     loadedSession: options.checkpoint === true,
     journalStorage: () => local,
     journalPersistent: options.memory !== true,
+    worldLockHeld: options.worldLockHeld ?? true,
     journalEnabled: () => enabled && options.memory !== true,
     finishFrame,
     quit: { progress: () => {}, saving: () => false },
@@ -73,6 +78,18 @@ const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boo
 }
 
 describe('host unload journal', () => {
+  it('keeps another tab’s journal when an unlocked save succeeds', async () => {
+    let writeOtherJournal = () => {}
+    const { save, values, removeItem } = fixture({ worldLockHeld: false, duringCommit: () => writeOtherJournal() })
+    save.startJournal()
+    expect(save.writeJournal()).toBe('written')
+    const otherJournal = values.get('tsumiki-lands:unload-journal:world')
+    writeOtherJournal = () => { values.set('tsumiki-lands:unload-journal:world', otherJournal!) }
+    await save.requestSave()
+    expect(values.get('tsumiki-lands:unload-journal:world')).toBe(otherJournal)
+    expect(removeItem).not.toHaveBeenCalled()
+  })
+
   it('writes before releasing and does not write after pagehide or discard', () => {
     const { save, values, setItem, finishFrame } = fixture()
     expect(save.writeJournal()).toBe('ignored')
