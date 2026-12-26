@@ -20,6 +20,15 @@ const FEET = { x: 8.5, y: 200, z: 8.5 }
 const EYE = { x: FEET.x, y: FEET.y + 1.62, z: FEET.z }
 
 /**
+ * Faces that Minecraft's own model leaves out as well, so that a full cube's six faces are too many to
+ * ask for. A pair belongs here only when that model covers less than 2% of the picture.
+ */
+const LEFT_OUT_BY_MINECRAFT: ReadonlyArray<{ readonly block: BlockType, readonly face: string }> = [
+  // 26.3 `block/cross.json`: two upright planes without thickness, which cover 0.00% from right below.
+  { block: 'amethyst_cluster', face: 'bottom' },
+]
+
+/**
  * Six copies around one standpoint, so that looking around shows every face: the four
  * sides level with the eye, the bottom overhead, and the top below and to one side.
  */
@@ -146,12 +155,12 @@ const capture = async (page: Page, cell: readonly [number, number, number]): Pro
   return page.screenshot({ clip: CLIP })
 }
 
-/** mc-render's chunk shader swaps the flame's picture on this schedule. */
-const FLAME_PICTURES_PER_SECOND = 2
-const FLAME_ATTEMPTS = 40
+/** mc-render's chunk shader swaps the pictures of these blocks on this schedule. */
+const PICTURES_PER_SECOND: Partial<Record<BlockType, number>> = { fire: 2, lava: 1, nether_portal: 1, end_portal: 1, end_gateway: 1 }
+const SAME_PICTURE_ATTEMPTS = 40
 
-/** How many flame pictures the renderer's clock has started; with `next`, right after another one comes up. */
-const flamePictures = (page: Page, next: boolean): Promise<number> => page.evaluate(({ perSecond, wait }) => {
+/** How many pictures the renderer's clock has started; with `next`, right after another one comes up. */
+const startedPictures = (page: Page, picturesPerSecond: number, next: boolean): Promise<number> => page.evaluate(({ perSecond, wait }) => {
   const read = (): number => {
     const secs = document.querySelector('[data-texture-animation-secs]')?.getAttribute('data-texture-animation-secs')
     const count = Math.floor(Number(secs ?? Number.NaN) * perSecond)
@@ -166,24 +175,24 @@ const flamePictures = (page: Page, next: boolean): Promise<number> => page.evalu
       const count = read()
       // One more frame, so that the picture is on screen and not only on the renderer's clock.
       if (count !== first) requestAnimationFrame(() => { resolve(count) })
-      else if (performance.now() > deadline) reject(new Error('the flame did not change its picture in 30 s'))
+      else if (performance.now() > deadline) reject(new Error('the block did not change its picture in 30 s'))
       else requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
   })
-}, { perSecond: FLAME_PICTURES_PER_SECOND, wait: next })
+}, { perSecond: picturesPerSecond, wait: next })
 
 const captureTwice = async (page: Page): Promise<readonly [Buffer, Buffer]> =>
   [await page.screenshot({ clip: CLIP }), await page.screenshot({ clip: CLIP })]
 
-/** Both captures show one picture of the flame. A whole cycle apart they would too, but the sky changes meanwhile. */
-const captureFlameTwice = async (page: Page): Promise<readonly [Buffer, Buffer]> => {
-  for (let attempt = 0; attempt < FLAME_ATTEMPTS; attempt += 1) {
-    const picture = await flamePictures(page, true)
+/** Both captures show one picture of the block. A whole cycle apart they would too, but the sky changes meanwhile. */
+const captureSamePictureTwice = async (page: Page, picturesPerSecond: number): Promise<readonly [Buffer, Buffer]> => {
+  for (let attempt = 0; attempt < SAME_PICTURE_ATTEMPTS; attempt += 1) {
+    const picture = await startedPictures(page, picturesPerSecond, true)
     const shots = await captureTwice(page)
-    if (await flamePictures(page, false) === picture) return shots
+    if (await startedPictures(page, picturesPerSecond, false) === picture) return shots
   }
-  throw new Error(`two captures never fitted into one flame picture in ${String(FLAME_ATTEMPTS)} attempts`)
+  throw new Error(`two captures never fitted into one picture in ${String(SAME_PICTURE_ATTEMPTS)} attempts`)
 }
 
 for (const block of VISIBLE) {
@@ -199,9 +208,10 @@ for (const block of VISIBLE) {
       await openScene(page, block, light, true)
       const problems: string[] = []
       const hidden: string[] = []
+      const picturesPerSecond = PICTURES_PER_SECOND[block]
       for (const [index, { face, cell }] of COPIES.entries()) {
         await aim(page, cell)
-        const [shot, again] = await (block === 'fire' ? captureFlameTwice(page) : captureTwice(page))
+        const [shot, again] = await (picturesPerSecond === undefined ? captureTwice(page) : captureSamePictureTwice(page, picturesPerSecond))
         await info.attach(`${block}-${light.name}-${face}`, { body: shot, contentType: 'image/png' })
         const flicker = await changedShare(page, shot, again)
         if (flicker > 0.02) problems.push(`${face}: ${(flicker * 100).toFixed(1)}% of pixels change between two captures`)
@@ -209,9 +219,12 @@ for (const block of VISIBLE) {
         if (background === undefined) continue
         const changed = await changedShare(page, shot, background, true)
         info.annotations.push({ type: 'face', description: `${face} changed=${changed.toFixed(3)} flicker=${flicker.toFixed(3)}` })
-        if (changed < 0.02) hidden.push(`${face}: not visible`)
+        if (changed < 0.02) hidden.push(face)
       }
-      if (isFullCube(block) || hidden.length === COPIES.length) problems.push(...hidden)
+      const wanted = hidden.length === COPIES.length
+        ? hidden
+        : hidden.filter((face) => isFullCube(block) && !LEFT_OUT_BY_MINECRAFT.some((pair) => pair.block === block && pair.face === face))
+      problems.push(...wanted.map((face) => `${face}: not visible`))
       expect(problems).toEqual([])
     })
   }
