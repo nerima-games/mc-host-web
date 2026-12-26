@@ -5,6 +5,11 @@ import { advance, floor, press, seenPlayer, snapshot, withServer, Y, type Player
 const SYNC_MS = 30_000
 const WALK_MS = 240_000
 
+const strike = async (page: Page, target: { x: number; y: number; z: number }): Promise<void> => {
+  await page.bringToFront()
+  await press(page, target, 'left')
+}
+
 const observeAttacks = async (page: Page, attacks: string[]): Promise<void> => {
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (client) => {
     const upstream = client.connectToServer()
@@ -33,13 +38,13 @@ export const playerCombat = async (browser: Browser): Promise<void> => {
     const standing = async ({ page }: Player) => (await snapshot(page)).pose.feetPosition
     const farHealth = await health(bob!)
     const farTarget = await standing(bob!)
-    await press(alice!.page, { x: farTarget.x, y: farTarget.y + 1, z: farTarget.z }, 'left')
+    await strike(alice!.page, { x: farTarget.x, y: farTarget.y + 1, z: farTarget.z })
     await advance(alice!.page, 1)
     expect(await health(bob!), 'a player beyond reach takes no damage').toBe(farHealth)
     expect(await walkTo(alice!.page, { x: 8.5, y: Y, z: 10.5 }, { timeoutMs: WALK_MS }), 'alice walked into reach').toBe(true)
     const before = await health(bob!)
     const target = await standing(bob!)
-    await press(alice!.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
+    await strike(alice!.page, { x: target.x, y: target.y + 1, z: target.z })
     await expect.poll(() => attacks.length, { timeout: SYNC_MS }).toBe(1)
     await expect.poll(() => health(bob!), { timeout: SYNC_MS }).toBeLessThan(before)
     await advance(alice!.page, 1)
@@ -48,14 +53,14 @@ export const playerCombat = async (browser: Browser): Promise<void> => {
       const before = await health(victim)
       for (let swing = 0; swing < 5 && await health(victim) >= before; swing += 1) {
         const target = await standing(victim)
-        await press(attacker.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
+        await strike(attacker.page, { x: target.x, y: target.y + 1, z: target.z })
         await advance(attacker.page, 1)
       }
       expect(await health(victim), `${victim.name}’s health after ${attacker.name} struck five times`).toBeLessThan(before)
     }
     for (let swing = 0; swing < 10 && await health(bob!) > 0; swing += 1) {
       const target = await standing(bob!)
-      await press(alice!.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
+      await strike(alice!.page, { x: target.x, y: target.y + 1, z: target.z })
       await advance(alice!.page, 1)
     }
     await expect.poll(() => health(bob!), { timeout: SYNC_MS }).toBe(0)
@@ -80,7 +85,7 @@ export const mobInFrontOfPlayer = async (browser: Browser): Promise<void> => {
   }, async ({ alice, bob }) => {
     await expect.poll(async () => (await snapshot(alice!.page)).renderedEntities.some(({ id }) => id === 'authoritative:pvp-villager'), { timeout: SYNC_MS }).toBe(true)
     await expect.poll(() => seenPlayer(alice!.page, bob!.name), { timeout: SYNC_MS }).toBeDefined()
-    await press(alice!.page, { x: 8.5, y: Y + 1, z: 9.5 }, 'left')
+    await strike(alice!.page, { x: 8.5, y: Y + 1, z: 9.5 })
     await expect.poll(() => attacks.length, { timeout: SYNC_MS }).toBe(1)
     await expect.poll(async () => (await snapshot(alice!.page)).renderedEntities.some(({ id }) => id === 'authoritative:pvp-villager'), { timeout: SYNC_MS }).toBe(false)
     await advance(alice!.page, 1)
@@ -100,7 +105,7 @@ export const playerBehindBlock = async (browser: Browser): Promise<void> => {
     await expect.poll(() => seenPlayer(alice!.page, bob!.name), { timeout: SYNC_MS }).toBeDefined()
     const before = (await snapshot(bob!.page)).vitals.healthPoints
     const target = (await snapshot(bob!.page)).pose.feetPosition
-    await press(alice!.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
+    await strike(alice!.page, { x: target.x, y: target.y + 1, z: target.z })
     await advance(alice!.page, 1)
     expect((await snapshot(bob!.page)).vitals.healthPoints).toBe(before)
   })
