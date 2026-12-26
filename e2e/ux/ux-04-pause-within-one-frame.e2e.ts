@@ -3,8 +3,10 @@ import { escapePointerLock, lockPointer, lookAt, moveLook } from '../drivers/inp
 import { pose } from '../drivers/observe'
 import { callQa } from '../helpers/qa'
 import { startGameSession } from '../helpers/session'
+import { supplyWebKitMovement } from '../helpers/webkit-movement'
 
-test('pointer lock loss pauses within one frame', { tag: ['@ux:4'] }, async ({ page }, testInfo) => {
+test('pointer lock loss pauses within one frame', { tag: ['@ux:4'] }, async ({ page, browserName }, testInfo) => {
+  await supplyWebKitMovement(page, browserName)
   await startGameSession(page, 'ux-04')
   const body = page.locator('body')
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')

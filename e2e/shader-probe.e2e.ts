@@ -81,8 +81,21 @@ test.describe('mc-render shaders against a real GL driver', () => {
 
 const TIMER_EXTENSION = 'EXT_disjoint_timer_query_webgl2'
 
+const hasTimer = (page: Page): Promise<boolean> => page.evaluate((extension) => {
+  const context = document.createElement('canvas').getContext('webgl2')
+  if (context === null) throw new Error('the browser made no WebGL2 context')
+  const timer = context.getExtension(extension)
+  if (context.isContextLost()) throw new Error('the WebGL2 context was lost, so it cannot tell whether the timer exists')
+  return timer !== null
+}, TIMER_EXTENSION)
+
 test.describe('GPU time of the game\'s own draw', { tag: ['@ledger:perf/fr-0.1'] }, () => {
-  test('is measured where the driver has the timer', async ({ page }) => {
+  test('is measured where the driver has the timer', async ({ page, browserName }) => {
+    if (browserName !== 'chromium' && !await hasTimer(page)) {
+      const reason = 'GPU time: the browser has no timer extension'
+      test.info().annotations.push({ type: 'unmeasured', description: reason })
+      test.skip(true, reason)
+    }
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     await expect.poll(async () => (await callQa<GpuObservation>(page, 'perf.gpu')).gpuMs, { timeout: 15_000 }).toBeGreaterThan(0)
@@ -120,7 +133,7 @@ test.describe('post-processing of the game\'s own draw', () => {
   /** Mean colour of the ground ahead, left of the arm and above the hotbar. */
   const groundColor = async (page: Page, testInfo: TestInfo, name: string): Promise<ReadonlyArray<number>> => {
     await waitForFrames(page, 3, EFFECTS_MS)
-    const body = await page.screenshot()
+    const body = await page.screenshot({ scale: 'css' })
     await testInfo.attach(name, { body, contentType: 'image/png' })
     return page.evaluate(async (bytes) => {
       const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))

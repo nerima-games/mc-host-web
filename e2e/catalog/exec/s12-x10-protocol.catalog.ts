@@ -42,7 +42,9 @@ const isAccepted = (message: Message): boolean =>
 const reasonOf = (message: Message): unknown =>
   message['reason'] ?? (message['result'] as Record<string, unknown> | undefined)?.['reason']
 
-const reasonsOf = (messages: readonly Message[]): unknown[] => messages.map((message) => isAccepted(message) ? 'accepted' : reasonOf(message))
+// `toEqual` overlooks an undefined at the end of a list, so an answer without a reason is named.
+const reasonsOf = (messages: readonly Message[]): unknown[] =>
+  messages.map((message) => isAccepted(message) ? 'accepted' : reasonOf(message) ?? `${message._tag} without a reason`)
 
 const repliesTo = (messages: readonly Message[], id: string): Message[] => messages.filter((message) => replyId(message) === id)
 
@@ -77,6 +79,8 @@ type CommandKind = {
   readonly duplicateReason?: string
   /** The server drops a command naming another actor without any reply. */
   readonly silentOnSpoof?: boolean
+  /** The realm an accepted command moves the player to. The server announces the arrival there once, beside its answer. */
+  readonly movesTo?: 'end' | 'nether'
   /** Variants the server cannot be made to answer; the case then reads not-run. */
   readonly unverified?: string
 }
@@ -91,15 +95,24 @@ const advanceWorld = async ({ bob }: Stage): Promise<void> => {
   expect(await bob.revision(), 'another player moved the world revision').toBeGreaterThan(before)
 }
 
-const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision(), advance = advanceWorld, refusal, duplicateReason, silentOnSpoof = false, unverified, state, prepare = async () => {}, applications }: CommandKind): void => {
+const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision(), advance = advanceWorld, refusal, duplicateReason, silentOnSpoof = false, movesTo, unverified, state, prepare = async () => {}, applications }: CommandKind): void => {
   const outcome = refusal ?? 'accepted'
   const stale = unverified === undefined ? 'stale-revision' : outcome
+  /** The answers to one command, once the messages hold exactly the arrivals that the accepted commands announce. */
+  const answersTo = (messages: readonly Message[], id: string, accepted: ReadonlyArray<string> = []): Message[] => {
+    const announced = messages.filter(({ _tag }) => _tag === 'RealmTransferSnapshot')
+    expect.soft(
+      announced.map((message) => [message['commandId'], message['destinationWorld']]),
+      `${tag}: arrivals announced`,
+    ).toStrictEqual(movesTo === undefined ? [] : accepted.map((commandId) => [commandId, movesTo]))
+    return repliesTo(messages, id).filter((message) => !announced.includes(message))
+  }
   declare(tag, {
     normal: async (stage) => {
       await prepare(stage)
       const revision = await revisionOf(stage.alice)
       stage.alice.send(frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn }))
-      const replies = repliesTo(await stage.alice.barrier(), 'c1')
+      const replies = answersTo(await stage.alice.barrier(), 'c1', ['c1'])
       expect.soft(stage.alice.closeCode, `${tag}: a well-formed frame keeps the connection`).toBeUndefined()
       if (unverified === undefined || refusal !== undefined) expect.soft(reasonsOf(replies), `${tag}: one result, ${outcome}`).toEqual([outcome])
     },
@@ -118,7 +131,7 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const once = frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn })
       stage.alice.send(once)
       stage.alice.send(once)
-      const replies = repliesTo(await stage.alice.barrier(), 'c1')
+      const replies = answersTo(await stage.alice.barrier(), 'c1', ['c1'])
       if (unverified === undefined || refusal !== undefined) {
         expect.soft(reasonsOf(replies), `${tag}: one answer per copy`).toEqual([outcome, duplicateReason ?? outcome])
         if (duplicateReason === undefined) {
@@ -133,9 +146,9 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const revision = await revisionOf(stage.alice)
       stage.alice.send(frame({ id: 'later', revision: revision + 1, player: 'alice', spawn: stage.alice.spawn }))
       stage.alice.send(frame({ id: 'earlier', revision, player: 'alice', spawn: stage.alice.spawn }))
-      const messages = await stage.alice.barrier()
+      const late = answersTo(await stage.alice.barrier(), 'later', ['earlier'])
       if (unverified === undefined || refusal !== undefined) {
-        expect.soft(reasonsOf(repliesTo(messages, 'later')), `${tag}: a command from the future is stale`).toEqual(['stale-revision'])
+        expect.soft(reasonsOf(late), `${tag}: a command from the future is stale`).toEqual(['stale-revision'])
       }
       expect.soft(stage.alice.closeCode, `${tag}: overtaking keeps the connection`).toBeUndefined()
     },
@@ -146,7 +159,7 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       await stage.alice.barrier()
       const before = await stage.bob.authoritative()
       stage.alice.send(frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn }))
-      const replies = repliesTo(await stage.alice.barrier(), 'c1')
+      const replies = answersTo(await stage.alice.barrier(), 'c1')
       if (unverified === undefined || refusal !== undefined) expect.soft(reasonsOf(replies), `${tag}: a stale command is refused`).toEqual([stale])
       expect.soft(stable(await stage.bob.authoritative()), `${tag}: a stale command changes nothing`).toEqual(stable(before))
     },
@@ -155,7 +168,7 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const revision = await revisionOf(stage.alice)
       const before = await stage.alice.authoritative()
       stage.bob.send(frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn }))
-      const replies = stage.bob.closeCode === undefined ? repliesTo(await stage.bob.barrier(), 'c1') : []
+      const replies = stage.bob.closeCode === undefined ? answersTo(await stage.bob.barrier(), 'c1') : []
       if (unverified === undefined || refusal !== undefined) {
         expect.soft(reasonsOf(replies), `${tag}: another client cannot act as alice`).toEqual(silentOnSpoof ? [] : ['unauthorized-player'])
       }
@@ -166,7 +179,7 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
 
 const NEAR = { x: 2, y: 200, z: 0 } as const
 type Payload = Record<string, unknown> | ((header: Header) => Record<string, unknown>)
-type KindOptions = Pick<CommandKind, 'refusal' | 'duplicateReason' | 'applications'>
+type KindOptions = Pick<CommandKind, 'refusal' | 'duplicateReason' | 'applications' | 'movesTo'>
 const payloadOf = (payload: Payload, header: Header): Record<string, unknown> => typeof payload === 'function' ? payload(header) : payload
 const entitiesOf = (snapshot: Message, tag: string): number =>
   (snapshot['entities'] as ReadonlyArray<Message> | undefined ?? []).filter((entity) => entity._tag === tag).length
@@ -190,10 +203,10 @@ const authoritativeCommands: ReadonlyArray<readonly [string, Payload, KindOption
   ['BowUseCommand', { action: 'start' }],
   ['IgniteTntCommand', { at: NEAR }, { applications: (snapshot) => entitiesOf(snapshot, 'primed-tnt') }],
   // Its first copy moves the player to another realm, where this server no longer speaks for them.
-  ['EndPortalUseCommand', { portal: NEAR }, { duplicateReason: 'unauthorized-player' }],
+  ['EndPortalUseCommand', { portal: NEAR }, { duplicateReason: 'unauthorized-player', movesTo: 'end' }],
   ['ThrowEyeOfEnderCommand', {}, { applications: (snapshot) => 2 - heldBy(snapshot, 'alice') }],
   ['InsertEyeIntoEndPortalFrameCommand', ({ spawn }) => ({ frame: { x: Math.floor(spawn.x), y: Math.floor(spawn.y) - 1, z: Math.floor(spawn.z) } })],
-  ['NetherPortalUseCommand', ({ spawn }) => ({ portal: { x: -1, y: Math.floor(spawn.y), z: 0 } }), { duplicateReason: 'unauthorized-player' }],
+  ['NetherPortalUseCommand', ({ spawn }) => ({ portal: { x: -1, y: Math.floor(spawn.y), z: 0 } }), { duplicateReason: 'unauthorized-player', movesTo: 'nether' }],
   ['ToggleLeverCommand', { lever: NEAR }],
   ['EnderPearlCommand', {}],
   ['BucketUseCommand', {}],
@@ -295,7 +308,9 @@ const sleepFrame = (tag: string) => ({ id, revision, player }: Pick<Header, 'id'
     ...(tag === 'EnterSleep' ? { bed: NEAR } : {}),
   },
 })
-const fallAsleep = async ({ alice }: Stage): Promise<void> => {
+// The server drops a client that spoofs, and skips the night once everybody left is asleep.
+const fallAsleepBesideSomeoneAwake = async ({ alice, join }: Stage): Promise<void> => {
+  await join('dave')
   alice.send(sleepFrame('EnterSleep')({ id: 'enter', revision: await sleepRevision(alice), player: 'alice' }))
   recordSleep(alice, await alice.barrier(), 'alice falls asleep')
 }
@@ -304,7 +319,7 @@ for (const tag of ['EnterSleep', 'LeaveSleep']) {
   declareCommand({
     tag,
     ...stateFor(tag),
-    ...(tag === 'LeaveSleep' ? { prepare: fallAsleep } : {}),
+    ...(tag === 'LeaveSleep' ? { prepare: fallAsleepBesideSomeoneAwake } : {}),
     duplicateReason: 'duplicate-request',
     silentOnSpoof: true,
     revisionOf: sleepRevision,
