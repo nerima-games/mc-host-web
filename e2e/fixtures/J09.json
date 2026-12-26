@@ -291,7 +291,7 @@
       "seq": 1,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 22,
+        "version": 23,
         "payload": {
           "sessionId": "fixture-j09",
           "revision": "fixture-r1",
@@ -449,7 +449,8 @@
               "remainingSecs": 600
             },
             "redstone": {
-              "levers": []
+              "levers": [],
+              "outputs": []
             },
             "furnaces": [],
             "portals": [],
@@ -517,8 +518,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2173,
-          "checksum": "df72b441"
+          "byteLength": 2186,
+          "checksum": "bf4c8158"
         }
       }
     }
