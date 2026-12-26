@@ -30,8 +30,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=${{ matrix.browser }}-webgl --repeat-each=10 --retries=0 --workers=1 e2e/persistence.e2e.ts --grep 'recovers inventory after navigating away from a new world with writes blocked'
+        env:
+          MATRIX_REPORT: test-results/recovery.json
+      - run: node scripts/check-journal-probe.mjs test-results/recovery.json '${{ matrix.browser }}' 'recovers inventory after navigating away from a new world with writes blocked' 10
       - if: matrix.browser == 'webkit'
         run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --retries=0 e2e/journal-quota-probe.e2e.ts
+        env:
+          MATRIX_REPORT: test-results/quota.json
+      - if: matrix.browser == 'webkit'
+        run: node scripts/check-journal-probe.mjs test-results/quota.json webkit 'reports the localStorage capacity in 100,000 character steps' 1
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
