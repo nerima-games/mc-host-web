@@ -26,6 +26,11 @@ type GameplaySnapshot = {
     readonly maxHungerPoints: number
   }
   readonly inventory: { readonly slots: ReadonlyArray<InventorySlot> }
+  readonly entities: ReadonlyArray<{
+    readonly kind: string
+    readonly item?: string
+    readonly count?: number
+  }>
   readonly itemUse: null | {
     readonly action?: 'HarvestPotato' | 'EatFood' | 'PlantCrop'
     readonly success: boolean
@@ -63,6 +68,14 @@ const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: Gamepl
 const inventoryCount = (current: GameplaySnapshot, item: string): number =>
   current.inventory.slots.reduce(
     (total, slot) => total + (slot?.item === item ? slot.count : 0),
+    0,
+  )
+
+const groundCount = (current: GameplaySnapshot, item: string): number =>
+  current.entities.reduce(
+    (total, entity) => total + (
+      entity.kind === 'dropped_item' && entity.item === item ? entity.count ?? 0 : 0
+    ),
     0,
   )
 
@@ -113,6 +126,10 @@ test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_
   expect(restored.farming.crops[0]?.growthSecs).toBe(POTATO_MATURITY_SECS)
 
   const potatoesBeforeHarvest = inventoryCount(restored, 'potato')
+  expect(groundCount(restored, 'potato')).toBe(0)
+  // A mined block's drops land on the ground: https://minecraft.wiki/w/Item_(entity)
+  // This pose is out of pickup reach, so they stay there to be counted.
+  await callQa(page, 'gameplay.preparePotatoEating')
   const pendingHarvest = await callQa<GameplaySnapshot>(page, 'gameplay.harvestFarmingCrop')
   expect(pendingHarvest.farming.cropBlock).toBe(POTATO_CROP_BLOCK_ID)
   expect(pendingHarvest.farming.crops).toHaveLength(1)
@@ -127,20 +144,32 @@ test('matures, persists, harvests, eats, and replants potatoes', { tag: CATALOG_
       current.itemUse?.action === 'HarvestPotato'
       && current.farming.cropBlock === AIR_BLOCK_ID
       && current.farming.crops.length === 0
+      && groundCount(current, 'potato') > 0
     ),
     { description: 'harvest potato action' },
   )
   const harvested = await snapshot(page)
-  const harvestYield = inventoryCount(harvested, 'potato') - potatoesBeforeHarvest
+  const harvestYield = groundCount(harvested, 'potato')
   expect(harvestYield).toBeGreaterThanOrEqual(2)
   expect(harvestYield).toBeLessThanOrEqual(5)
+  expect(inventoryCount(harvested, 'potato')).toBe(potatoesBeforeHarvest)
+
+  await callQa(page, 'gameplay.returnToFarmingPlot')
+  await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => groundCount(current, 'potato') === 0,
+    { description: 'pick up the harvested potatoes' },
+  )
+  const collected = await snapshot(page)
+  expect(inventoryCount(collected, 'potato')).toBe(potatoesBeforeHarvest + harvestYield)
 
   await callQa(page, 'gameplay.preparePotatoEating')
   await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
-    (current) => current.vitals.hungerPoints < harvested.vitals.maxHungerPoints,
-    { description: 'hunger drops below maximum' },
+    (current) => current.vitals.hungerPoints < collected.vitals.hungerPoints,
+    { description: 'hunger drops' },
   )
   const hungry = await snapshot(page)
   const potatoesBeforeEating = inventoryCount(hungry, 'potato')
