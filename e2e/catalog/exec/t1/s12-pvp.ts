@@ -11,6 +11,9 @@ export const traceLook = async (page: Page, label: string): Promise<void> => {
   })
   await page.evaluate(() => {
     let count = 0
+    let pendingFrame = false
+    let frameX = 0
+    let frameY = 0
     console.info('[look-observation]', JSON.stringify({
       pointerLock: document.pointerLockElement?.id ?? null,
       focus: document.hasFocus(),
@@ -18,6 +21,17 @@ export const traceLook = async (page: Page, label: string): Promise<void> => {
     }))
     document.addEventListener('mousemove', (event) => {
       if (count++ >= 40) return
+      frameX += event.movementX
+      frameY += event.movementY
+      if (!pendingFrame) {
+        pendingFrame = true
+        requestAnimationFrame(() => {
+          console.info('[look-observation]', JSON.stringify({ frameX, frameY }))
+          pendingFrame = false
+          frameX = 0
+          frameY = 0
+        })
+      }
       console.info('[look-observation]', JSON.stringify({
         movementX: event.movementX,
         movementY: event.movementY,
@@ -60,6 +74,7 @@ const strike = async (page: Page, target: { x: number; y: number; z: number }): 
 const observeAttacks = async (page: Page, attacks: string[]): Promise<void> => {
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (client) => {
     const upstream = client.connectToServer()
+    let entityObservations = 0
     client.onMessage((data) => {
       const frame = JSON.parse(String(data)) as { readonly _tag?: string; readonly message?: { readonly _tag?: string } }
       const tag = (frame.message ?? frame)._tag
@@ -68,10 +83,11 @@ const observeAttacks = async (page: Page, attacks: string[]): Promise<void> => {
     })
     upstream.onMessage((data) => {
       try {
-        const frame = JSON.parse(String(data)) as { readonly _tag?: string; readonly message?: { readonly _tag?: string; readonly entities?: ReadonlyArray<{ readonly entityId?: string }> }; readonly entities?: ReadonlyArray<{ readonly entityId?: string }> }
+        const frame = JSON.parse(String(data)) as { readonly _tag?: string; readonly revision?: number; readonly entityId?: string; readonly message?: { readonly _tag?: string; readonly revision?: number; readonly entityId?: string; readonly entities?: ReadonlyArray<{ readonly entityId?: string }>; readonly entity?: { readonly entityId?: string } }; readonly entities?: ReadonlyArray<{ readonly entityId?: string }>; readonly entity?: { readonly entityId?: string } }
         const message = frame.message ?? frame
-        if (message._tag === 'AuthoritativeSnapshot') {
-          console.log('[entity-observation]', JSON.stringify({ ids: message.entities?.map((entity) => entity.entityId) }))
+        if (entityObservations < 50 && ['WorldSnapshot', 'AuthoritativeSnapshot', 'EntitySpawnDelta', 'EntityUpdateDelta', 'EntityDespawnDelta'].includes(message._tag ?? '')) {
+          entityObservations += 1
+          console.log('[entity-observation]', JSON.stringify({ tag: message._tag, revision: message.revision, ids: message.entities?.map((entity) => entity.entityId), entity: message.entity?.entityId ?? message.entityId }))
         }
       } catch {
         console.log('[entity-observation] non-JSON frame')

@@ -6,6 +6,8 @@ import { walkTo } from './drivers/navigate'
 import { pose } from './drivers/observe'
 import { startGameSession } from './helpers/session'
 
+test.use({ channel: 'chromium' })
+
 test('multiplayer PvP applies damage and supports respawn', async ({ browser }) => {
   await playerCombat(browser)
 })
