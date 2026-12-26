@@ -169,6 +169,7 @@ import {
   restoreStatusEffects,
   ValidatedStatusEffectStateSchema,
   snapshotStatusEffects,
+  statusEffectModifiers,
   type IgnitionItemType,
   type HoeItemType,
   type MobDropEvent,
@@ -1687,6 +1688,7 @@ const bootGame = async (
         time: Effect.runSync(time.snapshot),
         feetPosition: Effect.runSync(world.player.pose).feetPosition,
         effects: Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
+        absorptionHealthPoints: statusEffectModifiers(Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)(Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)))).absorptionHealthPoints,
         vitals: Effect.runSync(world.vitals.snapshot),
         death: deathSummary === undefined ? undefined : { ...deathScreenFields(deathSummary, simulationElapsedSecs), ...lastDamageDetail },
       }),
@@ -2525,6 +2527,8 @@ const bootGame = async (
         viewBobbing.frame(deltaSecs)
         const fishing = snapshotFishing().phase === 'bite'
         const observations: CrosshairFeedback[] = fishing ? [{ kind: 'fishing' }] : []
+        const absorption = statusEffectModifiers(Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)(Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)))).absorptionHealthPoints
+        if (absorption > 0) observations.push({ kind: 'absorption', points: Schema.decodeUnknownSync(ScreenIndexSchema)(Math.ceil(absorption)) })
         if (sprintDenied) observations.push({ kind: 'hungerNoSprint' })
         const miningProgress = inputState.miningProgress.get()
         const inventory = miningProgress !== null || bowFeedbackActive ? Effect.runSync(world.inventory.snapshot) : undefined

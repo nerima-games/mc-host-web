@@ -39,6 +39,7 @@ export type HitFeedbackSnapshot = Readonly<{
 export type HitFeedbackSink = Readonly<{
   observe: (event: DomainEvent) => void
   playerHurt: (direction: DamageDirection) => void
+  playerFell: (amount: number) => void
 }>
 
 export type HitFeedback = HitFeedbackSink & Readonly<{
@@ -131,7 +132,7 @@ const isUndrawable = ({ failure }: ParticleEventFailureEntry): boolean =>
   failure._tag === 'ParticleRequestRejected' || failure._tag === 'ParticleEntityMissing'
 
 export const createHitFeedback = (deps: {
-  readonly crosshairFeedback: Pick<ReturnType<typeof createCrosshairFeedbackRuntime>, 'playerHurt' | 'damageDirection'>
+  readonly crosshairFeedback: Pick<ReturnType<typeof createCrosshairFeedbackRuntime>, 'playerHurt' | 'playerFell' | 'damageDirection'>
   readonly renderer: HitFeedbackRenderer
   readonly dimension: () => Dimension
 }): Effect.Effect<HitFeedback> => Effect.gen(function* () {
@@ -177,6 +178,7 @@ export const createHitFeedback = (deps: {
   return {
     observe,
     playerHurt: (direction) => { deps.crosshairFeedback.playerHurt(direction) },
+    playerFell: (amount) => { deps.crosshairFeedback.playerFell(amount) },
     observeBus: (bus) => ({
       ...bus,
       publish: (event) => bus.publish(event).pipe(

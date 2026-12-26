@@ -632,6 +632,7 @@ export const runTickPostFrame = (
       // Landing impacts contain validated finite fall distances.
       const fallDamage = Result.getOrThrow(resolveFallDamage(landingImpact.value.fallDistance))
       if (fallDamage !== undefined) {
+        hitFeedback.playerFell(fallDamage.amount)
         if (multiplayer === undefined) state.lastDamageDetail.set({ deathFallBlocks: landingImpact.value.fallDistance })
         applyPlayerDamage(fallDamage)
         markSessionDirty()

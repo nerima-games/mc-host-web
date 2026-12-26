@@ -11,6 +11,12 @@ const base = {
 } satisfies Parameters<typeof hostHudPresentation>[0]
 
 describe('hostHudPresentation', () => {
+  it('rounds positive absorption up only for presentation and omits zero', () => {
+    expect(hostHudPresentation({ ...base, absorptionHealthPoints: 0 }).absorptionPoints).toBeUndefined()
+    expect(hostHudPresentation({ ...base, absorptionHealthPoints: 0.01 }).absorptionPoints).toBe(1)
+    expect(hostHudPresentation({ ...base, absorptionHealthPoints: 3.25 }).absorptionPoints).toBe(4)
+  })
+
   it('carries the shifted clock and the feet position', () => {
     expect(hostHudPresentation(base)).toMatchObject({
       time: { ticks: 1200, dayLengthTicks: 24000 },

@@ -16,6 +16,7 @@ export const miningFeedbackOf = (progress: MiningProgressState | null, item: Ite
   const mining = miningView(progress, item)
   if (progress === null || mining === null) return undefined
   const blockType = Result.getOrThrow(blockTypeOfId(progress.blockId))
+  if (blockType === undefined) throw new Error(`Unknown mining block: ${String(progress.blockId)}`)
   const text = Schema.decodeUnknownSync(UiMessageTextSchema)
   const name = Result.getOrUndefined(getDisplayName({ kind: 'block', id: blockType, language })) ?? blockType
   const toolId = `${mining.requirement.minTier}_${mining.requirement.category}`
@@ -60,7 +61,7 @@ export const createCrosshairFeedbackRuntime = (deps: {
 }) => {
   const view = createCrosshairFeedbackView(deps.document, deps.parent)
   let now = 0
-  let hurt: { direction: DamageDirection; remainingSecs: number; startedAt: number } | undefined
+  let hurt: { feedback: Extract<CrosshairFeedback, { kind: 'damageDirection' }>; remainingSecs: number; startedAt: number } | undefined
   let starts = new Map<CrosshairFeedback['kind'], number>()
   let riding = initialTimedCrosshairState()
   let hunger = initialTimedCrosshairState()
@@ -74,8 +75,9 @@ export const createCrosshairFeedbackRuntime = (deps: {
   let wrongToolSource: MiningObservation | undefined
   let shown: CrosshairFeedback | undefined
   return {
-    playerHurt: (direction: DamageDirection): void => { hurt = { direction, remainingSecs: 0.6, startedAt: now } },
-    damageDirection: (): DamageDirection | null => hurt?.direction ?? null,
+    playerHurt: (direction: DamageDirection): void => { hurt = { feedback: { kind: 'damageDirection', direction }, remainingSecs: 0.6, startedAt: now } },
+    playerFell: (amount: number): void => { hurt = { feedback: { kind: 'damageDirection', direction: 'front', fallDamage: Schema.decodeUnknownSync(ScreenNumberSchema)(amount) }, remainingSecs: 0.6, startedAt: now } },
+    damageDirection: (): DamageDirection | null => hurt?.feedback.fallDamage === undefined ? hurt?.feedback.direction ?? null : null,
     frame: (deltaSecs: number, observations: readonly CrosshairFeedback[] = [], mining?: MiningObservation): void => {
       const nextStarts = new Map<CrosshairFeedback['kind'], number>()
       const candidates: Candidate[] = []
@@ -121,7 +123,7 @@ export const createCrosshairFeedbackRuntime = (deps: {
       currentMining = mining
       starts = nextStarts
       const damage: Candidate[] = hurt === undefined ? [] : [{
-        feedback: { kind: 'damageDirection', direction: hurt.direction },
+        feedback: hurt.feedback,
         startedAt: hurt.startedAt,
       }]
       shown = selectCrosshairFeedback([...candidates, ...damage])
