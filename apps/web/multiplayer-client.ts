@@ -52,6 +52,7 @@ import {
 } from '@nerima-games/mc-sim'
 import {
   BrewingCommand,
+  DrinkPotionCommand,
   brewingStateFromWire,
   CommandId,
   EntityId,
@@ -768,7 +769,7 @@ export type MultiplayerClientApi = Readonly<{
   drainPlayerDamageInbound: () => void
   requestCrafting: () => void
   drainCraftingInbound: () => void
-  requestBrewing: (action: BrewingAction) => Effect.Effect<boolean>
+  requestBrewing: (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number }) => Effect.Effect<boolean>
   requestAnvil: () => boolean
   drainAnvilInbound: () => void
   requestEnchanting: (offer: 0 | 1 | 2) => boolean
@@ -902,6 +903,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let nextPlayerDamageCommand = 0
   let nextCraftingCommand = 0
   let nextBrewingCommand = 0
+  let pendingDrinkCommand: CommandId | null = null
   type BrewingTarget = {
     readonly world: WorldId
     readonly at: { readonly x: number; readonly y: number; readonly z: number }
@@ -1561,7 +1563,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const multiplayer = clientContext.multiplayer
       if (multiplayer === undefined) return false
-      if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null) {
+      if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null) {
         if (action._tag === 'open') deferredBrewingOpen = target
         showBrewingStatus(BREWING_WAITING_STATUS)
         return false
@@ -1589,8 +1591,30 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       return true
     })
 
-  const requestBrewing = (action: BrewingAction): Effect.Effect<boolean> =>
+  const requestBrewing = (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number }): Effect.Effect<boolean> =>
     Effect.gen(function* () {
+      if (action._tag === 'drink') {
+        const multiplayer = clientContext.multiplayer
+        if (multiplayer === undefined) return false
+        if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null) {
+          showBrewingStatus(BREWING_WAITING_STATUS)
+          return false
+        }
+        const world = WorldId.make(yield* appliedAs('potion', clientContext.services.playerApi.dimension))
+        const command = Schema.decodeUnknownResult(DrinkPotionCommand)({
+          _tag: 'DrinkPotionCommand', commandId: commandIdFor('brewing', nextBrewingCommand + 1),
+          player: multiplayer.query.player, world, expectedRevision: multiplayerRevision, slot: action.slot,
+        })
+        if (Result.isFailure(command)) {
+          console.error('[mc-compose] multiplayer potion command is invalid', command.failure)
+          showBrewingStatus('Cannot drink potion: invalid-command')
+          return false
+        }
+        nextBrewingCommand += 1
+        pendingDrinkCommand = command.success.commandId
+        yield* multiplayer.host.enqueueOutbound(command.success)
+        return true
+      }
       const at = clientContext.state.activeBrewingStandAt
       if (clientContext.multiplayer === undefined || !clientContext.state.brewingOpen.get() || at === undefined) return false
       const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
@@ -2218,6 +2242,20 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const deferred = deferredBrewingOpen
           deferredBrewingOpen = null
           if (deferred !== null && openKey === brewingStandKey(deferred.world, deferred.at)) {
+            yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
+          }
+          return
+        }
+        case 'DrinkPotionCommandAccepted':
+        case 'DrinkPotionCommandRejected': {
+          multiplayerRevision = Math.max(multiplayerRevision, message.revision)
+          if (message.commandId !== pendingDrinkCommand) return
+          pendingDrinkCommand = null
+          showBrewingStatus(message._tag === 'DrinkPotionCommandAccepted' ? '' : `Cannot drink potion: ${message.reason}`)
+          const deferred = deferredBrewingOpen
+          deferredBrewingOpen = null
+          const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
+          if (deferred !== null && activeBrewingStandKey(world) === brewingStandKey(deferred.world, deferred.at)) {
             yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
           }
           return

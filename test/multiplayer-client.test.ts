@@ -1060,6 +1060,21 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(enqueueOutbound).not.toHaveBeenCalled()
   })
 
+  it('drinks without an open stand and settles only the matching reply', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 4 }))).toBe(true)
+    expect(enqueueOutbound).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      _tag: 'DrinkPotionCommand', commandId: harness.commandIds.commandIdFor('brewing', 1), slot: 4, expectedRevision: 0,
+    }))
+    harness.deliver({ _tag: 'DrinkPotionCommandAccepted', commandId: CommandId.make('other'), revision: 1 })
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 4 }))).toBe(false)
+    harness.deliver({ _tag: 'DrinkPotionCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), reason: 'no-room', revision: 2 })
+    expect(harness.context.state.brewingStatus).toBe('Cannot drink potion: no-room')
+    expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('2')
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 4 }))).toBe(true)
+  })
+
   it('re-sends a stale brewing command with the revision the rejection carried', async () => {
     const harness = await makeMultiplayerClientHarness()
     const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
@@ -1152,10 +1167,10 @@ describe('multiplayer brewing over protocol 12', () => {
     openStand(harness)
 
     expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 0 }))).toBe(true)
-    harness.deliver({ _tag: 'BrewingCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), reason: 'missing-ingredients', revision: 1 })
+    harness.deliver({ _tag: 'DrinkPotionCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), reason: 'missing-ingredients', revision: 1 })
 
     expect(enqueueOutbound).toHaveBeenCalledOnce()
-    expect(harness.context.state.brewingStatus).toBe('Cannot use brewing stand: missing-ingredients')
+    expect(harness.context.state.brewingStatus).toBe('Cannot drink potion: missing-ingredients')
   })
 
   it('shows an empty stand while loading one the server has not described', async () => {
@@ -1204,7 +1219,7 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(harness.context.state.brewingStatus).toBe('Loading brewing stand...')
   })
 
-  it.each<[string, BrewingAction]>([
+  it.each<[string, BrewingAction | { readonly _tag: 'drink'; readonly slot: number }]>([
     ['bottle index 3', { _tag: 'collect', bottleIndex: 3 }],
     ['bottle index -1', { _tag: 'insert-bottle', slot: 0, bottleIndex: -1 }],
     ['a fractional bottle index', { _tag: 'collect', bottleIndex: 0.5 }],
@@ -1219,7 +1234,7 @@ describe('multiplayer brewing over protocol 12', () => {
 
     expect(enqueueOutbound).not.toHaveBeenCalled()
     expect(reported).toHaveBeenCalledOnce()
-    expect(harness.context.state.brewingStatus).toBe('Cannot send brewing command: invalid-command')
+    expect(harness.context.state.brewingStatus).toBe(action._tag === 'drink' ? 'Cannot drink potion: invalid-command' : 'Cannot send brewing command: invalid-command')
     expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'collect', bottleIndex: 2 }))).toBe(true)
   })
 
