@@ -870,16 +870,16 @@ describe('tick post-frame gameplay processing', () => {
       expect(Effect.runSync(harness.world.chunkStore.getBlock(cropPosition))).toMatchObject({
         _tag: 'Block', block: Option.getOrThrow(blockIdOf('air')),
       })
-      expect(storage.state.inventory.slots.filter((stack) => stack?.item === 'potato').reduce((total, stack) => total + (stack?.count ?? 0), 0)).toBe(fullInventory ? 0 : 3)
-      expect(dropped.state.items).toHaveLength(fullInventory ? 1 : 0)
-      if (fullInventory) expect(dropped.state.items[0]?.behaviour).toMatchObject({ item: 'potato', count: 3 })
+      expect(storage.state.inventory.slots.filter((stack) => stack?.item === 'potato').reduce((total, stack) => total + (stack?.count ?? 0), 0)).toBe(0)
+      expect(dropped.state.items).toHaveLength(1)
+      expect(dropped.state.items[0]?.behaviour).toMatchObject({ item: 'potato', count: 3 })
       expect(Effect.runSync(gameplay.drainGameplayEntityStageFaults(harness.context.h5a.gameplayState))).toEqual([])
 
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
 
-      // What did not fit in the inventory is now an item in the world.
+      // The harvest lies in the world whether or not the inventory has room.
       expect(Effect.runSync(harness.context.h5a.entityManager.entities).map((entity) => entity.behaviour))
-        .toMatchObject(fullInventory ? [{ _tag: 'DroppedItem', item: 'potato', count: 3 }] : [])
+        .toMatchObject([{ _tag: 'DroppedItem', item: 'potato', count: 3 }])
       expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state).toEqual(dropped.state)
       const committedRevision = Effect.runSync(harness.coordinator.revision)
       const liveStorage = Effect.runSync(harness.world.inventory.storageSnapshot)

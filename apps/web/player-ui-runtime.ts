@@ -1,3 +1,4 @@
+import { blockReachFor, END_PORTAL_FRAME_SEARCH_DISTANCE } from './block-reach'
 import type { BlockReading } from './block-reading'
 import { endPortalClearance } from './end-portal-clearance'
 import { itemDisplayNameOptionsFor } from './item-icons'
@@ -72,7 +73,6 @@ import {
 import {
   applyEnchantmentOffer,
   fishingPhase,
-  DEFAULT_BLOCK_REACH,
   meleeDamageForItem,
   meleeDamageWithEnchantments,
   EYE_LEVEL_OFFSET,
@@ -907,9 +907,10 @@ export const createPlayerUiRuntime = (
     passesThrough: (cell: BlockPosition, block: number) => Effect.Effect<boolean, E> = () => Effect.succeed(false),
   ): Effect.Effect<TargetedCell | undefined, TargetedBlockFailure | E> => Effect.gen(function* () {
     const pose = yield* context.getPlayerPose()
+    const blockReach = blockReachFor(context.isCreativeMode)
     const candidates: BlockPosition[] = []
     const visited = new Set<string>()
-    yield* Effect.fromResult(targetBlockFromPlayerPose(pose, DEFAULT_BLOCK_REACH, (x, y, z) => {
+    yield* Effect.fromResult(targetBlockFromPlayerPose(pose, blockReach, (x, y, z) => {
       const key = `${String(x)},${String(y)},${String(z)}`
       if (!visited.has(key)) {
         visited.add(key)
@@ -927,7 +928,7 @@ export const createPlayerUiRuntime = (
     }
     const target = yield* Effect.fromResult(targetBlockFromPlayerPose(
       pose,
-      DEFAULT_BLOCK_REACH,
+      blockReach,
       (x, y, z) => targetable.has(coordinateKey(x, y, z)),
     ))
     if (Option.isNone(target)) return undefined
@@ -1075,7 +1076,7 @@ export const createPlayerUiRuntime = (
       center.x - pose.feetPosition.x,
       center.y - pose.feetPosition.y,
       center.z - pose.feetPosition.z,
-    ) <= DEFAULT_BLOCK_REACH + 4
+    ) <= END_PORTAL_FRAME_SEARCH_DISTANCE
     const found = isNearPortal ? yield* targetedCell() : undefined
     if (isNearPortal) {
       for (const frameOffset of END_PORTAL_FRAME_OFFSETS) {
