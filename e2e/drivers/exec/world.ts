@@ -130,7 +130,7 @@ export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<A
   if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { _tag: 'TimedOut' }
   await collect(page, centre, held)
   // The autopilot sees five blocks far, so what it uses next can be out of its sight from where the drop lay.
-  await walkTo(page, stance, { timeoutMs: PICKUP_TIMEOUT_MS })
+  await walkTo(page, stance)
   return { _tag: 'Completed' }
 }
 
