@@ -1,0 +1,43 @@
+import type { Page, TestInfo } from '@playwright/test'
+
+export const unfreezeObservedFrames = async (page: Page): Promise<void> => {
+  const result = await page.evaluate(async () => {
+    const qa = window.__NERIMA_GAMES_QA__
+    if (qa === undefined) throw new Error('missing QA transport')
+    return qa.dispatch('screens.debug', 'unfreeze', null)
+  })
+  if (result._tag !== 'Success') throw new Error('unfreeze failed')
+}
+
+export const preserveObservedFrames = (page: Page): Promise<void> => page.addInitScript(() => {
+  const original = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: unknown) => unknown
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    value(this: HTMLCanvasElement, kind: string, options?: Record<string, unknown>): unknown {
+      return original.call(this, kind, kind === 'webgl' || kind === 'webgl2' ? { ...options, preserveDrawingBuffer: true } : options)
+    },
+  })
+})
+
+export const recordObservedFrame = async (page: Page, testInfo: TestInfo, label: string, clip?: { x: number; y: number; width: number; height: number }): Promise<void> => {
+  const frame = await page.locator('#game-canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+    if (gl === null || !gl.getContextAttributes()?.preserveDrawingBuffer) throw new Error('preserved WebGL drawing buffer unavailable')
+    const rect = canvas.getBoundingClientRect()
+    return {
+      data: canvas.toDataURL('image/png').split(',')[1]!,
+      width: canvas.width,
+      height: canvas.height,
+      bufferWidth: gl.drawingBufferWidth,
+      bufferHeight: gl.drawingBufferHeight,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      devicePixelRatio: window.devicePixelRatio,
+      frames: document.body.getAttribute('data-frames'),
+      crack: canvas.getAttribute('data-crack-stage'),
+    }
+  })
+  const { data, ...metadata } = frame
+  console.log(`FRAME_OBSERVATION ${label} ${JSON.stringify(metadata)}`)
+  await testInfo.attach(`${label}-buffer`, { body: Buffer.from(data, 'base64'), contentType: 'image/png' })
+  await testInfo.attach(`${label}-screen`, { body: await page.screenshot({ ...(clip === undefined ? {} : { clip }), style: 'body *:not(#game-canvas):not(:has(#game-canvas)) { visibility: hidden !important; }' }), contentType: 'image/png' })
+}

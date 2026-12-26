@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 import type { HitFeedbackSnapshot } from '../apps/web/tick/hit-feedback'
 import { test } from './catalog/cases/measured'
+import { preserveObservedFrames, recordObservedFrame } from './helpers/frame-observation'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { freezeScreen, lockOnCanvas, startWorld } from './helpers/screens'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
@@ -65,8 +66,9 @@ const countLinePixels = (page: Page, withTracer: Buffer, without: Buffer): Promi
     return pixels
   }, [withTracer.toString('base64'), without.toString('base64')])
 
-test('a player standing still sees the line of the arrow they shot', { tag: '@ledger:combat/hit-feedback' }, async ({ page }) => {
+test('a player standing still sees the line of the arrow they shot', { tag: '@ledger:combat/hit-feedback' }, async ({ page }, testInfo) => {
   page.on('console', (message) => { if (message.text().startsWith('ARROW_OBSERVATION ')) console.log(message.text()) })
+  await preserveObservedFrames(page)
   await startWorld(page)
   await callQa(page, 'gameplay.seedBowProjectileEncounter')
   await waitForSimulationProgress(
@@ -90,6 +92,7 @@ test('a player standing still sees the line of the arrow they shot', { tag: '@le
   console.log(`ARROW_STATE ${JSON.stringify(await callQa<HitFeedbackSnapshot>(page, 'hitFeedback.snapshot'))}`)
   expect(frozen, 'no arrow left a tracer on a drawn frame').toBe(true)
   expect(await poseOf(page)).toEqual(stance)
+  await recordObservedFrame(page, testInfo, 'arrow-live')
   const withTracer = await captureWorld(page)
 
   await page.evaluate(async () => {
@@ -103,6 +106,7 @@ test('a player standing still sees the line of the arrow they shot', { tag: '@le
     { description: 'the tracer expires' },
   )
   await freezeScreen(page)
+  await recordObservedFrame(page, testInfo, 'arrow-gone')
 
   expect(await countLinePixels(page, withTracer, await captureWorld(page))).toBeGreaterThan(MIN_LINE_PIXELS)
 })
