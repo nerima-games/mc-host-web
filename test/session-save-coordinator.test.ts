@@ -52,6 +52,7 @@ import {
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
+  GameplayEntityRosterSchema,
   gameplayOwnerRegistrations,
   emptyStatusEffectState,
   hostileMobSnapshot,
@@ -752,6 +753,24 @@ const generatedSessionState = async (): Promise<SessionState> => {
     end: EMPTY_END_STATE,
   }
 }
+
+it('round-trips a squid\'s time out of water through session storage and the entities owner', async () => {
+  const storage = await Effect.runPromise(makeInMemoryStorage)
+  const layer = Layer.succeed(StoragePort, storage)
+  const base = await generatedSessionState()
+  const squid = { id: 'squid-0', kind: 'squid', feetPosition: { x: 0, y: 64, z: 0 }, healthPoints: 10,
+    behaviour: { _tag: 'EcosystemMob', attackCooldownTicks: 0, motionPhase: 0, provoked: false,
+      hasHeadProtection: false, burningTicks: 0, squidDryTicks: 123 } }
+  const state: SessionState = { ...base, entities: { ...base.entities,
+    overworld: { entities: [squid], nextSerial: 1 } } }
+  await Effect.runPromise(saveSession({ sessionId: 'squid-world', revision: 'r1',
+    metadata: { name: 'Squid World', mode: 'survival', difficulty: 'normal' }, state, chunks: [] }).pipe(Effect.provide(layer)))
+  const reopened = Option.getOrThrow(await Effect.runPromise(loadSession('squid-world').pipe(Effect.provide(layer))))
+  const roster = Schema.decodeUnknownSync(GameplayEntityRosterSchema)({
+    entities: reopened.state.entities.overworld.entities.map((entity) => ({ ...entity, dimension: 'overworld' })), nextSerial: 1,
+  })
+  expect(roster.entities[0]?.behaviour).toMatchObject({ squidDryTicks: 123 })
+})
 
 it('round-trips a map and its item through the owner and storage adapter in isolated worlds', async () => {
   const storage = await Effect.runPromise(makeInMemoryStorage)
