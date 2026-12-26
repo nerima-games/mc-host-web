@@ -21,6 +21,7 @@ type Snapshot = {
   readonly ownerProjectiles: ReadonlyArray<{ readonly id: string; readonly dimension: string; readonly projectile: { readonly state: string } }>
   readonly experienceOrbs: ReadonlyArray<{ readonly id: string }>
   readonly eyesOfEnder: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
+  readonly vehicles: ReadonlyArray<{ readonly id: string; readonly type: string; readonly dimension: string }>
   readonly entities: ReadonlyArray<{
     readonly id: string
     readonly kind: string
@@ -126,7 +127,7 @@ const openArena = async (page: Page, kind: string, healthPoints: number, room: R
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
-const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
+const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities' | 'vehicles', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
   page.evaluate(async ({ owner, prefix, ids, item, kind }) => {
     const qa = window.__NERIMA_GAMES_QA__
     if (qa === undefined) throw new Error('missing QA transport')
@@ -137,7 +138,7 @@ const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectile
       const record = (result.value as Snapshot)[owner].find((candidate) =>
         candidate.id.startsWith(prefix) && !ids.includes(candidate.id)
         && (item === undefined || ('kind' in candidate && candidate.kind === 'dropped_item' && candidate.item === item))
-        && (kind === undefined || ('kind' in candidate && candidate.kind === kind)),
+        && (kind === undefined || ('kind' in candidate && candidate.kind === kind) || ('type' in candidate && candidate.type === kind)),
       )
       if (record !== undefined) return record
       await new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) })
@@ -236,6 +237,33 @@ test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11'
 
 for (const type of entityTypes) {
   test(`t2/G-11 ${type} appears in the game`, { tag: '@catalog:t2/G-11' }, async ({ page }) => {
+    if (type === 'boat' || type === 'minecart') {
+      const target = { x: 8, y: FLOOR_Y + 1, z: 11 }
+      await openScene(page, BASE, {
+        slots: [{ item: type === 'boat' ? 'oak_boat' : 'minecart' }],
+        blocks: [
+          ...arena(FIELD).map((at) => ({ dimension: 'overworld' as const, at, block: 'stone' as const })),
+          ...(type === 'minecart' ? [{ dimension: 'overworld' as const, at: target, block: 'rail' as const }] : []),
+        ],
+        state: { player: { feetPosition: APART.player, yawRadians: 0, pitchRadians: 0 } },
+      })
+      await waitForWorld(page)
+      await page.keyboard.press('Digit1')
+      await ensurePointerLock(page)
+      const before = (await snapshot(page)).vehicles
+      expect(before.filter((vehicle) => vehicle.type === type), `未確認: ${type} already exists before observation`).toEqual([])
+      const watched = watchNewOwnerRecord(page, 'vehicles', '', before.map(({ id }) => id), undefined, type)
+      await lookAtPoint(page, { x: target.x + 0.5, y: target.y + 0.1, z: target.z + 0.5 })
+      await page.mouse.down({ button: 'right' })
+      await page.mouse.up({ button: 'right' })
+      const observed = await watched
+      if (observed === undefined) throw new Error(`未確認: placement did not reveal a new ${type}`)
+      await test.info().attach(`${type}-spawn.json`, {
+        body: JSON.stringify({ kind: type, input: `place ${type}`, preparation: `F01 with ${type} item${type === 'minecart' ? ' and rail' : ''}`, owner: 'gameplay.snapshot.vehicles', route: 'apps/web/tick/post-frame-gameplay.ts:457-493', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
     if (type === 'zombie') {
       const base = readFixture(BASE)
       const { state } = savedWorld(base.records, base.sessionId)
