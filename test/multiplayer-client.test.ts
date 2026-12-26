@@ -45,10 +45,26 @@ describe('multiplayer client', () => {
     }
     const overflow = Result.getOrThrow(encodeFrame({ _tag: 'PlayerMove', player: PlayerId.make('overflow'), world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } }))
     const leave = Result.getOrThrow(encodeFrame({ _tag: 'PlayerLeave', player: PlayerId.make('remote-0') }))
-    harness.receiveFrames(overflow, leave)
+    const cell = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(2))
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    const state = Result.getOrThrow(encodeBlockState(stone, Result.getOrThrow(defaultBlockState(stone))))
+    const revision = Schema.decodeUnknownSync(WorldRevisionSchema)(1)
+    const worldChange = Result.getOrThrow(encodeFrame({
+      _tag: 'ReplicatedWorldSnapshot', world: OVERWORLD, revision, owners: [],
+      blocks: [{ dimension: 'overworld', position: cell, reading: { _tag: 'Block', block: stone }, state }],
+    }))
+    const setBlock = vi.spyOn(harness.context.services.currentChunkContext().chunkStore, 'setBlock')
+    harness.receiveFrames(overflow, leave, worldChange)
     expect(multiplayer.transport.state()).toBe('closed')
     expect(multiplayer.players.size).toBe(256)
     expect(multiplayer.players.has(PlayerId.make('remote-0'))).toBe(true)
+    expect(setBlock).not.toHaveBeenCalled()
+    harness.receiveFrames(worldChange)
+    harness.client.drainCraftingInbound()
+    harness.client.drainAnvilInbound()
+    harness.client.drainEnchantingInbound()
+    harness.client.drainPlayerDamageInbound()
+    expect(setBlock).not.toHaveBeenCalled()
   })
 
   it.each([64, 65])('limits a displayed chat name of %i characters without changing the player', async (length) => {
