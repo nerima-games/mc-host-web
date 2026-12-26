@@ -13,7 +13,7 @@ import { Option, Result } from 'effect'
 
 import { centreOf } from '../../drivers/exec/screen.ts'
 import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
-import { callQa } from '../../helpers/qa'
+import { callQaWithFrames } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
 import { openSave } from './sky-scene'
 
@@ -166,10 +166,14 @@ const sourceSelector = (container: Container, slot: number): string => {
   return slot < 9 ? region('hotbar', slot) : region('main', slot - 9)
 }
 
-/** Clicks and keys take effect at a frame boundary, before the snapshots asked for after them. */
+/**
+ * A key takes effect inside a frame, and a snapshot can be served between two frames. The frame
+ * that is running now may have read the keys already, so the next one has to finish as well.
+ */
 const settledSnapshot = async (page: Page): Promise<Snapshot> => {
-  await callQa<Snapshot>(page, 'gameplay.snapshot')
-  return callQa<Snapshot>(page, 'gameplay.snapshot')
+  const { frames } = await callQaWithFrames<Snapshot>(page, 'gameplay.snapshot')
+  const { value } = await callQaWithFrames<Snapshot>(page, 'gameplay.snapshot', null, frames + 1)
+  return value
 }
 
 const countIn = (stacks: ReadonlyArray<Stack>, item: ItemType): number =>
