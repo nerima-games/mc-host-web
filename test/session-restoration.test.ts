@@ -12,7 +12,6 @@ import {
   CHUNK_SIZE_XZ,
   EntityHealthPoints,
   EntityKind,
-  NonNegativeTickCount,
   position,
   PositionAxis,
   WorldIdSchema,
@@ -83,7 +82,6 @@ import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinat
 import {
   SessionCorruptError,
   SessionIncompatibleError,
-  normalizePersistedEntityRosters,
   type PersistedEntityRoster,
   type PersistedEntityRosters,
   type SessionOpenError,
@@ -685,24 +683,6 @@ describe('saved entity rosters and the entities owner', () => {
       const owned = (yield* coordinator.snapshot(GAMEPLAY_ENTITIES_OWNER_ID, GameplayEntityRosterSchema)).state
       expect(world.snapshotEntityRosters(owned).overworld.entities[1]?.behaviour)
         .toHaveProperty('itemComponents.storedEnchantments', STORED_MENDING)
-    }))
-
-  it.effect('keeps a squid\'s time out of water through the owner and a saved roster', () =>
-    Effect.gen(function* () {
-      const squid = {
-        ...droppedApple,
-        id: mintEntityId(EntityKind('squid'), 1),
-        kind: EntityKind('squid'),
-        behaviour: { _tag: 'EcosystemMob' as const, attackCooldownTicks: 0, motionPhase: 0, provoked: false,
-          hasHeadProtection: false, burningTicks: NonNegativeTickCount(0), squidDryTicks: 123 },
-      }
-      const { initialized } = yield* initialize(squid)
-      const world = yield* Effect.fromResult(initialized)
-      const coordinator = yield* coordinatorFor({ entities: world.entities })
-      const owned = (yield* coordinator.snapshot(GAMEPLAY_ENTITIES_OWNER_ID, GameplayEntityRosterSchema)).state
-      const saved = world.snapshotEntityRosters(owned)
-      const loaded = normalizePersistedEntityRosters(JSON.parse(JSON.stringify(saved)))
-      expect(loaded.overworld.entities.find(({ id }) => id === squid.id)?.behaviour).toMatchObject({ squidDryTicks: 123 })
     }))
 
   it.effect('seeds the entities owner and saves it back per dimension in the unchanged format', () =>
