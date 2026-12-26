@@ -17,6 +17,9 @@ replaceOnce('apps/web/chunk-streaming.ts',
 replaceOnce('apps/web/chunk-streaming.ts',
   '      }).pipe(Effect.onExit((exit) => Effect.sync(() => {',
   "      }).pipe(Effect.onExit((exit) => Effect.sync(() => {\n        performance.measure(`probe:stream:${String(streamed)}:${String(dropped)}`, { start: probeStreamStarted, end: performance.now() })")
+replaceOnce('apps/web/chunk-streaming.ts',
+  '          yield* dependencies.loadChunk(context, chunkCoord(chunk.cx, chunk.cz))',
+  "          const probeColumnStarted = performance.now()\n          yield* dependencies.loadChunk(context, chunkCoord(chunk.cx, chunk.cz))\n          performance.measure('probe:column:' + String(chunk.cx) + ',' + String(chunk.cz), { start: probeColumnStarted, end: performance.now() })")
 replaceOnce('apps/web/entrypoints/host-render.ts',
   '  attachChunkStoreRenderer,',
   '  attachChunkStoreRenderer,\n  attachWorldRenderer,\n  blockNameFromKernel,\n  makeChunkStoreMesher,\n  quadTileForLookup,')
