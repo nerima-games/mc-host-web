@@ -26,7 +26,7 @@ test('profile distance 8', async ({ page }) => {
   await titleSettingsButton(page).click()
   await page.locator('[data-render-distance]').fill('8')
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
-  await startGameSession(page, 'probe-rd8')
+  await startGameSession(page, 'ledger-rd8')
   try {
     await page.waitForFunction(() => (window as any).__lowspecProbe?.milestone != null, null, { timeout: 600_000 })
     await page.waitForFunction(() => {
