@@ -316,6 +316,8 @@ export type MultiplayerClientContext = {
     readonly ticksTotal: () => number
     readonly world: Pick<OwnerBackedWorld, 'inventory' | 'vitals'>
     readonly updatePlayerStorage: UpdatePlayerStorage
+    /** How many items the player's inventory slot holds, 0 when it is empty. */
+    readonly playerSlotCount: (slot: number) => number
     readonly gameplayState: GameplayFrameState
     /** The gameplay owners' commit services; server deltas for owner state are committed through them. */
     readonly gameplayCommit: GameplayCommitServices
@@ -1210,12 +1212,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       const [next, ...remaining] = queuedItemThrows
       if (next === undefined) return
       queuedItemThrows = remaining
-      const stack = Effect.runSync(clientContext.services.world.inventory.storageSnapshot).inventory.slots[next.slot]
-      if (stack === undefined) continue
+      const held = clientContext.services.playerSlotCount(next.slot)
+      if (held === 0) continue
       sentItemThrow = next
       sendInventoryCommand({
         _tag: 'drop-item',
-        count: next.request === 'stack' ? stack.count : 1,
+        count: next.request === 'stack' ? held : 1,
         destination: 'world',
         source: next.slot,
       })
