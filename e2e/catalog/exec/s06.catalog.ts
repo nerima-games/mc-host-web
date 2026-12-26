@@ -16,6 +16,7 @@ import { MOB_KINDS, NEVER_SPAWNED } from './mob-kinds'
 import { openScene } from './save-fixture'
 import { waitForWorld } from './sky-scene'
 import { cell, click, fill, openPlatform, Y } from './t1/s10-progress-scene'
+import { cell as circuitCell, lever, openCircuit, put, useFloorPart, wire } from './t1/s09-redstone-scene'
 
 type Vec = { readonly x: number; readonly y: number; readonly z: number }
 
@@ -26,7 +27,6 @@ type Snapshot = {
   readonly eyesOfEnder: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
   readonly vehicles: ReadonlyArray<{ readonly id: string; readonly type: string; readonly dimension: string }>
   readonly ownerTnt: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
-  readonly itemUse: unknown
   readonly wither: { readonly withers: ReadonlyArray<{ readonly id: string }>; readonly skulls: ReadonlyArray<{ readonly id: string }> }
   readonly entities: ReadonlyArray<{
     readonly id: string
@@ -311,28 +311,21 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     return
   }
   if (type === 'tnt') {
-    const target = { x: 8, y: FLOOR_Y + 1, z: 11 }
-    await openScene(page, BASE, {
-      slots: [{ item: 'flint_and_steel' }],
-      blocks: [
-        ...arena(FIELD).map((at) => ({ dimension: 'overworld' as const, at, block: 'stone' as const })),
-        { dimension: 'overworld', at: target, block: 'tnt' },
-      ],
-      state: { player: { feetPosition: APART.player, yawRadians: 0, pitchRadians: 0 } },
+    const dispenser = circuitCell(14, 3)
+    await openCircuit(page, {
+      player: { x: 1.5, z: 5.5 },
+      blocks: [lever(circuitCell(1, 3)), ...wire(2, 13, 3), put(dispenser, 'dispenser', { facing: 'east' })],
+      stored: [{ at: dispenser, kind: 'dispenser', items: [['tnt', 1]] }],
     })
-    await waitForWorld(page)
-    await page.keyboard.press('Digit1')
-    await ensurePointerLock(page)
     const before = (await snapshot(page)).ownerTnt
     expect(before, `未確認: ${type} already exists before observation`).toEqual([])
-    const watched = watchNewOwnerRecord(page, 'ownerTnt', '', before.map(({ id }) => id))
-    await lookAtPoint(page, { x: target.x + 0.5, y: target.y + 0.9, z: target.z + 0.5 })
-    await page.mouse.down({ button: 'right' })
-    await page.mouse.up({ button: 'right' })
-    const observed = await watched
-    if (observed === undefined) throw new Error(`未確認: igniting the block did not reveal a new ${type}; itemUse=${JSON.stringify((await snapshot(page)).itemUse)}`)
+    const [observed] = await Promise.all([
+      watchNewOwnerRecord(page, 'ownerTnt', 'dispenser:tnt:', before.map(({ id }) => id)),
+      useFloorPart(page, circuitCell(1, 3)),
+    ])
+    if (observed === undefined) throw new Error(`未確認: powering the dispenser did not reveal a new ${type}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: 'ignite TNT block', preparation: 'F01 with TNT block and flint and steel', owner: 'gameplay.snapshot.ownerTnt', route: 'mx-gameplay@0.24.0:dist/stages/interactions-stage.js:4524; mc-sim@0.20.1:dist/domain/primed-tnt.js:10', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: 'power TNT dispenser', preparation: 'F01 with TNT item, dispenser and lever', owner: 'gameplay.snapshot.ownerTnt', route: 'apps/web/redstone-container-runtime.ts:688-710,717-718,752-754; apps/web/redstone-dispense.ts:46-53,72-85', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -472,7 +465,7 @@ throw new Error(`未確認: no observed creation route for ${type}`)
 }
 const routeGroups = {
   structure: ['wither', 'wither_skull'],
-  ignition: ['tnt'],
+  dispenser: ['tnt'],
   placement: ['boat', 'minecart'],
   natural: ['zombie'],
   itemUse: ['item', 'eye_of_ender', 'arrow'],
