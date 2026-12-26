@@ -94,10 +94,45 @@ const changedShare = (page: Page, shot: Buffer, other: Buffer): Promise<number> 
   return changed / (first.length / 4)
 }, [shot.toString('base64'), other.toString('base64')])
 
-const capture = async (page: Page, cell: readonly [number, number, number]): Promise<Buffer> => {
-  await aim(page, cell)
-  return page.screenshot({ clip: CLIP })
+/** mc-render's chunk shader swaps the flame's picture on this schedule, so two captures match only on the same picture. */
+const FLAME = { picturesPerSecond: 2, pictures: 4 }
+const FLAME_ATTEMPTS = 10
+
+/** Counts the flame's pictures since the renderer's clock started. With `picture`, first waits until that one has just come up. */
+const flameCount = (page: Page, picture?: number): Promise<number> => page.evaluate(({ picturesPerSecond, pictures, wanted }) => {
+  const read = (): number => {
+    const secs = document.querySelector('[data-texture-animation-secs]')?.getAttribute('data-texture-animation-secs')
+    const count = Math.floor(Number(secs ?? Number.NaN) * picturesPerSecond)
+    if (Number.isNaN(count)) throw new Error('the renderer reports no texture animation time')
+    return count
+  }
+  if (wanted === undefined) return read()
+  return new Promise<number>((resolve, reject) => {
+    const deadline = performance.now() + 30_000
+    let previous = read()
+    const tick = (): void => {
+      const count = read()
+      // One more frame, so that the picture is on screen and not only on the renderer's clock.
+      if (count !== previous && count % pictures === wanted) requestAnimationFrame(() => { resolve(count) })
+      else if (performance.now() > deadline) reject(new Error(`flame picture ${String(wanted)} did not come up in 30 s`))
+      else requestAnimationFrame(tick)
+      previous = count
+    }
+    requestAnimationFrame(tick)
+  })
+}, { ...FLAME, wanted: picture })
+
+const captureFlame = async (page: Page, picture: number): Promise<Buffer> => {
+  for (let attempt = 0; attempt < FLAME_ATTEMPTS; attempt += 1) {
+    const count = await flameCount(page, picture)
+    const shot = await page.screenshot({ clip: CLIP })
+    if (await flameCount(page) === count) return shot
+  }
+  throw new Error(`no capture of flame picture ${String(picture)} finished before the next one in ${String(FLAME_ATTEMPTS)} attempts`)
 }
+
+const capture = (page: Page, block: BlockType | undefined, copy: number): Promise<Buffer> =>
+  block === 'fire' ? captureFlame(page, copy % FLAME.pictures) : page.screenshot({ clip: CLIP })
 
 for (const block of VISIBLE) {
   for (const light of LIGHTS) {
@@ -107,14 +142,18 @@ for (const block of VISIBLE) {
       const empty: Buffer[] = []
       if (light.name === 'noon') {
         await openScene(page, undefined, light)
-        for (const { cell } of COPIES) empty.push(await capture(page, cell))
+        for (const [index, { cell }] of COPIES.entries()) {
+          await aim(page, cell)
+          empty.push(await capture(page, undefined, index))
+        }
       }
       await openScene(page, block, light)
       const problems: string[] = []
       const hidden: string[] = []
       for (const [index, { face, cell }] of COPIES.entries()) {
-        const shot = await capture(page, cell)
-        const again = await page.screenshot({ clip: CLIP })
+        await aim(page, cell)
+        const shot = await capture(page, block, index)
+        const again = await capture(page, block, index)
         await info.attach(`${block}-${light.name}-${face}`, { body: shot, contentType: 'image/png' })
         const flicker = await changedShare(page, shot, again)
         if (flicker > 0.02) problems.push(`${face}: ${(flicker * 100).toFixed(1)}% of pixels change between two captures`)
