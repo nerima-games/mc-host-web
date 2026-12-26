@@ -268,6 +268,19 @@ describe('tick player movement input', () => {
 })
 
 describe('tick player movement abilities', () => {
+  it('sprints at hunger 7 but not at hunger 6', async () => {
+    const harness = await makeHarness()
+    const frame: H5aMovementFrameInput = {
+      ...makeFrame(),
+      held: (action) => action === 'moveForward' || action === 'sprint' ? 1 : 0,
+    }
+    const vitals = Effect.runSync(harness.world.vitals.snapshot)
+    Effect.runSync(harness.world.vitals.restore({ ...vitals, hungerPoints: HungerPoints(6) }))
+    expect(runTickPlayerMovement(harness.context, frame)?.sprinting).toBe(false)
+    Effect.runSync(harness.world.vitals.restore({ ...vitals, hungerPoints: HungerPoints(7) }))
+    expect(runTickPlayerMovement(harness.context, frame)?.sprinting).toBe(true)
+  })
+
   it('does not sprint while sneaking', async () => {
     const harness = await makeHarness()
     const sprintWith = (actions: ReadonlyArray<InputAction>) => runTickPlayerMovement(harness.context, {
