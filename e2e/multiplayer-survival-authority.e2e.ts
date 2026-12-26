@@ -22,6 +22,8 @@ const ENVIRONMENT_BLOCKS = [
   { at: { x: 25, y: 65, z: 8 }, block: 'lava' },
 ] as const
 const BOOT_TIMEOUT_MS = 15_000
+/** A mob takes nothing more for 10 ticks after a blow; two more let the server's timer run. */
+const HURT_IMMUNITY_MS = 12 * 50
 const LEGACY_SECRETS = {
   'survival-alice': 'survival-alice-registration-secret',
   'survival-bob': 'survival-bob-registration-secret',
@@ -60,6 +62,8 @@ type PlayerSession = {
   readonly page: Page
   readonly url: string
   readonly sessionId: string
+  /** The health the server last told this page each living entity has. */
+  readonly health: ReadonlyMap<string, number>
 }
 
 const emptySlots = (): ReadonlyArray<null> => Array.from({ length: 36 }, () => null)
@@ -95,7 +99,7 @@ const initialState = {
       entityId: 'survival-target',
       entityType: 'villager',
       at: { x: PLAYER_AT.x + 1, y: PLAYER_AT.y, z: PLAYER_AT.z },
-      health: 8,
+      health: 2, // two blows with a bare hand, which deals 1
       maxHealth: 20,
     },
     {
@@ -156,6 +160,12 @@ const connectPlayer = async (
   await page.evaluate(({ key, token }) => {
     window.sessionStorage.setItem(key, token)
   }, { key: registrationTokenKey, token: registrationToken })
+  const health = new Map<string, number>()
+  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => {
+    const frame = JSON.parse(payload.toString())
+    const { _tag, entity } = frame.message ?? frame
+    if (_tag === 'EntityUpdateDelta' && entity._tag === 'living') health.set(entity.entityId, entity.health)
+  }))
   await page.goto(url.href)
   await expect(page.locator('body')).toHaveAttribute(
     'data-mc-compose-boot',
@@ -167,7 +177,7 @@ const connectPlayer = async (
     'connected',
     { timeout: BOOT_TIMEOUT_MS },
   )
-  return { context, page, url: url.href, sessionId }
+  return { context, page, url: url.href, sessionId, health }
 }
 
 const entityCommand = (
@@ -375,6 +385,8 @@ test('keeps Survival inventory, vitals, and entities authoritative', async ({ br
     await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toMatchObject({ kind: 'villager' })
     await expect.poll(() => authoritativeEntity(alice.page, 'survival-target')).toMatchObject({ kind: 'villager' })
     await expect.poll(() => revision(alice.page)).toBeGreaterThan(revisionBeforeAttack)
+    await expect.poll(() => bob.health.get('survival-target')).toBe(1)
+    await alice.page.waitForTimeout(HURT_IMMUNITY_MS)
     await entityCommand(alice.page, { entityId: 'survival-target', action: 'attack' })
     await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toBeUndefined()
 
@@ -404,6 +416,8 @@ test('keeps vehicle movement authoritative across reconnect', async ({ browser }
     const revisionBeforeAttack = await revision(alice.page)
     await entityCommand(alice.page, { entityId: 'survival-target', action: 'attack' })
     await expect.poll(() => revision(alice.page)).toBeGreaterThan(revisionBeforeAttack)
+    await expect.poll(() => bob.health.get('survival-target')).toBe(1)
+    await alice.page.waitForTimeout(HURT_IMMUNITY_MS)
     await entityCommand(alice.page, { entityId: 'survival-target', action: 'attack' })
     await expect.poll(() => authoritativeEntity(bob.page, 'survival-target')).toBeUndefined()
 
