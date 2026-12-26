@@ -46,8 +46,9 @@ const HOTBAR_SLOTS = 9
 
 const PLAYER_Z = 3.5
 type Room = { readonly southWall: number; readonly mobZ: number }
-/** Every corner is within the player's reach. */
 const CELL: Room = { southWall: 7, mobZ: 5.5 }
+/** A bat flees to the far wall, which has to stay within reach. */
+const BAT_CELL: Room = { southWall: 6, mobZ: 5.5 }
 /** A creeper that starts within reach explodes before the first swing lands, so it has to walk up. */
 const CORRIDOR: Room = { southWall: 13, mobZ: 11.38 }
 /** A creeper steps an eighth of a block until it is this near, then lights its fuse. From 11.38 it stops at 2.88, in reach. */
@@ -128,7 +129,7 @@ for (const kind of MOB_KINDS) {
       const perScene = creeper ? 1 : HOTBAR_SLOTS - 1
       for (let first = 0; first < WEAPONS.length; first += perScene) {
         const weapons = WEAPONS.slice(first, first + perScene)
-        await open(page, kind, creeper ? CORRIDOR : CELL, weapons, enchantment)
+        await open(page, kind, creeper ? CORRIDOR : kind === 'bat' ? BAT_CELL : CELL, weapons, enchantment)
         for (const [slot, weapon] of weapons.entries()) {
           const expected = expectedDamage(kind, weapon, enchantment)
           expect.soft(await hit(page, slot, kind), weapon[0]).toBeCloseTo(expected, 3)
