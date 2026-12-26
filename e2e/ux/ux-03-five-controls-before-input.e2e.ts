@@ -14,11 +14,17 @@ test('five controls are visible before any input', { tag: ['@ux:3', '@measured']
   testInfo.annotations.push({ type: 'qa-state-changes', description: String(qaCommands) })
   await expect(guide).toHaveCount(1)
   expect(rows).toBe(5)
-  for (const action of ['look', 'move', 'mine', 'inventory', 'pause']) {
+  for (const [action, name, how] of [
+    ['look', '見回す', /マウスを動かす/u],
+    ['move', '歩く', /移動.*ジャンプ/u],
+    ['mine', '掘る・叩く', /左ボタンを押し続ける/u],
+    ['inventory', '持ち物とクラフト', /インベントリを開く/u],
+    ['pause', '一時停止・設定', /メニューを開く/u],
+  ] as const) {
     const row = guide.getByTestId(`row-S05-${action}`)
     await expect(row).toBeVisible()
-    await expect(row.locator('strong')).not.toBeEmpty()
-    await expect(row.locator('strong + span')).not.toBeEmpty()
+    await expect(row.locator('strong')).toHaveText(name)
+    await expect(row.locator('strong + span')).toHaveText(how)
     await expect(row.locator('kbd')).not.toBeEmpty()
     const bounds = await row.boundingBox()
     expect(bounds).not.toBeNull()
@@ -27,6 +33,9 @@ test('five controls are visible before any input', { tag: ['@ux:3', '@measured']
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width)
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(page.viewportSize()!.height)
   }
+  for (const key of ['W', 'A', 'S', 'D']) await expect(guide.getByTestId('row-S05-move').locator('kbd')).toContainText(key)
+  await expect(guide.getByTestId('row-S05-inventory').locator('kbd')).toHaveText('E')
+  await expect(guide.getByTestId('row-S05-pause').locator('kbd')).toContainText('Esc')
   await expect(page.locator('#session-onboarding [data-mx-ui="onboarding"]:visible')).toHaveCount(0)
   expect(qaCommands).toBe(0)
 })
