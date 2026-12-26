@@ -214,6 +214,7 @@ export const makePlatformAdapters = async (deps: {
   readonly allowsPointerLock: () => boolean
   readonly uiModalOpen: () => boolean
   readonly pointer: Pick<PointerStateController, 'send'>
+  readonly beginCaptureClick: () => void
   readonly storage: HostStorage
 }): Promise<PlatformAdapters> => {
   const { route, canvas, touchControls, allowsPointerLock, uiModalOpen, pointer } = deps
@@ -330,6 +331,7 @@ export const makePlatformAdapters = async (deps: {
     document,
     pointer,
     uiModalOpen,
+    beginCaptureClick: deps.beginCaptureClick,
     unlockAudio: () => audio.unlock(),
   })
   canvas.addEventListener('click', enterGame)
