@@ -64,9 +64,13 @@ type Nearby = {
 }
 
 /** Every block of each loaded column around the player, from the ground up, by position. */
+const nearbyRuns = async (page: Page): Promise<Map<string, Runs>> =>
+  new Map((await observe<Nearby>(page, 'world.chunks')).columns.map(({ x, z, runs }) => [`${String(x)},${String(z)}`, runs]))
+
+const written = (runs: Runs): string => runs.map(([block, height]) => `${block}*${String(height)}`).join(' ')
+
 const nearbyColumns = async (page: Page): Promise<Map<string, string>> =>
-  new Map((await observe<Nearby>(page, 'world.chunks')).columns.map(({ x, z, runs }) =>
-    [`${String(x)},${String(z)}`, runs.map(([block, height]) => `${block}*${String(height)}`).join(' ')]))
+  new Map([...await nearbyRuns(page)].map(([name, runs]) => [name, written(runs)]))
 
 type Monitor = {
   frames: number
@@ -276,7 +280,7 @@ const reachBlock = async (page: Page): Promise<Target | undefined> => {
       const { pose, fall, dead } = await observe<Snapshot>(page, 'gameplay.snapshot')
       if (dead) return undefined
       const here = pose.feetPosition
-      const columns = new Map((await observe<Nearby>(page, 'world.chunks')).columns.map(({ x, z, runs }) => [`${String(x)},${String(z)}`, runs]))
+      const columns = await nearbyRuns(page)
       const afloat = blockAt(columns, cellOf(here)) === 'water'
       const target = fall.grounded || afloat ? blockInReach(columns, here) : undefined
       if (target !== undefined) return target
@@ -318,8 +322,7 @@ const digNearby = async (page: Page): Promise<Dug | undefined> => {
     if (target === undefined) return dug
     const { column, block, centre } = target
     const from = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
-    const read = async (): Promise<string | undefined> => (await nearbyColumns(page)).get(column)
-    const before = await read()
+    const before = (await nearbyColumns(page)).get(column)
     if (column === `${String(Math.floor(from.x))},${String(Math.floor(from.z))}`) await lookStraightDown(page)
     else await lookAtPoint(page, centre)
     let changed = false
@@ -328,7 +331,8 @@ const digNearby = async (page: Page): Promise<Dug | undefined> => {
       for (let held = 0; held < press && !changed; held += 1) {
         await page.waitForTimeout(1_000)
         seconds += 1
-        changed = (await read()) !== before
+        // Sand or water that moves changes the column too: only the chosen block counts.
+        changed = blockAt(await nearbyRuns(page), cellOf(centre)) !== block
       }
     } finally {
       await page.mouse.up()
@@ -480,21 +484,23 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     let dug: Dug | undefined
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
-        dug = await digNearby(page)
+        const latest = await digNearby(page)
+        if (latest === undefined) break
+        dugColumns.add(latest.column)
+        digs.push(latest)
+        if (latest.changed || dug === undefined) dug = latest
       } catch (error) {
         // The view does not turn once the player is dead.
         if (!(await isDead(page))) throw error
         return { alive: false }
       }
-      if (dug === undefined) return { alive: !(await isDead(page)) }
-      dugColumns.add(dug.column)
-      digs.push(dug)
       // A drop can be picked up only some ticks after it appeared.
       await page.waitForTimeout(1_000)
       if (await isDead(page)) return { alive: false }
       if (!untilCarrying || await carries(page)) break
     }
-    return dug === undefined ? { alive: true } : { alive: true, dug }
+    const alive = !(await isDead(page))
+    return dug === undefined ? { alive } : { alive, dug }
   }
 
   /** Escape does not pause a dead player, so a death on the way here starts again from the respawn. */
@@ -525,7 +531,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     const savedNearby = await nearbyColumns(page)
     const compared = [...dugColumns].filter((column) => savedNearby.has(column))
     dugCompared.push(compared.length)
-    const edited = dug?.before !== undefined && savedNearby.has(dug.column) && savedNearby.get(dug.column) !== dug.before
+    const edited = dug?.changed === true && dug.before !== undefined && savedNearby.has(dug.column) && savedNearby.get(dug.column) !== dug.before
     if (!edited) uneditedReloads += 1
     if (carried(saved).size > 0) heldReloads += 1
     else emptyReloads += 1
@@ -571,21 +577,21 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   }
 
   const next = random(SEED)
-  await waitForWorld(page)
-  await resume(page)
-  // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
-  doing = 'gathering'
-  for (let attempt = 0; attempt < 3 && !(await dig(true)).alive; attempt += 1) await resume(page)
-  canGather = await carries(page)
-  const endsAt = Date.now() + DURATION_MS
-  let reloadAt = Date.now() + RELOAD_EVERY_MS
   let step = 0
-  let previous = await observe<Snapshot>(page, 'gameplay.snapshot')
-  // The gathering above can still deliver drops during the first operation.
-  let minedSinceCheck = true
-  let consumedSinceCheck = 1
   // A stuck run must not discard what it had already found.
   const play = async (): Promise<void> => {
+    await waitForWorld(page)
+    await resume(page)
+    // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
+    doing = 'gathering'
+    for (let attempt = 0; attempt < 3 && !(await dig(true)).alive; attempt += 1) await resume(page)
+    canGather = await carries(page)
+    const endsAt = Date.now() + DURATION_MS
+    let reloadAt = Date.now() + RELOAD_EVERY_MS
+    let previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+    // The gathering above can still deliver drops during the first operation.
+    let minedSinceCheck = true
+    let consumedSinceCheck = 1
     while (Date.now() < endsAt) {
       const operation = OPERATIONS[Math.floor(next() * OPERATIONS.length)]!
       step += 1
