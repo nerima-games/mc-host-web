@@ -49,6 +49,9 @@ jobs:
           cp probe/scripts/lowspec-probe/measurement.e2e.ts baseline/e2e/lowspec-probe.e2e.ts
           cd baseline
           pnpm exec playwright test --project chromium-webgl --retries 0 e2e/lowspec-probe.e2e.ts
+      - name: Record load after main
+        if: always()
+        run: uptime
       - name: Install candidate
         if: always()
         working-directory: candidate
