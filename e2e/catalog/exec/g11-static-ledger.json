@@ -312,7 +312,7 @@
     {
       "kind": "shulker",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/entities/mob-spawn-search.js:115-116 returns empty for the End; other entry points remain untraced"
+      "trace": "mc-worldgen@0.15.0:dist/domain/natural-structure-end-city.js:116 creates an End City spawner marker; mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:29 and dist/stages/entities-stage.js:1893-1895 limit the traced spawner execution to Nether fortresses; other routes remain untraced"
     },
     {
       "kind": "silverfish",
