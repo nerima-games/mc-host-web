@@ -71,6 +71,7 @@ export type RealmBoundary = { readonly _tag: 'RealmBoundary' }
 
 export interface BrowserWebSocketTransport extends TransportService {
   readonly close: Effect.Effect<void>
+  readonly rejectLimit: (detail: string) => void
   readonly sleepInbound: Queue.Dequeue<SleepWireMessage>
   readonly witherInbound: Queue.Dequeue<WitherWireMessage | RealmBoundary>
   readonly enderDragonInbound: Queue.Dequeue<EnderDragonWireMessage | RealmBoundary>
@@ -144,7 +145,8 @@ const decodePlayerResumeAccepted = (frame: string): PlayerResumeAccepted | undef
     !keys.includes('token') ||
     record['_tag'] !== 'PlayerResumeAccepted' ||
     typeof record['player'] !== 'string' ||
-    typeof record['token'] !== 'string'
+    typeof record['token'] !== 'string' ||
+    record['token'].length > 256
   ) {
     return undefined
   }
@@ -177,8 +179,6 @@ export const makeBrowserWebSocketTransport = (
       )
     }
 
-    // Browser message events cannot be backpressured. Unbounded queues preserve every
-    // frame in arrival order until the consumer drains its inbound stream.
     const inbound = yield* Queue.unbounded<WireText>()
     const sleepInbound = yield* Queue.unbounded<SleepWireMessage>()
     const witherInbound = yield* Queue.unbounded<WitherWireMessage | RealmBoundary>()
@@ -187,6 +187,8 @@ export const makeBrowserWebSocketTransport = (
     const craftingInbound = yield* Queue.unbounded<CraftingWireMessage>()
     const anvilInbound = yield* Queue.unbounded<AnvilWireMessage>()
     const enchantingInbound = yield* Queue.unbounded<EnchantingWireMessage>()
+    const tracked: Array<{ queue: Queue.Dequeue<unknown>; lengths: Array<number> }> =
+      [inbound, sleepInbound, witherInbound, enderDragonInbound, playerDamageInbound, craftingInbound, anvilInbound, enchantingInbound].map((queue) => ({ queue, lengths: [] }))
     const socket = yield* Effect.try({
       try: () => (options.socketFactory ?? defaultSocketFactory)(options.url),
       catch: (cause) =>
@@ -237,6 +239,36 @@ export const makeBrowserWebSocketTransport = (
       if (shutdownInbound) Effect.runSync(Queue.shutdown(enchantingInbound))
     }
 
+    const clearInbound = (): void => {
+      for (const entry of tracked) {
+        for (let remaining = Queue.sizeUnsafe(entry.queue); remaining > 0; remaining--) Queue.takeUnsafe(entry.queue)
+        entry.lengths.length = 0
+      }
+    }
+
+    const rejectLimit = (detail: string): void => {
+      terminate(new TransportError({ reason: 'closed', detail }), false)
+      clearInbound()
+      socket.close(4009, detail)
+    }
+
+    const offerInbound = <A>(queue: Queue.Queue<A>, message: A, length: number): boolean => {
+      for (const entry of tracked) {
+        const removed = entry.lengths.length - Queue.sizeUnsafe(entry.queue)
+        if (removed > 0) entry.lengths.splice(0, removed)
+      }
+      const count = tracked.reduce((total, entry) => total + entry.lengths.length, 0)
+      const bytes = tracked.reduce((total, entry) => total + entry.lengths.reduce((sum, size) => sum + size, 0), 0)
+      if (count >= 1024 || bytes + length > 8 * 1024 * 1024) {
+        rejectLimit('websocket inbound queue limit exceeded')
+        return false
+      }
+      const entry = tracked.find((candidate) => candidate.queue === queue)
+      if (entry === undefined) return false
+      if (Queue.offerUnsafe(queue, message)) entry.lengths.push(length)
+      return true
+    }
+
     function handleOpen(): void {
       if (currentState !== 'connecting') return
       currentState = 'open'
@@ -270,6 +302,10 @@ export const makeBrowserWebSocketTransport = (
 
     function handleMessage(event: WebSocketMessageEvent): void {
       if (currentState !== 'open' || typeof event.data !== 'string') return
+      if (event.data.length > 1_048_576) {
+        rejectLimit('websocket frame limit exceeded')
+        return
+      }
       if (options.reconnectAuth !== undefined) {
         let parsed: unknown
         try {
@@ -291,6 +327,8 @@ export const makeBrowserWebSocketTransport = (
               }),
               false,
             )
+            clearInbound()
+            socket.close(4009, 'invalid websocket resume authentication response')
             return
           }
           try {
@@ -323,44 +361,44 @@ export const makeBrowserWebSocketTransport = (
       }
       const sleepMessage = decodeSleepWireMessage(event.data)
       if (sleepMessage !== undefined) {
-        Queue.offerUnsafe(sleepInbound, sleepMessage)
+        offerInbound(sleepInbound, sleepMessage, event.data.length)
         return
       }
       const witherMessage = decodeWitherWireMessage(event.data)
       if (witherMessage !== undefined) {
-        Queue.offerUnsafe(witherInbound, witherMessage)
+        offerInbound(witherInbound, witherMessage, event.data.length)
         return
       }
       const enderDragonMessage = decodeEnderDragonWireMessage(event.data)
       if (enderDragonMessage !== undefined) {
-        Queue.offerUnsafe(enderDragonInbound, enderDragonMessage)
+        offerInbound(enderDragonInbound, enderDragonMessage, event.data.length)
         return
       }
       const playerDamageMessage = decodePlayerDamageWireMessage(event.data)
       if (playerDamageMessage !== undefined) {
-        Queue.offerUnsafe(playerDamageInbound, playerDamageMessage)
+        offerInbound(playerDamageInbound, playerDamageMessage, event.data.length)
         return
       }
       const craftingMessage = decodeCraftingWireMessage(event.data)
       if (craftingMessage !== undefined) {
-        Queue.offerUnsafe(craftingInbound, craftingMessage)
+        offerInbound(craftingInbound, craftingMessage, event.data.length)
         return
       }
       const anvilMessage = decodeAnvilWireMessage(event.data)
       if (anvilMessage !== undefined) {
-        Queue.offerUnsafe(anvilInbound, anvilMessage)
+        offerInbound(anvilInbound, anvilMessage, event.data.length)
         return
       }
       const enchantingMessage = decodeEnchantingWireMessage(event.data)
       if (enchantingMessage !== undefined) {
-        Queue.offerUnsafe(enchantingInbound, enchantingMessage)
+        offerInbound(enchantingInbound, enchantingMessage, event.data.length)
         return
       }
       if (isRealmTransfer(event.data)) {
-        Queue.offerUnsafe(witherInbound, { _tag: 'RealmBoundary' })
-        Queue.offerUnsafe(enderDragonInbound, { _tag: 'RealmBoundary' })
+        if (!offerInbound(witherInbound, { _tag: 'RealmBoundary' }, event.data.length)) return
+        if (!offerInbound(enderDragonInbound, { _tag: 'RealmBoundary' }, event.data.length)) return
       }
-      Queue.offerUnsafe(inbound, event.data)
+      offerInbound(inbound, event.data, event.data.length)
     }
 
     function handleClose(event: WebSocketCloseEvent): void {
@@ -469,6 +507,7 @@ export const makeBrowserWebSocketTransport = (
     return {
       send,
       inbound,
+      rejectLimit,
       sleepInbound,
       witherInbound,
       enderDragonInbound,

@@ -1927,12 +1927,27 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       pendingVillagerTradeCommand = null
     })
 
+  let rejectedExcessPlayers = false
+  const rejectExcessPlayers = (multiplayer: MultiplayerRuntime): Effect.Effect<void> =>
+    Effect.sync(() => {
+      rejectedExcessPlayers = true
+      clientContext.ui.multiplayerStatus.textContent = 'Too many multiplayer players.'
+      clientContext.ui.multiplayerStatus.hidden = false
+      multiplayer.transport.rejectLimit('Too many multiplayer players.')
+    })
+
   const handleNetworkMessage = (
     multiplayer: MultiplayerRuntime,
     message: NetworkMessage,
   ): Effect.Effect<void, ServerStateFailure> =>
     Effect.gen(function* () {
+      if (rejectedExcessPlayers) return
       const localPlayer = multiplayer.query.player
+      const snapshot = message._tag === 'WorldSnapshot' ? message : message._tag === 'RealmTransferSnapshot' && message.player === localPlayer ? message.worldSnapshot : undefined
+      if (snapshot !== undefined && new Set(snapshot.players.filter((player) => player.player !== localPlayer).map((player) => player.player)).size > 256) {
+        yield* rejectExcessPlayers(multiplayer)
+        return
+      }
       switch (message._tag) {
         case 'WorldSnapshot': {
           if (message.revision < multiplayerRevision) return
@@ -2260,6 +2275,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           return
         case 'PlayerJoin':
           if (message.player !== localPlayer) {
+            if (!multiplayer.players.has(message.player) && multiplayer.players.size >= 256) {
+              yield* rejectExcessPlayers(multiplayer)
+              return
+            }
             multiplayer.players.set(message.player, {
               name: message.name,
               world: WorldId.make(clientContext.services.currentChunkContext().dimension),
@@ -2288,6 +2307,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             return
           }
           const previous = multiplayer.players.get(message.player)
+          if (previous === undefined && multiplayer.players.size >= 256) {
+            yield* rejectExcessPlayers(multiplayer)
+            return
+          }
           multiplayer.players.set(message.player, {
             name: previous?.name ?? PlayerName.make(String(message.player)),
             world: message.world ?? previous?.world ?? WorldId.make(clientContext.services.currentChunkContext().dimension),
@@ -2343,9 +2366,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const sender = message.player === localPlayer
             ? multiplayer.query.name
             : multiplayer.players.get(message.player)?.name ?? message.player
-          row.textContent = `<${String(sender)}> ${message.text}`
+          row.textContent = `<${String(sender).slice(0, 64)}> ${message.text}`
           clientContext.ui.multiplayerChatLog.append(row)
-          clientContext.ui.recordChat(String(sender), message.text)
+          clientContext.ui.recordChat(String(sender).slice(0, 64), message.text)
           while (clientContext.ui.multiplayerChatLog.childElementCount > 50) {
             clientContext.ui.multiplayerChatLog.firstElementChild?.remove()
           }

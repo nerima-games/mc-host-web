@@ -1346,7 +1346,7 @@ const bootGame = async (
       closed: multiplayerAuthenticated && transport.state() === 'closed',
       latencyMs,
       server: new URL(multiplayer.query.url).host,
-      players: [String(multiplayer.query.name), ...[...multiplayer.players.values()].map((remote) => String(remote.name))],
+      players: [String(multiplayer.query.name).slice(0, 64), ...[...multiplayer.players.values()].map((remote) => String(remote.name).slice(0, 64))],
     })
   }
   const {
