@@ -234,7 +234,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       furnaceStatus: '',
       authoritativeLightning: undefined,
       multiplayerEntities: new Map(),
-      thrownDrops: new Map(),
+      pickupRetryTicks: new Map(),
       multiplayerInventorySelection: null,
       queuedPlayerDamages: [],
       pendingCrafting: null,

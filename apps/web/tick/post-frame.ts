@@ -41,7 +41,7 @@ export const runTickPostFrame = (
   const state = context.state
   const {
     multiplayerEntities,
-    thrownDrops,
+    pickupRetryTicks,
     dimensionContexts,
     pendingBlockBreakConfirmations,
     pendingMiningToolDamage,
@@ -242,7 +242,7 @@ export const runTickPostFrame = (
         const dy = entity.at.y - playerPosition.y
         const dz = entity.at.z - playerPosition.z
         if (dx * dx + dy * dy + dz * dz > 1.5 * 1.5) continue
-        if (!isDroppedItemPickupEligible(ticksTotal, thrownDrops.get(entity.entityId))) continue
+        if (!isDroppedItemPickupEligible(ticksTotal, pickupRetryTicks.get(entity.entityId))) continue
         sendEntityCommand({ _tag: 'EntityPickupCommand', entityId: entity.entityId })
       }
     } else for (const entity of Effect.runSync(world.entities.entities)) {

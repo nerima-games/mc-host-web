@@ -67,6 +67,7 @@ export type Scene = {
   /** What the player wears, at full durability. Needs `slots`; a slot left out is empty. */
   readonly equipment?: Partial<Record<EquipmentSlot, SlotSpec>>
   readonly difficulty?: SessionHead['metadata']['difficulty']
+  readonly mode?: SessionHead['metadata']['mode']
   readonly blocks?: ReadonlyArray<SceneBlock>
   readonly settings?: Partial<PlayerSettingsV1>
 }
@@ -203,7 +204,11 @@ export const catalogRecords = (
   Effect.runSync(saveSession({
     sessionId: CATALOG_SESSION_ID,
     revision: 'catalog-r1',
-    metadata: scene.difficulty === undefined ? head.metadata : { ...head.metadata, difficulty: scene.difficulty },
+    metadata: {
+      ...head.metadata,
+      ...(scene.difficulty === undefined ? {} : { difficulty: scene.difficulty }),
+      ...(scene.mode === undefined ? {} : { mode: scene.mode }),
+    },
     state: scene.slots === undefined ? state : { ...state, ...inventory(scene.slots) },
     chunks: editedChunks(head, saved, state.seed, scene.blocks ?? []),
   }).pipe(Effect.provide(target)))

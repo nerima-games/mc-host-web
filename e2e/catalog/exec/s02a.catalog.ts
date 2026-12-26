@@ -63,6 +63,8 @@ type Snapshot = {
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
+const ticks = (value: Snapshot): number => Math.round(value.environmentalContact.simulationElapsedSecs * 20)
+
 const itemCounts = (value: Snapshot): Map<string, number> => {
   const counts = new Map<string, number>()
   const add = (item: string, count: number): void => { counts.set(item, (counts.get(item) ?? 0) + count) }
@@ -95,7 +97,6 @@ const mine = async (page: Page, block: BlockType, slot: number, limitTicks: numb
   await page.keyboard.press(`Digit${String(slot + 1)}`)
   const placed = await callQa<Snapshot>(page, 'gameplay.setPose', idOf(block))
   expect(placed.target.block, `${block} placed`).toBe(idOf(block))
-  const ticks = (value: Snapshot): number => Math.round(value.environmentalContact.simulationElapsedSecs * 20)
   const before = await snapshot(page)
   await page.mouse.down({ button: 'left' })
   try {
@@ -179,6 +180,9 @@ const noteWindow = (mined: Mined): void => {
 const open = async (page: Page, slots: ReadonlyArray<SlotSpec>): Promise<ReadonlyMap<number, string>> => {
   const refused = await openScene(page, 'F01', { slots })
   await lockPointer(page)
+  // The click that locks the pointer is an attack as well: it has to be over before a block is placed under it.
+  const clicked = ticks(await snapshot(page))
+  await expect.poll(async () => ticks(await snapshot(page)), { intervals: [50] }).toBeGreaterThanOrEqual(clicked + 4)
   return refused
 }
 

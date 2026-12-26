@@ -86,7 +86,7 @@ import {
   type MobBehaviour,
   type WeatherState,
 } from '@nerima-games/mx-gameplay'
-import { THROW_PICKUP_DELAY_TICKS } from './dropped-item-pickup'
+import { PICKUP_RETRY_TICKS } from './dropped-item-pickup'
 import { enchantedItemWithLevels, withEnchantments } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
@@ -291,8 +291,8 @@ export type MultiplayerClientContext = {
     furnaceStatus: string
     authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
     readonly multiplayerEntities: Map<string, AuthoritativeEntityState>
-    /** The drops the local player threw, with the first tick at which each may be picked up again. */
-    readonly thrownDrops: Map<string, number>
+    /** The drops whose pickup the server refused, with the first tick at which each may be asked for again. */
+    readonly pickupRetryTicks: Map<string, number>
     multiplayerInventorySelection: MultiplayerInventorySelection | null
     queuedPlayerDamages: QueuedPlayerDamage[]
     pendingCrafting: { readonly commandId: string; readonly acceptedRevision: number | null } | null
@@ -916,7 +916,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let queuedItemThrows: ReadonlyArray<ItemThrow> = []
   /** The throw behind the latest inventory command, or null when that command was not a queued throw. */
   let sentItemThrow: ItemThrow | null = null
-  let acceptedThrowRevision: number | null = null
   let pendingPlayerDamage: {
     readonly commandId: string
     readonly acceptedRevision: number | null
@@ -1906,8 +1905,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
       clientContext.state.multiplayerEntities.clear()
       for (const entity of message.entities ?? []) clientContext.state.multiplayerEntities.set(entity.entityId, entity)
-      for (const id of clientContext.state.thrownDrops.keys()) {
-        if (!clientContext.state.multiplayerEntities.has(id)) clientContext.state.thrownDrops.delete(id)
+      for (const id of clientContext.state.pickupRetryTicks.keys()) {
+        if (!clientContext.state.multiplayerEntities.has(id)) clientContext.state.pickupRetryTicks.delete(id)
       }
       for (const vehicle of decoded.vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
       if (playerDamageResyncPending) {
@@ -1997,11 +1996,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const vehicles = yield* Effect.fromResult(decodeNetworkVehicles([message.entity]))
           multiplayerRevision = message.revision
           clientContext.state.multiplayerEntities.set(message.entity.entityId, message.entity)
-          if (
-            message._tag === 'EntitySpawnDelta'
-            && message.entity._tag === 'item-drop'
-            && message.revision === acceptedThrowRevision
-          ) clientContext.state.thrownDrops.set(message.entity.entityId, clientContext.services.ticksTotal() + THROW_PICKUP_DELAY_TICKS)
           for (const vehicle of vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
           return
         }
@@ -2009,7 +2003,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.revision < multiplayerRevision) return
           multiplayerRevision = message.revision
           clientContext.state.multiplayerEntities.delete(message.entityId)
-          clientContext.state.thrownDrops.delete(message.entityId)
+          clientContext.state.pickupRetryTicks.delete(message.entityId)
           const existingVehicle = clientContext.services.vehicleById(String(message.entityId))
           if (existingVehicle !== undefined) Effect.runSync(clientContext.services.vehicleService.despawn(existingVehicle.id))
           return
@@ -2202,7 +2196,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.commandId === pendingPortalCommand) pendingPortalCommand = null
           if (message.commandId === pendingInventoryCommand?.commandId) {
             pendingInventoryCommand.acceptedRevision = message.revision
-            if (pendingInventoryCommand.action._tag === 'drop-item') acceptedThrowRevision = message.revision
           }
           if (message.commandId === pendingEntityCommand?.commandId) {
             if (pendingEntityCommand.command._tag === 'EntityPickupCommand') {
@@ -2246,8 +2239,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             pendingEntityCommand = null
             if (message.resyncRequired) {
               queuedEntityCommands = [command, ...queuedEntityCommands]
+            } else {
+              if (command._tag === 'EntityPickupCommand' && clientContext.state.multiplayerEntities.has(command.entityId)) {
+                clientContext.state.pickupRetryTicks.set(command.entityId, clientContext.services.ticksTotal() + PICKUP_RETRY_TICKS)
+              }
+              pumpEntityCommands()
             }
-            else pumpEntityCommands()
           }
           if (message.commandId === pendingFacilityCommand?.commandId) {
             clearPendingFacilityCommand(false)
