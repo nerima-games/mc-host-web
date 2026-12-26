@@ -347,7 +347,7 @@ test('keeps the creation URL until the first save of a new world succeeds', { ta
   expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
   await page.reload()
   await expect(page).toHaveURL('/?loadError=session-storage-failure')
-  await expect(body).not.toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(body).toHaveAttribute('data-mc-compose-route', 'title')
   expect(await page.evaluate(() => localStorage.getItem('tsumiki-lands:unload-journal:unsaved-e2e'))).not.toBeNull()
 
   await page.evaluate(() => sessionStorage.setItem('journal-url-test-recovered', 'yes'))
