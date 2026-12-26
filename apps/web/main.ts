@@ -443,7 +443,7 @@ const bootGame = async (
     disposeEarlyQa = installQaDispatch(globalThis, bridge.success.qaBridge)
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
-  startHostSessionDisplay(gameShell, route, hostLoading)
+  const gameShellFocus = startHostSessionDisplay(gameShell, route, hostLoading)
   const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
@@ -1904,7 +1904,7 @@ const bootGame = async (
     document,
     parent: pauseRoot,
     canvas,
-    gameShell,
+    gameShell: gameShellFocus,
     settingsView,
     getPlayerSettings: () => playerSettingsWrites.applied,
     getPaused: () => paused,
@@ -2184,6 +2184,7 @@ const bootGame = async (
   // Fixed ticks run this session. Dropped items record the tick from which
   // they can be picked up (`eligibleFromFrame`, named before the split).
   hostLoading.onStart((event) => {
+    gameShellFocus.sync()
     markHostRunning(document.body)
     if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
     if (!event.isTrusted) return

@@ -6,14 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type LoadingModel = NonNullable<Parameters<LoadingSessionView['render']>[0]>
 
-const shown = vi.hoisted(() => ({ models: [] as unknown[] }))
+const shown = vi.hoisted(() => ({ models: [] as unknown[], start: (): void => {} }))
 
 vi.mock('@nerima-games/mx-ui', async (importOriginal) => ({
   ...await importOriginal<typeof import('@nerima-games/mx-ui')>(),
-  createLoadingSessionView: () => ({ render: (model: unknown) => { shown.models.push(model) }, destroy: () => {} }),
+  createLoadingSessionView: (_document: unknown, _root: unknown, actions: { readonly start: () => void }) => {
+    shown.start = actions.start
+    return { render: (model: unknown) => { shown.models.push(model) }, destroy: () => {} }
+  },
 }))
 
-import { createHostLoading } from '../apps/web/entrypoints/host-boot'
+import { createHostLoading, startHostSessionDisplay } from '../apps/web/entrypoints/host-boot'
 import { createFirstView } from '../apps/web/entrypoints/host-first-view'
 
 const TIMEOUT_EXPIRED = 2
@@ -153,8 +156,8 @@ describe('loading screen', () => {
       replaceChildren: () => {},
       querySelector: () => ({ focus }),
     }
-    vi.stubGlobal('document', { getElementById: () => root, querySelector: () => root })
-    vi.stubGlobal('window', { setInterval: () => 0, clearInterval: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
+    vi.stubGlobal('document', { getElementById: () => root, querySelector: () => root, body: { setAttribute: () => {} } })
+    vi.stubGlobal('window', { location: { search: '' }, setInterval: () => 0, clearInterval: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
   })
 
   afterEach(() => {
@@ -179,5 +182,26 @@ describe('loading screen', () => {
     loading.renderLoading(firstView.mockReturnValue(1))
     expect(latest()).toMatchObject({ phase: 'ready' })
     expect(focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps focus out of the game behind it until the player starts, even after a pause', () => {
+    const loading = createHostLoading()
+    const gameShell = { hidden: true, inert: false }
+    const focusable = startHostSessionDisplay(gameShell, { kind: 'load', sessionId: 'world' }, loading)
+    loading.onStart(() => { focusable.sync() })
+    expect(gameShell).toEqual({ hidden: false, inert: true })
+
+    focusable.inert = true
+    focusable.inert = false
+    expect(gameShell.inert).toBe(true)
+
+    loading.renderLoading(() => 1)
+    loading.renderLoading(() => 1)
+    expect(gameShell.inert).toBe(true)
+    shown.start()
+    expect(gameShell.inert).toBe(false)
+
+    focusable.inert = true
+    expect(gameShell.inert).toBe(true)
   })
 })

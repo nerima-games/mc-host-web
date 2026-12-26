@@ -234,11 +234,18 @@ export const initializeHostSessionControls = (fpsValue: HTMLElement): {
   return { multiplayerStatus, multiplayerChat, multiplayerChatLog }
 }
 
+export type GameShellFocus = Pick<HTMLElement, 'inert'> & { readonly sync: () => void }
+
+/**
+ * Shows the session behind its loading screen. The pause menu sets `inert` on
+ * the result, not on the shell: the shell also takes no focus until the player
+ * starts, and `sync` must run then.
+ */
 export const startHostSessionDisplay = (
-  gameShell: HTMLElement,
+  gameShell: Pick<HTMLElement, 'hidden' | 'inert'>,
   route: SessionRoute,
-  loading: HostLoading,
-): void => {
+  loading: Pick<HostLoading, 'startLoading' | 'startPending'>,
+): GameShellFocus => {
   gameShell.hidden = false
   document.body.setAttribute('data-mc-compose-route', 'session')
   loading.startLoading({
@@ -246,6 +253,17 @@ export const startHostSessionDisplay = (
     multiplayer: readMultiplayerQuery(window.location.search) !== undefined,
   })
   document.body.setAttribute('data-session-id', route.sessionId)
+  let inert = false
+  const sync = (): void => { gameShell.inert = inert || loading.startPending() }
+  sync()
+  return {
+    sync,
+    get inert() { return inert },
+    set inert(next) {
+      inert = next
+      sync()
+    },
+  }
 }
 
 export const startHost = (
