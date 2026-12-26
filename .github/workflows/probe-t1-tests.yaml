@@ -1,0 +1,120 @@
+name: Probe the X-16 block tests
+
+# Temporary: this branch is never merged.
+on:
+  push:
+    branches: [takeokunn-t1-tests-probe-faces]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: probe-t1-tests-faces
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fire
+            grep: "faces at .*: fire"
+            options: "--retries=0 --repeat-each=5"
+          - name: noon-1
+            grep: "faces at noon: [a-j]"
+            options: "--retries=0"
+          - name: noon-2
+            grep: "faces at noon: [k-z]"
+            options: "--retries=0"
+          - name: dusk
+            grep: "faces at dusk: "
+            options: "--retries=0"
+          - name: night
+            grep: "faces at night: "
+            options: "--retries=0"
+          - name: sealed
+            grep: "faces at sealed: "
+            options: "--retries=0"
+          # Another schedule than the one X-16 knows: all four lights have to fail.
+          - name: broken-speed
+            grep: "faces at .*: fire"
+            options: "--retries=0 --repeat-each=3"
+            file: node_modules/@nerima-games/mc-render/dist/domain/chunk-shader.js
+            edit: "s/const FIRE_FRAMES_PER_SECOND = 2;/const FIRE_FRAMES_PER_SECOND = 13;/"
+          # Every block flashes: all four lights have to fail.
+          - name: broken-flash
+            grep: "faces at .*: fire"
+            options: "--retries=0 --repeat-each=3"
+            file: node_modules/@nerima-games/mc-render/dist/domain/chunk-shader.js
+            edit: 's/mix\(texel\.rgb \* shade,/mix(texel.rgb * shade * (0.5 + 0.5 * step(0.5, fract(\$\{CHUNK_SHADER_UNIFORMS.time\} * 7.3))),/'
+          # The flame is not drawn: every face has to count as not visible.
+          - name: broken-invisible
+            grep: "faces at noon: fire"
+            options: "--retries=0 --repeat-each=3"
+            file: node_modules/@nerima-games/mc-render/dist/domain/chunk-shader.js
+            edit: 's/float tile = floor\(vTileIndex \+ 0\.5\);/float tile = floor(vTileIndex + 0.5); if (tile > \$\{Math.min(...ANIMATED_TEXTURE_FRAMES.fire.fire)\}.0 - 0.5 \&\& tile < \$\{Math.max(...ANIMATED_TEXTURE_FRAMES.fire.fire)\}.0 + 0.5) discard;/'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - name: Break or change the product
+        if: matrix.file != ''
+        env:
+          FILE: ${{ matrix.file }}
+          EDIT: ${{ matrix.edit }}
+        shell: bash
+        run: |
+          cp --dereference "$FILE" /tmp/before
+          perl -0pe "$EDIT" /tmp/before > /tmp/after
+          if cmp --silent /tmp/before /tmp/after; then echo "::error::the edit changed nothing"; exit 1; fi
+          rm "$FILE"
+          cp /tmp/after "$FILE"
+          diff /tmp/before /tmp/after || true
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Run
+        env:
+          GREP: ${{ matrix.grep }}
+          OPTIONS: ${{ matrix.options }}
+        shell: bash
+        run: |
+          read -ra options <<< "$OPTIONS"
+          pnpm exec playwright test --config playwright.catalog.config.ts --trace on "${options[@]}" --grep "$GREP"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: probe-${{ matrix.name }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 3
+
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -p tsconfig.test.json --pretty false
