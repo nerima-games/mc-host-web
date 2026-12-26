@@ -4,6 +4,7 @@ import { PNG } from 'pngjs'
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
 import { observeBoot } from '../helpers/boot-observation'
 import { preserveObservedFrames, recordObservedFrame, unfreezeObservedFrames } from '../helpers/frame-observation'
+import { chooseGraphics } from '../helpers/graphics'
 import { callQa } from '../helpers/qa'
 import { freezeScreen } from '../helpers/screens'
 import { startGameSession } from '../helpers/session'
@@ -75,6 +76,7 @@ test('outlines the block under the crosshair and nothing else', { tag: '@audit:R
 test('the cracks grow while the block is mined and leave when the mining stops', { tag: '@audit:RN4/break-cracks' }, async ({ page }, testInfo) => {
   await observeBoot(page)
   await preserveObservedFrames(page)
+  if (process.env['OBSERVE_FIXED_GRAPHICS'] === '1') await chooseGraphics(page, { quality: 'low', adaptive: false })
   await startGameSession(page, `cracks-${crypto.randomUUID()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await faceBlock(page, 'end_stone')

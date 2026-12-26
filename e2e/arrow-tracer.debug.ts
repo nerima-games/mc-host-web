@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test'
 import type { HitFeedbackSnapshot } from '../apps/web/tick/hit-feedback'
 import { test } from './catalog/cases/measured'
 import { preserveObservedFrames, recordObservedFrame } from './helpers/frame-observation'
+import { chooseGraphics } from './helpers/graphics'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { freezeScreen, lockOnCanvas, startWorld } from './helpers/screens'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
@@ -69,6 +70,7 @@ const countLinePixels = (page: Page, withTracer: Buffer, without: Buffer): Promi
 test('a player standing still sees the line of the arrow they shot', { tag: '@ledger:combat/hit-feedback' }, async ({ page }, testInfo) => {
   page.on('console', (message) => { if (message.text().startsWith('ARROW_OBSERVATION ')) console.log(message.text()) })
   await preserveObservedFrames(page)
+  if (process.env['OBSERVE_FIXED_GRAPHICS'] === '1') await chooseGraphics(page, { quality: 'low', adaptive: false })
   await startWorld(page)
   await callQa(page, 'gameplay.seedBowProjectileEncounter')
   await waitForSimulationProgress(

@@ -23,6 +23,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
       - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-webgl --project=webkit-debug --project=chromium-webgl --project=chromium-debug --repeat-each=2 --grep "a player standing still sees the line|the cracks grow while the block" e2e/arrow-tracer.debug.ts e2e/audit/RN4-block-outline.e2e.ts
+        env:
+          MATRIX_OUTPUT: test-results/adaptive
+      - if: always()
+        run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-webgl --project=webkit-debug --project=chromium-webgl --project=chromium-debug --repeat-each=2 --grep "a player standing still sees the line|the cracks grow while the block" e2e/arrow-tracer.debug.ts e2e/audit/RN4-block-outline.e2e.ts
+        env:
+          MATRIX_OUTPUT: test-results/fixed
+          OBSERVE_FIXED_GRAPHICS: "1"
       - if: always()
         run: pnpm typecheck
       - if: always()

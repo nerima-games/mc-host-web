@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises'
+
 import type { Page, TestInfo } from '@playwright/test'
 
 export const unfreezeObservedFrames = async (page: Page): Promise<void> => {
@@ -42,8 +44,12 @@ export const recordObservedFrame = async (page: Page, testInfo: TestInfo, label:
   const screen = await page.screenshot({ ...(clip === undefined ? {} : { clip }), style: 'body *:not(#game-canvas):not(:has(#game-canvas)) { visibility: hidden !important; }' })
   const afterFrames = await page.locator('body').getAttribute('data-frames')
   console.log(`FRAME_OBSERVATION ${label} ${JSON.stringify({ ...metadata, afterFrames })}`)
-  await testInfo.attach(`${label}-buffer`, { body: Buffer.from(data, 'base64'), contentType: 'image/png' })
-  await testInfo.attach(`${label}-screen`, { body: screen, contentType: 'image/png' })
+  const bufferPath = testInfo.outputPath(`${label}-buffer.png`)
+  const screenPath = testInfo.outputPath(`${label}-screen.png`)
+  await writeFile(bufferPath, Buffer.from(data, 'base64'))
+  await writeFile(screenPath, screen)
+  await testInfo.attach(`${label}-buffer`, { path: bufferPath, contentType: 'image/png' })
+  await testInfo.attach(`${label}-screen`, { path: screenPath, contentType: 'image/png' })
   if (metadata.frames === null || metadata.frames !== afterFrames) throw new Error(`frame changed during ${label} capture`)
   if (expectedCrack === 'zero' && metadata.crack !== '0') throw new Error(`crack stage changed during ${label} capture`)
   if (expectedCrack === 'active' && !(Number(metadata.crack) >= 6)) throw new Error(`crack stage changed during ${label} capture`)
