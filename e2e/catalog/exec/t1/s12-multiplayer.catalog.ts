@@ -5,7 +5,7 @@ import { ensurePointerLock, walkTo } from '../../../drivers/navigate'
 import { stopServer } from '../../../helpers/multiplayer-server'
 import { autoStartSessions } from '../../../helpers/session'
 import { annotateQaStateChanges, test } from '../../cases/measured'
-import { playerBehindBlock, playerCombat } from './s12-pvp'
+import { mobInFrontOfPlayer, playerBehindBlock, playerCombat } from './s12-pvp'
 import {
   advance, blockSeen, floor, itemsOf, joined, press, seenPlayer, snapshot, timeOf, withServer, Y, type Player,
 } from './s12-multiplayer-server'
@@ -235,6 +235,10 @@ test('I-09 one player can hurt another', { tag: ['@catalog:t1/I-09'] }, async ({
 
 test('I-09 a solid block shields a player', { tag: ['@catalog:t1/I-09'] }, async ({ browser }) => {
   await playerBehindBlock(browser)
+})
+
+test('I-09 a mob in front of a player takes one attack', { tag: ['@catalog:t1/I-09'] }, async ({ browser }) => {
+  await mobInFrontOfPlayer(browser)
 })
 
 test('Y-06 losing the server leaves a way back to the title', { tag: ['@catalog:t1/Y-06'] }, async ({ browser }) => {
