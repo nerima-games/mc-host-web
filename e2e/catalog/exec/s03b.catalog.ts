@@ -13,7 +13,7 @@ import { Option, Result } from 'effect'
 
 import { centreOf } from '../../drivers/exec/screen.ts'
 import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
-import { callQaWithFrames } from '../../helpers/qa'
+import { callQa } from '../../helpers/qa'
 import { test } from '../cases/measured.ts'
 import { openSave } from './sky-scene'
 
@@ -29,6 +29,8 @@ type Gesture = (typeof GESTURES)[number]
 
 type Stack = { readonly item: string; readonly count?: number } | null | undefined
 type Snapshot = {
+  /** Only a tick moves this clock. */
+  readonly environmentalContact: { readonly simulationElapsedSecs: number }
   readonly inventory: { readonly slots: ReadonlyArray<Stack>; readonly equipment: Readonly<Record<string, Stack>> }
   readonly containerStorage: { readonly containers: ReadonlyArray<{ readonly slots: ReadonlyArray<Stack> }> }
   readonly chestUi: { readonly selectedSlot: unknown }
@@ -167,13 +169,18 @@ const sourceSelector = (container: Container, slot: number): string => {
 }
 
 /**
- * A key takes effect inside a frame, and a snapshot can be served between two frames. The frame
- * that is running now may have read the keys already, so the next one has to finish as well.
+ * A key takes effect in a 20 Hz tick, and most drawn frames run none. A snapshot is served between
+ * two frames, so the first tick after it has read every key pressed before it.
  */
 const settledSnapshot = async (page: Page): Promise<Snapshot> => {
-  const { frames } = await callQaWithFrames<Snapshot>(page, 'gameplay.snapshot')
-  const { value } = await callQaWithFrames<Snapshot>(page, 'gameplay.snapshot', null, frames + 1)
-  return value
+  const read = (): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
+  const pressed = await read()
+  let settled = pressed
+  await expect.poll(async () => {
+    settled = await read()
+    return settled.environmentalContact.simulationElapsedSecs
+  }, { intervals: [25] }).toBeGreaterThan(pressed.environmentalContact.simulationElapsedSecs)
+  return settled
 }
 
 const countIn = (stacks: ReadonlyArray<Stack>, item: ItemType): number =>
