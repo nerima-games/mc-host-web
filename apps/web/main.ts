@@ -331,6 +331,7 @@ import {
 import {
   makePlatformAdapters,
 } from './platform-adapters'
+import type { HeldWorldLock } from './world-lock'
 import { createHostPerspective } from './perspective-camera'
 import { createHostHeldItemUse } from './tick/held-item-use'
 import { startEating } from './tick/eating'
@@ -417,7 +418,7 @@ const INVENTORY_PRESENTATIONS = {
 const bootGame = async (
   route: SessionRoute,
   storage: HostStorage,
-  releaseWorld: () => void,
+  releaseWorld: HeldWorldLock,
 ): Promise<void> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
@@ -477,7 +478,10 @@ const bootGame = async (
       ? retrySettingsWrites({ settingsWrites, runStorage, storageContext, getPlayerSettingsWrites: () => playerSettingsWrites })
       : drainSettingsWrites(settingsWrites),
     exportWorld: () => exportWorld(),
-    leave: () => { discardJournal(); window.location.assign('./') },
+    leave: (withoutSaving) => {
+      if (withoutSaving || releaseWorld.held()) discardJournal()
+      window.location.assign('./')
+    },
     schedule: (callback, delay) => window.setTimeout(callback, delay),
     cancel: (timer) => window.clearTimeout(timer),
   })
@@ -587,6 +591,7 @@ const bootGame = async (
   startup.watchContextLoss(canvas)
   const adapters = await makePlatformAdapters({
     storage,
+    worldLockHeld: releaseWorld.held,
     route,
     canvas,
     touchControls,
@@ -919,6 +924,7 @@ const bootGame = async (
     loadedSession: Option.isSome(loadedSession),
     journalStorage: () => window.localStorage,
     journalPersistent: storage.kind !== 'memory',
+    worldLockHeld: releaseWorld.held,
     journalEnabled: () => storage.kind !== 'memory' && !savingSuspended && !startup.crashed(),
     finishFrame: () => finishBrowserFrame?.(),
     superseded: worldVisit.superseded,

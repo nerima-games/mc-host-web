@@ -32,6 +32,19 @@ const journal = (revision: string, marker: number, follows: ReadonlyArray<string
 })
 
 describe('unload journal', () => {
+  it('retains malformed journals without a world lock', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      local.setItem('tsumiki-lands:unload-journal:world', '{')
+      await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => false).pipe(Effect.provideService(StoragePort, storage)))
+      expect(local.getItem('tsumiki-lands:unload-journal:world')).toBe('{')
+    } finally {
+      warning.mockRestore()
+    }
+  })
+
   it('retains a replacement written while an unlocked adoption is in progress', async () => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
@@ -45,7 +58,7 @@ describe('unload journal', () => {
       }),
     }
     writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', false).pipe(Effect.provideService(StoragePort, concurrent)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => false).pipe(Effect.provideService(StoragePort, concurrent)))
     expect(local.getItem('tsumiki-lands:unload-journal:world')).toBe(JSON.stringify(replacement))
   })
 
@@ -53,14 +66,14 @@ describe('unload journal', () => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
     writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', false).pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => false).pipe(Effect.provideService(StoragePort, storage)))
     expect(local.length).toBe(1)
     const commitBatch = vi.spyOn(storage, 'commitBatch')
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', false).pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => false).pipe(Effect.provideService(StoragePort, storage)))
     expect(commitBatch).not.toHaveBeenCalled()
     commitBatch.mockRestore()
     await Effect.runPromise(saveSession(snapshot('later', 3)).pipe(Effect.provideService(StoragePort, storage)))
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', false).pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => false).pipe(Effect.provideService(StoragePort, storage)))
     const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
     expect(opened.head.revision).toBe('later')
     expect(opened.head.state.seed).toBe(3)
@@ -73,7 +86,7 @@ describe('unload journal', () => {
     expect(writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))).toBe(true)
     expect(Effect.runSync(unloadJournalSessions(() => local))).toEqual(['world'])
 
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
     const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
     const chunks = await Effect.runPromise(loadSessionChunks(opened.head).pipe(Effect.provideService(StoragePort, storage)))
     expect(opened.head.revision).toBe('journal-1')
@@ -87,7 +100,7 @@ describe('unload journal', () => {
     const storage = await Effect.runPromise(makeInMemoryStorage)
     await Effect.runPromise(saveSession(snapshot('newer', 3)).pipe(Effect.provideService(StoragePort, storage)))
     writeUnloadJournal(() => local, 'world', journal('journal-1', 2, ['older']))
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
     const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
     expect(opened.head.revision).toBe('newer')
     expect(opened.head.state.seed).toBe(3)
@@ -101,7 +114,7 @@ describe('unload journal', () => {
     const unchanged = { ...snapshot('journal-1', 1), chunks: [] }
     const sealed = Effect.runSync(sealSessionJournal(unchanged))
     writeUnloadJournal(() => local, 'world', { version: 1, revision: 'journal-1', follows: ['base'], ...sealed })
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
     const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
     expect(opened.head.revision).toBe('journal-1')
     const chunks = await Effect.runPromise(loadSessionChunks(opened.head).pipe(Effect.provideService(StoragePort, storage)))
@@ -116,7 +129,7 @@ describe('unload journal', () => {
     if (inFlightFinishes) {
       await Effect.runPromise(saveSession(snapshot('inflight', 2)).pipe(Effect.provideService(StoragePort, storage)))
     }
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
     const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
     const chunks = await Effect.runPromise(loadSessionChunks(opened.head).pipe(Effect.provideService(StoragePort, storage)))
     expect(opened.head.revision).toBe('journal-1')
@@ -131,7 +144,7 @@ describe('unload journal', () => {
     writeUnloadJournal(() => local, 'world', { ...current,
       head: { ...current.head, version: SaveFormatVersion(current.head.version + 1) },
     })
-    await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage))))
+    await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage))))
       .rejects.toMatchObject({ _tag: 'SessionIncompatibleError', reason: 'future-version' })
     expect(local.length).toBe(1)
   })
@@ -152,11 +165,11 @@ describe('unload journal', () => {
     const failure = new StorageError({ operation: 'commitBatch', cause: 'injected failure' })
     const broken = { ...storage, commitBatch: () => Effect.fail(failure) }
     writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
-    await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, broken))))
+    await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, broken))))
       .rejects.toMatchObject({ _tag: 'StorageError' })
     expect(local.length).toBe(1)
     expect(Option.isNone(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))).toBe(true)
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
     expect(Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage)))).head.state.seed).toBe(2)
   })
 
@@ -166,10 +179,10 @@ describe('unload journal', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       local.setItem('tsumiki-lands:unload-journal:world', '{')
-      await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+      await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
       expect(local.length).toBe(0)
       local.setItem('tsumiki-lands:unload-journal:world', JSON.stringify({ version: 2 }))
-      await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage))))
+      await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage))))
         .rejects.toMatchObject({ _tag: 'SessionIncompatibleError', reason: 'future-version' })
       expect(local.length).toBe(1)
     } finally {

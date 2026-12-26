@@ -83,6 +83,7 @@ export const unloadJournalSessions = (storage: JournalStorage): Effect.Effect<Re
 export const adoptUnloadJournal = (
   storage: JournalStorage,
   sessionId: string,
+  worldLockHeld: () => boolean,
 ): Effect.Effect<void, SessionPersistenceError, StoragePort> => Effect.gen(function* () {
   const raw = yield* Effect.try({ try: () => storage().getItem(PREFIX + sessionId), catch: storageFailure })
   if (raw === null) return
@@ -96,25 +97,25 @@ export const adoptUnloadJournal = (
   }
   const checked = Schema.decodeUnknownResult(JournalSchema)(parsed)
   if (Result.isFailure(checked)) {
-    console.warn('[mc-compose] invalid unload journal discarded')
-    if (!removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove invalid journal'))
+    console.warn('[mc-compose] invalid unload journal')
+    if (worldLockHeld() && !removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove invalid journal'))
     return
   }
   const journal = checked.success
   const decoded = yield* Effect.result(decodeSessionJournal(sessionId, journal.revision, journal))
   if (Result.isFailure(decoded)) {
     if (decoded.failure instanceof SessionIncompatibleError) return yield* Effect.fail(decoded.failure)
-    console.warn('[mc-compose] unreadable unload journal discarded', decoded.failure)
-    if (!removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove invalid journal'))
+    console.warn('[mc-compose] unreadable unload journal', decoded.failure)
+    if (worldLockHeld() && !removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove invalid journal'))
     return
   }
   const outcome = yield* adoptSessionChanges(decoded.success, journal.follows)
-  if (outcome === 'damaged') console.warn('[mc-compose] unload journal discarded because the live save is damaged')
+  if (outcome === 'damaged') console.warn('[mc-compose] unload journal could not be adopted because the live save is damaged')
   if (outcome === 'adopted' || outcome === 'already-adopted') {
     const record = yield* loadWorldIndexEntry(WorldId(sessionId)).pipe(
       Effect.catchTag('SaveDecodeError', () => Effect.succeed(Option.none())),
     )
     if (Option.isNone(record)) yield* createWorldRecord({ sessionId, metadata: decoded.success.metadata, now: Date.now() })
   }
-  if (!removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove adopted journal'))
+  if (worldLockHeld() && !removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove adopted journal'))
 })

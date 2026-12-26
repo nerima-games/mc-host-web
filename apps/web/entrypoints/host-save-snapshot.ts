@@ -71,6 +71,7 @@ export const createHostSessionSave = (context: {
   readonly loadedSession: boolean
   readonly journalStorage: JournalStorage
   readonly journalPersistent: boolean
+  readonly worldLockHeld: () => boolean
   readonly journalEnabled: () => boolean
   readonly finishFrame: () => void
   readonly quit: Pick<HostQuit, 'progress' | 'saving'>
@@ -123,7 +124,7 @@ export const createHostSessionSave = (context: {
       const revision = await publish(state.state, captured, state.revision)
       follows.clear()
       follows.add(revision)
-      if (context.journalPersistent) removeSupersededJournal(context.journalStorage, context.sessionId, revision)
+      if (context.journalPersistent && context.worldLockHeld()) removeSupersededJournal(context.journalStorage, context.sessionId, revision)
     },
     sweep: () => context.runStorage(Effect.provide(sweepSessionRecords(context.sessionId), context.storageContext)),
     onPublished: (generation) => {

@@ -56,6 +56,7 @@ describe('saving from the quit screen', () => {
       loadedSession: false,
       journalStorage: () => { throw new Error('journal is not used') },
       journalPersistent: false,
+      worldLockHeld: () => false,
       journalEnabled: () => false,
       finishFrame: () => {},
       superseded: () => false,

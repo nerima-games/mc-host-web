@@ -214,9 +214,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     try {
       const journals = await Effect.runPromise(unloadJournalSessions(() => window.localStorage))
       for (const sessionId of journals) {
-        await withClosedWorld(locks, sessionId, async () => {
+        await withClosedWorld(locks, sessionId, async (worldLockHeld) => {
           try {
-            await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => window.localStorage, sessionId), storageContext))
+            await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => window.localStorage, sessionId, () => worldLockHeld), storageContext))
           } catch (error: unknown) {
             console.warn('[mc-compose] the unload journal could not be adopted', error)
           }

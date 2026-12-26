@@ -29,6 +29,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 const openWorld = () => makePlatformAdapters({
   storage: { kind: 'indexeddb', factory: {} as IDBFactory },
+  worldLockHeld: () => true,
   route: { kind: 'load', sessionId: 'world' },
   canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
   touchControls: [],

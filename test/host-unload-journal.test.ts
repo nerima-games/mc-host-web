@@ -67,7 +67,7 @@ const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boo
     loadedSession: options.checkpoint === true,
     journalStorage: () => local,
     journalPersistent: options.memory !== true,
-    worldLockHeld: options.worldLockHeld ?? true,
+    worldLockHeld: () => options.worldLockHeld ?? true,
     journalEnabled: () => enabled && options.memory !== true,
     finishFrame,
     quit: { progress: () => {}, saving: () => false },

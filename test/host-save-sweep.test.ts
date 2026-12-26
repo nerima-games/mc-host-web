@@ -43,6 +43,7 @@ describe('the save the host builds', () => {
         loadedSession: true,
         journalStorage: () => { throw new Error('journal is not used') },
         journalPersistent: false,
+        worldLockHeld: () => false,
         journalEnabled: () => false,
         finishFrame: () => {},
         superseded: () => superseded,
