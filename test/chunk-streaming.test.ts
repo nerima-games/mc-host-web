@@ -76,6 +76,12 @@ const chunkContext = (events: Array<string>): ChunkStreamingContext => ({
 })
 
 describe('chunk streaming', () => {
+  it('orders columns by distance and then coordinates', () => {
+    expect(desiredChunksAround(1, 0, 0).map(chunkKeyOf)).toEqual([
+      '0,0', '-1,0', '0,-1', '0,1', '1,0', '-1,-1', '-1,1', '1,-1', '1,1',
+    ])
+  })
+
   it('applies radius changes independently across dimensions', async () => {
     const events: string[] = []
     let radius = 0
@@ -136,6 +142,31 @@ describe('chunk streaming', () => {
     expect(await Effect.runPromise(streaming.streamAround(context, 0, 0, 4))).toEqual({ done: 8, total: 9 })
     expect(await Effect.runPromise(streaming.streamAround(context, 0, 0, 4))).toEqual({ done: 9, total: 9 })
     expect(context.streamLoaded.size).toBe(9)
+  })
+
+  it('loads the immediate neighbourhood before limiting distant columns to four per frame', async () => {
+    const context = chunkContext([])
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => 16,
+      activeSeed: 71,
+      loadChunk: (current, coord) => Effect.asVoid(current.chunkStore.load(coord)),
+      canvas: { setAttribute: () => {} },
+      coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
+        world: WorldId('chunk-frame-limit'), owners: gameplayOwnerRegistrations(),
+      })),
+      villagerResidents: new Map(),
+      saveCoordinator: { retainChunk: () => {} },
+      getMarkSessionDirty: () => () => {}, markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0, setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0, setChunksDropped: () => {},
+    })
+    await Effect.runPromise(streaming.streamAround(context, 0, 0, undefined, 1))
+    expect(context.streamLoaded.size).toBe(9)
+    for (let frame = 0; frame < 3; frame += 1) {
+      const before = context.streamLoaded.size
+      await Effect.runPromise(streaming.streamAround(context, 0, 0, 4))
+      expect(context.streamLoaded.size - before).toBe(4)
+    }
   })
 
   it('counts and notifies partial publication once when a later chunk fails and is retried', async () => {
