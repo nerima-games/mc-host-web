@@ -16,6 +16,7 @@ const setup = (overrides: { readonly request?: () => unknown; readonly modalOpen
     pointer,
     uiModalOpen: () => overrides.modalOpen === true,
     unlockAudio,
+    beginCaptureClick: () => undefined,
   })
   return { canvas, pointer, unlockAudio, click }
 }

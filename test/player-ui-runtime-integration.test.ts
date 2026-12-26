@@ -704,6 +704,16 @@ describe('player damage armour mitigation', () => {
     ])
   })
 
+  // Diamond armour is 20 armour points with 8 toughness: 10 damage becomes
+  // 10 * (1 - (20 - 4 * 10 / 16) / 25) = 3, and would be 4 without the toughness.
+  it('counts the toughness of diamond armour against a heavy hit', () => {
+    const { harness, health } = makeDamageHarness(emptyStatusEffectState(), DIAMOND_ARMOUR)
+
+    harness.runtime.applyPlayerDamage({ amount: 10, cause: 'projectile' })
+
+    expect(20 - health()).toBeCloseTo(3, 10)
+  })
+
   it('subtracts already armour-mitigated damage without reducing or wearing it again', () => {
     const { harness, damageAt, health } = makeDamageHarness()
 

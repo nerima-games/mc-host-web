@@ -80,7 +80,7 @@ import {
   meleeDamageForItem,
   meleeDamageWithEnchantments,
   EYE_LEVEL_OFFSET,
-  applyArmorToDamage,
+  armorDamageWithEnchantments,
   armorPointsForEquipment,
   armorToughnessForEquipment,
   armorDurabilityWearFromPreMitigationDamage,
@@ -1696,11 +1696,11 @@ export const createPlayerUiRuntime = (
     })
     const armoredDamage = mitigation === 'mitigated'
       ? damage
-      : applyArmorToDamage(
+      : armorDamageWithEnchantments(
           damage,
           armorPointsForEquipment(equipment),
-          armorToughnessForEquipment(equipment),
           enchantedArmor,
+          armorToughnessForEquipment(equipment),
         )
     let reducedDamage = armoredDamage
     if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {
