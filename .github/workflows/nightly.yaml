@@ -254,7 +254,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium 
-      - run: pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 --trace=on --repeat-each=10 --grep "mining: (poppy|red_mushroom) |efficiency 4: (dirt|sand) " e2e/catalog/exec/s02a.catalog.ts
+      - run: pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 --trace=on --repeat-each=10 --grep "mining. (poppy|red_mushroom) |efficiency 4. (dirt|sand) " e2e/catalog/exec/s02a.catalog.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
