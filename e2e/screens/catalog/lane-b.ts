@@ -8,7 +8,7 @@ import { E2E_MULTIPLAYER_PORT, E2E_MULTIPLAYER_URL } from '../../../playwright.c
 import { claimsFor, joinOverSocket, startServer, stopServer } from '../../helpers/multiplayer-server'
 import { callQa } from '../../helpers/qa'
 import { freezeScreen, lockOnCanvas, startWorld, useTargetedBlock, type CanvasPoint } from '../../helpers/screens'
-import { E2E_SESSION_ID } from '../../helpers/session'
+import { E2E_SESSION_ID, startGameSession } from '../../helpers/session'
 import { observeAt } from '../../helpers/world'
 import type { ScreenEntry } from '../catalog'
 
@@ -182,6 +182,21 @@ const entry = (
 })
 
 export const LANE_B: readonly ScreenEntry[] = [
+  {
+    screen: 'S05',
+    state: 'default',
+    title: 'S05 First steps · default',
+    board: { png: 'docs/ux/design/png/S05-FirstSteps.png', tweaks: {} },
+    spec: 'docs/ux/20-screens-play.md#S05',
+    how: 'Start a new survival session.',
+    world: 'hidden',
+    root: '[data-mx-ui="S05"]',
+    arrange: async (page) => {
+      await startGameSession(page)
+      await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden(WAIT)
+      await freezeOn(page, '[data-mx-ui="S05"]')
+    },
+  },
   entry('S18', 'sleeping', 'S18-Sleep', 'Use a bed during a storm.', async (page) => {
     await useBed(page, 'storm')
     await freezeOn(page, state('S18', 'sleeping'))

@@ -4,11 +4,18 @@ import { SCREEN_CATALOG } from '../e2e/screens/catalog'
 
 const WORLD_DRAWN = new Set(['S32/map', 'S32/compass', 'S32/clock', 'S32/spyglass', 'S34/love'])
 // mx-ui 0.15.0 writes data-screen-state for only some of these screens, or none, so the catalog names their root.
-const ATTRIBUTE_MISMATCH_SCREENS = new Set(['S02', 'S03', 'S04', 'S06', 'S11', 'S13', 'S20', 'S25', 'S28'])
+const ATTRIBUTE_MISMATCH_SCREENS = new Set(['S02', 'S03', 'S04', 'S05', 'S06', 'S11', 'S13', 'S20', 'S25', 'S28'])
 
 const keyOf = (entry: (typeof SCREEN_CATALOG)[number]): string => `${entry.screen}/${entry.state}`
 
 describe('screen catalog', () => {
+  it('captures the first steps guide', () => {
+    expect(SCREEN_CATALOG.find((entry) => keyOf(entry) === 'S05/default')).toMatchObject({
+      root: '[data-mx-ui="S05"]',
+      board: { png: 'docs/ux/design/png/S05-FirstSteps.png' },
+    })
+  })
+
   it('names each screen state once', () => {
     const keys = SCREEN_CATALOG.map(keyOf)
     expect(keys.length).toBeGreaterThan(0)
