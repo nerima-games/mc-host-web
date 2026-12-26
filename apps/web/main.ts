@@ -1173,7 +1173,7 @@ const bootGame = async (
   } = multiplayerConnection
   let authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
   const multiplayerEntities = new Map<string, AuthoritativeEntityState>()
-  const thrownDrops = new Set<string>()
+  const thrownDrops = new Map<string, number>()
   type MultiplayerInventorySelection = Readonly<{
     source: number
     remaining: number
@@ -1295,6 +1295,7 @@ const bootGame = async (
     },
     services: {
       deferToFrameBoundary,
+      ticksTotal: () => hostFrame.ticksTotal.get(),
       world,
       updatePlayerStorage,
       gameplayState,

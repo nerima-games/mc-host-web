@@ -103,7 +103,7 @@ export type H5bPostFrameContext = {
     readonly amount: number
   }) => void
   readonly multiplayerEntities: ReadonlyMap<string, import('@nerima-games/mx-multiplayer').AuthoritativeEntityState>
-  readonly thrownDrops: Set<string>
+  readonly thrownDrops: ReadonlyMap<string, number>
   readonly dimensionContexts: Map<import('../session-persistence').SessionState['dimension'], import('../chunk-streaming').DimensionChunkContext>
   readonly pendingBlockBreakConfirmations: Array<{
     readonly dimension: import('../session-persistence').SessionState['dimension']

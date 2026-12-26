@@ -1126,16 +1126,17 @@ describe('multiplayer item throws and vehicle commands', () => {
     expect(sent()).toEqual([dropItem(1), { _tag: 'select-slot', slot: 4 }, dropItem(1)])
   })
 
-  it('remembers only the drop its own throw made, until the drop is gone', async () => {
+  it('holds back only the drop its own throw made, for 40 ticks or until the drop is gone', async () => {
     const { harness, stock, accept, spawnDrop } = await setup()
     const { thrownDrops } = harness.context.state
+    vi.spyOn(harness.context.services, 'ticksTotal').mockReturnValue(7)
     spawnDrop('mined', 2)
     harness.client.sendItemThrow(0, 'one')
     accept('inventory', 1, 3)
     stock(3, 4)
     spawnDrop('thrown', 3)
     spawnDrop('later', 4)
-    expect([...thrownDrops]).toEqual(['thrown'])
+    expect([...thrownDrops]).toEqual([['thrown', 47]])
 
     harness.deliver({ _tag: 'EntityDespawnDelta', revision: 5, world: OVERWORLD, entityId: EntityId.make('thrown') })
     expect(thrownDrops.size).toBe(0)

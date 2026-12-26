@@ -229,7 +229,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       furnaceStatus: '',
       authoritativeLightning: undefined,
       multiplayerEntities: new Map(),
-      thrownDrops: new Set(),
+      thrownDrops: new Map(),
       multiplayerInventorySelection: null,
       queuedPlayerDamages: [],
       pendingCrafting: null,
@@ -246,6 +246,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     },
     services: {
       deferToFrameBoundary: (work) => work(),
+      ticksTotal: () => 0,
       world,
       updatePlayerStorage: createPlayerStorageUpdate(world.inventory),
       gameplayState,

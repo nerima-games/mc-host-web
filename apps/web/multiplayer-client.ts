@@ -85,6 +85,7 @@ import {
   type MobBehaviour,
   type WeatherState,
 } from '@nerima-games/mx-gameplay'
+import { THROW_PICKUP_DELAY_TICKS } from './dropped-item-pickup'
 import { enchantedItemWithLevels, withEnchantments } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
@@ -289,8 +290,8 @@ export type MultiplayerClientContext = {
     furnaceStatus: string
     authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
     readonly multiplayerEntities: Map<string, AuthoritativeEntityState>
-    /** Ids of the drops the local player threw and has not walked away from. */
-    readonly thrownDrops: Set<string>
+    /** The drops the local player threw, with the first tick at which each may be picked up again. */
+    readonly thrownDrops: Map<string, number>
     multiplayerInventorySelection: MultiplayerInventorySelection | null
     queuedPlayerDamages: QueuedPlayerDamage[]
     pendingCrafting: { readonly commandId: string; readonly acceptedRevision: number | null } | null
@@ -312,6 +313,7 @@ export type MultiplayerClientContext = {
   readonly services: {
     /** Runs `work` at the next frame boundary, for DOM events that read the world. */
     readonly deferToFrameBoundary: (work: () => void) => void
+    readonly ticksTotal: () => number
     readonly world: Pick<OwnerBackedWorld, 'inventory' | 'vitals'>
     readonly updatePlayerStorage: UpdatePlayerStorage
     readonly gameplayState: GameplayFrameState
@@ -1887,7 +1889,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
       clientContext.state.multiplayerEntities.clear()
       for (const entity of message.entities ?? []) clientContext.state.multiplayerEntities.set(entity.entityId, entity)
-      for (const id of clientContext.state.thrownDrops) {
+      for (const id of clientContext.state.thrownDrops.keys()) {
         if (!clientContext.state.multiplayerEntities.has(id)) clientContext.state.thrownDrops.delete(id)
       }
       for (const vehicle of decoded.vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
@@ -1982,7 +1984,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             message._tag === 'EntitySpawnDelta'
             && message.entity._tag === 'item-drop'
             && message.revision === acceptedThrowRevision
-          ) clientContext.state.thrownDrops.add(message.entity.entityId)
+          ) clientContext.state.thrownDrops.set(message.entity.entityId, clientContext.services.ticksTotal() + THROW_PICKUP_DELAY_TICKS)
           for (const vehicle of vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
           return
         }

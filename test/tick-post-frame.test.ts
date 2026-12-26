@@ -286,7 +286,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     activeVillagerId: () => undefined,
     sendVitalsCommand: () => undefined,
     multiplayerEntities: new Map(),
-    thrownDrops: new Set(),
+    thrownDrops: new Map(),
     dimensionContexts: new Map(),
     pendingBlockBreakConfirmations: [],
     pendingMiningToolDamage: [],
@@ -1873,17 +1873,18 @@ describe('tick post-frame processing', () => {
           multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5bPostFrameContext['h5a']['multiplayer']>,
         },
         multiplayerEntities: new Map(entities.map((entity) => [entity.entityId, entity])),
-        thrownDrops: new Set<string>(),
+        thrownDrops: new Map<string, number>(),
         sendEntityCommand,
         sendItemThrow,
       }
       const step = (
         frame: Partial<H5aFrameInputResult> = {},
         overrides: Partial<H5bPostFrameContext> = {},
+        ticksTotal = 5,
       ) => runTickPostFrame({ ...context, ...overrides }, {
         frame: { ...harness.input, ...frame },
         movement: { ...inOverworldMovement(harness.movement), poseBeforeFrame: Effect.runSync(harness.context.h5a.world.player.pose) },
-        ticksTotal: 5,
+        ticksTotal,
       })
       return { harness, context, sendEntityCommand, sendItemThrow, step }
     }
@@ -1928,15 +1929,20 @@ describe('tick post-frame processing', () => {
       expect(Effect.runSync(context.h5a.world.entities.entities)).toEqual([])
     })
 
-    it('does not pick a thrown item back up until the player has walked away from it', async () => {
-      const { context, sendEntityCommand, step } = await online([])
-      context.thrownDrops.add('drop')
-      step({}, { multiplayerEntities: new Map([['drop', drop(0.5)]]) })
+    it('picks a thrown item back up once its delay has passed, without the player moving', async () => {
+      const { sendEntityCommand, step } = await online([drop(0.5)])
+      const thrownDrops = new Map([['drop', 45]])
+      step({}, { thrownDrops }, 5)
+      step({}, { thrownDrops }, 44)
       expect(sendEntityCommand).not.toHaveBeenCalled()
-      step({}, { multiplayerEntities: new Map([['drop', drop(2.5)]]) })
-      expect(sendEntityCommand).not.toHaveBeenCalled()
-      step({}, { multiplayerEntities: new Map([['drop', drop(0.5)]]) })
+      step({}, { thrownDrops }, 45)
       expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityPickupCommand', entityId: 'drop' }]])
+    })
+
+    it('leaves a thrown item out of reach after its delay', async () => {
+      const { sendEntityCommand, step } = await online([drop(2.5)])
+      step({}, { thrownDrops: new Map([['drop', 45]]) }, 45)
+      expect(sendEntityCommand).not.toHaveBeenCalled()
     })
   })
 
