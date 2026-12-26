@@ -42,7 +42,7 @@ export const reportFrameFailure = <A, E>(frame: Effect.Effect<A, E>, failBoot: H
     if (!Cause.hasInterruptsOnly(cause)) failBoot('a frame failed', Cause.squash(cause))
   })))
 
-export const startHostPreview = async (context: HostPreviewContext): Promise<() => Promise<void>> => {
+export const startHostPreview = async (context: HostPreviewContext): Promise<{ readonly stop: () => Promise<void>; readonly finishFrame: () => void }> => {
   const preview = Effect.runSync(makeBrowserPreview({
     container: context.container,
     canvas: context.canvas,
@@ -97,7 +97,10 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<() 
     }),
   }))
   const previewHandle = await Effect.runPromise(preview.start)
-  return () => { context.frameBoundary.close(); return Effect.runPromise(previewHandle.stop) }
+  return {
+    stop: () => { context.frameBoundary.close(); return Effect.runPromise(previewHandle.stop) },
+    finishFrame: previewHandle.finishFrame,
+  }
 }
 
 export const closeHostGameplayScope = (

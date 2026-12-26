@@ -56,6 +56,7 @@ export type BrowserPreviewHandle = {
   readonly canvas: HTMLCanvasElement
   readonly signal: AbortSignal
   readonly isRunning: Effect.Effect<boolean>
+  readonly finishFrame: () => void
   readonly stop: Effect.Effect<void, BrowserPreviewStopError>
 }
 
@@ -209,6 +210,7 @@ export const makeBrowserPreview = (
         canvas,
         signal: controller.signal,
         isRunning: Effect.sync(() => !stopped),
+        finishFrame: () => { activeFrame?.currentDispatcher.flush() },
         stop: mutex.withPermits(1)(Effect.gen(function* () {
           const active = yield* Ref.get(current)
           if (Option.isSome(active) && active.value.handle === handle) {

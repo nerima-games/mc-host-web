@@ -1,5 +1,5 @@
-import { Array as Arr, Option, Result } from 'effect'
-import { BlockAxis, type ChunkCoord } from '@nerima-games/mc-kernel'
+import { Array as Arr, Effect, Option, Result } from 'effect'
+import { BlockAxis, blockPosition, chunkCoordOfBlock, type ChunkCoord } from '@nerima-games/mc-kernel'
 import { bonusChestChunkSource, bonusChestPlan } from './bonus-chest'
 import { createChunkArchive, type ChunkArchive } from './chunk-archive'
 import {
@@ -146,8 +146,18 @@ export const initializeSessionWorld = async <
     })
   }
   const serverBlocks = createServerBlockOverlay()
-  const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    serverBlocks.over(dimension, makeSessionChunkSourceFor(dimension, archive.restore, sources[dimension]))
+  const chunkSourceFor = (dimension: Dimension): ChunkSource => {
+    const generated: ChunkSource = (coord) => Effect.map(sources[dimension](coord), (chunk) => {
+      const containsBonusChest = dimension === 'overworld' && Option.isSome(bonusChest)
+        && bonusChest.value.blocks.some(({ x, y, z }) => {
+          const at = chunkCoordOfBlock(blockPosition(x, y, z))
+          return at.cx === coord.cx && at.cz === coord.cz
+        })
+      if (!containsBonusChest) archive.noteGenerated(dimension, { ...chunk, blockStates: new Uint32Array(chunk.blocks.length) })
+      return chunk
+    })
+    return serverBlocks.over(dimension, makeSessionChunkSourceFor(dimension, archive.restore, generated))
+  }
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),

@@ -1942,6 +1942,7 @@ const bootGame = async (
   const { syncRenderedEntities, nearestVillagerForTrade } = playerSessionRuntime
 
   let stopBrowserPreview: (() => Promise<void>) | undefined
+  let finishBrowserFrame: (() => void) | undefined
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
   // loadingHold, flushHold and saveHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
@@ -2527,7 +2528,7 @@ const bootGame = async (
   })()
 
   Effect.runSync(multiplayerClientApi.applyServerMessages(worldHandshake.pending))
-  stopBrowserPreview = await startHostPreview({
+  const browserPreview = await startHostPreview({
     container: gameShell,
     canvas,
     frameBoundary,
@@ -2553,6 +2554,8 @@ const bootGame = async (
     disposeRuntime,
   })
   gameplayScopeOwner.relinquish()
+  stopBrowserPreview = browserPreview.stop
+  finishBrowserFrame = browserPreview.finishFrame
   startup.attachSession({
     save: requestFlush,
     stop: () => { void stopBrowserPreview?.() },
