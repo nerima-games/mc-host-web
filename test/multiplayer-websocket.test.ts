@@ -91,6 +91,80 @@ const makeAuthenticatedTransport = (
   )
 
 describe('browser websocket transport', () => {
+  it('accepts the frame length limit and closes and empties queues one character above it', async () => {
+    const socket = new SocketDouble()
+    const transport = await makeTransport(socket)
+    socket.emit('open', undefined)
+    socket.emit('message', { data: 'x'.repeat(1_048_576) })
+    expect(transport.state()).toBe('open')
+    socket.emit('message', { data: 'x'.repeat(1_048_577) })
+    expect(transport.state()).toBe('closed')
+    expect(socket.closes).toEqual([[4009, 'websocket frame limit exceeded']])
+    expect(await Effect.runPromise(Queue.clear(transport.inbound))).toEqual([])
+  })
+
+  it('limits the combined queue count and releases capacity when a queue is drained', async () => {
+    const socket = new SocketDouble()
+    const transport = await makeTransport(socket)
+    socket.emit('open', undefined)
+    const sleep = JSON.stringify({ _tag: 'SleepEvents', revision: 1, events: [] })
+    socket.emit('message', { data: sleep })
+    for (let i = 0; i < 1023; i++) socket.emit('message', { data: 'x' })
+    expect(transport.state()).toBe('open')
+    expect(await Effect.runPromise(Queue.clear(transport.sleepInbound))).toHaveLength(1)
+    socket.emit('message', { data: 'x' })
+    expect(transport.state()).toBe('open')
+    socket.emit('message', { data: 'x' })
+    expect(transport.state()).toBe('closed')
+    expect(await Effect.runPromise(Queue.clear(transport.inbound))).toEqual([])
+    expect(await Effect.runPromise(Queue.clear(transport.sleepInbound))).toEqual([])
+  })
+
+  it('limits queued frame lengths to eight MiB and frees length on removal', async () => {
+    const socket = new SocketDouble()
+    const transport = await makeTransport(socket)
+    socket.emit('open', undefined)
+    const frame = 'x'.repeat(1_048_576)
+    for (let i = 0; i < 8; i++) socket.emit('message', { data: frame })
+    expect(transport.state()).toBe('open')
+    expect(await Effect.runPromise(Queue.take(transport.inbound))).toBe(frame)
+    socket.emit('message', { data: frame })
+    expect(transport.state()).toBe('open')
+    socket.emit('message', { data: 'x' })
+    expect(transport.state()).toBe('closed')
+    expect(await Effect.runPromise(Queue.clear(transport.inbound))).toEqual([])
+  })
+
+  it('saves resume tokens at the limit and rejects longer tokens', async () => {
+    for (const length of [256, 257]) {
+      const socket = new SocketDouble()
+      const saved: Array<string> = []
+      const transport = await makeAuthenticatedTransport(socket, {
+        playerId: 'alice', loadToken: () => undefined, saveToken: (token) => saved.push(token),
+      })
+      socket.emit('open', undefined)
+      socket.emit('message', { data: 'queued' })
+      socket.emit('message', { data: JSON.stringify({ _tag: 'PlayerResumeAccepted', player: 'alice', token: 'x'.repeat(length) }) })
+      expect(transport.state()).toBe(length === 256 ? 'open' : 'closed')
+      expect(saved).toEqual(length === 256 ? ['x'.repeat(256)] : [])
+      expect(await Effect.runPromise(Queue.clear(transport.inbound))).toEqual(length === 256 ? ['queued'] : [])
+    }
+  })
+
+  it('does not save authentication after an oversized frame closes the connection', async () => {
+    const socket = new SocketDouble()
+    const saved: Array<string> = []
+    const transport = await makeAuthenticatedTransport(socket, {
+      playerId: 'alice', loadToken: () => undefined, saveToken: (token) => saved.push(token),
+    })
+    socket.emit('open', undefined)
+    socket.emit('message', { data: 'x'.repeat(1_048_577) })
+    socket.emit('message', { data: JSON.stringify({ _tag: 'PlayerResumeAccepted', player: 'alice', token: 'test' }) })
+    expect(transport.state()).toBe('closed')
+    expect(saved).toEqual([])
+    expect(await Effect.runPromise(Queue.clear(transport.inbound))).toEqual([])
+  })
+
   it('fails before open without buffering a frame', async () => {
     const socket = new SocketDouble()
     const transport = await makeTransport(socket)
