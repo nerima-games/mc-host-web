@@ -1,5 +1,7 @@
-import { BlockAxis, blockPosition, chunkCoordOfBlock, PositionAxis, position as worldPosition, blockTypeOfId } from '@nerima-games/mc-kernel'
+import { BlockAxis, blockPosition, chunkCoordOfBlock, PositionAxis, position as worldPosition, blockTypeOfId, type BlockRegistryResolutionFailure, type ChunkCoord, type Position } from '@nerima-games/mc-kernel'
 import { makeVehicleService, OccupantId, type Vehicle } from '@nerima-games/mc-sim'
+import { chunkKeyOf } from '@nerima-games/mc-render'
+import { CHUNK_HEIGHT } from '@nerima-games/mc-worldgen'
 import { cancelFishing, type FishingSession, type GameplayFrameState } from '@nerima-games/mx-gameplay'
 import { Effect, Ref, Result, type Brand } from 'effect'
 import type { DimensionChunkContext } from '../chunk-streaming'
@@ -9,6 +11,7 @@ import { respawnPlayer as respawnPlayerUi } from '../player-ui-h4a'
 import { initialPlayerSwimmingRuntimeState } from '../player-swimming-runtime'
 import { initialProjectileRuntimeState } from '../projectile-runtime'
 import type { SessionPosition, SessionState } from '../session-persistence'
+import { collisionBoxesOf, isSafePlace, nearestFloor, type Point } from '../standing-place'
 import { leaveSleep, validRespawnLocation, type BedRespawnLocation, type SleepRuntimeState } from '../sleep-runtime'
 import type { MutableState } from '../mutable-state'
 
@@ -46,6 +49,97 @@ type HostRespawnContext = {
   readonly renderPlayerUi: () => void
   readonly markSessionDirty: () => void
 }
+
+type RespawnPlaceContext = Pick<HostRespawnContext, 'respawnLocation' | 'getDimension' | 'initialSpawnPose' | 'initialSpawnDimension'>
+
+/** Saved respawn points sit on the corner of the bed's cell, where the body reaches into the cells beside it. */
+const centreOfCell = ({ x, y, z }: Point): Position =>
+  worldPosition(PositionAxis(Math.floor(x) + 0.5), PositionAxis(y), PositionAxis(Math.floor(z) + 0.5))
+
+const CELLS_AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
+/** https://minecraft.wiki/w/Bed: a player stands beside a bed on a floor up to two blocks below the bed's own. */
+const DEEPEST_STEP_BESIDE_BED = 2
+
+/**
+ * Reads the blocks around `centre`. An unloaded chunk says nothing about them, so it is loaded to judge.
+ * It is unloaded again because chunk streaming only releases chunks it loaded.
+ */
+const readAround = <Value>(chunkStore: DimensionChunkContext['chunkStore'], centre: Point, read: Effect.Effect<Value>): Value => {
+  const chunks = new Map<string, ChunkCoord>()
+  for (const [dx, dz] of [[0, 0], ...CELLS_AROUND] as const) {
+    const coord = chunkCoordOfBlock(blockPosition(
+      BlockAxis(Math.floor(centre.x) + dx), BlockAxis(Math.floor(centre.y)), BlockAxis(Math.floor(centre.z) + dz),
+    ))
+    chunks.set(chunkKeyOf(coord), coord)
+  }
+  const borrowed: Array<ChunkCoord> = []
+  return Effect.runSync(Effect.gen(function* () {
+    for (const coord of chunks.values()) {
+      if (yield* chunkStore.isLoaded(coord)) continue
+      yield* chunkStore.load(coord)
+      borrowed.push(coord)
+    }
+    return yield* read
+  }).pipe(Effect.ensuring(Effect.suspend(() =>
+    Effect.orDie(Effect.forEach(borrowed, (coord) => chunkStore.unload(coord), { discard: true })),
+  ))))
+}
+
+const standingPlaceAtBed = (
+  chunkStore: DimensionChunkContext['chunkStore'],
+  { position, bedPosition: bed }: BedRespawnLocation,
+): Effect.Effect<Position | undefined> => Effect.gen(function* () {
+  const boxes = collisionBoxesOf(chunkStore)
+  const above = centreOfCell(position)
+  if (yield* isSafePlace(chunkStore, boxes, above)) return above
+  for (const [dx, dz] of CELLS_AROUND) {
+    const [x, z] = [bed.x + dx, bed.z + dz]
+    if ((yield* boxes.read(x, bed.y, z)) !== null) continue
+    for (let y: number = bed.y; y >= bed.y - DEEPEST_STEP_BESIDE_BED; y -= 1) {
+      const beside = centreOfCell({ x, y, z })
+      if ((yield* boxes.read(x, y - 1, z)) !== null && (yield* isSafePlace(chunkStore, boxes, beside))) return beside
+    }
+  }
+  return undefined
+})
+
+/** The saved bed with the place to stand at it, or null when the bed is gone or has no safe place around it. */
+const usableBed = (context: RespawnPlaceContext): Result.Result<BedRespawnLocation | null, BlockRegistryResolutionFailure> => {
+  const saved = context.respawnLocation.get()
+  if (saved === null) return Result.succeed(null)
+  const { chunkStore } = context.getDimension(saved.dimension)
+  return readAround(chunkStore, saved.bedPosition, Effect.gen(function* () {
+    const usable = validRespawnLocation(saved, ({ bedPosition }) => {
+      const reading = Effect.runSync(chunkStore.getBlock(bedPosition))
+      return reading._tag === 'Block'
+        ? Result.map(blockTypeOfId(reading.block), (type) => type === 'bed')
+        : Result.succeed(false)
+    })
+    if (Result.isFailure(usable)) return Result.fail(usable.failure)
+    const position = usable.success === null ? undefined : yield* standingPlaceAtBed(chunkStore, usable.success)
+    return Result.succeed(position === undefined ? null : { ...saved, position })
+  }))
+}
+
+/** The world spawn, moved within its column when blocks or something harmful took its place. */
+const worldSpawnPlace = (context: RespawnPlaceContext): Position => {
+  const spawn = context.initialSpawnPose.feetPosition
+  const { chunkStore } = context.getDimension(context.initialSpawnDimension)
+  return readAround(chunkStore, spawn, Effect.gen(function* () {
+    const boxes = collisionBoxesOf(chunkStore)
+    if (yield* isSafePlace(chunkStore, boxes, spawn)) return spawn
+    const [x, z] = [Math.floor(spawn.x), Math.floor(spawn.z)]
+    const floorY = yield* nearestFloor((y) => Effect.gen(function* () {
+      return (yield* boxes.read(x, y, z)) !== null
+        && (yield* isSafePlace(chunkStore, boxes, centreOfCell({ x, y: y + 1, z })))
+    }), Math.floor(spawn.y), CHUNK_HEIGHT)
+    return floorY === undefined ? spawn : centreOfCell({ x, y: floorY + 1, z })
+  }))
+}
+
+/** Where the End's exit portal puts a player: at their bed, or at the world spawn without a usable one. */
+export const respawnFeetPosition = (context: RespawnPlaceContext): Result.Result<Position, BlockRegistryResolutionFailure> =>
+  Result.map(usableBed(context), (bed) => bed?.position ?? worldSpawnPlace(context))
 
 // A respawn is a UI action with no caller to return to; a failed bed check
 // leaves the player dead and is reported like a failed screenshot capture.
@@ -87,28 +181,13 @@ export const createHostRespawn = (context: HostRespawnContext): (() => void) => 
       Effect.runSync(Ref.set(context.gameplayState.mobDrops, []))
       context.observedMobDrops.splice(0)
     },
-    validRespawnLocation: () => validRespawnLocation(context.respawnLocation.get(), (location) => {
-      const { chunkStore } = context.getDimension(location.dimension)
-      const coord = chunkCoordOfBlock(location.bedPosition)
-      // An unloaded chunk says nothing about the bed, so load it to judge. It is
-      // unloaded again because chunk streaming only releases chunks it loaded.
-      const reading = Effect.runSync(Effect.gen(function* () {
-        const resident = yield* chunkStore.isLoaded(coord)
-        if (!resident) yield* chunkStore.load(coord)
-        const block = yield* chunkStore.getBlock(location.bedPosition)
-        if (!resident) yield* chunkStore.unload(coord)
-        return block
-      }))
-      return reading._tag === 'Block'
-        ? Result.map(blockTypeOfId(reading.block), (type) => type === 'bed')
-        : Result.succeed(false)
-    }),
+    validRespawnLocation: () => usableBed(context),
     clearRespawnLocation: () => { context.respawnLocation.set(null) },
     leaveSleep: () => { context.sleepState.set(leaveSleep(context.sleepState.get(), context.playerId())) },
     restorePlayerForRespawn: (validRespawn) => {
       const respawnDimension = validRespawn?.dimension ?? context.initialSpawnDimension
       const respawnPose = validRespawn === null
-        ? context.initialSpawnPose
+        ? { ...context.initialSpawnPose, feetPosition: worldSpawnPlace(context) }
         : { ...context.initialSpawnPose, feetPosition: validRespawn.position }
       Effect.runSync(context.player.restore(respawnPose, respawnDimension))
       context.alignActiveDimension(respawnDimension)

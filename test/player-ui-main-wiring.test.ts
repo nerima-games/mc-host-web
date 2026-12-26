@@ -25,9 +25,9 @@ describe('H4b main.ts wiring', () => {
     expect(portalSource).toContain('for (const travel of travels)')
     expect(positionOf(portalSource, 'yield* commitPlannedEdits(toDimension, edits)'))
       .toBeLessThan(positionOf(portalSource, 'yield* playerApi.restore({'))
-    expect(portalSource).toContain('PositionAxis(destination.x)')
+    expect(portalSource).toContain('PositionAxis(destinationCell.x + 0.5)')
     expect(portalSource).toContain('PositionAxis(landing === undefined ? destination.y : landing.floorY + 1)')
-    expect(portalSource).toContain('PositionAxis(destination.z)')
+    expect(portalSource).toContain('PositionAxis(destinationCell.z + 0.5)')
     expect(portalSource).toContain('}, toDimension)')
   })
 

@@ -1,6 +1,6 @@
-import { BlockAxis, blockPosition, blockTypeOfId, propertyOfBlockId } from '@nerima-games/mc-kernel'
+import { BlockAxis, blockPosition, blockTypeOfId, propertyOfBlockId, type BlockId } from '@nerima-games/mc-kernel'
 import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
-import { PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, type EnvironmentalContact } from '@nerima-games/mx-gameplay'
+import { EYE_LEVEL_OFFSET, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, SUFFOCATION_EYE_HALF_WIDTH, type EnvironmentalContact } from '@nerima-games/mx-gameplay'
 import { Effect, Result } from 'effect'
 
 import type { DimensionChunkContext } from '../chunk-streaming'
@@ -14,6 +14,8 @@ export const createHostEnvironmentalContacts = (currentChunkStore: DimensionChun
   readonly isStandingOnCell: (feetPosition: { readonly x: number; readonly y: number; readonly z: number }, x: number, y: number, z: number) => boolean
   readonly environmentalContactCellsForPose: (pose: { readonly feetPosition: SessionPosition }) => ReadonlyArray<EnvironmentalContactCell>
   readonly environmentalContactsForPose: (pose: { readonly feetPosition: SessionPosition }) => ReadonlyArray<EnvironmentalContact>
+  /** The blocks of every loaded cell that the square around the eyes touches. */
+  readonly eyeBlocksForPose: (pose: { readonly feetPosition: SessionPosition }) => ReadonlyArray<BlockId>
 } => {
   // Keep boundary contact behavior aligned with mc-physics collision tests.
   const physicsContactEpsilon = 1e-9
@@ -167,5 +169,16 @@ export const createHostEnvironmentalContacts = (currentChunkStore: DimensionChun
     }
     return [...contactsByBlock.values()]
   }
-  return { isStandingOnCell, environmentalContactCellsForPose, environmentalContactsForPose }
+  const eyeBlocksForPose = ({ feetPosition }: { readonly feetPosition: SessionPosition }): ReadonlyArray<BlockId> => {
+    const y = Math.floor(feetPosition.y + EYE_LEVEL_OFFSET)
+    const blocks: Array<BlockId> = []
+    for (let x = Math.floor(feetPosition.x - SUFFOCATION_EYE_HALF_WIDTH); x < Math.ceil(feetPosition.x + SUFFOCATION_EYE_HALF_WIDTH); x += 1) {
+      for (let z = Math.floor(feetPosition.z - SUFFOCATION_EYE_HALF_WIDTH); z < Math.ceil(feetPosition.z + SUFFOCATION_EYE_HALF_WIDTH); z += 1) {
+        const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))))
+        if (reading._tag === 'Block') blocks.push(reading.block)
+      }
+    }
+    return blocks
+  }
+  return { isStandingOnCell, environmentalContactCellsForPose, environmentalContactsForPose, eyeBlocksForPose }
 }

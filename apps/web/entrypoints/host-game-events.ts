@@ -22,6 +22,7 @@ import { drainPortalTravels, resolveBowHits, setPortalCandidates, type GameplayF
 import { Effect, Option, Ref } from 'effect'
 
 import type { DimensionChunkContext } from '../chunk-streaming'
+import { nearestFloor } from '../standing-place'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
@@ -178,14 +179,8 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
   // destination, the one axis vanilla itself searches — for the nearest
   // existing open pocket with solid footing, checked nearest-Y-first so a
   // correction never drifts further than it has to from where the portal
-  // math actually pointed. ONLY the one column, not every column the
-  // player's half-width footprint might straddle: a live round-trip test
-  // caught the wider check reading a portal's own frame as "the body isn't
-  // clear here", because a frame stands immediately adjacent to its
-  // interior by construction and a footprint sized for open terrain
-  // reaches straight into it. The player is TELEPORTED into that partial
-  // overlap the same as every arrival here, so it is the same harmless
-  // coexistence the header above describes, not a defect to correct.
+  // math actually pointed. ONLY the one column: the player arrives at the
+  // centre of its cell, so the body reaches no other column.
   //
   // If the destination cell and the one above it are already clear,
   // nothing was overlapping in the first place and ordinary physics —
@@ -234,18 +229,10 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
 
       if ((yield* clearAt(destination.y)) && (yield* clearAt(destination.y + 1))) return undefined
 
-      for (let offset = 0; offset <= PORTAL_LANDING_SEARCH_BLOCKS; offset += 1) {
-        const candidates =
-          offset === 0
-            ? [destination.y - 1]
-            : [destination.y - 1 + offset, destination.y - 1 - offset]
-        for (const candidate of candidates) {
-          if ((yield* isObstructed(candidate)) && (yield* clearAt(candidate + 1)) && (yield* clearAt(candidate + 2))) {
-            return { floorY: candidate, carved: false }
-          }
-        }
-      }
-      return { floorY: destination.y - 1, carved: true }
+      const floorY = yield* nearestFloor((y) => Effect.gen(function* () {
+        return (yield* isObstructed(y)) && (yield* clearAt(y + 1)) && (yield* clearAt(y + 2))
+      }), destination.y, PORTAL_LANDING_SEARCH_BLOCKS)
+      return floorY === undefined ? { floorY: destination.y - 1, carved: true } : { floorY, carved: false }
     })
   // The stage commits the destination before this drain. Commit its world
   // edits before updating the ledger and finalizing the player's destination
@@ -280,9 +267,9 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
         yield* playerApi.restore({
           ...pose,
           feetPosition: {
-            x: PositionAxis(destination.x),
+            x: PositionAxis(destinationCell.x + 0.5),
             y: PositionAxis(landing === undefined ? destination.y : landing.floorY + 1),
-            z: PositionAxis(destination.z),
+            z: PositionAxis(destinationCell.z + 0.5),
           },
         }, toDimension)
       }

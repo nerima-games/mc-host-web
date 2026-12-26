@@ -1,6 +1,6 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
-import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, NonNegativeTickCount, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
   makeChunkStoreLightColor,
@@ -195,6 +195,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   }
   const environmentalContactDamageState = cell<EnvironmentalContactDamageState>({ lastDamageElapsedSecs: 3 })
   const voidDamageState = cell<gameplay.VoidDamageState>(gameplay.INITIAL_VOID_DAMAGE_STATE)
+  const suffocationDamageState = cell<gameplay.SuffocationDamageState>(gameplay.INITIAL_SUFFOCATION_DAMAGE_STATE)
   const miningProgress = cell<gameplay.MiningProgressState | null>(null)
   const environmentalContactDamageInitial = gameplay.INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
   const bowUseState = cell(IDLE_BOW_USE)
@@ -257,6 +258,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       blockBreakCounters: cell(EMPTY_BLOCK_BREAK_COUNTERS).state,
       environmentalContactDamageState: environmentalContactDamageState.state,
       voidDamageState: voidDamageState.state,
+      suffocationDamageState: suffocationDamageState.state,
       witherRuntimeState: cell(initialWitherRuntimeState()).state,
       projectileRuntimeState: cell(launchRuntimeProjectile(initialProjectileRuntimeState(), {
         dimension: 'overworld',
@@ -318,12 +320,14 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     resetSimState: () => {
       environmentalContactDamageState.state.set(environmentalContactDamageInitial)
       voidDamageState.state.set(gameplay.INITIAL_VOID_DAMAGE_STATE)
+      suffocationDamageState.state.set(gameplay.INITIAL_SUFFOCATION_DAMAGE_STATE)
       bowUseState.state.set(IDLE_BOW_USE)
     },
     resolveFallDamage: gameplay.resolveFallDamage,
     isStandingOnCell: () => false,
     pressurePlateOccupancy: new Map(),
     environmentalContactsForPose: () => [],
+    eyeBlocksForPose: () => [],
     isGameplayBlockSolid: () => Result.succeed(false),
     applyWorldExplosion: () => Result.succeed(undefined),
     resetBowUse: () => bowUseState.state.set(IDLE_BOW_USE),
@@ -409,6 +413,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     movement,
     environmentalContactDamageState,
     voidDamageState,
+    suffocationDamageState,
     primaryAttackConsumed,
     bowUseState,
     customNames,
@@ -823,16 +828,16 @@ describe('tick post-frame processing', () => {
     expect(harness.primaryAttackConsumed.get()).toBe(false)
   })
 
-  const fallenBelowWorld = async (feetY: number, isCreativeMode = false) => {
+  const playerAt = async (feet: Readonly<{ x: number; y: number; z: number }>, isCreativeMode = false) => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
     await Effect.runPromise(world.player.restore({
-      feetPosition: position(PositionAxis(0.5), PositionAxis(feetY), PositionAxis(0.5)),
+      feetPosition: position(PositionAxis(feet.x), PositionAxis(feet.y), PositionAxis(feet.z)),
       yawRadians: AngleRadians(0),
       pitchRadians: AngleRadians(0),
     }, 'overworld'))
     const base = inOverworld(harness.context)
-    const { environmentalContactsForPose } = createHostEnvironmentalContacts(harness.generated.chunkStore)
+    const { environmentalContactsForPose, eyeBlocksForPose } = createHostEnvironmentalContacts(harness.generated.chunkStore)
     const applied: Array<Parameters<H5bPostFrameContext['applyPlayerDamage']>[0]> = []
     const context: H5bPostFrameContext = {
       ...base,
@@ -842,6 +847,7 @@ describe('tick post-frame processing', () => {
         playerIsDead: () => Effect.runSync(world.vitals.view).healthPoints === 0,
       },
       environmentalContactsForPose,
+      eyeBlocksForPose,
       applyPlayerDamage: (damage) => {
         applied.push(damage)
         Effect.runSync(world.vitals.damage(damage))
@@ -861,6 +867,68 @@ describe('tick post-frame processing', () => {
     }
     return { harness, applied, runAt }
   }
+  const fallenBelowWorld = (feetY: number, isCreativeMode = false) =>
+    playerAt({ x: 0.5, y: feetY, z: 0.5 }, isCreativeMode)
+
+  // The eyes of a player whose feet are at y 200 are in the cell at y 201.
+  const besideWall = async (
+    type: Parameters<typeof blockIdOf>[0],
+    x: number,
+    options: Readonly<{ isCreativeMode?: boolean; wallY?: number }> = {},
+  ) => {
+    const player = await playerAt({ x, y: 200, z: 0.5 }, options.isCreativeMode)
+    const { chunkStore } = player.harness.generated
+    await Effect.runPromise(chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    await Effect.runPromise(chunkStore.setBlock(
+      blockPosition(BlockAxis(1), BlockAxis(options.wallY ?? 201), BlockAxis(0)),
+      Option.getOrThrow(blockIdOf(type)),
+    ))
+    return player
+  }
+
+  it('deals one suffocation damage every half second while the eyes are in stone', async () => {
+    const { harness, applied, runAt } = await besideWall('stone', 1.5)
+    expect([4, 4.25, 4.5].map((at) => runAt(at).vitals.healthPoints)).toEqual([19, 19, 18])
+    expect(applied).toEqual([{ amount: 1, cause: 'suffocation' }, { amount: 1, cause: 'suffocation' }])
+    expect(harness.sessionDirtyCount()).toBe(2)
+    expect(harness.suffocationDamageState.get()).toEqual({ lastDamageElapsedSecs: 4.5 })
+  })
+
+  it.each([
+    ['the wall covers part of the eyes', 'stone', 0.77, {}, 19],
+    ['the wall stops just short of the eyes', 'stone', 0.75, {}, 20],
+    ['only the feet are in the wall', 'stone', 1.5, { wallY: 200 }, 20],
+    ['the block is glass', 'glass', 1.5, {}, 20],
+    ['the player is in creative mode', 'stone', 1.5, { isCreativeMode: true }, 20],
+  ] as const)('leaves the right health when %s', async (_name, type, x, options, health) => {
+    const { runAt } = await besideWall(type, x, options)
+    expect(runAt(4).vitals.healthPoints).toBe(health)
+  })
+
+  it('deals no suffocation damage where no chunk is loaded', async () => {
+    const { runAt } = await playerAt({ x: 1600.5, y: 200, z: 0.5 })
+    expect(runAt(4).vitals.healthPoints).toBe(20)
+  })
+
+  it('kills a player who stays in stone and restarts the suffocation cycle after death', async () => {
+    const { harness, runAt } = await besideWall('stone', 1.5)
+    const { vitals } = harness.context.h5a.world
+    Effect.runSync(vitals.restore({ ...Effect.runSync(vitals.snapshot), healthPoints: EntityHealthPoints(1) }))
+    const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { pointerLockElement: null } })
+    try {
+      expect(runAt(4)).toMatchObject({
+        result: { deadAfterFrame: true },
+        vitals: { healthPoints: 0, lastDamageCause: 'suffocation' },
+      })
+      expect(harness.suffocationDamageState.get()).toEqual({ lastDamageElapsedSecs: 4 })
+      runAt(4.05)
+      expect(harness.suffocationDamageState.get()).toEqual(gameplay.INITIAL_SUFFOCATION_DAMAGE_STATE)
+    } finally {
+      if (priorDocument === undefined) Reflect.deleteProperty(globalThis, 'document')
+      else Object.defineProperty(globalThis, 'document', priorDocument)
+    }
+  })
 
   it('deals four void damage every half second below the world', async () => {
     const { harness, applied, runAt } = await fallenBelowWorld(-64.5)
@@ -2092,6 +2160,42 @@ describe('tick post-frame processing', () => {
       near.attack()
       expect(near.vehicles()).toHaveLength(1)
     })
+  })
+
+  it.each([
+    ['a spider', 'spider', gameplay.hostileMobSnapshot(undefined), 1.4, 0.9],
+    ['a grown cow', 'cow', gameplay.initialEcosystemMobState(), 0.9, 1.4],
+    ['a calf', 'cow', {
+      ...gameplay.initialEcosystemMobState(),
+      animal: { ...gameplay.initialAnimalState(), growthTicks: NonNegativeTickCount(24_000) },
+    }, 0.45, 0.7],
+  ] as const)('gives a projectile the body of %s to hit', async (_name, kind, behaviour, width, height) => {
+    const harness = await makeContext(cell(false))
+    const target = Effect.runSync(harness.context.h5a.world.entities.spawn({
+      kind: EntityKind(kind),
+      feetPosition: position(PositionAxis(2), PositionAxis(64), PositionAxis(-2)),
+      healthPoints: EntityHealthPoints(10),
+      behaviour,
+    }))
+    let offered: Parameters<typeof advanceProjectileRuntime>[1]['entities'] = []
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      advanceProjectileRuntime: (state, world) => {
+        offered = world.entities
+        return { state, impacts: [] }
+      },
+    }
+
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+
+    const bounds = offered.find(({ id }) => id === target.id)?.bounds
+    if (bounds === undefined) throw new Error('the projectile was not offered the mob')
+    expect(bounds.minX).toBeCloseTo(2 - width / 2, 10)
+    expect(bounds.maxX).toBeCloseTo(2 + width / 2, 10)
+    expect(bounds.minY).toBe(64)
+    expect(bounds.maxY).toBeCloseTo(64 + height, 10)
+    expect(bounds.minZ).toBeCloseTo(-2 - width / 2, 10)
+    expect(bounds.maxZ).toBeCloseTo(-2 + width / 2, 10)
   })
 
   it('applies a projectile impact with fixed entity damage and knockback', async () => {

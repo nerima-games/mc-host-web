@@ -6,6 +6,8 @@ describe('isHostDealtDamage', () => {
   it.each([
     ['projectile', true],
     ['fall', true],
+    ['void', true],
+    ['suffocation', true],
     ['mob', false],
     ['explosion', false],
   ] as const)('answers for %s: %s', (cause, hostDealt) => {
