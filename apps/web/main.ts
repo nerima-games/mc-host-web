@@ -142,6 +142,7 @@ import {
   advanceFishing,
   cancelFishing,
   drainEndPortalTravels,
+  drainDroppedItemMergeEvents,
   EYE_LEVEL_OFFSET,
   GAMEPLAY_BREWING_OWNER_ID,
   GAMEPLAY_CROPS_OWNER_ID,
@@ -188,7 +189,7 @@ import { observeHostTerrain } from './entrypoints/host-qa-terrain'
 import { joinHostForWorldSeed, connectHostMultiplayer, leaveHostMultiplayer } from './entrypoints/host-multiplayer'
 import { createHostCaptureFreeze } from './entrypoints/host-capture-freeze'
 import { createHostQaBridge, createHostQaFrameBoundary, createHostQaTeardown } from './entrypoints/host-qa'
-import { deathMarkerFor, type DeathSite } from './death-marker'
+import { deathMarkerFor, followDeathDropMerges, type DeathSite } from './death-marker'
 import { goalPanelModel } from './goal-panel'
 import { hostHudPresentation } from './hud-presentation'
 import { secondsUntilHostileSpawns } from './spawn-window'
@@ -1767,6 +1768,7 @@ const bootGame = async (
   let deathSite: DeathSite | undefined
   const deathMarkerView = createDeathMarkerView(document, hudParent)
   const refreshDeathMarker = Effect.gen(function* () {
+    deathSite = followDeathDropMerges(deathSite, yield* drainDroppedItemMergeEvents(gameplayState))
     const player = yield* world.player.snapshot
     const vitals = yield* world.vitals.snapshot
     const entities = yield* ownerBacked.entityManager.entities
