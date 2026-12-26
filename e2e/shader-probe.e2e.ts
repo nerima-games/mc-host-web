@@ -84,7 +84,9 @@ const TIMER_EXTENSION = 'EXT_disjoint_timer_query_webgl2'
 const hasTimer = (page: Page): Promise<boolean> => page.evaluate((extension) => {
   const context = document.createElement('canvas').getContext('webgl2')
   if (context === null) throw new Error('the browser made no WebGL2 context')
-  return context.getExtension(extension) !== null
+  const timer = context.getExtension(extension)
+  if (context.isContextLost()) throw new Error('the WebGL2 context was lost, so it cannot tell whether the timer exists')
+  return timer !== null
 }, TIMER_EXTENSION)
 
 test.describe('GPU time of the game\'s own draw', { tag: ['@ledger:perf/fr-0.1'] }, () => {

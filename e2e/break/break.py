@@ -9,6 +9,7 @@ TAIL = "        if (message._tag === 'EndPortalUseCommand') {"
 MUTATIONS = {
     'arrival-none': (SERVER, ARRIVAL, ARRIVAL.replace('sendMessage', 'if (false) sendMessage')),
     'arrival-twice': (SERVER, ARRIVAL, ARRIVAL.replace('sendMessage', 'for (let copy = 0; copy < 2; copy += 1) sendMessage')),
+    'arrival-other-id': (SERVER, ARRIVAL + "\n            commandId: arrival.commandId,", ARRIVAL.replace('sendMessage', "for (const commandId of [arrival.commandId, 'someone-else']) sendMessage") + "\n            commandId,"),
     'arrival-elsewhere': (SERVER, 'destinationWorld: worldId,\n            at: { ...arrival.at }', "destinationWorld: 'overworld',\n            at: { ...arrival.at }"),
     'answer-none': (SERVER, ANSWER, "        if (!message._tag.endsWith('PortalUseCommand')) sendMessage(client, result);\n" + TAIL),
     'answer-twice': (SERVER, ANSWER, "        sendMessage(client, result);\n        sendMessage(client, result);\n" + TAIL),
