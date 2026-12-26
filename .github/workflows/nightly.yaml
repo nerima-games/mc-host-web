@@ -8,6 +8,42 @@ permissions:
   packages: read
 
 jobs:
+  adoption-mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: node scripts/mutate-journal-adoption.mjs
+      - name: Confirm the targeted browser test fails after removing adoption
+        shell: bash
+        run: |
+          set +e
+          xvfb-run --auto-servernum pnpm exec playwright test --config playwright.config.ts --project=chromium-webgl --retries=0 --workers=1 e2e/persistence.e2e.ts --grep 'keeps the creation URL until the first save of a new world succeeds' > mutation.log 2>&1
+          result=$?
+          cat mutation.log
+          if [ "$result" -eq 0 ]; then exit 1; fi
+          grep -F 'loadError=session-storage-failure' mutation.log
+          grep -F '1 failed' mutation.log
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: journal-adoption-mutation
+          path: |
+            mutation.log
+            test-results/
+          retention-days: 7
   m03:
     runs-on: ubuntu-latest
     timeout-minutes: 120
