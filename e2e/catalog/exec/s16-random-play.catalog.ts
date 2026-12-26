@@ -122,6 +122,21 @@ const installMonitor = (): void => {
   const monitor: Monitor = { frames: 0, samples: 0, violations: [] }
   ;(window as MonitorWindow).__s16 = monitor
   let reading = false
+  const probe = window as unknown as { __doing?: string }
+  let lastDown = 'none'
+  let lastDownAt = 0
+  let totals: Record<string, number> | undefined
+  window.addEventListener('mousedown', (event) => {
+    lastDownAt = performance.now()
+    lastDown = `button ${String(event.button)} on ${(event.target as Element).id || (event.target as Element).tagName} locked ${String(document.pointerLockElement !== null)} during ${probe.__doing ?? '?'}`
+  }, true)
+  const sum = (value: unknown, into: Record<string, number>): Record<string, number> => {
+    if (typeof value !== 'object' || value === null) return into
+    const record = value as { item?: unknown; count?: unknown }
+    if (typeof record.item === 'string' && typeof record.count === 'number') into[record.item] = (into[record.item] ?? 0) + record.count
+    else for (const child of Object.values(value)) sum(child, into)
+    return into
+  }
   const tick = (): void => {
     monitor.frames += 1
     const transport = window.__NERIMA_GAMES_QA__
@@ -135,6 +150,12 @@ const installMonitor = (): void => {
         }
         monitor.samples += 1
         monitor.first ??= { gameFrames, snapshot: result.value }
+        const now = result.value as Record<string, any>
+        const next = sum([now['inventory'].slots, now['inventory'].equipment, now['containerStorage'], now['entities'].map((entity: any) => ({ item: entity.item, count: entity.count }))], {})
+        for (const [item, count] of Object.entries(next)) {
+          if (totals !== undefined && count > (totals[item] ?? 0)) console.info(`GAIN ${item} ${String(totals[item] ?? 0)} -> ${String(count)} during ${probe.__doing ?? '?'}; last press ${String(Math.round(performance.now() - lastDownAt))} ms ago: ${lastDown}`)
+        }
+        totals = next
         const { pose } = result.value as { pose: { feetPosition: Record<string, number>; yawRadians: number; pitchRadians: number } }
         const values = [pose.feetPosition['x'], pose.feetPosition['y'], pose.feetPosition['z'], pose.yawRadians, pose.pitchRadians]
         if (!values.every((value) => Number.isFinite(value)) && monitor.violations.length < 20) {
@@ -300,6 +321,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let doing = 'boot'
   page.on('pageerror', (error) => violations.push(`page error during ${doing}: ${error.stack ?? String(error)}`))
   page.on('console', (message) => {
+    if (message.text().startsWith('GAIN ')) console.log(message.text())
     if (message.type() === 'error') violations.push(`console error: ${message.text()}`)
   })
   await page.addInitScript(installMonitor)
@@ -395,8 +417,10 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
       step += 1
       operationsRun[operation.name] = (operationsRun[operation.name] ?? 0) + 1
       // Death scatters the inventory: compare from the respawned state.
+      await page.evaluate((name) => { (window as unknown as { __doing?: string }).__doing = name }, `resume before step ${String(step)} (${operation.name})`)
       if (await resume(page)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
       doing = `step ${String(step)} (${operation.name})`
+      await page.evaluate((name) => { (window as unknown as { __doing?: string }).__doing = name }, doing)
       await operation.run(page, next)
       const current = await observe<Snapshot>(page, 'gameplay.snapshot')
       const crafts = operation.name === 'inventory clicks'
