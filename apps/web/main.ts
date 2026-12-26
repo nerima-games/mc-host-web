@@ -1174,7 +1174,7 @@ const bootGame = async (
   } = multiplayerConnection
   let authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
   const multiplayerEntities = new Map<string, AuthoritativeEntityState>()
-  const thrownDrops = new Map<string, number>()
+  const pickupRetryTicks = new Map<string, number>()
   type MultiplayerInventorySelection = Readonly<{
     source: number
     remaining: number
@@ -1266,7 +1266,7 @@ const bootGame = async (
       get authoritativeLightning() { return authoritativeLightning },
       set authoritativeLightning(value) { authoritativeLightning = value },
       get multiplayerEntities() { return multiplayerEntities },
-      thrownDrops,
+      pickupRetryTicks,
       get multiplayerInventorySelection() { return multiplayerInventorySelection },
       set multiplayerInventorySelection(value) { multiplayerInventorySelection = value },
       get queuedPlayerDamages() { return queuedPlayerDamages },
@@ -2316,7 +2316,7 @@ const bootGame = async (
       activeVillagerId: () => activeVillagerId,
       sendVitalsCommand,
       multiplayerEntities,
-      thrownDrops,
+      pickupRetryTicks,
       dimensionContexts,
       pendingBlockBreakConfirmations,
       pendingMiningToolDamage,

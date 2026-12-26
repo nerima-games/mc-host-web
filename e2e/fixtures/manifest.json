@@ -10,7 +10,7 @@
     "@nerima-games/mc-physics": "0.6.2",
     "@nerima-games/mc-render": "0.22.1",
     "@nerima-games/mc-save": "0.9.1",
-    "@nerima-games/mc-server": "0.3.5",
+    "@nerima-games/mc-server": "0.3.6",
     "@nerima-games/mc-sim": "0.20.1",
     "@nerima-games/mc-worldgen": "0.15.0",
     "@nerima-games/mx-gameplay": "0.24.0",
