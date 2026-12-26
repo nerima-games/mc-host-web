@@ -467,17 +467,17 @@ describe('chunk streaming', () => {
     expect(counters).toEqual({ streamed: 1, dropped: 1 })
   })
 
-  it('preserves the row-major order of chunks around a position', () => {
-    expect(desiredChunksAround(1, 0, 0)).toEqual([
-      { cx: -1, cz: -1 },
-      { cx: -1, cz: 0 },
+  it('orders columns around negative positions by distance and coordinates', () => {
+    expect(desiredChunksAround(1, -0.1, 16)).toEqual([
       { cx: -1, cz: 1 },
-      { cx: 0, cz: -1 },
-      { cx: 0, cz: 0 },
+      { cx: -2, cz: 1 },
+      { cx: -1, cz: 0 },
+      { cx: -1, cz: 2 },
       { cx: 0, cz: 1 },
-      { cx: 1, cz: -1 },
-      { cx: 1, cz: 0 },
-      { cx: 1, cz: 1 },
+      { cx: -2, cz: 0 },
+      { cx: -2, cz: 2 },
+      { cx: 0, cz: 0 },
+      { cx: 0, cz: 2 },
     ])
   })
 
