@@ -7,6 +7,7 @@ test('five controls are visible before any input', { tag: ['@ux:3', '@measured']
   await openFixture(page, 'F01')
   const guide = page.locator('#session-onboarding [data-mx-ui="S05"]:visible')
   const rows = await guide.locator('[role="checkbox"]:visible').count()
+  await testInfo.attach('before-input', { body: await page.screenshot(), contentType: 'image/png' })
   const qaCommands = await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)
   testInfo.annotations.push({ type: 'status-value', description: String(rows) })
   testInfo.annotations.push({ type: 'status-threshold', description: '5' })
@@ -38,4 +39,15 @@ test('five controls are visible before any input', { tag: ['@ux:3', '@measured']
   await expect(guide.getByTestId('row-S05-pause').locator('kbd')).toContainText('Esc')
   await expect(page.locator('#session-onboarding [data-mx-ui="onboarding"]:visible')).toHaveCount(0)
   expect(qaCommands).toBe(0)
+})
+
+test('a real start click also shows the five guide actions', async ({ page }) => {
+  await page.goto('/?session=guide-click&create=1&name=guide-click&mode=survival')
+  const start = page.getByTestId('btn-S04-start')
+  await expect(start).toBeVisible({ timeout: 30_000 })
+  await start.click()
+  await expect(page.locator('[data-screen="S04"]')).toHaveCount(0)
+  const guide = page.locator('#session-onboarding [data-mx-ui="S05"]:visible')
+  await expect(guide).toHaveCount(1)
+  await expect(guide.locator('[role="checkbox"]:visible')).toHaveCount(5)
 })
