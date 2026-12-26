@@ -121,6 +121,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   const activities: Array<Parameters<gameplay.SurvivalHungerRuntimeApi['submit']>[0]> = []
   const observedHits: Array<Parameters<HitFeedbackSink['observe']>[0]> = []
   const damageDirections: Array<Parameters<HitFeedbackSink['playerHurt']>[0]> = []
+  const fallDamages: number[] = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
   const lastDamageDetail = cell<DeathDetail>({})
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
@@ -342,6 +343,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     hitFeedback: {
       observe: (event) => { observedHits.push(event) },
       playerHurt: (direction) => { damageDirections.push(direction) },
+      playerFell: (amount) => { fallDamages.push(amount) },
     },
     advanceWitherRuntime,
     damageRuntimeWither,
@@ -398,6 +400,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     activities,
     observedHits,
     damageDirections,
+    fallDamages,
     lastMeleeHitAtSecs,
     lastDamageDetail,
     coordinator,
@@ -2208,9 +2211,9 @@ describe('tick post-frame processing', () => {
   })
 
   it.each([
-    ['tells how far a fall that hurt went', 24, { deathFallBlocks: 24 }],
-    ['forgets an earlier attacker after a fall that did not hurt', 3, {}],
-  ])('%s', async (_name, fallDistance, detail) => {
+    ['tells how far a fall that hurt went', 24, { deathFallBlocks: 24 }, [21]],
+    ['forgets an earlier attacker after a fall that did not hurt', 3, {}, []],
+  ])('%s', async (_name, fallDistance, detail, damage) => {
     const harness = await makeContext(cell(false))
     harness.lastDamageDetail.state.set({ deathMob: 'zombie' })
     Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
@@ -2222,5 +2225,6 @@ describe('tick post-frame processing', () => {
     })
 
     expect(harness.lastDamageDetail.get()).toEqual(detail)
+    expect(harness.fallDamages).toEqual(damage)
   })
 })

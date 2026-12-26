@@ -35,6 +35,22 @@ describe('crosshair feedback selection', () => {
 })
 
 describe('crosshair feedback runtime', () => {
+  it('shows fall damage without a directional edge and clears it after 0.6 seconds', () => {
+    const dom = createOverlayDom()
+    const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })
+    const root = dom.parent.children[0] as unknown as FakeElement
+    runtime.playerFell(21)
+    runtime.frame(0.6)
+    const children = root.children as unknown as FakeElement[]
+    expect(children.some((child) => (child.children as unknown as FakeElement[])
+      .some((label) => label.textContent?.includes('21')))).toBe(true)
+    expect(children.some((child) => child.attributes.get('data-mx-ui') === 'damage-direction')).toBe(false)
+    expect(runtime.damageDirection()).toBeNull()
+    runtime.frame(0)
+    expect(root.attributes.has('hidden')).toBe(true)
+    runtime.dispose()
+  })
+
   it('shows a wrong tool for three seconds, then a long dig, and suppresses the same block type for thirty seconds', () => {
     const dom = createOverlayDom()
     const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })
