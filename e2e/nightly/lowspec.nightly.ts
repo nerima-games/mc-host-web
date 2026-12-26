@@ -78,10 +78,11 @@ const cpuProbe = (page: Page): Promise<{ main: number; worker: number }> => page
 })
 
 for (const profile of deviceProfiles) {
-  test(`low specification measurements ${profile.name}`, async ({}, testInfo) => {
+  test(`low specification measurements ${profile.name}`, async ({ browserName }, testInfo) => {
     test.setTimeout(durationMs + 8 * 60_000)
     const values: Record<string, unknown> = {
       profile: profile.name,
+      browser: browserName,
       bootMs: unavailable, progressStallMs: unavailable, tickMedianMs: unavailable, tickP95Ms: unavailable,
       ticksPerFrame: unavailable, frameMedianMs: unavailable, frameP99Ms: unavailable,
       heapBytes: unavailable, rendererRssBytes: unavailable, errors: unavailable, columnsCompleteMs: unavailable,
