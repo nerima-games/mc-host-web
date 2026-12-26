@@ -22,11 +22,15 @@ export const createCanvasPointerLockClick = (context: CanvasPointerLockContext) 
     context.canvas.setAttribute('data-pointer-lock', 'refused')
     context.pointer.send({ _tag: 'LockError' })
   }
+  // The browser holds `pointerlockchange` back until its next frame.
+  const granted = (): void => {
+    if (context.document.pointerLockElement === context.canvas) context.pointer.send({ _tag: 'LockChanged', locked: true })
+  }
   context.beginCaptureClick()
   context.pointer.send({ _tag: 'RequestLock' })
   try {
     const requested: unknown = context.canvas.requestPointerLock()
-    if (requested instanceof Promise) requested.catch(refused)
+    if (requested instanceof Promise) requested.then(granted, refused)
   } catch {
     refused()
   }

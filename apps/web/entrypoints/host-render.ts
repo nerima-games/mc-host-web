@@ -45,7 +45,7 @@ import { lightningSequenceAt } from '../tick/weather-input'
 
 type TimeService = Effect.Success<ReturnType<typeof makeTimeService>>
 
-const MAX_CHUNK_UPDATES_PER_FRAME = 4
+export const MAX_CHUNK_UPDATES_PER_FRAME = 4
 
 export type HostLevelOfDetail = {
   /** The player's chosen distance, or `undefined` when it is automatic. */

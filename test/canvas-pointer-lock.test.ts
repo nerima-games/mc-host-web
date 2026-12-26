@@ -7,7 +7,7 @@ const setup = (overrides: { readonly request?: () => unknown; readonly modalOpen
     requestPointerLock: vi.fn(overrides.request ?? (() => undefined)),
     setAttribute: vi.fn(),
   }
-  const document = { pointerLockElement: overrides.locked === true ? canvas : null }
+  const document: { pointerLockElement: unknown } = { pointerLockElement: overrides.locked === true ? canvas : null }
   const unlockAudio = vi.fn()
   const pointer = createPointerStateController(() => () => undefined)
   const click = createCanvasPointerLockClick({
@@ -18,7 +18,7 @@ const setup = (overrides: { readonly request?: () => unknown; readonly modalOpen
     unlockAudio,
     beginCaptureClick: () => undefined,
   })
-  return { canvas, pointer, unlockAudio, click }
+  return { canvas, document, pointer, unlockAudio, click }
 }
 
 describe('createCanvasPointerLockClick', () => {
@@ -27,6 +27,17 @@ describe('createCanvasPointerLockClick', () => {
     click({ isTrusted: true })
     expect(canvas.requestPointerLock).toHaveBeenCalledOnce()
     expect(pointer.get()).toBe('Requesting')
+  })
+
+  it.each([
+    ['is Locked as soon as the browser grants it, before the change event', true, 'Locked'],
+    ['stays Requesting when the lock is gone by the time the request resolves', false, 'Requesting'],
+  ] as const)('%s', async (_name, held, expected) => {
+    const { canvas, document, pointer, click } = setup({ request: () => Promise.resolve() })
+    click({ isTrusted: true })
+    if (held) document.pointerLockElement = canvas
+    await Promise.resolve()
+    expect(pointer.get()).toBe(expected)
   })
 
   it('enters Cooldown and marks the canvas when the request throws', () => {

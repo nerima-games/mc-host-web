@@ -227,6 +227,7 @@ import { heldToolPresentation } from './held-tool-presentation'
 import { advanceHeldUse, type HeldUse } from './held-use'
 import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
+import { createFirstView } from './entrypoints/host-first-view'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostNetworkVehicles, portalUseOnFoot } from './entrypoints/host-network-vehicles'
@@ -241,6 +242,7 @@ import {
   downloadBlob,
   installHostScreenshots,
   makeScreenshotDrawPort,
+  MAX_CHUNK_UPDATES_PER_FRAME,
 } from './entrypoints/host-render'
 import {
   createFurnaceStates,
@@ -442,7 +444,7 @@ const bootGame = async (
     disposeEarlyQa = installQaDispatch(globalThis, bridge.success.qaBridge)
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
-  startHostSessionDisplay(gameShell, route, hostLoading)
+  const gameShellFocus = startHostSessionDisplay(gameShell, route, hostLoading)
   const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
@@ -1919,7 +1921,7 @@ const bootGame = async (
     document,
     parent: pauseRoot,
     canvas,
-    gameShell,
+    gameShell: gameShellFocus,
     settingsView,
     getPlayerSettings: () => playerSettingsWrites.applied,
     getPaused: () => paused,
@@ -2012,6 +2014,12 @@ const bootGame = async (
   }, gpuFrameTimer.observe, adapters)
   const perfDebug = __PERF_DEBUG__ ? makePerfDebugNamespace({ world, atFrameBoundaryEffect: qaBoundary.atFrameBoundaryEffect, resetSimState, markSessionDirty: () => markSessionDirty(), saveCoordinator, dimensionContext: (dimension) => dimensionContexts.get(dimension) }) : []
   const hostFrame = createHostFrameState()
+  const firstView = createFirstView({
+    dimension: () => currentChunkContext.dimension,
+    residentChunks: () => Effect.runSync(currentChunkContext.worldgenChunkStore.loadedCoords).length,
+    framesDrawn: hostFrame.framesTotal.get,
+    chunksPerFrame: MAX_CHUNK_UPDATES_PER_FRAME,
+  })
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
   const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))
   const qaInstalled = installPlayerQaSurface({
@@ -2193,6 +2201,7 @@ const bootGame = async (
   const runFrameStages = runHostStages(frameStages, stageTimings)
   const fixedStep = Effect.runSync(makeFixedStepFrameLoop())
   hostLoading.onStart((event) => {
+    gameShellFocus.sync()
     markHostRunning(document.body)
     if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
     if (!event.isTrusted) return
@@ -2525,7 +2534,7 @@ const bootGame = async (
       readNow,
       isFrozen: captureFreeze.isFrozen,
       beginStageTimings: stageTimings.beginFrame,
-      renderLoading,
+      renderLoading: () => renderLoading(firstView),
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)
         notifications.update(multiplayerHandshakeComplete)
