@@ -207,6 +207,13 @@ const loadItemIconAtlas = async (): Promise<THREE.Texture | undefined> => {
   }
 }
 
+export const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRenderingContext | null): boolean => {
+  if (context === null) return false
+  const info = context.getExtension('WEBGL_debug_renderer_info')
+  const renderer = String(context.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER))
+  return /swiftshader|software|llvmpipe|softpipe|microsoft basic render/iu.test(renderer)
+}
+
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
   readonly canvas: HTMLCanvasElement
@@ -405,19 +412,12 @@ export const makePlatformAdapters = async (deps: {
   )
   canvas.setAttribute('data-atlas-size', `${String(atlasTexture.image.width)}x${String(atlasTexture.image.height)}`)
   // The first getContext call fixes the context attributes, so they are passed here.
-  const glContextAttributes: WebGLContextAttributes = { antialias: false }
+  const glContextAttributes: WebGLContextAttributes = { antialias: false, powerPreference: 'high-performance' }
   const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
   const webGlAvailable = glContext !== null
   // The effects of the higher presets are calibrated for a hardware rasterizer,
   // so a software one starts on `low`. `WEBGL_debug_renderer_info` is the
   // standard way to tell the two apart.
-  const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRenderingContext | null): boolean => {
-    if (context === null) return false
-    const info = context.getExtension('WEBGL_debug_renderer_info')
-    if (info === null) return false
-    const renderer = String(context.getParameter(info.UNMASKED_RENDERER_WEBGL))
-    return /swiftshader|software|llvmpipe|softpipe/iu.test(renderer)
-  }
   // Read once and reused below for the streamed chunk radius: both fall back
   // together on the same software-rasterizer signal.
   const softwareRenderer = isSoftwareRenderer(glContext)
