@@ -71,6 +71,7 @@ export type RealmBoundary = { readonly _tag: 'RealmBoundary' }
 
 export interface BrowserWebSocketTransport extends TransportService {
   readonly close: Effect.Effect<void>
+  readonly rejectLimit: (detail: string) => void
   readonly sleepInbound: Queue.Dequeue<SleepWireMessage>
   readonly witherInbound: Queue.Dequeue<WitherWireMessage | RealmBoundary>
   readonly enderDragonInbound: Queue.Dequeue<EnderDragonWireMessage | RealmBoundary>
@@ -506,6 +507,7 @@ export const makeBrowserWebSocketTransport = (
     return {
       send,
       inbound,
+      rejectLimit,
       sleepInbound,
       witherInbound,
       enderDragonInbound,

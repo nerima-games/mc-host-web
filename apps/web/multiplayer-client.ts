@@ -1906,11 +1906,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   let rejectedExcessPlayers = false
   const rejectExcessPlayers = (multiplayer: MultiplayerRuntime): Effect.Effect<void> =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       rejectedExcessPlayers = true
       clientContext.ui.multiplayerStatus.textContent = 'Too many multiplayer players.'
       clientContext.ui.multiplayerStatus.hidden = false
-      yield* multiplayer.transport.close
+      multiplayer.transport.rejectLimit('Too many multiplayer players.')
     })
 
   const handleNetworkMessage = (
