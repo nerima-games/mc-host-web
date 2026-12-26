@@ -5,6 +5,7 @@ import { ensurePointerLock, walkTo } from '../../../drivers/navigate'
 import { stopServer } from '../../../helpers/multiplayer-server'
 import { autoStartSessions } from '../../../helpers/session'
 import { annotateQaStateChanges, test } from '../../cases/measured'
+import { mobInFrontOfPlayer, playerBehindBlock, playerCombat } from './s12-pvp'
 import {
   advance, blockSeen, floor, itemsOf, joined, press, seenPlayer, snapshot, timeOf, withServer, Y, type Player,
 } from './s12-multiplayer-server'
@@ -229,26 +230,15 @@ test('S-08 three players far apart edit and then meet in the same world', { tag:
 })
 
 test('I-09 one player can hurt another', { tag: ['@catalog:t1/I-09'] }, async ({ browser }) => {
-  await withServer(browser, {
-    players: {
-      alice: { at: { x: 8.5, y: Y, z: 10.5 }, item: { item: 'iron_sword', count: 1 } },
-      bob: { at: { x: 8.5, y: Y, z: 8.5 }, item: { item: 'iron_sword', count: 1 } },
-    },
-    blocks: floor([0, 0], [15, 15]),
-  }, async ({ alice, bob }) => {
-    await expectSeenInPlace(alice!, bob!)
-    await expectSeenInPlace(bob!, alice!)
-    const health = async ({ page }: Player): Promise<number> => (await snapshot(page)).vitals.healthPoints
-    for (const [attacker, victim] of [[alice!, bob!], [bob!, alice!]] as const) {
-      const before = await health(victim)
-      for (let swing = 0; swing < 5 && await health(victim) >= before; swing += 1) {
-        const target = await standing(victim.page)
-        await press(attacker.page, { x: target.x, y: target.y + 1, z: target.z }, 'left')
-        await advance(attacker.page, 1)
-      }
-      expect(await health(victim), `${victim.name}’s health after ${attacker.name} struck five times`).toBeLessThan(before)
-    }
-  })
+  await playerCombat(browser)
+})
+
+test('I-09 a solid block shields a player', { tag: ['@catalog:t1/I-09'] }, async ({ browser }) => {
+  await playerBehindBlock(browser)
+})
+
+test('I-09 a mob in front of a player takes one attack', { tag: ['@catalog:t1/I-09'] }, async ({ browser }) => {
+  await mobInFrontOfPlayer(browser)
 })
 
 test('Y-06 losing the server leaves a way back to the title', { tag: ['@catalog:t1/Y-06'] }, async ({ browser }) => {

@@ -3,7 +3,7 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage, resolveVoidDamage, shotTarget, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
 import { playAudioEvent } from '../audio-runtime'
@@ -12,7 +12,6 @@ import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../enchanted-
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
-import { aimedNetworkMob } from '../network-melee'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
 import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
 import { cellSolidity, throwSelectedItem } from './basic-controls'
@@ -1174,37 +1173,9 @@ export const runTickPostFrame = (
       }
     }
 
-    if (
-      multiplayer !== undefined
-      && attackTriggered
-      && !primaryAttackGestureConsumed
-      && !deadAfterFrame
-      && !dimensionChanged
-    ) {
-      const horizontal = Math.cos(postFramePose.pitchRadians)
-      const sight = {
-        origin: { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET },
-        direction: {
-          x: -Math.sin(postFramePose.yawRadians) * horizontal,
-          y: Math.sin(postFramePose.pitchRadians),
-          z: -Math.cos(postFramePose.yawRadians) * horizontal,
-        },
-      }
-      const aimed = aimedNetworkMob(multiplayerEntities.values(), sight)
-      let mob = aimed?.entity
-      for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
-        if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) mob = undefined
-      }
-      if (mob !== undefined) {
-        yield* tireFromAttacks(1)
-        sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: mob.entityId, heldSlot: h5aState.selectedHotbarIndex.get() })
-        primaryAttackGestureConsumed = true
-      }
-    }
-
     // Resolve click rays from the authoritative post-simulation pose. Requests
     // enter gameplay's inbox and are consumed by the next frame.
-    if (!deadAfterFrame && !dimensionChanged && attackHeld) {
+    if (!deadAfterFrame && !dimensionChanged && (attackHeld || (multiplayer !== undefined && attackTriggered))) {
       if (primaryAttackGestureConsumed) {
         miningProgress = null
       } else {
@@ -1237,6 +1208,22 @@ export const runTickPostFrame = (
           },
           reach: DEFAULT_MELEE_REACH,
         }
+        const origin = position(PositionAxis(sight.origin.x), PositionAxis(sight.origin.y), PositionAxis(sight.origin.z))
+        const candidates = (entries: ReadonlyArray<{ readonly x: number; readonly y: number; readonly z: number }>) =>
+          entries.flatMap((at, index) => Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z)
+            ? [{ id: EntityId(String(index)), feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)) }]
+            : [])
+        const players = [...(multiplayer?.players.entries() ?? [])].filter(([, player]) => player.world === dimensionAfterFrame)
+        const living = multiplayer === undefined ? [] : [...multiplayerEntities.values()].filter((entity) => entity._tag === 'living')
+        const aimedPlayer = shotTarget(candidates(players.map(([, player]) => player.at)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const aimedMob = shotTarget(candidates(living.map((entity) => entity.at)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const networkTarget = aimedMob !== undefined && (aimedPlayer === undefined || aimedMob.distance <= aimedPlayer.distance)
+          ? { kind: 'mob' as const, hit: aimedMob }
+          : aimedPlayer === undefined ? undefined : { kind: 'player' as const, hit: aimedPlayer }
+        let networkVisible = networkTarget !== undefined && (resolution._tag !== 'Melee' || networkTarget.hit.distance < resolution.target.distance)
+        for (const cell of networkVisible && networkTarget !== undefined ? cellsAlong(sight, networkTarget.hit.distance) : []) {
+          if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) networkVisible = false
+        }
         const aimed = multiplayer === undefined && resolution._tag !== 'Melee'
           ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
               && String(candidate.id) !== h5a.mountedVehicleId()), sight)
@@ -1245,7 +1232,27 @@ export const runTickPostFrame = (
         for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
           if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) vehicle = undefined
         }
-        if (vehicle !== undefined) {
+        if (networkVisible && networkTarget !== undefined) {
+          miningProgress = null
+          if (attackTriggered) {
+            if (networkTarget.kind === 'player') {
+              const player = players[Number(networkTarget.hit.id)]
+              if (player !== undefined) {
+                yield* tireFromAttacks(1)
+                sendEntityCommand({ _tag: 'PlayerAttackCommand', target: player[0], heldSlot: selectedSlotIndex })
+              }
+            } else {
+              const entity = living[Number(networkTarget.hit.id)]
+              if (entity !== undefined) {
+                yield* tireFromAttacks(1)
+                sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: entity.entityId, heldSlot: selectedSlotIndex })
+              }
+            }
+            primaryAttackGestureConsumed = true
+          }
+        } else if (!attackHeld) {
+          miningProgress = null
+        } else if (vehicle !== undefined) {
           miningProgress = null
           if (attackTriggered) {
             yield* vehicleService.despawn(vehicle.id)
