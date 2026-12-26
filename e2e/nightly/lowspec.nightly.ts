@@ -149,15 +149,19 @@ for (const profile of deviceProfiles) {
       }
       await page.evaluate(() => {
         const samples: number[] = []
-        const ticks: string[] = []
-        let previous = performance.now()
+        let previousCount: number | undefined
+        let previousTime: number | undefined
         const frame = (now: number) => {
-          samples.push(now - previous)
-          ticks.push(document.body.getAttribute('data-frames') ?? '')
-          previous = now
+          const raw = document.body.getAttribute('data-frames')
+          const count = raw === null || raw.trim() === '' ? undefined : Number(raw)
+          if (count !== undefined && Number.isSafeInteger(count) && count >= 0 && count !== previousCount) {
+            if (previousTime !== undefined) samples.push(now - previousTime)
+            previousCount = count
+            previousTime = now
+          }
           requestAnimationFrame(frame)
         }
-        Object.assign(window, { __lowspecFrames: samples, __lowspecTicks: ticks })
+        Object.assign(window, { __lowspecFrames: samples })
         requestAnimationFrame(frame)
       })
       const rssBefore = await rendererRss(browser)
@@ -169,23 +173,13 @@ for (const profile of deviceProfiles) {
       const sample = await page.evaluate(() => {
         const frames = (window as unknown as { __lowspecFrames: number[] }).__lowspecFrames.toSorted((a, b) => a - b)
         const memory = (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize
-        const ticks = (window as unknown as { __lowspecTicks: string[] }).__lowspecTicks
-        return { median: frames[Math.floor(frames.length / 2)], p99: frames[Math.floor(frames.length * 0.99)], memory, frames: frames.length, ticks }
+        return { median: frames[Math.floor(frames.length / 2)], p99: frames[Math.floor(frames.length * 0.99)], memory, count: document.body.getAttribute('data-frames') }
       })
       values['frameMedianMs'] = sample.median ?? unavailable
       values['frameP99Ms'] = sample.p99 ?? unavailable
       values['heapBytes'] = { start: heapBefore ?? unavailable, end: sample.memory ?? unavailable }
       values['rendererRssBytes'] = { start: rssBefore ?? unavailable, end: await rendererRss(browser) ?? unavailable }
-      values['frames'] = sample.frames
-      const ticks = sample.ticks.map(readFrameCount)
-      if (ticks.length > 1 && ticks.every((count) => count !== undefined)) {
-        const deltas = ticks.slice(1).map((count, index) => count! - ticks[index]!)
-        values['ticksPerFrame'] = {
-          min: deltas.reduce((min, value) => Math.min(min, value), Number.POSITIVE_INFINITY),
-          max: deltas.reduce((max, value) => Math.max(max, value), Number.NEGATIVE_INFINITY),
-          mean: deltas.reduce((sum, value) => sum + value, 0) / deltas.length,
-        }
-      }
+      values['frames'] = readFrameCount(sample.count) ?? unavailable
       values['errors'] = errors.length
       await context.close()
     } catch (error) {
