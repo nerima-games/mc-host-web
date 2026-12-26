@@ -32,6 +32,37 @@ const journal = (revision: string, marker: number, follows: ReadonlyArray<string
 })
 
 describe('unload journal', () => {
+  it('retains a replacement written while an unlocked adoption is in progress', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const replacement = journal('journal-2', 3, ['journal-1'])
+    const concurrent = {
+      ...storage,
+      commitBatch: (...args: Parameters<typeof storage.commitBatch>) => Effect.gen(function* () {
+        const result = yield* storage.commitBatch(...args)
+        writeUnloadJournal(() => local, 'world', replacement)
+        return result
+      }),
+    }
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', false).pipe(Effect.provideService(StoragePort, concurrent)))
+    expect(local.getItem('tsumiki-lands:unload-journal:world')).toBe(JSON.stringify(replacement))
+  })
+
+  it('does not apply a retained new-world journal a second time without a lock', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', false).pipe(Effect.provideService(StoragePort, storage)))
+    expect(local.length).toBe(1)
+    await Effect.runPromise(saveSession(snapshot('later', 3)).pipe(Effect.provideService(StoragePort, storage)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', false).pipe(Effect.provideService(StoragePort, storage)))
+    const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+    expect(opened.head.revision).toBe('later')
+    expect(opened.head.state.seed).toBe(3)
+    expect(local.length).toBe(1)
+  })
+
   it('adopts a new world and removes its journal', async () => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
