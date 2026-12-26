@@ -2513,9 +2513,8 @@ const bootGame = async (
       showLightning: (strike) => { authoritativeLightning = strike },
       runFrameStages: (deltaSecs) => {
         viewBobbing.frame(deltaSecs)
-        const fishing = multiplayer === undefined ? hostFishing.fishingSession.get() !== undefined : networkFishingState.phase !== 'idle'
         return hitFeedback.frame(deltaSecs).pipe(
-          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs, fishing ? [{ kind: 'fishing' }] : []))),
+          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs))),
           Effect.andThen(runFrameStages(deltaSecs)),
         )
       },

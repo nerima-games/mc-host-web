@@ -207,24 +207,6 @@ export const LANE_D: readonly ScreenEntry[] = [{
   debugEntry('endFrame', 88, 'end_portal_frame_filled'),
   {
     screen: 'S33',
-    state: 'fishing',
-    title: 'S33 Crosshair feedback · fishing',
-    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'fishing' } },
-    spec: 'docs/ux/20-screens-play.md#S33',
-    how: 'Cast a fishing rod into water.',
-    world: 'hidden',
-    arrange: async (page) => {
-      await startWorld(page)
-      await callQa(page, 'gameplay.seedFishingEncounter')
-      await lockOnCanvas(page)
-      await page.locator('#game-canvas').click({ button: 'right' })
-      await expect(page.locator('[data-screen="S33"][data-screen-state="fishing"]')).toBeVisible()
-      await freezeScreen(page)
-      await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="fishing"]')
-    },
-  },
-  {
-    screen: 'S33',
     state: 'damageDirection',
     title: 'S33 Crosshair feedback · damage direction',
     board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'damageDirection' } },
