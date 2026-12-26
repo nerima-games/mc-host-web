@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test'
 import { test } from '../cases/measured'
 import { random } from './random'
 import { lookAt } from '../../drivers/input'
-import { anglesTo } from '../../drivers/navigate'
+import { EYE_HEIGHT, anglesTo, horizontalDistance, lookAtPoint } from '../../drivers/navigate'
 import { observe } from '../../drivers/observe'
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
@@ -198,46 +198,88 @@ const columnUnderfoot = async (page: Page): Promise<string> => {
   return `${String(Math.floor(x))},${String(Math.floor(z))}`
 }
 
+type Column = { readonly name: string; readonly x: number; readonly z: number; readonly top: number; readonly dry: boolean }
+
+const columnsAround = async (page: Page): Promise<Column[]> =>
+  (await observe<Nearby>(page, 'world.chunks')).columns.map(({ x, z, runs }) => ({
+    name: `${String(x)},${String(z)}`,
+    x: x + 0.5,
+    z: z + 0.5,
+    top: runs.reduce((height, [, run]) => height + run, 0),
+    dry: runs.length > 0 && runs.at(-1)![0] !== 'water',
+  }))
+
 const SWIM_STROKES = 40
+const ARM_LENGTH = 2
+const BANK_HEIGHT = 2
+const DIVE = 1.2
 
 /**
- * Swims or walks to the nearest column that has no water on top. A player afloat
- * cannot reach a deep bottom, and digs five times slower than one who stands.
+ * Brings the player to the nearest column without water on top: the one stood on, or a bank within
+ * reach of a swimmer, who may be unable to climb it. A player afloat cannot reach a deep bottom.
+ * A swimmer hardly advances with the feet at the surface, so the way there is just below it.
  */
-const goAshore = async (page: Page): Promise<void> => {
-  for (let stroke = 0; stroke < SWIM_STROKES; stroke += 1) {
-    const { pose, fall, dead } = await observe<Snapshot>(page, 'gameplay.snapshot')
-    if (dead) return
-    const here = pose.feetPosition
-    const dry = (await observe<Nearby>(page, 'world.chunks')).columns
-      .filter(({ runs }) => runs.length > 0 && runs.at(-1)![0] !== 'water')
-      .map(({ x, z }) => ({ x: x + 0.5, y: here.y, z: z + 0.5 }))
-      .sort((left, right) => Math.hypot(left.x - here.x, left.z - here.z) - Math.hypot(right.x - here.x, right.z - here.z))
-    const shore = dry[0]
-    if (shore === undefined) return
-    const ashore = Math.floor(here.x) === Math.floor(shore.x) && Math.floor(here.z) === Math.floor(shore.z)
-    if (ashore && fall.grounded) return
-    if (!ashore) await lookAt(page, anglesTo(here, shore).yaw, 0)
-    const keys = ashore ? [] : ['KeyW', 'Space']
-    for (const key of keys) await page.keyboard.down(key)
-    await page.waitForTimeout(500)
-    for (const key of keys) await page.keyboard.up(key)
+const reachDryColumn = async (page: Page): Promise<Column | undefined> => {
+  try {
+    for (let stroke = 0; stroke < SWIM_STROKES; stroke += 1) {
+      const { pose, fall, dead } = await observe<Snapshot>(page, 'gameplay.snapshot')
+      if (dead) return undefined
+      const here = pose.feetPosition
+      const columns = await columnsAround(page)
+      const underfoot = columns.find(({ x, z }) => Math.floor(x) === Math.floor(here.x) && Math.floor(z) === Math.floor(here.z))
+      if (underfoot === undefined || (underfoot.dry && fall.grounded)) return underfoot
+      const away = ({ x, z }: Column): number => horizontalDistance(here, { x, y: here.y, z })
+      const bank = columns
+        .filter(({ dry, top }) => dry && top <= underfoot.top + BANK_HEIGHT)
+        .sort((left, right) => away(left) - away(right))[0]
+      if (bank === undefined) return undefined
+      const surfaced = here.y + EYE_HEIGHT > underfoot.top
+      if (away(bank) <= ARM_LENGTH) {
+        if (surfaced) return bank
+        await page.keyboard.up('KeyW')
+        await page.keyboard.up('ShiftLeft')
+      } else {
+        await lookAt(page, anglesTo(here, { x: bank.x, y: here.y, z: bank.z }).yaw, 0)
+        await page.keyboard.down('KeyW')
+        if (here.y > underfoot.top - DIVE) await page.keyboard.down('ShiftLeft')
+        else await page.keyboard.up('ShiftLeft')
+      }
+      await page.waitForTimeout(500)
+    }
+    return undefined
+  } finally {
+    await page.keyboard.up('KeyW')
+    await page.keyboard.up('ShiftLeft')
   }
 }
 
 type Dug = { readonly column: string; readonly before: string | undefined; readonly from: Position; readonly seconds: number; readonly changed: boolean }
 
-/** Digs into the column under the player with real input, and tells how that column was before. */
-const digUnderfoot = async (page: Page): Promise<Dug> => {
+const DIG_PRESSES = 3
+const DIG_PRESS_SECONDS = 10
+
+/**
+ * Digs into the nearest dry column with real input, or into the one underfoot when there is none,
+ * and tells how that column was before. A press that starts on a mob digs nothing, so it is renewed.
+ */
+const digNearby = async (page: Page): Promise<Dug> => {
+  const dry = await reachDryColumn(page)
   const from = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
-  const column = await columnUnderfoot(page)
+  const underfoot = await columnUnderfoot(page)
+  const column = dry?.name ?? underfoot
   const read = async (): Promise<string | undefined> => (await nearbyColumns(page)).get(column)
   const before = await read()
-  await lookStraightDown(page)
-  await page.mouse.down()
   let seconds = 0
-  for (; seconds < 30 && (await read()) === before; seconds += 1) await page.waitForTimeout(1_000)
-  await page.mouse.up()
+  for (let press = 0; press < DIG_PRESSES && (await read()) === before; press += 1) {
+    if (dry === undefined || column === underfoot) await lookStraightDown(page)
+    else await lookAtPoint(page, { x: dry.x, y: dry.top - 0.5, z: dry.z })
+    await page.mouse.down()
+    for (let held = 0; held < DIG_PRESS_SECONDS && (await read()) === before; held += 1) {
+      await page.waitForTimeout(1_000)
+      seconds += 1
+    }
+    await page.mouse.up()
+  }
   return { column, before, from, seconds, changed: (await read()) !== before }
 }
 
@@ -397,16 +439,16 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     const paused = async (): Promise<boolean> => await page.locator('body').getAttribute('data-session-paused') === 'true'
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await resume(page)
+      let dug: Dug
       try {
-        await goAshore(page)
+        dug = await digNearby(page)
+        // Comparing two empty inventories would show nothing about saving.
+        if (canGather) await gather(page)
       } catch (error) {
         // The view does not turn once the player is dead; the next attempt starts from the respawn.
         if (!(await observe<Snapshot>(page, 'gameplay.snapshot')).dead) throw error
         continue
       }
-      // Comparing two empty inventories would show nothing about saving.
-      if (canGather) await gather(page)
-      const dug = await digUnderfoot(page)
       dugColumns.add(dug.column)
       digs.push(dug)
       await page.waitForTimeout(2_000)
