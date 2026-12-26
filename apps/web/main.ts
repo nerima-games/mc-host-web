@@ -997,7 +997,7 @@ const bootGame = async (
     deleteItemMetadata,
     sameItemMetadata,
     droppedItemMetadataKey,
-    getFramesTotal: () => hostFrame.ticksTotal.get(),
+    getGameplayTick: () => Effect.runSync(Ref.get(gameplayState.tickCount)),
     asBlockPosition,
     leverKeyOf,
   }, () => markSessionDirty)
@@ -1815,7 +1815,7 @@ const bootGame = async (
       getPlayerPosition: () => Effect.runSync(world.player.pose).feetPosition,
       getStorageSnapshot: () => Effect.runSync(world.inventory.storageSnapshot),
       customNames,
-      getFramesTotal: () => hostFrame.ticksTotal.get(),
+      getGameplayTick: () => Effect.runSync(Ref.get(gameplayState.tickCount)),
       spawnDroppedItems: (drops) => Effect.runSync(spawnDroppedItems(ownerBacked.entityManager, drops)),
       getPlayerDimension: () => Effect.runSync(world.player.dimension),
       droppedItemMetadataKey,
@@ -2172,8 +2172,6 @@ const bootGame = async (
 
   const runFrameStages = runHostStages(frameStages, stageTimings)
   const fixedStep = Effect.runSync(makeFixedStepFrameLoop())
-  // Fixed ticks run this session. Dropped items record the tick from which
-  // they can be picked up (`eligibleFromFrame`, named before the split).
   hostLoading.onStart((event) => {
     markHostRunning(document.body)
     if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })

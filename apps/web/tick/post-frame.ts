@@ -231,6 +231,7 @@ export const runTickPostFrame = (
     // Missing ids are a dependency invariant violation, not an air fallback.
     const playerPosition = Effect.runSync(playerApi.pose).feetPosition
     const playerDimension = Effect.runSync(playerApi.dimension)
+    const gameplayTick = yield* Ref.get(gameplayState.tickCount)
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
@@ -244,7 +245,7 @@ export const runTickPostFrame = (
     } else for (const entity of Effect.runSync(world.entities.entities)) {
       if (deadAfterFrame) break
       if (!isDroppedItemBehaviour(entity.behaviour)) continue
-      if (!isDroppedItemPickupEligible(ticksTotal, entity.behaviour.eligibleFromFrame)) continue
+      if (!isDroppedItemPickupEligible(gameplayTick, entity.behaviour.eligibleFromFrame)) continue
       const metadataKey = droppedItemMetadataKey(playerDimension, String(entity.id))
       const metadata = droppedItemMetadata.get(metadataKey)
         ?? droppedItemMetadataFromBehaviour(entity.behaviour)
@@ -425,7 +426,7 @@ export const runTickPostFrame = (
                   ...stack,
                   at,
                   ...(customName === undefined ? {} : { customName }),
-                  ...(customName === undefined && enchantedItem === undefined ? {} : { eligibleFromFrame: ticksTotal + 1 }),
+                  ...(customName === undefined && enchantedItem === undefined ? {} : { eligibleFromFrame: gameplayTick + 1 }),
                 }
               }),
             ).pipe(Effect.orDie)
@@ -467,7 +468,7 @@ export const runTickPostFrame = (
           .map((stack) => ({
             ...withDroppedItemComponents(stack),
             at,
-            ...(enchantmentsOf(stack).length === 0 ? {} : { eligibleFromFrame: ticksTotal + 1 }),
+            ...(enchantmentsOf(stack).length === 0 ? {} : { eligibleFromFrame: gameplayTick + 1 }),
           }))
         if (contents.length > 0) {
           const dropped = Effect.runSync(spawnDroppedItems(entityManager, contents))
@@ -537,7 +538,7 @@ export const runTickPostFrame = (
         restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
         pose: yield* playerApi.pose,
         dimension,
-        currentTick: ticksTotal,
+        currentTick: gameplayTick,
         customNames,
         droppedItemMetadata,
         droppedItemMetadataKey,

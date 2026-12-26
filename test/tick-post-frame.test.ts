@@ -541,11 +541,12 @@ describe('tick post-frame processing', () => {
       inventory: { slots: empty.inventory.slots.map((stack, slot) => slot === slotIndex ? cobblestone : stack) },
     }))
     const feet = Effect.runSync(harness.context.h5a.playerApi.pose).feetPosition
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 5))
 
     runTickPostFrame(inOverworld(harness.context), {
       frame: { ...harness.input, dropRequest: 'one' },
       movement: inOverworldMovement(harness.movement),
-      ticksTotal: 5,
+      ticksTotal: 100,
     })
 
     const { items } = Effect.runSync(harness.coordinator.snapshot(
@@ -1518,6 +1519,7 @@ describe('tick post-frame processing', () => {
       yawRadians: 0,
       pitchRadians: 0,
     }, 'overworld'))
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 100))
     runTickPostFrame(context, {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
@@ -1659,6 +1661,7 @@ describe('tick post-frame processing', () => {
       yawRadians: 0,
       pitchRadians: 0,
     }, 'overworld'))
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 100))
     runTickPostFrame(inOverworld(harness.context), {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
@@ -1882,18 +1885,20 @@ describe('tick post-frame processing', () => {
         eligibleFromFrame: 16,
       }]))
     }
+    Effect.runSync(Ref.set(context.h5a.gameplayState.tickCount, 6))
     runTickPostFrame(context, {
       frame: { ...harness.input, attackTriggered: false, attackHeld: false },
       movement: inOverworldMovement(harness.movement),
-      ticksTotal: 6,
+      ticksTotal: 106,
     })
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
     expect(harness.playedCues).toEqual(['blockBreak'])
 
+    Effect.runSync(Ref.set(context.h5a.gameplayState.tickCount, 16))
     runTickPostFrame(context, {
       frame: { ...harness.input, attackTriggered: false, attackHeld: false },
       movement: inOverworldMovement(harness.movement),
-      ticksTotal: 16,
+      ticksTotal: 116,
     })
     expect(harness.playedCues).toEqual(cues)
   })

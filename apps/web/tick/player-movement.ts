@@ -5,6 +5,7 @@ import { Effect, Exit, Option, Ref, Result } from 'effect'
 import type { InputAction } from '@nerima-games/mc-render'
 import type { Vitals } from '@nerima-games/mc-sim'
 import type { H5aMovementContext, H5aMovementFrameInput, H5aMovementResult } from './h5a-context'
+import type { DroppedStack } from '../dropped-item-lifetime'
 import { hasJoinedAtBoot } from '../entrypoints/host-multiplayer'
 import { applyMovementAbilities } from './basic-controls'
 import { moveSwimmer } from '../swimming-collision'
@@ -278,18 +279,21 @@ export const runTickPlayerMovement = (
   }
 
   const activeEntities = Effect.runSync(context.world.entities.entities)
-  const droppedEntitiesById = new Map(
-    activeEntities
-      .filter((entity) => context.isDroppedItemBehaviour(entity.behaviour))
-      .map((entity) => [String(entity.id), entity]),
-  )
+  const droppedEntitiesById = new Map<string, typeof activeEntities[number]>()
+  const droppedStacks: Array<DroppedStack> = []
+  for (const entity of activeEntities) {
+    if (!context.isDroppedItemBehaviour(entity.behaviour)) continue
+    const entityId = String(entity.id)
+    droppedEntitiesById.set(entityId, entity)
+    droppedStacks.push({ entityId, item: entity.behaviour.item, count: entity.behaviour.count })
+  }
   if (multiplayer === undefined) {
     const hasNewItem = [...droppedEntitiesById.keys()].some((entityId) =>
       context.droppedItemLifetime.elapsed(context.currentChunkContext().dimension, entityId) === 0)
     const expiredDroppedItemIds = context.droppedItemLifetime.advance(
       context.currentChunkContext().dimension,
       deltaSecs,
-      [...droppedEntitiesById.keys()],
+      droppedStacks,
     )
     for (const entityId of expiredDroppedItemIds) {
       const entity = droppedEntitiesById.get(entityId)

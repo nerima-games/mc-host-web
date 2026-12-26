@@ -147,7 +147,7 @@ const makeRuntimeHarness = async (
     deleteItemMetadata: () => {},
     containerMachineStatus: createContainerMachineStatus(),
     droppedItemMetadataKey: (worldDimension, entityId) => `${worldDimension}:${entityId}`,
-    getFramesTotal: () => 0,
+    getGameplayTick: () => 0,
     asBlockPosition: (position) => blockPosition(position.x, position.y, position.z),
     leverKeyOf: ({ dimension: worldDimension, position }) => JSON.stringify([
       worldDimension,
