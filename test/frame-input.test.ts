@@ -688,6 +688,15 @@ describe('tick frame input branches', () => {
     expect(steps).toEqual(['swap:3', 'held tool'])
   })
 
+  it('passes the drop key over a slot on in multiplayer', () => {
+    const fixture = makeFrameInputFixture({ inventoryOpen: true, pressedKeys: ['KeyQ'] })
+    const context = { ...fixture.context, multiplayer: {} as never }
+
+    const frame = runTickFrameInput(context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(frame).toMatchObject({ dropRequest: undefined, hoveredDropRequest: 'one' })
+  })
+
   it.each([
     { when: 'no screen is open', options: {} },
     { when: 'the player is dead', options: { inventoryOpen: true, playerDead: true } },

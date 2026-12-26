@@ -144,7 +144,8 @@ import {
   type HeldItem,
   type SlotContent,
 } from './slot-moves'
-import { enchantedItemOf, projectEnchantedItem, sameEnchantments, withSlotEnchantments } from './enchanted-item-state'
+import { createSlotCommandSteps, type SlotCommandStep, type SlotCommandSteps } from './slot-command-steps'
+import { enchantedItemOf, enchantmentsOf, projectEnchantedItem, sameEnchantments, withSlotEnchantments } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
 import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
 import {
@@ -493,8 +494,9 @@ export type PlayerUiRuntime = {
   readonly installInventoryListeners: () => void
   /** A number key pressed while the pointer is over a slot of the open screen. */
   readonly swapHoveredWithHotbar: (hotbarIndex: number) => Effect.Effect<void>
-  /** Takes what the drop key throws from the slot under the pointer. */
+  /** Takes what the drop key throws from the slot under the pointer. In multiplayer the server drops it. */
   readonly takeHoveredItem: (request: 'one' | 'stack') => Effect.Effect<HeldItem | undefined>
+  readonly slotCommandSettled: SlotCommandSteps['settled']
   /** Takes the cursor stacks that found no room in the inventory when a screen closed. */
   readonly takeOverflow: () => ReadonlyArray<HeldItem>
   readonly applyEndPortalTravels: () => Effect.Effect<void, EndArrivalFailure>
@@ -1277,6 +1279,55 @@ export const createPlayerUiRuntime = (
       name: context.customNames.get(chestMetadataKey(containerId, target)),
     }
   }
+  const slotCommands = createSlotCommandSteps()
+  const inventoryStep = (
+    commandOf: () => Parameters<PlayerUiRuntimeContext['sendInventoryCommand']>[0] | undefined,
+  ): SlotCommandStep => ({
+    channel: 'inventory',
+    send: () => {
+      const command = commandOf()
+      if (command === undefined) return 'stop'
+      return context.sendInventoryCommand(command) ? 'sent' : 'busy'
+    },
+  })
+  const containerStep = (
+    containerId: string,
+    source: ChestStorageSlotTarget,
+    target: ChestStorageSlotTarget,
+    count: number,
+  ): SlotCommandStep => {
+    const item = chestContentAt(containerId, source)?.stack.item
+    return {
+      channel: 'facility',
+      send: () => {
+        if (chestContentAt(containerId, source)?.stack.item !== item) return 'stop'
+        const action = source.region === 'player'
+          ? {
+              _tag: 'move-item' as const,
+              source: { _tag: 'player-slot' as const, slot: source.slot },
+              destination: { _tag: 'container-slot' as const, slot: target.slot },
+              count,
+            }
+          : {
+              _tag: 'move-item' as const,
+              source: { _tag: 'container-slot' as const, slot: source.slot },
+              destination: { _tag: 'player-slot' as const, slot: target.slot },
+              count,
+            }
+        return context.sendFacilityCommand({ _tag: 'ContainerCommand', containerId, action }) ? 'sent' : 'busy'
+      },
+    }
+  }
+  const startChestSteps = (steps: ReadonlyArray<SlotCommandStep>): boolean => {
+    const sent = slotCommands.start(steps)
+    context.setChestStatus(sent ? 'Move pending server approval' : 'Another facility action is pending')
+    return sent
+  }
+  /** Commands reach a filled slot only through an empty one, so an exchange needs one in the inventory. */
+  const emptyInventorySlot = (): number | undefined =>
+    [...HOTBAR_INDICES, ...MAIN_INDICES].find((slot) => inventoryContentAt(slot) === undefined)
+  const whileSlotHolds = <Command>(slot: number, { stack: { item } }: HeldItem, command: Command) => (): Command | undefined =>
+    inventoryContentAt(slot)?.stack.item === item ? command : undefined
   /** Moves `count` items to a slot of the other inventory. False leaves both slots unchanged. */
   const transferChestStack = (
     containerId: string,
@@ -1284,24 +1335,7 @@ export const createPlayerUiRuntime = (
     target: ChestStorageSlotTarget,
     count: number,
   ): boolean => {
-    if (context.getMultiplayer()) {
-      const action = source.region === 'player'
-        ? {
-            _tag: 'move-item' as const,
-            source: { _tag: 'player-slot' as const, slot: source.slot },
-            destination: { _tag: 'container-slot' as const, slot: target.slot },
-            count,
-          }
-        : {
-            _tag: 'move-item' as const,
-            source: { _tag: 'container-slot' as const, slot: source.slot },
-            destination: { _tag: 'player-slot' as const, slot: target.slot },
-            count,
-          }
-      const sent = context.sendFacilityCommand({ _tag: 'ContainerCommand', containerId, action })
-      context.setChestStatus(sent ? 'Move pending server approval' : 'Another facility action is pending')
-      return sent
-    }
+    if (context.getMultiplayer()) return startChestSteps([containerStep(containerId, source, target, count)])
     const result = context.transferContainerItem({
       direction: source.region === 'chest' ? 'ContainerToPlayer' : 'PlayerToContainer',
       containerId,
@@ -1402,15 +1436,15 @@ export const createPlayerUiRuntime = (
       content: chestContentAt(activeChestId, slot),
     })))
     if (steps.length === 0) context.setChestStatus('No room for the stack')
-    // The server takes one facility command at a time.
-    const sent = context.getMultiplayer() ? steps.slice(0, 1) : steps
-    let moved = 0
-    for (const step of sent) {
-      if (!transferChestStack(activeChestId, target, step.target, step.count)) break
-      moved += step.count
-    }
-    if (moved > 0 && !context.getMultiplayer()) {
-      context.setChestStatus(`Moved ${String(moved)} ${itemNameOf(moving.stack.item)}`)
+    else if (context.getMultiplayer()) {
+      startChestSteps(steps.map((step) => containerStep(activeChestId, target, step.target, step.count)))
+    } else {
+      let moved = 0
+      for (const step of steps) {
+        if (!transferChestStack(activeChestId, target, step.target, step.count)) break
+        moved += step.count
+      }
+      if (moved > 0) context.setChestStatus(`Moved ${String(moved)} ${itemNameOf(moving.stack.item)}`)
     }
     renderPlayerUi()
   }
@@ -1433,7 +1467,15 @@ export const createPlayerUiRuntime = (
     } else if (hotbar === undefined) {
       transferChestStack(activeChestId, target, hotbarTarget, stored.stack.count)
     } else if (context.getMultiplayer()) {
-      context.setChestStatus('Destination contains another item')
+      const free = emptyInventorySlot()
+      if (hotbar.name !== undefined || enchantmentsOf(hotbar.stack).length > 0) {
+        context.setChestStatus('The server keeps named and enchanted items out of chests')
+      } else if (free === undefined) context.setChestStatus('Inventory is full')
+      else startChestSteps([
+        containerStep(activeChestId, target, { region: 'player', slot: free }, stored.stack.count),
+        containerStep(activeChestId, hotbarTarget, target, hotbar.stack.count),
+        inventoryStep(whileSlotHolds(free, stored, { _tag: 'swap-items', source: free, destination: hotbarIndex })),
+      ])
     } else {
       yield* exchangeChestWithHotbar(activeChestId, target.slot, stored, hotbarIndex, hotbar)
     }
@@ -1881,8 +1923,9 @@ export const createPlayerUiRuntime = (
   const sendInventoryMove = (
     action: InventoryAction,
     command: Parameters<PlayerUiRuntimeContext['sendInventoryCommand']>[0],
-  ): boolean => {
-    if (!context.sendInventoryCommand(command)) {
+  ): boolean => startInventorySteps(action, [inventoryStep(() => command)])
+  const startInventorySteps = (action: InventoryAction, steps: ReadonlyArray<SlotCommandStep>): boolean => {
+    if (!slotCommands.start(steps)) {
       rejectInventoryAction(action, 'Inventory update is pending')
       return false
     }
@@ -1989,13 +2032,16 @@ export const createPlayerUiRuntime = (
   const quickMoveInventorySlot = (action: InventoryAction, inventorySlot: number, moving: HeldItem): void => {
     const slots = inventorySlot < HOTBAR_SIZE ? MAIN_INDICES : HOTBAR_INDICES
     const steps = quickMoveSteps(moving, slots.map((target) => ({ target, content: inventoryContentAt(target) })))
-    const first = steps[0]
-    if (first === undefined) {
+    if (steps.length === 0) {
       rejectInventoryAction(action, 'No room for the stack')
       return
     }
     if (context.getMultiplayer()) {
-      moveInventoryItem(action, inventorySlot, first.target, first.count)
+      startInventorySteps(action, steps.map(({ target, count }) => inventoryStep(whileSlotHolds(
+        inventorySlot,
+        moving,
+        { _tag: 'move-item', source: inventorySlot, destination: target, count },
+      ))))
       return
     }
     const moved = steps.reduce((total, { count }) => total + count, 0)
@@ -2019,6 +2065,23 @@ export const createPlayerUiRuntime = (
     ) equip(action, inventorySlot, equipmentSlot)
     else quickMoveInventorySlot(action, inventorySlot, moving)
   }
+  const swapWornWithHotbar = (
+    action: InventoryAction,
+    location: Extract<StorageLocation, { readonly _tag: 'Equipment' }>,
+    worn: HeldItem,
+    hotbarIndex: number,
+    hotbar: HeldItem,
+  ): void => {
+    const free = emptyInventorySlot()
+    if (swapWithHotbar(location, worn, hotbar) === undefined) {
+      rejectInventoryAction(action, `Item cannot be equipped in ${location.slot}`)
+    } else if (free === undefined) rejectInventoryAction(action, 'Inventory is full')
+    else startInventorySteps(action, [
+      inventoryStep(() => ({ _tag: 'unequip-item', equipmentSlot: location.slot, destination: free })),
+      inventoryStep(whileSlotHolds(hotbarIndex, hotbar, { _tag: 'equip-item', source: hotbarIndex, equipmentSlot: location.slot })),
+      inventoryStep(whileSlotHolds(free, worn, { _tag: 'swap-items', source: free, destination: hotbarIndex })),
+    ])
+  }
   const swapLocationWithHotbar = (location: StorageLocation, hotbarIndex: number): void => {
     if (location._tag === 'Inventory' && location.slotIndex === hotbarIndex) return
     const action: InventoryAction = {
@@ -2035,7 +2098,7 @@ export const createPlayerUiRuntime = (
         else sendInventoryMove(action, { _tag: 'swap-items', source: location.slotIndex, destination: hotbarIndex })
       } else if (hotbar === undefined) unequip(action, location.slot, hotbarIndex)
       else if (slot === undefined) equip(action, hotbarIndex, location.slot)
-      else rejectInventoryAction(action, 'Equipment slot is occupied')
+      else swapWornWithHotbar(action, location, slot, hotbarIndex, hotbar)
       return
     }
     const next = swapWithHotbar(location, slot, hotbar)
@@ -2065,10 +2128,51 @@ export const createPlayerUiRuntime = (
     const location = hoveredTarget === undefined ? undefined : locationOf(hoveredTarget)
     if (location !== undefined) swapLocationWithHotbar(location, hotbarIndex)
   })
+  const dropHoveredThroughServer = (request: 'one' | 'stack'): void => {
+    const countOf = ({ stack }: HeldItem): number => request === 'stack' ? stack.count : 1
+    const dropFrom = (source: number, content: HeldItem): SlotCommandStep => inventoryStep(whileSlotHolds(
+      source,
+      content,
+      { _tag: 'drop-item', source, destination: 'world', count: countOf(content) },
+    ))
+    if (hoveredChestTarget !== undefined) {
+      const containerId = context.getActiveChestId()
+      if (containerId === undefined || context.getChestSelected() !== undefined) return
+      const content = chestContentAt(containerId, hoveredChestTarget)
+      if (content === undefined) return
+      const free = emptyInventorySlot()
+      if (hoveredChestTarget.region === 'player') startChestSteps([dropFrom(hoveredChestTarget.slot, content)])
+      else if (free === undefined) context.setChestStatus('Inventory is full')
+      else startChestSteps([
+        containerStep(containerId, hoveredChestTarget, { region: 'player', slot: free }, countOf(content)),
+        dropFrom(free, content),
+      ])
+      renderPlayerUi()
+      return
+    }
+    const location = hoveredTarget === undefined ? undefined : locationOf(hoveredTarget)
+    const content = location === undefined ? undefined : storedContentAt(location)
+    if (hoveredTarget === undefined || location === undefined || content === undefined) return
+    const action: InventoryAction = { kind: 'click', target: hoveredTarget }
+    if (location._tag === 'Inventory') {
+      startInventorySteps(action, [dropFrom(location.slotIndex, content)])
+      return
+    }
+    const free = emptyInventorySlot()
+    if (free === undefined) rejectInventoryAction(action, 'Inventory is full')
+    else startInventorySteps(action, [
+      inventoryStep(() => ({ _tag: 'unequip-item', equipmentSlot: location.slot, destination: free })),
+      dropFrom(free, content),
+    ])
+  }
   const takeHoveredItem = (
     request: 'one' | 'stack',
   ): Effect.Effect<HeldItem | undefined> => Effect.gen(function* () {
-    if (slotKeysBlocked() || context.getMultiplayer()) return undefined
+    if (slotKeysBlocked()) return undefined
+    if (context.getMultiplayer()) {
+      dropHoveredThroughServer(request)
+      return undefined
+    }
     const taken = (content: HeldItem): HeldItem | undefined =>
       withCount(content, request === 'stack' ? content.stack.count : 1)
     if (hoveredChestTarget?.region === 'chest') {
@@ -2763,6 +2867,7 @@ export const createPlayerUiRuntime = (
     installInventoryListeners,
     swapHoveredWithHotbar,
     takeHoveredItem,
+    slotCommandSettled: slotCommands.settled,
     takeOverflow,
     applyEndPortalTravels,
     useEndFeature,

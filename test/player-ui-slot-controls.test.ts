@@ -84,6 +84,9 @@ const openScreen = async (mode: 'player' | 'chest', kind: 'chest' | 'shulker_box
     inventory,
     put,
     putInChest,
+    clear: (location: StorageLocation): void => {
+      expect(Result.isSuccess(updatePlayerStorage((storage) => withContentAt(storage, location, undefined)))).toBe(true)
+    },
     names: metadata.customNames,
     /** The item, count and name in a player slot. */
     at: (location: StorageLocation) => {
@@ -331,6 +334,111 @@ describe('the number keys in multiplayer', () => {
       _tag: 'swap-items', source: 9, destination: 0,
     })
   })
+
+  it('exchanges worn armour through a free slot, one settled command at a time', async () => {
+    const screen = await openScreen('player')
+    screen.put(worn('head'), 'iron_helmet')
+    screen.put(hotbar(0), 'diamond_helmet')
+    screen.harness.state.multiplayer = true
+    const send = screen.harness.calls.sendInventoryCommand
+    const { runtime } = screen.harness
+
+    screen.hover(screen.harness.makeSlot('armour', 0))
+    Effect.runSync(runtime.swapHoveredWithHotbar(0))
+    expect(send.mock.calls).toEqual([[{ _tag: 'unequip-item', equipmentSlot: 'head', destination: 1 }]])
+    expect(screen.harness.elements.body.getAttribute('data-equipment-action')).toBe('pending')
+
+    runtime.slotCommandSettled('facility', true)
+    expect(send).toHaveBeenCalledTimes(1)
+
+    screen.clear(worn('head'))
+    screen.put(hotbar(1), 'iron_helmet')
+    runtime.slotCommandSettled('inventory', true)
+    expect(send).toHaveBeenLastCalledWith({ _tag: 'equip-item', source: 0, equipmentSlot: 'head' })
+
+    screen.clear(hotbar(0))
+    screen.put(worn('head'), 'diamond_helmet')
+    runtime.slotCommandSettled('inventory', true)
+    expect(send).toHaveBeenLastCalledWith({ _tag: 'swap-items', source: 1, destination: 0 })
+
+    runtime.slotCommandSettled('inventory', true)
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
+  it('leaves worn armour alone for an item that does not fit or with no free slot', async () => {
+    const screen = await openScreen('player')
+    screen.put(worn('head'), 'iron_helmet')
+    screen.put(hotbar(0), 'dirt')
+    screen.harness.state.multiplayer = true
+    screen.hover(screen.harness.makeSlot('armour', 0))
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
+    expect(screen.harness.elements.body.getAttribute('data-equipment-action')).toBe('rejected:Item cannot be equipped in head')
+
+    for (let slotIndex = 1; slotIndex < 36; slotIndex += 1) screen.put({ _tag: 'Inventory', slotIndex }, 'dirt', 64)
+    screen.put(hotbar(0), 'diamond_helmet')
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
+    expect(screen.harness.elements.body.getAttribute('data-equipment-action')).toBe('rejected:Inventory is full')
+    expect(screen.harness.calls.sendInventoryCommand).not.toHaveBeenCalled()
+  })
+
+  it('exchanges a chest stack through a free slot', async () => {
+    const screen = await openScreen('chest')
+    screen.putInChest(3, 'stone', 12)
+    screen.put(hotbar(0), 'dirt', 5)
+    screen.harness.state.multiplayer = true
+    const { sendFacilityCommand, sendInventoryCommand } = screen.harness.calls
+    const { runtime } = screen.harness
+
+    screen.hover(screen.harness.makeChestSlot('chest', 3))
+    Effect.runSync(runtime.swapHoveredWithHotbar(0))
+    expect(sendFacilityCommand.mock.calls).toEqual([[{
+      _tag: 'ContainerCommand',
+      containerId: CHEST,
+      action: {
+        _tag: 'move-item',
+        source: { _tag: 'container-slot', slot: 3 },
+        destination: { _tag: 'player-slot', slot: 1 },
+        count: 12,
+      },
+    }]])
+
+    screen.put(hotbar(1), 'stone', 12)
+    runtime.slotCommandSettled('facility', true)
+    expect(sendFacilityCommand).toHaveBeenLastCalledWith({
+      _tag: 'ContainerCommand',
+      containerId: CHEST,
+      action: {
+        _tag: 'move-item',
+        source: { _tag: 'player-slot', slot: 0 },
+        destination: { _tag: 'container-slot', slot: 3 },
+        count: 5,
+      },
+    })
+
+    sendInventoryCommand.mockReturnValueOnce(false)
+    runtime.slotCommandSettled('facility', true)
+    runtime.slotCommandSettled('inventory', false)
+    expect(sendInventoryCommand.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ _tag: 'swap-items', source: 1, destination: 0 }]))
+  })
+
+  it.each(['named', 'enchanted'])('leaves a chest stack alone for a %s item in multiplayer', async (kind) => {
+    const screen = await openScreen('chest')
+    const sword = Result.getOrThrow(itemStack('diamond_sword', StackCount(1)))
+    screen.putInChest(3, 'stone', 12)
+    screen.put(hotbar(0), 'diamond_sword', 1, kind === 'named' ? 'Edge' : undefined)
+    if (kind === 'enchanted') {
+      Effect.runSync(screen.inventory.restoreStorage(withContentAt(Effect.runSync(screen.inventory.storageSnapshot), hotbar(0), {
+        stack: withEnchantments(sword, [{ id: 'sharpness', level: EnchantmentLevel(1) }]),
+        name: undefined,
+      })))
+    }
+    screen.harness.state.multiplayer = true
+
+    screen.hover(screen.harness.makeChestSlot('chest', 3))
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
+
+    expect(screen.harness.calls.sendFacilityCommand).not.toHaveBeenCalled()
+  })
 })
 
 describe('the drop key over a slot', () => {
@@ -372,14 +480,50 @@ describe('the drop key over a slot', () => {
     expect(screen.inChest(3)).toEqual(['dirt', 4, 'Soil'])
   })
 
-  it('takes nothing in multiplayer or after the screen closed', async () => {
+  it.each([['one', 1], ['stack', 7]] as const)('asks the server to drop %s from an inventory slot', async (request, count) => {
+    const screen = await openScreen('player')
+    screen.put(main(0), 'dirt', 7)
+    screen.hover(screen.harness.makeSlot('main', 0))
+    screen.harness.state.multiplayer = true
+
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem(request))).toBeUndefined()
+    expect(screen.at(main(0))).toEqual(['dirt', 7, undefined])
+    expect(screen.harness.calls.sendInventoryCommand).toHaveBeenCalledExactlyOnceWith({
+      _tag: 'drop-item', source: 9, destination: 'world', count,
+    })
+  })
+
+  it('drops worn armour and chest items through a free slot in multiplayer', async () => {
+    const player = await openScreen('player')
+    player.put(worn('head'), 'iron_helmet')
+    player.hover(player.harness.makeSlot('armour', 0))
+    player.harness.state.multiplayer = true
+    Effect.runSync(player.harness.runtime.takeHoveredItem('one'))
+    player.put(hotbar(0), 'iron_helmet')
+    player.harness.runtime.slotCommandSettled('inventory', true)
+    expect(player.harness.calls.sendInventoryCommand.mock.calls).toEqual([
+      [{ _tag: 'unequip-item', equipmentSlot: 'head', destination: 0 }],
+      [{ _tag: 'drop-item', source: 0, destination: 'world', count: 1 }],
+    ])
+
+    const chest = await openScreen('chest')
+    chest.putInChest(3, 'dirt', 5)
+    chest.hover(chest.harness.makeChestSlot('chest', 3))
+    chest.harness.state.multiplayer = true
+    Effect.runSync(chest.harness.runtime.takeHoveredItem('stack'))
+    expect(chest.harness.calls.sendInventoryCommand).not.toHaveBeenCalled()
+    chest.put(hotbar(0), 'dirt', 5)
+    chest.harness.runtime.slotCommandSettled('facility', true)
+    expect(chest.harness.calls.sendFacilityCommand).toHaveBeenCalledTimes(1)
+    expect(chest.harness.calls.sendInventoryCommand).toHaveBeenCalledExactlyOnceWith({
+      _tag: 'drop-item', source: 0, destination: 'world', count: 5,
+    })
+  })
+
+  it('takes nothing after the screen closed', async () => {
     const screen = await openScreen('player')
     screen.put(hotbar(0), 'dirt', 7)
     screen.hover(screen.harness.makeSlot('hotbar', 0))
-    screen.harness.state.multiplayer = true
-    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toBeUndefined()
-
-    screen.harness.state.multiplayer = false
     screen.harness.runtime.setInventoryOpen(false)
     screen.harness.runtime.setInventoryOpen(true, 'player')
     expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toBeUndefined()
@@ -438,6 +582,42 @@ describe('chest screen', () => {
     expect(screen.at(main(3))).toEqual(['dirt', 64, undefined])
     expect(screen.at(hotbar(8))).toEqual(['dirt', 16, undefined])
     expect(screen.inChest(0)).toBeUndefined()
+  })
+
+  it('moves a whole stack to several slots with a Shift-click in multiplayer', async () => {
+    const screen = await openScreen('chest')
+    screen.putInChest(4, 'dirt', 60)
+    screen.put(hotbar(0), 'dirt', 20)
+    screen.harness.state.multiplayer = true
+    const { sendFacilityCommand } = screen.harness.calls
+    const sent = (): ReadonlyArray<unknown> => sendFacilityCommand.mock.calls.map(([{ action }]) => [action.destination.slot, action.count])
+
+    screen.left(screen.harness.makeChestSlot('player', 0), true)
+    expect(sent()).toEqual([[4, 4]])
+    screen.harness.runtime.slotCommandSettled('facility', true)
+    expect(sent()).toEqual([[4, 4], [0, 16]])
+    screen.harness.runtime.slotCommandSettled('facility', true)
+    expect(sent()).toHaveLength(2)
+
+    screen.left(screen.harness.makeChestSlot('player', 0), true)
+    screen.harness.runtime.slotCommandSettled('facility', false)
+    screen.harness.runtime.slotCommandSettled('facility', true)
+    expect(sent()).toHaveLength(3)
+  })
+
+  it('moves a whole stack inside the inventory with a Shift-click in multiplayer', async () => {
+    const screen = await openScreen('player')
+    screen.put(main(2), 'dirt', 60)
+    screen.put(hotbar(0), 'dirt', 20)
+    screen.harness.state.multiplayer = true
+
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    screen.harness.runtime.slotCommandSettled('inventory', true)
+
+    expect(screen.harness.calls.sendInventoryCommand.mock.calls).toEqual([
+      [{ _tag: 'move-item', source: 0, destination: 11, count: 4 }],
+      [{ _tag: 'move-item', source: 0, destination: 9, count: 16 }],
+    ])
   })
 
   it('sends one command for a Shift-click in multiplayer', async () => {

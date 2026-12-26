@@ -39,6 +39,7 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import * as gameplay from '@nerima-games/mx-gameplay'
+import { ItemDropEntityState } from '@nerima-games/mx-multiplayer'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -327,6 +328,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     projectileHud: { textContent: '', hidden: true },
     projectedInventoryEnchantedItem: () => null,
     takeHoveredItem: () => Effect.succeed(undefined),
+    mayPickUpServerDrop: () => true,
     takeOverflow: () => [],
     durabilityWearWithEnchantments: gameplay.durabilityWearWithEnchantments,
     witherRevision: () => 0,
@@ -984,6 +986,31 @@ describe('tick post-frame processing', () => {
     expect(Effect.runSync(world.vitals.view).healthPoints).toBe(11)
     expect(Effect.runSync(Ref.get(gameplayState.playerHeals))).toEqual([])
     expect(result.playerHeals).toHaveLength(1)
+  })
+
+  it('asks the server only for the items the player may pick up', async () => {
+    const harness = await makeContext(cell(false))
+    const { x, y, z } = Effect.runSync(harness.context.h5a.playerApi.pose).feetPosition
+    const drops = ['thrown', 'mined'].map((entityId) => Schema.decodeUnknownSync(ItemDropEntityState)({
+      _tag: 'item-drop', entityId, at: { x, y, z }, stack: { item: 'stone', count: 1 },
+    }))
+    const sendEntityCommand = vi.fn()
+    const base = inOverworld(harness.context)
+    const context: H5bPostFrameContext = {
+      ...base,
+      h5a: { ...base.h5a, multiplayer: {} as never },
+      multiplayerEntities: new Map(drops.map((drop) => [drop.entityId, drop])),
+      mayPickUpServerDrop: (_entities, entityId, tick) => entityId !== 'thrown' || tick >= 45,
+      sendEntityCommand,
+    }
+    const run = (ticksTotal: number): void => {
+      runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal })
+    }
+
+    run(44)
+    expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityPickupCommand', entityId: 'mined' }]])
+    run(45)
+    expect(sendEntityCommand).toHaveBeenCalledWith({ _tag: 'EntityPickupCommand', entityId: 'thrown' })
   })
 
   it('queues the FireContact damage unchanged for multiplayer', async () => {

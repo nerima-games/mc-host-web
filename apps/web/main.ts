@@ -110,6 +110,7 @@ import {
   CropSnapshotSchema,
   type ItemStack,
 } from '@nerima-games/mc-sim'
+import { createServerDropPickup } from './dropped-item-pickup'
 import { MUSIC_CREDITS_URL } from './music-assets'
 import {
   CAMERA_FOV_DEGREES,
@@ -1320,6 +1321,7 @@ const bootGame = async (
       renderTradeUi: () => renderTradeUi(),
       renderBrewingUi: () => renderBrewingUi(),
       setInventoryOpen: (open) => setInventoryOpen(open),
+      slotCommandSettled: (channel, accepted) => slotCommandSettled(channel, accepted),
     },
   }
   const multiplayerClientApi = createMultiplayerClient(multiplayerClientContext)
@@ -1727,6 +1729,7 @@ const bootGame = async (
     projectedInventoryEnchantedItem,
     swapHoveredWithHotbar,
     takeHoveredItem,
+    slotCommandSettled,
     takeOverflow,
     inventoryMeleeDamage,
     playerIsDead,
@@ -2326,6 +2329,7 @@ const bootGame = async (
       projectileHud,
       projectedInventoryEnchantedItem,
       takeHoveredItem,
+      mayPickUpServerDrop: createServerDropPickup(multiplayer?.query.player),
       takeOverflow,
       witherRevision: hostWither.revision.get,
       enderDragonRevision: hostDragon.revision.get,

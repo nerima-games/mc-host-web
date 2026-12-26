@@ -276,6 +276,97 @@ describe('multiplayer client server-state rejection', () => {
     expect(harness.canvasAttributes.get('data-multiplayer-rejection')).toBe('invalid inventory')
   })
 
+  it('reports an inventory command once its delta is applied, or once it is rejected for good', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const reject = (command: number, revision: number, resyncRequired: boolean): void => harness.deliver({
+      _tag: 'AuthoritativeCommandRejected',
+      commandId: harness.commandIds.commandIdFor('inventory', command),
+      revision,
+      world: OVERWORLD,
+      reason: 'invalid-command',
+      resyncRequired,
+    })
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    harness.deliver({
+      _tag: 'AuthoritativeCommandAccepted', commandId: harness.commandIds.commandIdFor('inventory', 1), revision: 4, world: OVERWORLD,
+    })
+    expect(harness.calls.slotCommandSettled).toEqual([])
+    harness.deliver({
+      _tag: 'PlayerInventoryDelta', revision: 4, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith({ item: 'stone', count: 3 }),
+    })
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', true]])
+
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    reject(2, 5, false)
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', true], ['inventory', false]])
+
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    reject(3, 6, true)
+    expect(harness.calls.slotCommandSettled).toHaveLength(2)
+  })
+
+  it('takes no other inventory command until a stale one is sent again and settled', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const settle = (command: number, revision: number): void => {
+      harness.deliver({
+        _tag: 'AuthoritativeCommandAccepted', commandId: harness.commandIds.commandIdFor('inventory', command), revision, world: OVERWORLD,
+      })
+      harness.deliver({
+        _tag: 'PlayerInventoryDelta', revision, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith({ item: 'stone', count: 3 }),
+      })
+    }
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected',
+      commandId: harness.commandIds.commandIdFor('inventory', 1),
+      revision: 2,
+      world: OVERWORLD,
+      reason: 'stale-revision',
+      resyncRequired: true,
+    })
+    expect(harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 4, destination: 5 })).toBe(false)
+    expect(harness.client.sendInventorySelection(2)).toBe(true)
+
+    harness.deliver(authoritativeSnapshot(harness.localPlayer, []))
+    expect(harness.calls.slotCommandSettled).toEqual([])
+    settle(2, 4)
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', true]])
+    settle(3, 5)
+    expect(harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 4, destination: 5 })).toBe(true)
+  })
+
+  it('closes a chest only after the last command of a gesture', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const move = {
+      _tag: 'ContainerCommand' as const,
+      containerId: 'chest-1',
+      action: {
+        _tag: 'move-item' as const,
+        source: { _tag: 'player-slot' as const, slot: 0 },
+        destination: { _tag: 'container-slot' as const, slot: 0 },
+        count: 1,
+      },
+    }
+    const reject = (command: number): void => harness.deliver({
+      _tag: 'AuthoritativeCommandRejected',
+      commandId: harness.commandIds.commandIdFor('facility', command),
+      revision: command,
+      world: OVERWORLD,
+      reason: 'invalid-command',
+      resyncRequired: false,
+    })
+    harness.onSlotCommandSettled(() => { harness.client.sendFacilityCommand(move) })
+    harness.client.sendFacilityCommand(move)
+    harness.context.state.closeChestOnFacilityIdle = true
+
+    reject(1)
+    expect(harness.calls.setInventoryOpen).toEqual([])
+    harness.onSlotCommandSettled(() => undefined)
+    reject(2)
+    expect(harness.calls.setInventoryOpen).toEqual([false])
+    expect(harness.calls.slotCommandSettled).toEqual([['facility', false], ['facility', false]])
+  })
+
   // The server counts tick 0 as sunrise; the host clock counts it as midnight.
   it.each([
     ['sunrise', 0, 0.25, false],

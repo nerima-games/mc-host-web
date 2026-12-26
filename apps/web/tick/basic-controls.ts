@@ -7,6 +7,7 @@ import { EYE_LEVEL_OFFSET } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Ref, Result } from 'effect'
 
 import type { DroppedItemMetadata } from '../dropped-item-metadata'
+import { THROW_PICKUP_DELAY_TICKS } from '../dropped-item-pickup'
 import { dropOfStack, recordDroppedItemMetadata, slotDropFromPlayerStorage, type DeathDropSpawn } from '../player-death'
 import type { HeldItem } from '../slot-moves'
 
@@ -49,8 +50,6 @@ export const dropRequestFromInput = (input: InputSnapshot, allowed: boolean): Dr
 const THROW_DISTANCE = 2
 const THROW_HEIGHT = 0.5
 const THROW_WALL_MARGIN = 0.25
-/** Java's pickup delay for an item a player threw. */
-const THROW_PICKUP_DELAY_TICKS = 40
 
 export type ThrowSpawnContext = Readonly<{
   pose: Readonly<{ feetPosition: DeathDropSpawn['at']; yawRadians: number }>

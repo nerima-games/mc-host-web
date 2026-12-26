@@ -77,6 +77,7 @@ export const runTickPostFrame = (
     resetBowUse: resetBowUseAction,
     projectedInventoryEnchantedItem,
     takeHoveredItem,
+    mayPickUpServerDrop,
     takeOverflow,
     durabilityWearWithEnchantments,
     endDragonPosition,
@@ -235,6 +236,7 @@ export const runTickPostFrame = (
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
+        if (!mayPickUpServerDrop(multiplayerEntities, entity.entityId, ticksTotal)) continue
         const dx = entity.at.x - playerPosition.x
         const dy = entity.at.y - playerPosition.y
         const dz = entity.at.z - playerPosition.z

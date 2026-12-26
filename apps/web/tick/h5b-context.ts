@@ -182,6 +182,7 @@ export type H5bPostFrameContext = {
   ) => Result.Result<void, WorldExplosionFailure>
   readonly resetBowUse: () => void
   readonly projectileHud: Pick<HTMLElement, 'textContent' | 'hidden'>
+  readonly mayPickUpServerDrop: ReturnType<typeof import('../dropped-item-pickup').createServerDropPickup>
   readonly takeHoveredItem: import('../player-ui-runtime').PlayerUiRuntime['takeHoveredItem']
   readonly takeOverflow: import('../player-ui-runtime').PlayerUiRuntime['takeOverflow']
   readonly projectedInventoryEnchantedItem: (slotIndex: number) => import('@nerima-games/mx-gameplay').EnchantedItem | null

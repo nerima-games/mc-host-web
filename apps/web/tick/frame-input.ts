@@ -178,7 +178,7 @@ export const runTickFrameInput = (
 
   const hoveredDropRequest = dropRequestFromInput(
     frameInput,
-    slotKeysReachScreen && context.multiplayer === undefined && !context.bowInteractionLocked(),
+    slotKeysReachScreen && !context.bowInteractionLocked(),
   )
 
   const canPick = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()

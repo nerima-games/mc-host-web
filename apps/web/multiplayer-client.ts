@@ -1,5 +1,6 @@
 import { playAudioEvent, type AudioRuntime } from './audio-runtime'
 import { type MutableState } from './mutable-state'
+import type { SlotCommandChannel } from './slot-command-steps'
 import { browserClock } from './clock'
 import { Data, Effect, Option, Queue, Result, Schema, type Brand } from 'effect'
 import type { YieldableError } from 'effect/Cause'
@@ -334,6 +335,8 @@ export type MultiplayerClientContext = {
     readonly craftingStaleRetryLimit: number
   }
   readonly callbacks: {
+    /** Runs when the pending inventory or facility command is accepted and applied, or rejected for good. */
+    readonly slotCommandSettled: (channel: SlotCommandChannel, accepted: boolean) => void
     readonly getInventoryInteraction: () => {
       readonly state: () => {
         readonly grid: {
@@ -1135,10 +1138,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     return true
   }
 
+  const inventoryCommandUnsettled = (): boolean => pendingInventoryCommand !== null || pendingInventoryRetry !== null
+
   const sendInventoryCommand = (
     action: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action'],
   ): boolean => {
-    if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete || pendingInventoryCommand !== null) return false
+    if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete || inventoryCommandUnsettled()) return false
     nextInventoryCommand += 1
     const commandId = commandIdFor('inventory', nextInventoryCommand)
     pendingInventoryCommand = { commandId, action, acceptedRevision: null }
@@ -1155,7 +1160,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   const sendInventorySelection = (slot: number): boolean => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return false
-    if (pendingInventoryCommand !== null) {
+    if (inventoryCommandUnsettled()) {
       queuedHotbarSelection = slot
       return true
     }
@@ -1181,7 +1186,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const flushQueuedHotbarSelection = (): void => {
-    if (pendingInventoryCommand !== null || queuedHotbarSelection === null) return
+    if (inventoryCommandUnsettled() || queuedHotbarSelection === null) return
     const slot = queuedHotbarSelection
     queuedHotbarSelection = null
     sendInventorySelection(slot)
@@ -1278,9 +1283,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   // instead of leaving the dialog open until the player notices and
   // presses again. `setInventoryOpen(false)` is itself a safe no-op if
   // the inventory already closed some other way in the meantime.
-  const clearPendingFacilityCommand = (): void => {
+  const clearPendingFacilityCommand = (accepted: boolean): void => {
     pendingFacilityCommand = null
-    if (clientContext.state.closeChestOnFacilityIdle) {
+    clientContext.callbacks.slotCommandSettled('facility', accepted)
+    if (pendingFacilityCommand === null && clientContext.state.closeChestOnFacilityIdle) {
       clientContext.state.closeChestOnFacilityIdle = false
       clientContext.callbacks.setInventoryOpen(false)
     }
@@ -1949,7 +1955,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               && pendingFacilityCommand.facilityDeltaRevision !== null
               && message.revision >= pendingFacilityCommand.acceptedRevision
               && pendingFacilityCommand.facilityDeltaRevision >= pendingFacilityCommand.acceptedRevision
-            ) clearPendingFacilityCommand()
+            ) clearPendingFacilityCommand(true)
           }
           if (
             pendingInventoryCommand !== null
@@ -1957,6 +1963,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             && message.revision >= pendingInventoryCommand.acceptedRevision
           ) {
             pendingInventoryCommand = null
+            clientContext.callbacks.slotCommandSettled('inventory', true)
             flushQueuedHotbarSelection()
           }
           return
@@ -2127,13 +2134,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             pumpEntityCommands()
           }
           if (message.commandId === pendingFacilityCommand?.commandId) {
-            if (!pendingFacilityCommand.expectsDelta) clearPendingFacilityCommand()
+            if (!pendingFacilityCommand.expectsDelta) clearPendingFacilityCommand(true)
             else if (
               pendingFacilityCommand.facilityDeltaRevision !== null
               && pendingFacilityCommand.inventoryDeltaRevision !== null
               && pendingFacilityCommand.facilityDeltaRevision >= message.revision
               && pendingFacilityCommand.inventoryDeltaRevision >= message.revision
-            ) clearPendingFacilityCommand()
+            ) clearPendingFacilityCommand(true)
             else pendingFacilityCommand.acceptedRevision = message.revision
           }
           if (message.commandId === pendingVillagerTradeCommand) {
@@ -2151,7 +2158,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.commandId === pendingInventoryCommand?.commandId) {
             if (message.resyncRequired) pendingInventoryRetry = pendingInventoryCommand.action
             pendingInventoryCommand = null
-            if (!message.resyncRequired) flushQueuedHotbarSelection()
+            if (!message.resyncRequired) {
+              clientContext.callbacks.slotCommandSettled('inventory', false)
+              flushQueuedHotbarSelection()
+            }
           }
           if (message.commandId === pendingEntityCommand?.commandId) {
             const command = pendingEntityCommand.command
@@ -2162,7 +2172,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             else pumpEntityCommands()
           }
           if (message.commandId === pendingFacilityCommand?.commandId) {
-            clearPendingFacilityCommand()
+            clearPendingFacilityCommand(false)
             clientContext.state.chestStatus = message.reason
             clientContext.state.furnaceStatus = message.reason
             if (clientContext.state.inventoryOpen.get()) clientContext.callbacks.renderPlayerUi()

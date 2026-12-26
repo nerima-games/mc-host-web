@@ -98,6 +98,7 @@ export type MultiplayerClientHarnessCalls = {
   confirmCraftOnce: number
   renderPlayerUi: number
   readonly setInventoryOpen: Array<boolean>
+  readonly slotCommandSettled: Array<readonly [channel: 'inventory' | 'facility', accepted: boolean]>
   readonly resetSimState: Array<boolean>
   readonly alignActiveDimension: Array<Dimension>
   readonly presentWeather: Array<WeatherState>
@@ -165,12 +166,14 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     players: new Map(),
   }
 
+  let slotCommandSettled = (): void => undefined
   const canvasAttributes = new Map<string, string>()
   const multiplayerStatus = { hidden: true, textContent: '' }
   const calls: MultiplayerClientHarnessCalls = {
     confirmCraftOnce: 0,
     renderPlayerUi: 0,
     setInventoryOpen: [],
+    slotCommandSettled: [],
     resetSimState: [],
     alignActiveDimension: [],
     presentWeather: [],
@@ -286,6 +289,10 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       renderTradeUi: () => undefined,
       renderBrewingUi: () => undefined,
       setInventoryOpen: (open) => { calls.setInventoryOpen.push(open) },
+      slotCommandSettled: (channel, accepted) => {
+        calls.slotCommandSettled.push([channel, accepted])
+        slotCommandSettled()
+      },
     },
   }
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(HARNESS_SESSION_ID)
@@ -318,5 +325,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     commandIds: makeMultiplayerCommandIds(HARNESS_SESSION_ID, CommandId.make),
     deliver,
     receiveFrames,
+    /** Runs after each settled slot command. */
+    onSlotCommandSettled: (handler: () => void): void => { slotCommandSettled = handler },
   }
 }
