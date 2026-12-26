@@ -66,13 +66,7 @@ export const createHostMouseDown = (
   setState: (state: NativeInputQueueState) => void,
 ): ((event: MouseEvent) => void) => {
   return (event) => {
-    if (event.target !== canvas) return
-    const bounds = canvas.getBoundingClientRect()
-    const isOverCanvas = event.clientX >= bounds.left
-      && event.clientX <= bounds.right
-      && event.clientY >= bounds.top
-      && event.clientY <= bounds.bottom
-    if (!isOverCanvas && document.pointerLockElement !== canvas) return
+    if (event.target !== canvas || document.pointerLockElement !== canvas) return
     setState(enqueueNativeMouseButton(getState(), event.button))
   }
 }

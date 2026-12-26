@@ -40,11 +40,22 @@ class ElementStub {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('host-owned state', () => {
+  it('does not queue the mouse press that captures the pointer', () => {
+    const input = createHostInputState()
+    const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
+    vi.stubGlobal('document', { pointerLockElement: null })
+    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set)
+
+    mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+    mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 2 } as unknown as MouseEvent)
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+  })
+
   it('shares touch and mouse input with the pause reset', () => {
     const input = createHostInputState()
     const surface = new ElementStub()
     const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
-    vi.stubGlobal('document', { pointerLockElement: null })
+    vi.stubGlobal('document', { pointerLockElement: canvas })
     installHostTouchLook(surface as unknown as HTMLElement, input.touchLook.get, input.touchLook.set)
     const touch = { identifier: 7, clientX: 10, clientY: 20 }
     surface.listeners.get('touchstart')?.({
@@ -86,6 +97,8 @@ describe('host-owned state', () => {
     expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
     mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
     expect(input.nativeInputQueue.get().attack).toBe(1)
+    mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 2 } as unknown as MouseEvent)
+    expect(input.nativeInputQueue.get().use).toBe(1)
   })
 
   it('shares dialog state when the workstation switches from trade to brewing', () => {

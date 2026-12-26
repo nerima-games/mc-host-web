@@ -20,6 +20,7 @@ const vitals = {
 } as unknown as Vitals
 
 const presentation = hostHudPresentation({
+  dimension: 'overworld',
   time: { ticks: 0, dayLengthTicks: 24000 },
   feetPosition: { x: 1, y: 64, z: 2 },
   effects: [],

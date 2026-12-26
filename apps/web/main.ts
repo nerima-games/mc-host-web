@@ -1685,6 +1685,7 @@ const bootGame = async (
       getSelectedHotbarIndex: inventoryInteractionState.selectedHotbarIndex.get,
       getLanguage: () => playerSettingsWrites.applied.language,
       getPresentation: () => hostHudPresentation({
+        dimension: currentChunkContext.dimension,
         time: Effect.runSync(time.snapshot),
         feetPosition: Effect.runSync(world.player.pose).feetPosition,
         effects: Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).effects,
