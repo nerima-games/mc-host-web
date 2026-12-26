@@ -118,6 +118,11 @@ export const runTickPlayerMovement = (
             * Effect.runSync(context.getPlayerMovementSpeedMultiplier(context.gameplayState)),
         })),
   )
+  // The interaction stage adds a pearl's flight to where physics leaves the player, and the flight was
+  // measured from here. A step in between would end inside the wall or floor the pearl hit.
+  if ((yield* Ref.get(context.gameplayState.pendingPearlThrows)).length > 0) {
+    yield* Ref.set(context.simState.physicsConfig, Option.none())
+  }
   const timeOfDay = yield* context.time.timeOfDay
   yield* Ref.set(context.gameplayState.timeOfDay, timeOfDay)
   const weatherBeforeFrame = Effect.runSync(context.weather.snapshot)
