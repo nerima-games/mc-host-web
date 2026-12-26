@@ -43,6 +43,8 @@ jobs:
         run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - name: Profile main
         run: |
+          uptime
+          python3 -c 'import os, sys; sys.exit(os.getloadavg()[1] > 30)'
           node probe/scripts/lowspec-probe/instrument.mjs baseline
           cp probe/scripts/lowspec-probe/measurement.e2e.ts baseline/e2e/lowspec-probe.e2e.ts
           cd baseline
@@ -54,6 +56,8 @@ jobs:
       - name: Profile PR head
         if: always()
         run: |
+          uptime
+          python3 -c 'import os, sys; sys.exit(os.getloadavg()[1] > 30)'
           node probe/scripts/lowspec-probe/instrument.mjs candidate
           cp probe/scripts/lowspec-probe/measurement.e2e.ts candidate/e2e/lowspec-probe.e2e.ts
           cd candidate
