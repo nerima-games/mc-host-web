@@ -16,6 +16,7 @@ import {
   naturalStructurePlansForChunk,
   netherStructureTerrainAt,
   surfaceHeightAt,
+  terrainColumnAt,
   type BiomeType,
   type NaturalStructureChunk,
   type NaturalStructureKind,
@@ -277,7 +278,7 @@ for (const biome of BIOMES) {
       for (let x = 0; x < CHUNK; x += 1) {
         for (let z = 0; z < CHUNK; z += 1) {
           if (biomeOf(cx * CHUNK + x, cz * CHUNK + z) !== biome) continue
-          const y = surfaceHeightAt(SEED, BlockAxis(cx * CHUNK + x), BlockAxis(cz * CHUNK + z))
+          const y = terrainColumnAt(SEED, BlockAxis(cx * CHUNK + x), BlockAxis(cz * CHUNK + z), DEFAULT_TERRAIN_LEVELS).surfaceY
           const top = nameOf(chunk.blocks[blockIndex(x, y, z)]!)
           const wet = ['water', 'ice', 'kelp', 'seagrass'].includes(nameOf(chunk.blocks[blockIndex(x, y + 1, z)]!))
           columns += 1
@@ -348,8 +349,8 @@ const DIMENSION_OF: Partial<Record<NaturalStructureKind, Dimension>> = {
 }
 const samplers = {
   overworld: (x: BlockAxis, z: BlockAxis) => {
-    const surfaceY = surfaceHeightAt(SEED, x, z)
-    return { biome: biomeFor(SEED, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS), surfaceY, seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel) }
+    const { biome, surfaceY } = terrainColumnAt(SEED, x, z, DEFAULT_TERRAIN_LEVELS)
+    return { biome, surfaceY, seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel) }
   },
   nether: (x: BlockAxis, z: BlockAxis) => netherStructureTerrainAt(SEED, x, z),
 }
