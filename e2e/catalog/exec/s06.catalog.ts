@@ -357,21 +357,6 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     })
     return
   }
-  if (type === 'zombie') {
-    const base = readFixture(BASE)
-    const { state } = savedWorld(base.records, base.sessionId)
-    await openScene(page, BASE, { state: { time: { ...state.time, ticks: NIGHT } } })
-    await waitForWorld(page)
-    const before = (await snapshot(page)).entities
-    expect(before.filter(({ kind }) => kind === type), `未確認: ${type} already exists before observation`).toEqual([])
-    const observed = await watchNewOwnerRecord(page, 'entities', '', before.map(({ id }) => id), undefined, type)
-    if (observed === undefined) throw new Error(`未確認: no natural spawn observed for ${type}`)
-    await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: 'natural spawning at night', preparation: 'F01 overworld at night', owner: 'gameplay.snapshot.entities', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:1881', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
-      contentType: 'application/json',
-    })
-    return
-  }
   if (type === 'item' || type === 'eye_of_ender') {
     const item = type === 'item' ? 'cobblestone' : 'eye_of_ender'
     await openScene(page, BASE, {
@@ -463,11 +448,42 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
   }
 throw new Error(`未確認: no observed creation route for ${type}`)
 }
+const observeNaturalRoutes = async (page: Page, types: readonly string[]): Promise<void> => {
+  const base = readFixture(BASE)
+  const { state } = savedWorld(base.records, base.sessionId)
+  await openScene(page, BASE, { state: { time: { ...state.time, ticks: NIGHT } } })
+  await waitForWorld(page)
+  const before = (await snapshot(page)).entities
+  const observed = await page.evaluate(async ({ types, ids }) => {
+    const qa = window.__NERIMA_GAMES_QA__
+    if (qa === undefined) throw new Error('missing QA transport')
+    const found: Snapshot['entities'][number][] = []
+    const deadline = performance.now() + 30_000
+    while (performance.now() < deadline && found.length < types.length) {
+      const result = await qa.dispatch('gameplay', 'snapshot', null)
+      if (result._tag !== 'Success') throw new Error(`gameplay.snapshot failed: ${JSON.stringify(result.error)}`)
+      for (const entity of (result.value as Snapshot).entities) {
+        if (types.includes(entity.kind) && !ids.includes(entity.id) && !found.some(({ kind }) => kind === entity.kind)) found.push(entity)
+      }
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) })
+    }
+    return found
+  }, { types, ids: before.map(({ id }) => id) })
+  for (const entity of observed) {
+    await test.info().attach(`${entity.kind}-spawn.json`, {
+      body: JSON.stringify({ kind: entity.kind, input: 'natural spawning at night', preparation: 'F01 overworld at night', owner: 'gameplay.snapshot.entities', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:1839-1881', before, after: entity, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      contentType: 'application/json',
+    })
+  }
+  const missing = types.filter((type) => !observed.some(({ kind }) => kind === type))
+  expect(missing, `未確認: no natural spawn observed for ${missing.join(', ')}`).toEqual([])
+}
+
 const routeGroups = {
   structure: ['wither', 'wither_skull'],
   dispenser: ['tnt'],
   placement: ['boat', 'minecart'],
-  natural: ['zombie'],
+  natural: ['creeper', 'enderman', 'zombie', 'skeleton', 'spider', 'witch', 'zombie_villager'],
   itemUse: ['item', 'eye_of_ender', 'arrow'],
   mobAttack: ['fireball', 'small_fireball', 'potion', 'shulker_bullet'],
   mobDeath: ['experience_orb'],
@@ -476,6 +492,7 @@ const routeGroups = {
 const groupedTypes = new Set<string>(Object.values(routeGroups).flat())
 for (const [mechanism, types] of Object.entries(routeGroups)) {
   test(`t2/G-11 ${mechanism} creation routes`, { tag: '@catalog:t2/G-11' }, async ({ page }) => {
+    if (mechanism === 'natural') return observeNaturalRoutes(page, types)
     const failures: string[] = []
     for (const type of types) {
       try {
