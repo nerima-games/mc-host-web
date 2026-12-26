@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Effect, Option } from 'effect'
-import { makeInMemoryStorage, StorageError, StoragePort } from '@nerima-games/mc-save'
+import { makeInMemoryStorage, SaveFormatVersion, StorageError, StoragePort } from '@nerima-games/mc-save'
 
 import { loadSessionChunks, openSession, saveSession, sealSessionJournal } from '../apps/web/session-persistence'
 import { adoptUnloadJournal, removeUnloadJournal, unloadJournalSessions, writeUnloadJournal } from '../apps/web/unload-journal'
@@ -71,6 +71,34 @@ describe('unload journal', () => {
     expect(opened.head.revision).toBe('journal-1')
     const chunks = await Effect.runPromise(loadSessionChunks(opened.head).pipe(Effect.provideService(StoragePort, storage)))
     expect(chunks[0]?.chunk.blocks[0]).toBe(1)
+  })
+
+  it.each([false, true])('applies a journal whether the in-flight save finishes: %s', async (inFlightFinishes) => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    await Effect.runPromise(saveSession(snapshot('base', 1)).pipe(Effect.provideService(StoragePort, storage)))
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 3, ['base', 'inflight']))
+    if (inFlightFinishes) {
+      await Effect.runPromise(saveSession(snapshot('inflight', 2)).pipe(Effect.provideService(StoragePort, storage)))
+    }
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+    const chunks = await Effect.runPromise(loadSessionChunks(opened.head).pipe(Effect.provideService(StoragePort, storage)))
+    expect(opened.head.revision).toBe('journal-1')
+    expect(opened.head.state.seed).toBe(3)
+    expect(chunks[0]?.chunk.blocks[0]).toBe(3)
+  })
+
+  it('retains a journal whose sealed head uses a future format', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const current = journal('journal-1', 1, [null])
+    writeUnloadJournal(() => local, 'world', { ...current,
+      head: { ...current.head, version: SaveFormatVersion(current.head.version + 1) },
+    })
+    await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage))))
+      .rejects.toMatchObject({ _tag: 'SessionIncompatibleError', reason: 'future-version' })
+    expect(local.length).toBe(1)
   })
 
   it('retains the old journal when local storage rejects a replacement', () => {

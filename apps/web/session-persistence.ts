@@ -2192,7 +2192,7 @@ export const decodeSessionJournal = (
     const chunks = yield* Effect.forEach(journal.chunks, ({ dimension, envelope }) => Effect.gen(function* () {
       const incompatible = recordIncompatibility(CHUNK_FORMAT, key, envelope)
       if (Option.isSome(incompatible)) return yield* Effect.fail(incompatible.value)
-      const chunk = yield* decodeStoredRecord(CHUNK_FORMAT, envelope)
+      const chunk = chunkSnapshotOf(yield* decodeStoredRecord(CHUNK_FORMAT, envelope))
       return { dimension, chunk }
     }))
     const input = { sessionId, revision, metadata: head.metadata, state: head.state, chunks }
