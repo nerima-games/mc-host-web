@@ -1,8 +1,8 @@
-// Kills the player once in the two seconds before the first save.
+// Kills the player once just before the first save.
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const wait = 'await page.waitForTimeout(2_000)\n'
-const death = `${wait}    if (!(globalThis as { __killed?: boolean }).__killed) {
+const wait = 'if (!alive) continue\n'
+const death = `${wait}      if (!(globalThis as { __killed?: boolean }).__killed) {
       ;(globalThis as { __killed?: boolean }).__killed = true
       for (let hit = 0; hit < 60 && !(await observe<Snapshot>(page, 'gameplay.snapshot')).dead; hit += 1) await callQa(page, 'gameplay.damage')
       console.log('KILLED ' + String((await observe<Snapshot>(page, 'gameplay.snapshot')).dead))
