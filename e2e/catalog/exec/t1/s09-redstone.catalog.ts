@@ -2,11 +2,12 @@ import { expect, type Page } from '@playwright/test'
 import type { BlockType } from '@nerima-games/mc-kernel'
 import { PNG } from 'pngjs'
 
+import { lookAt } from '../../../drivers/input'
 import { lookAtPoint, walkTo } from '../../../drivers/navigate'
 import { observe } from '../../../drivers/observe'
 import { cellsOf } from '../../../helpers/world-columns'
 import type { ChunkObservation } from '../../../../apps/web/qa-world-observation'
-import type { BlockAt } from '../../../../test/fixtures/catalog-save'
+import type { BlockAt, SceneBlock } from '../../../../test/fixtures/catalog-save'
 import { test } from '../../cases/measured'
 import { readSave } from '../read-save'
 import {
@@ -139,19 +140,23 @@ test('O-03 a lever and a button work with an empty hand', { tag: ['@catalog:t1/O
   expect.soft(await within(page, 1, () => signal(page, cell(6, 3)), (level) => level === POWERED), 'button').toBe(POWERED)
 })
 
+/** Mean of the red, green and blue values. */
+const brightness = (image: Buffer): number => {
+  const { data, width, height } = PNG.sync.read(image)
+  let total = 0
+  for (let index = 0; index < data.length; index += 4) total += data[index]! + data[index + 1]! + data[index + 2]!
+  return total / (width * height * 3)
+}
+
 test('O-04 a lamp lights and goes out', { tag: ['@catalog:t1/O-04'] }, async ({ page }) => {
   const lamp = cell(3, 3)
   await openCircuit(page, { player: { x: 3.5, z: 5.2 }, blocks: [lever(cell(2, 3)), put(lamp, 'redstone_lamp')] })
   /** A square of the lamp's face, beside the crosshair. */
-  const face = async (): Promise<{ readonly image: Buffer; readonly brightness: number }> => {
+  const face = async (): Promise<number> => {
     // Straight at the lamp's south face from one block away: it fills this part of the view.
     await lookAtPoint(page, { x: 3.5, y: Y + 0.5, z: 4 })
     await advance(page, 1)
-    const image = await page.screenshot({ clip: { x: 540, y: 330, width: 80, height: 80 } })
-    const { data, width, height } = PNG.sync.read(image)
-    let total = 0
-    for (let index = 0; index < data.length; index += 4) total += data[index]! + data[index + 1]! + data[index + 2]!
-    return { image, brightness: total / (width * height * 3) }
+    return brightness(await page.screenshot({ clip: { x: 540, y: 330, width: 80, height: 80 } }))
   }
   await expectSaved(page, [[lamp, 'redstone_lamp', 'before']])
   const off = await face()
@@ -160,10 +165,53 @@ test('O-04 a lamp lights and goes out', { tag: ['@catalog:t1/O-04'] }, async ({ 
   const on = await face()
   await useFloorPart(page, cell(2, 3))
   await expectSaved(page, [[lamp, 'redstone_lamp', 'lever off']])
-  expect(on.brightness, 'a lit lamp is brighter').toBeGreaterThan(off.brightness)
+  expect(on, 'a lit lamp is brighter').toBeGreaterThan(off)
+})
 
-  await expectApprovedImage('O-04-off', off.image)
-  await expectApprovedImage('O-04-on', on.image)
+test('O-04 a lamp at night looks like the lit one behind it only while its lever is on', { tag: ['@catalog:t1/O-04'] }, async ({ page }) => {
+  // Behind the lamp under test stand one that stays off and one that stays on, so each image shows a lit and an unlit lamp.
+  const tested = { lamp: cell(9, 10), lever: cell(10, 10) }
+  const dark = { lamp: cell(5, 5), lever: cell(6, 5) }
+  const lit = { lamp: cell(13, 5), lever: cell(12, 5) }
+  // One light level is drawn for a whole area of one block, so neighbours differ to show how far the light reaches.
+  const checked = (at: BlockAt): SceneBlock => put(at, (at.x + at.y + at.z) % 2 === 0 ? 'calcite' : 'diorite')
+  const columns = Array.from({ length: 20 }, (_, x) => x)
+  await openCircuit(page, {
+    player: { x: 9.5, y: Y + 1, z: 14.4 },
+    ticks: 0,
+    difficulty: 'peaceful',
+    // Wide enough for all three lamps from where the lever is in reach.
+    fovDegrees: 90,
+    blocks: [
+      ...columns.flatMap((x) => [
+        ...Array.from({ length: 16 }, (_, z) => checked(cell(x, z, Y - 1))),
+        ...Array.from({ length: 4 }, (_, up) => checked(cell(x, 3, Y + up))),
+      ]),
+      put(cell(9, 14), 'glass'),
+      ...[dark, tested, lit].flatMap((pair) => [put(pair.lamp, 'redstone_lamp'), lever(pair.lever)]),
+    ],
+    on: [lit.lever],
+  })
+  /** The lamps, their levers and the floor and wall around them, clear of the crosshair and the held block. */
+  const view = async (): Promise<Buffer> => {
+    await lookAt(page, 0, -48 * Math.PI / 180)
+    await advance(page, 1)
+    return page.screenshot({ clip: { x: 340, y: 20, width: 600, height: 300 } })
+  }
+  const expectLamps = (block: BlockType, what: string): Promise<void> => expectSaved(page, [
+    [dark.lamp, 'redstone_lamp', `${what}: the lamp that stays off`],
+    [tested.lamp, block, `${what}: the lamp under test`],
+    [lit.lamp, 'redstone_lamp_lit', `${what}: the lamp that stays on`],
+  ])
+  await expectLamps('redstone_lamp', 'lever off')
+  const off = await view()
+  await useFloorPart(page, tested.lever)
+  await expectLamps('redstone_lamp_lit', 'lever on')
+  const on = await view()
+  expect(brightness(on), 'the view is brighter').toBeGreaterThan(brightness(off))
+
+  await expectApprovedImage('O-04-off', off)
+  await expectApprovedImage('O-04-on', on)
 })
 
 test('O-07 an observer pulses once for each change it sees', { tag: ['@catalog:t1/O-07'] }, async ({ page }) => {
