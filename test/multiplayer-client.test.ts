@@ -226,6 +226,40 @@ describe('multiplayer client server-state rejection', () => {
     expect(slotZero()?.components.enchantments).toBeUndefined()
   })
 
+  it('plays the spatial enchant cue only after the server accepts an enchanting command', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    harness.context.state.multiplayerHandshakeComplete = true
+    expect(harness.client.requestEnchanting(0)).toBe(true)
+    const playerPosition = Effect.runSync(harness.world.player.pose).feetPosition
+
+    harness.deliver({
+      _tag: 'EnchantingCommandResult',
+      commandId: harness.client.requestIdFor('enchanting', 1),
+      revision: 1,
+      accepted: true,
+    })
+    harness.client.drainEnchantingInbound()
+
+    expect(harness.calls.playedCues).toEqual([{ cueId: 'enchant', position: playerPosition }])
+  })
+
+  it('does not play the enchant cue when the server rejects an enchanting command', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    harness.context.state.multiplayerHandshakeComplete = true
+    expect(harness.client.requestEnchanting(0)).toBe(true)
+
+    harness.deliver({
+      _tag: 'EnchantingCommandResult',
+      commandId: harness.client.requestIdFor('enchanting', 1),
+      revision: 1,
+      accepted: false,
+      reason: 'insufficient-lapis',
+    })
+    harness.client.drainEnchantingInbound()
+
+    expect(harness.calls.playedCues).toEqual([])
+  })
+
   it('reports server vitals only after a message that carries them', async () => {
     const harness = await makeMultiplayerClientHarness()
     expect(harness.client.serverVitalsApplied()).toBe(false)

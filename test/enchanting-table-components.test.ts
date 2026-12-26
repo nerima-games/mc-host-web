@@ -87,10 +87,12 @@ describe('an enchantment from the table', () => {
     const offer = new FakeElement()
     offer.setAttribute('data-operation-target', 'offer-1')
     harness.elements.inventoryParent.append(offer)
+    const playerPosition = Effect.runSync(harness.context.getPlayerPose()).feetPosition
 
     harness.elements.inventoryParent.dispatch('click', offer)
 
     expect(harness.context.setEnchantingStatus).toHaveBeenLastCalledWith(`Applied ${enchantments.map(({ id }) => id).join(', ')}`)
+    expect(harness.context.audio.play).toHaveBeenCalledWith('enchant', { position: playerPosition })
     expect(slots()[0]?.components.enchantments).toEqual(
       Object.fromEntries(enchantments.map(({ id, level }) => [`minecraft:${id}`, level])),
     )
@@ -103,6 +105,18 @@ describe('an enchantment from the table', () => {
     expect(slots()[0]).toBeUndefined()
     expect(slots()[8]).toMatchObject({ item: 'diamond_sword' })
     expect(enchantmentsOf(slots()[8])).toHaveLength(enchantments.length)
+  })
+
+  it('does not play the enchant cue when an offer cannot be paid', () => {
+    const { harness } = openWith({ 0: stackOf('diamond_sword') }, 0)
+    harness.runtime.setInventoryOpen(true, 'enchanting')
+    const offer = new FakeElement()
+    offer.setAttribute('data-operation-target', 'offer-1')
+    harness.elements.inventoryParent.append(offer)
+
+    harness.elements.inventoryParent.dispatch('click', offer)
+
+    expect(harness.context.audio.play).not.toHaveBeenCalled()
   })
 })
 

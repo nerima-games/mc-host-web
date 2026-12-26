@@ -121,6 +121,7 @@ import type { ContainerMachineStatus } from './container-machine-status'
 import type { CreativeInventoryScreen } from './creative-inventory-screen'
 import { chestStorageSlotCount } from './redstone-container-runtime'
 import { TABLE_BOOKSHELVES, appliedEnchantmentsText, enchantingTableOffers, type TableOffer } from './enchanting-offers'
+import { playAudioEvent } from './audio-runtime'
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
@@ -2119,6 +2120,9 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
+    playAudioEvent(context.audio, { kind: 'enchant' }, {
+      position: Effect.runSync(context.getPlayerPose()).feetPosition,
+    })
     const status = appliedEnchantmentsText(offer)
     context.setEnchantingStatus(status)
     context.documentBody.setAttribute('data-enchanting-result', status)

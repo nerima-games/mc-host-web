@@ -224,7 +224,9 @@ const collectMobDrop = async (
   )
 }
 
-test('completes and persists a survival End journey without progression-state seeds', { tag: CATALOG_TAGS }, async ({ page }) => {
+test('completes and persists a survival End journey without progression-state seeds', {
+  tag: [...CATALOG_TAGS, '@ledger:worldgen/end-dragon'],
+}, async ({ page }) => {
   test.setTimeout(600_000)
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
@@ -367,6 +369,17 @@ test('completes and persists a survival End journey without progression-state se
   await selectHotbarItem(page, 'diamond_sword')
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
   const clickDragon = combatClick(page, canvas)
+
+  await callQa(page, 'gameplay.targetEndDragon')
+  await clickDragon()
+  await expect.poll(async () => (await snapshot(page)).end.dragon.health).toBeLessThan(200)
+  const dragonHealthAfterHit = (await snapshot(page)).end.dragon.health
+  await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => current.end.dragon.health > dragonHealthAfterHit,
+    { description: 'end crystal heals the damaged dragon' },
+  )
 
   for (let attack = 0; attack < 240; attack += 1) {
     if ((await snapshot(page)).end.dragon.health === 0) break

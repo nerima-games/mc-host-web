@@ -1649,7 +1649,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     if (clientContext.multiplayer === undefined || pendingEnchantingCommand?.commandId !== message.commandId) return
     multiplayerRevision = Math.max(multiplayerRevision, message.revision)
     pendingEnchantingCommand = null
-    if (message.accepted) return
+    if (message.accepted) {
+      playAudioEvent(clientContext.services.audio, { kind: 'enchant' }, {
+        position: Effect.runSync(clientContext.services.playerApi.pose).feetPosition,
+      })
+      return
+    }
     clientContext.state.enchantingStatus = `Cannot enchant: ${message.reason}`
     resyncAnvil()
     clientContext.callbacks.renderPlayerUi()
