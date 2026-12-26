@@ -544,6 +544,9 @@ const bootGame = async (
     const handle = window.setTimeout(run, ms)
     return () => window.clearTimeout(handle)
   })
+  const nativeMouse = createHostMouseDown(canvas, inputState.nativeInputQueue.get, inputState.nativeInputQueue.set, pointer)
+  window.addEventListener('mousedown', nativeMouse.mouseDown, true)
+  window.addEventListener('click', nativeMouse.captureClick, true)
   const releasePointerForOverlay = (): void => {
     if (document.pointerLockElement !== canvas) return
     pointer.send({ _tag: 'ReleaseForUi' })
@@ -1071,8 +1074,6 @@ const bootGame = async (
   }, dimension)
   let blockBreakCounters: BlockBreakCounters = EMPTY_BLOCK_BREAK_COUNTERS
   let placementsRequested = 0
-  const handleNativeMouseDown = createHostMouseDown(canvas, inputState.nativeInputQueue.get, inputState.nativeInputQueue.set)
-  window.addEventListener('mousedown', handleNativeMouseDown, true)
   let nextItemUseRequestId = 0
   const pendingFurnaceAdvances = new Map<string, string>()
   const deferredFurnaceAdvanceSecs = new Map<string, number>()
@@ -2147,7 +2148,11 @@ const bootGame = async (
     endAudio,
     weatherAudio,
     clearPendingThunder: adapters.clearPendingThunder,
-    removeNativeMouseDown: () => window.removeEventListener('mousedown', handleNativeMouseDown, true),
+    removeNativeMouseDown: () => {
+      window.removeEventListener('mousedown', nativeMouse.mouseDown, true)
+      window.removeEventListener('click', nativeMouse.captureClick, true)
+      nativeMouse.dispose()
+    },
     disposeQaSurface: qaTeardown.dispose,
     disposeWorldRenderer: () => {
       Effect.runSync(hitFeedback.dispose)

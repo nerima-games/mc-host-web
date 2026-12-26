@@ -6,7 +6,7 @@ import { clearHostPauseInput } from '../apps/web/entrypoints/host-pause'
 import { createHostDialogState, createHostWorkstations, type HostWorkstationsContext } from '../apps/web/entrypoints/host-workstations'
 import { EMPTY_NATIVE_INPUT_QUEUE } from '../apps/web/native-input-queue'
 import { TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
-import { createPointerStateController, type PointerStateController } from '../apps/web/pointer-state'
+import { createPointerStateController } from '../apps/web/pointer-state'
 
 // The brewing screen needs a real DOM; this file only observes the dialog state around it.
 vi.mock('@nerima-games/mx-ui', async (importOriginal) => {
@@ -41,21 +41,18 @@ class ElementStub {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('host-owned state', () => {
-  const mouseDownWithPointer = createHostMouseDown as (
-    canvas: HTMLCanvasElement,
-    getState: ReturnType<typeof createHostInputState>['nativeInputQueue']['get'],
-    setState: ReturnType<typeof createHostInputState>['nativeInputQueue']['set'],
-    pointer: PointerStateController,
-  ) => (event: MouseEvent) => void
-
   it('keeps reacquisition clicks out of the queue after a lock and a refusal', () => {
     const input = createHostInputState()
     const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
     const documentStub = { pointerLockElement: null as HTMLCanvasElement | null }
     vi.stubGlobal('document', documentStub)
     const pointer = createPointerStateController(() => () => undefined)
-    const mouseDown = mouseDownWithPointer(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
-    const press = () => mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+    const nativeMouse = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
+    const press = () => {
+      const event = { target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent
+      nativeMouse.mouseDown(event)
+      nativeMouse.captureClick(event)
+    }
 
     press()
     expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
@@ -75,8 +72,12 @@ describe('host-owned state', () => {
     const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
     vi.stubGlobal('document', { pointerLockElement: null })
     const pointer = createPointerStateController(() => () => undefined)
-    const mouseDown = mouseDownWithPointer(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
-    const press = (button: number, clientX = 20) => mouseDown({ target: canvas, clientX, clientY: 20, button } as unknown as MouseEvent)
+    const nativeMouse = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
+    const press = (button: number, clientX = 20) => {
+      const event = { target: canvas, clientX, clientY: 20, button } as unknown as MouseEvent
+      nativeMouse.mouseDown(event)
+      if (button === 0) nativeMouse.captureClick(event)
+    }
 
     press(0)
     expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
@@ -97,8 +98,12 @@ describe('host-owned state', () => {
     const documentStub = { pointerLockElement: null as HTMLCanvasElement | null }
     vi.stubGlobal('document', documentStub)
     const pointer = createPointerStateController(() => () => undefined)
-    const mouseDown = mouseDownWithPointer(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
-    const press = () => mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+    const nativeMouse = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
+    const press = () => {
+      const event = { target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent
+      nativeMouse.mouseDown(event)
+      nativeMouse.captureClick(event)
+    }
 
     press()
     pointer.send({ _tag: 'RequestLock' })
@@ -114,7 +119,7 @@ describe('host-owned state', () => {
     const input = createHostInputState()
     const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
     vi.stubGlobal('document', { pointerLockElement: null })
-    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set)
+    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, createPointerStateController(() => () => undefined)).mouseDown
 
     mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
     mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 2 } as unknown as MouseEvent)
@@ -132,7 +137,7 @@ describe('host-owned state', () => {
       changedTouches: { item: () => touch },
       preventDefault: () => {},
     } as unknown as TouchEvent)
-    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set)
+    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, createPointerStateController(() => () => undefined)).mouseDown
     mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
 
     expect(input.touchLook.get().activeIdentifier).toBe(7)
@@ -158,7 +163,7 @@ describe('host-owned state', () => {
     const overlay = {} as HTMLElement
     const documentStub = { pointerLockElement: null as HTMLCanvasElement | null }
     vi.stubGlobal('document', documentStub)
-    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set)
+    const mouseDown = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, createPointerStateController(() => () => undefined)).mouseDown
 
     mouseDown({ target: overlay, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
     expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
