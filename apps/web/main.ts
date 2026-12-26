@@ -203,7 +203,7 @@ import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa
 import { makeRedstoneNamespace } from './qa-redstone'
 import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
-import { createPlayerSlotCount, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
+import { createPlayerSlotStack, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostAchievements } from './entrypoints/host-achievements'
 import { createHostLevelUps } from './entrypoints/host-level-ups'
@@ -1303,7 +1303,7 @@ const bootGame = async (
       ticksTotal: () => hostFrame.ticksTotal.get(),
       world,
       updatePlayerStorage,
-      playerSlotCount: createPlayerSlotCount(world.inventory),
+      playerSlotStack: createPlayerSlotStack(world.inventory),
       gameplayState,
       gameplayCommit,
       playerApi,
@@ -1330,6 +1330,7 @@ const bootGame = async (
       renderTradeUi: () => renderTradeUi(),
       renderBrewingUi: () => renderBrewingUi(),
       setInventoryOpen: (open) => setInventoryOpen(open),
+      slotCommandSettled: (channel, accepted) => slotCommandSettled(channel, accepted),
     },
   }
   const multiplayerClientApi = createMultiplayerClient(multiplayerClientContext)
@@ -1719,7 +1720,7 @@ const bootGame = async (
     getFurnaceStatus: storageFocusState.furnaceStatus.get,
     getInventoryFocus: inventoryInteractionState.inventoryFocus.get,
     getActiveChestContainer: (containerId) => Effect.runSync(world.inventory.containerSnapshot(containerId)),
-    transferContainerItem: (request) => world.inventory.transferContainerItem(request),
+    transferContainerItem: (request) => Effect.runSync(world.inventory.transferContainerItem(request)),
     containerMetadataKey,
     sameItemMetadata,
     copyItemMetadata,
@@ -1756,6 +1757,10 @@ const bootGame = async (
     inventoryInteraction,
     setInventoryOpen,
     projectedInventoryEnchantedItem,
+    swapHoveredWithHotbar,
+    takeHoveredItem,
+    slotCommandSettled,
+    takeOverflow,
     inventoryMeleeDamage,
     playerIsDead,
     resetTouchInput,
@@ -1820,6 +1825,7 @@ const bootGame = async (
   const handleLocalPlayerDeath = (): void => {
     if (multiplayer === undefined) Effect.runSync(statistics.recordDeath().pipe(Effect.orDie))
     handleLocalPlayerDeathUi({
+      closeInventory: () => setInventoryOpen(false),
       recordDeathSite: (site) => { deathSite = site },
       getExperienceLevel: () => Effect.runSync(world.vitals.view).experienceLevel,
       recordDeathSummary: (summary) => { deathSummary = { ...summary, diedAtSecs: simulationElapsedSecs } },
@@ -2244,6 +2250,7 @@ const bootGame = async (
       selectedHotbarAfterInput,
       wrapHotbarSelection,
       sendInventorySelection,
+      swapHoveredWithHotbar,
       resetPrimaryAttackGesture,
       consumeNativeInput,
       playerSettings: () => ({ ...playerSettingsWrites.applied, sensitivity: playerSettingsWrites.applied.sensitivity * heldToolSensitivityScale }),
@@ -2357,6 +2364,8 @@ const bootGame = async (
       resetBowUse,
       projectileHud,
       projectedInventoryEnchantedItem,
+      takeHoveredItem,
+      takeOverflow,
       witherRevision: hostWither.revision.get,
       enderDragonRevision: hostDragon.revision.get,
       endDragonPosition,
