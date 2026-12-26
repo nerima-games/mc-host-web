@@ -1721,7 +1721,8 @@
       /* Too narrow to show the control guide and the goal panel side by side; the panel
          returns once the guide is dismissed. */
       @media (max-width: 719px) {
-        body:has(#session-onboarding [data-mx-ui="onboarding"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+        body:has(#session-onboarding [data-mx-ui="onboarding"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"],
+        body:has(#session-onboarding [data-mx-ui="S05"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
           display: none;
         }
       }
@@ -2027,6 +2028,19 @@
 
       #session-onboarding > * {
         pointer-events: auto;
+      }
+
+      #session-onboarding [data-mx-ui="S05"] {
+        position: fixed;
+        top: 0;
+        left: 0;
+        pointer-events: none;
+      }
+
+      body:has(#session-onboarding [data-mx-ui="S05"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+        top: 80px !important;
+        left: auto !important;
+        right: 24px;
       }
 
       /* The touch look surface covers the right of the screen, and the menu buttons

@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 import { startGameSession } from './session'
+import { ONBOARDING_COMPLETED_KEY } from '../../apps/web/onboarding-progress'
 
 const HIDDEN_WORLD = '#game-canvas { visibility: hidden !important; } body { background: #202020 !important; }'
 
@@ -10,16 +11,20 @@ export const screenRootSelector = (screen: string, state: string, root?: string)
 
 export type CanvasPoint = { readonly x: number; readonly y: number }
 
-export const dismissOnboarding = async (page: Page): Promise<void> => {
-  const guide = page.locator('#session-onboarding [data-mx-ui="onboarding"]')
-  await guide.locator('[data-onboarding-action="PersistQuickControlsDismissal"]').click()
-  await expect(guide).toBeHidden()
+export const completeOnboardingBeforeStart = (page: Page): Promise<void> =>
+  page.addInitScript((key) => { localStorage.setItem(key, 'true') }, ONBOARDING_COMPLETED_KEY)
+
+export const reloadWithCompletedOnboarding = async (page: Page): Promise<void> => {
+  await page.evaluate((key) => { localStorage.setItem(key, 'true') }, ONBOARDING_COMPLETED_KEY)
+  await page.reload()
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect(page.locator('[data-mx-ui="S05"]')).toBeHidden()
 }
 
 export const startWorld = async (page: Page): Promise<void> => {
+  await completeOnboardingBeforeStart(page)
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-  await dismissOnboarding(page)
   // The loading screen stays up for a minimum time after boot and would cover the capture.
   await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
 }

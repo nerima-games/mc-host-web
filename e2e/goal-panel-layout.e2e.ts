@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { startGameSession } from './helpers/session'
+import { reloadWithCompletedOnboarding } from './helpers/screens'
 
 type Size = { readonly width: number; readonly height: number }
 
@@ -13,6 +14,7 @@ const HUD = [
   '#swimming-hud',
   '[data-mx-ui="crosshair"]',
   '#session-onboarding [data-mx-ui="onboarding"]',
+  '[data-mx-ui="S05"]',
   '#session-onboarding [data-session-action="show-controls"]',
   '.touch-control',
 ].join(', ')
@@ -56,7 +58,7 @@ const expectPanelClear = async (page: Page, sizes: ReadonlyArray<Size>): Promise
   await expectClearAt(page, sizes, 'guide open')
 
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.locator('#session-onboarding [data-onboarding-action="PersistQuickControlsDismissal"]').click()
+  await reloadWithCompletedOnboarding(page)
   for (const size of sizes) {
     await page.setViewportSize(size)
     await expect(panel, `${String(size.width)}x${String(size.height)}`).toBeVisible()

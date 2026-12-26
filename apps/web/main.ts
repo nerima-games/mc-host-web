@@ -214,6 +214,7 @@ import { createHostAchievements } from './entrypoints/host-achievements'
 import { createHostLevelUps } from './entrypoints/host-level-ups'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
+import { installHostOnboardingGuide } from './entrypoints/host-onboarding-guide'
 import { createHostStartup } from './entrypoints/host-startup-errors'
 import { createHostQuit } from './entrypoints/host-quit'
 import { makeEnchantCueAtPlayer } from './audio-runtime'
@@ -645,6 +646,11 @@ const bootGame = async (
     rejoined,
   })
   const onboarding = installHostOnboarding(sessionOnboarding, () => playerSettingsWrites.applied.bindings)
+  const onboardingGuide = installHostOnboardingGuide({
+    parent: sessionOnboarding,
+    settings: () => playerSettingsWrites.applied,
+    touch: touchAvailable,
+  })
   const music = initializeHostMusic(adapters.audioBackend, failBoot)
   if (music === undefined) return
 
@@ -1951,7 +1957,7 @@ const bootGame = async (
     applyGraphics: adapters.graphicsQuality.apply,
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
-    renderOnboarding: () => renderHostOnboarding(onboarding),
+    renderOnboarding: () => { renderHostOnboarding(onboarding); onboardingGuide.render() },
     getPauseMenu: () => pauseMenu,
   })
 
@@ -1966,7 +1972,10 @@ const bootGame = async (
     settingsView,
     getPlayerSettings: () => playerSettingsWrites.applied,
     getPaused: () => paused,
-    setPaused: (next) => setHostPaused(next, (value) => { paused = value }, music),
+    setPaused: (next) => {
+      if (next && !paused) onboardingGuide.pauseRequested()
+      setHostPaused(next, (value) => { paused = value }, music)
+    },
     overlay: gameplayOverlay,
     brewingOpen: dialogs.brewingOpen,
     closeBrewing: () => setBrewingOpen(false),
@@ -2039,6 +2048,7 @@ const bootGame = async (
       playerSettingsWrites = { ...playerSettingsWrites, applied: { ...playerSettingsWrites.applied, language } }
       applyDisplaySettings(document, playerSettingsWrites.applied)
       renderPlayerUi()
+      onboardingGuide.render()
       hostSaveIndicator.relabel(language)
       // The frame loop does not reach the notifications while the frame is frozen.
       notifications.relabel()
@@ -2239,6 +2249,7 @@ const bootGame = async (
 
   // The tick body's `runFrame` runs the tick stages only; `runFrameStages`
   // runs the presentation stages once per render frame.
+  let onboardingInput = { moving: false, mining: false }
   const { runFrame, readNow } = createPlayerFramePreparation({
     makeRunFrame: () => runHostStages(tickStages, stageTimings),
     readNow: () => Effect.runSync(browserClock.monotonicSecs),
@@ -2250,6 +2261,7 @@ const bootGame = async (
     gameShellFocus.sync()
     markHostRunning(document.body)
     saveCoordinator.startJournal()
+    onboardingGuide.start()
     if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
     if (!event.isTrusted) return
     canvas.focus({ preventScroll: true })
@@ -2589,6 +2601,17 @@ const bootGame = async (
         hostSaveIndicator.render(now)
         notifications.update(multiplayerHandshakeComplete)
         notSavingBadge.render(storage.kind === 'memory', playerSettingsWrites.applied.language)
+        const pose = Effect.runSync(playerApi.pose)
+        onboardingGuide.sample({
+          nowSecs: now,
+          position: pose.feetPosition,
+          yaw: pose.yawRadians,
+          pitch: pose.pitchRadians,
+          moving: onboardingInput.moving,
+          mining: onboardingInput.mining,
+          inventoryOpen: dialogs.inventoryOpen.get(),
+          paused,
+        })
       },
       renderNetwork,
       pollGamepad: hostGamepad.poll,
@@ -2635,6 +2658,10 @@ const bootGame = async (
         )
       },
       updateHeldToolInput: (frame) => Effect.gen(function* () {
+        onboardingInput = {
+          moving: frame !== undefined && (frame.held('moveForward') > 0 || frame.held('moveBackward') > 0 || frame.held('moveLeft') > 0 || frame.held('moveRight') > 0),
+          mining: frame?.attackHeld ?? false,
+        }
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)
         const previousUse = heldUse

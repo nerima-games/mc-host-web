@@ -81,6 +81,7 @@ export const installPlayerOnboarding = (context: {
   readonly getQuickControls: () => ReadonlyArray<QuickControlHint>
   readonly getAllControls: () => ReadonlyArray<QuickControlHint>
   readonly onFailure: (failure: OnboardingPersistenceFailure) => void
+  readonly startHidden?: boolean
 }): Result.Result<{ readonly showControls: () => void; readonly render: () => void }, OnboardingPersistenceFailure> => {
   const loaded = Result.try({
     try: () => {
@@ -94,7 +95,7 @@ export const installPlayerOnboarding = (context: {
   if (stored !== null && stored !== 'true') {
     return Result.fail({ _tag: 'OnboardingPersistenceFailure', operation: 'read', cause: stored })
   }
-  let dismissed = stored === 'true'
+  let dismissed = context.startHidden === true || stored === 'true'
   let expanded = false
   const render = (): void => view.render(onboardingViewModel({
     firstRun: true,
