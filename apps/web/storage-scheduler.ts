@@ -1,6 +1,6 @@
 import { Scheduler } from 'effect'
 
-export const storageScheduler = new Scheduler.MixedScheduler('async', (run) => {
+export const storageScheduler: Scheduler.Scheduler = new Scheduler.MixedScheduler('async', (run) => {
   const channel = new MessageChannel()
   const close = () => {
     channel.port1.close()
