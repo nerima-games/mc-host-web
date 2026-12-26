@@ -9,15 +9,18 @@
     },
     {
       "kind": "allay",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "armadillo",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "axolotl",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "bat",
@@ -27,11 +30,13 @@
     },
     {
       "kind": "camel",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "cat",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "chicken",
@@ -42,7 +47,8 @@
     },
     {
       "kind": "cod",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "cow",
@@ -53,43 +59,53 @@
     },
     {
       "kind": "dolphin",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "donkey",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "fox",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "frog",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "glow_squid",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "horse",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "mooshroom",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "mule",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "ocelot",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "parrot",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "pig",
@@ -100,15 +116,18 @@
     },
     {
       "kind": "pufferfish",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "rabbit",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "salmon",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "sheep",
@@ -119,11 +138,13 @@
     },
     {
       "kind": "skeleton_horse",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "sniffer",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "squid",
@@ -133,19 +154,23 @@
     },
     {
       "kind": "strider",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "tadpole",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "tropical_fish",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "turtle",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "villager",
@@ -155,11 +180,13 @@
     },
     {
       "kind": "wandering_trader",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "zombie_horse",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "bee",
@@ -169,7 +196,8 @@
     },
     {
       "kind": "cave_spider",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "enderman",
@@ -179,35 +207,43 @@
     },
     {
       "kind": "goat",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "iron_golem",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "llama",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "trader_llama",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "panda",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "piglin",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "polar_bear",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "snow_golem",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "spider",
@@ -217,7 +253,8 @@
     },
     {
       "kind": "wolf",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "zombified_piglin",
@@ -235,11 +272,13 @@
     },
     {
       "kind": "bogged",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "breeze",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "creeper",
@@ -255,7 +294,8 @@
     },
     {
       "kind": "elder_guardian",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "endermite",
@@ -265,7 +305,8 @@
     },
     {
       "kind": "evoker",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "ghast",
@@ -275,39 +316,48 @@
     },
     {
       "kind": "giant",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "guardian",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "hoglin",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "husk",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "magma_cube",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "phantom",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "piglin_brute",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "pillager",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "ravager",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "shulker",
@@ -316,7 +366,8 @@
     },
     {
       "kind": "silverfish",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "skeleton",
@@ -326,23 +377,28 @@
     },
     {
       "kind": "slime",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "stray",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "vex",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "vindicator",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "warden",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "witch",
@@ -358,7 +414,8 @@
     },
     {
       "kind": "zoglin",
-      "status": "not-fully-traced"
+      "status": "not-fully-traced",
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
     },
     {
       "kind": "zombie",
