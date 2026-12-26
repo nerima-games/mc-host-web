@@ -6,6 +6,7 @@ import { clearHostPauseInput } from '../apps/web/entrypoints/host-pause'
 import { createHostDialogState, createHostWorkstations, type HostWorkstationsContext } from '../apps/web/entrypoints/host-workstations'
 import { EMPTY_NATIVE_INPUT_QUEUE } from '../apps/web/native-input-queue'
 import { TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
+import { createPointerStateController, type PointerStateController } from '../apps/web/pointer-state'
 
 // The brewing screen needs a real DOM; this file only observes the dialog state around it.
 vi.mock('@nerima-games/mx-ui', async (importOriginal) => {
@@ -40,6 +41,54 @@ class ElementStub {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('host-owned state', () => {
+  const mouseDownWithPointer = createHostMouseDown as (
+    canvas: HTMLCanvasElement,
+    getState: ReturnType<typeof createHostInputState>['nativeInputQueue']['get'],
+    setState: ReturnType<typeof createHostInputState>['nativeInputQueue']['set'],
+    pointer: PointerStateController,
+  ) => (event: MouseEvent) => void
+
+  it('keeps reacquisition clicks out of the queue after a lock and a refusal', () => {
+    const input = createHostInputState()
+    const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
+    const documentStub = { pointerLockElement: null as HTMLCanvasElement | null }
+    vi.stubGlobal('document', documentStub)
+    const pointer = createPointerStateController(() => () => undefined)
+    const mouseDown = mouseDownWithPointer(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
+    const press = () => mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+
+    press()
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    documentStub.pointerLockElement = canvas
+    pointer.send({ _tag: 'LockChanged', locked: true })
+    documentStub.pointerLockElement = null
+    pointer.send({ _tag: 'LockChanged', locked: false })
+    press()
+    pointer.send({ _tag: 'RequestLock' })
+    pointer.send({ _tag: 'LockError' })
+    press()
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+  })
+
+  it('accepts later canvas presses after refusal when lock has never succeeded', () => {
+    const input = createHostInputState()
+    const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
+    vi.stubGlobal('document', { pointerLockElement: null })
+    const pointer = createPointerStateController(() => () => undefined)
+    const mouseDown = mouseDownWithPointer(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
+    const press = (button: number, clientX = 20) => mouseDown({ target: canvas, clientX, clientY: 20, button } as unknown as MouseEvent)
+
+    press(0)
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    pointer.send({ _tag: 'RequestLock' })
+    pointer.send({ _tag: 'LockError' })
+    press(0, 101)
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    press(0)
+    press(2)
+    expect(input.nativeInputQueue.get()).toEqual({ attack: 1, use: 1 })
+  })
+
   it('does not queue the mouse press that captures the pointer', () => {
     const input = createHostInputState()
     const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
