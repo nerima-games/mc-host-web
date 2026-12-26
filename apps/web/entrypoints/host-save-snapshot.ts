@@ -4,8 +4,8 @@ import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
 import { StorageError, StoragePort } from '@nerima-games/mc-save'
-import { Context, Effect, Result } from 'effect'
-import { peekResidentChunks, sweepSessionRecords, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
+import { Cause, Context, Effect, Fiber, Option, Result, Scheduler } from 'effect'
+import { peekResidentChunks, sealSessionJournal, sweepSessionRecords, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { ChunkArchive } from '../chunk-archive'
 import { createSessionPublisher } from '../session-publisher'
 import type { DimensionChunkContext } from '../chunk-streaming'
@@ -14,6 +14,8 @@ import { exportSessionSnapshot, worldExportFailureMessage } from '../world-expor
 import { SCREEN_STRINGS, type UiLanguage } from '@nerima-games/mx-ui'
 import type { FrameBoundary } from '../frame-boundary-queue'
 import type { PlatformAdapters } from '../platform-adapters'
+import { removeSupersededJournal, removeUnloadJournal, writeUnloadJournal, type JournalStorage } from '../unload-journal'
+import { restoreArchivedChunk } from '../chunk-archive'
 
 type Workstations = NonNullable<SessionState['workstations']>
 type SnapshotContext = {
@@ -44,6 +46,13 @@ type SnapshotContext = {
   readonly respawn: () => Workstations['respawn']
 }
 
+export type HostSessionSave = SessionSaveCoordinator<SessionState> & {
+  readonly startJournal: () => void
+  readonly writeJournal: () => 'written' | 'failed' | 'reserved' | 'ignored'
+  readonly pagehide: () => void
+  readonly discardJournal: () => void
+}
+
 export const createHostSessionSave = (context: {
   readonly onFailure: (error: unknown) => void
   readonly onProgress?: (chunk: number, total: number) => void
@@ -59,6 +68,11 @@ export const createHostSessionSave = (context: {
   readonly runStorage: PlatformAdapters['runStorage']
   /** The live revision the page opened; `undefined` makes the next save write every chunk. */
   readonly baseRevision: string | undefined
+  readonly loadedSession: boolean
+  readonly journalStorage: JournalStorage
+  readonly journalPersistent: boolean
+  readonly journalEnabled: () => boolean
+  readonly finishFrame: () => void
   readonly quit: Pick<HostQuit, 'progress' | 'saving'>
   /** True when another tab may have saved the world since; no save, even one under way, is then committed. */
   readonly superseded: () => boolean
@@ -66,8 +80,15 @@ export const createHostSessionSave = (context: {
   readonly onPublished?: () => void
   /** Runs once, after the first save of this page succeeds. */
   readonly onFirstPublished?: () => void
-}): SessionSaveCoordinator<SessionState> => {
+}): HostSessionSave => {
   let onFirstPublished = context.onFirstPublished
+  let ready = false
+  let ended = false
+  let pageHidden = false
+  let pending = false
+  const follows = new Set<string | null>(context.baseRevision === undefined
+    ? context.loadedSession ? [] : [null]
+    : [context.baseRevision])
   const storage = Context.get(context.storageContext, StoragePort)
   const publish = createSessionPublisher({
     sessionId: context.sessionId,
@@ -80,7 +101,6 @@ export const createHostSessionSave = (context: {
         : storage.commitBatch(mutations)),
     }),
     runStorage: context.runStorage,
-    newRevision: () => crypto.randomUUID(),
     onProgress: (chunk, total) => {
       context.onProgress?.(chunk, total)
       context.quit.progress(chunk, total)
@@ -88,12 +108,23 @@ export const createHostSessionSave = (context: {
     // Save and Quit waits on the save, so it takes longer slices; 100 ms stays under the 200 ms long-task limit.
     yieldBudgetMillis: () => context.quit.saving() ? 100 : 2,
   })
-  return createSessionSaveCoordinator<SessionState>({
+  const coordinator = createSessionSaveCoordinator<{ readonly state: SessionState; readonly revision: string }>({
     archive: context.archive,
     snapshotResidents: () => peekHostResidents(context.dimensionContexts()),
     currentGeneration: context.currentGeneration,
-    snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(snapshotHostSession(context.snapshot()))),
-    publish: ({ state }, captured) => publish(state, captured),
+    snapshotState: () => Effect.runPromise(context.frameBoundary.outsideFrame(
+      Effect.map(snapshotHostSession(context.snapshot()), (state) => {
+        const revision = crypto.randomUUID()
+        follows.add(revision)
+        return { state, revision }
+      }).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true)),
+    )),
+    publish: async ({ state }, captured) => {
+      const revision = await publish(state.state, captured, state.revision)
+      follows.clear()
+      follows.add(revision)
+      if (context.journalPersistent) removeSupersededJournal(context.journalStorage, context.sessionId, revision)
+    },
     sweep: () => context.runStorage(Effect.provide(sweepSessionRecords(context.sessionId), context.storageContext)),
     onPublished: (generation) => {
       advanceHostSavedGeneration(context.savedGeneration, generation)
@@ -103,6 +134,64 @@ export const createHostSessionSave = (context: {
     },
     onFailure: context.onFailure,
   })
+  const allowed = (): boolean => ready && !ended && !pageHidden && context.journalEnabled() && !context.superseded()
+  const write = Effect.suspend(() => {
+    if (!allowed()) return Effect.succeed('ignored' as const)
+    if (follows.size === 0) return Effect.succeed('failed' as const)
+    return Effect.gen(function* () {
+      const state = yield* snapshotHostSession(context.snapshot())
+      const residents = yield* Effect.forEach(context.dimensionContexts(), (dimension) =>
+        Effect.map(peekResidentChunks(dimension.worldgenChunkStore), (chunks) => ({ dimension: dimension.dimension, chunks })))
+      for (const { dimension, chunks } of residents) {
+        for (const chunk of chunks) context.archive.put(dimension, chunk)
+      }
+      const revision = crypto.randomUUID()
+      const chunks = context.archive.capture().filter((entry) => entry.unsaved && !entry.generated)
+        .map(({ archived }) => ({ dimension: archived.dimension, chunk: restoreArchivedChunk(archived) }))
+      const sealed = yield* sealSessionJournal({ sessionId: context.sessionId, revision, metadata: context.sessionMetadata(), state, chunks })
+      const written = writeUnloadJournal(context.journalStorage, context.sessionId, { version: 1, revision, follows: [...follows], ...sealed })
+      if (written) follows.add(revision)
+      return written ? 'written' as const : 'failed' as const
+    })
+  }).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true))
+  const reserve = (): 'reserved' => {
+    if (!pending) {
+      pending = true
+      void Effect.runPromise(context.frameBoundary.outsideFrame(write)).catch((error: unknown) => {
+        console.warn('[mc-compose] the unload journal could not be written', error)
+      }).finally(() => { pending = false })
+    }
+    return 'reserved'
+  }
+  const writeJournal = (): 'written' | 'failed' | 'reserved' | 'ignored' => {
+    if (!allowed()) return 'ignored'
+    try {
+      context.finishFrame()
+      const result = Effect.runSync(context.frameBoundary.outsideFrameIfIdle(write))
+      return Option.isSome(result) ? result.value : reserve()
+    } catch (error: unknown) {
+      if (Cause.isAsyncFiberError(error)) {
+        Effect.runFork(Fiber.interrupt(error.fiber))
+        return reserve()
+      }
+      console.warn('[mc-compose] the unload journal could not be written', error)
+      return 'failed'
+    }
+  }
+  return {
+    ...coordinator,
+    capture: async () => {
+      const { state, chunks } = await coordinator.capture()
+      return { state: state.state, chunks }
+    },
+    startJournal: () => { ready = true },
+    writeJournal,
+    pagehide: () => { try { writeJournal() } finally { pageHidden = true } },
+    discardJournal: () => {
+      ended = true
+      if (context.journalPersistent) removeUnloadJournal(context.journalStorage, context.sessionId)
+    },
+  }
 }
 
 export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<SessionState & { readonly fishing: ReturnType<SnapshotContext['fishing']> }, unknown> => Effect.gen(function* () {

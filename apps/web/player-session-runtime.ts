@@ -121,6 +121,8 @@ export type PlayerLifecycleContext = {
   readonly autosaveIntervalMs: number
   readonly requestBackgroundFlush: () => void
   readonly requestAutomaticFlush: () => void
+  readonly writeJournal: () => 'written' | 'failed' | 'reserved' | 'ignored'
+  readonly hasUnsavedChanges: () => boolean
   readonly disposeSaveIndicator: () => void
   readonly resetTouchInput: (reason: TouchLookResetReason) => void
   readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
@@ -299,6 +301,9 @@ export const installPlayerQaSurface = (
 
 export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerLifecycleRuntime => {
   context.window.setInterval(context.requestAutomaticFlush, context.autosaveIntervalMs)
+  context.window.addEventListener('beforeunload', (event) => {
+    if (context.writeJournal() === 'failed' && context.hasUnsavedChanges()) event.preventDefault()
+  })
   let multiplayerDisposeStarted = false
   const disposeMultiplayer = (): void => {
     if (!context.hasMultiplayer() || multiplayerDisposeStarted) return
@@ -323,6 +328,7 @@ export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerL
   }
   context.document.addEventListener('visibilitychange', () => {
     if (context.document.visibilityState === 'hidden') {
+      context.writeJournal()
       context.resetTouchInput('visibility-hidden')
       context.requestBackgroundFlush()
     }

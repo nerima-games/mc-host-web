@@ -1,0 +1,116 @@
+import { describe, expect, it, vi } from 'vitest'
+import { Effect, Option } from 'effect'
+import { makeInMemoryStorage, StorageError, StoragePort } from '@nerima-games/mc-save'
+
+import { loadSessionChunks, openSession, saveSession, sealSessionJournal } from '../apps/web/session-persistence'
+import { adoptUnloadJournal, removeUnloadJournal, unloadJournalSessions, writeUnloadJournal } from '../apps/web/unload-journal'
+import { dimensionChunk, sessionState } from './fixtures/session-state'
+
+const metadata = { name: 'World', mode: 'survival', difficulty: 'normal' } as const
+const snapshot = (revision: string, marker: number) => ({
+  sessionId: 'world', revision, metadata, state: sessionState(marker),
+  chunks: [dimensionChunk('overworld', 0, 0, marker)],
+})
+
+const localStorage = (): Storage => {
+  const values = new Map<string, string>()
+  return {
+    get length() { return values.size },
+    key: (index) => [...values.keys()][index] ?? null,
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => { values.set(key, value) },
+    removeItem: (key) => { values.delete(key) },
+    clear: () => { values.clear() },
+  }
+}
+
+const journal = (revision: string, marker: number, follows: ReadonlyArray<string | null>) => ({
+  version: 1 as const,
+  revision,
+  follows,
+  ...Effect.runSync(sealSessionJournal(snapshot(revision, marker))),
+})
+
+describe('unload journal', () => {
+  it('adopts a new world and removes its journal', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    expect(writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))).toBe(true)
+    expect(Effect.runSync(unloadJournalSessions(() => local))).toEqual(['world'])
+
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+    const chunks = await Effect.runPromise(loadSessionChunks(opened.head).pipe(Effect.provideService(StoragePort, storage)))
+    expect(opened.head.revision).toBe('journal-1')
+    expect(opened.head.state.seed).toBe(2)
+    expect(chunks[0]?.chunk.blocks[0]).toBe(2)
+    expect(Effect.runSync(unloadJournalSessions(() => local))).toEqual([])
+  })
+
+  it('does not overwrite a newer live revision', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    await Effect.runPromise(saveSession(snapshot('newer', 3)).pipe(Effect.provideService(StoragePort, storage)))
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, ['older']))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+    expect(opened.head.revision).toBe('newer')
+    expect(opened.head.state.seed).toBe(3)
+    expect(Effect.runSync(unloadJournalSessions(() => local))).toEqual([])
+  })
+
+  it('extends a matching live revision and uses the journal revision even for unchanged data', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    await Effect.runPromise(saveSession(snapshot('base', 1)).pipe(Effect.provideService(StoragePort, storage)))
+    const unchanged = { ...snapshot('journal-1', 1), chunks: [] }
+    const sealed = Effect.runSync(sealSessionJournal(unchanged))
+    writeUnloadJournal(() => local, 'world', { version: 1, revision: 'journal-1', follows: ['base'], ...sealed })
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+    expect(opened.head.revision).toBe('journal-1')
+    const chunks = await Effect.runPromise(loadSessionChunks(opened.head).pipe(Effect.provideService(StoragePort, storage)))
+    expect(chunks[0]?.chunk.blocks[0]).toBe(1)
+  })
+
+  it('retains the old journal when local storage rejects a replacement', () => {
+    const local = localStorage()
+    const original = journal('journal-1', 1, [null])
+    writeUnloadJournal(() => local, 'world', original)
+    const rejecting = { ...local, setItem: () => { throw new Error('quota') } }
+    expect(writeUnloadJournal(() => rejecting, 'world', journal('journal-2', 2, [null]))).toBe(false)
+    expect(local.getItem('tsumiki-lands:unload-journal:world')).toBe(JSON.stringify(original))
+    expect(removeUnloadJournal(() => local, 'world')).toBe(true)
+  })
+
+  it('retains the journal when storage refuses the adoption', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const failure = new StorageError({ operation: 'commitBatch', cause: 'injected failure' })
+    const broken = { ...storage, commitBatch: () => Effect.fail(failure) }
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
+    await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, broken))))
+      .rejects.toMatchObject({ _tag: 'StorageError' })
+    expect(local.length).toBe(1)
+    expect(Option.isNone(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))).toBe(true)
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+    expect(Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage)))).head.state.seed).toBe(2)
+  })
+
+  it('discards malformed data but retains a future journal', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      local.setItem('tsumiki-lands:unload-journal:world', '{')
+      await Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage)))
+      expect(local.length).toBe(0)
+      local.setItem('tsumiki-lands:unload-journal:world', JSON.stringify({ version: 2 }))
+      await expect(Effect.runPromise(adoptUnloadJournal(() => local, 'world').pipe(Effect.provideService(StoragePort, storage))))
+        .rejects.toMatchObject({ _tag: 'SessionIncompatibleError', reason: 'future-version' })
+      expect(local.length).toBe(1)
+    } finally {
+      warning.mockRestore()
+    }
+  })
+})

@@ -58,7 +58,6 @@ const openPage = (
       baseRevision: openedLiveRevision(opened),
       storageContext: Context.make(StoragePort, storage.service),
       runStorage: Effect.runPromise,
-      newRevision,
     })
     return {
       archive,
@@ -67,7 +66,7 @@ const openPage = (
         // As the coordinator does: the captured chunks count as saved only once published.
         try: async () => {
           const captured = archive.capture()
-          await publish(sessionState(seed), captured)
+          await publish(sessionState(seed), captured, newRevision())
           archive.markSaved(captured)
         },
         catch: (cause) => cause,

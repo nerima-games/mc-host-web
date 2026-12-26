@@ -29,6 +29,7 @@ import { applyDisplaySettings, createSettingsView } from './settings-view'
 import { listSessionEntries, type SessionHead } from './session-persistence'
 import { sessionLoadErrorMessage, sessionOpenFailureMessage } from './session-restoration'
 import { namespacedKey } from './storage-namespace'
+import { adoptUnloadJournal, unloadJournalSessions } from './unload-journal'
 import { createSessionHref, createUniqueSessionId, sessionHref } from './session-navigation'
 import { worldExportFailureMessage } from './world-export'
 import { readWorldsOpenElsewhere, withClosedWorld, WORLD_IN_USE_LOAD_ERROR, worldLocksOf } from './world-lock'
@@ -208,6 +209,23 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
       scope,
     ),
   )
+  const locks = worldLocksOf(window.navigator)
+  if (storage.kind !== 'memory') {
+    try {
+      const journals = await Effect.runPromise(unloadJournalSessions(() => window.localStorage))
+      for (const sessionId of journals) {
+        await withClosedWorld(locks, sessionId, async () => {
+          try {
+            await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => window.localStorage, sessionId), storageContext))
+          } catch (error: unknown) {
+            console.warn('[mc-compose] the unload journal could not be adopted', error)
+          }
+        })
+      }
+    } catch (error: unknown) {
+      console.warn('[mc-compose] unload journals could not be listed', error)
+    }
+  }
   // A world that cannot be opened is not listed. One message says why, unless a
   // redirect message is already shown. A failed listing shows no worlds and its
   // own message, and the title screen still boots.
@@ -279,9 +297,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     console.error('[mc-compose] saved session has an invalid world id', failure)
   }
   let sessions: ReadonlyArray<SessionHead> = openable
-  const savedWorlds = createHostSavedWorlds(storageContext)
+  const savedWorlds = createHostSavedWorlds(storageContext, storage.kind === 'memory' ? undefined : () => window.localStorage)
   const records = await savedWorlds.records()
-  const locks = worldLocksOf(window.navigator)
   let openElsewhere = await readWorldsOpenElsewhere(locks)
   const listJoinableWorlds = (): void => {
     multiplayerWorld.replaceChildren(...sessions.map(({ sessionId, metadata }) => {

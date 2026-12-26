@@ -46,7 +46,7 @@ describe('opening the routed session', () => {
     const { StorageError } = await import('@nerima-games/mc-save')
     mocks.openSession.mockReturnValue(Effect.fail(new StorageError({ operation: 'get', cause: 'stop here' })))
     vi.stubGlobal('indexedDB', {})
-    vi.stubGlobal('window', { location: { search } })
+    vi.stubGlobal('window', { location: { search }, localStorage: { getItem: () => null } })
 
     await expect(openWorld()).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
 
@@ -60,7 +60,7 @@ describe('opening the routed session', () => {
     mocks.openSession.mockReturnValue(Effect.succeed(Option.some({ _tag: 'Live', head: { state } })))
     mocks.withLegacyEnchantedItems.mockImplementation(() => { throw reached })
     vi.stubGlobal('indexedDB', {})
-    vi.stubGlobal('window', { location: { search: '?session=world' } })
+    vi.stubGlobal('window', { location: { search: '?session=world' }, localStorage: { getItem: () => null } })
 
     await expect(openWorld()).rejects.toBe(reached)
 
