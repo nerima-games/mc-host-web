@@ -1,0 +1,73 @@
+name: Low spec comparison probe
+on:
+  push:
+    branches: [takeokunn-lowspec-probe]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c7a2e75046c490dbaf78cabb466ed05afd4a0b06
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1911b2499c82d227d91b9b143f225a46a26614ea
+          path: candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with:
+          package_json_file: probe/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+      - name: Configure package authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Record runner load and pipe capacity
+        run: |
+          uptime
+          python3 -c 'import os,fcntl; pipes=[os.pipe() for _ in range(8)]; print("pipe capacities:", [fcntl.fcntl(r, fcntl.F_GETPIPE_SZ) for r,w in pipes])'
+      - name: Install baseline
+        working-directory: baseline
+        run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - name: Profile main
+        run: |
+          node probe/scripts/lowspec-probe/instrument.mjs baseline
+          cp probe/scripts/lowspec-probe/measurement.e2e.ts baseline/e2e/lowspec-probe.e2e.ts
+          cd baseline
+          pnpm exec playwright test --project chromium-webgl --retries 0 e2e/lowspec-probe.e2e.ts
+      - name: Install candidate
+        if: always()
+        working-directory: candidate
+        run: pnpm install --frozen-lockfile
+      - name: Profile PR head
+        if: always()
+        run: |
+          node probe/scripts/lowspec-probe/instrument.mjs candidate
+          cp probe/scripts/lowspec-probe/measurement.e2e.ts candidate/e2e/lowspec-probe.e2e.ts
+          cd candidate
+          pnpm exec playwright test --project chromium-webgl --retries 0 e2e/lowspec-probe.e2e.ts
+      - name: Record final load
+        if: always()
+        run: uptime
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: lowspec-comparison
+          path: |
+            baseline/lowspec-probe-result.json
+            baseline/test-results/
+            candidate/lowspec-probe-result.json
+            candidate/test-results/
+          retention-days: 7
