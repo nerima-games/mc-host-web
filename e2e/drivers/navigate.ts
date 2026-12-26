@@ -111,3 +111,31 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
     await page.keyboard.up('KeyW')
   }
 }
+
+const SNEAK_METRES_PER_SECOND = 1.295
+export const SETTLED_METRES = 0.1
+const SETTLE_STEPS = 10
+const REST_MS = 100
+
+/**
+ * Sneaks the last part of a way back onto `spot`: `walkTo` stops up to 0.35 short, and a step at
+ * walking speed is too long to correct that.
+ */
+export const settleAt = async (page: Page, spot: Point): Promise<void> => {
+  for (let step = 0; step < SETTLE_STEPS; step += 1) {
+    // The last stride carries on for some frames after its key is up.
+    await page.waitForTimeout(REST_MS)
+    const here = await feet(page)
+    const distance = horizontalDistance(here, spot)
+    if (distance <= SETTLED_METRES) return
+    await lookAt(page, anglesTo(here, spot).yaw, 0)
+    await page.keyboard.down('ShiftLeft')
+    await page.keyboard.down('KeyW')
+    try {
+      await page.waitForTimeout(Math.min(STRIDE_MS, (distance / SNEAK_METRES_PER_SECOND) * 1000))
+    } finally {
+      await page.keyboard.up('KeyW')
+      await page.keyboard.up('ShiftLeft')
+    }
+  }
+}

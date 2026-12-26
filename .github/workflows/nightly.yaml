@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [j9, j10]
+        part: [j9, j10, others]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -90,8 +90,9 @@ jobs:
         run: |
           config=playwright.nightly.config.ts
           case "$PART" in
-            j9) set -- journey-J09 --repeat-each=2 ;;
+            j9) set -- journey-J09 --repeat-each=6 ;;
             j10) set -- journey-J10 --repeat-each=6 ;;
+            others) set -- 'journey-J(0[1-8]|1[1-6])' ux-09 ux-10 ;;
           esac
           pnpm exec playwright test --config "$config" --retries=0 --trace=retain-on-failure "$@"
       - if: always()

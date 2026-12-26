@@ -1,6 +1,6 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
-import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, NonNegativeTickCount, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
   makeChunkStoreLightColor,
@@ -2092,6 +2092,42 @@ describe('tick post-frame processing', () => {
       near.attack()
       expect(near.vehicles()).toHaveLength(1)
     })
+  })
+
+  it.each([
+    ['a spider', 'spider', gameplay.hostileMobSnapshot(undefined), 1.4, 0.9],
+    ['a grown cow', 'cow', gameplay.initialEcosystemMobState(), 0.9, 1.4],
+    ['a calf', 'cow', {
+      ...gameplay.initialEcosystemMobState(),
+      animal: { ...gameplay.initialAnimalState(), growthTicks: NonNegativeTickCount(24_000) },
+    }, 0.45, 0.7],
+  ] as const)('gives a projectile the body of %s to hit', async (_name, kind, behaviour, width, height) => {
+    const harness = await makeContext(cell(false))
+    const target = Effect.runSync(harness.context.h5a.world.entities.spawn({
+      kind: EntityKind(kind),
+      feetPosition: position(PositionAxis(2), PositionAxis(64), PositionAxis(-2)),
+      healthPoints: EntityHealthPoints(10),
+      behaviour,
+    }))
+    let offered: Parameters<typeof advanceProjectileRuntime>[1]['entities'] = []
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      advanceProjectileRuntime: (state, world) => {
+        offered = world.entities
+        return { state, impacts: [] }
+      },
+    }
+
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+
+    const bounds = offered.find(({ id }) => id === target.id)?.bounds
+    if (bounds === undefined) throw new Error('the projectile was not offered the mob')
+    expect(bounds.minX).toBeCloseTo(2 - width / 2, 10)
+    expect(bounds.maxX).toBeCloseTo(2 + width / 2, 10)
+    expect(bounds.minY).toBe(64)
+    expect(bounds.maxY).toBeCloseTo(64 + height, 10)
+    expect(bounds.minZ).toBeCloseTo(-2 - width / 2, 10)
+    expect(bounds.maxZ).toBeCloseTo(-2 + width / 2, 10)
   })
 
   it('applies a projectile impact with fixed entity damage and knockback', async () => {

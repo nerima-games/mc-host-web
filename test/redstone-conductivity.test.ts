@@ -11,7 +11,8 @@ const CONDUCTORS = `
   deepslate_gold_ore deepslate_diamond_ore deepslate_redstone_ore deepslate_lapis_ore deepslate_emerald_ore
   coal_block iron_block gold_block diamond_block lapis_block emerald_block redstone_lamp redstone_lamp_lit
   dispenser end_stone end_stone_bricks purpur_block purpur_pillar crafting_table furnace nether_brick
-  netherrack soul_soil dropper copper_ore deepslate_copper_ore bookshelf copper_block
+  netherrack soul_soil dropper copper_ore deepslate_copper_ore bookshelf copper_block smoker
+  blast_furnace
 `.trim().split(/\s+/)
 
 describe('redstone conductivity', () => {
