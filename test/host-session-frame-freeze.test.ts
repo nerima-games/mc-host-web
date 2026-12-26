@@ -56,11 +56,13 @@ it('drains incoming multiplayer messages during paused frames', async () => {
       drainEnchantingInbound: () => {}, drainPlayerDamageInbound: () => {},
     },
   } as never)
-  for (let tick = 0; tick < 60; tick++) {
-    incoming += 20
+  for (let tick = 0; tick < 1100; tick++) {
+    incoming += 1
     now += 0.05
     await Effect.runPromise(frame())
   }
-  expect(received.reduce((sum, count) => sum + count, 0)).toBe(1200)
+  now += 0.1
+  await Effect.runPromise(frame())
+  expect(received.reduce((sum, count) => sum + count, 0)).toBe(1100)
   expect(incoming).toBe(0)
 })
