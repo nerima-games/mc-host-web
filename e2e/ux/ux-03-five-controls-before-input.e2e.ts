@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { openFixture } from '../helpers/open-fixture'
+import { startWorld as startCreativeWorld } from '../helpers/world'
 
 // docs/ux/50 section 2, UX#3: with no input at all, five operations are visible
 // (docs/ux/20 S05: look, walk, dig, inventory, pause).
 test('five controls are visible before any input', { tag: ['@ux:3', '@measured'] }, async ({ page }, testInfo) => {
   await openFixture(page, 'F01')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   const guide = page.locator('#session-onboarding [data-mx-ui="S05"]:visible')
   const rows = await guide.locator('[role="checkbox"]:visible').count()
   await testInfo.attach('before-input', { body: await page.screenshot(), contentType: 'image/png' })
@@ -50,4 +52,10 @@ test('a real start click also shows the five guide actions', async ({ page }) =>
   const guide = page.locator('#session-onboarding [data-mx-ui="S05"]:visible')
   await expect(guide).toHaveCount(1)
   await expect(guide.locator('[role="checkbox"]:visible')).toHaveCount(5)
+})
+
+test('the old guide dismissal does not complete the creative first steps', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('tsumiki-lands:quick-controls-dismissed', 'true') })
+  await startCreativeWorld(page, 'guide-creative')
+  await expect(page.locator('[data-mx-ui="S05"]:visible [role="checkbox"]')).toHaveCount(5)
 })

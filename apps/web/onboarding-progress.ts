@@ -1,4 +1,7 @@
 import type { OnboardingGuideAction } from '@nerima-games/mx-ui'
+import { namespacedKey } from './storage-namespace'
+
+export const ONBOARDING_COMPLETED_KEY = namespacedKey('onboarding-completed')
 
 type ProgressInput = {
   readonly elapsedSecs: number
@@ -52,3 +55,4 @@ export const advanceOnboarding = (state: OnboardingProgress, input: ProgressInpu
     collapsed: completedAt !== undefined && input.elapsedSecs - completedAt >= 1.5,
   }
 }
+

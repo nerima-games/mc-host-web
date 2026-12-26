@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { startGameSession } from './helpers/session'
+import { reloadWithCompletedOnboarding } from './helpers/screens'
 
 type Size = { readonly width: number; readonly height: number }
 
@@ -33,6 +34,7 @@ const faults = (page: Page): Promise<ReadonlyArray<string>> => page.evaluate(() 
     '[data-mx-ui="crosshair"]',
     '[data-mx-ui="goal-tracker"]',
     '#session-onboarding [data-mx-ui="onboarding"]',
+    '[data-mx-ui="S05"]',
     '#session-onboarding [data-session-action="show-controls"]',
   ].join(', '))].filter((element) => element.getClientRects().length > 0)
   for (const row of ['heart-row', 'shank-row']) {
@@ -133,6 +135,7 @@ const noticeFaults = (page: Page): Promise<ReadonlyArray<string>> => page.evalua
     '[data-mx-ui="crosshair"]',
     '[data-mx-ui="goal-tracker"]',
     '#session-onboarding [data-mx-ui="onboarding"]',
+    '[data-mx-ui="S05"]',
     '#session-onboarding [data-session-action="show-controls"]',
     '.touch-control',
   ].join(', '))].filter((element) => element.getClientRects().length > 0)
@@ -176,7 +179,7 @@ const expectPlaced = async (page: Page, sizes: ReadonlyArray<Size>): Promise<voi
     expect.soft(await noticeFaults(page), `${String(size.width)}x${String(size.height)}, guide open`).toEqual([])
   }
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.locator('#session-onboarding [data-onboarding-action="PersistQuickControlsDismissal"]').click()
+  await reloadWithCompletedOnboarding(page)
   for (const size of sizes) {
     await page.setViewportSize(size)
     expect.soft(await faults(page), `${String(size.width)}x${String(size.height)}`).toEqual([])
