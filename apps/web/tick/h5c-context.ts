@@ -109,6 +109,7 @@ export type H5cTickContext = {
     readonly playerSettings: () => PlayerSettingsV1
     readonly vehicleService: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeVehicleService>>
     readonly vehicleList: () => ReadonlyArray<Vehicle>
+    readonly networkVehicles: import('../entrypoints/host-network-vehicles').HostNetworkVehicles
     /** The touch controls have no sneak button, so a touch player leaves a vehicle with use. */
     readonly touchAvailable: boolean
     readonly localVehicleOccupant: Parameters<typeof import('@nerima-games/mx-gameplay').boardVehicle>[1]

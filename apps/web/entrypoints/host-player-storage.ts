@@ -8,3 +8,7 @@ export const createPlayerStorageUpdate = (
   inventory.storageSnapshot,
   (storage) => inventory.restoreStorage(change(storage)),
 )))
+
+export const createPlayerSlotCount = (
+  inventory: Pick<OwnerBackedInventory, 'storageSnapshot'>,
+) => (slot: number): number => Effect.runSync(inventory.storageSnapshot).inventory.slots[slot]?.count ?? 0
