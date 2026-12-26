@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import type { BlockType } from '@nerima-games/mc-kernel'
 import { PNG } from 'pngjs'
 
+import { lookAt } from '../../../drivers/input'
 import { lookAtPoint, walkTo } from '../../../drivers/navigate'
 import { observe } from '../../../drivers/observe'
 import { cellsOf } from '../../../helpers/world-columns'
@@ -139,19 +140,23 @@ test('O-03 a lever and a button work with an empty hand', { tag: ['@catalog:t1/O
   expect.soft(await within(page, 1, () => signal(page, cell(6, 3)), (level) => level === POWERED), 'button').toBe(POWERED)
 })
 
+/** Mean of the red, green and blue values. */
+const brightness = (image: Buffer): number => {
+  const { data, width, height } = PNG.sync.read(image)
+  let total = 0
+  for (let index = 0; index < data.length; index += 4) total += data[index]! + data[index + 1]! + data[index + 2]!
+  return total / (width * height * 3)
+}
+
 test('O-04 a lamp lights and goes out', { tag: ['@catalog:t1/O-04'] }, async ({ page }) => {
   const lamp = cell(3, 3)
   await openCircuit(page, { player: { x: 3.5, z: 5.2 }, blocks: [lever(cell(2, 3)), put(lamp, 'redstone_lamp')] })
   /** A square of the lamp's face, beside the crosshair. */
-  const face = async (): Promise<{ readonly image: Buffer; readonly brightness: number }> => {
+  const face = async (): Promise<number> => {
     // Straight at the lamp's south face from one block away: it fills this part of the view.
     await lookAtPoint(page, { x: 3.5, y: Y + 0.5, z: 4 })
     await advance(page, 1)
-    const image = await page.screenshot({ clip: { x: 540, y: 330, width: 80, height: 80 } })
-    const { data, width, height } = PNG.sync.read(image)
-    let total = 0
-    for (let index = 0; index < data.length; index += 4) total += data[index]! + data[index + 1]! + data[index + 2]!
-    return { image, brightness: total / (width * height * 3) }
+    return brightness(await page.screenshot({ clip: { x: 540, y: 330, width: 80, height: 80 } }))
   }
   await expectSaved(page, [[lamp, 'redstone_lamp', 'before']])
   const off = await face()
@@ -160,10 +165,35 @@ test('O-04 a lamp lights and goes out', { tag: ['@catalog:t1/O-04'] }, async ({ 
   const on = await face()
   await useFloorPart(page, cell(2, 3))
   await expectSaved(page, [[lamp, 'redstone_lamp', 'lever off']])
-  expect(on.brightness, 'a lit lamp is brighter').toBeGreaterThan(off.brightness)
+  expect(on, 'a lit lamp is brighter').toBeGreaterThan(off)
+})
 
-  await expectApprovedImage('O-04-off', off.image)
-  await expectApprovedImage('O-04-on', on.image)
+test('O-04 a lit lamp lights the blocks around it at night', { tag: ['@catalog:t1/O-04'] }, async ({ page }) => {
+  const lamp = cell(9, 5)
+  const lampLever = cell(8, 5)
+  await openCircuit(page, {
+    // On a glass block, so that the view looks down on the lamp and holds neither the sky nor the floor's edge.
+    player: { x: 9.5, y: Y + 1, z: 8.7 },
+    ticks: 0,
+    difficulty: 'peaceful',
+    floor: 'stone',
+    blocks: [put(cell(9, 8), 'glass'), lever(lampLever), put(lamp, 'redstone_lamp'), put(cell(11, 5), 'oak_planks')],
+  })
+  /** The lamp, its lever, the planks and the floor around them, clear of the crosshair and the held block. */
+  const view = async (): Promise<Buffer> => {
+    await lookAt(page, 0, -55 * Math.PI / 180)
+    await advance(page, 1)
+    return page.screenshot({ clip: { x: 340, y: 20, width: 600, height: 300 } })
+  }
+  await expectSaved(page, [[lamp, 'redstone_lamp', 'before']])
+  const off = await view()
+  await useFloorPart(page, lampLever)
+  await expectSaved(page, [[lamp, 'redstone_lamp_lit', 'lever on']])
+  const on = await view()
+  expect(brightness(on), 'the lamp and what is around it are brighter').toBeGreaterThan(brightness(off))
+
+  await expectApprovedImage('O-04-off', off)
+  await expectApprovedImage('O-04-on', on)
 })
 
 test('O-07 an observer pulses once for each change it sees', { tag: ['@catalog:t1/O-07'] }, async ({ page }) => {

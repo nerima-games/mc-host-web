@@ -7,7 +7,7 @@ import { containerIdAt, itemStack, type ContainerKind } from '@nerima-games/mc-s
 import { Result } from 'effect'
 
 import type { SessionState } from '../../../../apps/web/session-persistence'
-import { savedWorld, type BlockAt, type SceneBlock, type SlotSpec } from '../../../../test/fixtures/catalog-save'
+import { savedWorld, type BlockAt, type Scene, type SceneBlock, type SlotSpec } from '../../../../test/fixtures/catalog-save'
 import { ensurePointerLock, lookAtPoint } from '../../../drivers/navigate'
 import { observe } from '../../../drivers/observe'
 import { readFixture } from '../../../helpers/open-fixture'
@@ -66,7 +66,11 @@ const CAPACITY = { chest: 27, shulker_box: 27, dispenser: 9, dropper: 9, hopper:
 
 export type Circuit = {
   readonly blocks: ReadonlyArray<SceneBlock>
-  readonly player: { readonly x: number; readonly z: number }
+  /** Stands on the floor when `y` is absent. */
+  readonly player: { readonly x: number; readonly y?: number; readonly z: number }
+  /** The time of day; noon when absent. */
+  readonly ticks?: number
+  readonly difficulty?: Scene['difficulty']
   readonly floor?: BlockType
   readonly slots?: ReadonlyArray<SlotSpec>
   readonly stored?: ReadonlyArray<Stored>
@@ -82,10 +86,11 @@ export const openCircuit = async (page: Page, circuit: Circuit): Promise<void> =
   await openScene(page, BASE, {
     // The host works a lever only while a placeable item is held; the empty hand has its own test.
     slots: circuit.slots ?? [{ item: 'stone', count: 64 }],
+    ...(circuit.difficulty === undefined ? {} : { difficulty: circuit.difficulty }),
     blocks: [...floor, ...circuit.blocks],
     state: {
-      player: { feetPosition: { x: circuit.player.x, y: Y, z: circuit.player.z }, yawRadians: Math.PI / 4, pitchRadians: 0 } as SessionState['player'],
-      time: { ...state.time, ticks: NOON_TICKS },
+      player: { feetPosition: { x: circuit.player.x, y: circuit.player.y ?? Y, z: circuit.player.z }, yawRadians: Math.PI / 4, pitchRadians: 0 } as SessionState['player'],
+      time: { ...state.time, ticks: circuit.ticks ?? NOON_TICKS },
       redstone: {
         levers: (circuit.on ?? []).map((position) => ({ dimension: 'overworld', position, active: true })) as SessionState['redstone']['levers'],
         outputs: [],
