@@ -2686,15 +2686,18 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const poseLookingAt = (target: SessionPosition, distance: number): QaPose => ({
+  /** `centre` is on the vertical axis of the target, at its lowest point. An entity's feetPosition is already there. */
+  const poseFacing = (centre: SessionPosition, distance: number): QaPose => ({
     feetPosition: {
-      x: target.x + 0.5,
-      y: target.y + 0.5 - EYE_LEVEL_OFFSET,
-      z: target.z + 0.5 + distance,
+      x: centre.x,
+      y: centre.y + 0.5 - EYE_LEVEL_OFFSET,
+      z: centre.z + distance,
     },
     yawRadians: 0,
     pitchRadians: 0,
   })
+  const centreOfColumn = (cell: SessionPosition): SessionPosition => ({ x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 })
+  const poseLookingAt = (cell: SessionPosition, distance: number): QaPose => poseFacing(centreOfColumn(cell), distance)
 
   // poseLookingAt centers the eye on the target's own middle, which for a
   // ground-level target drops the feet below the target's surface with
@@ -2731,11 +2734,8 @@ export const makeQaSurface = (
   // still well inside reach=3, and unlike either alternative above it holds
   // from frame zero.
   //
-  // A single column is not enough either: poseLookingAt's x/z are
-  // target.<axis> + 0.5 (+ distance for z), and every caller's target comes
-  // from another fixture's own .5-centered feetPosition, so the result
-  // routinely lands exactly on a block boundary (measured: x = 1.0 for a
-  // target.x of 0.5). The player's AABB extends PLAYER_HALF_WIDTH either
+  // A single column is not enough either: a mob walks, so the pose taken from
+  // it can land on a block boundary. The player's AABB extends PLAYER_HALF_WIDTH either
   // side of that point, so a boundary-aligned spawn straddles two columns
   // per axis — up to four — and filling only the one under the coordinate
   // leaves the other corners of the footprint over open air. Filling every
@@ -2756,11 +2756,11 @@ export const makeQaSurface = (
   // of a fixed line to the target — removes whatever natural terrain might
   // otherwise be standing there regardless of its height.
   const restoreLookingAt = (
-    target: SessionPosition,
+    centre: SessionPosition,
     distance: number,
     dimension: Dimension,
   ) => {
-    const rawPose = poseLookingAt(target, distance)
+    const rawPose = poseFacing(centre, distance)
     // Rounding DOWN to the nearest block boundary costs the whole fractional
     // part (~0.88 of a block, itself already past the 0.348 reach-cylinder
     // tolerance — as bad as the original bug). Rounding UP costs only
@@ -2778,7 +2778,7 @@ export const makeQaSurface = (
       x += 1
     ) {
       for (
-        let z = Math.floor(target.z);
+        let z = Math.floor(centre.z);
         z <= Math.floor(pose.feetPosition.z + PLAYER_HALF_WIDTH);
         z += 1
       ) {
@@ -2798,7 +2798,7 @@ export const makeQaSurface = (
     respawnPlayer()
     const water = { x: QA_IGNITION_HIT_BLOCK.x, y: QA_IGNITION_HIT_BLOCK.y, z: QA_IGNITION_HIT_BLOCK.z }
     Effect.runSync(streamAround(getCurrentChunkContext(), water.x, water.z))
-    restoreLookingAt(water, 3, 'overworld')
+    restoreLookingAt(centreOfColumn(water), 3, 'overworld')
     for (let x = water.x - 2; x <= water.x + 2; x += 1) {
       for (let z = water.z - 2; z <= water.z + 2; z += 1) {
         Effect.runSync(currentChunkStore.setBlock(blockPosition(x, water.y, z), blockIdOf('water')))
@@ -2986,7 +2986,7 @@ export const makeQaSurface = (
       healthPoints: EntityHealthPoints(healthPoints),
       behaviour: initialBehaviourOfKind(kind),
     }))
-    restoreLookingAt(target, 2, Effect.runSync(playerApi.dimension))
+    restoreLookingAt(target, 2.5, Effect.runSync(playerApi.dimension))
     resetSimState(true)
     markSessionDirty()
     return gameplaySnapshot()
@@ -3013,7 +3013,7 @@ export const makeQaSurface = (
     for (const entityId of qaNaturalHostileDespawnIds(entities, hostile.feetPosition)) {
       Effect.runSync(world.entities.despawn(entityId))
     }
-    restoreLookingAt(hostile.feetPosition, 2, Effect.runSync(playerApi.dimension))
+    restoreLookingAt(hostile.feetPosition, 2.5, Effect.runSync(playerApi.dimension))
     resetSimState(true)
     return gameplaySnapshot()
   }

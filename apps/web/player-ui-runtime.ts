@@ -78,6 +78,7 @@ import {
   EYE_LEVEL_OFFSET,
   armorDamageWithEnchantments,
   armorPointsForEquipment,
+  armorToughnessForEquipment,
   armorDurabilityWearFromPreMitigationDamage,
   durabilityWearWithEnchantments,
   isBucketCollectTarget,
@@ -1516,6 +1517,7 @@ export const createPlayerUiRuntime = (
           damage,
           armorPointsForEquipment(equipment),
           enchantedArmor,
+          armorToughnessForEquipment(equipment),
         )
     let reducedDamage = armoredDamage
     if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {

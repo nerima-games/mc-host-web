@@ -3,7 +3,7 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
@@ -781,17 +781,20 @@ export const runTickPostFrame = (
         entities: [
           ...projectileEntities
             .filter(({ kind }) => kind !== 'dropped_item')
-            .map((entity) => ({
-              id: entity.id,
-              bounds: {
-                minX: PositionAxis(entity.feetPosition.x - 0.3),
-                minY: PositionAxis(entity.feetPosition.y),
-                minZ: PositionAxis(entity.feetPosition.z - 0.3),
-                maxX: PositionAxis(entity.feetPosition.x + 0.3),
-                maxY: PositionAxis(entity.feetPosition.y + 1.8),
-                maxZ: PositionAxis(entity.feetPosition.z + 0.3),
-              },
-            })),
+            .map((entity) => {
+              const { width, height } = entityHitboxDimensionsOf(entity.kind, entity.behaviour)
+              return {
+                id: entity.id,
+                bounds: {
+                  minX: PositionAxis(entity.feetPosition.x - width / 2),
+                  minY: PositionAxis(entity.feetPosition.y),
+                  minZ: PositionAxis(entity.feetPosition.z - width / 2),
+                  maxX: PositionAxis(entity.feetPosition.x + width / 2),
+                  maxY: PositionAxis(entity.feetPosition.y + height),
+                  maxZ: PositionAxis(entity.feetPosition.z + width / 2),
+                },
+              }
+            }),
           ...witherRuntimeState.withers
             .filter((wither) => wither.dimension === dimensionAfterFrame)
             .map((wither) => ({
