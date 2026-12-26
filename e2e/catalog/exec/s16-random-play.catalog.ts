@@ -2,6 +2,8 @@ import { expect, type Page } from '@playwright/test'
 
 import { test } from '../cases/measured'
 import { random } from './random'
+import { lookAt } from '../../drivers/input'
+import { anglesTo } from '../../drivers/navigate'
 import { observe } from '../../drivers/observe'
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
@@ -196,18 +198,47 @@ const columnUnderfoot = async (page: Page): Promise<string> => {
   return `${String(Math.floor(x))},${String(Math.floor(z))}`
 }
 
-type Dug = { readonly column: string; readonly before: string | undefined }
+const SWIM_STROKES = 40
+
+/**
+ * Swims or walks to the nearest column that has no water on top. A player afloat
+ * cannot reach a deep bottom, and digs five times slower than one who stands.
+ */
+const goAshore = async (page: Page): Promise<void> => {
+  for (let stroke = 0; stroke < SWIM_STROKES; stroke += 1) {
+    const { pose, fall, dead } = await observe<Snapshot>(page, 'gameplay.snapshot')
+    if (dead) return
+    const here = pose.feetPosition
+    const dry = (await observe<Nearby>(page, 'world.chunks')).columns
+      .filter(({ runs }) => runs.length > 0 && runs.at(-1)![0] !== 'water')
+      .map(({ x, z }) => ({ x: x + 0.5, y: here.y, z: z + 0.5 }))
+      .sort((left, right) => Math.hypot(left.x - here.x, left.z - here.z) - Math.hypot(right.x - here.x, right.z - here.z))
+    const shore = dry[0]
+    if (shore === undefined) return
+    const ashore = Math.floor(here.x) === Math.floor(shore.x) && Math.floor(here.z) === Math.floor(shore.z)
+    if (ashore && fall.grounded) return
+    if (!ashore) await lookAt(page, anglesTo(here, shore).yaw, 0)
+    const keys = ashore ? [] : ['KeyW', 'Space']
+    for (const key of keys) await page.keyboard.down(key)
+    await page.waitForTimeout(500)
+    for (const key of keys) await page.keyboard.up(key)
+  }
+}
+
+type Dug = { readonly column: string; readonly before: string | undefined; readonly from: Position; readonly seconds: number; readonly changed: boolean }
 
 /** Digs into the column under the player with real input, and tells how that column was before. */
 const digUnderfoot = async (page: Page): Promise<Dug> => {
+  const from = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
   const column = await columnUnderfoot(page)
   const read = async (): Promise<string | undefined> => (await nearbyColumns(page)).get(column)
   const before = await read()
   await lookStraightDown(page)
   await page.mouse.down()
-  for (let held = 0; held < 30 && (await read()) === before; held += 1) await page.waitForTimeout(1_000)
+  let seconds = 0
+  for (; seconds < 30 && (await read()) === before; seconds += 1) await page.waitForTimeout(1_000)
   await page.mouse.up()
-  return { column, before }
+  return { column, before, from, seconds, changed: (await read()) !== before }
 }
 
 /**
@@ -359,16 +390,25 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   /** Every column the test dug outside the random operations, and how many of them each reload compared. */
   const dugColumns = new Set<string>()
   const dugCompared: number[] = []
+  const digs: Dug[] = []
 
   /** Escape does not pause a dead player, so a death on the way here starts again from the respawn. */
   const pauseAlive = async (): Promise<Dug> => {
     const paused = async (): Promise<boolean> => await page.locator('body').getAttribute('data-session-paused') === 'true'
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await resume(page)
+      try {
+        await goAshore(page)
+      } catch (error) {
+        // The view does not turn once the player is dead; the next attempt starts from the respawn.
+        if (!(await observe<Snapshot>(page, 'gameplay.snapshot')).dead) throw error
+        continue
+      }
       // Comparing two empty inventories would show nothing about saving.
       if (canGather) await gather(page)
       const dug = await digUnderfoot(page)
       dugColumns.add(dug.column)
+      digs.push(dug)
       await page.waitForTimeout(2_000)
       await page.keyboard.press('Escape')
       await expect.poll(async () => await paused() || (await observe<Snapshot>(page, 'gameplay.snapshot')).dead, 'Escape pauses a living player').toBe(true)
@@ -488,7 +528,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
 
   await testInfo.attach('s16-run', {
     contentType: 'application/json',
-    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, dugCompared, violations }),
+    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, dugCompared, digs, violations }),
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
