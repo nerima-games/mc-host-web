@@ -15,6 +15,9 @@ export const measureJournalWrites = (): ReadonlyArray<Sample> => {
     for (let trial = 0; trial < 3; trial += 1) {
       let millis: number | null = null
       let characters: number | null = null
+      let errorText: string | null = null
+      const sessionId = `journal-measure-${count}-${trial}`
+      const key = `tsumiki-lands:unload-journal:${sessionId}`
       try {
         const state = sessionState(1)
         const archive = createChunkArchive()
@@ -22,8 +25,6 @@ export const measureJournalWrites = (): ReadonlyArray<Sample> => {
         const saveState = createHostSaveState()
         const { frameBoundary } = createHostFrameBoundary()
         const storage = Effect.runSync(makeInMemoryStorage)
-        const sessionId = `journal-measure-${count}-${trial}`
-        const key = `tsumiki-lands:unload-journal:${sessionId}`
         localStorage.removeItem(key)
         const save = createHostSessionSave({
           archive,
@@ -59,11 +60,14 @@ export const measureJournalWrites = (): ReadonlyArray<Sample> => {
           || !Array.isArray(parsed.chunks) || parsed.chunks.length !== count) {
           throw new Error(`Journal contained the wrong number of chunks for ${count}`)
         }
-        localStorage.removeItem(key)
-        samples.push({ count, trial, millis, characters, error: null })
       } catch (error: unknown) {
-        samples.push({ count, trial, millis, characters, error: String(error) })
+        errorText = String(error)
+      } finally {
+        try { localStorage.removeItem(key) } catch (error: unknown) {
+          errorText = `${errorText === null ? '' : `${errorText}; `}cleanup: ${String(error)}`
+        }
       }
+      samples.push({ count, trial, millis, characters, error: errorText })
     }
   }
   return samples
