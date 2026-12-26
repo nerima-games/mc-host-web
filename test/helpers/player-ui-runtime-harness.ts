@@ -92,7 +92,7 @@ export type PlayerUiRuntimeHarness = {
     readonly writeBlocks: Mock<HarnessContext['writeBlocks']>
   }
   readonly addPlayerStack: (slot: number, item: Parameters<typeof itemStack>[0], count: number) => void
-  readonly makeSlot: (region: 'hotbar' | 'main' | 'crafting-grid', index: number) => FakeElement
+  readonly makeSlot: (region: 'hotbar' | 'main' | 'crafting-grid' | 'armour' | 'offhand', index: number) => FakeElement
   readonly makeChestSlot: (region: 'chest' | 'player', slot: number) => FakeElement
   readonly makeFurnaceSlot: (slot: 'input' | 'fuel' | 'output') => FakeElement
   readonly makeCraftingOutput: () => FakeElement
@@ -414,7 +414,7 @@ export const createPlayerUiRuntimeHarness = (
     getFurnaceStatus: () => state.furnaceStatus,
     getInventoryFocus: () => ({ kind: 'slot', region: 'hotbar', index: 0 }),
     getActiveChestContainer: () => state.activeChestContainer,
-    transferContainerItem: () => Effect.succeed({ _tag: 'ContainerNotFound' }),
+    transferContainerItem: () => ({ _tag: 'ContainerNotFound' }),
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     sameItemMetadata: () => true,
     copyItemMetadata: vi.fn(),
@@ -458,7 +458,7 @@ export const createPlayerUiRuntimeHarness = (
     inventory[slot] = Result.getOrThrow(itemStack(item, count))
     state.storage = { ...state.storage, inventory: { ...state.storage.inventory, slots: inventory } }
   }
-  const makeSlot = (region: 'hotbar' | 'main' | 'crafting-grid', index: number): FakeElement => {
+  const makeSlot = (region: 'hotbar' | 'main' | 'crafting-grid' | 'armour' | 'offhand', index: number): FakeElement => {
     const group = new FakeElement()
     group.setAttribute('data-region', region)
     inventoryParent.append(group)

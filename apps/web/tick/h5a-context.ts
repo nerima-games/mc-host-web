@@ -45,6 +45,10 @@ export type H5aFrameInputResult = {
   readonly useTriggered: boolean
   readonly useHeld: boolean
   readonly dropRequest: DropRequest | undefined
+  /** The hotbar slot of the number key pressed while an inventory screen is open. */
+  readonly hoveredHotbarIndex: number | undefined
+  /** The drop key pressed while an inventory screen is open. */
+  readonly hoveredDropRequest: DropRequest | undefined
   readonly canPick: boolean
   readonly looked: boolean
 }
@@ -127,6 +131,7 @@ export type H5aTickContext = {
   readonly selectedHotbarAfterInput: typeof import('../player-experience').selectedHotbarAfterInput
   readonly wrapHotbarSelection: typeof import('@nerima-games/mc-render').wrapHotbarSelection
   readonly sendInventorySelection: (index: number) => void
+  readonly swapHoveredWithHotbar: import('../player-ui-runtime').PlayerUiRuntime['swapHoveredWithHotbar']
   readonly resetPrimaryAttackGesture: () => void
   readonly consumeNativeInput: (
     state: NativeInputQueueState,

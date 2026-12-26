@@ -33,6 +33,7 @@ import {
   makeMultiplayerCommandIds,
 } from '../apps/web/multiplayer-client'
 import type { PersistedFurnaceState } from '../apps/web/session-persistence'
+import { createSlotCommandSteps } from '../apps/web/slot-command-steps'
 import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
 
 describe('multiplayer client', () => {
@@ -274,6 +275,97 @@ describe('multiplayer client server-state rejection', () => {
     expect(harness.context.state.multiplayerRejection).toBe('invalid inventory')
     expect(harness.multiplayerStatus.textContent).toBe('Invalid inventory from the multiplayer server was not applied.')
     expect(harness.canvasAttributes.get('data-multiplayer-rejection')).toBe('invalid inventory')
+  })
+
+  it('reports an inventory command once its delta is applied, or once it is rejected for good', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const reject = (command: number, revision: number, resyncRequired: boolean): void => harness.deliver({
+      _tag: 'AuthoritativeCommandRejected',
+      commandId: harness.commandIds.commandIdFor('inventory', command),
+      revision,
+      world: OVERWORLD,
+      reason: 'invalid-command',
+      resyncRequired,
+    })
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    harness.deliver({
+      _tag: 'AuthoritativeCommandAccepted', commandId: harness.commandIds.commandIdFor('inventory', 1), revision: 4, world: OVERWORLD,
+    })
+    expect(harness.calls.slotCommandSettled).toEqual([])
+    harness.deliver({
+      _tag: 'PlayerInventoryDelta', revision: 4, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith({ item: 'stone', count: 3 }),
+    })
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', true]])
+
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    reject(2, 5, false)
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', true], ['inventory', false]])
+
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    reject(3, 6, true)
+    expect(harness.calls.slotCommandSettled).toHaveLength(2)
+  })
+
+  it('takes no other inventory command until a stale one is sent again and settled', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const settle = (command: number, revision: number): void => {
+      harness.deliver({
+        _tag: 'AuthoritativeCommandAccepted', commandId: harness.commandIds.commandIdFor('inventory', command), revision, world: OVERWORLD,
+      })
+      harness.deliver({
+        _tag: 'PlayerInventoryDelta', revision, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith({ item: 'stone', count: 3 }),
+      })
+    }
+    harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 0, destination: 1 })
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected',
+      commandId: harness.commandIds.commandIdFor('inventory', 1),
+      revision: 2,
+      world: OVERWORLD,
+      reason: 'stale-revision',
+      resyncRequired: true,
+    })
+    expect(harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 4, destination: 5 })).toBe(false)
+    expect(harness.client.sendInventorySelection(2)).toBe(true)
+
+    harness.deliver(authoritativeSnapshot(harness.localPlayer, []))
+    expect(harness.calls.slotCommandSettled).toEqual([])
+    settle(2, 4)
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', true]])
+    settle(3, 5)
+    expect(harness.client.sendInventoryCommand({ _tag: 'swap-items', source: 4, destination: 5 })).toBe(true)
+  })
+
+  it('closes a chest only after the last command of a gesture', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const move = {
+      _tag: 'ContainerCommand' as const,
+      containerId: 'chest-1',
+      action: {
+        _tag: 'move-item' as const,
+        source: { _tag: 'player-slot' as const, slot: 0 },
+        destination: { _tag: 'container-slot' as const, slot: 0 },
+        count: 1,
+      },
+    }
+    const reject = (command: number): void => harness.deliver({
+      _tag: 'AuthoritativeCommandRejected',
+      commandId: harness.commandIds.commandIdFor('facility', command),
+      revision: command,
+      world: OVERWORLD,
+      reason: 'invalid-command',
+      resyncRequired: false,
+    })
+    harness.onSlotCommandSettled(() => { harness.client.sendFacilityCommand(move) })
+    harness.client.sendFacilityCommand(move)
+    harness.context.state.closeChestOnFacilityIdle = true
+
+    reject(1)
+    expect(harness.calls.setInventoryOpen).toEqual([])
+    harness.onSlotCommandSettled(() => undefined)
+    reject(2)
+    expect(harness.calls.setInventoryOpen).toEqual([false])
+    expect(harness.calls.slotCommandSettled).toEqual([['facility', false], ['facility', false]])
   })
 
   // The server counts tick 0 as sunrise; the host clock counts it as midnight.
@@ -1155,6 +1247,95 @@ describe('multiplayer item throws and vehicle commands', () => {
       inventories: [{ player: harness.localPlayer, state: inventoryWith({ item: 'stone', count: 6 }) }],
     })
     expect(sent()).toEqual([dropItem(5), 'AuthoritativeResyncRequest', dropItem(6)])
+  })
+
+  it('settles a stale throw whose slot is empty after the resync', async () => {
+    const { harness, sent } = await setup(1)
+    harness.client.sendItemThrow(0, 'one')
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('inventory', 1),
+      reason: 'stale-revision', resyncRequired: true, revision: 2, world: OVERWORLD,
+    })
+    expect(harness.calls.slotCommandSettled).toEqual([])
+    harness.deliver({
+      ...authoritativeSnapshot(harness.localPlayer, []),
+      inventories: [{ player: harness.localPlayer, state: inventoryWith(null) }],
+    })
+    expect(sent()).toEqual([dropItem(1), 'AuthoritativeResyncRequest'])
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', false]])
+  })
+
+  it('sends a stale drop from another slot again as it was, not as the last throw', async () => {
+    const { harness, stock, accept, sent } = await setup()
+    harness.client.sendItemThrow(0, 'one')
+    accept('inventory', 1, 2)
+    stock(2, 4)
+    const fromMain = { _tag: 'drop-item' as const, count: 3, destination: 'world' as const, source: 9 }
+    harness.client.sendInventoryCommand(fromMain)
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('inventory', 2),
+      reason: 'stale-revision', resyncRequired: true, revision: 3, world: OVERWORLD,
+    })
+    harness.deliver(authoritativeSnapshot(harness.localPlayer, []))
+    expect(sent()).toEqual([dropItem(1), fromMain, 'AuthoritativeResyncRequest', fromMain])
+  })
+
+  it.each([
+    { worn: 'diamond_helmet', pressedAfter: 0 },
+    { worn: 'diamond_helmet', pressedAfter: 1 },
+    { worn: 'diamond_helmet', pressedAfter: 2 },
+    { worn: 'iron_helmet', pressedAfter: 0 },
+    { worn: 'iron_helmet', pressedAfter: 1 },
+    { worn: 'iron_helmet', pressedAfter: 2 },
+  ] as const)('keeps the $worn that swaps into the hand when Q was pressed after $pressedAfter of 3 commands', async ({ worn, pressedAfter }) => {
+    const { harness, accept, sent } = await setup()
+    type Helmet = 'diamond_helmet' | 'iron_helmet'
+    const helmet = (item: Helmet) => ({ item, count: 1, durability: durabilityForItem(item) })
+    const deliverSlots = (revision: number, hand: Helmet | null, free: Helmet | null): void => {
+      const { slots, ...rest } = inventoryWith(hand === null ? null : helmet(hand))
+      harness.deliver({
+        _tag: 'PlayerInventoryDelta', revision, world: OVERWORLD, player: harness.localPlayer,
+        state: { ...rest, slots: slots.map((slot, index) => index === 1 && free !== null ? helmet(free) : slot) },
+      })
+    }
+    deliverSlots(2, 'iron_helmet', null)
+    const swap = [
+      { _tag: 'unequip-item', equipmentSlot: 'head', destination: 1 },
+      { _tag: 'equip-item', source: 0, equipmentSlot: 'head' },
+      { _tag: 'swap-items', source: 1, destination: 0 },
+    ] as const
+    const after = [['iron_helmet', worn], [null, worn], [worn, null]] as const
+    const steps = createSlotCommandSteps()
+    harness.onSlotCommandSettled(() => {
+      const [channel, accepted] = harness.calls.slotCommandSettled.at(-1)!
+      steps.settled(channel, accepted)
+    })
+    steps.start(swap.map((command) => ({
+      channel: 'inventory', send: () => harness.client.sendInventoryCommand(command) ? 'sent' : 'busy',
+    })))
+    for (const [index, [hand, free]] of after.entries()) {
+      if (index === pressedAfter) harness.client.sendItemThrow(0, 'one')
+      accept('inventory', index + 1, index + 3)
+      deliverSlots(index + 3, hand, free)
+    }
+    expect(sent()).toEqual(swap)
+
+    harness.client.sendItemThrow(0, 'one')
+    expect(sent()).toEqual([...swap, dropItem(1)])
+  })
+
+  it('throws nothing when the slot holds another item after the resync', async () => {
+    const { harness, sent } = await setup()
+    harness.client.sendItemThrow(0, 'one')
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('inventory', 1),
+      reason: 'stale-revision', resyncRequired: true, revision: 2, world: OVERWORLD,
+    })
+    harness.deliver({
+      ...authoritativeSnapshot(harness.localPlayer, []),
+      inventories: [{ player: harness.localPlayer, state: inventoryWith({ item: 'dirt', count: 6 }) }],
+    })
+    expect(sent()).toEqual([dropItem(1), 'AuthoritativeResyncRequest'])
   })
 
   it('takes no throw after the connection closed', async () => {

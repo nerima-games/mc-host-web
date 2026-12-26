@@ -309,6 +309,8 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     useTriggered: options.useTriggered ?? false,
     useHeld: false,
     dropRequest: undefined,
+    hoveredHotbarIndex: undefined,
+    hoveredDropRequest: undefined,
     canPick: false,
     looked: false,
   }

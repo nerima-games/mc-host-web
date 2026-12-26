@@ -1,5 +1,6 @@
 import { Effect, Result } from 'effect'
 import {
+  itemStacksCanMerge,
   RecipeGridDimension,
   RecipeStationTag,
   splitItemStack,
@@ -60,6 +61,8 @@ export type InventoryInteractionController = {
     inventoryIndex: number,
     button: 'left' | 'right',
   ) => Effect.Effect<InventoryInteractionState, InventoryInteractionError>
+  /** Puts `stack` on the cursor after a click on a slot that is outside the inventory. */
+  readonly holdInventoryStack: (stack: InventoryCarriedSlot) => InventoryInteractionState
   readonly interactCraftingCell: (
     cellIndex: number,
   ) => InventoryInteractionState
@@ -136,6 +139,10 @@ const consumeOneFromEachCell = (grid: CraftGrid): Result.Result<CraftGrid, ItemS
         : Result.map(splitOne(cell), ({ remainder }) => remainder))),
     (cells) => ({ ...grid, cells }),
   )
+
+/** False where a click would exchange the stacks. Items with durability never share a slot. */
+const canJoin = (slot: ItemStack, { item, count, components, durability }: NonNullable<InventoryCarriedSlot>): boolean =>
+  durability == null && itemStacksCanMerge(slot, { item, count, components })
 
 const cloneState = (current: InventoryInteractionState): InventoryInteractionState => ({
   ...current,
@@ -233,7 +240,7 @@ export const createInventoryInteraction = (
       for (let slotIndex = 0; slotIndex < inventory.slots.length; slotIndex += 1) {
         const slot = inventory.slots[slotIndex]
         if (slot === undefined) emptySlots.push(slotIndex)
-        else if (slot.item === carriedBefore.item) matchingSlots.push(slotIndex)
+        else if (canJoin(slot, carriedBefore)) matchingSlots.push(slotIndex)
       }
 
       const candidates = [...matchingSlots, ...emptySlots]
@@ -305,6 +312,12 @@ export const createInventoryInteraction = (
         )
       })
     })
+
+  const holdInventoryStack = (stack: InventoryCarriedSlot): InventoryInteractionState => {
+    if (crafting) return state()
+    current = { ...current, inventoryCarried: stack, preview: undefined, status: undefined }
+    return state()
+  }
 
   const interactCraftingCell = (
     cellIndex: number,
@@ -443,6 +456,7 @@ export const createInventoryInteraction = (
     configureGrid,
     pickupInventoryItem,
     clickInventoryItem,
+    holdInventoryStack,
     interactCraftingCell,
     interactCraftingCellFromInventory,
     preview,

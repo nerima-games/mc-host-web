@@ -117,6 +117,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
         const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
+        if (frame?.hoveredHotbarIndex !== undefined) yield* context.h5a.swapHoveredWithHotbar(frame.hoveredHotbarIndex)
         yield* context.updateHeldToolInput(frame)
         if (frame === undefined) return 'continue' as const
         const weatherContext = {

@@ -843,9 +843,14 @@ describe('H4a player UI', () => {
     const recordDeathSite = vi.fn()
     const recordDeathSummary = vi.fn()
 
+    let cursorReturned = false
     handleLocalPlayerDeath({
+      closeInventory: () => { cursorReturned = true },
       getPlayerPosition: () => deathPosition,
-      getStorageSnapshot: () => storage,
+      getStorageSnapshot: () => {
+        expect(cursorReturned, 'the cursor stack must be back in the storage before it drops').toBe(true)
+        return storage
+      },
       customNames,
       getGameplayTick: () => 40,
       spawnDroppedItems: (drops) => {

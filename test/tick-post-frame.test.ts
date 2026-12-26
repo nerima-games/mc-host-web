@@ -329,6 +329,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     resetBowUse: () => bowUseState.state.set(IDLE_BOW_USE),
     projectileHud: { textContent: '', hidden: true },
     projectedInventoryEnchantedItem: () => null,
+    takeHoveredItem: () => Effect.succeed(undefined),
+    takeOverflow: () => [],
     durabilityWearWithEnchantments: gameplay.durabilityWearWithEnchantments,
     witherRevision: () => 0,
     enderDragonRevision: () => 0,
@@ -383,6 +385,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     useTriggered: false,
     useHeld: false,
     dropRequest: undefined,
+    hoveredHotbarIndex: undefined,
+    hoveredDropRequest: undefined,
     canPick: false,
     looked: false,
   }
@@ -485,6 +489,12 @@ const inOverworldMovement = (movement: H5aMovementResult): H5aMovementResult => 
   ...movement,
   dimensionBeforeFrame: 'overworld',
 })
+
+const droppedItems = (harness: Awaited<ReturnType<typeof makeContext>>) =>
+  Effect.runSync(harness.coordinator.snapshot(
+    gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+    gameplay.DroppedItemOwnerSnapshotSchema,
+  )).state.items
 
 describe('tick post-frame processing', () => {
   it('keeps dimension-change resets when post-frame locals are committed', async () => {
@@ -1670,6 +1680,57 @@ describe('tick post-frame processing', () => {
 
     expect(swords()).toEqual([{ slot: 0, enchantments }])
     expect(Effect.runSync(inventory.storageSnapshot).inventoryDurability[0]).toEqual({ current: 1000, max: 1561 })
+  })
+
+  it('drops the item the open screen takes out of the slot under the pointer', async () => {
+    const harness = await makeContext(cell(false))
+    const requests: string[] = []
+    const bow = { ...Result.getOrThrow(itemStack('bow', 1)), durability: { current: 100, max: 384 } }
+
+    runTickPostFrame({
+      ...harness.context,
+      takeHoveredItem: (request) => Effect.sync(() => {
+        requests.push(request)
+        return { stack: bow, name: 'Old Faithful' }
+      }),
+    }, { frame: { ...harness.input, hoveredDropRequest: 'stack' }, movement: harness.movement, ticksTotal: 1 })
+
+    expect(requests).toEqual(['stack'])
+    expect(droppedItems(harness)).toMatchObject([{
+      velocity: { y: 2 },
+      behaviour: { item: 'bow', count: 1, durability: { current: 100, max: 384 }, customName: 'Old Faithful' },
+    }])
+    expect([...harness.droppedItemMetadata.values()]).toMatchObject([{ customName: 'Old Faithful' }])
+  })
+
+  it('drops the stack that a closed screen could not put back', async () => {
+    const harness = await makeContext(cell(false))
+    const helmet = Result.getOrThrow(itemStack('iron_helmet', 1))
+
+    runTickPostFrame({ ...harness.context, takeOverflow: () => [{ stack: helmet, name: 'Lid' }] }, {
+      frame: harness.input,
+      movement: harness.movement,
+      ticksTotal: 1,
+    })
+
+    expect(droppedItems(harness)).toMatchObject([{ behaviour: { item: 'iron_helmet', count: 1, customName: 'Lid' } }])
+    expect([...harness.droppedItemMetadata.values()]).toMatchObject([{ customName: 'Lid' }])
+    const idle = await makeContext(cell(false))
+    runTickPostFrame(idle.context, { frame: idle.input, movement: idle.movement, ticksTotal: 1 })
+    expect(harness.sessionDirtyCount()).toBe(idle.sessionDirtyCount() + 1)
+  })
+
+  it('drops nothing when the slot under the pointer is empty', async () => {
+    const harness = await makeContext(cell(false))
+
+    runTickPostFrame(harness.context, {
+      frame: { ...harness.input, hoveredDropRequest: 'one' },
+      movement: harness.movement,
+      ticksTotal: 1,
+    })
+
+    expect(droppedItems(harness)).toEqual([])
+    expect(Effect.runSync(harness.context.h5a.world.entities.snapshot).entities).toEqual([])
   })
 
   it('spills a broken chest with the enchantments of its sword', async () => {

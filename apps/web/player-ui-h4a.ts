@@ -103,6 +103,8 @@ type Vitals = Parameters<typeof addVitalsExperience>[0]
 type Dimension = SessionState['dimension']
 
 export type H4aDeathContext = {
+  /** Returns the stack on the cursor to the storage, so it drops with the rest. */
+  readonly closeInventory: () => void
   readonly getPlayerPosition: () => Parameters<typeof deathDropsFromPlayerStorage>[1]
   readonly getStorageSnapshot: () => Parameters<typeof deathDropsFromPlayerStorage>[0]
   readonly customNames: Map<string, string>
@@ -123,6 +125,7 @@ export type H4aDeathContext = {
 }
 
 export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
+  context.closeInventory()
   const deathPosition = context.getPlayerPosition()
   const storage = context.getStorageSnapshot()
   const drops = deathDropsFromPlayerStorage(storage, deathPosition, context.customNames)
