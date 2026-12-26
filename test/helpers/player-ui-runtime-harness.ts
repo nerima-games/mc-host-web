@@ -264,6 +264,12 @@ export const createPlayerUiRuntimeHarness = (
   const requestCrafting = vi.fn()
   const writeBlocks = vi.fn<HarnessContext['writeBlocks']>(() =>
     state.worldWriteFailure === undefined ? Effect.void : Effect.fail(state.worldWriteFailure))
+  const audio: HarnessContext['audio'] = { play: vi.fn() }
+  const playerPose = {
+    feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
+    yawRadians: 0,
+    pitchRadians: 0,
+  }
   const inventoryService: InventoryInteractionInventory = {
     click: () => state.inventoryClickFailure === undefined
       ? Effect.succeed({ _tag: 'NoChange', carried: undefined })
@@ -317,11 +323,7 @@ export const createPlayerUiRuntimeHarness = (
     restorePlayerForDimension: () => Effect.succeed(undefined),
     notify: () => {},
     getOrCreateDimensionChunkContext: (() => ({})) as unknown as HarnessContext['getOrCreateDimensionChunkContext'],
-    getPlayerPose: () => Effect.succeed({
-      feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
-      yawRadians: 0,
-      pitchRadians: 0,
-    }),
+    getPlayerPose: () => Effect.succeed(playerPose),
     readBlockWithStateAt: () => Effect.die('the UI harness has no block states'),
     readBlockAt: (cell) => Effect.sync(() => {
       const block = state.blocks.get(`${String(cell.x)},${String(cell.y)},${String(cell.z)}`)
@@ -346,7 +348,8 @@ export const createPlayerUiRuntimeHarness = (
     alignActiveDimension: vi.fn(),
     queueEndAudio: vi.fn(),
     customNames: new Map(),
-    audio: { play: vi.fn() },
+    audio,
+    playEnchantCueAtPlayer: () => audio.play('enchant', { position: playerPose.feetPosition }),
     getMultiplayer: () => state.multiplayer,
     getPlayerHealthPoints: () => 20,
     getSyncedPlayerHealthPoints: () => 20,

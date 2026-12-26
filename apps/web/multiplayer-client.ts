@@ -336,6 +336,7 @@ export type MultiplayerClientContext = {
     readonly resetSimState: (reset: boolean) => void
     readonly presentWeather: (state: WeatherState) => void
     readonly queueEndAudio: (cue: 'eyeThrow' | 'dragonHurt', position: Vec3) => void
+    readonly playEnchantCueAtPlayer: () => void
     readonly audio: Pick<AudioRuntime, 'play'>
     readonly endDragonPosition: () => MultiplayerPosition
     readonly craftingStaleRetryLimit: number
@@ -1650,9 +1651,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     multiplayerRevision = Math.max(multiplayerRevision, message.revision)
     pendingEnchantingCommand = null
     if (message.accepted) {
-      playAudioEvent(clientContext.services.audio, { kind: 'enchant' }, {
-        position: Effect.runSync(clientContext.services.playerApi.pose).feetPosition,
-      })
+      clientContext.services.playEnchantCueAtPlayer()
       return
     }
     clientContext.state.enchantingStatus = `Cannot enchant: ${message.reason}`

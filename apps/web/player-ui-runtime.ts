@@ -121,7 +121,6 @@ import type { ContainerMachineStatus } from './container-machine-status'
 import type { CreativeInventoryScreen } from './creative-inventory-screen'
 import { chestStorageSlotCount } from './redstone-container-runtime'
 import { TABLE_BOOKSHELVES, appliedEnchantmentsText, enchantingTableOffers, type TableOffer } from './enchanting-offers'
-import { playAudioEvent } from './audio-runtime'
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
@@ -336,6 +335,7 @@ export type PlayerUiRuntimeContext = {
   readonly queueEndAudio: (event: 'exitPortal' | 'portalActivate' | 'frameInsert' | 'eyeThrow', at: Position) => void
   readonly customNames: Map<string, string>
   readonly audio: Parameters<typeof announceInventoryTransition>[0]
+  readonly playEnchantCueAtPlayer: () => void
   readonly getMultiplayer: () => boolean
   readonly getPlayerHealthPoints: () => number
   /** Health as of the last vitals operation, read without the commit permit so a DOM handler can run it. */
@@ -2120,9 +2120,7 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    playAudioEvent(context.audio, { kind: 'enchant' }, {
-      position: Effect.runSync(context.getPlayerPose()).feetPosition,
-    })
+    context.playEnchantCueAtPlayer()
     const status = appliedEnchantmentsText(offer)
     context.setEnchantingStatus(status)
     context.documentBody.setAttribute('data-enchanting-result', status)
