@@ -1792,6 +1792,7 @@ const bootGame = async (
   const handleLocalPlayerDeath = (): void => {
     if (multiplayer === undefined) Effect.runSync(statistics.recordDeath().pipe(Effect.orDie))
     handleLocalPlayerDeathUi({
+      closeInventory: () => setInventoryOpen(false),
       recordDeathSite: (site) => { deathSite = site },
       getExperienceLevel: () => Effect.runSync(world.vitals.view).experienceLevel,
       recordDeathSummary: (summary) => { deathSummary = { ...summary, diedAtSecs: simulationElapsedSecs } },
