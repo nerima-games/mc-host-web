@@ -107,7 +107,7 @@ const freezeOnCrosshairHit = (page: Page): Promise<void> => page.evaluate((selec
 
 const HELD_TOOL = '[data-screen="S32"]'
 
-const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'riding' | 'hungerNoSprint' | 'wrongTool' | 'longMining' | 'bow' | 'absorption'): Promise<void> => page.evaluate((wanted) => {
+const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'riding' | 'hungerNoSprint' | 'wrongTool' | 'longMining' | 'bow'): Promise<void> => page.evaluate((wanted) => {
   const root = document.querySelector('[data-mx-ui="crosshair-feedback"]')
   if (root === null) throw new Error('missing crosshair feedback')
   new MutationObserver((_, observer) => {
@@ -124,13 +124,13 @@ const miningEntry = (state: 'wrongTool' | 'longMining'): ScreenEntry => ({
   title: `S33 Crosshair feedback · ${state}`,
   board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state } },
   spec: 'docs/ux/20-screens-play.md#S33',
-  how: state === 'wrongTool' ? 'Mine stone by hand.' : 'Mine obsidian with a wooden pickaxe.',
+  how: state === 'wrongTool' ? 'Mine stone by hand.' : 'Mine obsidian with a diamond pickaxe.',
   world: 'hidden',
   arrange: async (page) => {
     await startWorld(page)
     await callQa(page, 'gameplay.setPose', state === 'wrongTool' ? STONE_BLOCK_ID : 40)
     if (state === 'longMining') {
-      await screensDebug(page, 'give', { item: 'wooden_pickaxe', count: 1 })
+      await screensDebug(page, 'give', { item: 'diamond_pickaxe', count: 1 })
       await page.keyboard.press('Digit1')
     }
     await freezeOnFeedback(page, state)
@@ -262,27 +262,6 @@ export const LANE_D: readonly ScreenEntry[] = [{
       await freezeScreen(page)
       await page.mouse.up({ button: 'right' })
       await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="bow"]')
-    },
-  },
-  {
-    screen: 'S33',
-    state: 'absorption',
-    title: 'S33 Crosshair feedback · absorption',
-    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'absorption' } },
-    spec: 'docs/ux/20-screens-play.md#S33',
-    how: 'Eat a golden apple.',
-    world: 'hidden',
-    arrange: async (page) => {
-      await startWorld(page)
-      await screensDebug(page, 'give', { item: 'golden_apple', count: 1 })
-      await page.keyboard.press('Digit1')
-      await freezeOnFeedback(page, 'absorption')
-      await lockOnCanvas(page)
-      await page.mouse.down({ button: 'right' })
-      await expect(page.locator('[data-screen="S33"][data-screen-state="absorption"]')).toBeVisible()
-      await freezeScreen(page)
-      await page.mouse.up({ button: 'right' })
-      await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="absorption"]')
     },
   },
   {

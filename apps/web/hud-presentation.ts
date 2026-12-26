@@ -8,7 +8,6 @@ type HostHudPresentationInput = {
   readonly time: { readonly ticks: number; readonly dayLengthTicks: number }
   readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
   readonly effects: ReadonlyArray<{ readonly type: StatusEffectName; readonly remainingSecs: number }>
-  readonly absorptionHealthPoints?: number | undefined
   /** The death cause is read only while health is zero. */
   readonly vitals: { readonly healthPoints: number; readonly lastDamageCause: string | undefined }
   /** The extra death-screen lines, read only while health is zero. */
@@ -38,7 +37,6 @@ export const hostHudPresentation = (input: HostHudPresentationInput): HudPresent
     ...(dead ? input.death : {}),
     time: { ticks: mxUiTicks(input.time), dayLengthTicks: input.time.dayLengthTicks },
     position: { xCoordinate: input.feetPosition.x, yCoordinate: input.feetPosition.y, zCoordinate: input.feetPosition.z },
-    ...((input.absorptionHealthPoints ?? 0) > 0 ? { absorptionPoints: Math.ceil(input.absorptionHealthPoints ?? 0) } : {}),
     statusEffects: input.effects
       .filter((effect) => effect.remainingSecs > 0)
       .map((effect) => ({

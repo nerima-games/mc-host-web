@@ -107,7 +107,7 @@ export const runTickPlayerMovement = (
   // Vanilla only sprints moving forward — not backward, not strafe-only —
   // which is the same gate mc-physics's own (unused-by-mc-sim)
   // applyMovementInput encodes for `input.sprint && forward > 0`.
-  const hasSprintHunger = context.isCreativeMode || Result.getOrThrow(canSprintAtHungerPoints(Effect.runSync(context.world.vitals.snapshot).hungerPoints))
+  const hasSprintHunger = context.isCreativeMode || Result.getOrThrow(canSprintAtHungerPoints((yield* context.world.vitals.snapshot).hungerPoints))
   const wantsSprint = mountedVehicle === undefined && !context.state.swimmingState.get().active
     && movementForward > 0 && frame.held('sprint') > 0 && !abilities.sneaking && !dead
   context.observeSprintDenied(wantsSprint && !hasSprintHunger)
