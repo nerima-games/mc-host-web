@@ -297,10 +297,15 @@ export const runTickPostFrameGameplay = (
     const fishingStorage = Effect.runSync(world.inventory.storageSnapshot)
     const fishingHeld = fishingStorage.inventory.slots[h5aState.selectedHotbarIndex.get()]
     const fishingDurability = fishingStorage.inventoryDurability[h5aState.selectedHotbarIndex.get()]
+    const specialInventory = Effect.runSync(world.inventory.snapshot)
+    const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
+    const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
     let currentFishingSession: FishingSession | undefined
     // A line already out still reels in; only a new cast gives way to a workstation.
     const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
       && h5aState.fishingSession.get() === undefined
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose))
+    const boatYieldsToBlock = specialSelected?.item === 'oak_boat'
       && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose))
     if (
       multiplayer !== undefined
@@ -385,9 +390,6 @@ export const runTickPostFrameGameplay = (
         usedSpecialItem = networkVehicles.board(pose.feetPosition)
       }
     }
-    const specialInventory = Effect.runSync(world.inventory.snapshot)
-    const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
-    const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
     if (!usedSpecialItem && multiplayer === undefined && heldSlotIndex !== undefined) {
       usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
     }
@@ -465,7 +467,7 @@ export const runTickPostFrameGameplay = (
         }
       }
     }
-    if (!usedSpecialItem && specialSelected !== undefined
+    if (!usedSpecialItem && !boatYieldsToBlock && specialSelected !== undefined
       && (specialSelected.item === 'oak_boat' || specialSelected.item === 'minecart')) {
       if (multiplayer !== undefined && h5aState.multiplayerHandshakeComplete.get()) {
         sendEntityCommand({ _tag: 'VehicleUseCommand' })

@@ -85,7 +85,7 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'wheat_seeds' | 'nether_wart' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs' | 'wither_skeleton_skull'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'oak_boat' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'wheat_seeds' | 'nether_wart' | 'bread' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs' | 'wither_skeleton_skull'
   /** Durability points already worn off the selected item before the frame. */
   selectedItemWear?: number
   /** A zombie one block and a half in front of the player, at full health. */
@@ -1136,6 +1136,30 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(harness.fishingResults).toEqual([])
       expect(opened).toEqual(screens)
+    })
+  })
+
+  it('opens a furnace instead of placing a held boat', async () => {
+    await withHarness({ useTriggered: true, selectedItem: 'oak_boat' }, (harness) => {
+      const feet = Effect.runSync(harness.world.player.pose).feetPosition
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(
+        blockPosition(0, Math.floor(feet.y + 1.62), -1),
+        Option.getOrThrow(blockIdOf('furnace')),
+      ))
+
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(opened).toEqual([[true, 'furnace']])
     })
   })
 
