@@ -295,7 +295,9 @@ const sleepFrame = (tag: string) => ({ id, revision, player }: Pick<Header, 'id'
     ...(tag === 'EnterSleep' ? { bed: NEAR } : {}),
   },
 })
-const fallAsleep = async ({ alice }: Stage): Promise<void> => {
+// The server drops a client that spoofs, and skips the night once everybody left is asleep.
+const fallAsleepBesideSomeoneAwake = async ({ alice, join }: Stage): Promise<void> => {
+  await join('dave')
   alice.send(sleepFrame('EnterSleep')({ id: 'enter', revision: await sleepRevision(alice), player: 'alice' }))
   recordSleep(alice, await alice.barrier(), 'alice falls asleep')
 }
@@ -304,7 +306,7 @@ for (const tag of ['EnterSleep', 'LeaveSleep']) {
   declareCommand({
     tag,
     ...stateFor(tag),
-    ...(tag === 'LeaveSleep' ? { prepare: fallAsleep } : {}),
+    ...(tag === 'LeaveSleep' ? { prepare: fallAsleepBesideSomeoneAwake } : {}),
     duplicateReason: 'duplicate-request',
     silentOnSpoof: true,
     revisionOf: sleepRevision,
