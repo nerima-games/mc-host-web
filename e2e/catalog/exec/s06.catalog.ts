@@ -27,7 +27,7 @@ type Snapshot = {
   readonly vehicles: ReadonlyArray<{ readonly id: string; readonly type: string; readonly dimension: string }>
   readonly ownerTnt: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
   readonly itemUse: unknown
-  readonly wither: { readonly withers: ReadonlyArray<{ readonly id: string }> }
+  readonly wither: { readonly withers: ReadonlyArray<{ readonly id: string }>; readonly skulls: ReadonlyArray<{ readonly id: string }> }
   readonly entities: ReadonlyArray<{
     readonly id: string
     readonly kind: string
@@ -133,7 +133,7 @@ const openArena = async (page: Page, kind: string, healthPoints: number, room: R
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
-const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities' | 'vehicles' | 'ownerTnt' | 'withers', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
+const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities' | 'vehicles' | 'ownerTnt' | 'withers' | 'witherSkulls', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
   page.evaluate(async ({ owner, prefix, ids, item, kind }) => {
     const qa = window.__NERIMA_GAMES_QA__
     if (qa === undefined) throw new Error('missing QA transport')
@@ -142,7 +142,7 @@ const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectile
       const result = await qa.dispatch('gameplay', 'snapshot', null)
       if (result._tag !== 'Success') throw new Error(`gameplay.snapshot failed: ${JSON.stringify(result.error)}`)
       const state = result.value as Snapshot
-      const records = owner === 'withers' ? state.wither.withers : state[owner]
+      const records = owner === 'withers' ? state.wither.withers : owner === 'witherSkulls' ? state.wither.skulls : state[owner]
       const record = records.find((candidate) =>
         candidate.id.startsWith(prefix) && !ids.includes(candidate.id)
         && (item === undefined || ('kind' in candidate && candidate.kind === 'dropped_item' && candidate.item === item))
@@ -251,7 +251,7 @@ test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11'
 })
 
 const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
-  if (type === 'wither') {
+  if (type === 'wither' || type === 'wither_skull') {
     const body = [cell(8, 5, Y - 1), cell(7, 5), cell(8, 5), cell(9, 5)]
     await openPlatform(page, {
       player: { x: 8.5, z: 8 },
@@ -263,15 +263,20 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
         ...fill(cell(7, 4), cell(9, 4), 'bedrock'),
       ],
     })
-    const before = (await snapshot(page)).wither.withers
+    const beforeState = (await snapshot(page)).wither
+    expect(beforeState.withers, `未確認: a wither already exists before ${type} observation`).toEqual([])
+    const before = type === 'wither' ? beforeState.withers : beforeState.skulls
     expect(before, `未確認: ${type} already exists before observation`).toEqual([])
-    const watched = watchNewOwnerRecord(page, 'withers', '', before.map(({ id }) => id))
+    const watched = watchNewOwnerRecord(page, type === 'wither' ? 'withers' : 'witherSkulls', '', before.map(({ id }) => id))
+    const summoned = type === 'wither_skull' ? watchNewOwnerRecord(page, 'withers', '', beforeState.withers.map(({ id }) => id)) : undefined
     await page.keyboard.press('Digit1')
     await click(page, { x: 8.5, y: Y + 1, z: 5.5 })
+    const summonedRecord = summoned === undefined ? undefined : await summoned
     const observed = await watched
+    if (summoned !== undefined && summonedRecord === undefined) throw new Error('未確認: completing the structure did not reveal a new wither')
     if (observed === undefined) throw new Error(`未確認: completing the structure did not reveal a new ${type}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: 'place the final skull', preparation: 'F01 with soul sand and two skulls', owner: 'gameplay.snapshot.wither.withers', route: 'apps/web/tick/post-frame-gameplay.ts:978', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: type === 'wither' ? 'place the final skull' : 'summoned wither attacks', preparation: 'F01 with soul sand and two skulls', owner: type === 'wither' ? 'gameplay.snapshot.wither.withers' : 'gameplay.snapshot.wither.skulls', route: type === 'wither' ? 'apps/web/tick/post-frame-gameplay.ts:978' : 'mc-server@0.3.2:dist/apps/multiplayer-shared/wither-runtime.js:222-276', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -437,7 +442,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
 throw new Error(`未確認: no observed creation route for ${type}`)
 }
 const routeGroups = {
-  structure: ['wither'],
+  structure: ['wither', 'wither_skull'],
   ignition: ['tnt'],
   placement: ['boat', 'minecart'],
   natural: ['zombie'],
