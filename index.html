@@ -1654,9 +1654,24 @@
 
       @media (max-width: 699px), (max-height: 499px) {
         #hud-root [data-mx-ui="goal-tracker"] {
-          padding: 6px !important;
+          display: grid;
+          grid-template-columns: 1fr auto;
+          padding: 4px 6px !important;
           font-size: 12px;
-          line-height: 1.2;
+          line-height: 1.15;
+        }
+
+        /* The count shares the heading's line, which leaves room for the buttons below. */
+        #hud-root [data-mx-ui="goal-tracker"] > * {
+          grid-column: 1 / -1;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] > h2 {
+          grid-area: 1 / 1;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] > h2 + div + div {
+          grid-area: 1 / 2;
         }
 
         #hud-root [data-mx-ui="goal-tracker"] h2 {
@@ -1670,10 +1685,10 @@
         }
       }
 
-      /* On a short landscape touch screen the panel drops to the crosshair's height,
+      /* On a short landscape screen the panel drops to the crosshair's height,
          so it stops short of the centre. */
       @media (max-height: 499px) {
-        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+        #hud-root [data-mx-ui="goal-tracker"] {
           box-sizing: border-box;
           width: min(300px, calc(50vw - 40px)) !important;
         }
@@ -2162,6 +2177,13 @@
         grid-template-columns: minmax(0, 1.35fr) minmax(250px, 0.65fr);
         gap: 24px;
         margin-top: 24px;
+      }
+
+      /* On a phone held sideways the bottom edge falls between two rows of controls. */
+      @media (max-height: 499px) {
+        .settings-grid {
+          margin-top: 18px;
+        }
       }
 
       .settings-grid fieldset {

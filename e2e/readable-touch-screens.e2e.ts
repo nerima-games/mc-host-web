@@ -25,12 +25,18 @@ test.describe('a phone held sideways', () => {
     await titleSettingsButton(page).click()
     await expect(page.locator('.settings-dialog')).toBeVisible()
     await expectReadable(page, 'settings')
+    // Shows the controls below the bottom edge as well.
+    const formHeight = await page.locator('#settings-root').evaluate((root) => root.scrollHeight)
+    expect(formHeight).toBeGreaterThan(390)
+    await page.setViewportSize({ width: 844, height: formHeight })
+    await expectReadable(page, 'whole settings form')
     const heights = await page.locator('.settings-dialog').locator('button, select, input[type="range"], label').evaluateAll((controls) =>
       controls.filter((control) => control.checkVisibility()).map((control) => ({
         name: control.getAttribute('aria-label') ?? control.textContent?.trim(),
         height: control.getBoundingClientRect().height,
       })))
-    expect.soft(heights.filter(({ height }) => height < 44), 'settings below the fold').toEqual([])
+    expect.soft(heights.filter(({ height }) => height < 44), 'settings: short controls').toEqual([])
+    await page.setViewportSize({ width: 844, height: 390 })
     await testInfo.attach('settings', { body: await page.screenshot(), contentType: 'image/png' })
     await startGameSession(page, 'readable-touch', 'peaceful')
     await expect.poll(async () => Number(await page.locator('body').getAttribute('data-frames'))).toBeGreaterThan(0)
