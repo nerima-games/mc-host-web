@@ -96,14 +96,20 @@ describe('player session runtime', () => {
     let stareTicks = 5
     let synced: ReadonlyArray<unknown> = []
     const runtime = createPlayerSessionRuntime(sessionContext({
-      getLocalEntities: () => [{
-        id: 'enderman:1', kind: 'enderman', feetPosition: point(1, 65, 2),
-        behaviour: { ...behaviour, endermanAnger: { target: 'test:player', stareTicks, ...(stareTicks === 5 ? { expiresAt: 100 } : {}) } },
-      }],
+      getLocalEntities: () => [
+        {
+          id: 'enderman:1', kind: 'enderman', feetPosition: point(1, 65, 2),
+          behaviour: { ...behaviour, endermanAnger: { target: 'test:player', stareTicks, ...(stareTicks === 5 ? { expiresAt: 100 } : {}) } },
+        },
+        { id: 'enderman:calm', kind: 'enderman', feetPosition: point(2, 65, 2), behaviour },
+        { id: 'enderman:unknown', kind: 'enderman', feetPosition: point(3, 65, 2) },
+      ],
       syncEntities: (entities) => Effect.sync(() => { synced = entities }),
     }))
     Effect.runSync(runtime.syncRenderedEntities())
-    expect(synced).toMatchObject([{ id: 'enderman:1', endermanState: { angry: true } }])
+    expect(synced[0]).toMatchObject({ id: 'enderman:1', endermanState: { angry: true } })
+    expect(synced[1]).not.toHaveProperty('endermanState')
+    expect(synced[2]).not.toHaveProperty('endermanState')
     stareTicks = 4
     Effect.runSync(runtime.syncRenderedEntities())
     expect(synced[0]).not.toHaveProperty('endermanState')
