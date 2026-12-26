@@ -32,8 +32,10 @@ jobs:
           set +e
           xvfb-run --auto-servernum pnpm exec playwright test --config playwright.config.ts --project=chromium-webgl --retries=0 --workers=1 e2e/persistence.e2e.ts --grep 'keeps the creation URL until the first save of a new world succeeds' > mutation.log 2>&1
           result=$?
+          set -e
           cat mutation.log
           if [ "$result" -eq 0 ]; then exit 1; fi
+          grep -F 'expect(page).toHaveURL(expected) failed' mutation.log
           grep -F 'loadError=session-storage-failure' mutation.log
           grep -F '1 failed' mutation.log
       - if: always()
