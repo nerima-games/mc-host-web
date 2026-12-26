@@ -14,13 +14,13 @@ const UPDATE_INTERVAL_MS = 50
 
 const appendCredits = (document: Document, parent: HTMLElement): void => {
   const credits = document.createElement('p')
+  credits.className = 'title-credits'
   for (const [label, href] of [['Music credits', MUSIC_CREDITS_URL], ['Music license', MUSIC_LICENSE_URL]] as const) {
     const link = document.createElement('a')
     link.href = href
     link.target = '_blank'
     link.rel = 'noreferrer'
     link.textContent = label
-    link.setAttribute('style', 'margin-right:1em')
     credits.append(link)
   }
   parent.append(credits)

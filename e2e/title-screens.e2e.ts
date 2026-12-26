@@ -118,8 +118,10 @@ const fits = async (page: Page, screen: string): Promise<void> => {
 
 test('the world list tells how full the storage is and still fits a phone held sideways', async ({ page }) => {
   await page.addInitScript(() => {
-    navigator.storage.estimate = async () => ({ usage: 95_000_000_000, quota: 100_000_000_000 })
-    navigator.storage.persisted = async () => false
+    Object.assign(StorageManager.prototype, {
+      estimate: async () => ({ usage: 95_000_000_000, quota: 100_000_000_000 }),
+      persisted: async () => false,
+    })
   })
   await page.setViewportSize({ width: 844, height: 390 })
   await page.goto('/')

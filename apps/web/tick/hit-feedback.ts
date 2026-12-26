@@ -54,7 +54,7 @@ export type HitFeedback = HitFeedbackSink & Readonly<{
 
 export type HitFeedbackRenderer = Pick<WorldRenderer, 'entitySnapshot' | 'attachSceneObject' | 'detachSceneObject'>
 
-const DAMAGE_DIRECTION_SECS = 1
+const DAMAGE_DIRECTION_SECS = 0.6
 const PLAYER_ENTITY = 'player'
 const HAND_RIGHT = 0.25
 const HAND_DOWN = 0.2

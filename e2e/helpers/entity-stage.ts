@@ -75,7 +75,7 @@ export const standOnStage = async (
 
 /** The RGBA bytes of one rectangle of the page. */
 export const readPixels = async (page: Page, clip: Clip): Promise<ReadonlyArray<number>> => {
-  const image = (await page.screenshot({ clip })).toString('base64')
+  const image = (await page.screenshot({ clip, scale: 'css' })).toString('base64')
   return page.evaluate(async (base64) => {
     const picture = new Image()
     picture.src = `data:image/png;base64,${base64}`
