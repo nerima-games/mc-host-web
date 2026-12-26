@@ -1904,8 +1904,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       pendingVillagerTradeCommand = null
     })
 
+  let rejectedExcessPlayers = false
   const rejectExcessPlayers = (multiplayer: MultiplayerRuntime): Effect.Effect<void> =>
     Effect.gen(function* () {
+      rejectedExcessPlayers = true
       clientContext.ui.multiplayerStatus.textContent = 'Too many multiplayer players.'
       clientContext.ui.multiplayerStatus.hidden = false
       yield* multiplayer.transport.close
@@ -1916,6 +1918,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     message: NetworkMessage,
   ): Effect.Effect<void, ServerStateFailure> =>
     Effect.gen(function* () {
+      if (rejectedExcessPlayers) return
       const localPlayer = multiplayer.query.player
       const snapshot = message._tag === 'WorldSnapshot' ? message : message._tag === 'RealmTransferSnapshot' && message.player === localPlayer ? message.worldSnapshot : undefined
       if (snapshot !== undefined && new Set(snapshot.players.filter((player) => player.player !== localPlayer).map((player) => player.player)).size > 256) {

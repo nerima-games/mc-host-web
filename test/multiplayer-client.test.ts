@@ -37,6 +37,20 @@ import type { PersistedFurnaceState } from '../apps/web/session-persistence'
 import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
 
 describe('multiplayer client', () => {
+  it('does not apply later messages from the same batch after the player limit closes the connection', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    for (let i = 0; i < 256; i++) {
+      harness.deliver({ _tag: 'PlayerMove', player: PlayerId.make(`remote-${i}`), world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } })
+    }
+    const overflow = Result.getOrThrow(encodeFrame({ _tag: 'PlayerMove', player: PlayerId.make('overflow'), world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } }))
+    const leave = Result.getOrThrow(encodeFrame({ _tag: 'PlayerLeave', player: PlayerId.make('remote-0') }))
+    harness.receiveFrames(overflow, leave)
+    expect(multiplayer.transport.state()).toBe('closed')
+    expect(multiplayer.players.size).toBe(256)
+    expect(multiplayer.players.has(PlayerId.make('remote-0'))).toBe(true)
+  })
+
   it.each([64, 65])('limits a displayed chat name of %i characters without changing the player', async (length) => {
     const harness = await makeMultiplayerClientHarness()
     const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
