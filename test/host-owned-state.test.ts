@@ -7,6 +7,7 @@ import { createHostDialogState, createHostWorkstations, type HostWorkstationsCon
 import { EMPTY_NATIVE_INPUT_QUEUE } from '../apps/web/native-input-queue'
 import { TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import { createPointerStateController } from '../apps/web/pointer-state'
+import { createCanvasPointerLockClick } from '../apps/web/canvas-pointer-lock'
 
 // The brewing screen needs a real DOM; this file only observes the dialog state around it.
 vi.mock('@nerima-games/mx-ui', async (importOriginal) => {
@@ -41,6 +42,32 @@ class ElementStub {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('host-owned state', () => {
+  it('queues a later canvas click only after its lock request is refused', () => {
+    const input = createHostInputState()
+    const canvas = {
+      getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }),
+      setAttribute: vi.fn(),
+      requestPointerLock: () => { throw new Error('refused') },
+    } as unknown as HTMLCanvasElement
+    const documentStub = { pointerLockElement: null }
+    vi.stubGlobal('document', documentStub)
+    const pointer = createPointerStateController(() => () => undefined)
+    const nativeMouse = createHostMouseDown(canvas, input.nativeInputQueue.get, input.nativeInputQueue.set, pointer)
+    const click = createCanvasPointerLockClick({
+      canvas, document: documentStub, pointer, beginCaptureClick: nativeMouse.beginCaptureClick,
+      uiModalOpen: () => false, unlockAudio: () => undefined,
+    })
+    const press = () => {
+      nativeMouse.mouseDown({ target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent)
+      click({ isTrusted: true })
+    }
+
+    press()
+    expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
+    press()
+    expect(input.nativeInputQueue.get()).toEqual({ attack: 1, use: 0 })
+  })
+
   it('keeps reacquisition clicks out of the queue after a lock and a refusal', () => {
     const input = createHostInputState()
     const canvas = { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } as HTMLCanvasElement
