@@ -109,7 +109,7 @@ const CAUSES: Partial<Record<DamageTypeName, Cause>> = {
     noShare: 'the damage of an explosion this close is more than the health there is to lose',
   },
   magic: { recorded: 'poison', shown: '毒', effect: 'poison', noDeath: 'poison stops at half a heart, and nothing else here deals this type' },
-  wither: { recorded: 'generic', shown: undefined, effect: 'wither' },
+  wither: { recorded: 'wither', shown: '衰弱', effect: 'wither' },
 }
 
 const TIERS = ['iron', 'diamond', 'netherite'] as const

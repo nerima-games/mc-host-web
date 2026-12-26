@@ -1,14 +1,15 @@
 import { position, PositionAxis, StackCount, type Position } from '@nerima-games/mc-kernel'
 import { createCreativeFlightState } from '@nerima-games/mc-physics'
 import type { InputAction, InputSnapshot } from '@nerima-games/mc-render'
-import { targetBlockFromPlayerPose, type PlayerStorage, type SimFrameState } from '@nerima-games/mc-sim'
-import { CHUNK_HEIGHT, type Dimension } from '@nerima-games/mc-worldgen'
-import { EYE_LEVEL_OFFSET } from '@nerima-games/mx-gameplay'
-import { Effect, Option, Ref, Result } from 'effect'
+import { forwardVector, type PlayerPose, type PlayerStorage, type SimFrameState } from '@nerima-games/mc-sim'
+import type { Dimension } from '@nerima-games/mc-worldgen'
+import type { DroppedItemSpawn } from '@nerima-games/mx-gameplay'
+import { Effect, Ref, Result } from 'effect'
 
 import type { DroppedItemMetadata } from '../dropped-item-metadata'
+import type { ItemVelocity } from '../dropped-item-owner'
 import { THROW_PICKUP_DELAY_TICKS } from '../dropped-item-pickup'
-import { recordDroppedItemMetadata, slotDropFromPlayerStorage, type DeathDropSpawn } from '../player-death'
+import { recordDroppedItemMetadata, slotDropFromPlayerStorage } from '../player-death'
 
 export const applyMovementAbilities = (
   simState: Pick<SimFrameState, 'sneakIntent' | 'flightAllowed' | 'flight'>,
@@ -46,61 +47,31 @@ export const dropRequestFromInput = (input: InputSnapshot, allowed: boolean): Dr
   return input.pressed.has('ControlLeft') || input.pressed.has('ControlRight') ? 'stack' : 'one'
 }
 
-const THROW_DISTANCE = 2
-const THROW_HEIGHT = 0.5
-const THROW_WALL_MARGIN = 0.25
+/** mx-gameplay's own throw: where it leaves the player, its speed along the view, and its lift. */
+const THROW_HEIGHT = 1.32
+const THROW_SPEED = 6
+const THROW_LIFT = 2
 
 export type ThrowContext = Readonly<{
   slotIndex: number
   storage: PlayerStorage
   restoreStorage: (storage: PlayerStorage) => Effect.Effect<void>
-  pose: Readonly<{ feetPosition: DeathDropSpawn['at']; yawRadians: number }>
+  pose: PlayerPose
   dimension: Dimension
   currentTick: number
-  isSolid: (x: number, y: number, z: number) => boolean
   customNames: Map<string, string>
   droppedItemMetadata: Map<string, DroppedItemMetadata>
   droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
-  spawnDroppedItem: (drop: DeathDropSpawn) => Effect.Effect<Readonly<{ id: unknown }>>
+  spawnDroppedItem: (drop: DroppedItemSpawn, velocity: ItemVelocity) => Effect.Effect<Readonly<{ id: unknown }>>
 }>
 
-/** The top of the first solid cell at or below `fromY` in the column of (x, z). */
-const surfaceBelow = (
-  isSolid: ThrowContext['isSolid'],
-  x: number,
-  fromY: number,
-  z: number,
-): number | undefined => {
-  // Cells above the world read as solid, so the search starts inside it.
-  for (let y = Math.min(Math.floor(fromY), CHUNK_HEIGHT - 1); y >= 0; y -= 1) {
-    if (isSolid(Math.floor(x), y, Math.floor(z))) return y + 1
+const launchOf = ({ pose }: ThrowContext): Readonly<{ at: Position; velocity: ItemVelocity }> => {
+  const { feetPosition } = pose
+  const forward = Result.getOrThrow(forwardVector(pose))
+  return {
+    at: position(feetPosition.x, PositionAxis(feetPosition.y + THROW_HEIGHT), feetPosition.z),
+    velocity: { x: forward.x * THROW_SPEED, y: forward.y * THROW_SPEED + THROW_LIFT, z: forward.z * THROW_SPEED },
   }
-  return undefined
-}
-
-// mx-gameplay never moves a dropped item, so it is placed where it would come to rest.
-const throwPosition = (context: ThrowContext): DeathDropSpawn['at'] => {
-  const { feetPosition, yawRadians } = context.pose
-  const height = feetPosition.y + THROW_HEIGHT
-  const hit = Result.getOrThrow(targetBlockFromPlayerPose(
-    {
-      feetPosition: position(feetPosition.x, PositionAxis(height - EYE_LEVEL_OFFSET), feetPosition.z),
-      yawRadians,
-      pitchRadians: 0,
-    },
-    THROW_DISTANCE,
-    context.isSolid,
-  ))
-  const distance = Option.match(hit, {
-    onNone: () => THROW_DISTANCE,
-    onSome: (target) => Math.max(0, target.distance - THROW_WALL_MARGIN),
-  })
-  const x = PositionAxis(feetPosition.x - Math.sin(yawRadians) * distance)
-  const z = PositionAxis(feetPosition.z - Math.cos(yawRadians) * distance)
-  const ahead = surfaceBelow(context.isSolid, x, height, z)
-  if (ahead !== undefined) return position(x, PositionAxis(ahead), z)
-  const own = surfaceBelow(context.isSolid, feetPosition.x, height, feetPosition.z)
-  return position(feetPosition.x, own === undefined ? feetPosition.y : PositionAxis(own), feetPosition.z)
 }
 
 /** Moves the selected item, or its whole stack, from the inventory into the world. */
@@ -109,10 +80,14 @@ export const throwSelectedItem = (context: ThrowContext, request: DropRequest): 
   const stack = storage.inventory.slots[slotIndex]
   if (stack === undefined) return false
   const count = request === 'stack' ? stack.count : 1
-  const drop = slotDropFromPlayerStorage(storage, slotIndex, count, throwPosition(context), context.customNames)
+  const { at, velocity } = launchOf(context)
+  const drop = slotDropFromPlayerStorage(storage, slotIndex, count, at, context.customNames)
   if (drop === undefined) return false
-  const { customName: _customName, enchantments: _enchantments, ...spawn } = drop
-  const entity = yield* context.spawnDroppedItem({ ...spawn, eligibleFromFrame: context.currentTick + THROW_PICKUP_DELAY_TICKS })
+  const { enchantments: _enchantments, ...spawn } = drop
+  const entity = yield* context.spawnDroppedItem(
+    { ...spawn, eligibleFromFrame: context.currentTick + THROW_PICKUP_DELAY_TICKS },
+    velocity,
+  )
   recordDroppedItemMetadata(
     context.droppedItemMetadata,
     context.droppedItemMetadataKey(context.dimension, String(entity.id)),

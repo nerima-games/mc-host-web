@@ -5,6 +5,7 @@ import { Effect } from 'effect'
 import type { makeHostGamepadInput } from '../gamepad-input'
 import { EMPTY_NATIVE_INPUT_QUEUE, enqueueNativeMouseButton, type NativeInputQueueState } from '../native-input-queue'
 import { advanceTouchLook, createTouchControlRoster, TOUCH_CONTROL_ACTIONS, TOUCH_LOOK_CONTROLLER_IDLE, type TouchControlAction, type TouchLookControllerState } from '../touch-input'
+import type { PointerStateController } from '../pointer-state'
 
 export const createHostInputState = (): {
   readonly touchLook: MutableState<TouchLookControllerState>
@@ -64,17 +65,39 @@ export const createHostMouseDown = (
   canvas: HTMLCanvasElement,
   getState: () => NativeInputQueueState,
   setState: (state: NativeInputQueueState) => void,
-): ((event: MouseEvent) => void) => {
-  return (event) => {
-    if (event.target !== canvas) return
+  pointer: PointerStateController,
+): { readonly mouseDown: (event: MouseEvent) => void; readonly beginCaptureClick: () => void; readonly dispose: () => void } => {
+  let everLocked = document.pointerLockElement === canvas || pointer.get() === 'Locked'
+  let refused = pointer.get() === 'Cooldown'
+  let pendingClick = false
+  let candidateClick = false
+  const unsubscribe = pointer.subscribe((next) => {
+    if (next === 'Locked') {
+      everLocked = true
+      pendingClick = false
+    } else if (next === 'Cooldown') {
+      if (!everLocked && refused && pendingClick) setState(enqueueNativeMouseButton(getState(), 0))
+      refused = true
+      pendingClick = false
+    }
+  })
+  const overCanvas = (event: MouseEvent): boolean => {
+    if (event.target !== canvas) return false
     const bounds = canvas.getBoundingClientRect()
-    const isOverCanvas = event.clientX >= bounds.left
-      && event.clientX <= bounds.right
-      && event.clientY >= bounds.top
-      && event.clientY <= bounds.bottom
-    if (!isOverCanvas && document.pointerLockElement !== canvas) return
+    return event.clientX >= bounds.left && event.clientX <= bounds.right
+      && event.clientY >= bounds.top && event.clientY <= bounds.bottom
+  }
+  const mouseDown = (event: MouseEvent): void => {
+    candidateClick = event.button === 0 && !everLocked && refused && document.pointerLockElement !== canvas && overCanvas(event)
+    if (event.target !== canvas) return
+    if (document.pointerLockElement !== canvas && (everLocked || !refused || event.button !== 2 || !overCanvas(event))) return
     setState(enqueueNativeMouseButton(getState(), event.button))
   }
+  const beginCaptureClick = (): void => {
+    pendingClick = candidateClick && !everLocked && refused && pointer.get() !== 'Requesting'
+    candidateClick = false
+  }
+  return { mouseDown, beginCaptureClick, dispose: unsubscribe }
 }
 
 export const createHostTouchControls = (gameShell: HTMLElement): {

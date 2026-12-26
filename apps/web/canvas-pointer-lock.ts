@@ -6,6 +6,7 @@ type CanvasPointerLockContext = {
   readonly pointer: Pick<PointerStateController, 'send'>
   readonly uiModalOpen: () => boolean
   readonly unlockAudio: () => void
+  readonly beginCaptureClick: () => void
 }
 
 /**
@@ -21,6 +22,7 @@ export const createCanvasPointerLockClick = (context: CanvasPointerLockContext) 
     context.canvas.setAttribute('data-pointer-lock', 'refused')
     context.pointer.send({ _tag: 'LockError' })
   }
+  context.beginCaptureClick()
   context.pointer.send({ _tag: 'RequestLock' })
   try {
     const requested: unknown = context.canvas.requestPointerLock()
