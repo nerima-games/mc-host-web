@@ -333,6 +333,7 @@ import {
   makePlatformAdapters,
 } from './platform-adapters'
 import { createHostPerspective } from './perspective-camera'
+import { createViewBobbing } from './view-bobbing'
 import { createHostHeldItemUse } from './tick/held-item-use'
 import { startEating } from './tick/eating'
 import { cellSolidity } from './tick/basic-controls'
@@ -1397,11 +1398,18 @@ const bootGame = async (
   const screenshotDrawPort = makeScreenshotDrawPort(gpuFrameTimer.timeDraws(adapters.worldRenderer), screenshots.runtime)
   const perspective = createHostPerspective(canvas)
   adapters.bindPerspectiveToggle(perspective.cycle)
+  let motion = resolveMotion(document, playerSettingsWrites.applied.reducedMotion)
+  const viewBobbing = createViewBobbing(canvas, {
+    enabled: () => playerSettingsWrites.applied.viewBobbing && motion === 'full' && perspective.current() === 'first',
+    walking: () => Effect.runSync(Ref.get(simState.isGrounded))
+      && hostVehicle.mountedVehicleId.get() === undefined
+      && !hostSwimming.swimmingState.get().active,
+  })
 
   const composed = await composeHostStages({
         services,
         renderQuality: adapters.graphicsQuality.quality,
-        draw: perspective.drawPort(hitFeedback.drawPort(screenshotDrawPort), cellSolidity(isGameplayBlockSolid)),
+        draw: viewBobbing.drawPort(perspective.drawPort(hitFeedback.drawPort(screenshotDrawPort), cellSolidity(isGameplayBlockSolid))),
         chunkSync: activeDimensionChunkSync(() => currentChunkContext),
         uiFrameState,
         simState,
@@ -1438,7 +1446,7 @@ const bootGame = async (
   // anvil, enchanting, and trade overlays, so it composes those screens here.
   const { hud, inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, crosshair, captionView, statusEffectsHud, swimmingHud, projectileHud } = createHostScreenViews({
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
-    motion: resolveMotion(document, playerSettingsWrites.applied.reducedMotion),
+    motion,
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
     creativeActions: createCreativeInventoryActions({
@@ -1879,7 +1887,7 @@ const bootGame = async (
     storageContext,
     audio,
     inputApi,
-    setMotion: (motion) => { hud.setMotion(motion); crosshair.setMotion(motion); captionView.setMotion(motion) },
+    setMotion: (next) => { motion = next; hud.setMotion(next); crosshair.setMotion(next); captionView.setMotion(next) },
     applyGraphics: adapters.graphicsQuality.apply,
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
@@ -2513,7 +2521,10 @@ const bootGame = async (
       h5b: h5bTickContext,
       h5c: h5cTickContext,
       showLightning: (strike) => { authoritativeLightning = strike },
-      runFrameStages: (deltaSecs) => hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs))),
+      runFrameStages: (deltaSecs) => {
+        viewBobbing.frame(deltaSecs)
+        return hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs)))
+      },
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)
