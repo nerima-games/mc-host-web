@@ -2,6 +2,7 @@ import { type MutableState } from './mutable-state'
 import { encodeAutopilotObservation } from './autopilot-observation-wire'
 import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
 import { beginPressurePlateObservation } from './pressure-plate-observation'
+import { experienceOrbs } from './experience-orbs'
 import { enchantedItemOf, withSlotEnchantments } from './enchanted-item-state'
 import { containerMetadataKey, equipmentMetadataKey } from './item-metadata-store'
 /**
@@ -99,6 +100,10 @@ import {
   ReplicatedPlayerPoseSchema,
   FoodSaturation,
   HungerPoints,
+  PROJECTILE_REPLICATED_OWNER_ID,
+  ProjectileServiceSnapshotSchema,
+  TNT_REPLICATED_OWNER_ID,
+  TntServiceSnapshotSchema,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -868,7 +873,12 @@ export const makeQaSurface = (
     {
       namespace: 'gameplay',
       observe: {
-        snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
+        snapshot: frameEffectOperation('snapshot', Schema.Null, () => Effect.gen(function* () {
+          const ownerProjectiles = yield* commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema)
+          const ownerTnt = yield* commit.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema)
+          const orbs = yield* experienceOrbs(commit.coordinator)
+          return { ...gameplaySnapshot(), ownerProjectiles: ownerProjectiles.state.projectiles, ownerTnt: ownerTnt.state.tnts, experienceOrbs: orbs, vehicles: vehicleList() }
+        })),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           const dimension = yield* playerApi.dimension
           return yield* observeHostAutopilot({
