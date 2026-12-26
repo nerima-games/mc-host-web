@@ -121,6 +121,8 @@ export type MultiplayerClientHarness = Readonly<{
   deliver: (message: NetworkMessage) => void
   /** Hands the frames to the socket in order, then drains all of them as one frame does. */
   receiveFrames: (...data: ReadonlyArray<string>) => void
+  /** Runs after each settled slot command. */
+  onSlotCommandSettled: (handler: () => void) => void
 }>
 
 /**
@@ -325,7 +327,6 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     commandIds: makeMultiplayerCommandIds(HARNESS_SESSION_ID, CommandId.make),
     deliver,
     receiveFrames,
-    /** Runs after each settled slot command. */
-    onSlotCommandSettled: (handler: () => void): void => { slotCommandSettled = handler },
+    onSlotCommandSettled: (handler) => { slotCommandSettled = handler },
   }
 }

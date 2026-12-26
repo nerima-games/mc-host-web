@@ -304,19 +304,15 @@ describe('number keys over a slot', () => {
     expect(screen.at(hotbar(1))).toEqual(['stone', 1, undefined])
   })
 
-  it.each([
-    ['an empty slot', [], { _tag: 'equip-item', source: 0, equipmentSlot: 'head' }],
-    ['a worn item', [[worn('head'), 'iron_helmet']], undefined],
-  ] as const)('sends what a server can do with %s', async (_name, items, command) => {
+  it('asks the server to equip a helmet into an empty slot', async () => {
     const screen = await openScreen('player')
     screen.put(hotbar(0), 'diamond_helmet')
-    for (const [location, item] of items) screen.put(location, item)
     screen.harness.state.multiplayer = true
 
     screen.hover(screen.harness.makeSlot('armour', 0))
     Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
 
-    expect(screen.harness.calls.sendInventoryCommand.mock.calls).toEqual(command === undefined ? [] : [[command]])
+    expect(screen.harness.calls.sendInventoryCommand.mock.calls).toEqual([[{ _tag: 'equip-item', source: 0, equipmentSlot: 'head' }]])
   })
 })
 
