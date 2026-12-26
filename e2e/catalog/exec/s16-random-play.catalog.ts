@@ -75,6 +75,8 @@ const nearbyColumns = async (page: Page): Promise<Map<string, string>> =>
 type Monitor = {
   frames: number
   samples: number
+  /** Frames not sampled because the page had no game yet, and because the last reading was still under way. */
+  missed: { booting: number; reading: number }
   violations: string[]
   /** The first reading of the loaded game, and how many frames the game had run before it. */
   first?: { readonly gameFrames: number; readonly snapshot: unknown }
@@ -136,13 +138,15 @@ const whereabouts = ({ pose, entities }: Snapshot): string => {
 
 /** Samples the read-only snapshot once per animation frame, one read in flight at a time. */
 const installMonitor = (): void => {
-  const monitor: Monitor = { frames: 0, samples: 0, violations: [] }
+  const monitor: Monitor = { frames: 0, samples: 0, missed: { booting: 0, reading: 0 }, violations: [] }
   ;(window as MonitorWindow).__s16 = monitor
   let reading = false
   const tick = (): void => {
     monitor.frames += 1
     const transport = window.__NERIMA_GAMES_QA__
-    if (transport !== undefined && !reading) {
+    if (transport === undefined) monitor.missed.booting += 1
+    else if (reading) monitor.missed.reading += 1
+    else {
       reading = true
       const gameFrames = Number(document.body.dataset['frames'] ?? 0)
       transport.dispatch('gameplay', 'snapshot', null).then((result) => {
@@ -264,7 +268,7 @@ const heights = (runs: Runs): { readonly top: number; readonly surface: number }
   return { top, surface }
 }
 
-const SWIM_STROKES = 40
+const SWIM_STROKES = 80
 const BANK_DISTANCE = 1.5
 const BANK_HEIGHT = 2
 const DIVE = 1.2
@@ -272,9 +276,9 @@ const DIVE = 1.2
 /**
  * Finds a block to dig from where the player stands, or swims to the nearest bank for one. The
  * swimmer may be unable to climb the bank, and hardly advances with the feet at the surface, so the
- * way there is just below it.
+ * way there is just below it. Out at sea, with no bank in the chunks around, the way is to `land`.
  */
-const reachBlock = async (page: Page): Promise<Target | undefined> => {
+const reachBlock = async (page: Page, land: Position | undefined): Promise<Target | undefined> => {
   try {
     for (let stroke = 0; stroke < SWIM_STROKES; stroke += 1) {
       const { pose, fall, dead } = await observe<Snapshot>(page, 'gameplay.snapshot')
@@ -292,11 +296,11 @@ const reachBlock = async (page: Page): Promise<Target | undefined> => {
             return { ...heights(runs), at: { x: x + 0.5, y: here.y, z: z + 0.5 } }
           })
           .filter((column) => column.surface === 0 && column.top >= surface && column.top <= surface + BANK_HEIGHT)
-          .sort((left, right) => horizontalDistance(here, left.at) - horizontalDistance(here, right.at))[0]
+          .sort((left, right) => horizontalDistance(here, left.at) - horizontalDistance(here, right.at))[0]?.at ?? land
         if (bank === undefined) return undefined
-        await lookAt(page, anglesTo(here, bank.at).yaw, 0)
+        await lookAt(page, anglesTo(here, bank).yaw, 0)
         await page.keyboard.down('KeyW')
-        const under = horizontalDistance(here, bank.at) > BANK_DISTANCE && here.y > surface - DIVE
+        const under = horizontalDistance(here, bank) > BANK_DISTANCE && here.y > surface - DIVE
         await page.keyboard[under ? 'down' : 'up']('ShiftLeft')
       }
       await page.waitForTimeout(500)
@@ -314,11 +318,11 @@ type Dug = { readonly column: string; readonly block: string; readonly before: s
 const DIG_PRESS_SECONDS = [2, 2, 2, 8, 8, 8]
 
 /** Digs one block with real input and tells how its column was before. */
-const digNearby = async (page: Page): Promise<Dug | undefined> => {
+const digNearby = async (page: Page, land: Position | undefined): Promise<Dug | undefined> => {
   let dug: Dug | undefined
   let seconds = 0
   for (const press of DIG_PRESS_SECONDS) {
-    const target = await reachBlock(page)
+    const target = await reachBlock(page, land)
     if (target === undefined) return dug
     const { column, block, centre } = target
     const from = (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
@@ -492,18 +496,21 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
 
   let frames = 0
   let samples = 0
+  let missed: Monitor['missed'] = { booting: 0, reading: 0 }
   const collect = async (): Promise<void> => {
     const monitor = await page.evaluate(() => {
       const current = (window as MonitorWindow).__s16
       if (current === undefined) throw new Error('the frame monitor is not installed')
-      return { frames: current.frames, samples: current.samples, violations: current.violations.splice(0) }
+      return { frames: current.frames, samples: current.samples, missed: current.missed, violations: current.violations.splice(0) }
     })
     violations.push(...monitor.violations)
     frames = monitor.frames
     samples = monitor.samples
+    missed = monitor.missed
   }
   let totalFrames = 0
   let totalSamples = 0
+  const totalMissed = { booting: 0, reading: 0 }
   let heldReloads = 0
   let emptyReloads = 0
   let uneditedReloads = 0
@@ -519,7 +526,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         await leaveMonsters(page, 12)
-        const latest = await digNearby(page)
+        const latest = await digNearby(page, digs[0]?.from)
         if (latest === undefined) break
         dugColumns.add(latest.column)
         digs.push(latest)
@@ -580,6 +587,8 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     await collect()
     totalFrames += frames
     totalSamples += samples
+    totalMissed.booting += missed.booting
+    totalMissed.reading += missed.reading
     await page.reload()
     await waitForWorld(page)
     const first = await page.evaluate(() => (window as MonitorWindow).__s16?.first)
@@ -671,7 +680,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   } finally {
     await testInfo.attach('s16-run', {
       contentType: 'application/json',
-      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, dugCompared, digs, violations }),
+      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, missed: totalMissed, dugCompared, digs, violations }),
     })
   }
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
