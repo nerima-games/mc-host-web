@@ -1,0 +1,491 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Effect, Result } from 'effect'
+import { EnchantmentLevel, itemStack, StackCount, WorldId } from '@nerima-games/mc-kernel'
+import { durabilityForItem, makeWorldCommitCoordinator, type ItemStack, type StorageLocation } from '@nerima-games/mc-sim'
+import {
+  GAMEPLAY_ENTITIES_OWNER_ID,
+  GAMEPLAY_PLAYER_OWNER_ID,
+  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  GAMEPLAY_VITALS_OWNER_ID,
+  gameplayOwnerRegistrations,
+  makeInMemoryWorld,
+  type MobBehaviour,
+} from '@nerima-games/mx-gameplay'
+
+import { enchantmentsOf, withEnchantments } from '../apps/web/enchanted-item-state'
+import { createPlayerStorageUpdate } from '../apps/web/entrypoints/host-player-storage'
+import { createItemMetadataStore } from '../apps/web/item-metadata-store'
+import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
+import { contentAt, withContentAt } from '../apps/web/slot-moves'
+import { createPlayerUiRuntimeHarness, type FakeElement } from './helpers/player-ui-runtime-harness'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const CHEST = 'chest-42'
+const hotbar = (slotIndex: number): StorageLocation => ({ _tag: 'Inventory', slotIndex })
+const main = (index: number): StorageLocation => ({ _tag: 'Inventory', slotIndex: 9 + index })
+const worn = (slot: 'head' | 'chest' | 'legs' | 'feet' | 'offhand'): StorageLocation => ({ _tag: 'Equipment', slot })
+
+const openScreen = async (mode: 'player' | 'chest', kind: 'chest' | 'shulker_box' = 'chest') => {
+  const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+    world: WorldId('slot-controls-test'),
+    owners: gameplayOwnerRegistrations(),
+  }))
+  const { inventory } = await Effect.runPromise(makeOwnerBackedWorld({
+    coordinator,
+    world: await Effect.runPromise(makeInMemoryWorld<MobBehaviour>()),
+    ownerIds: {
+      player: GAMEPLAY_PLAYER_OWNER_ID,
+      playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+      vitals: GAMEPLAY_VITALS_OWNER_ID,
+      entities: GAMEPLAY_ENTITIES_OWNER_ID,
+    },
+  }))
+  Effect.runSync(inventory.createContainer(CHEST, kind))
+  const metadata = createItemMetadataStore()
+  const updatePlayerStorage = createPlayerStorageUpdate(inventory)
+  const harness = createPlayerUiRuntimeHarness({
+    inventoryService: inventory,
+    worldInventory: inventory,
+    inventoryStorageSnapshot: inventory.storageSnapshot,
+    getInventorySnapshot: () => inventory.snapshot,
+    updatePlayerStorage,
+    transferContainerItem: inventory.transferContainerItem,
+    getActiveChestContainer: (id) => Effect.runSync(inventory.containerSnapshot(id)),
+    ...metadata,
+  })
+  harness.state.multiplayer = false
+  harness.runtime.installInventoryListeners()
+  harness.runtime.setInventoryOpen(true, mode)
+  const parent = harness.elements.inventoryParent
+  const put = (location: StorageLocation, item: ItemStack['item'], count = 1, name?: string): void => {
+    const content = {
+      stack: { ...Result.getOrThrow(itemStack(item, StackCount(count))), durability: durabilityForItem(item) ?? undefined },
+      name,
+    }
+    expect(Result.isSuccess(updatePlayerStorage((storage) => withContentAt(storage, location, content)))).toBe(true)
+    if (name !== undefined && location._tag === 'Inventory') metadata.customNames.set(String(location.slotIndex), name)
+  }
+  const putInChest = (slot: number, item: ItemStack['item'], count: number, name?: string): void => {
+    const before = Effect.runSync(inventory.containerStorageSnapshot)
+    Effect.runSync(inventory.restoreContainerStorage({
+      ...before,
+      containers: before.containers.map((container) => ({
+        ...container,
+        slots: container.slots.map((stack, index) => index === slot
+          ? { ...Result.getOrThrow(itemStack(item, StackCount(count))), durability: durabilityForItem(item) }
+          : stack),
+      })),
+    }))
+    if (name !== undefined) metadata.customNames.set(metadata.containerMetadataKey(CHEST, slot), name)
+  }
+  return {
+    harness,
+    inventory,
+    put,
+    putInChest,
+    names: metadata.customNames,
+    /** The item, count and name in a player slot. */
+    at: (location: StorageLocation) => {
+      const content = contentAt(Effect.runSync(inventory.storageSnapshot), metadata.customNames, location)
+      return content === undefined ? undefined : [content.stack.item, content.stack.count, content.name]
+    },
+    inChest: (slot: number) => {
+      const stack = Effect.runSync(inventory.containerSnapshot(CHEST))?.slots[slot]
+      return stack == null ? undefined : [stack.item, stack.count, metadata.customNames.get(metadata.containerMetadataKey(CHEST, slot))]
+    },
+    carried: () => {
+      const stack = harness.runtime.inventoryInteraction.state().inventoryCarried
+      return stack === undefined ? undefined : [stack.item, stack.count]
+    },
+    left: (slot: FakeElement, shiftKey = false) => parent.dispatch('click', slot, { shiftKey }),
+    right: (slot: FakeElement) => parent.dispatch('contextmenu', slot),
+    hover: (slot: FakeElement) => parent.dispatch('pointerover', slot),
+    leave: () => parent.dispatch('pointerleave', parent),
+  }
+}
+
+describe('equipment slots of the inventory screen', () => {
+  it.each(['left', 'right'] as const)('puts on the carried armour with a %s click', async (button) => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'iron_helmet', 1, 'Lid')
+
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen[button](screen.harness.makeSlot('armour', 0))
+
+    expect(screen.at(worn('head'))).toEqual(['iron_helmet', 1, 'Lid'])
+    expect(screen.at(hotbar(0))).toBeUndefined()
+    expect(screen.carried()).toBeUndefined()
+    expect(screen.harness.elements.body.getAttribute('data-equipment-action')).toBe('accepted')
+  })
+
+  it('exchanges armour of one kind when only the durability differs', async () => {
+    const screen = await openScreen('player')
+    screen.put(worn('head'), 'iron_helmet')
+    Effect.runSync(screen.inventory.damageAt(worn('head'), 5))
+    screen.put(hotbar(0), 'iron_helmet')
+
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.left(screen.harness.makeSlot('armour', 0))
+
+    expect(Effect.runSync(screen.inventory.equipmentSnapshot).slots.head?.durability).toEqual({ current: 165, max: 165 })
+    expect(screen.harness.runtime.inventoryInteraction.state().inventoryCarried?.durability).toEqual({ current: 160, max: 165 })
+  })
+
+  it('hands over the armour on the cursor when the closing screen has no free slot for it', async () => {
+    const screen = await openScreen('player')
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) screen.put({ _tag: 'Inventory', slotIndex }, 'dirt', 64)
+    screen.put(worn('head'), 'iron_helmet')
+
+    screen.right(screen.harness.makeSlot('armour', 0))
+    screen.harness.runtime.setInventoryOpen(false)
+
+    expect(screen.carried()).toBeUndefined()
+    expect(screen.harness.runtime.takeOverflow()).toMatchObject([{ stack: { item: 'iron_helmet', count: 1 } }])
+    expect(screen.harness.runtime.takeOverflow()).toEqual([])
+  })
+
+  it('keeps both helmets of one kind when the screen closes with one on the cursor', async () => {
+    const screen = await openScreen('player')
+    const protection = [{ id: 'protection' as const, level: EnchantmentLevel(4) }]
+    screen.put(hotbar(0), 'iron_helmet')
+    Effect.runSync(screen.inventory.restoreStorage(withContentAt(
+      Effect.runSync(screen.inventory.storageSnapshot),
+      worn('head'),
+      { stack: withEnchantments(Result.getOrThrow(itemStack('iron_helmet', StackCount(1))), protection), name: undefined },
+    )))
+
+    screen.right(screen.harness.makeSlot('armour', 0))
+    screen.harness.runtime.setInventoryOpen(false)
+
+    const helmets = Effect.runSync(screen.inventory.snapshot).slots.filter((stack) => stack?.item === 'iron_helmet')
+    expect(helmets.map((stack) => enchantmentsOf(stack))).toEqual([[], protection])
+    expect(screen.harness.runtime.takeOverflow()).toEqual([])
+  })
+
+  it('exchanges the carried armour with the worn one', async () => {
+    const screen = await openScreen('player')
+    screen.put(worn('head'), 'iron_helmet')
+    screen.put(hotbar(0), 'diamond_helmet', 1, 'Better')
+
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.left(screen.harness.makeSlot('armour', 0))
+
+    expect(screen.at(worn('head'))).toEqual(['diamond_helmet', 1, 'Better'])
+    expect(screen.carried()).toEqual(['iron_helmet', 1])
+
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    expect(screen.at(hotbar(0))).toEqual(['iron_helmet', 1, undefined])
+  })
+
+  it('keeps an item on the cursor that the slot does not take', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 5)
+
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.right(screen.harness.makeSlot('armour', 0))
+
+    expect(screen.at(worn('head'))).toBeUndefined()
+    expect(screen.carried()).toEqual(['dirt', 5])
+    expect(screen.harness.elements.body.getAttribute('data-equipment-action')).toBe('rejected:Item cannot be equipped in head')
+  })
+
+  it('takes a worn item to the inventory with an empty hand', async () => {
+    const screen = await openScreen('player')
+    screen.put(worn('feet'), 'iron_boots')
+
+    screen.left(screen.harness.makeSlot('armour', 3))
+
+    expect(screen.at(worn('feet'))).toBeUndefined()
+    expect(screen.at(hotbar(0))).toEqual(['iron_boots', 1, undefined])
+  })
+
+  it('equips the selected stack of a multiplayer player', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(2), 'iron_helmet')
+    screen.harness.state.multiplayer = true
+
+    screen.left(screen.harness.makeSlot('hotbar', 2))
+    screen.left(screen.harness.makeSlot('armour', 0))
+
+    expect(screen.harness.calls.sendInventoryCommand).toHaveBeenCalledExactlyOnceWith({
+      _tag: 'equip-item', source: 2, equipmentSlot: 'head',
+    })
+    expect(screen.harness.state.multiplayerInventorySelection).toBeNull()
+  })
+})
+
+describe('Shift-click in the inventory screen', () => {
+  it('puts on armour, and moves it when the slot is taken', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'iron_helmet')
+    screen.put(hotbar(1), 'diamond_helmet')
+
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    screen.left(screen.harness.makeSlot('hotbar', 1), true)
+
+    expect(screen.at(worn('head'))).toEqual(['iron_helmet', 1, undefined])
+    expect(screen.at(main(0))).toEqual(['diamond_helmet', 1, undefined])
+  })
+
+  it('moves a tool between the hotbar and the main slots, never to the off hand', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(3), 'iron_sword', 1, 'Edge')
+
+    screen.left(screen.harness.makeSlot('hotbar', 3), true)
+    expect(screen.at(worn('offhand'))).toBeUndefined()
+    expect(screen.at(main(0))).toEqual(['iron_sword', 1, 'Edge'])
+
+    screen.left(screen.harness.makeSlot('main', 0), true)
+    expect(screen.at(hotbar(0))).toEqual(['iron_sword', 1, 'Edge'])
+    expect(screen.names.size).toBe(1)
+  })
+
+  it('fills a matching stack before an empty slot', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 10)
+    screen.put(main(4), 'dirt', 60)
+
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+
+    expect(screen.at(main(4))).toEqual(['dirt', 64, undefined])
+    expect(screen.at(main(0))).toEqual(['dirt', 6, undefined])
+    expect(screen.at(hotbar(0))).toBeUndefined()
+  })
+})
+
+describe('number keys over a slot', () => {
+  it('exchanges the slot with the hotbar slot of the key', async () => {
+    const screen = await openScreen('player')
+    screen.put(main(0), 'dirt', 7, 'Soil')
+    screen.put(hotbar(4), 'stone', 3)
+
+    screen.hover(screen.harness.makeSlot('main', 0))
+    screen.harness.runtime.swapHoveredWithHotbar(4)
+
+    expect(screen.at(main(0))).toEqual(['stone', 3, undefined])
+    expect(screen.at(hotbar(4))).toEqual(['dirt', 7, 'Soil'])
+  })
+
+  it('puts armour on and takes it off', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(8), 'iron_chestplate')
+
+    screen.hover(screen.harness.makeSlot('armour', 1))
+    screen.harness.runtime.swapHoveredWithHotbar(8)
+    expect(screen.at(worn('chest'))).toEqual(['iron_chestplate', 1, undefined])
+
+    screen.harness.runtime.swapHoveredWithHotbar(2)
+    expect(screen.at(worn('chest'))).toBeUndefined()
+    expect(screen.at(hotbar(2))).toEqual(['iron_chestplate', 1, undefined])
+  })
+
+  it('does nothing after the pointer left, with a full hand, or for a wrong item', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 7)
+    const main0 = screen.harness.makeSlot('main', 0)
+
+    screen.hover(main0)
+    screen.leave()
+    screen.harness.runtime.swapHoveredWithHotbar(0)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 7, undefined])
+
+    screen.hover(screen.harness.makeSlot('armour', 0))
+    screen.harness.runtime.swapHoveredWithHotbar(0)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 7, undefined])
+
+    screen.put(hotbar(1), 'stone', 1)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.hover(main0)
+    screen.harness.runtime.swapHoveredWithHotbar(1)
+    expect(screen.at(hotbar(1))).toEqual(['stone', 1, undefined])
+  })
+
+  it.each([
+    ['an empty slot', [], { _tag: 'equip-item', source: 0, equipmentSlot: 'head' }],
+    ['a worn item', [[worn('head'), 'iron_helmet']], undefined],
+  ] as const)('sends what a server can do with %s', async (_name, items, command) => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'diamond_helmet')
+    for (const [location, item] of items) screen.put(location, item)
+    screen.harness.state.multiplayer = true
+
+    screen.hover(screen.harness.makeSlot('armour', 0))
+    screen.harness.runtime.swapHoveredWithHotbar(0)
+
+    expect(screen.harness.calls.sendInventoryCommand.mock.calls).toEqual(command === undefined ? [] : [[command]])
+  })
+})
+
+describe('the number keys in multiplayer', () => {
+  it('asks the server to exchange two stacks of the same item', async () => {
+    const screen = await openScreen('player')
+    screen.put(main(0), 'dirt', 10)
+    screen.put(hotbar(0), 'dirt', 5)
+    screen.harness.state.multiplayer = true
+
+    screen.hover(screen.harness.makeSlot('main', 0))
+    screen.harness.runtime.swapHoveredWithHotbar(0)
+
+    expect(screen.harness.calls.sendInventoryCommand).toHaveBeenCalledExactlyOnceWith({
+      _tag: 'swap-items', source: 9, destination: 0,
+    })
+  })
+})
+
+describe('the drop key over a slot', () => {
+  it('takes one item or the whole stack with its name', async () => {
+    const screen = await openScreen('player')
+    screen.put(main(0), 'dirt', 7, 'Soil')
+    screen.hover(screen.harness.makeSlot('main', 0))
+
+    expect(screen.harness.runtime.takeHoveredItem('one')).toMatchObject({ stack: { item: 'dirt', count: 1 }, name: 'Soil' })
+    expect(screen.at(main(0))).toEqual(['dirt', 6, 'Soil'])
+    expect(screen.harness.runtime.takeHoveredItem('stack')).toMatchObject({ stack: { item: 'dirt', count: 6 }, name: 'Soil' })
+    expect(screen.at(main(0))).toBeUndefined()
+    expect(screen.names.size).toBe(0)
+    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+  })
+
+  it('takes a worn item with its durability', async () => {
+    const screen = await openScreen('player')
+    screen.put(worn('head'), 'iron_helmet')
+    screen.hover(screen.harness.makeSlot('armour', 0))
+
+    expect(screen.harness.runtime.takeHoveredItem('one')).toMatchObject({
+      stack: { item: 'iron_helmet', count: 1, durability: durabilityForItem('iron_helmet') },
+    })
+    expect(screen.at(worn('head'))).toBeUndefined()
+  })
+
+  it('takes an item from a chest, but not while a stack is selected', async () => {
+    const screen = await openScreen('chest')
+    screen.putInChest(3, 'dirt', 5, 'Soil')
+    const slot = screen.harness.makeChestSlot('chest', 3)
+    screen.hover(slot)
+
+    expect(screen.harness.runtime.takeHoveredItem('one')).toMatchObject({ stack: { item: 'dirt', count: 1 }, name: 'Soil' })
+    expect(screen.inChest(3)).toEqual(['dirt', 4, 'Soil'])
+
+    screen.left(slot)
+    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+    expect(screen.inChest(3)).toEqual(['dirt', 4, 'Soil'])
+  })
+
+  it('takes nothing in multiplayer or after the screen closed', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 7)
+    screen.hover(screen.harness.makeSlot('hotbar', 0))
+    screen.harness.state.multiplayer = true
+    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+
+    screen.harness.state.multiplayer = false
+    screen.harness.runtime.setInventoryOpen(false)
+    screen.harness.runtime.setInventoryOpen(true, 'player')
+    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 7, undefined])
+  })
+})
+
+describe('chest screen', () => {
+  it('places one item for each right click and keeps the rest selected', async () => {
+    const screen = await openScreen('chest')
+    screen.put(hotbar(0), 'dirt', 5)
+    const source = screen.harness.makeChestSlot('player', 0)
+
+    screen.left(source)
+    expect(screen.right(screen.harness.makeChestSlot('chest', 2)).defaultPrevented).toBe(true)
+
+    expect(screen.inChest(2)).toEqual(['dirt', 1, undefined])
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 4, undefined])
+    expect(screen.harness.state.selectedChest).toEqual({ region: 'player', slot: 0 })
+
+    screen.left(source)
+    expect(screen.harness.state.selectedChest).toBeUndefined()
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 4, undefined])
+  })
+
+  it('selects the larger half with a right click', async () => {
+    const screen = await openScreen('chest')
+    screen.putInChest(0, 'dirt', 5)
+
+    screen.right(screen.harness.makeChestSlot('chest', 0))
+    screen.left(screen.harness.makeChestSlot('player', 9))
+
+    expect(screen.inChest(0)).toEqual(['dirt', 2, undefined])
+    expect(screen.at(main(0))).toEqual(['dirt', 3, undefined])
+    expect(screen.harness.state.selectedChest).toBeUndefined()
+  })
+
+  it('sends a Shift-clicked stack to the first chest slot', async () => {
+    const screen = await openScreen('chest')
+    screen.put(main(0), 'dirt', 20, 'Soil')
+
+    screen.left(screen.harness.makeChestSlot('player', 9), true)
+
+    expect(screen.inChest(0)).toEqual(['dirt', 20, 'Soil'])
+    expect(screen.at(main(0))).toBeUndefined()
+    expect(screen.names.size).toBe(1)
+  })
+
+  it('sends a Shift-clicked chest stack to matching stacks, then to the last hotbar slot', async () => {
+    const screen = await openScreen('chest')
+    screen.putInChest(0, 'dirt', 20)
+    screen.put(main(3), 'dirt', 60)
+
+    screen.left(screen.harness.makeChestSlot('chest', 0), true)
+
+    expect(screen.at(main(3))).toEqual(['dirt', 64, undefined])
+    expect(screen.at(hotbar(8))).toEqual(['dirt', 16, undefined])
+    expect(screen.inChest(0)).toBeUndefined()
+  })
+
+  it('sends one command for a Shift-click in multiplayer', async () => {
+    const screen = await openScreen('chest')
+    screen.put(hotbar(0), 'dirt', 20)
+    screen.harness.state.multiplayer = true
+
+    screen.left(screen.harness.makeChestSlot('player', 0), true)
+
+    expect(screen.harness.calls.sendFacilityCommand).toHaveBeenCalledExactlyOnceWith({
+      _tag: 'ContainerCommand',
+      containerId: CHEST,
+      action: {
+        _tag: 'move-item',
+        source: { _tag: 'player-slot', slot: 0 },
+        destination: { _tag: 'container-slot', slot: 0 },
+        count: 20,
+      },
+    })
+  })
+
+  it('exchanges a chest slot with the hotbar slot of a number key', async () => {
+    const screen = await openScreen('chest')
+    screen.putInChest(0, 'dirt', 20, 'Soil')
+    screen.put(hotbar(1), 'stone', 4, 'Rock')
+    screen.hover(screen.harness.makeChestSlot('chest', 0))
+
+    screen.harness.runtime.swapHoveredWithHotbar(1)
+    expect(screen.inChest(0)).toEqual(['stone', 4, 'Rock'])
+    expect(screen.at(hotbar(1))).toEqual(['dirt', 20, 'Soil'])
+
+    screen.harness.runtime.swapHoveredWithHotbar(5)
+    expect(screen.inChest(0)).toBeUndefined()
+    expect(screen.at(hotbar(5))).toEqual(['stone', 4, 'Rock'])
+
+    screen.harness.runtime.swapHoveredWithHotbar(5)
+    expect(screen.inChest(0)).toEqual(['stone', 4, 'Rock'])
+  })
+
+  it('keeps a shulker box out of a shulker box', async () => {
+    const screen = await openScreen('chest', 'shulker_box')
+    screen.putInChest(0, 'dirt', 20)
+    screen.put(hotbar(1), 'shulker_box')
+    screen.hover(screen.harness.makeChestSlot('chest', 0))
+
+    screen.harness.runtime.swapHoveredWithHotbar(1)
+
+    expect(screen.inChest(0)).toEqual(['dirt', 20, undefined])
+    expect(screen.at(hotbar(1))).toEqual(['shulker_box', 1, undefined])
+  })
+})

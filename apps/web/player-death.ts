@@ -13,10 +13,19 @@ export type DeathDropSpawn = DroppedItemSpawn & DeathDropMetadata
 
 type CustomNames = ReadonlyMap<string, string>
 
-const metadataForSlot = (key: string, stack: ItemStack, customNames: CustomNames): DeathDropMetadata => {
-  const customName = customNames.get(key)
+export const dropOfStack = (
+  stack: ItemStack,
+  durability: DroppedItemSpawn['durability'],
+  customName: string | undefined,
+  at: DroppedItemSpawn['at'],
+): DeathDropSpawn => {
   const enchantments = enchantmentsOf(stack)
   return {
+    item: stack.item,
+    count: stack.count,
+    at,
+    durability: durability == null ? null : { ...durability },
+    ...droppedItemComponentsOf(stack),
     ...(customName === undefined ? {} : { customName }),
     ...(enchantments.length === 0 ? {} : { enchantments }),
   }
@@ -31,15 +40,7 @@ export const slotDropFromPlayerStorage = (
 ): DeathDropSpawn | undefined => {
   const stack = storage.inventory.slots[index]
   if (stack === undefined) return undefined
-  const durability = storage.inventoryDurability[index] ?? null
-  return {
-    item: stack.item,
-    count,
-    at,
-    durability: durability === null ? null : { ...durability },
-    ...droppedItemComponentsOf(stack),
-    ...metadataForSlot(String(index), stack, customNames),
-  }
+  return { ...dropOfStack(stack, storage.inventoryDurability[index], customNames.get(String(index)), at), count }
 }
 
 /** A spawned item entity carries no name or enchantments, so the host keeps them beside it. */
@@ -78,14 +79,7 @@ export const deathDropsFromPlayerStorage = (
   EQUIPMENT_SLOTS.forEach((slot) => {
     const stack = storage.equipment.slots[slot]
     if (stack === null) return
-    drops.push({
-      item: stack.item,
-      count: stack.count,
-      at,
-      durability: stack.durability === null ? null : { ...stack.durability },
-      ...droppedItemComponentsOf(stack),
-      ...metadataForSlot(`equipment:${slot}`, stack, customNames),
-    })
+    drops.push(dropOfStack(stack, stack.durability, customNames.get(`equipment:${slot}`), at))
   })
 
   return drops

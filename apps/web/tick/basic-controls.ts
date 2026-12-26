@@ -1,13 +1,14 @@
 import { position, PositionAxis, StackCount, type Position } from '@nerima-games/mc-kernel'
 import { createCreativeFlightState } from '@nerima-games/mc-physics'
 import type { InputAction, InputSnapshot } from '@nerima-games/mc-render'
-import { targetBlockFromPlayerPose, type PlayerStorage, type SimFrameState } from '@nerima-games/mc-sim'
+import { durabilityForItem, targetBlockFromPlayerPose, type PlayerStorage, type SimFrameState } from '@nerima-games/mc-sim'
 import { CHUNK_HEIGHT, type Dimension } from '@nerima-games/mc-worldgen'
 import { EYE_LEVEL_OFFSET } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Ref, Result } from 'effect'
 
 import type { DroppedItemMetadata } from '../dropped-item-metadata'
-import { recordDroppedItemMetadata, slotDropFromPlayerStorage, type DeathDropSpawn } from '../player-death'
+import { dropOfStack, recordDroppedItemMetadata, slotDropFromPlayerStorage, type DeathDropSpawn } from '../player-death'
+import type { HeldItem } from '../slot-moves'
 
 export const applyMovementAbilities = (
   simState: Pick<SimFrameState, 'sneakIntent' | 'flightAllowed' | 'flight'>,
@@ -51,18 +52,21 @@ const THROW_WALL_MARGIN = 0.25
 /** Java's pickup delay for an item a player threw. */
 const THROW_PICKUP_DELAY_TICKS = 40
 
-export type ThrowContext = Readonly<{
-  slotIndex: number
-  storage: PlayerStorage
-  restoreStorage: (storage: PlayerStorage) => Effect.Effect<void>
+export type ThrowSpawnContext = Readonly<{
   pose: Readonly<{ feetPosition: DeathDropSpawn['at']; yawRadians: number }>
   dimension: Dimension
   currentTick: number
   isSolid: (x: number, y: number, z: number) => boolean
-  customNames: Map<string, string>
   droppedItemMetadata: Map<string, DroppedItemMetadata>
   droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
   spawnDroppedItem: (drop: DeathDropSpawn) => Effect.Effect<Readonly<{ id: unknown }>>
+}>
+
+export type ThrowContext = ThrowSpawnContext & Readonly<{
+  slotIndex: number
+  storage: PlayerStorage
+  restoreStorage: (storage: PlayerStorage) => Effect.Effect<void>
+  customNames: Map<string, string>
 }>
 
 /** The top of the first solid cell at or below `fromY` in the column of (x, z). */
@@ -80,7 +84,7 @@ const surfaceBelow = (
 }
 
 // mx-gameplay never moves a dropped item, so it is placed where it would come to rest.
-const throwPosition = (context: ThrowContext): DeathDropSpawn['at'] => {
+const throwPosition = (context: ThrowSpawnContext): DeathDropSpawn['at'] => {
   const { feetPosition, yawRadians } = context.pose
   const height = feetPosition.y + THROW_HEIGHT
   const hit = Result.getOrThrow(targetBlockFromPlayerPose(
@@ -104,6 +108,20 @@ const throwPosition = (context: ThrowContext): DeathDropSpawn['at'] => {
   return position(feetPosition.x, own === undefined ? feetPosition.y : PositionAxis(own), feetPosition.z)
 }
 
+const spawnThrown = (context: ThrowSpawnContext, drop: DeathDropSpawn): Effect.Effect<void> => Effect.gen(function* () {
+  const { customName: _customName, enchantments: _enchantments, ...spawn } = drop
+  const entity = yield* context.spawnDroppedItem({ ...spawn, eligibleFromFrame: context.currentTick + THROW_PICKUP_DELAY_TICKS })
+  recordDroppedItemMetadata(
+    context.droppedItemMetadata,
+    context.droppedItemMetadataKey(context.dimension, String(entity.id)),
+    drop,
+  )
+})
+
+/** Puts a stack that already left its slot into the world. */
+export const throwHeldItem = (context: ThrowSpawnContext, { stack, name }: HeldItem): Effect.Effect<void> =>
+  spawnThrown(context, dropOfStack(stack, stack.durability ?? durabilityForItem(stack.item), name, throwPosition(context)))
+
 /** Moves the selected item, or its whole stack, from the inventory into the world. */
 export const throwSelectedItem = (context: ThrowContext, request: DropRequest): Effect.Effect<boolean> => Effect.gen(function* () {
   const { slotIndex, storage } = context
@@ -112,13 +130,7 @@ export const throwSelectedItem = (context: ThrowContext, request: DropRequest): 
   const count = request === 'stack' ? stack.count : 1
   const drop = slotDropFromPlayerStorage(storage, slotIndex, count, throwPosition(context), context.customNames)
   if (drop === undefined) return false
-  const { customName: _customName, enchantments: _enchantments, ...spawn } = drop
-  const entity = yield* context.spawnDroppedItem({ ...spawn, eligibleFromFrame: context.currentTick + THROW_PICKUP_DELAY_TICKS })
-  recordDroppedItemMetadata(
-    context.droppedItemMetadata,
-    context.droppedItemMetadataKey(context.dimension, String(entity.id)),
-    drop,
-  )
+  yield* spawnThrown(context, drop)
   const slots = [...storage.inventory.slots]
   const durability = [...storage.inventoryDurability]
   if (count === stack.count) {

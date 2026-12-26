@@ -36,6 +36,7 @@ type FrameInputFixtureOptions = {
   readonly nativeInputQueue?: NativeInputQueueState
   readonly triggeredActions?: ReadonlyArray<InputAction>
   readonly activeActions?: ReadonlyArray<InputAction>
+  readonly pressedKeys?: ReadonlyArray<string>
   readonly wheelSteps?: number
   readonly playerDead?: boolean
   readonly isCreativeMode?: boolean
@@ -125,6 +126,7 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
     selectedHotbarAfterInput,
     wrapHotbarSelection,
     sendInventorySelection: (index) => { calls.push(`inventory-selection:${index}`) },
+    swapHoveredWithHotbar: (index) => { calls.push(`slot-swap:${index}`) },
     resetPrimaryAttackGesture: () => { calls.push('reset-attack') },
     consumeNativeInput,
     playerSettings: () => ({ sensitivity }),
@@ -139,8 +141,8 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
   const frameInput: InputSnapshot = {
     sequence: INITIAL_INPUT_SEQUENCE,
     bindings: defaultBindings(),
-    pressed: new Set(),
-    justPressed: new Set(options.escapePressed ? [ESCAPE_KEY_CODE] : []),
+    pressed: new Set(options.pressedKeys ?? []),
+    justPressed: new Set(options.escapePressed ? [ESCAPE_KEY_CODE] : options.pressedKeys ?? []),
     heldActions: new Set(),
     justTriggeredActions: new Set(),
     uiClicks: new Set(),
@@ -436,6 +438,7 @@ describe('tick frame timing', () => {
       selectedHotbarAfterInput,
       wrapHotbarSelection,
       sendInventorySelection: () => undefined,
+      swapHoveredWithHotbar: () => undefined,
       resetPrimaryAttackGesture: () => undefined,
       consumeNativeInput,
       playerSettings: () => ({ sensitivity: 1 }),
@@ -635,6 +638,33 @@ describe('tick frame input branches', () => {
       'touch-sync',
       'reset-attack',
     ])
+  })
+
+  it('gives the number and drop keys to the open inventory screen', () => {
+    const fixture = makeFrameInputFixture({
+      inventoryOpen: true,
+      selectedHotbarIndex: 6,
+      triggeredActions: ['hotbarSlot4'],
+      pressedKeys: ['KeyQ', 'ControlLeft'],
+    })
+
+    const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(fixture.calls.filter((call) => call.startsWith('slot-swap:'))).toEqual(['slot-swap:3'])
+    expect(fixture.context.state.selectedHotbarIndex.get()).toBe(6)
+    expect(frame).toMatchObject({ dropRequest: undefined, hoveredDropRequest: 'stack' })
+  })
+
+  it.each([
+    { when: 'no screen is open', options: {} },
+    { when: 'the player is dead', options: { inventoryOpen: true, playerDead: true } },
+  ])('keeps the slot keys from the inventory screen when $when', ({ options }) => {
+    const fixture = makeFrameInputFixture({ ...options, triggeredActions: ['hotbarSlot4'], pressedKeys: ['KeyQ'] })
+
+    const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(fixture.calls.filter((call) => call.startsWith('slot-swap:'))).toEqual([])
+    expect(frame?.hoveredDropRequest).toBeUndefined()
   })
 
   it('passes wheel input to hotbar wrapping when no direct slot is selected', () => {

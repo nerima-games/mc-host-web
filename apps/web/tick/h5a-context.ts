@@ -44,6 +44,8 @@ export type H5aFrameInputResult = {
   readonly useTriggered: boolean
   readonly useHeld: boolean
   readonly dropRequest: DropRequest | undefined
+  /** The drop key pressed while an inventory screen is open. */
+  readonly hoveredDropRequest: DropRequest | undefined
   readonly canPick: boolean
   readonly looked: boolean
 }
@@ -126,6 +128,7 @@ export type H5aTickContext = {
   readonly selectedHotbarAfterInput: typeof import('../player-experience').selectedHotbarAfterInput
   readonly wrapHotbarSelection: typeof import('@nerima-games/mc-render').wrapHotbarSelection
   readonly sendInventorySelection: (index: number) => void
+  readonly swapHoveredWithHotbar: (hotbarIndex: number) => void
   readonly resetPrimaryAttackGesture: () => void
   readonly consumeNativeInput: (
     state: NativeInputQueueState,
@@ -234,6 +237,7 @@ export type H5aFrameInputContext = {
   readonly selectedHotbarAfterInput: H5aTickContext['selectedHotbarAfterInput']
   readonly wrapHotbarSelection: H5aTickContext['wrapHotbarSelection']
   readonly sendInventorySelection: H5aTickContext['sendInventorySelection']
+  readonly swapHoveredWithHotbar: H5aTickContext['swapHoveredWithHotbar']
   readonly resetPrimaryAttackGesture: H5aTickContext['resetPrimaryAttackGesture']
   readonly consumeNativeInput: H5aTickContext['consumeNativeInput']
   readonly playerSettings: () => Pick<PlayerSettingsV1, 'sensitivity'>

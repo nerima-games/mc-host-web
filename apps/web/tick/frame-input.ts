@@ -3,6 +3,7 @@ import type { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { Effect, Result } from 'effect'
 
 import { gamepadLookDelta } from '../gamepad-input'
+import { HOTBAR_ACTIONS } from '../player-experience'
 import { dropRequestFromInput } from './basic-controls'
 import type { H5aFrameInputContext, H5aFrameInputResult } from './h5a-context'
 
@@ -139,6 +140,12 @@ export const runTickFrameInput = (
     }
   }
 
+  const slotKeysReachScreen = !dead && !overlayOpen && state.inventoryOpen.get()
+  if (slotKeysReachScreen) {
+    const hotbarIndex = HOTBAR_ACTIONS.findIndex((action) => Effect.runSync(inputApi.wasActionJustTriggered(action, frameInput)))
+    if (hotbarIndex >= 0) context.swapHoveredWithHotbar(hotbarIndex)
+  }
+
   const held = (action: InputAction): number =>
     !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
       && Effect.runSync(inputApi.isActionActive(action, frameInput)) ? 1 : 0
@@ -170,6 +177,11 @@ export const runTickFrameInput = (
     canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
   )
 
+  const hoveredDropRequest = dropRequestFromInput(
+    frameInput,
+    slotKeysReachScreen && context.multiplayer === undefined && !context.bowInteractionLocked(),
+  )
+
   const canPick = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()
 
   return {
@@ -184,6 +196,7 @@ export const runTickFrameInput = (
     useTriggered,
     useHeld,
     dropRequest,
+    hoveredDropRequest,
     canPick,
     looked: false,
   }

@@ -17,6 +17,7 @@ import {
   makeWorldCommitCoordinator,
   PlayerServiceSnapshotSchema,
   type InventoryServiceApi,
+  type StorageLocation,
 } from '@nerima-games/mc-sim'
 import { advanceTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import {
@@ -560,16 +561,27 @@ describe('player damage armour mitigation', () => {
     feet: Result.getOrThrow(itemStack('iron_boots', 1)),
     offhand: null,
   }
+  const DIAMOND_ARMOUR = {
+    head: Result.getOrThrow(itemStack('diamond_helmet', 1)),
+    chest: Result.getOrThrow(itemStack('diamond_chestplate', 1)),
+    legs: Result.getOrThrow(itemStack('diamond_leggings', 1)),
+    feet: Result.getOrThrow(itemStack('diamond_boots', 1)),
+    offhand: null,
+  }
+  const ELYTRA = {
+    ...DIAMOND_ARMOUR,
+    chest: Result.getOrThrow(itemStack('elytra', 1)),
+  }
   const NO_ARMOUR = { head: null, chest: null, legs: null, feet: null, offhand: null }
 
   const makeDamageHarness = (
     initialEffects: ValidatedStatusEffectState = emptyStatusEffectState(),
-    slots: typeof IRON_ARMOUR | typeof NO_ARMOUR = IRON_ARMOUR,
+    slots: typeof IRON_ARMOUR | typeof DIAMOND_ARMOUR | typeof ELYTRA | typeof NO_ARMOUR = IRON_ARMOUR,
   ) => {
     const vitals = Effect.runSync(makeInMemoryVitals())
     const health = () => Effect.runSync(vitals.view).healthPoints
     let statusEffects = initialEffects
-    const damageAt = vi.fn(() => Effect.succeed({ _tag: 'Damaged' }))
+    const damageAt = vi.fn((_location: StorageLocation) => Effect.succeed({ _tag: 'Damaged' }))
     const harness = createPlayerUiRuntimeHarness({
       getMultiplayer: () => false,
       getPlayerHealthPoints: health,
@@ -668,6 +680,28 @@ describe('player damage armour mitigation', () => {
     expect(20 - health()).toBeCloseTo(ONE_HIT_AFTER_ARMOUR, 10)
     expect(damageAt).toHaveBeenCalledTimes(4)
     expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
+  })
+
+  // 20 armour points and 8 toughness: 12 * (1 - (20 - 4 * 12 / (8 + 8)) / 25) = 3.84.
+  // Without the toughness the same hit takes 5.28.
+  it('counts the toughness of diamond armour', () => {
+    const { harness, health } = makeDamageHarness(emptyStatusEffectState(), DIAMOND_ARMOUR)
+
+    harness.runtime.applyPlayerDamage({ amount: 12, cause: 'mob' })
+
+    expect(20 - health()).toBeCloseTo(3.84, 10)
+  })
+
+  it('wears the armour around an elytra but not the elytra', () => {
+    const { harness, damageAt } = makeDamageHarness(emptyStatusEffectState(), ELYTRA)
+
+    harness.runtime.applyPlayerDamage({ amount: 12, cause: 'mob' })
+
+    expect(damageAt.mock.calls.map(([location]) => location)).toEqual([
+      { _tag: 'Equipment', slot: 'head' },
+      { _tag: 'Equipment', slot: 'legs' },
+      { _tag: 'Equipment', slot: 'feet' },
+    ])
   })
 
   it('subtracts already armour-mitigated damage without reducing or wearing it again', () => {

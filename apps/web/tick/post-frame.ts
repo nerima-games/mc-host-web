@@ -14,7 +14,7 @@ import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { inventoryGained, type CountedSlots } from '../mining-completion'
 import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
-import { cellSolidity, throwSelectedItem } from './basic-controls'
+import { cellSolidity, throwHeldItem, throwSelectedItem, type ThrowSpawnContext } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
 import { miningWearOf } from './mining-tool-wear'
@@ -76,6 +76,8 @@ export const runTickPostFrame = (
     applyWorldExplosion,
     resetBowUse: resetBowUseAction,
     projectedInventoryEnchantedItem,
+    takeHoveredItem,
+    takeOverflow,
     durabilityWearWithEnchantments,
     endDragonPosition,
     inventoryMeleeDamage,
@@ -526,21 +528,28 @@ export const runTickPostFrame = (
     }
 
     // After the pending mining wear, so a tool is worn before it leaves the inventory.
-    if (frame.dropRequest !== undefined) {
-      const thrown = yield* throwSelectedItem({
-        slotIndex: h5aState.selectedHotbarIndex.get(),
-        storage: yield* world.inventory.storageSnapshot,
-        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+    const overflow = takeOverflow()
+    if (frame.dropRequest !== undefined || frame.hoveredDropRequest !== undefined || overflow.length > 0) {
+      const spawnContext: ThrowSpawnContext = {
         pose: yield* playerApi.pose,
         dimension: yield* playerApi.dimension,
         currentTick: ticksTotal,
         isSolid: cellSolidity(isGameplayBlockSolid),
-        customNames,
         droppedItemMetadata,
         droppedItemMetadataKey,
         spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
-      }, frame.dropRequest)
-      if (thrown) {
+      }
+      const hovered = frame.hoveredDropRequest === undefined ? undefined : takeHoveredItem(frame.hoveredDropRequest)
+      const held = hovered === undefined ? overflow : [...overflow, hovered]
+      for (const item of held) yield* throwHeldItem(spawnContext, item)
+      const thrown = frame.dropRequest !== undefined && (yield* throwSelectedItem({
+        ...spawnContext,
+        slotIndex: h5aState.selectedHotbarIndex.get(),
+        storage: yield* world.inventory.storageSnapshot,
+        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+        customNames,
+      }, frame.dropRequest))
+      if (thrown || held.length > 0) {
         markSessionDirty()
         renderPlayerUi()
       }
