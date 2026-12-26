@@ -53,6 +53,8 @@ export type PlayerSettingsV1 = {
   readonly adaptiveQuality: boolean
   /** Vertical, before a held tool magnifies the view. */
   readonly fovDegrees: number
+  /** Reduced motion stops the sway whatever this says. */
+  readonly viewBobbing: boolean
 }
 
 // AudioVolume accepts every finite number in [0, 1] and 1 is inside it, so a
@@ -77,6 +79,7 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettingsV1 = {
   showFps: false,
   adaptiveQuality: true,
   fovDegrees: DEFAULT_SETTINGS.fovDegrees,
+  viewBobbing: true,
 }
 
 export type PlayerBindingRejected = {
@@ -145,6 +148,7 @@ const PlayerSettingsFieldsSchema = Schema.Struct({
   fovDegrees: Schema.Number.check(Schema.makeFilter((value) =>
     Result.isSuccess(FieldOfViewDegrees.result(value)) || 'Invalid field of view',
   )),
+  viewBobbing: Schema.Boolean,
 })
 
 // mc-sim owns the ranges of the settings it shares with the host, so the raw
@@ -189,7 +193,7 @@ const migrateFromV1 = (record: Readonly<Record<string, unknown>>): Readonly<Reco
   const bindings = record['bindings']
   const { language: _language, uiScale: _uiScale, reducedMotion: _reducedMotion,
     colorVisionCorrection: _colorVisionCorrection, showFps: _showFps, adaptiveQuality: _adaptiveQuality,
-    fovDegrees: _fovDegrees, ...v2Defaults } = DEFAULT_PLAYER_SETTINGS
+    fovDegrees: _fovDegrees, viewBobbing: _viewBobbing, ...v2Defaults } = DEFAULT_PLAYER_SETTINGS
   return fillOmitted(
     isRecord(bindings) ? { ...record, bindings: fillOmitted(bindings, DEFAULT_BINDINGS) } : record,
     v2Defaults,
@@ -198,6 +202,7 @@ const migrateFromV1 = (record: Readonly<Record<string, unknown>>): Readonly<Reco
 
 const V2_KEYS = ['renderDistance', 'sensitivity', 'bindings', 'masterVolume', 'sfxVolume', 'audioEnabled', 'captionsEnabled']
 const V3_KEYS = [...V2_KEYS, 'language', 'uiScale', 'reducedMotion', 'colorVisionCorrection', 'showFps']
+const V4_KEYS = [...V3_KEYS, 'graphicsQuality', 'adaptiveQuality']
 
 // defineFormatMigration only rejects an invalid fromVersion or a migrate that
 // is not a function, and defineFormat only rejects a blank name or a version
@@ -210,7 +215,7 @@ const formatDefinitionError = (problems: ReadonlyArray<string>): Error =>
 export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Result.getOrThrowWith(
   defineFormat({
     name: PLAYER_SETTINGS_FORMAT_NAME,
-    version: 5,
+    version: 6,
     schema: PlayerSettingsSchema,
     migrations: [
       Result.getOrThrowWith(
@@ -249,10 +254,21 @@ export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Res
         defineFormatMigration({
           fromVersion: 4,
           schema: withExactKeys(
-            [...V3_KEYS, 'graphicsQuality', 'adaptiveQuality'],
+            V4_KEYS,
             Schema.declare(isRecord, { expected: 'Player settings v4 record' }),
           ),
           migrate: (record) => fillOmitted(record, { fovDegrees: 75 }),
+        }),
+        formatDefinitionError,
+      ),
+      Result.getOrThrowWith(
+        defineFormatMigration({
+          fromVersion: 5,
+          schema: withExactKeys(
+            [...V4_KEYS, 'fovDegrees'],
+            Schema.declare(isRecord, { expected: 'Player settings v5 record' }),
+          ),
+          migrate: (record) => fillOmitted(record, { viewBobbing: true }),
         }),
         formatDefinitionError,
       ),

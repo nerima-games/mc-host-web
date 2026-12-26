@@ -141,6 +141,18 @@
         background: #0c100d;
       }
 
+      .title-credits {
+        margin: 0;
+      }
+
+      .title-credits a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin-right: 1em;
+        color: #c9cdd4;
+      }
+
       /* mx-ui sizes and scrolls each screen by itself; here one scroller holds
          the screen and the controls guide below it. */
       #main-menu-root > [data-screen] {
@@ -1320,7 +1332,7 @@
         overflow-wrap: anywhere;
         z-index: 37;
         padding: 1px 6px;
-        font-size: 11px;
+        font-size: 12px;
         background: rgba(0, 0, 0, 0.7);
         pointer-events: none;
       }
@@ -1446,7 +1458,7 @@
       .touch-menu-actions .touch-control {
         width: auto;
         min-width: 68px;
-        min-height: 42px;
+        min-height: 44px;
         padding: 0 12px;
       }
 
@@ -1643,13 +1655,13 @@
       @media (max-width: 699px), (max-height: 499px) {
         #hud-root [data-mx-ui="goal-tracker"] {
           padding: 6px !important;
-          font-size: 10px;
+          font-size: 12px;
           line-height: 1.2;
         }
 
         #hud-root [data-mx-ui="goal-tracker"] h2 {
           margin: 0;
-          font-size: 11px;
+          font-size: 12px;
         }
 
         #hud-root [data-mx-ui="goal-tracker"] ol {
@@ -1882,7 +1894,7 @@
         border: 1px solid rgba(238, 223, 174, 0.55);
         background: rgba(28, 24, 16, 0.78);
         color: #f2dfae;
-        font-size: 11px;
+        font-size: 12px;
         text-align: center;
         text-transform: capitalize;
       }
@@ -2165,7 +2177,7 @@
       }
 
       .settings-dialog button {
-        min-height: 38px;
+        min-height: 44px;
         padding: 7px 13px;
         border: 1px solid #9bab83;
         background: #27321f;
@@ -2180,9 +2192,22 @@
         outline-offset: 2px;
       }
 
-      .settings-range,
-      .settings-toggle {
-        margin: 12px 0;
+      .settings-grid label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        margin: 4px 0;
+      }
+
+      /* A long choice drops below its name instead of leaving the narrow column. */
+      .settings-grid label:has(select) {
+        flex-wrap: wrap;
+      }
+
+      .settings-grid :is(select, input[type="range"]) {
+        min-height: 44px;
+        max-width: 100%;
       }
 
       .settings-range input {
@@ -2198,7 +2223,7 @@
       .binding-row {
         flex-wrap: wrap;
         min-width: 0;
-        min-height: 42px;
+        min-height: 44px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       }
 
