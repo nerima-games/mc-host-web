@@ -51,7 +51,7 @@ describe('host-owned state', () => {
     const press = () => {
       const event = { target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent
       nativeMouse.mouseDown(event)
-      nativeMouse.captureClick(event)
+      nativeMouse.beginCaptureClick()
     }
 
     press()
@@ -76,7 +76,7 @@ describe('host-owned state', () => {
     const press = (button: number, clientX = 20) => {
       const event = { target: canvas, clientX, clientY: 20, button } as unknown as MouseEvent
       nativeMouse.mouseDown(event)
-      if (button === 0) nativeMouse.captureClick(event)
+      if (button === 0 && clientX <= 100) nativeMouse.beginCaptureClick()
     }
 
     press(0)
@@ -102,7 +102,7 @@ describe('host-owned state', () => {
     const press = () => {
       const event = { target: canvas, clientX: 20, clientY: 20, button: 0 } as unknown as MouseEvent
       nativeMouse.mouseDown(event)
-      nativeMouse.captureClick(event)
+      nativeMouse.beginCaptureClick()
     }
 
     press()

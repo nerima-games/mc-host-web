@@ -28,6 +28,7 @@ vi.mock('../apps/web/legacy-enchanted-items', () => ({ withLegacyEnchantedItems:
 afterEach(() => { vi.unstubAllGlobals() })
 
 const openWorld = () => makePlatformAdapters({
+  beginCaptureClick: () => undefined,
   storage: { kind: 'indexeddb', factory: {} as IDBFactory },
   route: { kind: 'load', sessionId: 'world' },
   canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,

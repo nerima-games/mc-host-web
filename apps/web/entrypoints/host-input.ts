@@ -66,10 +66,11 @@ export const createHostMouseDown = (
   getState: () => NativeInputQueueState,
   setState: (state: NativeInputQueueState) => void,
   pointer: PointerStateController,
-): { readonly mouseDown: (event: MouseEvent) => void; readonly captureClick: (event: MouseEvent) => void; readonly dispose: () => void } => {
+): { readonly mouseDown: (event: MouseEvent) => void; readonly beginCaptureClick: () => void; readonly dispose: () => void } => {
   let everLocked = document.pointerLockElement === canvas || pointer.get() === 'Locked'
   let refused = pointer.get() === 'Cooldown'
   let pendingClick = false
+  let candidateClick = false
   const unsubscribe = pointer.subscribe((next) => {
     if (next === 'Locked') {
       everLocked = true
@@ -87,15 +88,16 @@ export const createHostMouseDown = (
       && event.clientY >= bounds.top && event.clientY <= bounds.bottom
   }
   const mouseDown = (event: MouseEvent): void => {
+    candidateClick = event.button === 0 && !everLocked && refused && document.pointerLockElement !== canvas && overCanvas(event)
     if (event.target !== canvas) return
     if (document.pointerLockElement !== canvas && (everLocked || !refused || event.button !== 2 || !overCanvas(event))) return
     setState(enqueueNativeMouseButton(getState(), event.button))
   }
-  const captureClick = (event: MouseEvent): void => {
-    pendingClick = event.button === 0 && document.pointerLockElement !== canvas && !everLocked && refused && overCanvas(event)
-    if (pendingClick) queueMicrotask(() => { if (pointer.get() !== 'Requesting') pendingClick = false })
+  const beginCaptureClick = (): void => {
+    pendingClick = candidateClick && !everLocked && refused && pointer.get() !== 'Requesting'
+    candidateClick = false
   }
-  return { mouseDown, captureClick, dispose: unsubscribe }
+  return { mouseDown, beginCaptureClick, dispose: unsubscribe }
 }
 
 export const createHostTouchControls = (gameShell: HTMLElement): {

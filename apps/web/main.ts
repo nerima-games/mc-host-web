@@ -545,8 +545,6 @@ const bootGame = async (
     return () => window.clearTimeout(handle)
   })
   const nativeMouse = createHostMouseDown(canvas, inputState.nativeInputQueue.get, inputState.nativeInputQueue.set, pointer)
-  window.addEventListener('mousedown', nativeMouse.mouseDown, true)
-  window.addEventListener('click', nativeMouse.captureClick, true)
   const releasePointerForOverlay = (): void => {
     if (document.pointerLockElement !== canvas) return
     pointer.send({ _tag: 'ReleaseForUi' })
@@ -589,6 +587,7 @@ const bootGame = async (
   }
   startup.watchContextLoss(canvas)
   const adapters = await makePlatformAdapters({
+    beginCaptureClick: nativeMouse.beginCaptureClick,
     storage,
     route,
     canvas,
@@ -1074,6 +1073,7 @@ const bootGame = async (
   }, dimension)
   let blockBreakCounters: BlockBreakCounters = EMPTY_BLOCK_BREAK_COUNTERS
   let placementsRequested = 0
+  window.addEventListener('mousedown', nativeMouse.mouseDown, true)
   let nextItemUseRequestId = 0
   const pendingFurnaceAdvances = new Map<string, string>()
   const deferredFurnaceAdvanceSecs = new Map<string, number>()
@@ -2150,7 +2150,6 @@ const bootGame = async (
     clearPendingThunder: adapters.clearPendingThunder,
     removeNativeMouseDown: () => {
       window.removeEventListener('mousedown', nativeMouse.mouseDown, true)
-      window.removeEventListener('click', nativeMouse.captureClick, true)
       nativeMouse.dispose()
     },
     disposeQaSurface: qaTeardown.dispose,
