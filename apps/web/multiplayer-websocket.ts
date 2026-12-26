@@ -240,7 +240,7 @@ export const makeBrowserWebSocketTransport = (
 
     const clearInbound = (): void => {
       for (const entry of tracked) {
-        Effect.runSync(Queue.clear(entry.queue))
+        for (let remaining = Queue.sizeUnsafe(entry.queue); remaining > 0; remaining--) Queue.takeUnsafe(entry.queue)
         entry.lengths.length = 0
       }
     }
