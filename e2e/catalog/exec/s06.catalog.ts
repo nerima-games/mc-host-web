@@ -20,6 +20,7 @@ type Snapshot = {
   readonly projectiles: ReadonlyArray<{ readonly id: string; readonly dimension: string; readonly state: string }>
   readonly ownerProjectiles: ReadonlyArray<{ readonly id: string; readonly dimension: string; readonly projectile: { readonly state: string } }>
   readonly experienceOrbs: ReadonlyArray<{ readonly id: string }>
+  readonly eyesOfEnder: ReadonlyArray<{ readonly id: string; readonly dimension: string }>
   readonly entities: ReadonlyArray<{
     readonly id: string
     readonly kind: string
@@ -125,20 +126,24 @@ const openArena = async (page: Page, kind: string, healthPoints: number, room: R
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
 
-const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs', prefix: string, ids: readonly string[]) =>
-  page.evaluate(async ({ owner, prefix, ids }) => {
+const watchNewOwnerRecord = (page: Page, owner: 'projectiles' | 'ownerProjectiles' | 'experienceOrbs' | 'eyesOfEnder' | 'entities', prefix: string, ids: readonly string[], item?: string, kind?: string) =>
+  page.evaluate(async ({ owner, prefix, ids, item, kind }) => {
     const qa = window.__NERIMA_GAMES_QA__
     if (qa === undefined) throw new Error('missing QA transport')
     const deadline = performance.now() + 30_000
     while (performance.now() < deadline) {
       const result = await qa.dispatch('gameplay', 'snapshot', null)
       if (result._tag !== 'Success') throw new Error(`gameplay.snapshot failed: ${JSON.stringify(result.error)}`)
-      const record = (result.value as Snapshot)[owner].find(({ id }) => id.startsWith(prefix) && !ids.includes(id))
+      const record = (result.value as Snapshot)[owner].find((candidate) =>
+        candidate.id.startsWith(prefix) && !ids.includes(candidate.id)
+        && (item === undefined || ('kind' in candidate && candidate.kind === 'dropped_item' && candidate.item === item))
+        && (kind === undefined || ('kind' in candidate && candidate.kind === kind)),
+      )
       if (record !== undefined) return record
       await new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) })
     }
     return undefined
-  }, { owner, prefix, ids })
+  }, { owner, prefix, ids, item, kind })
 
 const mobIn = (seen: Snapshot) => seen.entities.find((entity) => entity.id === MOB_ID)
 
@@ -231,6 +236,46 @@ test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11'
 
 for (const type of entityTypes) {
   test(`t2/G-11 ${type} appears in the game`, { tag: '@catalog:t2/G-11' }, async ({ page }) => {
+    if (type === 'zombie') {
+      const base = readFixture(BASE)
+      const { state } = savedWorld(base.records, base.sessionId)
+      await openScene(page, BASE, { state: { time: { ...state.time, ticks: NIGHT } } })
+      await waitForWorld(page)
+      const before = (await snapshot(page)).entities
+      expect(before.filter(({ kind }) => kind === type), `未確認: ${type} already exists before observation`).toEqual([])
+      const observed = await watchNewOwnerRecord(page, 'entities', '', before.map(({ id }) => id), undefined, type)
+      if (observed === undefined) throw new Error(`未確認: no natural spawn observed for ${type}`)
+      await test.info().attach(`${type}-spawn.json`, {
+        body: JSON.stringify({ kind: type, input: 'natural spawning at night', preparation: 'F01 overworld at night', owner: 'gameplay.snapshot.entities', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:1881', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
+    if (type === 'item' || type === 'eye_of_ender') {
+      const item = type === 'item' ? 'cobblestone' : 'eye_of_ender'
+      await openScene(page, BASE, {
+        slots: [{ item, count: 2 }],
+        blocks: arena(FIELD).map((at) => ({ dimension: 'overworld' as const, at, block: 'stone' as const })),
+        state: { player: { feetPosition: APART.player, yawRadians: 0, pitchRadians: 0.4 } },
+      })
+      await waitForWorld(page)
+      await page.keyboard.press('Digit1')
+      await ensurePointerLock(page)
+      const beforeSnapshot = await snapshot(page)
+      const owner = type === 'item' ? 'entities' : 'eyesOfEnder'
+      const before = beforeSnapshot[owner]
+      expect(type === 'item' ? beforeSnapshot.entities.filter(({ kind }) => kind === 'dropped_item') : before, `未確認: ${type} already exists before observation`).toEqual([])
+      const watched = watchNewOwnerRecord(page, owner, '', before.map(({ id }) => id), type === 'item' ? item : undefined)
+      if (type === 'item') await page.keyboard.press('KeyQ')
+      else await page.locator('#game-canvas').click({ button: 'right' })
+      const observed = await watched
+      if (observed === undefined) throw new Error(`未確認: the input did not reveal a new ${type}`)
+      await test.info().attach(`${type}-spawn.json`, {
+        body: JSON.stringify({ kind: type, input: type === 'item' ? 'drop cobblestone' : 'throw eye of ender', preparation: 'F01 with selected item', owner: `gameplay.snapshot.${owner}`, route: type === 'item' ? 'apps/web/tick/post-frame.ts:530,541; apps/web/tick/basic-controls.ts:108' : 'apps/web/player-ui-runtime.ts:1142; apps/web/eye-of-ender-runtime.ts:32', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+        contentType: 'application/json',
+      })
+      return
+    }
     if (type === 'arrow') {
       await openScene(page, BASE, {
         slots: [{ item: 'bow' }, { item: 'arrow', count: 8 }],
@@ -241,15 +286,15 @@ for (const type of entityTypes) {
       await page.keyboard.press('Digit1')
       await ensurePointerLock(page)
       const before = (await snapshot(page)).projectiles
-      expect(before).toEqual([])
+      expect(before, `未確認: ${type} already exists before observation`).toEqual([])
       const watched = watchNewOwnerRecord(page, 'projectiles', '', before.map(({ id }) => id))
       await page.mouse.down({ button: 'right' })
       await page.waitForTimeout(1_500)
       await page.mouse.up({ button: 'right' })
       const observed = await watched
-      expect(observed, 'drawing and releasing a bow creates an arrow').toBeDefined()
+      if (observed === undefined) throw new Error(`未確認: drawing and releasing a bow did not reveal a new ${type}`)
       await test.info().attach('arrow-spawn.json', {
-        body: JSON.stringify({ kind: type, input: 'draw and release bow', before, after: observed, gameplayVersion: '0.24.0' }, null, 2),
+        body: JSON.stringify({ kind: type, input: 'draw and release bow', preparation: 'F01 with bow and arrows', owner: 'gameplay.snapshot.projectiles', route: 'apps/web/tick/post-frame.ts:1012; apps/web/projectile-runtime.ts:55', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
         contentType: 'application/json',
       })
       return
@@ -263,11 +308,11 @@ for (const type of entityTypes) {
       await openArena(page, mobProjectile.shooter, 20, FIELD, APART)
       const before = (await snapshot(page)).ownerProjectiles
       const prefix = `mx-gameplay:mob:${mobProjectile.projectile}:`
-      expect(before.filter(({ id }) => id.startsWith(prefix))).toEqual([])
+      expect(before.filter(({ id }) => id.startsWith(prefix)), `未確認: ${type} already exists before observation`).toEqual([])
       const observed = await watchNewOwnerRecord(page, 'ownerProjectiles', prefix, before.map(({ id }) => id))
-      expect(observed, `the ${mobProjectile.shooter} creates ${type}`).toBeDefined()
+      if (observed === undefined) throw new Error(`未確認: ${mobProjectile.shooter} did not reveal a new ${type}`)
       await test.info().attach(`${type}-spawn.json`, {
-        body: JSON.stringify({ kind: type, input: `${mobProjectile.shooter} attack`, before, after: observed, gameplayVersion: '0.24.0' }, null, 2),
+        body: JSON.stringify({ kind: type, input: `${mobProjectile.shooter} attack`, preparation: `F01 with ${mobProjectile.shooter}`, owner: 'gameplay.snapshot.ownerProjectiles', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:648', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
         contentType: 'application/json',
       })
       return
@@ -277,7 +322,7 @@ for (const type of entityTypes) {
       await page.keyboard.press('Digit1')
       await ensurePointerLock(page)
       const before = (await snapshot(page)).experienceOrbs
-      expect(before).toEqual([])
+      expect(before, `未確認: ${type} already exists before observation`).toEqual([])
       const watched = watchNewOwnerRecord(page, 'experienceOrbs', `mx-gameplay:experience-orb/${MOB_ID}/`, before.map(({ id }) => id))
       for (let swing = 0; swing < 60; swing += 1) {
         const mob = mobIn(await snapshot(page))
@@ -288,13 +333,13 @@ for (const type of entityTypes) {
         await page.waitForTimeout(500)
       }
       const observed = await watched
-      expect(observed, 'the cow creates an experience orb').toBeDefined()
+      if (observed === undefined) throw new Error(`未確認: killing the cow did not reveal a new ${type}`)
       await test.info().attach('experience-orb-spawn.json', {
-        body: JSON.stringify({ kind: type, input: 'kill cow', before, after: observed, gameplayVersion: '0.24.0' }, null, 2),
+        body: JSON.stringify({ kind: type, input: 'kill cow', preparation: 'F01 with cow and sword', owner: 'gameplay.snapshot.experienceOrbs', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:2577', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
         contentType: 'application/json',
       })
       return
     }
-    throw new Error(`unconfirmed: no observed creation route for ${type}`)
+    throw new Error(`未確認: no observed creation route for ${type}`)
   })
 }
