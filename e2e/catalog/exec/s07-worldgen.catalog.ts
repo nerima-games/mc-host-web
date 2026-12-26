@@ -211,7 +211,7 @@ const siteOf = (biome: BiomeType): Site => {
     tried += 1
     const name = String(biomeAt(chunkAt('overworld', cx, cz), LocalAxis(8), LocalAxis(8)))
     seen.add(name)
-    const groundY = Math.max(surfaceHeightAt(SEED, BlockAxis(x), BlockAxis(z)), DEFAULT_TERRAIN_LEVELS.seaLevel)
+    const groundY = Math.max(terrainColumnAt(SEED, BlockAxis(x), BlockAxis(z), DEFAULT_TERRAIN_LEVELS).surfaceY, DEFAULT_TERRAIN_LEVELS.seaLevel)
     const climate = climates.find(({ names }) => names.includes(name))
     if (climate === undefined || precipitationAt(climate, groundY) === undefined) continue
     const site = { x, z, groundY, climate }
