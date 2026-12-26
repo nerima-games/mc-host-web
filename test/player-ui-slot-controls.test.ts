@@ -50,7 +50,7 @@ const openScreen = async (mode: 'player' | 'chest', kind: 'chest' | 'shulker_box
     inventoryStorageSnapshot: inventory.storageSnapshot,
     getInventorySnapshot: () => inventory.snapshot,
     updatePlayerStorage,
-    transferContainerItem: inventory.transferContainerItem,
+    transferContainerItem: (request) => Effect.runSync(inventory.transferContainerItem(request)),
     getActiveChestContainer: (id) => Effect.runSync(inventory.containerSnapshot(id)),
     ...metadata,
   })
@@ -261,7 +261,7 @@ describe('number keys over a slot', () => {
     screen.put(hotbar(4), 'stone', 3)
 
     screen.hover(screen.harness.makeSlot('main', 0))
-    screen.harness.runtime.swapHoveredWithHotbar(4)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(4))
 
     expect(screen.at(main(0))).toEqual(['stone', 3, undefined])
     expect(screen.at(hotbar(4))).toEqual(['dirt', 7, 'Soil'])
@@ -272,10 +272,10 @@ describe('number keys over a slot', () => {
     screen.put(hotbar(8), 'iron_chestplate')
 
     screen.hover(screen.harness.makeSlot('armour', 1))
-    screen.harness.runtime.swapHoveredWithHotbar(8)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(8))
     expect(screen.at(worn('chest'))).toEqual(['iron_chestplate', 1, undefined])
 
-    screen.harness.runtime.swapHoveredWithHotbar(2)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(2))
     expect(screen.at(worn('chest'))).toBeUndefined()
     expect(screen.at(hotbar(2))).toEqual(['iron_chestplate', 1, undefined])
   })
@@ -287,17 +287,17 @@ describe('number keys over a slot', () => {
 
     screen.hover(main0)
     screen.leave()
-    screen.harness.runtime.swapHoveredWithHotbar(0)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
     expect(screen.at(hotbar(0))).toEqual(['dirt', 7, undefined])
 
     screen.hover(screen.harness.makeSlot('armour', 0))
-    screen.harness.runtime.swapHoveredWithHotbar(0)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
     expect(screen.at(hotbar(0))).toEqual(['dirt', 7, undefined])
 
     screen.put(hotbar(1), 'stone', 1)
     screen.left(screen.harness.makeSlot('hotbar', 0))
     screen.hover(main0)
-    screen.harness.runtime.swapHoveredWithHotbar(1)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(1))
     expect(screen.at(hotbar(1))).toEqual(['stone', 1, undefined])
   })
 
@@ -311,7 +311,7 @@ describe('number keys over a slot', () => {
     screen.harness.state.multiplayer = true
 
     screen.hover(screen.harness.makeSlot('armour', 0))
-    screen.harness.runtime.swapHoveredWithHotbar(0)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
 
     expect(screen.harness.calls.sendInventoryCommand.mock.calls).toEqual(command === undefined ? [] : [[command]])
   })
@@ -325,7 +325,7 @@ describe('the number keys in multiplayer', () => {
     screen.harness.state.multiplayer = true
 
     screen.hover(screen.harness.makeSlot('main', 0))
-    screen.harness.runtime.swapHoveredWithHotbar(0)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
 
     expect(screen.harness.calls.sendInventoryCommand).toHaveBeenCalledExactlyOnceWith({
       _tag: 'swap-items', source: 9, destination: 0,
@@ -339,12 +339,12 @@ describe('the drop key over a slot', () => {
     screen.put(main(0), 'dirt', 7, 'Soil')
     screen.hover(screen.harness.makeSlot('main', 0))
 
-    expect(screen.harness.runtime.takeHoveredItem('one')).toMatchObject({ stack: { item: 'dirt', count: 1 }, name: 'Soil' })
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toMatchObject({ stack: { item: 'dirt', count: 1 }, name: 'Soil' })
     expect(screen.at(main(0))).toEqual(['dirt', 6, 'Soil'])
-    expect(screen.harness.runtime.takeHoveredItem('stack')).toMatchObject({ stack: { item: 'dirt', count: 6 }, name: 'Soil' })
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('stack'))).toMatchObject({ stack: { item: 'dirt', count: 6 }, name: 'Soil' })
     expect(screen.at(main(0))).toBeUndefined()
     expect(screen.names.size).toBe(0)
-    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toBeUndefined()
   })
 
   it('takes a worn item with its durability', async () => {
@@ -352,7 +352,7 @@ describe('the drop key over a slot', () => {
     screen.put(worn('head'), 'iron_helmet')
     screen.hover(screen.harness.makeSlot('armour', 0))
 
-    expect(screen.harness.runtime.takeHoveredItem('one')).toMatchObject({
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toMatchObject({
       stack: { item: 'iron_helmet', count: 1, durability: durabilityForItem('iron_helmet') },
     })
     expect(screen.at(worn('head'))).toBeUndefined()
@@ -364,11 +364,11 @@ describe('the drop key over a slot', () => {
     const slot = screen.harness.makeChestSlot('chest', 3)
     screen.hover(slot)
 
-    expect(screen.harness.runtime.takeHoveredItem('one')).toMatchObject({ stack: { item: 'dirt', count: 1 }, name: 'Soil' })
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toMatchObject({ stack: { item: 'dirt', count: 1 }, name: 'Soil' })
     expect(screen.inChest(3)).toEqual(['dirt', 4, 'Soil'])
 
     screen.left(slot)
-    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toBeUndefined()
     expect(screen.inChest(3)).toEqual(['dirt', 4, 'Soil'])
   })
 
@@ -377,12 +377,12 @@ describe('the drop key over a slot', () => {
     screen.put(hotbar(0), 'dirt', 7)
     screen.hover(screen.harness.makeSlot('hotbar', 0))
     screen.harness.state.multiplayer = true
-    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toBeUndefined()
 
     screen.harness.state.multiplayer = false
     screen.harness.runtime.setInventoryOpen(false)
     screen.harness.runtime.setInventoryOpen(true, 'player')
-    expect(screen.harness.runtime.takeHoveredItem('one')).toBeUndefined()
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))).toBeUndefined()
     expect(screen.at(hotbar(0))).toEqual(['dirt', 7, undefined])
   })
 })
@@ -465,15 +465,15 @@ describe('chest screen', () => {
     screen.put(hotbar(1), 'stone', 4, 'Rock')
     screen.hover(screen.harness.makeChestSlot('chest', 0))
 
-    screen.harness.runtime.swapHoveredWithHotbar(1)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(1))
     expect(screen.inChest(0)).toEqual(['stone', 4, 'Rock'])
     expect(screen.at(hotbar(1))).toEqual(['dirt', 20, 'Soil'])
 
-    screen.harness.runtime.swapHoveredWithHotbar(5)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(5))
     expect(screen.inChest(0)).toBeUndefined()
     expect(screen.at(hotbar(5))).toEqual(['stone', 4, 'Rock'])
 
-    screen.harness.runtime.swapHoveredWithHotbar(5)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(5))
     expect(screen.inChest(0)).toEqual(['stone', 4, 'Rock'])
   })
 
@@ -483,7 +483,7 @@ describe('chest screen', () => {
     screen.put(hotbar(1), 'shulker_box')
     screen.hover(screen.harness.makeChestSlot('chest', 0))
 
-    screen.harness.runtime.swapHoveredWithHotbar(1)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(1))
 
     expect(screen.inChest(0)).toEqual(['dirt', 20, undefined])
     expect(screen.at(hotbar(1))).toEqual(['shulker_box', 1, undefined])

@@ -1688,7 +1688,7 @@ const bootGame = async (
     getFurnaceStatus: storageFocusState.furnaceStatus.get,
     getInventoryFocus: inventoryInteractionState.inventoryFocus.get,
     getActiveChestContainer: (containerId) => Effect.runSync(world.inventory.containerSnapshot(containerId)),
-    transferContainerItem: (request) => world.inventory.transferContainerItem(request),
+    transferContainerItem: (request) => Effect.runSync(world.inventory.transferContainerItem(request)),
     containerMetadataKey,
     sameItemMetadata,
     copyItemMetadata,

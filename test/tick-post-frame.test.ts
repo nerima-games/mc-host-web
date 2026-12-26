@@ -326,7 +326,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     resetBowUse: () => bowUseState.state.set(IDLE_BOW_USE),
     projectileHud: { textContent: '', hidden: true },
     projectedInventoryEnchantedItem: () => null,
-    takeHoveredItem: () => undefined,
+    takeHoveredItem: () => Effect.succeed(undefined),
     takeOverflow: () => [],
     durabilityWearWithEnchantments: gameplay.durabilityWearWithEnchantments,
     witherRevision: () => 0,
@@ -382,6 +382,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     useTriggered: false,
     useHeld: false,
     dropRequest: undefined,
+    hoveredHotbarIndex: undefined,
     hoveredDropRequest: undefined,
     canPick: false,
     looked: false,
@@ -1645,10 +1646,10 @@ describe('tick post-frame processing', () => {
 
     runTickPostFrame({
       ...harness.context,
-      takeHoveredItem: (request) => {
+      takeHoveredItem: (request) => Effect.sync(() => {
         requests.push(request)
         return { stack: bow, name: 'Old Faithful' }
-      },
+      }),
     }, { frame: { ...harness.input, hoveredDropRequest: 'stack' }, movement: harness.movement, ticksTotal: 1 })
 
     expect(requests).toEqual(['stack'])

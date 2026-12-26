@@ -425,9 +425,7 @@ export type PlayerUiRuntimeContext = {
   readonly getFurnaceStatus: () => string
   readonly getInventoryFocus: () => InventoryInteractionTarget
   readonly getActiveChestContainer: (containerId: string) => ContainerSnapshot | null
-  readonly transferContainerItem: (
-    request: ContainerTransferRequest,
-  ) => Effect.Effect<ContainerTransferResult, OwnerBackedInventoryWriteError>
+  readonly transferContainerItem: (request: ContainerTransferRequest) => ContainerTransferResult
   readonly containerMetadataKey: (containerId: string, slot: number) => string
   readonly sameItemMetadata: (left: string, right: string) => boolean
   readonly copyItemMetadata: (source: string, destination: string) => void
@@ -494,9 +492,9 @@ export type PlayerUiRuntime = {
   readonly dispatchInventoryAction: (action: InventoryAction) => void
   readonly installInventoryListeners: () => void
   /** A number key pressed while the pointer is over a slot of the open screen. */
-  readonly swapHoveredWithHotbar: (hotbarIndex: number) => void
+  readonly swapHoveredWithHotbar: (hotbarIndex: number) => Effect.Effect<void>
   /** Takes what the drop key throws from the slot under the pointer. */
-  readonly takeHoveredItem: (request: 'one' | 'stack') => HeldItem | undefined
+  readonly takeHoveredItem: (request: 'one' | 'stack') => Effect.Effect<HeldItem | undefined>
   /** Takes the cursor stacks that found no room in the inventory when a screen closed. */
   readonly takeOverflow: () => ReadonlyArray<HeldItem>
   readonly applyEndPortalTravels: () => Effect.Effect<void, EndArrivalFailure>
@@ -1245,8 +1243,9 @@ export const createPlayerUiRuntime = (
     )
     return intent?._tag === 'SlotClicked' ? intent.target : undefined
   }
-  const inventoryContentAt = (slotIndex: number): SlotContent =>
-    contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, { _tag: 'Inventory', slotIndex })
+  const storedContentAt = (location: StorageLocation): SlotContent =>
+    contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, location)
+  const inventoryContentAt = (slotIndex: number): SlotContent => storedContentAt({ _tag: 'Inventory', slotIndex })
   const setCustomName = (key: string, name: string | undefined): void => {
     if (name === undefined) context.customNames.delete(key)
     else context.customNames.set(key, name)
@@ -1303,13 +1302,13 @@ export const createPlayerUiRuntime = (
       context.setChestStatus(sent ? 'Move pending server approval' : 'Another facility action is pending')
       return sent
     }
-    const result = Effect.runSync(context.transferContainerItem({
+    const result = context.transferContainerItem({
       direction: source.region === 'chest' ? 'ContainerToPlayer' : 'PlayerToContainer',
       containerId,
       playerSlot: source.region === 'player' ? source.slot : target.slot,
       containerSlot: source.region === 'chest' ? source.slot : target.slot,
       count,
-    }))
+    })
     if (result._tag === 'Transferred') {
       const sourceMetadataKey = chestMetadataKey(containerId, source)
       context.copyItemMetadata(sourceMetadataKey, chestMetadataKey(containerId, target))
@@ -1415,7 +1414,10 @@ export const createPlayerUiRuntime = (
     }
     renderPlayerUi()
   }
-  const swapChestWithHotbar = (target: ChestStorageSlotTarget, hotbarIndex: number): void => {
+  const swapChestWithHotbar = (
+    target: ChestStorageSlotTarget,
+    hotbarIndex: number,
+  ): Effect.Effect<void> => Effect.gen(function* () {
     const activeChestId = context.getActiveChestId()
     if (activeChestId === undefined || context.getChestSelected() !== undefined) return
     if (target.region === 'player') {
@@ -1433,42 +1435,42 @@ export const createPlayerUiRuntime = (
     } else if (context.getMultiplayer()) {
       context.setChestStatus('Destination contains another item')
     } else {
-      exchangeChestWithHotbar(activeChestId, target.slot, stored, hotbarIndex, hotbar)
+      yield* exchangeChestWithHotbar(activeChestId, target.slot, stored, hotbarIndex, hotbar)
     }
     renderPlayerUi()
-  }
+  })
   const exchangeChestWithHotbar = (
     containerId: string,
     chestSlot: number,
     stored: HeldItem,
     hotbarIndex: number,
     hotbar: HeldItem,
-  ): void => {
-    const before = Effect.runSync(context.worldInventory.containerStorageSnapshot)
+  ): Effect.Effect<void> => Effect.gen(function* () {
+    const before = yield* context.worldInventory.containerStorageSnapshot
     const { durability, ...stack } = hotbar.stack
     const nested = hotbar.stack.item === 'shulker_box'
       && before.containers.some(({ id, kind }) => id === containerId && kind === 'shulker_box')
-    const replaced = nested ? undefined : Effect.runSync(Effect.result(context.worldInventory.restoreContainerStorage({
+    const replaced = nested ? undefined : yield* Effect.result(context.worldInventory.restoreContainerStorage({
       ...before,
       containers: before.containers.map((container) => container.id !== containerId ? container : {
         ...container,
         slots: container.slots.map((slot, index) =>
           index === chestSlot ? { ...stack, durability: durability ?? null } : slot),
       }),
-    })))
+    }))
     if (replaced === undefined || Result.isFailure(replaced)) {
       context.setChestStatus('Transfer unavailable')
       return
     }
     if (!writeContents([[{ _tag: 'Inventory', slotIndex: hotbarIndex }, stored]])) {
-      Effect.runSync(Effect.orDie(context.worldInventory.restoreContainerStorage(before)))
+      yield* Effect.orDie(context.worldInventory.restoreContainerStorage(before))
       context.setChestStatus('Transfer unavailable')
       return
     }
     setCustomName(context.containerMetadataKey(containerId, chestSlot), hotbar.name)
     context.setChestStatus(`Moved ${String(stored.stack.count)} ${itemNameOf(stored.stack.item)}`)
     context.markSessionDirty()
-  }
+  })
   const activateFurnaceSlot = (slot: FurnaceSlotId): void => {
     const activeFurnaceKey = context.getActiveFurnaceKey()
     if (playerIsDead() || context.getBowInteractionLocked() || activeFurnaceKey === undefined) return
@@ -1963,7 +1965,7 @@ export const createPlayerUiRuntime = (
       return
     }
     const location = { _tag: 'Equipment', slot } as const
-    const worn = contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, location)
+    const worn = storedContentAt(location)
     const next = clickSlot(
       location,
       worn,
@@ -2013,7 +2015,7 @@ export const createPlayerUiRuntime = (
     const equipmentSlot = equipmentDefinitionFor(item)?.slot
     if (
       equipmentSlot !== undefined && (equipmentSlot !== 'offhand' || item === 'shield')
-      && Effect.runSync(context.inventoryStorageSnapshot).equipment.slots[equipmentSlot] === null
+      && storedContentAt({ _tag: 'Equipment', slot: equipmentSlot }) === undefined
     ) equip(action, inventorySlot, equipmentSlot)
     else quickMoveInventorySlot(action, inventorySlot, moving)
   }
@@ -2023,7 +2025,7 @@ export const createPlayerUiRuntime = (
       kind: 'click',
       target: { kind: 'slot', region: 'hotbar', index: hotbarIndex },
     }
-    const slot = contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, location)
+    const slot = storedContentAt(location)
     const hotbar = inventoryContentAt(hotbarIndex)
     if (slot === undefined && hotbar === undefined) return
     if (context.getMultiplayer()) {
@@ -2054,16 +2056,18 @@ export const createPlayerUiRuntime = (
     !context.inventoryOpen.get() || playerIsDead() || context.getBowInteractionLocked()
     || inventoryInteraction.state().inventoryCarried !== undefined
     || context.getMultiplayerInventorySelection() !== null
-  const swapHoveredWithHotbar = (hotbarIndex: number): void => {
+  const swapHoveredWithHotbar = (hotbarIndex: number): Effect.Effect<void> => Effect.gen(function* () {
     if (slotKeysBlocked()) return
     if (hoveredChestTarget !== undefined) {
-      swapChestWithHotbar(hoveredChestTarget, hotbarIndex)
+      yield* swapChestWithHotbar(hoveredChestTarget, hotbarIndex)
       return
     }
     const location = hoveredTarget === undefined ? undefined : locationOf(hoveredTarget)
     if (location !== undefined) swapLocationWithHotbar(location, hotbarIndex)
-  }
-  const takeHoveredItem = (request: 'one' | 'stack'): HeldItem | undefined => {
+  })
+  const takeHoveredItem = (
+    request: 'one' | 'stack',
+  ): Effect.Effect<HeldItem | undefined> => Effect.gen(function* () {
     if (slotKeysBlocked() || context.getMultiplayer()) return undefined
     const taken = (content: HeldItem): HeldItem | undefined =>
       withCount(content, request === 'stack' ? content.stack.count : 1)
@@ -2074,11 +2078,11 @@ export const createPlayerUiRuntime = (
       const content = chestContentAt(containerId, target)
       const thrown = content === undefined ? undefined : taken(content)
       if (thrown === undefined) return undefined
-      const extracted = Effect.runSync(context.worldInventory.extractContainerItem({
+      const extracted = yield* context.worldInventory.extractContainerItem({
         containerId,
         containerSlot: target.slot,
         count: thrown.stack.count,
-      }))
+      })
       if (extracted._tag !== 'Extracted') return undefined
       if (chestContentAt(containerId, target) === undefined) {
         setCustomName(context.containerMetadataKey(containerId, target.slot), undefined)
@@ -2090,13 +2094,13 @@ export const createPlayerUiRuntime = (
       ? { _tag: 'Inventory', slotIndex: hoveredChestTarget.slot }
       : hoveredTarget === undefined ? undefined : locationOf(hoveredTarget)
     if (location === undefined) return undefined
-    const content = contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, location)
+    const content = storedContentAt(location)
     const thrown = content === undefined ? undefined : taken(content)
     if (content === undefined || thrown === undefined) return undefined
     return writeContents([[location, withCount(content, content.stack.count - thrown.stack.count)]])
       ? thrown
       : undefined
-  }
+  })
   const takeOverflow = (): ReadonlyArray<HeldItem> => {
     const taken = overflow
     overflow = []

@@ -1,4 +1,4 @@
-import { mutableState } from '../apps/web/mutable-state'
+import { createMutableState, mutableState } from '../apps/web/mutable-state'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Result } from 'effect'
 
@@ -15,6 +15,7 @@ import {
 import { makeWorldCommitCoordinator, PlayerServiceSnapshotSchema } from '@nerima-games/mc-sim'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 
+import { runHostSessionFrame } from '../apps/web/entrypoints/host-frame'
 import { applyFrameLook, runTickFrameInput, readFrameTiming } from '../apps/web/tick/frame-input'
 import { type H5aFrameInputContext } from '../apps/web/tick/h5a-context'
 import { consumeNativeInput, EMPTY_NATIVE_INPUT_QUEUE, type NativeInputQueueState } from '../apps/web/native-input-queue'
@@ -126,7 +127,6 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
     selectedHotbarAfterInput,
     wrapHotbarSelection,
     sendInventorySelection: (index) => { calls.push(`inventory-selection:${index}`) },
-    swapHoveredWithHotbar: (index) => { calls.push(`slot-swap:${index}`) },
     resetPrimaryAttackGesture: () => { calls.push('reset-attack') },
     consumeNativeInput,
     playerSettings: () => ({ sensitivity }),
@@ -438,7 +438,6 @@ describe('tick frame timing', () => {
       selectedHotbarAfterInput,
       wrapHotbarSelection,
       sendInventorySelection: () => undefined,
-      swapHoveredWithHotbar: () => undefined,
       resetPrimaryAttackGesture: () => undefined,
       consumeNativeInput,
       playerSettings: () => ({ sensitivity: 1 }),
@@ -650,9 +649,43 @@ describe('tick frame input branches', () => {
 
     const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
 
-    expect(fixture.calls.filter((call) => call.startsWith('slot-swap:'))).toEqual(['slot-swap:3'])
     expect(fixture.context.state.selectedHotbarIndex.get()).toBe(6)
-    expect(frame).toMatchObject({ dropRequest: undefined, hoveredDropRequest: 'stack' })
+    expect(frame).toMatchObject({ dropRequest: undefined, hoveredHotbarIndex: 3, hoveredDropRequest: 'stack' })
+  })
+
+  it('exchanges the slot under the pointer first in the tick', async () => {
+    const fixture = makeFrameInputFixture({ inventoryOpen: true, triggeredActions: ['hotbarSlot4'] })
+    const steps: string[] = []
+
+    await Effect.runPromiseExit(runHostSessionFrame({
+      frameBoundary: { frame: (body: Effect.Effect<unknown>) => body },
+      readNow: () => MonotonicTimeSecs(10),
+      beginStageTimings: () => undefined,
+      renderLoading: () => undefined,
+      renderSaveIndicator: () => undefined,
+      renderNetwork: () => undefined,
+      pollGamepad: Effect.void,
+      input: { snapshot: Effect.succeed(fixture.frameInput), endFrame: () => Effect.void },
+      fixedStep: {
+        runFrame: ({ input }: { input: InputSnapshot }, runTick: (tick: unknown) => Effect.Effect<void>) =>
+          runTick({ input, tick: 1, index: 0 }),
+      },
+      previousFrameSecs: createMutableState(MonotonicTimeSecs(9)),
+      ticksTotal: createMutableState(0),
+      firstFrameSecs: 0,
+      clampDelta: DeltaTimeSecs,
+      markSessionDirty: () => undefined,
+      h5a: {
+        ...fixture.context,
+        swapHoveredWithHotbar: (index: number) => Effect.sync(() => { steps.push(`swap:${index}`) }),
+      },
+      updateHeldToolInput: () => {
+        steps.push('held tool')
+        return Effect.die('the rest of the tick is not under test')
+      },
+    } as never))
+
+    expect(steps).toEqual(['swap:3', 'held tool'])
   })
 
   it.each([
@@ -663,7 +696,7 @@ describe('tick frame input branches', () => {
 
     const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
 
-    expect(fixture.calls.filter((call) => call.startsWith('slot-swap:'))).toEqual([])
+    expect(frame?.hoveredHotbarIndex).toBeUndefined()
     expect(frame?.hoveredDropRequest).toBeUndefined()
   })
 

@@ -539,7 +539,7 @@ export const runTickPostFrame = (
         droppedItemMetadataKey,
         spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
       }
-      const hovered = frame.hoveredDropRequest === undefined ? undefined : takeHoveredItem(frame.hoveredDropRequest)
+      const hovered = frame.hoveredDropRequest === undefined ? undefined : yield* takeHoveredItem(frame.hoveredDropRequest)
       const held = hovered === undefined ? overflow : [...overflow, hovered]
       for (const item of held) yield* throwHeldItem(spawnContext, item)
       const thrown = frame.dropRequest !== undefined && (yield* throwSelectedItem({

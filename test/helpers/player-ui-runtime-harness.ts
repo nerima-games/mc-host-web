@@ -414,7 +414,7 @@ export const createPlayerUiRuntimeHarness = (
     getFurnaceStatus: () => state.furnaceStatus,
     getInventoryFocus: () => ({ kind: 'slot', region: 'hotbar', index: 0 }),
     getActiveChestContainer: () => state.activeChestContainer,
-    transferContainerItem: () => Effect.succeed({ _tag: 'ContainerNotFound' }),
+    transferContainerItem: () => ({ _tag: 'ContainerNotFound' }),
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     sameItemMetadata: () => true,
     copyItemMetadata: vi.fn(),
