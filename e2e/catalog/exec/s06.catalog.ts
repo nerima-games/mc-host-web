@@ -274,7 +274,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const summonedRecord = summoned === undefined ? undefined : await summoned
     const observed = await watched
     if (summoned !== undefined && summonedRecord === undefined) throw new Error('未確認: completing the structure did not reveal a new wither')
-    if (observed === undefined) throw new Error(`未確認: completing the structure did not reveal a new ${type}`)
+    if (observed === undefined) throw new Error(`未確認: completing the structure did not reveal a new ${type}; wither=${JSON.stringify((await snapshot(page)).wither)}`)
     await test.info().attach(`${type}-spawn.json`, {
       body: JSON.stringify({ kind: type, input: type === 'wither' ? 'place the final skull' : 'summoned wither attacks', preparation: 'F01 with soul sand and two skulls', owner: type === 'wither' ? 'gameplay.snapshot.wither.withers' : 'gameplay.snapshot.wither.skulls', route: type === 'wither' ? 'apps/web/tick/post-frame-gameplay.ts:978' : 'mc-server@0.3.2:dist/apps/multiplayer-shared/wither-runtime.js:222-276', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
       contentType: 'application/json',
@@ -297,7 +297,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const before = (await snapshot(page)).ownerTnt
     expect(before, `未確認: ${type} already exists before observation`).toEqual([])
     const watched = watchNewOwnerRecord(page, 'ownerTnt', '', before.map(({ id }) => id))
-    await lookAtPoint(page, { x: target.x + 0.5, y: target.y + 0.5, z: target.z + 0.5 })
+    await lookAtPoint(page, { x: target.x + 0.5, y: target.y + 0.9, z: target.z + 0.5 })
     await page.mouse.down({ button: 'right' })
     await page.mouse.up({ button: 'right' })
     const observed = await watched
