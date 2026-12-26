@@ -336,18 +336,27 @@ test('keeps the creation URL until the first save of a new world succeeds', { ta
   await clearDatabase(page)
   await installStorageWriteFault(page)
   await page.addInitScript(() => {
-    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
+    const armed = sessionStorage.getItem('journal-url-test-recovered') !== 'yes'
+    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(armed)
   })
   await autoStartSessions(page)
   const body = page.locator('body')
 
   await page.goto(creationUrl)
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
-  await page.reload()
-  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page).toHaveURL(creationUrl)
+  await callQa(page, 'gameplay.seedCraftingLog')
+  expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  await page.reload()
+  await expect(page).toHaveURL('/?loadError=session-storage-failure')
+  await expect(body).not.toHaveAttribute('data-mc-compose-boot', 'running')
+  expect(await page.evaluate(() => localStorage.getItem('tsumiki-lands:unload-journal:unsaved-e2e'))).not.toBeNull()
 
-  await setStorageWriteFault(page, false)
+  await page.evaluate(() => sessionStorage.setItem('journal-url-test-recovered', 'yes'))
+  await page.goto(creationUrl)
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect.poll(async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+
   await callQa(page, 'persistence.flush')
   await expect(page).toHaveURL('/?session=unsaved-e2e')
   expect(faults.pageErrors).toEqual([])
