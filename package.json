@@ -67,7 +67,7 @@
     "@nerima-games/mc-compose": "0.4.0",
     "@nerima-games/mc-kernel": "0.22.0",
     "@nerima-games/mc-physics": "0.6.1",
-    "@nerima-games/mc-render": "0.22.0",
+    "@nerima-games/mc-render": "0.22.1",
     "@nerima-games/mc-save": "0.9.1",
     "@nerima-games/mc-server": "0.3.2",
     "@nerima-games/mc-sim": "0.20.1",

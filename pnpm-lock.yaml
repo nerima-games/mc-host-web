@@ -196,8 +196,8 @@ importers:
         specifier: 0.6.1
         version: 0.6.1
       '@nerima-games/mc-render':
-        specifier: 0.22.0
-        version: 0.22.0
+        specifier: 0.22.1
+        version: 0.22.1
       '@nerima-games/mc-save':
         specifier: 0.9.1
         version: 0.9.1
@@ -616,8 +616,8 @@ packages:
     resolution: {integrity: sha512-2x/DsiOmaScOD9YAMOIdEW5LT5vIQ70FZ0BY1pOlv5gHHU9CVYeBO/o+UKQ0hbsPvRpbibqpI77YhcbsU/K5iQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-render/0.15.1/028630060312c9a1884f08284a13b155bf25e19d}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
-  '@nerima-games/mc-render@0.22.0':
-    resolution: {integrity: sha512-XSlGpA3LlMe1MACVETT/PEXIdwQ4k/DUC6702Pe9BKTOUZgGYNm5QRluWOpHERNBOchiQxOuCrHLFeiog+q1HA==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-render/0.22.0/2f5b341bc3bca17fc4fe49f40c1c437a6b926ca3}
+  '@nerima-games/mc-render@0.22.1':
+    resolution: {integrity: sha512-m7Ws9cjQzPpPYHn6ytnKBruB7d2L9h83Py50ejv3jAsL8u5R+1RXNLbvxpA7nhaIhE/5CRFeRy0wqdOGS5d3Eg==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-render/0.22.1/4fe708a372708106cd62c2df68253b5f07e8d1fd}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mc-save@0.8.0':
@@ -1667,7 +1667,7 @@ snapshots:
       effect: 4.0.5
       three: 0.186.1
 
-  '@nerima-games/mc-render@0.22.0':
+  '@nerima-games/mc-render@0.22.1':
     dependencies:
       '@nerima-games/mc-kernel': 0.22.0
       '@nerima-games/mc-meshing': 0.7.4
