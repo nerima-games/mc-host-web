@@ -2243,7 +2243,7 @@ describe('tick post-frame processing', () => {
     const aimed = position(PositionAxis(0), PositionAxis(64), PositionAxis(1))
     Effect.runSync(chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
     Effect.runSync(chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('stone'))))
-    const lootContexts: Array<Readonly<{ silkTouch: boolean }>> = []
+    const lootContexts: Array<Readonly<{ silkTouch: boolean }> | undefined> = []
     const context: H5bPostFrameContext = {
       ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),

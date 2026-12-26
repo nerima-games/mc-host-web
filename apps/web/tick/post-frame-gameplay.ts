@@ -297,6 +297,9 @@ export const runTickPostFrameGameplay = (
     const fishingStorage = Effect.runSync(world.inventory.storageSnapshot)
     const fishingHeld = fishingStorage.inventory.slots[h5aState.selectedHotbarIndex.get()]
     const fishingDurability = fishingStorage.inventoryDurability[h5aState.selectedHotbarIndex.get()]
+    const specialInventory = Effect.runSync(world.inventory.snapshot)
+    const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
+    const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
     let currentFishingSession: FishingSession | undefined
     // A line already out still reels in; only a new cast gives way to a workstation.
     const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
@@ -387,9 +390,6 @@ export const runTickPostFrameGameplay = (
         usedSpecialItem = networkVehicles.board(pose.feetPosition)
       }
     }
-    const specialInventory = Effect.runSync(world.inventory.snapshot)
-    const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
-    const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
     if (!usedSpecialItem && multiplayer === undefined && heldSlotIndex !== undefined) {
       usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
     }
