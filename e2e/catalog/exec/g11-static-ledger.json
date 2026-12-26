@@ -235,7 +235,7 @@
     {
       "kind": "piglin",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129 creates an entity-spawn marker; apps/web/chunk-streaming.ts:141-196 handles overworld villages and mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:25-30 handles fortress spawners. A bastion marker consumer and other creation paths remain untraced."
     },
     {
       "kind": "polar_bear",
@@ -263,7 +263,10 @@
       "status": "entry-found",
       "owner": "mx-gameplay",
       "route": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-392,2395-2415; dist/domain/mob/hostile-spawn.js:101-124; dist/stages/entities-stage.js:1839-1881; dist/domain/entities/mob-spawn-search.js:112-119",
-      "routeGap": "mx-gameplay@0.24.0:dist/domain/weather-gameplay.js:59-65 requests pig transformation; apps/web/tick/weather-input.ts:137-142 ignores it; natural spawning is a separate entry"
+      "routeGap": "mx-gameplay@0.24.0:dist/domain/weather-gameplay.js:59-65 requests pig transformation; apps/web/tick/weather-input.ts:137-142 ignores it; natural spawning is a separate entry",
+      "routeGapOwner": "mc-host-web",
+      "routeGapInput": "In thunder with lightning damage enabled, an exposed pig within the lightning strike radius generates an EntityTransformationRequested event to zombified_piglin. The host event switch drops that request; this path was traced statically, not reproduced in a browser.",
+      "routeGapEvidence": "mx-gameplay@0.24.0:dist/domain/weather-gameplay.js:43-65; apps/web/tick/weather-input.ts:116-142"
     },
     {
       "kind": "blaze",
@@ -349,7 +352,7 @@
     {
       "kind": "piglin_brute",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129 creates an entity-spawn marker; apps/web/chunk-streaming.ts:141-196 handles overworld villages and mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:25-30 handles fortress spawners. A bastion marker consumer and other creation paths remain untraced."
     },
     {
       "kind": "pillager",
@@ -456,7 +459,7 @@
     {
       "kind": "dragon_fireball",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "mx-gameplay@0.24.0:dist/stages/ender-dragon-encounter-stage.js:24-39 and dist/domain/mob/ender-dragon-encounter.js:90-111 calculate breath damage without a projectile or cloud record in that path; other owner routes remain untraced."
     },
     {
       "kind": "egg",
@@ -466,7 +469,7 @@
     {
       "kind": "ender_pearl",
       "status": "not-fully-traced",
-      "trace": "apps/web/tick/post-frame-gameplay.ts:384-419; mx-gameplay@0.24.0:dist/stages/interactions-stage.js:2209-2305; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2428-2512"
+      "trace": "Right-click with ender pearl: apps/web/tick/post-frame-gameplay.ts:384-414 and mx-gameplay@0.24.0:dist/stages/interactions-stage.js:2223-2232 calculate displacement; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2428-2513 updates player position, inventory and health. mc-sim@0.20.1:dist/application/projectile-service.js:65-77 can represent ender-pearl but the traced inputs do not establish registration; other paths remain untraced."
     },
     {
       "kind": "experience_bottle",
@@ -487,7 +490,7 @@
     {
       "kind": "fishing_bobber",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/stages/interactions-stage.js:1105-1138 creates a record, but reachability from ordinary input is unconfirmed; apps/web/tick/post-frame-gameplay.ts:328-354 and mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2602-2667 create fishing sessions"
+      "trace": "mx-gameplay@0.24.0:dist/stages/registration-core.js:1544-1547 queues CastFishing and dist/stages/interactions-stage.js:1105-1138 creates a projectile owner record. The traced host input apps/web/tick/post-frame-gameplay.ts:325-354 and server input mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2602-2666 create fishing sessions; ordinary input reachability to that record and other routes remain untraced."
     },
     {
       "kind": "llama_spit",
@@ -547,27 +550,27 @@
     {
       "kind": "chest_boat",
       "status": "not-fully-traced",
-      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
     },
     {
       "kind": "chest_minecart",
       "status": "not-fully-traced",
-      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
     },
     {
       "kind": "command_block_minecart",
       "status": "not-fully-traced",
-      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
     },
     {
       "kind": "furnace_minecart",
       "status": "not-fully-traced",
-      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
     },
     {
       "kind": "hopper_minecart",
       "status": "not-fully-traced",
-      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
     },
     {
       "kind": "minecart",
@@ -578,12 +581,12 @@
     {
       "kind": "spawner_minecart",
       "status": "not-fully-traced",
-      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
     },
     {
       "kind": "tnt_minecart",
       "status": "not-fully-traced",
-      "trace": "mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82 accept only boat and minecart; other owners remain untraced"
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
     },
     {
       "kind": "block_display",
@@ -613,7 +616,7 @@
     {
       "kind": "area_effect_cloud",
       "status": "not-fully-traced",
-      "trace": "kind-name search in apps/web TypeScript and mx-gameplay@0.24.0 and mc-sim@0.20.1 JavaScript found no spawn entry; differently named paths and other owners remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/stages/ender-dragon-encounter-stage.js:24-39 and dist/domain/mob/ender-dragon-encounter.js:90-111 calculate breath damage without a projectile or cloud record in that path; other owner routes remain untraced."
     },
     {
       "kind": "armor_stand",
@@ -645,7 +648,7 @@
     {
       "kind": "falling_block",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:3330-3350; dist/domain/entities/falling-block-move.js:77-124"
+      "trace": "mx-gameplay@0.24.0:dist/stages/entities-stage.js:3330-3350 and dist/domain/entities/falling-block-move.js:77-124 move blocks directly; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:1313-1387 commits block edits directly. Other owner routes remain untraced."
     },
     {
       "kind": "glow_item_frame",
@@ -671,7 +674,7 @@
     {
       "kind": "lightning_bolt",
       "status": "not-fully-traced",
-      "trace": "apps/web/tick/weather-input.ts:117-124; apps/web/entrypoints/host-render.ts:209-215"
+      "trace": "Single-player mx-gameplay@0.24.0:dist/domain/weather-gameplay.js:43-48 and apps/web/tick/weather-input.ts:119-124 handle a lightning position event; multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:5190-5218 sends a position delta and apps/web/multiplayer-client.ts:1993-2002 stores position, revision and expiry. These paths do not create an entity ID; other paths remain untraced."
     },
     {
       "kind": "painting",
@@ -684,7 +687,22 @@
       "owner": "mx-gameplay / mc-sim",
       "route": "mx-gameplay@0.24.0:dist/stages/interactions-stage.js:4524; mc-sim@0.20.1:dist/domain/primed-tnt.js:10",
       "routeGap": "Single-player flint-and-steel use observed Fire at (8,201,11) after targeting TNT at (8,200,11), rather than a new TNT owner ID; apps/web/tick/post-frame-gameplay.ts:764-790 sends multiplayer TNT directly but delegates single-player to mx-gameplay@0.24.0:dist/stages/registration-core.js:2674-2681, which enqueues the adjacent cell. Expected behavior: e2e/catalog/exec/t1/s01-blocks.catalog.ts:473-489. Other TNT entry points remain untraced",
-      "additionalRoute": "mx-redstone@0.9.0:dist/domain/dispenser.js:125-144; apps/web/redstone-container-runtime.ts:688-710,717-718,752-754; apps/web/redstone-dispense.ts:46-53,72-85"
+      "additionalRoute": "mx-redstone@0.9.0:dist/domain/dispenser.js:125-144; apps/web/redstone-container-runtime.ts:688-710,717-718,752-754; apps/web/redstone-dispense.ts:46-53,72-85",
+      "routeGapOwner": "mc-host-web / mx-gameplay",
+      "routeGapInput": "Single-player F01: place a TNT block at (8,200,11), stand at (8.5,200,13.5), select flint and steel and right-click the TNT. The observed item-use result lit fire at (8,201,11); no new TNT owner ID was observed.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:762-790; mx-gameplay@0.24.0:dist/stages/registration-core.js:2674-2681; e2e/catalog/exec/t1/s01-blocks.catalog.ts:473-489"
+    }
+  ],
+  "scopeNotes": [
+    {
+      "owner": "mc-sim projectile owner",
+      "evidence": "mx-gameplay@0.24.0:dist/stages/gameplay-owner-registrations.js:312-315; dist/stages/entities-stage.js:624-666; dist/stages/interactions-stage.js:1105-1156; mc-sim@0.20.1:dist/application/projectile-service.js:135-179",
+      "limit": "The traced projectile registration paths do not close creation paths through other owners."
+    },
+    {
+      "owner": "mc-sim generic entity owner",
+      "evidence": "mc-sim@0.20.1:dist/domain/entity-types.js:18-27; dist/domain/entity-operations.js:13-25; dist/application/entity-manager.js:120-128; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:6226-6244",
+      "limit": "The generic manager accepts caller-supplied kinds; absence from a spawn table or one owner alone does not prove that all game entry paths are absent."
     }
   ]
 }
