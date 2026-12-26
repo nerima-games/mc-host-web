@@ -317,8 +317,8 @@ export type MultiplayerClientContext = {
     readonly ticksTotal: () => number
     readonly world: Pick<OwnerBackedWorld, 'inventory' | 'vitals'>
     readonly updatePlayerStorage: UpdatePlayerStorage
-    /** How many items the player's inventory slot holds, 0 when it is empty. */
-    readonly playerSlotCount: (slot: number) => number
+    /** The stack in the player's inventory slot, undefined when it is empty. */
+    readonly playerSlotStack: (slot: number) => Readonly<{ item: string; count: number }> | undefined
     readonly gameplayState: GameplayFrameState
     /** The gameplay owners' commit services; server deltas for owner state are committed through them. */
     readonly gameplayCommit: GameplayCommitServices
@@ -911,7 +911,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let pendingInventoryRetry: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action'] | null = null
   let pendingVillagerTradeCommand: CommandId | null = null
   let queuedHotbarSelection: number | null = null
-  type ItemThrow = { readonly slot: number; readonly request: DropRequest }
+  /** `item` is what the slot held when the player asked for the throw. */
+  type ItemThrow = { readonly slot: number; readonly item: string; readonly request: DropRequest }
   let queuedItemThrows: ReadonlyArray<ItemThrow> = []
   /** The throw behind the latest inventory command, or null when that command was not a queued throw. */
   let sentItemThrow: ItemThrow | null = null
@@ -1215,11 +1216,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       const [next, ...remaining] = queuedItemThrows
       if (next === undefined) return
       queuedItemThrows = remaining
-      const held = clientContext.services.playerSlotCount(next.slot)
-      if (held === 0) continue
+      const held = clientContext.services.playerSlotStack(next.slot)
+      if (held?.item !== next.item) continue
       if (sendInventoryCommand({
         _tag: 'drop-item',
-        count: next.request === 'stack' ? held : 1,
+        count: next.request === 'stack' ? held.count : 1,
         destination: 'world',
         source: next.slot,
       })) sentItemThrow = next
@@ -1237,8 +1238,17 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       || !clientContext.state.multiplayerHandshakeComplete
       || clientContext.state.multiplayerClosed
     ) return
-    queuedItemThrows = [...queuedItemThrows, { slot, request }]
+    const item = clientContext.services.playerSlotStack(slot)?.item
+    if (item === undefined) return
+    queuedItemThrows = [...queuedItemThrows, { slot, item, request }]
     flushQueuedItemThrows()
+  }
+
+  /** Drops the waiting throws whose item an applied command took out of its slot. */
+  const forgetThrowsOfMovedItems = (action: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action']): void => {
+    if (action._tag !== 'swap-items' && action._tag !== 'equip-item') return
+    const moved = action._tag === 'swap-items' ? [action.source, action.destination] : [action.source]
+    queuedItemThrows = queuedItemThrows.filter(({ slot }) => !moved.includes(slot))
   }
 
   const replayPendingInventoryCommand = (): void => {
@@ -2028,6 +2038,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             && pendingInventoryCommand.acceptedRevision !== null
             && message.revision >= pendingInventoryCommand.acceptedRevision
           ) {
+            forgetThrowsOfMovedItems(pendingInventoryCommand.action)
             pendingInventoryCommand = null
             clientContext.callbacks.slotCommandSettled('inventory', true)
             flushQueuedInventoryCommands()

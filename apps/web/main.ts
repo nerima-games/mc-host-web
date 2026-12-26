@@ -202,7 +202,7 @@ import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa
 import { makeRedstoneNamespace } from './qa-redstone'
 import { makeHitFeedbackNamespace } from './qa-hit-feedback'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
-import { createPlayerSlotCount, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
+import { createPlayerSlotStack, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
 import { createHostAchievements } from './entrypoints/host-achievements'
 import { createHostLevelUps } from './entrypoints/host-level-ups'
@@ -1299,7 +1299,7 @@ const bootGame = async (
       ticksTotal: () => hostFrame.ticksTotal.get(),
       world,
       updatePlayerStorage,
-      playerSlotCount: createPlayerSlotCount(world.inventory),
+      playerSlotStack: createPlayerSlotStack(world.inventory),
       gameplayState,
       gameplayCommit,
       playerApi,
