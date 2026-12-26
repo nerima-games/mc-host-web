@@ -77,6 +77,7 @@ export type H5bPostFrameContext = {
     readonly blockBreakCounters: MutableState<import('../mining-completion').BlockBreakCounters>
     readonly environmentalContactDamageState: MutableState<import('@nerima-games/mx-gameplay').EnvironmentalContactDamageState>
     readonly voidDamageState: MutableState<import('@nerima-games/mx-gameplay').VoidDamageState>
+    readonly suffocationDamageState: MutableState<import('@nerima-games/mx-gameplay').SuffocationDamageState>
     readonly witherRuntimeState: MutableState<ReturnType<typeof import('@nerima-games/mc-server/shared').restoreWitherRuntime>>
     readonly projectileRuntimeState: MutableState<ReturnType<typeof import('../projectile-runtime').initialProjectileRuntimeState>>
     readonly eyeOfEnderRuntimeState: MutableState<ReturnType<typeof import('../eye-of-ender-runtime').initialEyeOfEnderRuntimeState>>
@@ -174,6 +175,9 @@ export type H5bPostFrameContext = {
   readonly environmentalContactsForPose: (
     pose: Readonly<{ readonly feetPosition: Readonly<{ readonly x: number; readonly y: number; readonly z: number }> }>,
   ) => ReadonlyArray<import('@nerima-games/mx-gameplay').EnvironmentalContact>
+  readonly eyeBlocksForPose: (
+    pose: Readonly<{ readonly feetPosition: Readonly<{ readonly x: number; readonly y: number; readonly z: number }> }>,
+  ) => ReadonlyArray<import('@nerima-games/mc-kernel').BlockId>
   readonly isGameplayBlockSolid: ReturnType<typeof import('@nerima-games/mx-gameplay').solidityFromStore>
   readonly applyWorldExplosion: (
     center: Readonly<{ readonly x: number; readonly y: number; readonly z: number }>,

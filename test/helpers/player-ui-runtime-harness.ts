@@ -315,6 +315,7 @@ export const createPlayerUiRuntimeHarness = (
     },
     getPlayerDimension: () => Effect.succeed('overworld'),
     restorePlayerForDimension: () => Effect.succeed(undefined),
+    respawnFeetPosition: () => Result.succeed(position(PositionAxis(0), PositionAxis(64), PositionAxis(0))),
     notify: () => {},
     getOrCreateDimensionChunkContext: (() => ({})) as unknown as HarnessContext['getOrCreateDimensionChunkContext'],
     getPlayerPose: () => Effect.succeed({

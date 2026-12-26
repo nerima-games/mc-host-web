@@ -30,6 +30,7 @@ import { createHostNetworkVehicles } from '../apps/web/entrypoints/host-network-
 import { EntityId as NetworkEntityId, PlayerId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { REDSTONE_LAMP_LOG_LIMIT, runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
+import { suffocationAt } from './helpers/suffocation'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { type ChunkStreamingFailure, type DimensionChunkContext } from '../apps/web/chunk-streaming'
@@ -988,8 +989,39 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  const hoverWithOpenAirAhead = (harness: Harness) => {
+    for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+    Effect.runSync(harness.world.player.restore({
+      feetPosition: position(PositionAxis(8.5), PositionAxis(200), PositionAxis(14.5)),
+      yawRadians: AngleRadians(0),
+      pitchRadians: AngleRadians(0),
+    }, 'overworld'))
+    Effect.runSync(harness.syncPlayerOwner())
+  }
+
+  it('puts the thrower of a pearl in front of the wall it hits, clear of suffocation', async () => {
+    await withHarness({ useTriggered: true, selectedItem: 'ender_pearl' }, (harness) => {
+      hoverWithOpenAirAhead(harness)
+      const { chunkStore } = harness.world
+      for (const x of [7, 8, 9]) {
+        for (const y of [200, 201, 202]) {
+          Effect.runSync(chunkStore.setBlock(blockPosition(x, y, 11), Option.getOrThrow(blockIdOf('stone'))))
+        }
+      }
+
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      Effect.runSync(harness.runInteractions())
+
+      const { feetPosition } = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_OWNER_ID, PlayerServiceSnapshotSchema)).state.pose
+      expect(feetPosition.z).toBeGreaterThanOrEqual(12.3 - 1e-9)
+      expect(feetPosition.z).toBeLessThan(12.45)
+      expect(suffocationAt(chunkStore, feetPosition)).toEqual([])
+    })
+  })
+
   it('settles a pearl consumption, displacement, and damage once', async () => {
     await withHarness({ useTriggered: true, selectedItem: 'ender_pearl' }, (harness) => {
+      hoverWithOpenAirAhead(harness)
       const playerBefore = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_OWNER_ID, PlayerServiceSnapshotSchema))
       const vitalsBefore = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_VITALS_OWNER_ID, gameplay.ExperienceOrbVitalsOwnerSnapshotSchema))
       const revision = Effect.runSync(harness.coordinator.revision)
