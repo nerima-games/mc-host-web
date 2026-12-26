@@ -74,7 +74,7 @@ import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './
 import { createSessionHref, keepMultiplayerQuery, sessionHref, type SessionRoute } from './session-navigation'
 import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
-import { storageScheduler } from './storage-scheduler'
+import { runStorage } from './entrypoints/host-storage-runner'
 import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
 
 type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean; interaction: InteractionView }>
@@ -232,8 +232,6 @@ export const makePlatformAdapters = async (deps: {
       scope,
     ),
   )
-  const runStorage = <A, E>(effect: Effect.Effect<A, E, never>): Promise<A> =>
-    Effect.runPromise(effect, { scheduler: storageScheduler })
   const { settings: playerSettings, failure: playerSettingsLoadFailure } = await runStorage(
     Effect.provide(loadPlayerSettingsForSession(), storageContext),
   )
