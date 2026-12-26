@@ -459,7 +459,7 @@
     {
       "kind": "egg",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
     },
     {
       "kind": "ender_pearl",
@@ -480,7 +480,7 @@
     {
       "kind": "firework_rocket",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
     },
     {
       "kind": "fishing_bobber",
@@ -513,7 +513,7 @@
     {
       "kind": "snowball",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
     },
     {
       "kind": "spectral_arrow",
@@ -523,7 +523,7 @@
     {
       "kind": "trident",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
     },
     {
       "kind": "wind_charge",
