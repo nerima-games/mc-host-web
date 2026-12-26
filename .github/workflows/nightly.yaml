@@ -1,93 +1,13 @@
 name: Nightly
-
-# Dispatch-only copy: it has no job that publishes a status.
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
   packages: read
-
-concurrency:
-  group: nightly-probe-${{ github.run_id }}
-  cancel-in-progress: false
-
 jobs:
-  bat-before:
+  webkit-observation:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: BAT_SOUTH=7 pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 --grep "X-05 bat hit by every weapon with no enchantment" e2e/catalog/exec/s05b-melee.catalog.ts
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-bat-before
-          path: test-results/
-          retention-days: 7
-  bat:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 --grep "X-05 bat" e2e/catalog/exec/s05b-melee.catalog.ts
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-bat
-          path: test-results/
-          retention-days: 7
-  mining:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 --trace=on --repeat-each=10 --grep "mining. (poppy|red_mushroom) |efficiency 4. (dirt|sand) " e2e/catalog/exec/s02a.catalog.ts
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-mining
-          path: test-results/
-          retention-days: 7
-  pause:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -102,36 +22,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-real-input --project=webkit-webgl --project=chromium-real-input --project=chromium-webgl --repeat-each=3 --grep "after the pointer is released|is measured where the driver has the timer|the F3 screen follows the player" e2e/ux/ux-04-pause-log.e2e.ts e2e/shader-probe.e2e.ts e2e/debug-overlay.e2e.ts
-        env:
-          PLAYWRIGHT_USE_SWIFTSHADER: "1"
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-webgl --project=webkit-debug --project=chromium-webgl --project=chromium-debug --repeat-each=2 --grep "the F3 screen follows the player|a player standing still sees the line|outlines the block under the crosshair|the cracks grow while the block" e2e/debug-overlay.e2e.ts e2e/arrow-tracer.debug.ts e2e/audit/RN4-block-outline.e2e.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-pause
-          path: test-results/
-          retention-days: 7
-  random-play:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: S16_DURATION_MS=7200000 pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 e2e/catalog/exec/s16-random-play.catalog.ts
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-random-play
+          name: webkit-observation
           path: test-results/
           retention-days: 7

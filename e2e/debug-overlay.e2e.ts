@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test'
 import { test } from './catalog/cases/measured'
+import { observeBoot } from './helpers/boot-observation'
 import { startGameSession } from './helpers/session'
 import { observeAt, startWorld } from './helpers/world'
 
@@ -18,6 +19,7 @@ test('shows live debug information after F3', async ({ page }) => {
 test('the F3 screen follows the player to another chunk and biome, and closes again', {
   tag: ['@ledger:ux/f3-overlay'],
 }, async ({ page }) => {
+  await observeBoot(page)
   await startWorld(page, `f3-${crypto.randomUUID()}`)
   const overlay = page.locator('[data-mx-ui="debug-overlay"]')
   await expect(overlay).toBeHidden()

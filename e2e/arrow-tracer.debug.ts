@@ -56,13 +56,17 @@ const countLinePixels = (page: Page, withTracer: Buffer, without: Buffer): Promi
     }
     const [live, gone] = [await decode(first!), await decode(second!)]
     let pixels = 0
+    let changed = 0
     for (let offset = 0; offset < live.data.length; offset += 4) {
       if (isLine(live, offset) && !isLine(gone, offset)) pixels += 1
+      if ([0, 1, 2].some((channel) => Math.abs(live.data[offset + channel]! - gone.data[offset + channel]!) >= 24)) changed += 1
     }
+    console.log(`ARROW_OBSERVATION ${JSON.stringify({ pixels, changed, width: live.width, height: live.height })}`)
     return pixels
   }, [withTracer.toString('base64'), without.toString('base64')])
 
 test('a player standing still sees the line of the arrow they shot', { tag: '@ledger:combat/hit-feedback' }, async ({ page }) => {
+  page.on('console', (message) => { if (message.text().startsWith('ARROW_OBSERVATION ')) console.log(message.text()) })
   await startWorld(page)
   await callQa(page, 'gameplay.seedBowProjectileEncounter')
   await waitForSimulationProgress(
@@ -84,6 +88,7 @@ test('a player standing still sees the line of the arrow they shot', { tag: '@le
     frozen = await watched
   }
   expect(frozen, 'no arrow left a tracer on a drawn frame').toBe(true)
+  console.log(`ARROW_STATE ${JSON.stringify(await callQa<HitFeedbackSnapshot>(page, 'hitFeedback.snapshot'))}`)
   expect(await poseOf(page)).toEqual(stance)
   const withTracer = await captureWorld(page)
 

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { PNG } from 'pngjs'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
+import { observeBoot } from '../helpers/boot-observation'
 import { callQa } from '../helpers/qa'
 import { startGameSession } from '../helpers/session'
 import { recordStateChanges, setBlock, startWorld, stateChangesOf, travel } from '../helpers/world'
@@ -31,6 +32,13 @@ const countPixels = (image: PNG, matches: (offset: number) => boolean): number =
 const outlinePixels = (image: PNG): number => countPixels(image, (offset) =>
   OUTLINE.every((level, channel) => Math.abs(image.data[offset + channel]! - level) <= 12))
 
+const observedOutline = async (page: Page): Promise<number> => {
+  const image = await faceOf(page)
+  const count = outlinePixels(image)
+  console.log(`OUTLINE_OBSERVATION ${JSON.stringify({ count, width: image.width, height: image.height, crack: await page.locator('#game-canvas').getAttribute('data-crack-stage') })}`)
+  return count
+}
+
 /** Stands the player above the terrain, 1.5 blocks in front of one block. */
 const faceBlock = async (page: Page, block: string): Promise<{ readonly look: (yawRadians: number) => Promise<void> }> => {
   const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
@@ -47,10 +55,11 @@ const faceBlock = async (page: Page, block: string): Promise<{ readonly look: (y
 test.use({ baseURL: E2E_DEBUG_BASE_URL })
 
 test('outlines the block under the crosshair and nothing else', { tag: '@audit:RN4/block-outline' }, async ({ page }, testInfo) => {
+  await observeBoot(page)
   await startWorld(page, `outline-${crypto.randomUUID()}`)
   const { look } = await faceBlock(page, 'end_stone')
 
-  await expect.poll(async () => outlinePixels(await faceOf(page)), { message: 'the four edges of the face are drawn' })
+  await expect.poll(async () => observedOutline(page), { message: 'the four edges of the face are drawn' })
     .toBeGreaterThan(EDGE_PIXELS * 2)
   await testInfo.attach('aimed', { body: await page.screenshot(), contentType: 'image/png' })
 
@@ -62,11 +71,12 @@ test('outlines the block under the crosshair and nothing else', { tag: '@audit:R
 })
 
 test('the cracks grow while the block is mined and leave when the mining stops', { tag: '@audit:RN4/break-cracks' }, async ({ page }, testInfo) => {
+  await observeBoot(page)
   await startGameSession(page, `cracks-${crypto.randomUUID()}`)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await faceBlock(page, 'end_stone')
   const canvas = page.locator('#game-canvas')
-  await expect.poll(async () => outlinePixels(await faceOf(page))).toBeGreaterThan(EDGE_PIXELS * 2)
+  await expect.poll(async () => observedOutline(page)).toBeGreaterThan(EDGE_PIXELS * 2)
   await expect(canvas).toHaveAttribute('data-crack-stage', '0')
   const whole = await faceOf(page)
   const crackPixels = (image: PNG): number => countPixels(image, (offset) => {
@@ -94,6 +104,7 @@ test('the cracks grow while the block is mined and leave when the mining stops',
       const picture = await page.screenshot({ clip: FACE })
       const stage = await stageOf()
       const pixels = crackPixels(PNG.sync.read(picture))
+      console.log(`CRACK_OBSERVATION ${JSON.stringify({ goal, stage, pixels })}`)
       await testInfo.attach(`stage ${String(stage)}`, { body: picture, contentType: 'image/png' })
       expect(pixels, `more cracks at stage ${String(stage)} than at stage ${String(earlier.stage)}`).toBeGreaterThan(earlier.pixels)
       earlier = { stage, pixels }
