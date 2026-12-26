@@ -140,6 +140,7 @@ describe('player inventory runtime', () => {
       updatePlayerStorage: () => Result.succeed(undefined),
       getPlayerDimension: () => Effect.succeed('overworld'),
       restorePlayerForDimension: () => Effect.succeed(undefined),
+      respawnFeetPosition: () => Result.succeed(position(PositionAxis(0), PositionAxis(64), PositionAxis(0))),
       notify: () => {},
       getOrCreateDimensionChunkContext: (() => ({})) as unknown as PlayerUiRuntimeContext['getOrCreateDimensionChunkContext'],
       getPlayerPose: () => Effect.succeed({

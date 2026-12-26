@@ -156,6 +156,7 @@ import {
   getSpyglassUse,
   setUseHeld,
   INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE,
+  INITIAL_SUFFOCATION_DAMAGE_STATE,
   INITIAL_VOID_DAMAGE_STATE,
   makeGameplayFrameStateForOwner,
   isDroppedItemBehaviour,
@@ -211,7 +212,7 @@ import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-
 import { createHostStartup } from './entrypoints/host-startup-errors'
 import { createHostQuit } from './entrypoints/host-quit'
 import type { HostStorage } from './host-storage'
-import { createHostRespawn } from './entrypoints/host-respawn'
+import { createHostRespawn, respawnFeetPosition } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
 import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHostTouchControls, installHostTouchLook, resetHostPrimaryAttack } from './entrypoints/host-input'
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createHostLevelOfDetail, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
@@ -1043,6 +1044,7 @@ const bootGame = async (
   const simState = await Effect.runPromise(makeSimFrameState)
   let environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
   let voidDamageState = INITIAL_VOID_DAMAGE_STATE
+  let suffocationDamageState = INITIAL_SUFFOCATION_DAMAGE_STATE
   let simulationElapsedSecs = 0
   const { isGameplayBlockSolid, simPhysicsConfig } = createHostPhysics(currentChunkStore, {
     stepHeight: PLAYER_STEP_HEIGHT_M,
@@ -1050,12 +1052,13 @@ const bootGame = async (
     jumpSpeed: JUMP_SPEED_M_PER_S,
     openBelowWorld: multiplayerConnection.multiplayer === undefined,
   })
-  const { isStandingOnCell, environmentalContactCellsForPose, environmentalContactsForPose } =
+  const { isStandingOnCell, environmentalContactCellsForPose, environmentalContactsForPose, eyeBlocksForPose } =
     createHostEnvironmentalContacts(currentChunkStore)
   const resetSimState = (physicsEnabled: boolean): void => resetHostSimState({
     resetBowUse,
     resetEnvironmentalContactDamage: () => { environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE },
     resetVoidDamage: () => { voidDamageState = INITIAL_VOID_DAMAGE_STATE },
+    resetSuffocationDamage: () => { suffocationDamageState = INITIAL_SUFFOCATION_DAMAGE_STATE },
     pendingMiningToolDamage,
     pendingBlockBreakConfirmations,
     simState,
@@ -1595,6 +1598,12 @@ const bootGame = async (
     getPlayerPose: () => playerApi.pose,
     getPlayerDimension: () => playerApi.dimension,
     restorePlayerForDimension: (pose, dimension) => playerApi.restore(pose, dimension),
+    respawnFeetPosition: () => respawnFeetPosition({
+      respawnLocation: hostSleep.respawnLocation,
+      getDimension: getOrCreateDimensionChunkContext,
+      initialSpawnPose,
+      initialSpawnDimension,
+    }),
     notify: notifications.push,
     getOrCreateDimensionChunkContext,
     readBlockAt: (position) => readHostBlockAt(currentChunkStore, position),
@@ -2296,6 +2305,7 @@ const bootGame = async (
           (value) => { environmentalContactDamageState = value },
         ),
         voidDamageState: mutableState(() => voidDamageState, (value) => { voidDamageState = value }),
+        suffocationDamageState: mutableState(() => suffocationDamageState, (value) => { suffocationDamageState = value }),
         bowUseState: mutableState(() => bowUseState, (value) => { bowUseState = value }),
         footstepRuntimeState: mutableState(() => footstepRuntimeState, (value) => { footstepRuntimeState = value }),
         nextMeleeAttackRequestId: mutableState(() => nextMeleeAttackRequestId, (value) => { nextMeleeAttackRequestId = value }),
@@ -2336,6 +2346,7 @@ const bootGame = async (
       isStandingOnCell,
       pressurePlateOccupancy,
       environmentalContactsForPose,
+      eyeBlocksForPose,
       isGameplayBlockSolid,
       applyWorldExplosion,
       resetBowUse,

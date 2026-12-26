@@ -167,7 +167,7 @@ type FailureOf<R> = R extends Result.Result<unknown, infer E> ? E : never
 type BlockTargetFailure = FailureOf<ReturnType<typeof targetBlockFromPlayerPose>>
 type ChunkLoadFailure = Effect.Error<ReturnType<DimensionChunkContext['chunkStore']['load']>>
 type WorldWriteFailure = Effect.Error<ReturnType<WorldWritePort['Service']['applyBatch']>>
-export type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError
+export type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError | BlockRegistryResolutionFailure
 type BlockReadingFailure = Brand.BrandError | BlockRegistryResolutionFailure
 type TargetedBlockFailure = BlockTargetFailure | CoordinateConversionFailure | OwnerBackedPlayerSyncError
 type BucketTargetFailure = TargetedBlockFailure | BlockStateCodecFailure
@@ -206,7 +206,6 @@ const blockCellOf = (
   )
 })
 
-const OVERWORLD_RETURN_POSITION = position(PositionAxis(0.5), PositionAxis(80), PositionAxis(0.5))
 // On the arrival platform, clear of the exit portal that fills its middle after the dragon dies.
 const BESIDE_EXIT_PORTAL_POSITION = position(PositionAxis(2.5), PositionAxis(65), PositionAxis(0.5))
 const isExitPortalCell = (cell: BlockPosition): boolean => Math.abs(cell.x) <= 1 && Math.abs(cell.z) <= 1
@@ -305,6 +304,7 @@ export type PlayerUiRuntimeContext = {
     pose: Parameters<typeof targetBlockFromPlayerPose>[0],
     dimension: Dimension,
   ) => Effect.Effect<void, OwnerBackedPlayerWriteError>
+  readonly respawnFeetPosition: () => Result.Result<Position, BlockRegistryResolutionFailure>
   readonly notify: HostNotifications['push']
   readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => DimensionChunkContext
   readonly readBlockAt: (position: BlockPosition) => Effect.Effect<BlockReading>
@@ -995,9 +995,10 @@ export const createPlayerUiRuntime = (
       'end',
     )
   })
-  const returnToOverworld = (): Effect.Effect<void, OwnerBackedPlayerWriteError> => Effect.gen(function* () {
+  const returnToOverworld = (): Effect.Effect<void, OwnerBackedPlayerWriteError | BlockRegistryResolutionFailure> => Effect.gen(function* () {
     const pose = yield* context.getPlayerPose()
-    yield* context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld')
+    const feetPosition = yield* Effect.fromResult(context.respawnFeetPosition())
+    yield* context.restorePlayerForDimension({ ...pose, feetPosition }, 'overworld')
   })
   const settleEndTravel = (dimension: Dimension): void => {
     context.alignActiveDimension(dimension)
