@@ -56,13 +56,19 @@ export const decodeHostDimensionIds = async (
 }
 
 export const streamInitialHostChunks = async (
-  stream: Effect.Effect<void, unknown>,
+  stream: () => Effect.Effect<{ readonly done: number }, unknown>,
   failBoot: HostBootFailure,
+  progress: (done: number) => void,
+  yieldFrame: () => Promise<void>,
 ): Promise<boolean> => {
-  const result = await Effect.runPromiseExit(stream)
-  if (Exit.isFailure(result)) {
-    failBoot('initial chunk streaming failed', Cause.squash(result.cause))
-    return false
+  for (let index = 0; index < 9; index += 1) {
+    const result = await Effect.runPromiseExit(stream())
+    if (Exit.isFailure(result)) {
+      failBoot('initial chunk streaming failed', Cause.squash(result.cause))
+      return false
+    }
+    progress(result.value.done)
+    await yieldFrame()
   }
   return true
 }

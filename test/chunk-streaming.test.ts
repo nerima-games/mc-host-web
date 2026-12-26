@@ -76,6 +76,12 @@ const chunkContext = (events: Array<string>): ChunkStreamingContext => ({
 })
 
 describe('chunk streaming', () => {
+  it('orders columns by distance and then coordinates', () => {
+    expect(desiredChunksAround(1, 0, 0).map(chunkKeyOf)).toEqual([
+      '0,0', '-1,0', '0,-1', '0,1', '1,0', '-1,-1', '-1,1', '1,-1', '1,1',
+    ])
+  })
+
   it('applies radius changes independently across dimensions', async () => {
     const events: string[] = []
     let radius = 0
@@ -138,6 +144,31 @@ describe('chunk streaming', () => {
     expect(context.streamLoaded.size).toBe(9)
   })
 
+  it('loads the immediate neighbourhood before limiting distant columns to four per frame', async () => {
+    const context = chunkContext([])
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => 16,
+      activeSeed: 71,
+      loadChunk: (current, coord) => Effect.asVoid(current.chunkStore.load(coord)),
+      canvas: { setAttribute: () => {} },
+      coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
+        world: WorldId('chunk-frame-limit'), owners: gameplayOwnerRegistrations(),
+      })),
+      villagerResidents: new Map(),
+      saveCoordinator: { retainChunk: () => {} },
+      getMarkSessionDirty: () => () => {}, markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0, setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0, setChunksDropped: () => {},
+    })
+    await Effect.runPromise(streaming.streamAround(context, 0, 0, undefined, 1))
+    expect(context.streamLoaded.size).toBe(9)
+    for (let frame = 0; frame < 3; frame += 1) {
+      const before = context.streamLoaded.size
+      await Effect.runPromise(streaming.streamAround(context, 0, 0, 4))
+      expect(context.streamLoaded.size - before).toBe(4)
+    }
+  })
+
   it('counts and notifies partial publication once when a later chunk fails and is retried', async () => {
     const owner = await Effect.runPromise(makeWorldCommitCoordinator({
       world: WorldId('chunk-streaming-partial-retry'),
@@ -176,7 +207,7 @@ describe('chunk streaming', () => {
     expect(await Effect.runPromise(Effect.result(
       streaming.streamAround(context, -272, 720),
     ))).toEqual(Result.fail(failure))
-    expect([...context.streamLoaded]).toEqual(['0,0', '-18,44'])
+    expect([...context.streamLoaded]).toEqual(['0,0', '-17,45'])
     expect(counters).toEqual({ streamed: 1, dropped: 0 })
     expect(events.filter((event) => event === 'redstone-dirty')).toHaveLength(1)
     expect(events.filter((event) => event.startsWith('unload:'))).toEqual([])
@@ -188,7 +219,7 @@ describe('chunk streaming', () => {
     expect(context.streamLoaded.has('0,0')).toBe(false)
     expect(counters).toEqual({ streamed: 9, dropped: 1 })
     // The published chunk is not loaded again; the failed one is loaded on both attempts.
-    expect(events.filter((event) => event === 'load:-18,44')).toHaveLength(1)
+    expect(events.filter((event) => event === 'load:-17,45')).toHaveLength(1)
     expect(events.filter((event) => event === 'load:-18,45')).toHaveLength(2)
     expect(events.filter((event) => event.startsWith('load:'))).toHaveLength(10)
     expect(events.filter((event) => event === 'unload:0,0')).toHaveLength(1)
@@ -436,17 +467,17 @@ describe('chunk streaming', () => {
     expect(counters).toEqual({ streamed: 1, dropped: 1 })
   })
 
-  it('preserves the row-major order of chunks around a position', () => {
-    expect(desiredChunksAround(1, 0, 0)).toEqual([
-      { cx: -1, cz: -1 },
-      { cx: -1, cz: 0 },
+  it('orders columns around negative positions by distance and coordinates', () => {
+    expect(desiredChunksAround(1, -0.1, 16)).toEqual([
       { cx: -1, cz: 1 },
-      { cx: 0, cz: -1 },
-      { cx: 0, cz: 0 },
+      { cx: -2, cz: 1 },
+      { cx: -1, cz: 0 },
+      { cx: -1, cz: 2 },
       { cx: 0, cz: 1 },
-      { cx: 1, cz: -1 },
-      { cx: 1, cz: 0 },
-      { cx: 1, cz: 1 },
+      { cx: -2, cz: 0 },
+      { cx: -2, cz: 2 },
+      { cx: 0, cz: 0 },
+      { cx: 0, cz: 2 },
     ])
   })
 
