@@ -44,7 +44,7 @@ type Snapshot = {
   readonly containerStorage: unknown
   /** Every item a mob has dropped since the page was opened or the player last respawned. */
   readonly mobDrops: ReadonlyArray<{ readonly item: string; readonly count: number }>
-  readonly entities: ReadonlyArray<{ readonly kind?: string; readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
+  readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
 }
 
 type Terrain = {
@@ -316,6 +316,7 @@ type Dug = { readonly column: string; readonly block: string; readonly before: s
 
 /** A press that starts on a mob digs nothing, so short ones come first; the long ones are for stone. */
 const DIG_PRESS_SECONDS = [2, 2, 2, 8, 8, 8]
+const DIG_LOOK_SECONDS = 0.25
 
 /** Digs one block with real input and tells how its column was before. */
 const digNearby = async (page: Page, land: Position | undefined): Promise<Dug | undefined> => {
@@ -332,9 +333,9 @@ const digNearby = async (page: Page, land: Position | undefined): Promise<Dug | 
     let changed = false
     await page.mouse.down()
     try {
-      for (let held = 0; held < press && !changed; held += 1) {
-        await page.waitForTimeout(1_000)
-        seconds += 1
+      for (let held = 0; held < press && !changed; held += DIG_LOOK_SECONDS) {
+        await page.waitForTimeout(DIG_LOOK_SECONDS * 1_000)
+        seconds += DIG_LOOK_SECONDS
         // Sand or water that moves changes the column too: only the chosen block counts.
         changed = blockAt(await nearbyRuns(page), cellOf(centre)) !== block
       }
@@ -347,41 +348,31 @@ const digNearby = async (page: Page, land: Position | undefined): Promise<Dug | 
   return dug
 }
 
-const HOSTILE: ReadonlySet<string> = new Set(['creeper', 'drowned', 'skeleton', 'spider', 'witch', 'zombie', 'zombie_villager'])
-const SAFE_DISTANCE = 12
-const STRIDE_MS = 800
-
-/**
- * Walks away from the monsters nearby, which is faster than any that chase on foot, for at most
- * `strides`. At night they gather where the player respawns and kill within seconds.
- */
-const leaveMonsters = async (page: Page, strides: number): Promise<void> => {
-  let turn = 0
-  let last: Position | undefined
-  try {
-    for (let stride = 0; stride < strides; stride += 1) {
-      const { pose: { feetPosition: here }, entities, dead } = await observe<Snapshot>(page, 'gameplay.snapshot')
-      const near = entities.filter(({ kind, feetPosition }) => kind !== undefined && HOSTILE.has(kind) && horizontalDistance(here, feetPosition) < SAFE_DISTANCE)
-      if (dead || near.length === 0) return
-      // A bank or a wall stops the way straight ahead: go on along it.
-      if (last !== undefined && horizontalDistance(last, here) < 0.5) turn += Math.PI / 2
-      last = here
-      const away = near.reduce((sum, { feetPosition: { x, z } }) => {
-        const weight = 1 / Math.max(0.01, (here.x - x) ** 2 + (here.z - z) ** 2)
-        return { x: sum.x + (here.x - x) * weight, z: sum.z + (here.z - z) * weight }
-      }, { x: 0, z: 0 })
-      await lookAt(page, anglesTo(here, { x: here.x + away.x, y: here.y, z: here.z + away.z }).yaw + turn, 0)
-      await page.keyboard.down('KeyW')
-      await page.keyboard.down('Space')
-      await page.waitForTimeout(STRIDE_MS)
-    }
-  } finally {
-    await page.keyboard.up('Space')
-    await page.keyboard.up('KeyW')
-  }
-}
+/** At night the monsters gather where the player respawns, so a save can take several lives. */
+const SAVE_ATTEMPTS = 10
 
 const isDead = async (page: Page): Promise<boolean> => (await observe<Snapshot>(page, 'gameplay.snapshot')).dead
+
+const PICKUP_REACH = 2
+const PICKUP_LOOKS = 30
+/** A drop appears some frames after its block is gone. */
+const FIRST_LOOKS = 5
+
+/**
+ * Waits until nothing lies within reach any more, for at most three seconds: a drop picked up only
+ * after the save would look like a change made by the reload. At night every second counts.
+ */
+const pickUp = async (page: Page): Promise<void> => {
+  for (let look = 0; look < PICKUP_LOOKS; look += 1) {
+    await page.waitForTimeout(100)
+    const snapshot = await observe<Snapshot>(page, 'gameplay.snapshot')
+    const lying = snapshot.entities.some(({ item, feetPosition: { x, y, z } }) => {
+      const here = snapshot.pose.feetPosition
+      return item !== undefined && Math.hypot(x - here.x, y - here.y, z - here.z) < PICKUP_REACH
+    })
+    if (snapshot.dead || (look >= FIRST_LOOKS && !lying && carried(snapshot).size > 0)) return
+  }
+}
 
 const carries = async (page: Page): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
 
@@ -525,7 +516,6 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     let dug: Dug | undefined
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
-        await leaveMonsters(page, 12)
         const latest = await digNearby(page, digs[0]?.from)
         if (latest === undefined) break
         dugColumns.add(latest.column)
@@ -536,8 +526,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
         if (!(await isDead(page))) throw error
         return { alive: false }
       }
-      // A drop can be picked up only some ticks after it appeared.
-      await page.waitForTimeout(1_000)
+      await pickUp(page)
       if (await isDead(page)) return { alive: false }
       if (!untilCarrying || await carries(page)) break
     }
@@ -548,24 +537,16 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   /** Escape does not pause a dead player, so a death on the way here starts again from the respawn. */
   const pauseAlive = async (): Promise<Dug | undefined> => {
     const paused = async (): Promise<boolean> => await page.locator('body').getAttribute('data-session-paused') === 'true'
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt += 1) {
       await resume(page)
       // Comparing two empty inventories would show nothing about saving.
       const { alive, dug } = await dig(canGather)
       if (!alive) continue
-      await page.waitForTimeout(2_000)
-      try {
-        // Few enough strides to keep the dug column among those read around the player.
-        await leaveMonsters(page, 3)
-      } catch (error) {
-        if (!(await isDead(page))) throw error
-        continue
-      }
       await page.keyboard.press('Escape')
       await expect.poll(async () => await paused() || await isDead(page), 'Escape pauses a living player').toBe(true)
       if (await paused()) return dug
     }
-    throw new Error('the player died before each of three saves')
+    throw new Error(`the player died ${String(SAVE_ATTEMPTS)} times before a save`)
   }
 
   /** Returns the state the next operation is compared with. */
