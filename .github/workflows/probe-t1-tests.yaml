@@ -1,0 +1,137 @@
+name: Probe the X-16 block tests
+
+# Temporary: this branch is never merged.
+on:
+  push:
+    branches: [takeokunn-t1-tests-probe-moving]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: probe-t1-tests-moving
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fire
+            grep: 'faces at .*: fire'
+            options: '--retries=0 --repeat-each=2'
+          - name: moving
+            grep: 'faces at .*: (lava|end_portal|end_gateway|nether_portal)( |$)'
+            options: '--retries=0 --repeat-each=5'
+          - name: five
+            grep: 'faces at noon: (amethyst_cluster|end_rod|potato_crop|redstone_torch|stone_button)( |$)'
+            options: '--retries=0 --repeat-each=2'
+          # Captures in a row, and the picture before and after them is printed.
+          - name: look
+            grep: 'faces at .*: (lava|end_portal|end_gateway|nether_portal)( |$)'
+            options: '--retries=0 --repeat-each=5'
+            file1: e2e/catalog/exec/s02b.catalog.ts
+            edit1: >-
+              s/const picture = await startedPictures\(page, picturesPerSecond, true\)/const picture = await startedPictures(page, picturesPerSecond, false)/ or die; s/if \(await startedPictures\(page, picturesPerSecond, false\) === picture\) return shots/const after = await startedPictures(page, picturesPerSecond, false); console.log(`SEEN \$\{process.pid\} \$\{picture\} \$\{after\}`); return shots/ or die; s/(const flicker = await changedShare\(page, shot, again\))/$1; console.log(`FLICKER \$\{process.pid\} \$\{block\} \$\{light.name\} \$\{face\} \$\{flicker.toFixed(4)\}`)/ or die;
+          # The same with the pictures standing still: no test may fail.
+          - name: look-still
+            grep: 'faces at .*: (lava|end_portal|end_gateway|nether_portal)( |$)'
+            options: '--retries=0 --repeat-each=3'
+            file1: e2e/catalog/exec/s02b.catalog.ts
+            edit1: >-
+              s/const picture = await startedPictures\(page, picturesPerSecond, true\)/const picture = await startedPictures(page, picturesPerSecond, false)/ or die; s/if \(await startedPictures\(page, picturesPerSecond, false\) === picture\) return shots/const after = await startedPictures(page, picturesPerSecond, false); console.log(`SEEN \$\{process.pid\} \$\{picture\} \$\{after\}`); return shots/ or die; s/(const flicker = await changedShare\(page, shot, again\))/$1; console.log(`FLICKER \$\{process.pid\} \$\{block\} \$\{light.name\} \$\{face\} \$\{flicker.toFixed(4)\}`)/ or die;
+            file2: node_modules/@nerima-games/mc-render/dist/domain/chunk-shader.js
+            edit2: >-
+              s/const (LAVA|NETHER_PORTAL|END_PORTAL|END_GATEWAY)_FRAMES_PER_SECOND = 1;/const $1_FRAMES_PER_SECOND = 0;/g == 4 or die;
+          # Another schedule than the one X-16 knows.
+          - name: broken-speed
+            grep: 'faces at .*: (lava|end_portal|end_gateway|nether_portal)( |$)'
+            options: '--retries=0 --repeat-each=3'
+            file1: node_modules/@nerima-games/mc-render/dist/domain/chunk-shader.js
+            edit1: >-
+              s/const (LAVA|NETHER_PORTAL|END_PORTAL|END_GATEWAY)_FRAMES_PER_SECOND = 1;/const $1_FRAMES_PER_SECOND = 13;/g == 4 or die;
+          # Every block flashes.
+          - name: broken-flash
+            grep: 'faces at .*: (lava|end_portal|end_gateway|nether_portal)( |$)'
+            options: '--retries=0 --repeat-each=3'
+            file1: node_modules/@nerima-games/mc-render/dist/domain/chunk-shader.js
+            edit1: >-
+              s/mix\(texel\.rgb \* shade,/mix(texel.rgb * shade * (0.5 + 0.5 * step(0.5, fract(\$\{CHUNK_SHADER_UNIFORMS.time\} * 7.3))),/ or die;
+          # The cluster is not drawn: every face has to count, the listed one too.
+          - name: broken-cluster
+            grep: 'faces at noon: amethyst_cluster'
+            options: '--retries=0 --repeat-each=3'
+            file1: node_modules/@nerima-games/mc-render/dist/domain/chunk-shader.js
+            edit1: >-
+              s/float tile = floor\(vTileIndex \+ 0\.5\);/float tile = floor(vTileIndex + 0.5); if (tile > 129.5 \&\& tile < 132.5) discard;/ or die;
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - name: Break or change the product
+        if: matrix.file1 != ''
+        env:
+          FILE1: ${{ matrix.file1 }}
+          EDIT1: ${{ matrix.edit1 }}
+          FILE2: ${{ matrix.file2 }}
+          EDIT2: ${{ matrix.edit2 }}
+        shell: bash
+        run: |
+          change() {
+            cp --dereference "$1" /tmp/before
+            perl -0pe "$2" /tmp/before > /tmp/after
+            if cmp --silent /tmp/before /tmp/after; then echo "::error::the edit changed nothing"; exit 1; fi
+            rm "$1"
+            cp /tmp/after "$1"
+            diff /tmp/before /tmp/after || true
+          }
+          change "$FILE1" "$EDIT1"
+          if [ -n "$FILE2" ]; then change "$FILE2" "$EDIT2"; fi
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Run
+        env:
+          GREP: ${{ matrix.grep }}
+          OPTIONS: ${{ matrix.options }}
+        shell: bash
+        run: |
+          read -ra options <<< "$OPTIONS"
+          pnpm exec playwright test --config playwright.catalog.config.ts --trace on "${options[@]}" --grep "$GREP"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: probe-${{ matrix.name }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 3
+
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -p tsconfig.test.json --pretty false
