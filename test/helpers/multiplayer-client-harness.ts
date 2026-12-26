@@ -1,3 +1,4 @@
+import { SoundCueId } from '@nerima-games/mc-audio'
 import { createMutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi } from 'vitest'
@@ -279,7 +280,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       resetSimState: (reset) => { calls.resetSimState.push(reset) },
       presentWeather: (state) => { calls.presentWeather.push(state) },
       queueEndAudio: (cue, position) => { calls.queueEndAudio.push({ cue, position }) },
-      playEnchantCueAtPlayer: () => audio.play('enchant', { position: Effect.runSync(world.player.pose).feetPosition }),
+      playEnchantCueAtPlayer: () => audio.play(SoundCueId('enchant'), { position: Effect.runSync(world.player.pose).feetPosition }),
       audio,
       endDragonPosition: () => ({ x: 1, y: 80, z: 2 }),
       craftingStaleRetryLimit: 0,

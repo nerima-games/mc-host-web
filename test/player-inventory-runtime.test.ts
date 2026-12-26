@@ -166,6 +166,7 @@ describe('player inventory runtime', () => {
       sendEndProgressCommand: vi.fn(() => true),
       alignActiveDimension: vi.fn(),
       queueEndAudio: vi.fn(),
+      playEnchantCueAtPlayer: vi.fn(),
       customNames: new Map(),
       audio: { play: vi.fn() },
       getMultiplayer: () => true,
