@@ -3,6 +3,7 @@ import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { decodeRenderEntities, resolveEntityModel } from '@nerima-games/mc-render'
 import { VehicleSchema } from '@nerima-games/mc-sim'
+import { hostileMobSnapshot, STEADY_ENDERMAN } from '@nerima-games/mx-gameplay'
 import { createHostHotDispose } from '../apps/web/entrypoints/host-boot'
 import { ItemDropEntityState, LivingEntityState, PlayerName, PrimedTntEntityState, WorldId } from '@nerima-games/mx-multiplayer'
 import {
@@ -90,6 +91,30 @@ const lifecycleContext = () => {
 }
 
 describe('player session runtime', () => {
+  it('projects acquired enderman anger to the renderer and clears it for pending anger', () => {
+    const behaviour = hostileMobSnapshot(STEADY_ENDERMAN)
+    let stareTicks = 5
+    let synced: ReadonlyArray<unknown> = []
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getLocalEntities: () => [
+        {
+          id: 'enderman:1', kind: 'enderman', feetPosition: point(1, 65, 2),
+          behaviour: { ...behaviour, endermanAnger: { target: 'test:player', stareTicks, ...(stareTicks === 5 ? { expiresAt: 100 } : {}) } },
+        },
+        { id: 'enderman:calm', kind: 'enderman', feetPosition: point(2, 65, 2), behaviour },
+        { id: 'enderman:unknown', kind: 'enderman', feetPosition: point(3, 65, 2) },
+      ],
+      syncEntities: (entities) => Effect.sync(() => { synced = entities }),
+    }))
+    Effect.runSync(runtime.syncRenderedEntities())
+    expect(synced[0]).toMatchObject({ id: 'enderman:1', endermanState: { angry: true } })
+    expect(synced[1]).not.toHaveProperty('endermanState')
+    expect(synced[2]).not.toHaveProperty('endermanState')
+    stareTicks = 4
+    Effect.runSync(runtime.syncRenderedEntities())
+    expect(synced[0]).not.toHaveProperty('endermanState')
+  })
+
   it('preserves entity projections and filters residents, peers, and vehicles by dimension', () => {
     const localPosition = point(1, 65, 2)
     const loadedPositions: Array<unknown> = []

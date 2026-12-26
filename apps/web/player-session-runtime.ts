@@ -16,7 +16,7 @@ import {
   MobAnimationInputSchema,
   type RenderEntity,
 } from '@nerima-games/mc-render'
-import { isDroppedItemBehaviour } from '@nerima-games/mx-gameplay'
+import { isDroppedItemBehaviour, isHostileMobSnapshot } from '@nerima-games/mx-gameplay'
 import type { AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { lightEntities } from './entity-lighting'
 import type { RemotePlayer } from './multiplayer-client'
@@ -178,6 +178,9 @@ export const createPlayerSessionRuntime = (
           kind: catalogRenderKind(entity.kind),
           feetPosition: entity.feetPosition,
           category: entity.kind === 'dropped_item' ? 'item' : 'hostile',
+          ...(entity.kind === 'enderman' && isHostileMobSnapshot(entity.behaviour) && entity.behaviour.endermanAnger?.stareTicks === 5
+            ? { endermanState: { angry: true } }
+            : {}),
           ...(entity.kind === 'dropped_item' && isDroppedItemBehaviour(entity.behaviour)
             ? renderedItem(entity.behaviour.item)
             : {}),
