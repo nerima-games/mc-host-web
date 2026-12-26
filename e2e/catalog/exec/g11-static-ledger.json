@@ -235,7 +235,11 @@
     {
       "kind": "piglin",
       "status": "not-fully-traced",
-      "trace": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129 creates an entity-spawn marker; apps/web/chunk-streaming.ts:141-196 handles overworld villages and mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:25-30 handles fortress spawners. A bastion marker consumer and other creation paths remain untraced."
+      "trace": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129 creates an entity-spawn marker; apps/web/chunk-streaming.ts:141-196 handles overworld villages and mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:25-30 handles fortress spawners. A bastion marker consumer and other creation paths remain untraced.",
+      "routeGapOwner": "mc-host-web / mx-gameplay (candidate; other consumers untraced)",
+      "routeGapInput": "Load a newly generated bastion chunk",
+      "routeGapEvidence": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129; apps/web/structure-markers.ts:90-99; apps/web/chunk-streaming.ts:141-196; mx-gameplay@0.24.0:dist/domain/entities/mob-frame.js:386-392",
+      "routeGap": "Worldgen supplies an entity-spawn marker. The traced host structure loader processes loot chests and the chunk resident path handles village residents; no registration from this marker has been established. Other consumers and creation paths remain untraced; no browser reproduction."
     },
     {
       "kind": "polar_bear",
@@ -352,12 +356,20 @@
     {
       "kind": "piglin_brute",
       "status": "not-fully-traced",
-      "trace": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129 creates an entity-spawn marker; apps/web/chunk-streaming.ts:141-196 handles overworld villages and mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:25-30 handles fortress spawners. A bastion marker consumer and other creation paths remain untraced."
+      "trace": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129 creates an entity-spawn marker; apps/web/chunk-streaming.ts:141-196 handles overworld villages and mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:25-30 handles fortress spawners. A bastion marker consumer and other creation paths remain untraced.",
+      "routeGapOwner": "mc-host-web / mx-gameplay (candidate; other consumers untraced)",
+      "routeGapInput": "Load a newly generated bastion chunk",
+      "routeGapEvidence": "mc-worldgen@0.15.0:dist/domain/bastion-remnant.js:125-129; apps/web/structure-markers.ts:90-99; apps/web/chunk-streaming.ts:141-196; mx-gameplay@0.24.0:dist/domain/entities/mob-frame.js:386-392",
+      "routeGap": "Worldgen supplies an entity-spawn marker. The traced host structure loader processes loot chests and the chunk resident path handles village residents; no registration from this marker has been established. Other consumers and creation paths remain untraced; no browser reproduction."
     },
     {
       "kind": "pillager",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "routeGapOwner": "mc-host-web / mx-gameplay (candidate; other consumers untraced)",
+      "routeGapInput": "Load a newly generated pillager outpost chunk",
+      "routeGapEvidence": "mc-worldgen@0.15.0:dist/domain/pillager-outpost.js:141-146; apps/web/structure-markers.ts:90-99; apps/web/chunk-streaming.ts:141-196; mx-gameplay@0.24.0:dist/domain/entities/mob-frame.js:386-392",
+      "routeGap": "Worldgen supplies an entity-spawn marker. The traced host structure loader processes loot chests and the chunk resident path handles village residents; no registration from this marker has been established. Other consumers and creation paths remain untraced; no browser reproduction."
     },
     {
       "kind": "ravager",
@@ -550,27 +562,52 @@
     {
       "kind": "chest_boat",
       "status": "not-fully-traced",
-      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced.",
+      "routeGapOwner": "mc-host-web / mc-server / mc-sim",
+      "routeGapInput": "Use the standard single-player or multiplayer vehicle item-placement route for this vehicle variant; statically traced, not reproduced in a browser.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:456-488; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82",
+      "routeGap": "The traced vehicle placement and vehicle owner accept only boat and minecart, so this variant has no entry through that owner. Generic entity owners and other routes remain untraced.",
+      "missingGenerationOwner": "mc-sim vehicle owner support for chest_boat"
     },
     {
       "kind": "chest_minecart",
       "status": "not-fully-traced",
-      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced.",
+      "routeGapOwner": "mc-host-web / mc-server / mc-sim",
+      "routeGapInput": "Use the standard single-player or multiplayer vehicle item-placement route for this vehicle variant; statically traced, not reproduced in a browser.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:456-488; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82",
+      "routeGap": "The traced vehicle placement and vehicle owner accept only boat and minecart, so this variant has no entry through that owner. Generic entity owners and other routes remain untraced.",
+      "missingGenerationOwner": "mc-sim vehicle owner support for chest_minecart"
     },
     {
       "kind": "command_block_minecart",
       "status": "not-fully-traced",
-      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced.",
+      "routeGapOwner": "mc-host-web / mc-server / mc-sim",
+      "routeGapInput": "Use the standard single-player or multiplayer vehicle item-placement route for this vehicle variant; statically traced, not reproduced in a browser.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:456-488; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82",
+      "routeGap": "The traced vehicle placement and vehicle owner accept only boat and minecart, so this variant has no entry through that owner. Generic entity owners and other routes remain untraced.",
+      "missingGenerationOwner": "mc-sim vehicle owner support for command_block_minecart"
     },
     {
       "kind": "furnace_minecart",
       "status": "not-fully-traced",
-      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced.",
+      "routeGapOwner": "mc-host-web / mc-server / mc-sim",
+      "routeGapInput": "Use the standard single-player or multiplayer vehicle item-placement route for this vehicle variant; statically traced, not reproduced in a browser.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:456-488; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82",
+      "routeGap": "The traced vehicle placement and vehicle owner accept only boat and minecart, so this variant has no entry through that owner. Generic entity owners and other routes remain untraced.",
+      "missingGenerationOwner": "mc-sim vehicle owner support for furnace_minecart"
     },
     {
       "kind": "hopper_minecart",
       "status": "not-fully-traced",
-      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced.",
+      "routeGapOwner": "mc-host-web / mc-server / mc-sim",
+      "routeGapInput": "Use the standard single-player or multiplayer vehicle item-placement route for this vehicle variant; statically traced, not reproduced in a browser.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:456-488; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82",
+      "routeGap": "The traced vehicle placement and vehicle owner accept only boat and minecart, so this variant has no entry through that owner. Generic entity owners and other routes remain untraced.",
+      "missingGenerationOwner": "mc-sim vehicle owner support for hopper_minecart"
     },
     {
       "kind": "minecart",
@@ -581,12 +618,22 @@
     {
       "kind": "spawner_minecart",
       "status": "not-fully-traced",
-      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced.",
+      "routeGapOwner": "mc-host-web / mc-server / mc-sim",
+      "routeGapInput": "Use the standard single-player or multiplayer vehicle item-placement route for this vehicle variant; statically traced, not reproduced in a browser.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:456-488; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82",
+      "routeGap": "The traced vehicle placement and vehicle owner accept only boat and minecart, so this variant has no entry through that owner. Generic entity owners and other routes remain untraced.",
+      "missingGenerationOwner": "mc-sim vehicle owner support for spawner_minecart"
     },
     {
       "kind": "tnt_minecart",
       "status": "not-fully-traced",
-      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced."
+      "trace": "Single-player apps/web/tick/post-frame-gameplay.ts:456-488 and multiplayer mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924 select only boat or minecart; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95 and dist/domain/vehicle.js:79-82 admit only those types. Generic entity owners and other routes remain untraced.",
+      "routeGapOwner": "mc-host-web / mc-server / mc-sim",
+      "routeGapInput": "Use the standard single-player or multiplayer vehicle item-placement route for this vehicle variant; statically traced, not reproduced in a browser.",
+      "routeGapEvidence": "apps/web/tick/post-frame-gameplay.ts:456-488; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2843-2853,2897-2924; mc-sim@0.20.1:dist/application/vehicle-service.js:93-95; dist/domain/vehicle.js:79-82",
+      "routeGap": "The traced vehicle placement and vehicle owner accept only boat and minecart, so this variant has no entry through that owner. Generic entity owners and other routes remain untraced.",
+      "missingGenerationOwner": "mc-sim vehicle owner support for tnt_minecart"
     },
     {
       "kind": "block_display",
@@ -626,7 +673,12 @@
     {
       "kind": "end_crystal",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/end-crystals.js:35-38 derives candidates; dist/stages/ender-dragon-encounter-stage.js:62-73 registers them, but no host invocation was found and reachability remains untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/end-crystals.js:35-38 derives candidates; dist/stages/ender-dragon-encounter-stage.js:62-73 registers them, but no host invocation was found and reachability remains untraced",
+      "routeGapOwner": "mc-host-web / mx-gameplay (candidate; other routes untraced)",
+      "routeGapInput": "Generate and enter the End with obsidian spikes and their crystal markers",
+      "routeGapEvidence": "mc-worldgen@0.15.0:dist/domain/end-features.js:116-124,143-173; mx-gameplay@0.24.0:dist/domain/mob/end-crystals.js:21-23,35-38; dist/stages/ender-dragon-encounter-stage.js:62-73; mx-gameplay@0.24.0:dist/stages/gameplay-owner-registrations.js:307-309; mc-worldgen@0.15.0:dist/domain/chunk-format.js:494-954",
+      "routeGap": "The traced worldgen path supplies crystal markers and the dragon owner starts with no crystals. In the searched production code, no caller connects marker data or endCrystalsForSeed to the explicit registration API; the normal new-End marker-to-owner connection is missing in that scope. Other owner writes and routes remain untraced; no browser reproduction.",
+      "missingGenerationOwner": "mx-gameplay GAMEPLAY_END_DRAGON_OWNER_ID crystals registration from mc-worldgen End markers"
     },
     {
       "kind": "evoker_fangs",
