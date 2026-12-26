@@ -205,6 +205,48 @@ export const LANE_D: readonly ScreenEntry[] = [{
   debugEntry('comparator', 82, 'comparator'),
   debugEntry('wheat', 71, 'wheat_crop'),
   debugEntry('endFrame', 88, 'end_portal_frame_filled'),
+  {
+    screen: 'S33',
+    state: 'fishing',
+    title: 'S33 Crosshair feedback · fishing',
+    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'fishing' } },
+    spec: 'docs/ux/20-screens-play.md#S33',
+    how: 'Cast a fishing rod into water.',
+    world: 'hidden',
+    arrange: async (page) => {
+      await startWorld(page)
+      await callQa(page, 'gameplay.seedFishingEncounter')
+      await lockOnCanvas(page)
+      await page.locator('#game-canvas').click({ button: 'right' })
+      await expect(page.locator('[data-screen="S33"][data-screen-state="fishing"]')).toBeVisible()
+      await freezeScreen(page)
+      await expectEnglishWhenSwitched(page, '[data-screen="S33"][data-screen-state="fishing"]')
+    },
+  },
+  {
+    screen: 'S33',
+    state: 'damageDirection',
+    title: 'S33 Crosshair feedback · damage direction',
+    board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state: 'damageDirection' } },
+    spec: 'docs/ux/20-screens-play.md#S33',
+    how: 'Let a zombie hit the player.',
+    world: 'hidden',
+    arrange: async (page) => {
+      await startWorld(page)
+      await page.evaluate(() => {
+        const root = document.querySelector('[data-mx-ui="crosshair-feedback"]')
+        if (root === null) throw new Error('missing crosshair feedback')
+        new MutationObserver((_, observer) => {
+          if (root.getAttribute('data-screen-state') !== 'damageDirection') return
+          observer.disconnect()
+          const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as { dispatch: (namespace: string, operation: string, input: null) => Promise<unknown> }
+          void qa.dispatch('screens.debug', 'freeze', null)
+        }).observe(root, { attributes: true, attributeFilter: ['data-screen-state'] })
+      })
+      await callQa(page, 'gameplay.seedZombiePursuitEncounter')
+      await expect(page.locator('[data-screen="S33"][data-screen-state="damageDirection"]')).toBeVisible()
+    },
+  },
   heldEntry('map', 'Get an empty map and use it.', async (page) => { await page.locator('#game-canvas').click({ button: 'right' }) }),
   heldEntry('compass', 'Get a compass and hold it.'),
   heldEntry('clock', 'Get a clock and hold it.'),

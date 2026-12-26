@@ -353,6 +353,7 @@ import {
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
 import { createHitFeedback } from './tick/hit-feedback'
+import { createCrosshairFeedbackRuntime } from './crosshair-feedback-runtime'
 import { mutableState } from './mutable-state'
 import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations } from './entrypoints/host-tick-wiring'
 import type { H5aTickContext } from './tick/h5a-context'
@@ -753,12 +754,15 @@ const bootGame = async (
     DomainEventBusLayer(Schema.decodeUnknownSync(EventSubscriberCapacitySchema)(256)),
     gameplayScope,
   ))
-  const hitFeedback = Effect.runSync(createHitFeedback({
+  const crosshairFeedback = createCrosshairFeedbackRuntime({
     document,
     parent: hudParent,
+    language: () => playerSettingsWrites.applied.language,
+  })
+  const hitFeedback = Effect.runSync(createHitFeedback({
+    crosshairFeedback,
     renderer: worldRenderer,
     dimension: () => currentChunkContext.dimension,
-    language: () => playerSettingsWrites.applied.language,
   }))
   const gameplayEventBus = notifications.observeBus(hitFeedback.observeBus(Context.get(gameplayEventContext, DomainEventBus)))
   const gameplayCommit = await Effect.runPromise(makeHostGameplayCommit({
@@ -1970,6 +1974,7 @@ const bootGame = async (
       hostSaveIndicator.relabel(language)
       // The frame loop does not reach the notifications while the frame is frozen.
       notifications.relabel()
+      crosshairFeedback.relabel()
       debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
     },
   }
@@ -2138,6 +2143,7 @@ const bootGame = async (
     disposeQaSurface: qaTeardown.dispose,
     disposeWorldRenderer: () => {
       Effect.runSync(hitFeedback.dispose)
+      crosshairFeedback.dispose()
       Effect.runSync(worldRenderer.dispose)
     },
     disposeAtlasTexture: () => { atlasTexture.dispose() },
@@ -2507,7 +2513,11 @@ const bootGame = async (
       showLightning: (strike) => { authoritativeLightning = strike },
       runFrameStages: (deltaSecs) => {
         viewBobbing.frame(deltaSecs)
-        return hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs)))
+        const fishing = multiplayer === undefined ? hostFishing.fishingSession.get() !== undefined : networkFishingState.phase !== 'idle'
+        return hitFeedback.frame(deltaSecs).pipe(
+          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs, fishing ? [{ kind: 'fishing' }] : []))),
+          Effect.andThen(runFrameStages(deltaSecs)),
+        )
       },
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())

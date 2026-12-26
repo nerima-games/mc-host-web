@@ -1,4 +1,4 @@
-import type { CrosshairFeedback } from '@nerima-games/mx-ui'
+import { createCrosshairFeedbackView, type CrosshairFeedback, type DomElement, type DomElementFactory, type UiLanguage } from '@nerima-games/mx-ui'
 
 type Candidate = Readonly<{ feedback: CrosshairFeedback; startedAt: number }>
 
@@ -17,8 +17,48 @@ const priority = (feedback: CrosshairFeedback): number => {
     case 'baby':
     case 'shear': return 6
     case 'riding': return 7
-    case 'hungerNoSprint':
-    case 'absorption': return 8
+    case 'hungerNoSprint': return 8
+    case 'absorption': return 9
+  }
+}
+
+type DamageDirection = Extract<CrosshairFeedback, { kind: 'damageDirection' }>['direction']
+
+export const createCrosshairFeedbackRuntime = (deps: {
+  readonly document: DomElementFactory
+  readonly parent: DomElement
+  readonly language: () => UiLanguage
+}) => {
+  const view = createCrosshairFeedbackView(deps.document, deps.parent)
+  let now = 0
+  let hurt: { direction: DamageDirection; remainingSecs: number; startedAt: number } | undefined
+  let starts = new Map<CrosshairFeedback['kind'], number>()
+  let shown: CrosshairFeedback | undefined
+  return {
+    playerHurt: (direction: DamageDirection): void => { hurt = { direction, remainingSecs: 0.6, startedAt: now } },
+    damageDirection: (): DamageDirection | null => hurt?.direction ?? null,
+    frame: (deltaSecs: number, observations: readonly CrosshairFeedback[] = []): void => {
+      const nextStarts = new Map<CrosshairFeedback['kind'], number>()
+      const candidates = observations.map((feedback) => {
+        const startedAt = starts.get(feedback.kind) ?? now
+        nextStarts.set(feedback.kind, startedAt)
+        return { feedback, startedAt }
+      })
+      starts = nextStarts
+      const damage: Candidate[] = hurt === undefined ? [] : [{
+        feedback: { kind: 'damageDirection', direction: hurt.direction },
+        startedAt: hurt.startedAt,
+      }]
+      shown = selectCrosshairFeedback([...candidates, ...damage])
+      view.render(shown, deps.language())
+      if (hurt !== undefined) {
+        const remainingSecs = hurt.remainingSecs - deltaSecs
+        hurt = remainingSecs > 0 ? { ...hurt, remainingSecs } : undefined
+      }
+      now += deltaSecs
+    },
+    relabel: (): void => { view.render(shown, deps.language()) },
+    dispose: (): void => { view.destroy() },
   }
 }
 

@@ -12,9 +12,9 @@ import {
   type WorldRenderer,
 } from '@nerima-games/mc-render'
 import type { DomainEventBusApi } from '@nerima-games/mc-sim'
-import { createCrosshairFeedbackView, type DomElement, type DomElementFactory, type UiLanguage } from '@nerima-games/mx-ui'
 import { Effect, Result, Schema } from 'effect'
 
+import type { createCrosshairFeedbackRuntime } from '../crosshair-feedback-runtime'
 import { makeParticleRuntime, type ParticleEventFailureEntry } from '../particle-runtime'
 import type { ProjectileImpact, RuntimeProjectile } from '../projectile-runtime'
 
@@ -54,7 +54,6 @@ export type HitFeedback = HitFeedbackSink & Readonly<{
 
 export type HitFeedbackRenderer = Pick<WorldRenderer, 'entitySnapshot' | 'attachSceneObject' | 'detachSceneObject'>
 
-const DAMAGE_DIRECTION_SECS = 0.6
 const PLAYER_ENTITY = 'player'
 const HAND_RIGHT = 0.25
 const HAND_DOWN = 0.2
@@ -132,11 +131,9 @@ const isUndrawable = ({ failure }: ParticleEventFailureEntry): boolean =>
   failure._tag === 'ParticleRequestRejected' || failure._tag === 'ParticleEntityMissing'
 
 export const createHitFeedback = (deps: {
-  readonly document: DomElementFactory
-  readonly parent: DomElement
+  readonly crosshairFeedback: Pick<ReturnType<typeof createCrosshairFeedbackRuntime>, 'playerHurt' | 'damageDirection'>
   readonly renderer: HitFeedbackRenderer
   readonly dimension: () => Dimension
-  readonly language: () => UiLanguage
 }): Effect.Effect<HitFeedback> => Effect.gen(function* () {
   const { renderer } = deps
   const pool = particlePoolOf(renderer)
@@ -155,11 +152,9 @@ export const createHitFeedback = (deps: {
     THREE.PointsMaterial
   >(THREE)
   yield* renderer.attachSceneObject(tracers.sceneObject)
-  const directionView = createCrosshairFeedbackView(deps.document, deps.parent)
 
   let state = createHitFeedbackState()
   let pending: DomainEvent[] = []
-  let hurt: { readonly direction: DamageDirection; readonly remainingSecs: number } | undefined
   let particleBursts = 0
   let hitStops = 0
   let skippedDraws = 0
@@ -181,7 +176,7 @@ export const createHitFeedback = (deps: {
 
   return {
     observe,
-    playerHurt: (direction) => { hurt = { direction, remainingSecs: DAMAGE_DIRECTION_SECS } },
+    playerHurt: (direction) => { deps.crosshairFeedback.playerHurt(direction) },
     observeBus: (bus) => ({
       ...bus,
       publish: (event) => bus.publish(event).pipe(
@@ -197,11 +192,6 @@ export const createHitFeedback = (deps: {
       // A launch follows its shooter, and the player is not a drawn entity.
       yield* spawnParticles(events.filter(({ _tag }) => _tag !== 'ProjectileLaunched'))
       tracers.update(state.tracers)
-      directionView.render(hurt === undefined ? undefined : { kind: 'damageDirection', direction: hurt.direction }, deps.language())
-      if (hurt !== undefined) {
-        const remainingSecs = hurt.remainingSecs - deltaSecs
-        hurt = remainingSecs > 0 ? { ...hurt, remainingSecs } : undefined
-      }
     }),
     drawPort: (port) => ({
       ...port,
@@ -219,11 +209,10 @@ export const createHitFeedback = (deps: {
       skippedDraws,
       tracersActive: state.tracers.length,
       tracersDrawn: state.nextTracerId,
-      damageDirection: hurt?.direction ?? null,
+      damageDirection: deps.crosshairFeedback.damageDirection(),
     }),
     dispose: renderer.detachSceneObject(tracers.sceneObject).pipe(Effect.andThen(Effect.sync(() => {
       tracers.dispose()
-      directionView.destroy()
     }))),
   }
 })
