@@ -63,6 +63,11 @@ describe('goalPanelModel', () => {
     expect(model?.stages[0]).toMatchObject({ text: '原木を集める 2/3', hint: '木を長押し' })
   })
 
+  it('counts logs of different species together', () => {
+    const model = goalPanelModel(completing(), holding({ spruce_log: 1, jungle_log: 1 }), 'ja')
+    expect(model?.stages[0]?.text).toBe('原木を集める 2/3')
+  })
+
   it('keeps the shared last row current until both of its stages are done', () => {
     const model = goalPanelModel(completing('logs', 'planks', 'crafting-table', 'open-crafting-table', 'sticks'), holding(), 'en')
 

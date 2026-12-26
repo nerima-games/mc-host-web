@@ -3,7 +3,6 @@ import { SCREEN_STRINGS, type GoalTrackerModel, type UiLanguage, type UiMessageT
 
 // The items mx-gameplay counts for the stages whose text shows a count.
 const COUNTED_ITEMS: Readonly<Record<string, string>> = {
-  logs: 'oak_log',
   cobblestone: 'cobblestone',
   diamonds: 'diamond',
   obsidian: 'obsidian',
@@ -23,12 +22,13 @@ const countedText = (text: string, signal: string | undefined, done: boolean, co
   const wanted = /\{n\}\/(\d+)/.exec(text)?.[1]
   const item = signal === undefined ? undefined : COUNTED_ITEMS[signal]
   const held = item === undefined
-    ? signal === 'enderEyeInserted' ? counts.portalEyes : undefined
+    ? signal === 'logs' ? ['oak_log', 'spruce_log', 'jungle_log', 'acacia_log'].reduce((total, log) => total + counts.itemHeld(log), 0)
+      : signal === 'enderEyeInserted' ? counts.portalEyes : undefined
     : counts.itemHeld(item)
   if (wanted === undefined || held === undefined) return text.replace(/ ?\{n\}\/(?:\d+|\{total\})/, '')
   // A collected item may be spent later, so its finished row stays full. One inserted eye completes the
   // frame stage while the frame is still short of its count, so that row keeps the real number.
-  return text.replace('{n}', String(done && item !== undefined ? Number(wanted) : Math.min(held, Number(wanted))))
+  return text.replace('{n}', String(done && (item !== undefined || signal === 'logs') ? Number(wanted) : Math.min(held, Number(wanted))))
 }
 
 const message = (key: string, language: UiLanguage): string | undefined => {
