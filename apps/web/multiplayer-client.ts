@@ -1302,8 +1302,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const resumeCommandsAfterResync = (): void => {
+    const retrying = pendingInventoryRetry !== null
     replayPendingInventoryCommand()
     flushQueuedInventoryCommands()
+    if (retrying && !inventoryCommandUnsettled()) clientContext.callbacks.slotCommandSettled('inventory', false)
     pumpEntityCommands()
   }
 

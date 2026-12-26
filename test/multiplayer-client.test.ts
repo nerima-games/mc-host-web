@@ -1189,6 +1189,22 @@ describe('multiplayer item throws and vehicle commands', () => {
     expect(sent()).toEqual([dropItem(5), 'AuthoritativeResyncRequest', dropItem(6)])
   })
 
+  it('settles a stale throw whose slot is empty after the resync', async () => {
+    const { harness, sent } = await setup(1)
+    harness.client.sendItemThrow(0, 'one')
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('inventory', 1),
+      reason: 'stale-revision', resyncRequired: true, revision: 2, world: OVERWORLD,
+    })
+    expect(harness.calls.slotCommandSettled).toEqual([])
+    harness.deliver({
+      ...authoritativeSnapshot(harness.localPlayer, []),
+      inventories: [{ player: harness.localPlayer, state: inventoryWith(null) }],
+    })
+    expect(sent()).toEqual([dropItem(1), 'AuthoritativeResyncRequest'])
+    expect(harness.calls.slotCommandSettled).toEqual([['inventory', false]])
+  })
+
   it('sends a stale drop from another slot again as it was, not as the last throw', async () => {
     const { harness, stock, accept, spawnDrop, sent } = await setup()
     harness.client.sendItemThrow(0, 'one')
