@@ -1213,7 +1213,7 @@ export const runTickPostFrameGameplay = (
     sleeping: sleepers.has(localSleepPlayerId),
     asleep: sleepers.size,
     required: requiredSleepers,
-    awake: [...(multiplayer?.players ?? [])].flatMap(([id, player]) => sleepers.has(String(id)) ? [] : [player.name]),
+    awake: [...(multiplayer?.players ?? [])].flatMap(([id, player]) => sleepers.has(String(id)) ? [] : [String(player.name).slice(0, 64)]),
     deltaSecs,
   })
   // The public drain clears every kind. Remove only correlated brewing

@@ -7,6 +7,7 @@ import {
   encodeFrameAsVersion,
   EntityId,
   PlayerId,
+  PlayerName,
   PROTOCOL_VERSION,
   WorldId,
   type BrewingAction,
@@ -36,6 +37,58 @@ import type { PersistedFurnaceState } from '../apps/web/session-persistence'
 import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
 
 describe('multiplayer client', () => {
+  it.each([64, 65])('limits a displayed chat name of %i characters without changing the player', async (length) => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    const player = PlayerId.make('remote')
+    const name = PlayerName.make('n'.repeat(length))
+    const row = { textContent: '' }
+    const recordChat = vi.spyOn(harness.context.ui, 'recordChat')
+    vi.stubGlobal('document', { createElement: () => row })
+    try {
+      harness.deliver({ _tag: 'PlayerJoin', player, name, at: { x: 1, y: 64, z: 2 } })
+      harness.deliver({ _tag: 'Chat', player, text: 'hello' })
+      expect(multiplayer.players.get(player)?.name).toBe(name)
+      expect(row.textContent).toBe(`<${'n'.repeat(64)}> hello`)
+      expect(recordChat).toHaveBeenCalledWith('n'.repeat(64), 'hello')
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it.each([256, 257])('handles a snapshot of %i remote players at the limit', async (count) => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    const players = Array.from({ length: count }, (_, i) => ({
+      player: PlayerId.make(`remote-${i}`), name: PlayerName.make(`Remote ${i}`), world: OVERWORLD,
+      at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 },
+    }))
+    harness.deliver({ _tag: 'WorldSnapshot', revision: 1, seed: 1, world: OVERWORLD, blocks: [], levers: [], poweredRails: [], players })
+    expect(multiplayer.transport.state()).toBe(count === 256 ? 'open' : 'closed')
+    expect(multiplayer.players.size).toBe(count === 256 ? 256 : 0)
+  })
+
+  it.each(['PlayerJoin', 'PlayerMove'] as const)('closes on a 257th remote player arriving by %s', async (tag) => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    for (let i = 0; i < 256; i++) {
+      harness.deliver({
+        _tag: 'PlayerMove', player: PlayerId.make(`remote-${i}`), world: OVERWORLD,
+        at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 },
+      })
+    }
+    expect(multiplayer.players.size).toBe(256)
+    expect(multiplayer.transport.state()).toBe('open')
+    if (tag === 'PlayerMove') {
+      harness.deliver({ _tag: 'PlayerMove', player: PlayerId.make('overflow'), world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } })
+    } else {
+      harness.deliver({ _tag: 'PlayerJoin', player: PlayerId.make('overflow'), name: PlayerName.make('Overflow'), at: { x: 1, y: 64, z: 2 } })
+    }
+    expect(multiplayer.transport.state()).toBe('closed')
+    expect(multiplayer.players.size).toBe(256)
+  })
+
   it('keeps lightning and player move timing on the frozen clock', async () => {
     let now = 10
     const clock = createScreensClock({
