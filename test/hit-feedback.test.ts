@@ -13,6 +13,7 @@ import {
   type HitFeedback,
 } from '../apps/web/tick/hit-feedback'
 import { launchRuntimeProjectile } from '../apps/web/projectile-runtime'
+import { createCrosshairFeedbackRuntime } from '../apps/web/crosshair-feedback-runtime'
 import { createOverlayDom, type FakeElement } from './helpers/overlay-dom'
 
 const FRAME = DeltaTimeSecs(0.05)
@@ -41,21 +42,25 @@ const setup = (dimension: 'overworld' | 'nether' | 'end' = 'overworld') => {
     attachSceneObject: (object: unknown) => Effect.sync(() => { scene.add(object) }),
     detachSceneObject: (object: unknown) => Effect.sync(() => { scene.delete(object) }),
   }
-  const feedback = Effect.runSync(createHitFeedback({
+  const crosshairFeedback = createCrosshairFeedbackRuntime({
     document: dom.factory,
     parent: dom.parent,
+    language: () => 'en',
+  })
+  const feedback = Effect.runSync(createHitFeedback({
+    crosshairFeedback,
     renderer,
     dimension: () => dimension,
-    language: () => 'en',
   }))
   const root = dom.parent.children[0] as unknown as FakeElement
   return {
     feedback,
+    crosshairFeedback,
     scene,
     root,
     pool: renderer.particlePool,
     setEntities: (next: ReadonlyArray<RenderEntity>) => { entities = next },
-    frame: () => Effect.runSync(feedback.frame(FRAME)),
+    frame: () => { Effect.runSync(feedback.frame(FRAME)); crosshairFeedback.frame(FRAME) },
   }
 }
 
@@ -144,16 +149,15 @@ describe('particles', () => {
 
   it('keeps the other reactions on a platform without a particle pool', () => {
     const dom = createOverlayDom()
+    const crosshairFeedback = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })
     const feedback = Effect.runSync(createHitFeedback({
-      document: dom.factory,
-      parent: dom.parent,
+      crosshairFeedback,
       renderer: {
         entitySnapshot: Effect.succeed([zombie]),
         attachSceneObject: () => Effect.void,
         detachSceneObject: () => Effect.void,
       },
       dimension: () => 'overworld',
-      language: () => 'en',
     }))
     feedback.observe(mobHit)
     Effect.runSync(feedback.frame(FRAME))
@@ -290,10 +294,11 @@ describe('event sources', () => {
 })
 
 it('releases the tracer object and the direction view on disposal', () => {
-  const { feedback, frame, scene, root } = setup()
+  const { feedback, crosshairFeedback, frame, scene, root } = setup()
   feedback.playerHurt('back')
   frame()
   Effect.runSync(feedback.dispose)
+  crosshairFeedback.dispose()
 
   expect(scene.size).toBe(0)
   expect(root.attributes.has('hidden')).toBe(true)

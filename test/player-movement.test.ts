@@ -135,10 +135,12 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
   let chunkRenderFaults: H5aMovementContext['drainChunkRenderFaults'] = () => Effect.void
   let dirtyCount = 0
   let localDeathCount = 0
+  let sprintDenied = false
   let presentedSwimmingStateCount = 0
   let pumpedDamageCount = 0
 
   const context: H5aMovementContext = {
+    observeSprintDenied: (denied) => { sprintDenied = denied },
     state: {
       swimmingState: swimmingState.state,
       fishingSession: fishingSession.state,
@@ -246,6 +248,7 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
     setChunkRenderFaults: (value: H5aMovementContext['drainChunkRenderFaults']) => { chunkRenderFaults = value },
     dirtyCount: () => dirtyCount,
     localDeathCount: () => localDeathCount,
+    sprintDenied: () => sprintDenied,
     presentedSwimmingStateCount: () => presentedSwimmingStateCount,
     pumpedDamageCount: () => pumpedDamageCount,
   }
@@ -269,6 +272,21 @@ describe('tick player movement input', () => {
 })
 
 describe('tick player movement abilities', () => {
+  it('sprints at hunger 7 but not at hunger 6', async () => {
+    const harness = await makeHarness()
+    const frame: H5aMovementFrameInput = {
+      ...makeFrame(),
+      held: (action) => action === 'moveForward' || action === 'sprint' ? 1 : 0,
+    }
+    const vitals = Effect.runSync(harness.world.vitals.snapshot)
+    Effect.runSync(harness.world.vitals.restore({ ...vitals, hungerPoints: HungerPoints(6) }))
+    expect(runTickPlayerMovement(harness.context, frame)?.sprinting).toBe(false)
+    expect(harness.sprintDenied()).toBe(true)
+    Effect.runSync(harness.world.vitals.restore({ ...vitals, hungerPoints: HungerPoints(7) }))
+    expect(runTickPlayerMovement(harness.context, frame)?.sprinting).toBe(true)
+    expect(harness.sprintDenied()).toBe(false)
+  })
+
   it('does not sprint while sneaking', async () => {
     const harness = await makeHarness()
     const sprintWith = (actions: ReadonlyArray<InputAction>) => runTickPlayerMovement(harness.context, {

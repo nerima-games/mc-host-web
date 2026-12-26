@@ -1,5 +1,6 @@
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { WorldId } from '@nerima-games/mx-multiplayer'
+import { canSprintAtHungerPoints } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Option, Ref, Result } from 'effect'
 
 import type { InputAction } from '@nerima-games/mc-render'
@@ -107,8 +108,11 @@ export const runTickPlayerMovement = (
   // Vanilla only sprints moving forward — not backward, not strafe-only —
   // which is the same gate mc-physics's own (unused-by-mc-sim)
   // applyMovementInput encodes for `input.sprint && forward > 0`.
-  const sprinting = mountedVehicle === undefined && !context.state.swimmingState.get().active
-    && movementForward > 0 && frame.held('sprint') > 0 && !abilities.sneaking
+  const hasSprintHunger = context.isCreativeMode || Result.getOrThrow(canSprintAtHungerPoints((yield* context.world.vitals.snapshot.pipe(Effect.orDie)).hungerPoints))
+  const wantsSprint = mountedVehicle === undefined && !context.state.swimmingState.get().active
+    && movementForward > 0 && frame.held('sprint') > 0 && !abilities.sneaking && !dead
+  context.observeSprintDenied(wantsSprint && !hasSprintHunger)
+  const sprinting = wantsSprint && hasSprintHunger
   Effect.runSync(
     Ref.set(context.simState.physicsConfig, dead || mountedVehicle !== undefined || context.state.swimmingState.get().active
       ? Option.none()
