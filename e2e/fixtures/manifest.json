@@ -163,6 +163,16 @@
         "J8"
       ]
     },
+    "J09": {
+      "file": "J09.json",
+      "sessionId": "fixture-j09",
+      "sha256": "848a6f99365b7d2e4c7a4c43ae4a4899c9551511def71c76d3dc3d5cacb0869c",
+      "bytes": 24934,
+      "records": 2,
+      "usedBy": [
+        "J9"
+      ]
+    },
     "J10": {
       "file": "J10.json",
       "sessionId": "fixture-j10",
