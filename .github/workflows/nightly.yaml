@@ -24,6 +24,10 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium webkit
       - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-webgl --project=webkit-debug --project=chromium-webgl --project=chromium-debug --repeat-each=2 --grep "the F3 screen follows the player|a player standing still sees the line|outlines the block under the crosshair|the cracks grow while the block" e2e/debug-overlay.e2e.ts e2e/arrow-tracer.debug.ts e2e/audit/RN4-block-outline.e2e.ts
       - if: always()
+        run: pnpm typecheck
+      - if: always()
+        run: pnpm lint
+      - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: webkit-observation
