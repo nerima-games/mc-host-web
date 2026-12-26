@@ -63,6 +63,7 @@ const emptySavedHunger = async (page: Page, sessionId: string): Promise<void> =>
     body: '<!doctype html><title>Empty hunger</title>',
   }), { times: 1 })
   await page.goto(resetDocument)
+  await page.evaluate((id) => localStorage.removeItem(`tsumiki-lands:unload-journal:${id}`), sessionId)
 
   const key = `mc-compose/session/${encodeURIComponent(sessionId)}/head`
   const record = await page.evaluate((recordKey) => new Promise<unknown>((resolve, reject) => {

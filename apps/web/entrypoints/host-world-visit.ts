@@ -19,6 +19,7 @@ export type HostWorldVisit = {
   readonly finish: () => Promise<void>
   /** True once the page came back after giving the world up: what it holds may be older than the save. */
   readonly superseded: () => boolean
+  readonly beforeRelease: (callback: () => void) => void
 }
 
 type NewWorld = {
@@ -35,7 +36,10 @@ export const createHostWorldVisit = (context: {
 }): HostWorldVisit => {
   const { sessionId, now = Date.now } = context
   // The title loads before a closed page's lock is reclaimed, so the page gives it up itself.
-  context.window.addEventListener('pagehide', () => context.releaseWorld())
+  let beforeRelease: (() => void) | undefined
+  context.window.addEventListener('pagehide', () => {
+    try { beforeRelease?.() } finally { context.releaseWorld() }
+  })
   let superseded = false
   context.window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return
@@ -79,5 +83,6 @@ export const createHostWorldVisit = (context: {
     saved: () => { void (visit === undefined ? recordCreation() : addInterval(extendWorldRecord)) },
     finish: () => addInterval(closeWorldRecord),
     superseded: () => superseded,
+    beforeRelease: (callback) => { beforeRelease = callback },
   }
 }

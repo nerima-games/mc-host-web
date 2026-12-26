@@ -61,6 +61,8 @@ const lifecycleContext = () => {
     autosaveIntervalMs: 1000,
     requestBackgroundFlush: vi.fn(),
     requestAutomaticFlush: vi.fn(),
+    writeJournal: vi.fn<PlayerLifecycleContext['writeJournal']>(() => 'ignored'),
+    hasUnsavedChanges: () => false,
     disposeSaveIndicator: vi.fn(),
     resetTouchInput: vi.fn(),
     getStopBrowserPreview: () => undefined,
@@ -90,6 +92,34 @@ const lifecycleContext = () => {
 }
 
 describe('player session runtime', () => {
+  it.each([
+    ['written', true, false],
+    ['failed', true, true],
+    ['failed', false, false],
+    ['reserved', true, false],
+    ['ignored', true, false],
+  ] as const)('asks before unloading only when %s cannot preserve dirty changes', (result, dirty, expected) => {
+    const harness = lifecycleContext()
+    vi.mocked(harness.context.writeJournal).mockReturnValue(result)
+    installPlayerLifecycle({ ...harness.context, hasUnsavedChanges: () => dirty })
+    const event = new Event('beforeunload', { cancelable: true })
+    harness.windowEvents.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(expected)
+    expect(harness.context.writeJournal).toHaveBeenCalledOnce()
+  })
+
+  it('writes a journal before flushing when the document becomes hidden', () => {
+    const harness = lifecycleContext()
+    const order: Array<string> = []
+    installPlayerLifecycle({ ...harness.context,
+      writeJournal: () => { order.push('journal'); return 'written' },
+      requestBackgroundFlush: () => { order.push('flush') },
+    })
+    harness.hideDocument()
+    harness.documentEvents.dispatchEvent(new Event('visibilitychange'))
+    expect(order).toEqual(['journal', 'flush'])
+  })
+
   it('preserves entity projections and filters residents, peers, and vehicles by dimension', () => {
     const localPosition = point(1, 65, 2)
     const loadedPositions: Array<unknown> = []

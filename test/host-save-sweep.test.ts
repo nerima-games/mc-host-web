@@ -40,6 +40,12 @@ describe('the save the host builds', () => {
         sessionId: 'swept',
         sessionMetadata: () => ({ name: 'World', mode: 'survival', difficulty: 'normal' }),
         baseRevision: 'r1',
+        loadedSession: true,
+        journalStorage: () => { throw new Error('journal is not used') },
+        journalPersistent: false,
+        worldLockHeld: () => false,
+        journalEnabled: () => false,
+        finishFrame: () => {},
         superseded: () => superseded,
         storageContext: Context.make(StoragePort, {
           ...storage,
@@ -48,7 +54,7 @@ describe('the save the host builds', () => {
         }),
         runStorage: (effect) => Effect.runPromise(effect),
       })
-      const options = vi.mocked(createSessionSaveCoordinator<SessionState>).mock.lastCall?.[0]
+      const options = vi.mocked(createSessionSaveCoordinator<{ readonly state: SessionState; readonly revision: string }>).mock.lastCall?.[0]
       assert(options?.sweep !== undefined)
       const { sweep, publish } = options
 
@@ -59,11 +65,11 @@ describe('the save the host builds', () => {
       const savedHead = yield* storage.get(sessionHeadKey('swept'))
       restored = true
       yield* Effect.promise(() =>
-        expect(publish({ state: sessionState(2), chunks: [] }, [])).rejects.toMatchObject({ _tag: 'StorageError' }))
+        expect(publish({ state: { state: sessionState(2), revision: 'r2' }, chunks: [] }, [])).rejects.toMatchObject({ _tag: 'StorageError' }))
       expect(yield* storage.get(sessionHeadKey('swept'))).toEqual(savedHead)
       restored = false
       superseded = false
-      yield* Effect.promise(() => publish({ state: sessionState(2), chunks: [] }, []))
+      yield* Effect.promise(() => publish({ state: { state: sessionState(2), revision: 'r3' }, chunks: [] }, []))
       expect(yield* storage.get(sessionHeadKey('swept'))).not.toEqual(savedHead)
     }))
 })

@@ -83,7 +83,7 @@ const playInMemory = async (environment: Environment = {}) => {
 
 const hooks = (save: () => Promise<void>, exportWorld = async (): Promise<Result.Result<void, string>> => Result.succeed(undefined)) => {
   const release = vi.fn()
-  return { save, stop: vi.fn(), lastSavedAtMillis: () => 0, worldName: () => 'World', exportWorld, hold: vi.fn(() => release), release }
+  return { save, stop: vi.fn(), discardJournal: vi.fn(), lastSavedAtMillis: () => 0, worldName: () => 'World', exportWorld, hold: vi.fn(() => release), release }
 }
 
 afterEach(() => {

@@ -194,7 +194,7 @@ const makeTitleMenuContext = () => {
     location,
     navigator: {},
     sessionStorage,
-    localStorage: { getItem: vi.fn(() => null), setItem: vi.fn() },
+    localStorage: { length: 0, key: vi.fn(() => null), getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() },
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     HTMLFormElement: FakeFormElement,

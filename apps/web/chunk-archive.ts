@@ -27,9 +27,11 @@ export type ChunkArchiveEntry = {
   readonly generation: number
   /** The content changed after the last successful save of this coordinate. */
   readonly unsaved: boolean
+  readonly generated: boolean
 }
 
 export type ChunkArchive = {
+  readonly noteGenerated: (dimension: Dimension, chunk: ReadonlyChunkWithBlockStates) => void
   /**
    * Keep the latest content of one coordinate. A chunk object passed before is
    * assumed unchanged: callers must replace a published chunk, not write into it.
@@ -81,6 +83,12 @@ const sameSequence = <Value>(left: ArrayLike<Value>, right: ArrayLike<Value>): b
 
 const sameRuns = <Value>(left: Runs<ArrayLike<Value>>, right: Runs<ArrayLike<Value>>): boolean =>
   sameSequence(left.lengths, right.lengths) && sameSequence(left.values, right.values)
+
+const sameContent = (left: ArchivedChunk, right: ArchivedChunk): boolean =>
+  sameRuns(left.blocks, right.blocks)
+  && sameRuns(left.blockStates, right.blockStates)
+  && sameRuns(left.biomes, right.biomes)
+  && JSON.stringify(left.metadata) === JSON.stringify(right.metadata)
 
 const archiveChunk = (dimension: Dimension, chunk: ReadonlyChunkWithBlockStates): ArchivedChunk => {
   const { coord, blocks: sourceBlocks, blockStates: sourceBlockStates, biomes, ...metadata } = chunk
@@ -136,6 +144,8 @@ const UNSAVED_GENERATION = 0
 
 export const createChunkArchive = (): ChunkArchive => {
   const slots = new Map<string, Slot>()
+  const generated = new Map<string, ArchivedChunk>()
+  const changedGenerated = new Set<string>()
   // Lets an unchanged resident skip compression without keeping its buffers alive.
   const encodings = new WeakMap<ReadonlyChunkWithBlockStates, ArchivedChunk>()
 
@@ -145,14 +155,12 @@ export const createChunkArchive = (): ChunkArchive => {
     const slot = slots.get(key)
     if (slot !== undefined && encodings.get(chunk) === slot.archived) return slot.generation
     const next = archiveChunk(dimension, chunk)
-    if (
-      slot !== undefined
-      && sameRuns(slot.archived.blocks, next.blocks)
-      && sameRuns(slot.archived.blockStates, next.blockStates)
-      && sameRuns(slot.archived.biomes, next.biomes)
-      // Small and rarely present; a different key order only counts as a change.
-      && JSON.stringify(slot.archived.metadata) === JSON.stringify(next.metadata)
-    ) {
+    const original = generated.get(key)
+    if (original !== undefined && !sameContent(original, next)) {
+      generated.delete(key)
+      changedGenerated.add(key)
+    }
+    if (slot !== undefined && sameContent(slot.archived, next)) {
       encodings.set(chunk, slot.archived)
       return slot.generation
     }
@@ -169,6 +177,10 @@ export const createChunkArchive = (): ChunkArchive => {
   }
 
   return {
+    noteGenerated: (dimension, chunk) => {
+      const key = coordKey(dimension, chunk.coord)
+      if (!generated.has(key) && !changedGenerated.has(key)) generated.set(key, archiveChunk(dimension, chunk))
+    },
     put: (dimension, chunk) => {
       store(dimension, chunk)
     },
@@ -184,6 +196,7 @@ export const createChunkArchive = (): ChunkArchive => {
       archived,
       generation,
       unsaved: generation !== savedGeneration,
+      generated: generated.has(coordKey(archived.dimension, archived.coord)),
     })),
     markSaved: (captured) => {
       for (const { archived, generation } of captured) setSaved(archived.dimension, archived.coord, generation)

@@ -173,6 +173,7 @@ describe('host quit', () => {
     await settle()
 
     expect(leave).toHaveBeenCalledTimes(1)
+    expect(leave).toHaveBeenCalledWith(false)
   })
 
   it('shows progress while saving and ignores it while the failure is shown', async () => {
@@ -286,6 +287,7 @@ describe('host quit', () => {
     await vi.advanceTimersByTimeAsync(SAVE_DEADLINE_MS)
     quitView.callbacks?.quitWithoutSaving()
     expect(leave).toHaveBeenCalledTimes(1)
+    expect(leave).toHaveBeenCalledWith(true)
   })
 
   it('keeps the only row of a multiplayer session', async () => {
