@@ -39,6 +39,7 @@ type GameplaySnapshot = {
   readonly mode: 'survival' | 'creative'
   readonly vitals: {
     readonly healthPoints: number
+    readonly totalExperience: number
   }
   readonly inventory: {
     readonly slots: ReadonlyArray<{
@@ -77,7 +78,7 @@ const initialState = {
     },
   ],
   vitals: [
-    { player: 'survival-alice', state: { health: 13, hunger: 11, experience: 7 } },
+    { player: 'survival-alice', state: { health: 13, hunger: 11, experience: 55 } },
     { player: 'survival-bob', state: { health: 18, hunger: 16, experience: 3 } },
   ],
   playerPositions: [
@@ -334,6 +335,9 @@ test('keeps Survival inventory, vitals, and entities authoritative', async ({ br
     await expect(alice.page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-player-count', '2')
     await expect(bob.page.locator('#game-canvas')).toHaveAttribute('data-multiplayer-player-count', '2')
     await expect.poll(async () => (await snapshot(alice.page)).vitals.healthPoints).toBe(13)
+    // 55 points make level 5, which joining must not announce as newly reached.
+    expect((await snapshot(alice.page)).vitals.totalExperience).toBe(55)
+    await expect(alice.page.getByTestId('toast-levelUp')).toHaveCount(0)
     await expect.poll(async () => (await snapshot(alice.page)).inventory.slots[0]).toEqual({
       item: 'potato', count: 2, components: Result.getOrThrow(itemComponents('potato')),
     })

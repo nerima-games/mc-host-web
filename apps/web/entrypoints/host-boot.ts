@@ -4,13 +4,14 @@ import type { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
 import { multiplayerRegistrationTokenKey, readMultiplayerQuery } from '../multiplayer-client'
-import { bootTitleMenu } from '../title-menu'
+import { bootTitleMenu, type TitleMenu } from '../title-menu'
 import { startTitleMusic } from './title-music'
 import type { HostStorage } from '../host-storage'
 import { downloadBlob } from './host-render'
 import type { HostStartup } from './host-startup-errors'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
 import type { SessionMetadata } from '../session-persistence'
+import { holdWorldLock, WORLD_IN_USE_LOAD_ERROR, worldLocksOf } from '../world-lock'
 import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from '../platform-adapters'
 
 export type HostBootFailure = (reason: string, detail?: unknown) => void
@@ -40,12 +41,15 @@ export const requireCanvas = (id: string): HTMLCanvasElement => {
   return element
 }
 
+declare const __APP_VERSION__: string
+
 export const bootTitle = async (
   storage: HostStorage,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
-): Promise<void> => bootTitleMenu({
+): Promise<TitleMenu> => bootTitleMenu({
   document,
   window,
+  version: __APP_VERSION__,
   storage,
   crypto,
   requireElement,
@@ -241,15 +245,21 @@ export const startHostSessionDisplay = (
 
 export const startHost = (
   startup: HostStartup,
-  bootGame: (route: SessionRoute, storage: HostStorage) => Promise<void>,
+  bootGame: (route: SessionRoute, storage: HostStorage, releaseWorld: () => void) => Promise<void>,
   failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
+  onTitle: (title: TitleMenu) => void,
 ): void => {
   const route = readSessionRoute(window.location.search)
   const boot = startup.check().then(async (storage) => {
     startup.watchUncaughtErrors()
-    if (route !== undefined) return bootGame(route, storage)
-    await bootTitle(storage, hot)
+    if (route !== undefined) {
+      const releaseWorld = await holdWorldLock(worldLocksOf(window.navigator), route.sessionId)
+      if (releaseWorld !== undefined) return bootGame(route, storage, releaseWorld)
+      window.location.replace(`./?loadError=${WORLD_IN_USE_LOAD_ERROR}`)
+      return
+    }
+    onTitle(await bootTitle(storage, hot))
     startup.watchVersion()
   })
   void boot.catch((error: unknown) => {

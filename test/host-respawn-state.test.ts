@@ -11,6 +11,7 @@ import { createHostFishingState } from '../apps/web/entrypoints/host-fishing'
 import { createHostVehicleState } from '../apps/web/entrypoints/host-vehicles'
 import { initializeHostOwners } from '../apps/web/entrypoints/host-world'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, type SessionState } from '../apps/web/session-persistence'
+import { createServerBlockOverlay } from '../apps/web/server-block-overlay'
 import { makeSessionChunkSourceFor } from '../apps/web/session-restoration'
 import { emptySessionFields } from './fixtures/u9-session'
 import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
@@ -99,7 +100,7 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
     containerStorage: await Effect.runPromise(generatedWorld.inventory.containerStorageSnapshot),
     vitals: await Effect.runPromise(generatedWorld.vitals.snapshot),
     time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
-    redstone: { levers: [] }, furnaces: [], portals: [],
+    redstone: { levers: [], outputs: [] }, furnaces: [], portals: [],
     crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
     entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
     statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
@@ -113,10 +114,14 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
 
 const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>['bed']['bedPosition'], block: BlockId) => {
   const archive = createChunkArchive()
+  const serverBlocks = createServerBlockOverlay()
   const seed = 8675309
   const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({
     seed, dimension: 'overworld',
-    chunkSource: makeSessionChunkSourceFor('overworld', archive.restore, generatedChunkSource(NoiseSeed(seed))),
+    chunkSource: serverBlocks.over(
+      'overworld',
+      makeSessionChunkSourceFor('overworld', archive.restore, generatedChunkSource(NoiseSeed(seed))),
+    ),
     spawnX: 0.5,
     spawnZ: 0.5,
   }))
@@ -128,7 +133,7 @@ const saveUnloadedBedChunk = async (bedPosition: ReturnType<typeof makeRespawn>[
   if (snapshot === undefined) throw new Error('bed chunk was not resident')
   archive.put('overworld', snapshot)
   await Effect.runPromise(store.unload(coord))
-  return { world, store, coord }
+  return { world, store, coord, serverBlocks }
 }
 
 describe('host respawn state', () => {
@@ -184,25 +189,25 @@ describe('host respawn state', () => {
     levers: [], players: [], poweredRails: [],
   } as const
   it.each([
-    { edit: 'break', message: (at: Cell) => ({ ...peerAir, at }), kept: false },
-    { edit: 'stone placement', message: (at: Cell) => ({ ...peerPlace('stone'), at }), kept: false },
-    { edit: 'world snapshot without the bed', message: (at: Cell) => ({ ...peerSnapshot, blocks: [{ at, block: null, world: WorldId.make('overworld') }] }), kept: false },
-    { edit: 'bed placement', message: (at: Cell) => ({ ...peerPlace('bed'), at }), kept: true },
-    { edit: 'break in the nether', message: (at: Cell) => ({ ...peerAir, world: WorldId.make('nether'), at }), kept: true },
-    { edit: 'break of the block above', message: (at: Cell) => ({ ...peerAir, at: { ...at, y: at.y + 1 } }), kept: true },
-  ])('after a peer $edit at an unloaded bed, keeps the respawn bed: $kept', async ({ message, kept }) => {
+    { edit: 'break', saved: 'bed', message: (at: Cell) => ({ ...peerAir, at }), kept: false },
+    { edit: 'stone placement', saved: 'bed', message: (at: Cell) => ({ ...peerPlace('stone'), at }), kept: false },
+    { edit: 'world snapshot without the bed', saved: 'bed', message: (at: Cell) => ({ ...peerSnapshot, blocks: [{ at, block: null, world: WorldId.make('overworld') }] }), kept: false },
+    { edit: 'world snapshot with the bed', saved: 'stone', message: (at: Cell) => ({ ...peerSnapshot, blocks: [{ at, block: 'bed', world: WorldId.make('overworld') }] }), kept: true },
+    { edit: 'bed placement', saved: 'bed', message: (at: Cell) => ({ ...peerPlace('bed'), at }), kept: true },
+    { edit: 'break in the nether', saved: 'bed', message: (at: Cell) => ({ ...peerAir, world: WorldId.make('nether'), at }), kept: true },
+    { edit: 'break of the block above', saved: 'bed', message: (at: Cell) => ({ ...peerAir, at: { ...at, y: at.y + 1 } }), kept: true },
+  ] as const)('after a peer $edit over a saved $saved in an unloaded chunk, keeps the respawn bed: $kept', async ({ saved, message, kept }) => {
     const multiplayer = await makeMultiplayerClientHarness()
     const host = makeRespawn(Option.getOrThrow(blockIdOf('bed')))
-    const { world } = await saveUnloadedBedChunk(host.bed.bedPosition, Option.getOrThrow(blockIdOf('bed')))
+    const { world, serverBlocks } = await saveUnloadedBedChunk(host.bed.bedPosition, Option.getOrThrow(blockIdOf(saved)))
     Object.assign(multiplayer.context.services, {
       getOrCreateDimensionChunkContext: (dimension: 'overworld') => ({ dimension, chunkStore: world.chunkStore }),
+      rememberServerBlock: serverBlocks.record,
     })
-    multiplayer.context.state.respawnLocation.set(host.bed)
 
     multiplayer.deliver(message(host.bed.bedPosition) as NetworkMessage)
     createHostRespawn({
       ...host.context,
-      respawnLocation: multiplayer.context.state.respawnLocation,
       getDimension: () => ({ chunkStore: world.chunkStore }),
       isMultiplayer: () => true,
       sendRespawn: () => {},

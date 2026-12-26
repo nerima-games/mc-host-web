@@ -53,7 +53,7 @@ import {
   AMBIENT_LOOP_DURATION_SECS,
   CENTERED_PAN,
   makeWeatherAudioPort,
-  withBundledRainSample,
+  withBundledAmbientSamples,
 } from './entrypoints/host-weather-audio'
 import { createHostInteractionRenderer, handKindOf, type InteractionView } from './interaction-view'
 import { ITEM_ICON_ATLAS_HREF } from './item-icons'
@@ -68,6 +68,7 @@ import { createCanvasPointerLockClick } from './canvas-pointer-lock'
 import type { PointerStateController } from './pointer-state'
 import { loadSessionRecipes, type SessionRecipes } from './recipe-packs'
 import { readMultiplayerQuery } from './multiplayer-client'
+import { withLegacyEnchantedItems } from './legacy-enchanted-items'
 import { openSession, type SessionHead, type SessionMetadata, type SessionState } from './session-persistence'
 import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './session-restoration'
 import { createSessionHref, keepMultiplayerQuery, sessionHref, type SessionRoute } from './session-navigation'
@@ -243,7 +244,7 @@ export const makePlatformAdapters = async (deps: {
   if (Result.isFailure(sampleManifestResult)) {
     throw new PlatformAdapterBootFailure(sampleManifestResult.failure)
   }
-  const sampleManifest = withBundledRainSample(sampleManifestResult.success)
+  const sampleManifest = withBundledAmbientSamples(sampleManifestResult.success)
   const { audioBackend, audio } = makeHostAudioRuntime({
     settings: playerSettings,
     sampleManifest,
@@ -288,7 +289,7 @@ export const makePlatformAdapters = async (deps: {
     throw new RequestedSessionUnavailableError(sessionLoadErrorOf(opened.failure), opened.failure)
   }
   const sessionRecipes = await runStorage(Effect.provide(loadSessionRecipes({ multiplayer }), storageContext))
-  const loadedSession = Option.map(opened.success, ({ head }) => head)
+  const loadedSession = Option.map(opened.success, ({ head }) => ({ ...head, state: withLegacyEnchantedItems(head.state) }))
   const liveRevision = openedLiveRevision(opened.success)
   if (route.kind === 'load' && Option.isNone(loadedSession)) {
     throw new RequestedSessionNotFoundError(MISSING_SESSION_ERROR)

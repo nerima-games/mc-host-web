@@ -110,9 +110,6 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
     syncRedstoneSnapshot: () => { calls.push('redstone-sync') },
     refreshWatchedParts: () => { watchedPartRefreshes += 1 },
     isCreativeMode: options.isCreativeMode ?? false,
-    survivalHunger: {
-      submit: (activity) => Effect.sync(() => { calls.push(`submit:${activity._tag}`) }),
-    },
     playerIsDead: () => playerDead,
     syncTouchControls: () => { calls.push('touch-sync') },
     setInventoryOpen: (open, mode) => {
@@ -129,7 +126,6 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
     wrapHotbarSelection,
     sendInventorySelection: (index) => { calls.push(`inventory-selection:${index}`) },
     resetPrimaryAttackGesture: () => { calls.push('reset-attack') },
-    sendVitalsCommand: (command) => { calls.push(`vitals:${command.activity}:${command.amount}`) },
     consumeNativeInput,
     playerSettings: () => ({ sensitivity }),
     lookSensitivity: 1,
@@ -431,9 +427,6 @@ describe('tick frame timing', () => {
       syncRedstoneSnapshot: () => undefined,
       refreshWatchedParts: () => undefined,
       isCreativeMode: false,
-      survivalHunger: {
-        submit: () => Effect.void,
-      },
       playerIsDead: () => false,
       syncTouchControls: () => undefined,
       setInventoryOpen: () => undefined,
@@ -444,7 +437,6 @@ describe('tick frame timing', () => {
       wrapHotbarSelection,
       sendInventorySelection: () => undefined,
       resetPrimaryAttackGesture: () => undefined,
-      sendVitalsCommand: () => undefined,
       consumeNativeInput,
       playerSettings: () => ({ sensitivity: 1 }),
       lookSensitivity: 1,
@@ -684,7 +676,6 @@ describe('tick frame input branches', () => {
       'clamp:0.125',
       'touch-sync',
       'reset-attack',
-      'submit:attack',
     ])
   })
 })

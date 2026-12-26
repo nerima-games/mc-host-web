@@ -1,5 +1,5 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
-import { MAX_RENDER_DISTANCE, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
+import { MAX_FOV_DEGREES, MAX_RENDER_DISTANCE, MIN_FOV_DEGREES, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
 import type { InputAction, QualityPreset } from '@nerima-games/mc-render'
 import { applyUiLanguage, applyUiScale, createColorVisionFilterController } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
@@ -8,6 +8,7 @@ import {
   DEFAULT_PLAYER_SETTINGS,
   PLAYER_BINDING_ACTIONS,
   rebindPlayerSettings,
+  resetPlayerBinding,
   updatePlayerSettings,
   type PlayerBindingRejected,
   type PlayerSettingsV1,
@@ -114,6 +115,8 @@ export const createSettingsView = (
     readonly onChange: (settings: PlayerSettingsV1) => void
     readonly onClose: () => void
     readonly shouldRender?: (() => boolean) | undefined
+    /** Adds a section after the player settings and returns what to run each time the dialog opens. */
+    readonly mountSection?: ((parent: HTMLElement) => () => void) | undefined
   },
 ): SettingsView => {
   root.innerHTML = `
@@ -134,6 +137,10 @@ export const createSettingsView = (
           <button type="button" data-reset-bindings>Reset key bindings</button>
         </fieldset>
         <fieldset><legend>Display &amp; accessibility</legend>
+          <label class="settings-range">Field of view <output data-fov-output></output>
+            <input data-fov type="range" min="${MIN_FOV_DEGREES}" max="${MAX_FOV_DEGREES}" step="1" />
+          </label>
+          <label><input data-view-bobbing type="checkbox" /> View bobbing</label>
           <label>Language <select data-language><option value="ja">日本語</option><option value="en">English</option></select></label>
           <label>UI scale <select data-ui-scale><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
           <label>Color vision <select data-color-vision><option value="off">Off</option><option value="protanopia">Protanopia</option><option value="deuteranopia">Deuteranopia</option><option value="tritanopia">Tritanopia</option></select></label>
@@ -143,14 +150,14 @@ export const createSettingsView = (
           <label><input data-adjust-graphics type="checkbox" /> Adjust graphics automatically</label>
         </fieldset>
         <fieldset><legend>Audio &amp; captions</legend>
-          <label class="settings-toggle"><input data-audio-enabled type="checkbox" /> Audio enabled</label>
+          <label><input data-audio-enabled type="checkbox" /> Audio enabled</label>
           <label class="settings-range">Master volume <output data-master-output></output>
             <input data-master type="range" min="0" max="100" step="1" />
           </label>
           <label class="settings-range">SFX volume <output data-sfx-output></output>
             <input data-sfx type="range" min="0" max="100" step="1" />
           </label>
-          <label class="settings-toggle"><input data-captions-enabled type="checkbox" /> Sound captions</label>
+          <label><input data-captions-enabled type="checkbox" /> Sound captions</label>
         </fieldset>
       </div>
       <p class="settings-status" data-settings-status role="status" aria-live="polite"></p>
@@ -167,6 +174,9 @@ export const createSettingsView = (
   const renderDistanceOutput = required<HTMLOutputElement>('[data-render-distance-output]')
   const sensitivity = required<HTMLInputElement>('[data-sensitivity]')
   const sensitivityOutput = required<HTMLOutputElement>('[data-sensitivity-output]')
+  const fov = required<HTMLInputElement>('[data-fov]')
+  const fovOutput = required<HTMLOutputElement>('[data-fov-output]')
+  const viewBobbing = required<HTMLInputElement>('[data-view-bobbing]')
   const master = required<HTMLInputElement>('[data-master]')
   const masterOutput = required<HTMLOutputElement>('[data-master-output]')
   const sfx = required<HTMLInputElement>('[data-sfx]')
@@ -184,6 +194,7 @@ export const createSettingsView = (
   const status = required<HTMLElement>('[data-settings-status]')
   const persistenceError = required<HTMLElement>('[data-settings-error]')
   const closeButton = required<HTMLButtonElement>('[data-settings-close]')
+  const openSection = options.mountSection?.(required<HTMLElement>('.settings-grid'))
   let current = DEFAULT_PLAYER_SETTINGS
   let returnFocus: HTMLElement | undefined
   let capturing: BindableAction | undefined
@@ -207,7 +218,7 @@ export const createSettingsView = (
 
   // Every control is bounded by its markup: the browser sanitizes a range
   // input's value into [min, max] (sensitivity 10-300 is 0.1-3, the volumes
-  // 0-100 are 0-1) and a checkbox yields a boolean, all of which
+  // 0-100 are 0-1, the field of view is mc-kernel's range) and a checkbox yields a boolean, all of which
   // updatePlayerSettings accepts. A failure means the markup lost those bounds.
   const publishControl = (patch: Partial<Omit<PlayerSettingsV1, 'bindings'>>): void => {
     publish(Result.getOrThrowWith(
@@ -228,7 +239,13 @@ export const createSettingsView = (
       button.setAttribute('aria-label', `Change ${ACTION_LABELS[action]} key`)
       button.setAttribute('aria-pressed', String(capturing === action))
       button.textContent = capturing === action ? 'Press a key...' : current.bindings[action] ?? 'Unbound'
-      row.append(label, button)
+      const reset = document.createElement('button')
+      reset.type = 'button'
+      reset.dataset['resetBinding'] = action
+      reset.setAttribute('aria-label', `Reset ${ACTION_LABELS[action]} key`)
+      reset.textContent = 'Reset'
+      reset.hidden = current.bindings[action] === DEFAULT_PLAYER_SETTINGS.bindings[action]
+      row.append(label, reset, button)
       return row
     }))
   }
@@ -242,6 +259,9 @@ export const createSettingsView = (
     renderDistanceOutput.value = current.renderDistance === undefined ? 'Automatic' : String(current.renderDistance)
     sensitivity.value = String(Math.round(current.sensitivity * 100))
     sensitivityOutput.value = `${Math.round(current.sensitivity * 100)}%`
+    fov.value = String(current.fovDegrees)
+    fovOutput.value = `${Math.round(current.fovDegrees)}°`
+    viewBobbing.checked = current.viewBobbing
     master.value = String(Math.round(current.masterVolume * 100))
     masterOutput.value = `${Math.round(current.masterVolume * 100)}%`
     sfx.value = String(Math.round(current.sfxVolume * 100))
@@ -258,20 +278,46 @@ export const createSettingsView = (
     renderBindings()
   }
 
+  const applyBinding = (action: BindableAction, rebound: ReturnType<typeof rebindPlayerSettings>): void => {
+    capturing = undefined
+    if (Result.isFailure(rebound)) {
+      status.textContent = rejectionText(rebound.failure)
+      renderBindings()
+    } else {
+      const code = rebound.success[action]
+      const conflicting = PLAYER_BINDING_ACTIONS.find(
+        (candidate) => candidate !== action && current.bindings[candidate] === code,
+      )
+      status.textContent = conflicting === undefined
+        ? `${ACTION_LABELS[action]} set to ${code}.`
+        : `${ACTION_LABELS[action]} and ${ACTION_LABELS[conflicting]} swapped.`
+      publish({ ...current, bindings: rebound.success })
+    }
+    focusBinding(action)
+  }
+
   bindingList.addEventListener('click', (event) => {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
+    const resetting = target.closest<HTMLButtonElement>('[data-reset-binding]')?.dataset['resetBinding']
+    const resetAction = PLAYER_BINDING_ACTIONS.find((candidate) => candidate === resetting)
+    if (resetAction !== undefined) {
+      applyBinding(resetAction, resetPlayerBinding(current.bindings, resetAction))
+      return
+    }
     const button = target.closest<HTMLButtonElement>('[data-binding-action]')
     const action = PLAYER_BINDING_ACTIONS.find((candidate) => candidate === button?.dataset['bindingAction'])
     if (action === undefined) return
     capturing = action
-    status.textContent = `Press a key for ${ACTION_LABELS[action]}. Escape cancels.`
+    status.textContent = `Press a key for ${ACTION_LABELS[action]}. Escape cancels, Delete restores the default.`
     renderBindings()
     focusBinding(action)
   })
 
   renderDistance.addEventListener('input', () => publishControl({ renderDistance: Number(renderDistance.value) }))
   sensitivity.addEventListener('input', () => publishControl({ sensitivity: Number(sensitivity.value) / 100 }))
+  fov.addEventListener('input', () => publishControl({ fovDegrees: Number(fov.value) }))
+  viewBobbing.addEventListener('change', () => publishControl({ viewBobbing: viewBobbing.checked }))
   master.addEventListener('input', () => publishControl({ masterVolume: sliderVolume(master) }))
   sfx.addEventListener('input', () => publishControl({ sfxVolume: sliderVolume(sfx) }))
   audioEnabled.addEventListener('change', () => publishControl({ audioEnabled: audioEnabled.checked }))
@@ -314,22 +360,9 @@ export const createSettingsView = (
       if (event.code === 'Tab') return
       event.preventDefault()
       event.stopImmediatePropagation()
-      const action = capturing
-      capturing = undefined
-      const rebound = rebindPlayerSettings(current.bindings, action, event.code)
-      if (Result.isFailure(rebound)) {
-        status.textContent = rejectionText(rebound.failure)
-        renderBindings()
-      } else {
-        const conflicting = PLAYER_BINDING_ACTIONS.find(
-          (candidate) => candidate !== action && current.bindings[candidate] === event.code,
-        )
-        status.textContent = conflicting === undefined
-          ? `${ACTION_LABELS[action]} set to ${event.code}.`
-          : `${ACTION_LABELS[action]} and ${ACTION_LABELS[conflicting]} swapped.`
-        publish({ ...current, bindings: rebound.success })
-      }
-      focusBinding(action)
+      applyBinding(capturing, event.code === 'Delete'
+        ? resetPlayerBinding(current.bindings, capturing)
+        : rebindPlayerSettings(current.bindings, capturing, event.code))
       return
     }
     if (event.code === 'Escape') {
@@ -360,6 +393,7 @@ export const createSettingsView = (
       saveError = undefined
       renderPersistenceError()
       render()
+      openSection?.()
       root.hidden = false
       closeButton.focus()
     },

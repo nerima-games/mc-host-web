@@ -71,7 +71,6 @@ import {
 } from '@nerima-games/mc-sim'
 import {
   applyEnchantmentOffer,
-  enchantmentOffers,
   fishingPhase,
   DEFAULT_BLOCK_REACH,
   meleeDamageForItem,
@@ -83,9 +82,9 @@ import {
   durabilityWearWithEnchantments,
   isBucketCollectTarget,
   type EnchantedItem,
-  type EnchantmentOffer,
   type FishingSession,
   type Damage as PlayerDamage,
+  type drainEndPortalTravels,
   type ValidatedStatusEffectState,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -121,14 +120,15 @@ import {
 import type { ContainerMachineStatus } from './container-machine-status'
 import type { CreativeInventoryScreen } from './creative-inventory-screen'
 import { chestStorageSlotCount } from './redstone-container-runtime'
+import { TABLE_BOOKSHELVES, appliedEnchantmentsText, enchantingTableOffers, type TableOffer } from './enchanting-offers'
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
 import { planAnvilBook, withAnvilEnchantments, type AnvilBookOperation } from './anvil-book'
 import { inventoryScreenModel, withChestBooks } from './stored-enchantments'
-import { applyAnvilOperation, enchantedItemFromAnvilOutput, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
+import { applyAnvilOperation, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
 import { announceInventoryTransition } from './audio-runtime'
-import { enchantedItemWithLevels, projectEnchantedItem } from './enchanted-item-state'
+import { enchantedItemOf, projectEnchantedItem, sameEnchantments, withSlotEnchantments } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
 import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
 import {
@@ -159,13 +159,14 @@ import type {
   OwnerBackedInventoryWriteError,
   OwnerBackedPlayerSyncError,
   OwnerBackedPlayerWriteError,
+  UpdatePlayerStorage,
 } from './owner-backed-services'
 
 type FailureOf<R> = R extends Result.Result<unknown, infer E> ? E : never
 type BlockTargetFailure = FailureOf<ReturnType<typeof targetBlockFromPlayerPose>>
 type ChunkLoadFailure = Effect.Error<ReturnType<DimensionChunkContext['chunkStore']['load']>>
 type WorldWriteFailure = Effect.Error<ReturnType<WorldWritePort['Service']['applyBatch']>>
-type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError
+export type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError
 type BlockReadingFailure = Brand.BrandError | BlockRegistryResolutionFailure
 type TargetedBlockFailure = BlockTargetFailure | CoordinateConversionFailure | OwnerBackedPlayerSyncError
 type BucketTargetFailure = TargetedBlockFailure | BlockStateCodecFailure
@@ -205,6 +206,9 @@ const blockCellOf = (
 })
 
 const OVERWORLD_RETURN_POSITION = position(PositionAxis(0.5), PositionAxis(80), PositionAxis(0.5))
+// On the arrival platform, clear of the exit portal that fills its middle after the dragon dies.
+const BESIDE_EXIT_PORTAL_POSITION = position(PositionAxis(2.5), PositionAxis(65), PositionAxis(0.5))
+const isExitPortalCell = (cell: BlockPosition): boolean => Math.abs(cell.x) <= 1 && Math.abs(cell.z) <= 1
 
 const isFrameCell = (
   center: BlockPosition,
@@ -293,6 +297,7 @@ export type PlayerUiRuntimeContext = {
     'removeAt' | 'equipmentSnapshot' | 'damageAt' | 'equipFromInventory' | 'unequipToInventory' | 'restoreStorage'
   >
   readonly inventoryStorageSnapshot: Effect.Effect<PlayerStorage, OwnerBackedInventorySyncError>
+  readonly updatePlayerStorage: UpdatePlayerStorage
   readonly getPlayerPose: () => Effect.Effect<Parameters<typeof targetBlockFromPlayerPose>[0], OwnerBackedPlayerSyncError>
   readonly getPlayerDimension: () => Effect.Effect<Dimension, OwnerBackedPlayerSyncError>
   readonly restorePlayerForDimension: (
@@ -316,6 +321,7 @@ export type PlayerUiRuntimeContext = {
   readonly getEndPortalComplete: () => boolean
   readonly setEndPortalComplete: (complete: boolean) => void
   readonly getExitPortalMaterialized: () => boolean
+  readonly drainEndPortalTravels: () => ReturnType<typeof drainEndPortalTravels>
   readonly getEyeOfEnderRuntimeState: () => EyeOfEnderRuntimeState
   readonly setEyeOfEnderRuntimeState: (state: EyeOfEnderRuntimeState) => void
   readonly getNextEyeOfEnderBreaks: () => boolean | undefined
@@ -328,7 +334,6 @@ export type PlayerUiRuntimeContext = {
   readonly alignActiveDimension: (dimension: Dimension) => void
   readonly queueEndAudio: (event: 'exitPortal' | 'portalActivate' | 'frameInsert' | 'eyeThrow', at: Position) => void
   readonly customNames: Map<string, string>
-  readonly enchantedItems: Map<string, EnchantedItem>
   readonly audio: Parameters<typeof announceInventoryTransition>[0]
   readonly getMultiplayer: () => boolean
   readonly getPlayerHealthPoints: () => number
@@ -471,7 +476,7 @@ export type PlayerUiRuntime = {
   readonly activateInventoryTarget: (target: InventoryInteractionTarget, button?: 'left' | 'right') => void
   readonly dispatchInventoryAction: (action: InventoryAction) => void
   readonly installInventoryListeners: () => void
-  readonly materializeEndArrival: () => Effect.Effect<void, EndArrivalFailure>
+  readonly applyEndPortalTravels: () => Effect.Effect<void, EndArrivalFailure>
   readonly useEndFeature: () => Effect.Effect<boolean, EndFeatureFailure>
   readonly applyPlayerDamage: (
     damage: PlayerDamage,
@@ -504,55 +509,37 @@ export type PlayerDamageMitigation = 'unmitigated' | 'mitigated' | 'applied'
 export const createPlayerUiRuntime = (
   context: PlayerUiRuntimeContext,
 ): PlayerUiRuntime => {
-  let carriedEnchantedItem: EnchantedItem | undefined
   let carriedCustomName: string | undefined
-  const metadataMatches = (slotIndex: number): boolean => {
-    const slotKey = String(slotIndex)
-    return JSON.stringify(context.enchantedItems.get(slotKey)) === JSON.stringify(carriedEnchantedItem)
-      && context.customNames.get(slotKey) === carriedCustomName
-  }
   const inventoryInteraction = createInventoryInteraction(context.inventoryService, {
     canInventoryClick: ({ slotIndex, slotBefore, carriedBefore }) =>
       carriedBefore === undefined || slotBefore === undefined || carriedBefore.item !== slotBefore.item
-      || metadataMatches(slotIndex),
+      || context.customNames.get(String(slotIndex)) === carriedCustomName,
     consumeCraftingGrid: true,
     onCrafted: () => context.markSessionDirty(),
     onInventoryChanged: () => context.markSessionDirty(),
     onInventoryReset: () => {
-      carriedEnchantedItem = undefined
       carriedCustomName = undefined
     },
     onInventoryTransition: ({ slotIndex, slotBefore, carriedBefore, result }) => {
       const slotKey = String(slotIndex)
-      const slotEnchantment = context.enchantedItems.get(slotKey)
       const slotCustomName = context.customNames.get(slotKey)
       if (result._tag === 'PickedUp') {
-        carriedEnchantedItem = slotEnchantment
         carriedCustomName = slotCustomName
         if (slotBefore === undefined || result.carried === undefined
           || result.carried.count >= slotBefore.count) {
-          context.enchantedItems.delete(slotKey)
           context.customNames.delete(slotKey)
         }
         return
       }
       if (result._tag === 'Placed' || result._tag === 'Merged') {
-        if (carriedEnchantedItem === undefined) context.enchantedItems.delete(slotKey)
-        else context.enchantedItems.set(slotKey, carriedEnchantedItem)
         if (carriedCustomName === undefined) context.customNames.delete(slotKey)
         else context.customNames.set(slotKey, carriedCustomName)
-        if (result.carried === undefined) {
-          carriedEnchantedItem = undefined
-          carriedCustomName = undefined
-        }
+        if (result.carried === undefined) carriedCustomName = undefined
         return
       }
       if (result._tag === 'Swapped' && carriedBefore !== undefined) {
-        if (carriedEnchantedItem === undefined) context.enchantedItems.delete(slotKey)
-        else context.enchantedItems.set(slotKey, carriedEnchantedItem)
         if (carriedCustomName === undefined) context.customNames.delete(slotKey)
         else context.customNames.set(slotKey, carriedCustomName)
-        carriedEnchantedItem = slotEnchantment
         carriedCustomName = slotCustomName
       }
     },
@@ -563,7 +550,6 @@ export const createPlayerUiRuntime = (
     return projectEnchantedItem(
       storage.inventory.slots[slotIndex],
       storage.inventoryDurability[slotIndex],
-      context.enchantedItems.get(String(slotIndex)),
     )
   }
   const inventoryMeleeDamage = (slotIndex: number): number => {
@@ -575,7 +561,6 @@ export const createPlayerUiRuntime = (
     const enchantedItem = projectEnchantedItem(
       storage.inventory.slots[slotIndex],
       storage.inventoryDurability[slotIndex],
-      context.enchantedItems.get(String(slotIndex)),
     )
     return enchantedItem === null
       ? baseDamage
@@ -698,7 +683,7 @@ export const createPlayerUiRuntime = (
     if (context.getInventoryMode() === 'anvil') {
       const selectedDurability = storage.inventoryDurability[selectedHotbarIndex] ?? null
       const currentName = context.customNames.get(selectedSlotKey) ?? null
-      const enchantedItem = context.enchantedItems.get(selectedSlotKey)
+      const enchantedItem = enchantedItemOf(selectedStack, selectedDurability)
       const anvilName = context.getAnvilName()
       const needsRepair = selectedDurability !== null && selectedDurability.current < selectedDurability.max
       const iron = needsRepair
@@ -778,31 +763,33 @@ export const createPlayerUiRuntime = (
       const item = projectEnchantedItem(
         selectedStack,
         storage.inventoryDurability[selectedHotbarIndex],
-        context.enchantedItems.get(selectedSlotKey),
       )
       const playerLevel = context.getExperienceLevel()
       const screenOffers: EnchantingScreenOffer[] = []
-      const offerSnapshot = (offer: EnchantmentOffer) => {
+      const offerSnapshot = (offer: TableOffer | undefined, slot: 0 | 1 | 2) => {
+        if (offer === undefined) return undefined
         const result = applyEnchantmentOffer({
           seed: context.getEnchantmentSeed(),
-          bookshelfCount: 15,
+          bookshelfCount: TABLE_BOOKSHELVES,
           playerLevel,
           lapis,
           item,
-        }, offer)
+        }, offer.rolled)
         const rejectionReason = result.ok ? undefined : result.reason
-        screenOffers.push(enchantingScreenOffer(offer, rejectionReason))
+        screenOffers[slot] = enchantingScreenOffer(offer, rejectionReason)
         return {
-          enchantmentId: offer.enchantment.id,
-          enchantmentLevel: offer.enchantment.level,
+          enchantmentId: offer.enchantments[0].id,
+          enchantmentLevel: offer.enchantments[0].level,
           levelCost: offer.requiredPlayerLevel,
           lapisCost: offer.lapisCost,
           rejectionReason,
         }
       }
-      const offers = enchantmentOffers(context.getEnchantmentSeed(), 15)
+      const offers = enchantingTableOffers({
+        seed: context.getEnchantmentSeed(), item, multiplayer: context.getMultiplayer(),
+      })
       const offerSnapshots: EnchantingTableSnapshot['offers'] = Result.isSuccess(offers)
-        ? [offerSnapshot(offers.success[0]), offerSnapshot(offers.success[1]), offerSnapshot(offers.success[2])]
+        ? [offerSnapshot(offers.success[0], 0), offerSnapshot(offers.success[1], 1), offerSnapshot(offers.success[2], 2)]
         : [undefined, undefined, undefined]
       const snapshot: EnchantingTableSnapshot = {
         item: selectedSlot,
@@ -976,8 +963,12 @@ export const createPlayerUiRuntime = (
   const materializeEndArrival = (): Effect.Effect<void, EndArrivalFailure> => Effect.gen(function* () {
     const arrival = endArrivalDescriptor(blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(0)))
     const dimensionContext = context.getOrCreateDimensionChunkContext('end')
+    const exitPortalOpen = context.getExitPortalMaterialized()
     const edits = [
-      ...arrival.platform.map(({ at, block }) => ({ position: at, block })),
+      ...arrival.platform.map(({ at, block }) => ({
+        position: at,
+        block: exitPortalOpen && isExitPortalCell(at) ? END_PORTAL_BLOCK.PORTAL : block,
+      })),
       ...endPortalClearance().map((position) => ({ position, block: AIR_BLOCK })),
     ]
     const chunks = new Map<string, ChunkCoord>()
@@ -994,12 +985,31 @@ export const createPlayerUiRuntime = (
     yield* writeCells('end', edits)
     const pose = yield* context.getPlayerPose()
     yield* context.restorePlayerForDimension(
-      { ...pose, feetPosition: positionOfBlock(arrival.spawn), yawRadians: Math.PI },
+      {
+        ...pose,
+        feetPosition: exitPortalOpen ? BESIDE_EXIT_PORTAL_POSITION : positionOfBlock(arrival.spawn),
+        yawRadians: Math.PI,
+      },
       'end',
     )
-    context.alignActiveDimension('end')
+  })
+  const returnToOverworld = (): Effect.Effect<void, OwnerBackedPlayerWriteError> => Effect.gen(function* () {
+    const pose = yield* context.getPlayerPose()
+    yield* context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld')
+  })
+  const settleEndTravel = (dimension: Dimension): void => {
+    context.alignActiveDimension(dimension)
     context.resetSimState(true)
     context.markSessionDirty()
+  }
+  // Gameplay has already moved the player who stepped into a portal. The tick
+  // that calls this aligns the dimension and recovers a failed travel.
+  const applyEndPortalTravels = (): Effect.Effect<void, EndArrivalFailure> => Effect.gen(function* () {
+    for (const travel of yield* context.drainEndPortalTravels()) {
+      const entersEnd = travel.toDimension === 'end'
+      yield* entersEnd ? materializeEndArrival() : returnToOverworld()
+      context.queueEndAudio(entersEnd ? 'portalActivate' : 'exitPortal', positionOfBlock(travel.sourcePosition))
+    }
   })
   const useEndFeature = (): Effect.Effect<boolean, EndFeatureFailure> => Effect.gen(function* () {
     if (context.getMultiplayer()) {
@@ -1030,15 +1040,13 @@ export const createPlayerUiRuntime = (
       const target = yield* targetedBlock()
       if (target?.block === END_PORTAL_BLOCK.PORTAL) {
         const returned = yield* recoverTravel(
-          context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld'),
-          context.restorePlayerForDimension(pose, 'end'),
+          returnToOverworld(),
+          Effect.suspend(() => context.restorePlayerForDimension(pose, 'end')),
           () => context.notify('travelFailed'),
         )
         if (Option.isNone(returned)) return true
-        context.alignActiveDimension('overworld')
-        context.resetSimState(true)
+        settleEndTravel('overworld')
         context.queueEndAudio('exitPortal', pose.feetPosition)
-        context.markSessionDirty()
         return true
       }
     }
@@ -1050,7 +1058,9 @@ export const createPlayerUiRuntime = (
           context.restorePlayerForDimension(pose, 'overworld'),
           () => context.notify('travelFailed'),
         )
-        if (Option.isSome(arrived)) context.queueEndAudio('portalActivate', target.position)
+        if (Option.isNone(arrived)) return true
+        settleEndTravel('end')
+        context.queueEndAudio('portalActivate', target.position)
         return true
       }
     }
@@ -1258,7 +1268,8 @@ export const createPlayerUiRuntime = (
       : String(target.slot)
     if (
       destinationStack?.item === sourceStack.item
-      && !context.sameItemMetadata(sourceMetadataKey, destinationMetadataKey)
+      && !(context.sameItemMetadata(sourceMetadataKey, destinationMetadataKey)
+        && sameEnchantments(sourceStack, destinationStack))
     ) {
       context.setChestStatus('Destination contains different item metadata')
       renderPlayerUi()
@@ -1398,12 +1409,15 @@ export const createPlayerUiRuntime = (
       return
     }
     if (current !== undefined && (current.item !== selected.item
+      || !sameEnchantments(current, selected)
       || current.count >= maxStackCountForItem(current.item))) {
       context.setFurnaceStatus('Furnace slot is full')
       renderPlayerUi()
       return
     }
-    const nextSlot = itemStack(selected.item, (current?.count ?? 0) + 1)
+    const nextSlot = itemStack(selected.item, (current?.count ?? 0) + 1, {
+      components: (current ?? selected).components,
+    })
     if (Result.isFailure(nextSlot)) {
       context.setFurnaceStatus(nextSlot.failure._tag)
       renderPlayerUi()
@@ -1492,11 +1506,7 @@ export const createPlayerUiRuntime = (
     const enchantedArmor = (['head', 'chest', 'legs', 'feet'] as const).flatMap((slot) => {
       const equippedItem = equipment.slots[slot]
       if (equippedItem === null) return []
-      const projected = projectEnchantedItem(
-        equippedItem,
-        equippedItem.durability ?? undefined,
-        context.enchantedItems.get(context.equipmentMetadataKey(slot)),
-      )
+      const projected = projectEnchantedItem(equippedItem, equippedItem.durability)
       return projected === null ? [] : [projected]
     })
     const armoredDamage = mitigation === 'mitigated'
@@ -1517,6 +1527,10 @@ export const createPlayerUiRuntime = (
       if (reducedDamage.amount > 0) {
         context.queuePlayerDamage(reducedDamage.amount, minimumHealthPoints)
       }
+      return
+    }
+    if (reducedDamage.amount <= 0) {
+      settleAfterPlayerDamage()
       return
     }
     const healthBefore = context.getPlayerHealthPoints()
@@ -1545,10 +1559,7 @@ export const createPlayerUiRuntime = (
             const result = Effect.runSync(
               context.worldInventory.damageAt({ _tag: 'Equipment', slot }, appliedWear),
             )
-            if (result._tag === 'Broken') {
-              context.enchantedItems.delete(context.equipmentMetadataKey(slot))
-              context.customNames.delete(context.equipmentMetadataKey(slot))
-            }
+            if (result._tag === 'Broken') context.customNames.delete(context.equipmentMetadataKey(slot))
           }
         }
       }
@@ -1964,11 +1975,10 @@ export const createPlayerUiRuntime = (
     return Result.succeed(remaining === 0)
   }
   const anvilBookOperation = (storage: PlayerStorage, slotIndex: number, name: string): AnvilBookOperation | undefined => {
-    const itemKey = String(slotIndex)
-    const customName = context.customNames.get(itemKey) ?? null
+    const customName = context.customNames.get(String(slotIndex)) ?? null
     return context.getMultiplayer() || name.trim() !== (customName ?? '')
       ? undefined
-      : planAnvilBook(storage, slotIndex, { customName, enchantedItem: context.enchantedItems.get(itemKey) })
+      : planAnvilBook(storage, slotIndex, customName)
   }
   const activateAnvilOutput = (): void => {
     if (context.getMultiplayer()) {
@@ -1985,7 +1995,7 @@ export const createPlayerUiRuntime = (
     const normalizedName = context.getAnvilName().trim()
     const itemKey = String(selectedHotbarIndex)
     const currentName = context.customNames.get(itemKey) ?? null
-    const existingEnchantment = context.enchantedItems.get(itemKey)
+    const existingEnchantment = enchantedItemOf(selected, storage.inventoryDurability[selectedHotbarIndex])
     const anvilOutcome = selected == null
       ? undefined
       : applyAnvilOperation(storage, selectedHotbarIndex, {
@@ -2019,21 +2029,6 @@ export const createPlayerUiRuntime = (
     const outputName = anvilResult.output.customName === null
       ? null
       : String(anvilResult.output.customName)
-    const rawOutputEnchantment = enchantedItemFromAnvilOutput(anvilResult.output)
-    if (anvilResult.output.enchantments.length > 0 && rawOutputEnchantment === undefined) {
-      context.setAnvilStatus('Anvil operation is invalid')
-      renderPlayerUi()
-      return
-    }
-    const decodedOutputEnchantment = rawOutputEnchantment === undefined
-      ? undefined
-      : enchantedItemWithLevels(rawOutputEnchantment)
-    if (decodedOutputEnchantment !== undefined && Result.isFailure(decodedOutputEnchantment)) {
-      context.setAnvilStatus('Anvil operation is invalid')
-      renderPlayerUi()
-      return
-    }
-    const outputEnchantment = decodedOutputEnchantment?.success
     const restored = Effect.runSync(Effect.result(context.worldInventory.restoreStorage(anvilResult.storage)))
     if (Result.isFailure(restored)) {
       context.setAnvilStatus(restored.failure._tag)
@@ -2047,8 +2042,6 @@ export const createPlayerUiRuntime = (
       return
     }
     if (book !== undefined) context.deleteItemMetadata(String(book.bookSlot))
-    if (outputEnchantment === undefined || outputEnchantment.item === 'enchanted_book') context.enchantedItems.delete(itemKey)
-    else context.enchantedItems.set(itemKey, outputEnchantment)
     if (outputName === null) context.customNames.delete(itemKey)
     else context.customNames.set(itemKey, outputName)
     const status = book !== undefined
@@ -2076,25 +2069,23 @@ export const createPlayerUiRuntime = (
       0,
     )
     const playerLevel = context.getExperienceLevel()
-    const key = String(selectedHotbarIndex)
     const seed = context.getEnchantmentSeed()
-    const offers = enchantmentOffers(seed, 15)
+    const item = projectEnchantedItem(selected, storage.inventoryDurability[selectedHotbarIndex])
+    const offers = enchantingTableOffers({ seed, item, multiplayer: false })
     if (Result.isFailure(offers)) {
       context.setEnchantingStatus(offers.failure._tag)
       renderPlayerUi()
       return
     }
+    const offer = offers.success[slot]
+    if (offer === undefined) return
     const result = applyEnchantmentOffer({
       seed,
-      bookshelfCount: 15,
+      bookshelfCount: TABLE_BOOKSHELVES,
       playerLevel,
       lapis,
-      item: projectEnchantedItem(
-        selected,
-        storage.inventoryDurability[selectedHotbarIndex],
-        context.enchantedItems.get(key),
-      ),
-    }, offers.success[slot])
+      item,
+    }, offer.rolled)
     if (!result.ok || result.state.item === null) {
       context.setEnchantingStatus(result.ok ? 'No item selected' : result.reason)
       renderPlayerUi()
@@ -2114,7 +2105,13 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    context.enchantedItems.set(key, result.state.item)
+    const { enchantments } = result.state.item
+    const enchanted = context.updatePlayerStorage((paid) => withSlotEnchantments(paid, selectedHotbarIndex, enchantments))
+    if (Result.isFailure(enchanted)) {
+      context.setEnchantingStatus(enchanted.failure._tag)
+      renderPlayerUi()
+      return
+    }
     context.setEnchantmentSeed(result.state.seed)
     const experienceRestored = context.restoreVitalsAtExperience(totalExperienceAtLevel(nextLevel.success))
     if (Result.isFailure(experienceRestored)) {
@@ -2122,7 +2119,7 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    const status = `Applied ${result.state.item.enchantments.at(-1)?.id ?? 'enchantment'}`
+    const status = appliedEnchantmentsText(offer)
     context.setEnchantingStatus(status)
     context.documentBody.setAttribute('data-enchanting-result', status)
     context.markSessionDirty()
@@ -2438,7 +2435,7 @@ export const createPlayerUiRuntime = (
     activateInventoryTarget,
     dispatchInventoryAction,
     installInventoryListeners,
-    materializeEndArrival,
+    applyEndPortalTravels,
     useEndFeature,
     applyPlayerDamage,
     applyWorldExplosion,

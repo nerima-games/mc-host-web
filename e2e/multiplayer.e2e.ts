@@ -361,6 +361,9 @@ const openPlayer = async (
   return { context, page, url }
 }
 
+/** Where the server on E2E_MULTIPLAYER_URL (seed 0) puts a new player; a world made from HOST_WORLD_SEED starts elsewhere. */
+const SHARED_SERVER_SPAWN = { x: 0, y: 80, z: 0 }
+
 test('joins a saved world from the title screen multiplayer form', async ({ page }) => {
   await createCreativeWorld(page, 'Title Multiplayer E2E')
   await page.keyboard.press('Escape')
@@ -383,7 +386,8 @@ test('joins a saved world from the title screen multiplayer form', async ({ page
     'data-multiplayer-connection',
     'connected',
   )
-  await expect(page.locator('#multiplayer-status')).toContainText('Movement corrected')
+  await expect(page.locator('#multiplayer-status')).toHaveText('Connected as Title Player')
+  await expect.poll(async () => (await snapshot(page)).pose.feetPosition).toEqual(SHARED_SERVER_SPAWN)
   expect(new URL(page.url()).searchParams.get('player')).toBe('title-player-e2e')
 })
 
@@ -1355,4 +1359,62 @@ test('shows a bottle one player puts in a brewing stand to another player who op
     aliceSlot: { item: 'water_bottle', count: 1 },
     bobAt: { x: 8.5, y: 65, z: 10.5 },
   })
+})
+
+test('walks forward without being pulled back while the server answers late', async ({ page }) => {
+  test.setTimeout(90_000)
+  const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
+  const stateFile = join(stateDirectory, 'state.json')
+  const claimsFile = join(stateDirectory, 'claims.json')
+  const player = 'alice-e2e'
+  const start = { x: 8.5, y: 65, z: 10.5 }
+  await writeFile(stateFile, `${JSON.stringify({
+    format: 1,
+    worldId: 'overworld',
+    seed: HOST_WORLD_SEED,
+    state: {
+      revision: 4,
+      // A clear walk north, longer than two seconds of walking.
+      blocks: Array.from({ length: 16 }, (_, step) => 10 - step).flatMap((z): ReadonlyArray<SeededBlock> => [
+        { at: { x: 8, y: 64, z }, block: 'stone' },
+        { at: { x: 8, y: 65, z }, block: null },
+        { at: { x: 8, y: 66, z }, block: null },
+      ]),
+      inventories: [{ player, state: { slots: emptySlots(), selectedSlot: 0 } }],
+      playerPositions: [{ player, at: start, facing: { yawRadians: 0, pitchRadians: 0 } }],
+    },
+  })}\n`, 'utf8')
+  await writeFile(claimsFile, `${JSON.stringify(claimsFor({ [player]: LEGACY_SECRETS[player] }))}\n`, 'utf8')
+  const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
+
+  try {
+    // The whole round trip is added on the way back: a delay on the way out would bunch the moves the server times.
+    await page.routeWebSocket(server.url, (client) => {
+      const upstream = client.connectToServer()
+      upstream.onMessage((data) => { setTimeout(() => client.send(data), 200) })
+    })
+    const sessionUrl = await createCreativeWorld(page, 'Late Server Walk E2E')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
+    await callQa(page, 'persistence.flush')
+    await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
+    await connectPage(page, multiplayerUrl(sessionUrl, player, 'Alice', server.url), LEGACY_SECRETS[player])
+    // Joining places the player; every later correction would be a pull back.
+    await expect.poll(async () => (await ownState(page)).z).toBeCloseTo(start.z, 5)
+
+    const seen = [(await ownState(page)).z]
+    await page.locator('#game-canvas').focus()
+    await page.keyboard.down('KeyW')
+    try {
+      for (const until = Date.now() + 2_000; Date.now() < until;) seen.push((await ownState(page)).z)
+    } finally {
+      await page.keyboard.up('KeyW')
+    }
+
+    expect(seen.at(-1)).toBeLessThan(start.z - 2)
+    expect(seen.filter((z, index) => index > 0 && z > seen[index - 1]! + 1e-6)).toEqual([])
+  } finally {
+    await stopServer(server.process)
+    await rm(stateDirectory, { recursive: true, force: true })
+  }
 })

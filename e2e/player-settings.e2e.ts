@@ -2,9 +2,14 @@ import { expect } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
 import { PLAYER_SETTINGS_KEY } from '../apps/web/settings'
-import { callQa } from './helpers/qa'
+import { E2E_DEBUG_BASE_URL } from '../playwright.config'
+import { changeGraphics, chooseGraphics } from './helpers/graphics'
+import { callQa, callQaWithFrames } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
+import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { diskPixels, focalLengthOf, litPixels, lookWithMorningSunAt, MORNING, setTime, standAboveClouds, SUN_RADIUS } from './helpers/sky'
 import { createWorldFromTitle, openWorldList, playWorld, titleSettingsButton, worldRow } from './helpers/title'
+import { startWorld } from './helpers/world'
 
 const CATALOG_TAGS = catalogTags('player-settings')
 
@@ -356,3 +361,131 @@ for (const { difficulty, spawnsZombie } of [
     expect(await addedZombie()).toBe(false)
   })
 }
+
+test('one key can be captured, traded on a conflict, and reset alone', { tag: CATALOG_TAGS.concat('@ledger:ux/key-remapping') }, async ({ page }) => {
+  await page.goto('/')
+  await titleSettingsButton(page).click()
+  const key = (action: string) => page.locator(`[data-binding-action="${action}"]`)
+  const reset = (action: string) => page.locator(`[data-reset-binding="${action}"]`)
+  const status = page.locator('[data-settings-status]')
+  const capture = async (action: string, code: string): Promise<void> => {
+    await key(action).click()
+    await expect(key(action)).toHaveText('Press a key...')
+    await page.keyboard.press(code)
+  }
+
+  await test.step('capture', async () => {
+    await expect(reset('moveForward')).toBeHidden()
+    await capture('moveForward', 'KeyI')
+    await expect(key('moveForward')).toHaveText('KeyI')
+    await expect(status).toHaveText('Move forward set to KeyI.')
+    await capture('jump', 'KeyJ')
+    await expect(key('jump')).toHaveText('KeyJ')
+  })
+  await test.step('a key already in use is traded, so no key drives two actions', async () => {
+    await capture('sneak', 'KeyD')
+    await expect(status).toHaveText('Sneak and Move right swapped.')
+    await expect(key('sneak')).toHaveText('KeyD')
+    await expect(key('moveRight')).toHaveText('ShiftLeft')
+  })
+  await test.step('resetting one key leaves the other changes', async () => {
+    await reset('sneak').click()
+    await expect(key('sneak')).toHaveText('ShiftLeft')
+    await expect(key('sneak')).toBeFocused()
+    await expect(key('moveRight')).toHaveText('KeyD')
+    await expect(reset('sneak')).toBeHidden()
+    await expect(reset('moveRight')).toBeHidden()
+    await expect(key('moveForward')).toHaveText('KeyI')
+    await capture('jump', 'Delete')
+    await expect(key('jump')).toHaveText('Space')
+    await expect(key('moveForward')).toHaveText('KeyI')
+  })
+  await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
+
+  await test.step('the stored key moves the player after a page load, and the old one does not', async () => {
+    await startGameSession(page, 'key-remapping', 'peaceful')
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
+    type Snapshot = { readonly environmentalContact: { readonly simulationElapsedSecs: number }; readonly fall: { readonly grounded: boolean }; readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }
+    const read = () => callQaWithFrames<Snapshot>(page, 'gameplay.snapshot')
+    const start = await waitForSimulationProgress(page, read, ({ fall }) => fall.grounded, { description: 'the player stands on the platform' })
+    const movedBy = ({ pose }: Snapshot): number =>
+      Math.hypot(pose.feetPosition.x - start.pose.feetPosition.x, pose.feetPosition.z - start.pose.feetPosition.z)
+    await page.locator('#game-canvas').focus()
+    await page.keyboard.down('KeyW')
+    const held = await waitForSimulationProgress(
+      page, read, ({ environmentalContact }) => environmentalContact.simulationElapsedSecs >= start.environmentalContact.simulationElapsedSecs + 1, { description: 'a second with the old key held' },
+    )
+    await page.keyboard.up('KeyW')
+    expect(movedBy(held)).toBeLessThan(0.01)
+    await page.keyboard.down('KeyI')
+    await waitForSimulationProgress(page, read, (current) => movedBy(current) > 1, { description: 'the new key walks the player' })
+    await page.keyboard.up('KeyI')
+  })
+})
+
+test('the camera sways while the player walks, until the setting or reduced motion stops it', { tag: CATALOG_TAGS }, async ({ page }) => {
+  await startGameSession(page, 'view-bobbing', 'peaceful')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
+  type Snapshot = { readonly fall: { readonly grounded: boolean }; readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }
+  const read = () => callQaWithFrames<Snapshot>(page, 'gameplay.snapshot')
+  const canvas = page.locator('#game-canvas')
+  /** How strongly the camera sways once the player has walked a block. */
+  const swayWhileWalking = async (key: 'KeyW' | 'KeyS'): Promise<number> => {
+    const start = await waitForSimulationProgress(page, read, ({ fall }) => fall.grounded, { description: 'the player stands on the platform' })
+    await canvas.focus()
+    await page.keyboard.down(key)
+    await waitForSimulationProgress(page, read, ({ pose }) =>
+      Math.hypot(pose.feetPosition.x - start.pose.feetPosition.x, pose.feetPosition.z - start.pose.feetPosition.z) > 1, { description: `${key} walks the player a block` })
+    const sway = Number(await canvas.getAttribute('data-view-bobbing'))
+    await page.keyboard.up(key)
+    return sway
+  }
+
+  expect(await swayWhileWalking('KeyW')).toBeGreaterThan(0.02)
+  await expect(canvas, 'the camera rests on the eye after the player stops').toHaveAttribute('data-view-bobbing', '0.000')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await swayWhileWalking('KeyS')).toBe(0)
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.keyboard.press('Escape')
+  await page.getByTestId('options-button').click()
+  await page.getByLabel('View bobbing').uncheck()
+  await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
+  await page.locator('[data-settings-close]').click()
+  await page.getByTestId('resume-button').click()
+  await expect(page.getByTestId('pause-overlay')).toBeHidden()
+  expect(await swayWhileWalking('KeyW')).toBe(0)
+})
+
+test.describe('field of view', () => {
+  test.use({ baseURL: E2E_DEBUG_BASE_URL })
+
+  test('the camera follows the setting from 30 to 110 degrees and across a page load', { tag: CATALOG_TAGS.concat('@ledger:ux/fov-celebration') }, async ({ page }, testInfo) => {
+    // Left of the hand and clear of the crosshair at every field of view below.
+    const pixel = { x: 560, y: 280 }
+    const expectSunAt = async (fovDegrees: number): Promise<void> => {
+      await look(lookWithMorningSunAt(pixel, fovDegrees))
+      // The disk is parallel to the screen, so it is drawn larger the farther it is from the centre.
+      const offCentre = Math.hypot(pixel.x - 640, pixel.y - 360) / focalLengthOf(fovDegrees)
+      const expected = diskPixels(SUN_RADIUS, fovDegrees) * (1 + offCentre ** 2)
+      await expect.poll(async () => {
+        await setTime(page, MORNING)
+        const lit = await litPixels(page, 200, { x: pixel.x - 90, y: pixel.y - 90, width: 180, height: 180 })
+        return Math.abs(lit - expected) < expected * 0.15
+      }, { message: `the sun covers about ${String(Math.round(expected))} pixels at ${String(fovDegrees)} degrees` }).toBe(true)
+      await testInfo.attach(`${String(fovDegrees)} degrees`, { body: await page.screenshot(), contentType: 'image/png' })
+    }
+
+    await chooseGraphics(page, { fovDegrees: 30 })
+    await startWorld(page, `field-of-view-${crypto.randomUUID()}`)
+    const look = await standAboveClouds(page)
+    await expectSunAt(30)
+    await changeGraphics(page, { fovDegrees: 110 })
+    await expectSunAt(110)
+    await changeGraphics(page, { fovDegrees: 75 })
+    await expectSunAt(75)
+  })
+})

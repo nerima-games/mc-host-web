@@ -1,79 +1,19 @@
 import { CAMERA_FOV_DEGREES, SPYGLASS_SCALE } from '@nerima-games/mc-render'
-import { expect, test, type Page } from '@playwright/test'
-import { PNG } from 'pngjs'
+import { expect, test } from '@playwright/test'
 
 import { E2E_DEBUG_BASE_URL } from '../../playwright.config'
 import { callQa } from '../helpers/qa'
-import { recordStateChanges, setBlock, startWorld, stateChangesOf, travel } from '../helpers/world'
+import { debug, diskPixels, focalLengthOf, litPixels, lookWithMorningSunAt, MOON_RADIUS, MORNING, setTime, standAboveClouds, SUN_RADIUS, type Clip } from '../helpers/sky'
+import { recordStateChanges, startWorld, stateChangesOf } from '../helpers/world'
 
 const DAY_TICKS = 24_000
 const NOON = 12_000
-// mc-render's sky puts the sun (radius 8) and the moon (radius 5) 160 blocks away.
-const ORBIT = 160
-const SUN_RADIUS = 8
-const MOON_RADIUS = 5
 const TAGS = ['@audit:RN4/sky', '@ledger:survival/day-night']
-type Clip = Readonly<{ x: number; y: number; width: number; height: number }>
-const VIEW: Clip = { x: 440, y: 160, width: 300, height: 300 }
-// Halfway between sunrise and noon, when the sun stands 45 degrees up on the +x side.
-const MORNING = 9_000
-const MORNING_ELEVATION = Math.PI / 4
 // The resting arm fills the columns from 844 to 996 on a 1280x720 canvas.
 const ARM_EDGE = { x: 844, y: 520 }
 // The spyglass mask leaves a circle of 295 pixels around the centre.
 const IN_LENS: Clip = { x: 360, y: 345, width: 200, height: 30 }
 const ON_MASK: Clip = { x: 240, y: 345, width: 95, height: 30 }
-
-const focalLengthOf = (fovDegrees: number): number => 360 / Math.tan((fovDegrees / 2) * (Math.PI / 180))
-
-const diskPixels = (radius: number): number =>
-  Math.PI * ((radius / ORBIT) * focalLengthOf(CAMERA_FOV_DEGREES)) ** 2
-
-const debug = (page: Page, operation: 'setTime' | 'give', input: unknown): Promise<void> =>
-  page.evaluate(async (command) => {
-    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
-      readonly dispatch: (namespace: string, operation: string, input: unknown) => Promise<{ _tag: string; error?: unknown }>
-    }
-    const result = await qa.dispatch('world.debug', command.operation, command.input)
-    if (result._tag !== 'Success') throw new Error(`${command.operation} failed: ${JSON.stringify(result)}`)
-  }, { operation, input })
-
-const setTime = (page: Page, ticks: number): Promise<void> => debug(page, 'setTime', ticks)
-
-/** The look that shows the morning sun at one pixel of the canvas. */
-const lookWithMorningSunAt = (pixel: Readonly<{ x: number; y: number }>, fovDegrees: number): { yawRadians: number; pitchRadians: number } => {
-  const focalLength = focalLengthOf(fovDegrees)
-  const length = Math.hypot(pixel.x - 640, pixel.y - 360, focalLength)
-  const right = (pixel.x - 640) / length
-  const up = (360 - pixel.y) / length
-  const ahead = focalLength / length
-  const pitchRadians = Math.asin(Math.sin(MORNING_ELEVATION) / Math.hypot(up, ahead)) - Math.atan2(up, ahead)
-  const level = ahead * Math.cos(pitchRadians) - up * Math.sin(pitchRadians)
-  return { yawRadians: Math.atan2(right, level) - Math.PI / 2, pitchRadians }
-}
-
-/** Stands the player above the clouds, so that none of them crosses the sun or the moon. */
-const standAboveClouds = async (page: Page): Promise<(look: { yawRadians: number; pitchRadians: number }) => Promise<void>> => {
-  await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
-  const { pose } = await callQa<{ readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }>(page, 'gameplay.snapshot')
-  const x = Math.floor(pose.feetPosition.x / 16) * 16 + 8
-  const z = Math.floor(pose.feetPosition.z / 16) * 16 + 8
-  await setBlock(page, { block: 'stone', x, y: 200, z })
-  return (look) => travel(page, { x, z, pose: { y: 201, ...look } })
-}
-
-/** Pixels brighter in red than the sky behind them, leaving out the crosshair. */
-const litPixels = async (page: Page, minimumRed: number, clip: Clip = VIEW): Promise<number> => {
-  const { data, width, height } = PNG.sync.read(await page.screenshot({ clip }))
-  let lit = 0
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const besideCrosshair = Math.abs(clip.x + x - 640) < 24 && Math.abs(clip.y + y - 360) < 24
-      if (!besideCrosshair && data[(y * width + x) * 4]! > minimumRed) lit += 1
-    }
-  }
-  return lit
-}
 
 test.use({ baseURL: E2E_DEBUG_BASE_URL })
 

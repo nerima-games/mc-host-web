@@ -1,9 +1,5 @@
-import {
-  EnchantmentLevel,
-  SUPPORTED_VANILLA_ENCHANTMENT_IDS,
-  type SupportedVanillaEnchantmentId,
-} from '@nerima-games/mc-kernel'
 import type { ItemStack, Slot } from '@nerima-games/mc-sim'
+import type { EnchantedItem } from '@nerima-games/mx-gameplay'
 import {
   HOTBAR_SLOT_COUNT,
   inventoryViewModel,
@@ -16,24 +12,11 @@ import {
   type SlotView,
 } from '@nerima-games/mx-ui'
 
-export type StoredEnchantment = {
-  readonly id: SupportedVanillaEnchantmentId
-  readonly level: EnchantmentLevel
-}
+import { enchantmentsInComponent } from './enchanted-item-state'
 
-/**
- * The enchantments a book holds, under the ids the rules and the screens use.
- * The component keys them by resource location, `minecraft:mending`.
- */
-export const storedEnchantmentsOf = (stack: ItemStack | null | undefined): ReadonlyArray<StoredEnchantment> => {
-  const stored = stack?.components.storedEnchantments
-  if (stored === undefined) return []
-  const levels = new Map(Object.entries(stored).map(([id, level]) => [id.replace(/^minecraft:/, ''), level]))
-  return SUPPORTED_VANILLA_ENCHANTMENT_IDS.flatMap((id) => {
-    const level = levels.get(id)
-    return level !== undefined && EnchantmentLevel.is(level) && level > 0 ? [{ id, level }] : []
-  })
-}
+/** The enchantments a book holds, which it does not have itself. */
+export const storedEnchantmentsOf = (stack: ItemStack | null | undefined): EnchantedItem['enchantments'] =>
+  enchantmentsInComponent(stack?.components.storedEnchantments)
 
 export const withStoredEnchantments = <View extends SlotView>(view: View, stack: ItemStack | null | undefined): View => {
   const storedEnchantments = storedEnchantmentsOf(stack)

@@ -76,6 +76,7 @@ export type H5bPostFrameContext = {
   readonly state: {
     readonly blockBreakCounters: MutableState<import('../mining-completion').BlockBreakCounters>
     readonly environmentalContactDamageState: MutableState<import('@nerima-games/mx-gameplay').EnvironmentalContactDamageState>
+    readonly voidDamageState: MutableState<import('@nerima-games/mx-gameplay').VoidDamageState>
     readonly witherRuntimeState: MutableState<ReturnType<typeof import('@nerima-games/mc-server/shared').restoreWitherRuntime>>
     readonly projectileRuntimeState: MutableState<ReturnType<typeof import('../projectile-runtime').initialProjectileRuntimeState>>
     readonly eyeOfEnderRuntimeState: MutableState<ReturnType<typeof import('../eye-of-ender-runtime').initialEyeOfEnderRuntimeState>>
@@ -86,6 +87,8 @@ export type H5bPostFrameContext = {
     readonly nextMeleeAttackRequestId: MutableState<number>
     /** Monotonic seconds at which the last melee swing landed on a mob, for the crosshair hit pulse. */
     readonly lastMeleeHitAtSecs: MutableState<number | undefined>
+    /** Names the mob hit or fall of this frame in single player, and keeps that of the last frame alive while dead. */
+    readonly lastDamageDetail: MutableState<import('../death-summary').DeathDetail>
     readonly miningProgress: MutableState<import('@nerima-games/mx-gameplay').MiningProgressState | null>
     readonly primaryAttackGestureConsumed: MutableState<boolean>
     readonly activeChestId: MutableState<string | undefined>
@@ -112,10 +115,11 @@ export type H5bPostFrameContext = {
     readonly position: import('../session-persistence').SessionPosition
     readonly blockId: number
     readonly slotIndex: number
-    readonly item: 'wooden_pickaxe' | 'stone_pickaxe' | 'iron_pickaxe' | 'diamond_pickaxe'
+    readonly item: import('@nerima-games/mc-sim').ItemStack['item']
+    /** Durability points the block costs before Unbreaking. */
+    readonly wear: number
   }>
   readonly customNames: Map<string, string>
-  readonly enchantedItems: Map<string, import('@nerima-games/mx-gameplay').EnchantedItem>
   readonly containerMetadataKey: (containerId: string, slot: number) => string
   readonly deleteContainerMetadata: (containerId: string) => void
   readonly containerIdAt: (dimension: import('../session-persistence').SessionState['dimension'], position: import('../session-persistence').SessionPosition) => string
@@ -145,6 +149,7 @@ export type H5bPostFrameContext = {
     | import('@nerima-games/mc-kernel').WorldWriteInvalidBatch
     | import('../structure-markers').StructureChunkLoadFailure
   >
+  readonly applyEndPortalTravels: () => Effect.Effect<void, import('../player-ui-runtime').EndArrivalFailure>
   readonly applyPlayerDamage: (
     damage: Parameters<H5aTickContext['world']['vitals']['damage']>[0],
     minimumHealthPoints?: import('@nerima-games/mc-kernel').EntityHealthPoints,
@@ -219,6 +224,8 @@ export type H5bPostFrameContext = {
       },
     ) => void
   }
+  readonly vehicleList: () => ReadonlyArray<import('@nerima-games/mc-sim').Vehicle>
+  readonly vehicleService: Pick<EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeVehicleService>>, 'despawn'>
   readonly spawnDroppedItems: typeof import('@nerima-games/mx-gameplay').spawnDroppedItems
 }
 

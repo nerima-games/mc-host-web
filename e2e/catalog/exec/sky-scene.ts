@@ -42,7 +42,7 @@ const blockOf = (id: number): BlockType => {
   return block
 }
 
-const sceneOf = (slots: ReadonlyArray<SlotSpec>, sky: CatalogScene | undefined): Scene => {
+const sceneOf = (slots: ReadonlyArray<SlotSpec | undefined>, sky: CatalogScene | undefined): Scene => {
   // Stated in full so that nothing the base world holds leaks into a case.
   const workstations = { enchantmentSeed: sky?.enchantmentSeed ?? 1, customNames: {}, enchantedItems: {}, respawn: null }
   if (sky === undefined) return { slots, state: { workstations } }
@@ -89,7 +89,7 @@ export const waitForWorld = async (page: Page): Promise<void> => {
 /** Opens a world holding `slots`, built as `sky` when given, and waits until it is on screen. */
 export const openSave = async (
   page: Page,
-  slots: ReadonlyArray<SlotSpec>,
+  slots: ReadonlyArray<SlotSpec | undefined>,
   sky?: CatalogScene,
 ): Promise<CatalogSave['refused']> => {
   const refused = await openScene(page, BASE, sceneOf(slots, sky))

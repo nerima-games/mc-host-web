@@ -1,5 +1,5 @@
 import { Effect, Option, Result, Schema } from 'effect'
-import { BrewingServiceStateSchema, CHEST_CONTAINER_CAPACITY, furnaceState, INVENTORY_SLOT_COUNT } from '@nerima-games/mc-sim'
+import { BrewingServiceStateSchema, CHEST_CONTAINER_CAPACITY, durabilityForItem, furnaceState, INVENTORY_SLOT_COUNT } from '@nerima-games/mc-sim'
 import { GAMEPLAY_BREWING_OWNER_ID, snapshotStatusEffects } from '@nerima-games/mx-gameplay'
 import {
   CommandId,
@@ -184,6 +184,56 @@ describe('multiplayer client server-state rejection', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it.each([
+    ['before', ['enchantments', 'inventory']],
+    ['after', ['inventory', 'enchantments']],
+  ] as const)('keeps server enchantments on their stack when they arrive %s the inventory', async (_name, order) => {
+    const harness = await makeMultiplayerClientHarness()
+    const player = harness.localPlayer
+    const sword = { item: 'diamond_sword', count: 1 }
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 1, world: OVERWORLD, player, state: inventoryWith(sword) })
+    const messages = {
+      inventory: (revision: number): NetworkMessage =>
+        ({ _tag: 'PlayerInventoryDelta', revision, world: OVERWORLD, player, state: inventoryWith(sword) }),
+      enchantments: (revision: number): NetworkMessage => ({
+        _tag: 'PlayerEnchantmentsDelta',
+        revision,
+        world: OVERWORLD,
+        player,
+        seed: 9,
+        items: [{ slot: 0, item: { item: 'diamond_sword', durability: durabilityForItem('diamond_sword'), enchantments: [{ id: 'sharpness', level: 3 }] } }],
+      }),
+    }
+
+    order.forEach((kind, index) => {
+      const message = messages[kind](index + 2)
+      // The server sends enchantments as bare JSON, outside the replication frame.
+      if (kind === 'enchantments') harness.receiveFrames(JSON.stringify(message))
+      else harness.deliver(message)
+      harness.client.drainEnchantingInbound()
+    })
+
+    const slotZero = () => Effect.runSync(harness.world.inventory.storageSnapshot).inventory.slots[0]
+    expect(slotZero()).toMatchObject({ item: 'diamond_sword', components: { enchantments: { 'minecraft:sharpness': 3 } } })
+    expect(harness.context.state.enchantmentSeed).toBe(9)
+
+    harness.deliver({
+      _tag: 'PlayerInventoryDelta', revision: 4, world: OVERWORLD, player, state: inventoryWith({ item: 'stone', count: 3 }),
+    })
+    expect(slotZero()).toMatchObject({ item: 'stone', count: 3 })
+    expect(slotZero()?.components.enchantments).toBeUndefined()
+  })
+
+  it('reports server vitals only after a message that carries them', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    expect(harness.client.serverVitalsApplied()).toBe(false)
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), revision: 1, vitals: [] })
+    expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('1')
+    expect(harness.client.serverVitalsApplied()).toBe(false)
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), revision: 2 })
+    expect(harness.client.serverVitalsApplied()).toBe(true)
   })
 
   it('leaves the inventory, the pending craft and the pending inventory command alone for an unknown item', async () => {

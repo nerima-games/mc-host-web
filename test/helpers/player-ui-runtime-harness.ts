@@ -309,6 +309,10 @@ export const createPlayerUiRuntimeHarness = (
     recipeTable: VANILLA_CRAFTING_RECIPES,
     worldInventory: {} as InventoryServiceApi,
     get inventoryStorageSnapshot() { return Effect.sync(() => state.storage) },
+    updatePlayerStorage: (change) => {
+      state.storage = change(state.storage)
+      return Result.succeed(undefined)
+    },
     getPlayerDimension: () => Effect.succeed('overworld'),
     restorePlayerForDimension: () => Effect.succeed(undefined),
     notify: () => {},
@@ -333,6 +337,7 @@ export const createPlayerUiRuntimeHarness = (
     getEndPortalComplete: () => false,
     setEndPortalComplete: vi.fn(),
     getExitPortalMaterialized: () => false,
+    drainEndPortalTravels: () => Effect.succeed([]),
     getEyeOfEnderRuntimeState: () => ({ nextId: 0, eyes: [] }),
     setEyeOfEnderRuntimeState: vi.fn(),
     getNextEyeOfEnderBreaks: () => undefined,
@@ -341,7 +346,6 @@ export const createPlayerUiRuntimeHarness = (
     alignActiveDimension: vi.fn(),
     queueEndAudio: vi.fn(),
     customNames: new Map(),
-    enchantedItems: new Map(),
     audio: { play: vi.fn() },
     getMultiplayer: () => state.multiplayer,
     getPlayerHealthPoints: () => 20,

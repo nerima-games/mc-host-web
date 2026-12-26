@@ -44,6 +44,7 @@ export type H5aFrameInputResult = {
   readonly useTriggered: boolean
   readonly useHeld: boolean
   readonly dropRequest: DropRequest | undefined
+  readonly canPick: boolean
   readonly looked: boolean
 }
 
@@ -126,11 +127,6 @@ export type H5aTickContext = {
   readonly wrapHotbarSelection: typeof import('@nerima-games/mc-render').wrapHotbarSelection
   readonly sendInventorySelection: (index: number) => void
   readonly resetPrimaryAttackGesture: () => void
-  readonly sendVitalsCommand: (command: {
-    readonly _tag: 'activity'
-    readonly activity: 'attack'
-    readonly amount: 1
-  }) => void
   readonly consumeNativeInput: (
     state: NativeInputQueueState,
     action: 'attack' | 'use',
@@ -229,7 +225,6 @@ export type H5aFrameInputContext = {
   readonly syncRedstoneSnapshot: () => void
   readonly refreshWatchedParts: () => void
   readonly isCreativeMode: H5aTickContext['isCreativeMode']
-  readonly survivalHunger: Pick<SurvivalHungerRuntimeApi, 'submit'>
   readonly playerIsDead: H5aTickContext['playerIsDead']
   readonly syncTouchControls: H5aTickContext['syncTouchControls']
   readonly setInventoryOpen: H5aTickContext['setInventoryOpen']
@@ -240,7 +235,6 @@ export type H5aFrameInputContext = {
   readonly wrapHotbarSelection: H5aTickContext['wrapHotbarSelection']
   readonly sendInventorySelection: H5aTickContext['sendInventorySelection']
   readonly resetPrimaryAttackGesture: H5aTickContext['resetPrimaryAttackGesture']
-  readonly sendVitalsCommand: H5aTickContext['sendVitalsCommand']
   readonly consumeNativeInput: H5aTickContext['consumeNativeInput']
   readonly playerSettings: () => Pick<PlayerSettingsV1, 'sensitivity'>
   readonly lookSensitivity: number

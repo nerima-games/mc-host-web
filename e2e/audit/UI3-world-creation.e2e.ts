@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { callQa } from '../helpers/qa'
 import { autoStartSessions } from '../helpers/session'
-import { openWorldList, worldRow } from '../helpers/title'
+import { askToDeleteWorld, openWorldList, worldRow } from '../helpers/title'
 
 const NAME = '監査のワールド'
 const SEED = '-1234567'
@@ -35,7 +35,7 @@ test('a world is created with a seed, difficulty and type, and deleted by its na
   await openWorldList(page)
   const row = worldRow(page, NAME)
   await expect(row).toContainText('ハード')
-  await row.getByRole('button', { name: '削除する', exact: true }).click()
+  await askToDeleteWorld(row)
   const confirm = page.getByTestId('btn-S03-confirm-delete')
   await expect(confirm).toBeDisabled()
   await page.getByTestId('input-S03-confirm-name').fill(NAME)

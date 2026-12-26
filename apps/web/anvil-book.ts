@@ -2,6 +2,7 @@ import { ITEM_TYPES, storedEnchantmentsComponent, type ItemType } from '@nerima-
 import {
   AnvilCustomName,
   AnvilEnchantmentId,
+  durabilityForItem,
   enchantmentAppliesTo,
   planVanillaAnvil,
   type AnvilItemPayload,
@@ -14,7 +15,7 @@ import { miningToolForItem, type EnchantedItem } from '@nerima-games/mx-gameplay
 import type { AnvilViewModel } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 
-import { enchantedItemWithLevels } from './enchanted-item-state'
+import { enchantedItemWithLevels, enchantmentsOf, withEnchantments } from './enchanted-item-state'
 import { storedEnchantmentsOf, withStoredEnchantments } from './stored-enchantments'
 
 export type AnvilBookOperation = {
@@ -35,26 +36,44 @@ const anvilEnchantments = (enchantments: ReadonlyArray<{ readonly id: string; re
 const enchantmentsKey = (enchantments: AnvilItemPayload['enchantments']): string =>
   JSON.stringify(enchantments.map(({ id, level }) => `${id}=${String(level)}`).sort())
 
-const UNBREAKING_ITEMS: ReadonlySet<ItemType> = new Set([
+const UNBREAKING_TOOLS: ReadonlySet<ItemType> = new Set([
   'wooden_pickaxe',
   'stone_pickaxe',
   'iron_pickaxe',
   'diamond_pickaxe',
+  'wooden_sword',
+  'stone_sword',
+  'iron_sword',
+  'diamond_sword',
   'bow',
 ])
 
+const isArmor = (item: ItemType): boolean => enchantmentAppliesTo('protection', item)
+
+const always = (): boolean => true
+
 /**
- * The anvil records an item's enchantments in the host's `enchantedItems`.
- * mx-gameplay reads `components.enchantments` instead, so only the effects the
- * host resolves itself work: mining speed, mining drops, the wear of these
- * pickaxes and the bow, arrow damage, and fall damage.
+ * The effects the game acts on, and the items they work on. The host's fishing
+ * reads no enchantment of the rod.
  */
 const WORKING_ENCHANTMENTS: ReadonlyMap<string, (item: ItemType) => boolean> = new Map([
+  ['bane_of_arthropods', always],
+  ['blast_protection', always],
   ['efficiency', (item: ItemType) => miningToolForItem(item).category !== 'none'],
-  ['feather_falling', () => true],
-  ['fortune', () => true],
-  ['power', () => true],
-  ['unbreaking', (item: ItemType) => UNBREAKING_ITEMS.has(item)],
+  ['feather_falling', always],
+  ['fire_aspect', always],
+  ['fire_protection', always],
+  ['fortune', always],
+  ['knockback', always],
+  ['looting', always],
+  ['mending', (item: ItemType) => durabilityForItem(item) !== null],
+  ['power', always],
+  ['projectile_protection', always],
+  ['protection', always],
+  ['sharpness', always],
+  ['smite', always],
+  ['thorns', always],
+  ['unbreaking', (item: ItemType) => UNBREAKING_TOOLS.has(item) || isArmor(item)],
 ])
 
 const allWorkOn = (enchantments: AnvilItemPayload['enchantments'], item: ItemType): boolean =>
@@ -68,16 +87,14 @@ const allWorkOn = (enchantments: AnvilItemPayload['enchantments'], item: ItemTyp
 export const planAnvilBook = (
   storage: PlayerStorage,
   slotIndex: number,
-  item: { readonly customName: string | null; readonly enchantedItem: EnchantedItem | undefined },
+  currentName: string | null,
 ): AnvilBookOperation | undefined => {
   const stack = storage.inventory.slots[slotIndex]
   if (stack === undefined || stack.count !== 1) return undefined
   const isBook = stack.item === 'enchanted_book'
   const left = Result.all({
-    enchantments: anvilEnchantments(isBook
-      ? storedEnchantmentsOf(stack)
-      : item.enchantedItem?.item === stack.item ? item.enchantedItem.enchantments : []),
-    customName: item.customName === null ? Result.succeed(null) : AnvilCustomName(item.customName),
+    enchantments: anvilEnchantments(isBook ? storedEnchantmentsOf(stack) : enchantmentsOf(stack)),
+    customName: currentName === null ? Result.succeed(null) : AnvilCustomName(currentName),
   })
   if (Result.isFailure(left)) return undefined
   const { enchantments, customName } = left.success
@@ -114,9 +131,10 @@ export const planAnvilBook = (
     if (Result.isFailure(component)) continue
     const slots = storage.inventory.slots.map((slot, index) => {
       if (index === bookSlot) return undefined
-      return index === slotIndex && isBook
+      if (index !== slotIndex) return slot
+      return isBook
         ? { ...stack, components: { ...stack.components, storedEnchantments: component.success } }
-        : slot
+        : withEnchantments(stack, output.success.enchantments)
     })
     return {
       book,

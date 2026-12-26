@@ -294,7 +294,7 @@ const stateOf = (scene: Scene, floorY: number): SessionState => {
       : { ...SPAWN_PLAYER_VITALS, hungerPoints: HungerPoints(scene.hungerPoints) },
     time: { ticks: scene.ticks, dayLengthTicks: 24_000 },
     weather: { weather: 'clear', remainingSecs: 600 },
-    redstone: { levers: [] },
+    redstone: { levers: [], outputs: [] },
     furnaces: scene.furnaces.map(({ x, z, state }) => ({
       dimension: 'overworld' as const,
       position: { x: x + origin.x, y: floorY + 1, z: z + origin.z },

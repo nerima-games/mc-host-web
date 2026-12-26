@@ -14,6 +14,7 @@ import {
   playerSettingsWriteSucceeded,
   queuePlayerSettingsWrite,
   rebindPlayerSettings,
+  resetPlayerBinding,
   savePlayerSettings,
   updatePlayerSettings,
   type PlayerSettingsV1,
@@ -55,8 +56,12 @@ const DISPLAY_DEFAULTS = {
   language: 'ja', uiScale: 1, reducedMotion: 'system', colorVisionCorrection: 'off', showFps: false,
 }
 const GRAPHICS_DEFAULTS = { adaptiveQuality: true }
+const CAMERA_DEFAULTS = { fovDegrees: 75 }
+const VIEW_DEFAULTS = { viewBobbing: true }
 const STORED_V3 = { ...STORED_V2, ...DISPLAY_DEFAULTS }
-const MIGRATED_V2 = { ...STORED_V3, ...GRAPHICS_DEFAULTS }
+const STORED_V4 = { ...STORED_V3, ...GRAPHICS_DEFAULTS }
+const STORED_V5 = { ...STORED_V4, ...CAMERA_DEFAULTS }
+const MIGRATED_V2 = { ...STORED_V5, ...VIEW_DEFAULTS }
 
 // Writes a payload under the player settings format name and the given
 // version without the strict schema, the way an older or corrupted build could.
@@ -93,7 +98,39 @@ describe('player settings v2 storage', () => {
     Effect.gen(function* () {
       yield* savePlayerSettings(settingsWith({ graphicsQuality: 'ultra', adaptiveQuality: false }))
       expect(yield* loadPlayerSettings()).toMatchObject({ graphicsQuality: 'ultra', adaptiveQuality: false })
-      yield* storeRaw(4, { ...MIGRATED_V2, graphicsQuality: 'extreme' })
+      yield* storeRaw(4, { ...STORED_V4, graphicsQuality: 'extreme' })
+      expect(yield* loadFailureTag).toBe('SaveDecodeError')
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
+  it.effect('migrates v4 with the field of view it was played at', () =>
+    Effect.gen(function* () {
+      yield* storeRaw(4, { ...STORED_V4, graphicsQuality: 'low', renderDistance: 8 })
+      expect(yield* loadPlayerSettings()).toEqual({ ...STORED_V4, graphicsQuality: 'low', renderDistance: 8, fovDegrees: 75, viewBobbing: true })
+      yield* storeRaw(4, { ...STORED_V4, fovDegrees: 90 })
+      expect(yield* loadFailureTag).toBe('SaveDecodeError')
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
+  it.effect('round-trips a field of view from 30 to 110 and rejects any other', () =>
+    Effect.gen(function* () {
+      for (const fovDegrees of [30, 90, 110]) {
+        yield* savePlayerSettings(settingsWith({ fovDegrees }))
+        expect((yield* loadPlayerSettings()).fovDegrees).toBe(fovDegrees)
+      }
+      expect(Result.isFailure(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, { fovDegrees: Number.NaN }))).toBe(true)
+      for (const fovDegrees of [29, 111]) {
+        expect(Result.isFailure(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, { fovDegrees }))).toBe(true)
+        yield* storeRaw(6, { ...MIGRATED_V2, fovDegrees })
+        expect(yield* loadFailureTag).toBe('SaveDecodeError')
+      }
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
+  it.effect('migrates v5 with view bobbing on and keeps the choice to turn it off', () =>
+    Effect.gen(function* () {
+      yield* storeRaw(5, { ...STORED_V5, fovDegrees: 90 })
+      expect(yield* loadPlayerSettings()).toEqual({ ...MIGRATED_V2, fovDegrees: 90 })
+      yield* savePlayerSettings(settingsWith({ viewBobbing: false }))
+      expect((yield* loadPlayerSettings()).viewBobbing).toBe(false)
+      yield* storeRaw(5, { ...STORED_V5, viewBobbing: false })
       expect(yield* loadFailureTag).toBe('SaveDecodeError')
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -124,6 +161,8 @@ describe('player settings v2 storage', () => {
         captionsEnabled: true,
         ...DISPLAY_DEFAULTS,
         ...GRAPHICS_DEFAULTS,
+        ...CAMERA_DEFAULTS,
+        ...VIEW_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -327,6 +366,8 @@ describe('player settings v1 migration', () => {
         captionsEnabled: true,
         ...DISPLAY_DEFAULTS,
         ...GRAPHICS_DEFAULTS,
+        ...CAMERA_DEFAULTS,
+        ...VIEW_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -342,6 +383,8 @@ describe('player settings v1 migration', () => {
         captionsEnabled: true,
         ...DISPLAY_DEFAULTS,
         ...GRAPHICS_DEFAULTS,
+        ...CAMERA_DEFAULTS,
+        ...VIEW_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -395,6 +438,24 @@ describe('rebindPlayerSettings', () => {
   }
 })
 
+describe('resetPlayerBinding', () => {
+  it('restores one action and leaves the other changes alone', () => {
+    const changed = { ...DEFAULT_BINDINGS_LITERAL, jump: 'KeyJ', sprint: 'KeyR' }
+    expect(resetPlayerBinding(changed, 'jump')).toEqual(Result.succeed({ ...DEFAULT_BINDINGS_LITERAL, sprint: 'KeyR' }))
+  })
+
+  it('hands the given-up key to the action that held the default', () => {
+    const changed = { ...DEFAULT_BINDINGS_LITERAL, jump: 'KeyW', moveForward: 'KeyJ', moveBackward: 'Space', sprint: 'KeyS' }
+    const reset = Result.getOrThrow(resetPlayerBinding(changed, 'jump'))
+    expect(reset).toEqual({ ...changed, jump: 'Space', moveBackward: 'KeyW' })
+    expect(new Set(Object.values(reset)).size).toBe(Object.values(reset).length)
+  })
+
+  it('changes nothing for an action already at its default', () => {
+    expect(resetPlayerBinding(DEFAULT_BINDINGS_LITERAL, 'jump')).toEqual(Result.succeed(DEFAULT_BINDINGS_LITERAL))
+  })
+})
+
 describe('updatePlayerSettings', () => {
   it('applies a valid patch', () => {
     expect(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, {
@@ -410,6 +471,8 @@ describe('updatePlayerSettings', () => {
       captionsEnabled: false,
       ...DISPLAY_DEFAULTS,
       ...GRAPHICS_DEFAULTS,
+      ...CAMERA_DEFAULTS,
+      ...VIEW_DEFAULTS,
     }))
   })
 

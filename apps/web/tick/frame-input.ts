@@ -152,10 +152,6 @@ export const runTickFrameInput = (
   const attackTriggered =
     !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
     && (Effect.runSync(inputApi.wasActionJustTriggered('attack', frameInput)) || queuedNativeAttack)
-  if (attackTriggered && !context.isCreativeMode) {
-    if (context.multiplayer === undefined) Effect.runSync(context.survivalHunger.submit({ _tag: 'attack', count: 1 }))
-    else context.sendVitalsCommand({ _tag: 'activity', activity: 'attack', amount: 1 })
-  }
   const attackHeld = held('attack') > 0 || queuedNativeAttack
   if (queuedNativeAttack) {
     state.nativeInputQueue.set(context.consumeNativeInput(state.nativeInputQueue.get(), 'attack').state)
@@ -174,6 +170,8 @@ export const runTickFrameInput = (
     canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
   )
 
+  const canPick = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()
+
   return {
     nowSecs,
     ...timing,
@@ -186,6 +184,7 @@ export const runTickFrameInput = (
     useTriggered,
     useHeld,
     dropRequest,
+    canPick,
     looked: false,
   }
 }

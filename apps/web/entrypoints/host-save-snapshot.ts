@@ -3,7 +3,8 @@ import type { HostQuit } from './host-quit'
 import { fishingPhase, type FishingSession } from '@nerima-games/mx-gameplay'
 import { createMutableState, type MutableState } from '../mutable-state'
 import type { Vehicle } from '@nerima-games/mc-sim'
-import { Effect, Result } from 'effect'
+import { StorageError, StoragePort } from '@nerima-games/mc-save'
+import { Context, Effect, Result } from 'effect'
 import { peekResidentChunks, sweepSessionRecords, type SessionMetadata, type SessionPosition, type SessionState } from '../session-persistence'
 import type { ChunkArchive } from '../chunk-archive'
 import { createSessionPublisher } from '../session-publisher'
@@ -23,6 +24,7 @@ type SnapshotContext = {
   readonly worldSpawn: Effect.Effect<SessionState['worldSpawn'], unknown>
   readonly weather: Effect.Effect<SessionState['weather'], unknown>
   readonly levers: () => SessionState['redstone']['levers']
+  readonly redstoneOutputs: Effect.Effect<SessionState['redstone']['outputs'], unknown>
   readonly furnaces: () => SessionState['furnaces']
   readonly portals: () => SessionState['portals']
   readonly villagers: () => SessionState['villagers']['residents']
@@ -38,7 +40,6 @@ type SnapshotContext = {
   readonly endingSeen: () => boolean
   readonly enchantmentSeed: () => number
   readonly customNames: ReadonlyMap<string, string>
-  readonly enchantedItems: ReadonlyMap<string, unknown>
   readonly deathDropDimension: () => Workstations['deathDropDimension']
   readonly respawn: () => Workstations['respawn']
 }
@@ -59,17 +60,25 @@ export const createHostSessionSave = (context: {
   /** The live revision the page opened; `undefined` makes the next save write every chunk. */
   readonly baseRevision: string | undefined
   readonly quit: Pick<HostQuit, 'progress' | 'saving'>
+  /** True when another tab may have saved the world since; no save, even one under way, is then committed. */
+  readonly superseded: () => boolean
   /** Runs after every save that succeeds. */
   readonly onPublished?: () => void
   /** Runs once, after the first save of this page succeeds. */
   readonly onFirstPublished?: () => void
 }): SessionSaveCoordinator<SessionState> => {
   let onFirstPublished = context.onFirstPublished
+  const storage = Context.get(context.storageContext, StoragePort)
   const publish = createSessionPublisher({
     sessionId: context.sessionId,
     metadata: context.sessionMetadata,
     baseRevision: context.baseRevision,
-    storageContext: context.storageContext,
+    storageContext: Context.make(StoragePort, {
+      ...storage,
+      commitBatch: (mutations) => Effect.suspend(() => context.superseded()
+        ? Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'the page gave the world up to other tabs' }))
+        : storage.commitBatch(mutations)),
+    }),
     runStorage: context.runStorage,
     newRevision: () => crypto.randomUUID(),
     onProgress: (chunk, total) => {
@@ -105,7 +114,7 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     time: yield* context.time,
     worldSpawn: yield* context.worldSpawn,
     weather: yield* context.weather,
-    redstone: { levers: context.levers() },
+    redstone: { levers: context.levers(), outputs: yield* context.redstoneOutputs },
     furnaces: context.furnaces(),
     portals: context.portals(),
     villagers: { residents: context.villagers(), trades: yield* context.trades },
@@ -137,9 +146,7 @@ export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<Ses
     workstations: {
       enchantmentSeed: context.enchantmentSeed(),
       customNames: Object.fromEntries(context.customNames),
-      enchantedItems: Object.fromEntries(
-        [...context.enchantedItems].map(([slot, item]) => [slot, JSON.stringify(item)]),
-      ),
+      enchantedItems: {},
       // `SessionStateSchema`'s `deathDropDimension` is `optionalWith(...,
       // { exact: true })`: it requires the key to be OMITTED, not merely
       // `undefined`-valued, or mc-save's integrity checksum rejects the

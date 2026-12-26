@@ -6,10 +6,12 @@ import type { InputServiceApi } from '@nerima-games/mc-render'
 import { Cause, Effect, Exit, Option, Result } from 'effect'
 import { recoverTravel } from './host-travel-recovery'
 import { collectStages, composeGame, STANDARD_STAGE_SKELETON } from '@nerima-games/mc-compose'
+import { emptyFpsCounter, type FpsCounter } from '@nerima-games/mx-ui'
 
 import { BrowserClockLayer } from '../clock'
 import { registerHostModules, splitStages, type HostGameModule, type HostModulesDeps } from '../host-modules'
 import { makeFrameBoundary, type FrameBoundary } from '../frame-boundary-queue'
+import { caveAmbienceInterval, runCaveAmbience } from '../tick/cave-ambience'
 import { applyFrameLook, runTickFrameInput } from '../tick/frame-input'
 import type { FixedStepFrameLoop } from '../tick/fixed-step-frame'
 import type { H5aTickContext } from '../tick/h5a-context'
@@ -81,6 +83,7 @@ type HostFrameContext = {
   readonly drainChunkRenderFaults: () => Effect.Effect<void, unknown>
   readonly updateDebugOverlay: Parameters<typeof runFramePresentation>[0]['updateDebugOverlay']
   readonly failBoot: HostBootFailure
+  readonly caveAmbienceRemainingSecs: MutableState<number>
   readonly music: HostMusicFrameContext
   readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
 }
@@ -127,9 +130,16 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         const movement = yield* runTickPlayerMovement(context.h5a, frame)
         // A defected tick stage has already failed the boot; the frame stops there.
         if (movement === undefined) return 'halt' as const
+        yield* context.h5c.services.pickBlock.follow
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
         yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
         yield* applyWeatherEvents(weatherContext, nowSecs, postFrame.dimensionChanged)
+        yield* runCaveAmbience({
+          h5a: context.h5a,
+          audio: context.h5b.audio,
+          random: Math.random,
+          remainingSecs: context.caveAmbienceRemainingSecs,
+        }, frame.dead)
         recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,
           input.pressed.has('KeyD'), (dimension, plate, lamp) => {
             // The frame boundary excludes QA writes; both reads run synchronously after this tick's gameplay writes.
@@ -202,17 +212,21 @@ export const reportHostComposition = (
 }
 
 export type HostFrameState = {
+  readonly caveAmbienceRemainingSecs: MutableState<number>
   readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
   readonly previousSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly framesTotal: MutableState<number>
+  readonly fpsCounter: MutableState<FpsCounter>
   readonly ticksTotal: MutableState<number>
 }
 
 export const createHostFrameState = (): HostFrameState => ({
+  caveAmbienceRemainingSecs: createMutableState(caveAmbienceInterval(Math.random)),
   musicScene: createMutableState<MusicFrameResult['scene'] | null>(null),
   previousSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   previousFrameSecs: createMutableState<MonotonicTimeSecs | undefined>(undefined),
   framesTotal: createMutableState(0),
+  fpsCounter: createMutableState(emptyFpsCounter),
   ticksTotal: createMutableState(0),
 })

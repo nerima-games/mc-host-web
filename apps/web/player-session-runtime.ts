@@ -102,6 +102,7 @@ export type PlayerSessionRuntimeContext = {
   readonly getLocalEntities: () => ReadonlyArray<LocalEntityProjection>
   readonly getAuthoritativeEntities: () => ReadonlyArray<readonly [string, AuthoritativeEntityState]>
   readonly getProjectileEntities: () => ReadonlyArray<RenderEntityDescriptor>
+  readonly getExperienceOrbEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getEyeOfEnderEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getWitherEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getRemotePlayers: () => ReadonlyArray<readonly [string, RemotePlayer]>
@@ -197,6 +198,7 @@ export const createPlayerSessionRuntime = (
           ...(entity._tag === 'item-drop' ? renderedItem(entity.stack.item) : {}),
         } satisfies RenderEntity)),
         ...context.getProjectileEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
+        ...context.getExperienceOrbEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getEyeOfEnderEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getWitherEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getRemotePlayers()

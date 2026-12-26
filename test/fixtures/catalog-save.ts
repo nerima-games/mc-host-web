@@ -62,8 +62,8 @@ export type SceneBlock = {
 /** What a case changes in a fixture world. An absent member keeps what the fixture holds. */
 export type Scene = {
   readonly state?: Partial<SessionState>
-  /** The first inventory slots; the rest of the inventory is emptied. */
-  readonly slots?: ReadonlyArray<SlotSpec>
+  /** The first inventory slots, `undefined` for an empty one; the rest of the inventory is emptied. */
+  readonly slots?: ReadonlyArray<SlotSpec | undefined>
   /** What the player wears, at full durability. Needs `slots`; a slot left out is empty. */
   readonly equipment?: Partial<Record<EquipmentSlot, SlotSpec>>
   readonly difficulty?: SessionHead['metadata']['difficulty']
@@ -169,13 +169,15 @@ export const catalogRecords = (
   ).pipe(Effect.provide(source))).chunks
   const state: SessionState = { ...head.state, ...scene.state }
   const refused = new Map<number, string>()
-  const inventory = (slots: ReadonlyArray<SlotSpec>): Pick<SessionState, 'storage' | 'workstations'> => {
-    const stacks = slots.map((slot) => Result.getOrThrow(itemStack(slot.item as never, slot.count ?? 1)))
+  const inventory = (slots: ReadonlyArray<SlotSpec | undefined>): Pick<SessionState, 'storage' | 'workstations'> => {
+    const stacks = slots.map((slot) =>
+      slot === undefined ? undefined : Result.getOrThrow(itemStack(slot.item as never, slot.count ?? 1)))
     const storage = storageFromInventory({
       slots: Array.from({ length: INVENTORY_SLOT_COUNT }, (_, index) => stacks[index]),
     })
     const enchantedItems: Record<string, string> = {}
     slots.forEach((slot, index) => {
+      if (slot === undefined) return
       const encoded = encodedEnchantments(slot, storage.inventoryDurability[index] ?? null)
       if (encoded === undefined) return
       if (encoded.ok) enchantedItems[String(index)] = encoded.encoded

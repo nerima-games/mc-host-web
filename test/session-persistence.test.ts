@@ -761,7 +761,7 @@ describe('session persistence', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'unsupported-version',
           storedVersion: version,
-          currentVersion: 22,
+          currentVersion: 23,
         })
       }
     }).pipe(Effect.provide(storage.layer))
@@ -1012,8 +1012,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 23,
-        currentVersion: 22,
+        storedVersion: 24,
+        currentVersion: 23,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -1868,6 +1868,18 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
+  it.effect('round-trips a player who is falling below the world', () => {
+    const storage = controlledStorage()
+    const base = sessionState(42)
+    const state: SessionState = { ...base, player: { ...base.player, feetPosition: { x: 8.5, y: -70.25, z: 8.5 } } }
+
+    return Effect.gen(function* () {
+      yield* saveSession({ sessionId: 'below-world', revision: 'r1', state, chunks: [] })
+      const loaded = Option.getOrThrow(yield* loadSession('below-world'))
+      expect(loaded.state.player).toEqual(state.player)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('round-trips item stacks whose components differ from the item defaults', () => {
     const storage = controlledStorage()
     const sword = Result.getOrThrow(itemStack('diamond_sword', 1))
@@ -1896,6 +1908,44 @@ describe('session persistence', () => {
       expect(first?.count).toBe(damagedSword.count)
       expect(second !== undefined && itemStackEqualsIgnoringCount(second, repairedPickaxe)).toBe(true)
       expect(second?.count).toBe(repairedPickaxe.count)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  // The fixture is the head a v22 build wrote, verbatim; never regenerate it.
+  it.effect('opens a v22 save, which recorded no redstone outputs, and writes it back as the current version', () => {
+    const storage = controlledStorage()
+    const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(fixtureEnvelopeText('session-v22-envelope.json')))
+    storage.setEnvelope(sessionHeadKey('v22-fixture'), envelope)
+    return Effect.gen(function* () {
+      expect(envelope).toMatchObject({ version: 22, payload: { state: { redstone: { levers: [{ active: true }] } } } })
+      const opened = Option.getOrThrow(yield* openSession('v22-fixture'))
+      assert(opened._tag === 'Live')
+      const { head } = opened
+      expect(head.metadata).toEqual({ name: 'Save v22', mode: 'survival', difficulty: 'hard' })
+      expect(head.state).toEqual({ ...sessionState(22), redstone: { ...sessionState(22).redstone, outputs: [] } })
+
+      yield* persistSession({ sessionId: head.sessionId, revision: 'r2', metadata: head.metadata, state: head.state, chunks: [] })
+      expect(storage.envelope(sessionHeadKey('v22-fixture'))?.version).toBe(23)
+      expect(Option.getOrThrow(yield* loadSession('v22-fixture')).state).toEqual(head.state)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect.each([-1, 7.5, 16])('rejects a saved redstone output of %d', (level) => {
+    const storage = controlledStorage()
+    const outputs = [{ dimension: 'overworld', position: { x: 1, y: 64, z: 2 }, level }]
+    storage.setEnvelope(sessionHeadKey('bad-output'), {
+      format: SESSION_FORMAT_NAME,
+      version: SESSION_FORMAT_VERSION,
+      payload: {
+        sessionId: 'bad-output',
+        revision: 'r1',
+        metadata: defaultMetadata,
+        state: storedStateWith(sessionState(1), { redstone: { levers: [], outputs } }),
+        chunks: [],
+      },
+    })
+    return Effect.gen(function* () {
+      expect(yield* loadFailureOf('bad-output')).toMatchObject({ _tag: 'SaveDecodeError' })
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2298,13 +2348,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 23,
-      currentVersion: 22,
+      storedVersion: 24,
+      currentVersion: 23,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 23))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 24))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2330,7 +2380,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 22,
+      currentVersion: 23,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {
@@ -2829,7 +2879,7 @@ describe('dimension terrain migration', () => {
 
   const terrainState = (overrides: Partial<SessionState> = {}): SessionState => ({
     ...sessionState(SEED),
-    redstone: { levers: [] },
+    redstone: { levers: [], outputs: [] },
     portals: [],
     ...overrides,
   })
@@ -2855,7 +2905,7 @@ describe('dimension terrain migration', () => {
   const snapshotOf = (storage: ControlledStorage) =>
     storage.keys.map((key) => [key, JSON.stringify(storage.envelope(key))])
 
-  it.effect('rebuilds an unedited Nether chunk once, as format 22, keeping the old revision as checkpoint', () => {
+  it.effect('rebuilds an unedited Nether chunk once, as format 23, keeping the old revision as checkpoint', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       const legacy = yield* savedTerrain(SEED, 'overworld')
@@ -2865,7 +2915,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks, (yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(22)
+      expect(storage.envelope(headKey)?.version).toBe(23)
       expect(storage.envelope(checkpointHeadKey)).toEqual(previous)
       expect(storage.keys.filter((key) => key.includes('/revision/r1/') && !key.includes('/checkpoint/'))).toEqual([])
 
@@ -2889,7 +2939,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([(yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(22)
+      expect(storage.envelope(headKey)?.version).toBe(23)
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -2949,7 +2999,7 @@ describe('dimension terrain migration', () => {
       yield* seedPrevious(storage, [{ dimension: 'nether', chunk: yield* savedTerrain(SEED, 'overworld') }])
       const service = yield* StoragePort
       const concurrent = Result.getOrThrow(sealSaveEnvelope({
-        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(22), payload: { concurrent: true },
+        format: SaveFormatName(SESSION_FORMAT_NAME), version: SaveFormatVersion(23), payload: { concurrent: true },
       }))
 
       const failed = yield* Effect.flip(openSession(SESSION).pipe(Effect.provideService(StoragePort, {

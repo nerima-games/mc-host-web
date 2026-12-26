@@ -1,3 +1,6 @@
+import { AchievementIdSchema, DomainEventSchema } from '@nerima-games/mc-kernel'
+import type { DomainEventBusApi } from '@nerima-games/mc-sim'
+import { Effect, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomHoverElement } from '@nerima-games/mx-ui'
 
@@ -104,6 +107,50 @@ describe('createHostNotifications', () => {
     expect(redrawn[0]?.attributes.has('hidden')).toBe(false)
     advance(1)
     expect(redrawn[0]?.attributes.has('hidden')).toBe(true)
+  })
+})
+
+const event = Schema.decodeUnknownSync(DomainEventSchema)
+const unlocked = (achievement: typeof AchievementIdSchema.Encoded) =>
+  event({ _tag: 'AchievementUnlocked', tick: 1, player: 'player', achievement })
+const levelUp = (level: number) =>
+  event({ _tag: 'LevelUp', tick: 1, entity: 'player', position: { dimension: 'overworld', x: 0, y: 64, z: 0 }, level })
+
+describe('announcing gameplay events', () => {
+  const observed = (initial: 'ja' | 'en' = 'ja') => {
+    const host = setup(initial)
+    const published: Array<string> = []
+    const bus = host.notifications.observeBus({
+      publish: (value: ReturnType<typeof event>) => Effect.sync(() => { published.push(value._tag) }),
+    } as unknown as DomainEventBusApi)
+    return {
+      ...host,
+      published,
+      publish: (value: ReturnType<typeof event>) => Effect.runSync(bus.publish(value)),
+      texts: () => host.shown().map((slot) => [slot.attributes.get('data-testid'), slot.attributes.get('role'), slot.attributes.get('aria-label')]),
+    }
+  }
+
+  it('names an unlocked advancement and still delivers the event', () => {
+    const { publish, published, texts } = observed()
+    publish(unlocked('minecraft:story/mine_diamond'))
+    expect(texts()).toEqual([['toast-advancement', 'status', '進捗を達成: ダイヤモンド！']])
+    expect(published).toEqual(['AchievementUnlocked'])
+  })
+
+  it('announces only every fifth level, and delivers them all', () => {
+    const { publish, published, texts } = observed()
+    for (const level of [1, 4, 5, 6]) publish(levelUp(level))
+    expect(texts()).toEqual([['toast-levelUp', 'status', 'レベル 5 になりました']])
+    expect(published).toEqual(['LevelUp', 'LevelUp', 'LevelUp', 'LevelUp'])
+  })
+
+  it('redraws an advancement in the new language', () => {
+    const { publish, shown, switchTo } = observed()
+    publish(unlocked('minecraft:story/root'))
+    const before = shown().length
+    switchTo('en')
+    expect(shown().slice(before).map((slot) => slot.attributes.get('aria-label'))).toEqual(['Advancement made: First Steps'])
   })
 })
 

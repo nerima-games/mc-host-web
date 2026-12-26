@@ -67,6 +67,7 @@ export type H5cTickContext = {
   readonly h5b: H5bPostFrameContext
   readonly state: {
     readonly framesTotal: MutableState<number>
+    readonly fpsCounter: MutableState<import('@nerima-games/mx-ui').FpsCounter>
     readonly nextFishingRoll: MutableState<number>
     readonly mountedVehicleId: MutableState<string | undefined>
     readonly activeBrewingStandAt: MutableState<SessionPosition | undefined>
@@ -83,12 +84,14 @@ export type H5cTickContext = {
     readonly dragonEggRewarded: MutableState<boolean>
     readonly exitPortalMaterialized: MutableState<boolean>
     readonly nextMobDropId: MutableState<number>
+    readonly mobDeathMemory: MutableState<import('../experience-orbs').MobDeathMemory>
     readonly lastObservedItemUse: MutableState<ObservedItemUse | undefined>
     readonly eating: MutableState<import('./eating').Eating | undefined>
   }
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
     readonly setTradeOpen: (open: boolean, villagerId?: string) => void
+    readonly pickBlock: import('./pick-block').HostPickBlock
     readonly heldItemUse: import('./held-item-use').HostHeldItemUse
     readonly targetedBlock: () => Effect.Effect<{
       readonly position: import('@nerima-games/mc-kernel').Position
@@ -106,6 +109,8 @@ export type H5cTickContext = {
     readonly playerSettings: () => PlayerSettingsV1
     readonly vehicleService: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeVehicleService>>
     readonly vehicleList: () => ReadonlyArray<Vehicle>
+    /** The touch controls have no sneak button, so a touch player leaves a vehicle with use. */
+    readonly touchAvailable: boolean
     readonly localVehicleOccupant: Parameters<typeof import('@nerima-games/mx-gameplay').boardVehicle>[1]
     readonly replaceVehicle: (vehicle: Vehicle) => void
     readonly multiplayerClient: Pick<
@@ -118,7 +123,7 @@ export type H5cTickContext = {
     readonly brewingService: import('@nerima-games/mc-sim').BrewingServiceApi
     readonly time: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeTimeService>>
     readonly weather: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeWeatherService>>
-    readonly redstoneContainerRuntime: RedstoneContainerRuntime
+    readonly redstoneContainerRuntime: Omit<RedstoneContainerRuntime, 'savedRedstoneOutputs'>
     readonly redstoneRuntime: PlatformAdapters['redstoneRuntime']
     readonly leverKeyOf: (lever: Pick<PersistedLeverState, 'dimension' | 'position'>) => string
     readonly asBlockPosition: (position: Readonly<{ readonly x: number; readonly y: number; readonly z: number }>) => BlockPosition
@@ -150,7 +155,6 @@ export type H5cTickContext = {
       PlatformAdapters,
       'audio' | 'endAudio' | 'getReadAudioListenerForward' | 'drainEndAudioEvents' | 'queueEndAudio' | 'placementAudio'
     >
-    readonly uiFrameState: EffectValue<typeof import('@nerima-games/mx-ui').makeUiFrameState>
     readonly fpsValue: Pick<HTMLElement, 'textContent'>
     readonly captionView: Pick<import('@nerima-games/mx-ui').CaptionView, 'render'>
     readonly observedMobDrops: Array<MobDropEvent & { readonly renderId: string }>
@@ -159,11 +163,6 @@ export type H5cTickContext = {
     readonly pendingBlockPlacements: Map<string, {
       readonly dimension: Dimension
       readonly item: GameplayItemType
-      readonly position: SessionPosition
-    }>
-    readonly pendingWitherSummonChecks: Array<{
-      readonly dimension: Dimension
-      readonly item: 'wither_skeleton_skull'
       readonly position: SessionPosition
     }>
     readonly leverStates: Map<string, PersistedLeverState>
