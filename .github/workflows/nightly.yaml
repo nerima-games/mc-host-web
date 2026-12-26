@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [j9, j10, others, before]
+        part: [j9, j10, others, before, walkers]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -87,19 +87,21 @@ jobs:
       - if: matrix.part == 'before'
         name: Take the walk back out
         run: |
-          grep -c '^  await walkTo(page, stance, ' e2e/drivers/exec/world.ts
-          sed -i '/^  await walkTo(page, stance, /d; /^  const stance = /d' e2e/drivers/exec/world.ts
+          grep -c '^  await walkTo(page, stance)$' e2e/drivers/exec/world.ts
+          sed -i '/^  await walkTo(page, stance)$/d; /^  const stance = /d' e2e/drivers/exec/world.ts
           git diff --stat -- e2e
       - env:
           PART: ${{ matrix.part }}
         run: |
+          config=playwright.nightly.config.ts
           case "$PART" in
             j9) set -- journey-J09 --repeat-each=6 ;;
             j10) set -- journey-J10 --repeat-each=4 ;;
-            others) set -- 'journey-J(0[1-8]|1[1-6])' ;;
+            others) set -- 'journey-J(0[1-8]|1[1-6])' ux-09 ux-10 ;;
+            walkers) config=playwright.catalog.config.ts; set -- 'catalog/exec/t1/s(07|08|09|11|12)-' --grep '(K-03|K-09|M-03|N-03|N-04|O-03|O-09|R-04|R-05|S-02|S-04|S-06|S-07|S-08) ' ;;
             before) set -- 'journey-J(09|10)' --repeat-each=3 ;;
           esac
-          pnpm exec playwright test --config playwright.nightly.config.ts --retries=0 --trace=retain-on-failure "$@"
+          pnpm exec playwright test --config "$config" --retries=0 --trace=retain-on-failure "$@"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

@@ -59,6 +59,19 @@ const STRIDE_MS = 200
 const WALK_METRES_PER_SECOND = 4.317
 const STALLED_METRES = 0.05
 const HOLD_KEY_BEYOND_METRES = 4
+const JUMP_MS = 1_000
+
+/** A jump clears a block only around its top, so both keys stay down until the step is taken or the jump is over. */
+const jumpForward = async (page: Page, from: Point, deadline: number): Promise<void> => {
+  const landing = Math.min(Date.now() + JUMP_MS, deadline)
+  await page.keyboard.down('Space')
+  try {
+    let moved = 0
+    while (moved < STALLED_METRES && Date.now() < landing) moved = horizontalDistance(from, await feet(page))
+  } finally {
+    await page.keyboard.up('Space')
+  }
+}
 
 /**
  * Walks in a straight line, turning before each stride and jumping when a stride
@@ -85,7 +98,10 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
       if (distance <= HOLD_KEY_BEYOND_METRES) await page.keyboard.up('KeyW')
       await lookAt(page, anglesTo(here, destination).yaw, 0)
       await page.keyboard.down('KeyW')
-      if (stalled) await page.keyboard.press('Space', { delay: 100 })
+      if (stalled) {
+        await jumpForward(page, here, deadline)
+        continue
+      }
       if (distance > HOLD_KEY_BEYOND_METRES) continue
       await page.waitForTimeout(Math.min(STRIDE_MS, (distance / WALK_METRES_PER_SECOND) * 1000))
       await page.keyboard.up('KeyW')
