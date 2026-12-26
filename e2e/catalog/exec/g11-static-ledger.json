@@ -11,17 +11,20 @@
     {
       "kind": "allay",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "armadillo",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "axolotl",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "bat",
@@ -32,12 +35,14 @@
     {
       "kind": "camel",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "cat",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "chicken",
@@ -49,7 +54,8 @@
     {
       "kind": "cod",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "cow",
@@ -61,47 +67,56 @@
     {
       "kind": "dolphin",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "donkey",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "fox",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "frog",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "glow_squid",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "horse",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "mooshroom",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "mule",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "ocelot",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); breeding is limited to cow, pig, sheep and chicken (dist/domain/mob/animal-breeding.js:8,29-37,53-67). Other owners remain untraced."
     },
     {
       "kind": "parrot",
@@ -282,12 +297,14 @@
     {
       "kind": "bogged",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "breeze",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "creeper",
@@ -304,7 +321,8 @@
     {
       "kind": "elder_guardian",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "endermite",
@@ -315,7 +333,8 @@
     {
       "kind": "evoker",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "ghast",
@@ -326,32 +345,38 @@
     {
       "kind": "giant",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "guardian",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "hoglin",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "husk",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "magma_cube",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "phantom",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "piglin_brute",
@@ -374,17 +399,20 @@
     {
       "kind": "ravager",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "shulker",
       "status": "not-fully-traced",
-      "trace": "mc-worldgen@0.15.0:dist/domain/natural-structure-end-city.js:116 creates an End City spawner marker; mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:29 and dist/stages/entities-stage.js:1893-1895 limit the traced spawner execution to Nether fortresses; other routes remain untraced"
+      "trace": "mc-worldgen@0.15.0:dist/domain/natural-structure-end-city.js:116 creates an End City spawner marker; mx-gameplay@0.24.0:dist/domain/entities/fortress-spawn.js:29 and dist/stages/entities-stage.js:1893-1895 limit the traced spawner execution to Nether fortresses; other routes remain untraced",
+      "ownerGap": "mc-worldgen End city spawner marker (dist/domain/natural-structure-end-city.js:116) is not connected to the mx-gameplay shulker roster through the inspected host marker reader (apps/web/structure-markers.ts:90-99); natural search rejects the End (mx-gameplay dist/domain/entities/mob-spawn-search.js:112-119). Other routes remain untraced."
     },
     {
       "kind": "silverfish",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "skeleton",
@@ -395,12 +423,14 @@
     {
       "kind": "slime",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "stray",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced"
+      "trace": "mx-gameplay@0.24.0:dist/domain/mob/mob-ecosystem.js:75-92 and dist/domain/entities/mob-frame.js:386-392 define natural spawn candidates; dist/domain/mob/animal-breeding.js:8,29-37 defines breeding candidates; other owners and routes remain untraced",
+      "ownerGap": "mx-gameplay normal spawn candidates exclude this kind (dist/domain/entities/mob-spawn-search.js:112-119; dist/domain/mob/mob-ecosystem.js:75-92; dist/domain/entities/mob-frame.js:386-393); fortress spawner production is blaze only (dist/domain/entities/fortress-spawn.js:25-30,169-185). Other owners remain untraced."
     },
     {
       "kind": "vex",
@@ -476,7 +506,8 @@
     {
       "kind": "egg",
       "status": "not-fully-traced",
-      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced",
+      "ownerGap": "The fixed mc-kernel item registry does not contain this item (dist/domain/item/item-type-data.js:5-465; dist/domain/item/item-type.js:5-7), so held-item input is unavailable. Other routes remain untraced."
     },
     {
       "kind": "ender_pearl",
@@ -486,7 +517,8 @@
     {
       "kind": "experience_bottle",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles",
+      "ownerGap": "The fixed mc-kernel item registry does not contain this item (dist/domain/item/item-type-data.js:5-465; dist/domain/item/item-type.js:5-7), so held-item input is unavailable. Other routes remain untraced."
     },
     {
       "kind": "fireball",
@@ -497,12 +529,14 @@
     {
       "kind": "firework_rocket",
       "status": "not-fully-traced",
-      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced",
+      "ownerGap": "mx-redstone dispenser planning ejects this item instead of spawning a projectile (dist/domain/dispenser.js:123-150); host execution handles arrow and TNT projectiles (apps/web/redstone-dispense.ts:59-74). Other routes remain untraced."
     },
     {
       "kind": "fishing_bobber",
       "status": "not-fully-traced",
-      "trace": "mx-gameplay@0.24.0:dist/stages/registration-core.js:1544-1547 queues CastFishing and dist/stages/interactions-stage.js:1105-1138 creates a projectile owner record. The traced host input apps/web/tick/post-frame-gameplay.ts:325-354 and server input mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2602-2666 create fishing sessions; ordinary input reachability to that record and other routes remain untraced."
+      "trace": "mx-gameplay@0.24.0:dist/stages/registration-core.js:1544-1547 queues CastFishing and dist/stages/interactions-stage.js:1105-1138 creates a projectile owner record. The traced host input apps/web/tick/post-frame-gameplay.ts:325-354 and server input mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2602-2666 create fishing sessions; ordinary input reachability to that record and other routes remain untraced.",
+      "ownerGap": "The inspected mc-host-web and mc-server fishing inputs save fishing sessions (apps/web/tick/post-frame-gameplay.ts:325-354; mc-server dist/apps/multiplayer-server/core.js:2602-2666) without calling mx-gameplay requestFishingCast (dist/stages/registration-core.js:1544-1547), whose handler creates the projectile owner record (dist/stages/interactions-stage.js:1105-1140). Other routes remain untraced."
     },
     {
       "kind": "llama_spit",
@@ -530,22 +564,26 @@
     {
       "kind": "snowball",
       "status": "not-fully-traced",
-      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced",
+      "ownerGap": "mx-redstone dispenser planning ejects this item instead of spawning a projectile (dist/domain/dispenser.js:123-150); host execution handles arrow and TNT projectiles (apps/web/redstone-dispense.ts:59-74). Other routes remain untraced."
     },
     {
       "kind": "spectral_arrow",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles",
+      "ownerGap": "The fixed mc-kernel item registry does not contain this item (dist/domain/item/item-type-data.js:5-465; dist/domain/item/item-type.js:5-7), so held-item input is unavailable. Other routes remain untraced."
     },
     {
       "kind": "trident",
       "status": "not-fully-traced",
-      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced"
+      "trace": "apps/web/tick/post-frame-gameplay.ts:699-705,741-745,770-806 routes the traced item use through hoe, ignition or placement; apps/web/projectile-runtime.ts:62 launches arrows; mc-server@0.3.2:dist/apps/multiplayer-server/core.js:2312-2357 requires bow and arrow; other input and owner routes remain untraced",
+      "ownerGap": "The fixed mc-kernel item registry does not contain this item (dist/domain/item/item-type-data.js:5-465; dist/domain/item/item-type.js:5-7), so held-item input is unavailable. Other routes remain untraced."
     },
     {
       "kind": "wind_charge",
       "status": "not-fully-traced",
-      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles"
+      "trace": "kind-name and naming-variant search of apps/web, mx-gameplay@0.24.0/dist and mc-server@0.3.2/dist found no actual-input projectile creation; other owners and indirect naming remain untraced; mc-sim@0.20.1:dist/domain/projectile.js:5 only exports physics profiles",
+      "ownerGap": "The fixed mc-kernel item registry does not contain this item (dist/domain/item/item-type-data.js:5-465; dist/domain/item/item-type.js:5-7), so held-item input is unavailable. Other routes remain untraced."
     },
     {
       "kind": "wither_skull",
