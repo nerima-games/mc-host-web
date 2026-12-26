@@ -61,7 +61,7 @@ test.describe('with items in the hotbar', () => {
     for (const [key, kind] of [['Digit9', 'arm'], ['Digit1', 'block'], ['Digit2', 'weapon'], ['Digit3', 'food'], ['Digit4', 'tool']] as const) {
       await page.keyboard.press(key)
       await expect(canvas).toHaveAttribute('data-first-person-hand', kind)
-      const image = await page.screenshot({ clip: HAND })
+      const image = await page.screenshot({ clip: HAND, scale: 'css' })
       await testInfo.attach(kind, { body: image, contentType: 'image/png' })
       drawn.push([kind, image])
     }
