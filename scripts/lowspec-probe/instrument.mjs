@@ -20,6 +20,24 @@ replaceOnce('apps/web/chunk-streaming.ts',
 replaceOnce('apps/web/chunk-streaming.ts',
   '          yield* dependencies.loadChunk(context, chunkCoord(chunk.cx, chunk.cz))',
   "          const probeColumnStarted = performance.now()\n          yield* dependencies.loadChunk(context, chunkCoord(chunk.cx, chunk.cz))\n          performance.measure('probe:column:' + String(chunk.cx) + ',' + String(chunk.cz), { start: probeColumnStarted, end: performance.now() })")
+replaceOnce('apps/web/structure-markers.ts',
+  '      yield* context.chunkStore.load(coord)',
+  "      const probeSavedStarted = performance.now()\n      yield* context.chunkStore.load(coord).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:store-saved', { start: probeSavedStarted, end: performance.now() }))))")
+replaceOnce('apps/web/structure-markers.ts',
+  '    const { naturalStructureMarkers } = yield* decodeMarkedChunk(yield* context.chunkStore.load(coord))',
+  "    const probeNewStarted = performance.now()\n    const probeNewChunk = yield* context.chunkStore.load(coord).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:store-new', { start: probeNewStarted, end: performance.now() }))))\n    const { naturalStructureMarkers } = yield* decodeMarkedChunk(probeNewChunk)")
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  '  context.frameBoundary.frame(Effect.gen(function* () {',
+  '  context.frameBoundary.frame(Effect.suspend(() => {\n    const probeFrameStarted = performance.now()\n    return Effect.gen(function* () {')
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  '  }))\n\nexport const runHostStages',
+  "    }).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:frame', { start: probeFrameStarted, end: performance.now() }))))\n  }))\n\nexport const runHostStages")
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  '      tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {',
+  '      tick: ({ input, tick }, nativeInputQueue) => Effect.suspend(() => {\n        const probeTickStarted = performance.now()\n        return Effect.gen(function* () {')
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  '      }),\n      presents: () => !context.paused(),',
+  "        }).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:tick', { start: probeTickStarted, end: performance.now() }))))\n      }),\n      presents: () => !context.paused(),")
 replaceOnce('apps/web/entrypoints/host-render.ts',
   '  attachChunkStoreRenderer,',
   '  attachChunkStoreRenderer,\n  attachWorldRenderer,\n  blockNameFromKernel,\n  makeChunkStoreMesher,\n  quadTileForLookup,')
