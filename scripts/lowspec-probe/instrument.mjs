@@ -39,7 +39,7 @@ replaceOnce('apps/web/entrypoints/host-render.ts', `    const renderAttachment =
       const started = performance.now()
       return mesher(coord).pipe(Effect.tap((mesh) => Effect.sync(() => {
         if (mesh !== undefined) performance.measure(
-          `probe:mesh:${String(coord.cx)},${String(coord.cz)}:${mesh.info.remesh.kind}`,
+          'probe:mesh:' + String(coord.cx) + ',' + String(coord.cz) + ':' + mesh.info.remesh.kind,
           { start: started, end: performance.now() },
         )
       })))
