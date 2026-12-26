@@ -1,7 +1,35 @@
-import { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
-import { advanceTimedCrosshair, createCrosshairFeedbackView, initialTimedCrosshairState, type CrosshairFeedback, type DomElement, type DomElementFactory, type UiLanguage } from '@nerima-games/mx-ui'
+import { blockTypeOfId, getDisplayName, MonotonicTimeSecs, type ItemType } from '@nerima-games/mc-kernel'
+import { miningProgressFraction, miningView, type MiningProgressState } from '@nerima-games/mx-gameplay'
+import { advanceTimedCrosshair, createCrosshairFeedbackView, initialTimedCrosshairState, ScreenNumberSchema, UiMessageTextSchema, type CrosshairFeedback, type DomElement, type DomElementFactory, type UiLanguage } from '@nerima-games/mx-ui'
+import { Result, Schema } from 'effect'
 
 type Candidate = Readonly<{ feedback: CrosshairFeedback; startedAt: number }>
+type MiningObservation = Readonly<{
+  key: string
+  blockType: string
+  wrongTool: Extract<CrosshairFeedback, { kind: 'wrongTool' }> | undefined
+  longMining: Extract<CrosshairFeedback, { kind: 'longMining' }> | undefined
+  relabel: (language: UiLanguage) => MiningObservation | undefined
+}>
+
+export const miningFeedbackOf = (progress: MiningProgressState | null, item: ItemType | null, language: UiLanguage): MiningObservation | undefined => {
+  const mining = miningView(progress, item)
+  if (progress === null || mining === null) return undefined
+  const blockType = Result.getOrThrow(blockTypeOfId(progress.blockId))
+  const text = Schema.decodeUnknownSync(UiMessageTextSchema)
+  const name = Result.getOrUndefined(getDisplayName({ kind: 'block', id: blockType, language })) ?? blockType
+  const toolId = `${mining.requirement.minTier}_${mining.requirement.category}`
+  const tool = Result.getOrUndefined(getDisplayName({ kind: 'item', id: toolId, language })) ?? toolId
+  return {
+    key: progress.blockKey,
+    blockType,
+    wrongTool: mining.canHarvest ? undefined : { kind: 'wrongTool', mining, toolName: text(tool) },
+    longMining: progress.requiredSecs >= 2 && mining.remainingSecs !== null && mining.remainingSecs > 0
+      ? { kind: 'longMining', mining, blockName: text(name), progress: Schema.decodeUnknownSync(ScreenNumberSchema)(miningProgressFraction(progress)) }
+      : undefined,
+    relabel: (nextLanguage) => miningFeedbackOf(progress, item, nextLanguage),
+  }
+}
 
 const priority = (feedback: CrosshairFeedback): number => {
   switch (feedback.kind) {
@@ -36,13 +64,19 @@ export const createCrosshairFeedbackRuntime = (deps: {
   let starts = new Map<CrosshairFeedback['kind'], number>()
   let riding = initialTimedCrosshairState()
   let hunger = initialTimedCrosshairState()
+  let wrongTool = initialTimedCrosshairState()
   let ridingStartedAt = 0
   let hungerStartedAt = 0
+  let wrongToolStartedAt = 0
+  let miningStartedAt = 0
+  let previousMiningKey: string | undefined
+  let currentMining: MiningObservation | undefined
+  let wrongToolSource: MiningObservation | undefined
   let shown: CrosshairFeedback | undefined
   return {
     playerHurt: (direction: DamageDirection): void => { hurt = { direction, remainingSecs: 0.6, startedAt: now } },
     damageDirection: (): DamageDirection | null => hurt?.direction ?? null,
-    frame: (deltaSecs: number, observations: readonly CrosshairFeedback[] = []): void => {
+    frame: (deltaSecs: number, observations: readonly CrosshairFeedback[] = [], mining?: MiningObservation): void => {
       const nextStarts = new Map<CrosshairFeedback['kind'], number>()
       const candidates: Candidate[] = []
       for (const feedback of observations) {
@@ -65,6 +99,26 @@ export const createCrosshairFeedbackRuntime = (deps: {
       hunger = advanceTimedCrosshair(hunger, MonotonicTimeSecs(now))
       if (riding.active !== undefined) candidates.push({ feedback: riding.active.feedback, startedAt: ridingStartedAt })
       if (hunger.active !== undefined) candidates.push({ feedback: hunger.active.feedback, startedAt: hungerStartedAt })
+      if (mining !== undefined && mining.key !== previousMiningKey) {
+        miningStartedAt = now
+        if (mining.wrongTool !== undefined) {
+          const lastByBlock = wrongTool.lastWrongToolByBlock
+          wrongTool = advanceTimedCrosshair(wrongTool, MonotonicTimeSecs(now), { feedback: mining.wrongTool, blockType: mining.blockType })
+          if (wrongTool.lastWrongToolByBlock !== lastByBlock) {
+            wrongToolStartedAt = now
+            wrongToolSource = mining
+          }
+        }
+      }
+      wrongTool = advanceTimedCrosshair(wrongTool, MonotonicTimeSecs(now))
+      const relabelledWrongTool = wrongToolSource?.relabel(deps.language())?.wrongTool
+      if (wrongTool.active !== undefined && relabelledWrongTool !== undefined) {
+        wrongTool = { ...wrongTool, active: { ...wrongTool.active, feedback: relabelledWrongTool } }
+      }
+      if (wrongTool.active !== undefined) candidates.push({ feedback: wrongTool.active.feedback, startedAt: wrongToolStartedAt })
+      if (mining?.longMining !== undefined) candidates.push({ feedback: mining.longMining, startedAt: miningStartedAt })
+      previousMiningKey = mining?.key
+      currentMining = mining
       starts = nextStarts
       const damage: Candidate[] = hurt === undefined ? [] : [{
         feedback: { kind: 'damageDirection', direction: hurt.direction },
@@ -80,6 +134,8 @@ export const createCrosshairFeedbackRuntime = (deps: {
     },
     relabel: (ridingKey?: Extract<CrosshairFeedback, { kind: 'riding' }>['key']): void => {
       if (shown?.kind === 'riding' && ridingKey !== undefined) shown = { ...shown, key: ridingKey }
+      if (shown?.kind === 'wrongTool') shown = wrongToolSource?.relabel(deps.language())?.wrongTool
+      if (shown?.kind === 'longMining') shown = currentMining?.relabel(deps.language())?.longMining
       view.render(shown, deps.language())
     },
     dispose: (): void => { view.destroy() },

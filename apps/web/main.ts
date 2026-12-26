@@ -356,7 +356,7 @@ import {
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
 import { createHitFeedback } from './tick/hit-feedback'
-import { createCrosshairFeedbackRuntime } from './crosshair-feedback-runtime'
+import { createCrosshairFeedbackRuntime, miningFeedbackOf } from './crosshair-feedback-runtime'
 import { mutableState } from './mutable-state'
 import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations } from './entrypoints/host-tick-wiring'
 import type { H5aTickContext } from './tick/h5a-context'
@@ -2522,12 +2522,16 @@ const bootGame = async (
         const fishing = snapshotFishing().phase === 'bite'
         const observations: CrosshairFeedback[] = fishing ? [{ kind: 'fishing' }] : []
         if (sprintDenied) observations.push({ kind: 'hungerNoSprint' })
+        const miningProgress = inputState.miningProgress.get()
+        const selectedItem = miningProgress === null ? undefined : Effect.runSync(world.inventory.snapshot).slots[inventoryInteractionState.selectedHotbarIndex.get()]?.item
+        const miningItem = selectedItem !== undefined && h5bMiningAndInventoryOperations.isLegacyGameplayItemType(selectedItem) ? selectedItem : null
+        const mining = miningFeedbackOf(miningProgress, miningItem, playerSettingsWrites.applied.language)
         const dismountKey = playerSettingsWrites.applied.bindings['sneak']
         if (hostVehicle.mountedVehicleId.get() !== undefined && dismountKey !== undefined) {
           observations.push({ kind: 'riding', key: keyDisplayName(KeyCode(dismountKey), playerSettingsWrites.applied.language) })
         }
         return hitFeedback.frame(deltaSecs).pipe(
-          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs, observations))),
+          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs, observations, mining))),
           Effect.andThen(runFrameStages(deltaSecs)),
         )
       },

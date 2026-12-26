@@ -107,7 +107,7 @@ const freezeOnCrosshairHit = (page: Page): Promise<void> => page.evaluate((selec
 
 const HELD_TOOL = '[data-screen="S32"]'
 
-const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'riding' | 'hungerNoSprint'): Promise<void> => page.evaluate((wanted) => {
+const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'riding' | 'hungerNoSprint' | 'wrongTool' | 'longMining'): Promise<void> => page.evaluate((wanted) => {
   const root = document.querySelector('[data-mx-ui="crosshair-feedback"]')
   if (root === null) throw new Error('missing crosshair feedback')
   new MutationObserver((_, observer) => {
@@ -117,6 +117,31 @@ const freezeOnFeedback = (page: Page, state: 'damageDirection' | 'fishing' | 'ri
     void qa.dispatch('screens.debug', 'freeze', null)
   }).observe(root, { attributes: true, attributeFilter: ['data-screen-state'] })
 }, state)
+
+const miningEntry = (state: 'wrongTool' | 'longMining'): ScreenEntry => ({
+  screen: 'S33',
+  state,
+  title: `S33 Crosshair feedback · ${state}`,
+  board: { png: 'docs/ux/design/png/S33-ActionFeedback.png', tweaks: { state } },
+  spec: 'docs/ux/20-screens-play.md#S33',
+  how: state === 'wrongTool' ? 'Mine stone by hand.' : 'Mine obsidian with a wooden pickaxe.',
+  world: 'hidden',
+  arrange: async (page) => {
+    await startWorld(page)
+    await callQa(page, 'gameplay.setPose', state === 'wrongTool' ? STONE_BLOCK_ID : 40)
+    if (state === 'longMining') {
+      await screensDebug(page, 'give', { item: 'wooden_pickaxe', count: 1 })
+      await page.keyboard.press('Digit1')
+    }
+    await freezeOnFeedback(page, state)
+    await lockOnCanvas(page)
+    await page.mouse.down({ button: 'left' })
+    await expect(page.locator(`[data-screen="S33"][data-screen-state="${state}"]`)).toBeVisible()
+    await freezeScreen(page)
+    await page.mouse.up({ button: 'left' })
+    await expectEnglishWhenSwitched(page, `[data-screen="S33"][data-screen-state="${state}"]`)
+  },
+})
 
 // The held item is drawn by WebGL, so these captures keep the world visible.
 const heldEntry = (state: 'map' | 'compass' | 'clock' | 'spyglass', how: string, use?: (page: Page) => Promise<void>): ScreenEntry => ({
@@ -217,6 +242,8 @@ export const LANE_D: readonly ScreenEntry[] = [{
   debugEntry('comparator', 82, 'comparator'),
   debugEntry('wheat', 71, 'wheat_crop'),
   debugEntry('endFrame', 88, 'end_portal_frame_filled'),
+  miningEntry('wrongTool'),
+  miningEntry('longMining'),
   {
     screen: 'S33',
     state: 'fishing',
