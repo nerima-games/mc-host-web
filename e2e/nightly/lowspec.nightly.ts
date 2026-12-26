@@ -91,7 +91,11 @@ for (const profile of deviceProfiles) {
     try {
       const args = profileLaunchArgs(config.use?.launchOptions?.args ?? [], profile)
       browser = await chromium.launch({ channel: 'chromium', args })
-      if ('cores' in profile) values['cpuAffinity'] = await restrictCores(browser)
+      if ('cores' in profile) {
+        const affinity = await restrictCores(browser)
+        values['cpuAffinity'] = affinity
+        if (affinity === unavailable) throw new Error('two-core affinity unavailable')
+      }
       const context = await browser.newContext({ baseURL: E2E_BASE_URL, viewport: { width: 1280, height: 720 } })
       const page = await context.newPage()
       const cdp = await context.newCDPSession(page)
