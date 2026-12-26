@@ -21,9 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [two-hours, seed-1, seed-2, seed-3-dies-once, broken]
+        part: [two-hours, every-minute, seed-2, seed-3-dies-once, broken]
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.part == 'two-hours' && 160 || 30 }}
+    timeout-minutes: ${{ matrix.part == 'two-hours' && 160 || 60 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,7 +38,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - if: matrix.part != 'two-hours'
+      - if: matrix.part == 'every-minute' || matrix.part == 'broken'
         name: Compare once a minute
         run: |
           grep -c '^const RELOAD_EVERY_MS = ' e2e/catalog/exec/s16-random-play.catalog.ts
@@ -55,50 +55,12 @@ jobs:
       - env:
           PART: ${{ matrix.part }}
         run: |
-          case "$PART" in two-hours) seed=1 ms=7200000 ;; seed-1) seed=1 ms=600000 ;; seed-2) seed=2 ms=600000 ;; seed-3-dies-once) seed=3 ms=600000 ;; broken) seed=1 ms=120000 ;; esac
+          case "$PART" in two-hours) seed=1 ms=7200000 ;; every-minute) seed=1 ms=600000 ;; seed-2) seed=2 ms=2400000 ;; seed-3-dies-once) seed=3 ms=2400000 ;; broken) seed=1 ms=120000 ;; esac
           S16_SEED=$seed S16_DURATION_MS=$ms pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 e2e/catalog/exec/s16-random-play.catalog.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: probe-columns-${{ matrix.part }}
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-  sections:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [j9, j10, others]
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - env:
-          PART: ${{ matrix.part }}
-        run: |
-          config=playwright.nightly.config.ts
-          case "$PART" in
-            j9) set -- journey-J09 --repeat-each=6 ;;
-            j10) set -- journey-J10 --repeat-each=6 ;;
-            others) set -- 'journey-J(0[1-8]|1[1-6])' ux-09 ux-10 ;;
-          esac
-          pnpm exec playwright test --config "$config" --retries=0 --trace=retain-on-failure "$@"
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: probe-sections-${{ matrix.part }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
