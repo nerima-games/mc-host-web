@@ -847,7 +847,7 @@ describe('H4a player UI', () => {
       getPlayerPosition: () => deathPosition,
       getStorageSnapshot: () => storage,
       customNames,
-      getFramesTotal: () => 40,
+      getGameplayTick: () => 40,
       spawnDroppedItems: (drops) => {
         spawnedDrops = drops
         return [{ id: 'drop-1' }, { id: 'drop-2' }]
