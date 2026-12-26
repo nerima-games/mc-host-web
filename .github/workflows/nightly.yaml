@@ -137,7 +137,7 @@ jobs:
           name: probe-ghast
           path: test-results/
           retention-days: 7
-  sleep:
+  x10-all:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -154,10 +154,86 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium 
-      - run: pnpm exec playwright test --config playwright.catalog.config.ts --retries=0 --grep "X-10 (EnterSleep|LeaveSleep)" e2e/catalog/exec/s12-x10-protocol.catalog.ts
+      - run: pnpm exec playwright test --config e2e/break/playwright.x10.config.ts s12-x10-protocol
+      - if: always()
+        run: pnpm typecheck
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-sleep
+          name: probe-x10-all
+          path: test-results/
+          retention-days: 7
+  x10-broken:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium 
+      - run: bash e2e/break/x10.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: probe-x10-broken
+          path: test-results/
+          retention-days: 7
+  x12-broken:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium 
+      - run: bash e2e/break/x12.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: probe-x12-broken
+          path: test-results/
+          retention-days: 7
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit firefox
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-real-input --project=webkit-webgl --project=firefox-real-input --project=firefox-webgl --project=chromium-real-input --project=chromium-webgl --repeat-each=2 --grep "pointer lock loss pauses|first look of ux-04|is measured where the driver has the timer" e2e/ux/ux-04-pause-within-one-frame.e2e.ts e2e/ux/ux-04-moves.e2e.ts e2e/shader-probe.e2e.ts
+        env:
+          PLAYWRIGHT_USE_SWIFTSHADER: "1"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: probe-engines
           path: test-results/
           retention-days: 7
