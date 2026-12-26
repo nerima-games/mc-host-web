@@ -12,7 +12,6 @@ import { SESSION_CHECKPOINT_OPENED_MESSAGE, SESSION_FUTURE_VERSION_MESSAGE } fro
 import { withoutNaturalMobs } from './helpers/entities'
 import { autoStartSessions, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { give } from './helpers/entity-stage'
 import { askToDeleteWorld, openWorldList, playWorld, worldRow } from './helpers/title'
 
 const CATALOG_TAGS = catalogTags('persistence')
@@ -305,7 +304,7 @@ test('lists a journal-only world and does not restore it after deletion', { tag:
   await installStorageWriteFault(page, true)
   await startGameSession(page, sessionId)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-  await give(page, 'oak_log')
+  await callQa(page, 'gameplay.seedCraftingLog')
   expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toBeUndefined()
   await page.goto('/@vite/client')
   const journal = await page.evaluate((keyName) => localStorage.getItem(keyName), key)
@@ -368,7 +367,7 @@ for (const existing of [false, true]) {
     const before = await readStoredRecord(page, sessionHeadKey(sessionId))
     if (existing) expect(before).toBeDefined()
     else expect(before).toBeUndefined()
-    await give(page, 'oak_log')
+    await callQa(page, 'gameplay.seedCraftingLog')
     expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
     expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
     const route = new URL(page.url()).pathname + new URL(page.url()).search
@@ -392,7 +391,7 @@ for (const existing of [false, true]) {
     const before = await readStoredRecord(page, sessionHeadKey(sessionId))
     if (existing) expect(before).toBeDefined()
     else expect(before).toBeUndefined()
-    await give(page, 'oak_log')
+    await callQa(page, 'gameplay.seedCraftingLog')
     expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
     expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
 
@@ -414,7 +413,7 @@ for (const existing of [false, true]) {
     const before = await readStoredRecord(page, sessionHeadKey(sessionId))
     if (existing) expect(before).toBeDefined()
     else expect(before).toBeUndefined()
-    await give(page, 'oak_log')
+    await callQa(page, 'gameplay.seedCraftingLog')
     expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
     expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
     const route = new URL(page.url()).pathname + new URL(page.url()).search
