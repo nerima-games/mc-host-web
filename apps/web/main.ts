@@ -1343,6 +1343,11 @@ const bootGame = async (
     const { transport } = multiplayer
     multiplayerAuthenticated ||= transport.isAuthenticated()
     const latencyMs = transport.heartbeat()
+    const limitReason = transport.limitReason()
+    if (limitReason !== undefined) {
+      multiplayerStatus.textContent = limitReason
+      multiplayerStatus.hidden = false
+    }
     netOverlay.update(nowSecs, {
       closed: multiplayerAuthenticated && transport.state() === 'closed',
       latencyMs,
@@ -2522,6 +2527,7 @@ const bootGame = async (
       markSessionDirty: (change) => markSessionDirty(change),
       paused: () => paused,
       h5a: h5aTickContext,
+      multiplayerInboundStage,
       h5b: h5bTickContext,
       h5c: h5cTickContext,
       showLightning: (strike) => { authoritativeLightning = strike },

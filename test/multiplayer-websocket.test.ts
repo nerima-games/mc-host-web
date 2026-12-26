@@ -91,6 +91,14 @@ const makeAuthenticatedTransport = (
   )
 
 describe('browser websocket transport', () => {
+  it.each(['frame', 'queue'])('exposes the %s limit reason after disconnecting', async (limit) => {
+    const socket = new SocketDouble()
+    const transport = await makeTransport(socket)
+    socket.emit('open', undefined)
+    if (limit === 'frame') socket.emit('message', { data: 'x'.repeat(1_048_577) })
+    else for (let index = 0; index < 1025; index++) socket.emit('message', { data: 'x' })
+    expect(transport.limitReason()).toBe(`websocket ${limit === 'frame' ? 'frame' : 'inbound queue'} limit exceeded`)
+  })
   it('accepts the frame length limit and closes and empties queues one character above it', async () => {
     const socket = new SocketDouble()
     const transport = await makeTransport(socket)

@@ -72,6 +72,7 @@ export type RealmBoundary = { readonly _tag: 'RealmBoundary' }
 export interface BrowserWebSocketTransport extends TransportService {
   readonly close: Effect.Effect<void>
   readonly rejectLimit: (detail: string) => void
+  readonly limitReason: () => string | undefined
   readonly sleepInbound: Queue.Dequeue<SleepWireMessage>
   readonly witherInbound: Queue.Dequeue<WitherWireMessage | RealmBoundary>
   readonly enderDragonInbound: Queue.Dequeue<EnderDragonWireMessage | RealmBoundary>
@@ -208,6 +209,7 @@ export const makeBrowserWebSocketTransport = (
     let disposed = false
     let awaitingResume = options.reconnectAuth !== undefined
     let authenticated = false
+    let limitReason: string | undefined
     let sentRegistrationToken = false
     let terminalError = new TransportError({
       reason: 'closed',
@@ -247,6 +249,8 @@ export const makeBrowserWebSocketTransport = (
     }
 
     const rejectLimit = (detail: string): void => {
+      if (currentState === 'closed') return
+      limitReason = detail
       terminate(new TransportError({ reason: 'closed', detail }), false)
       clearInbound()
       socket.close(4009, detail)
@@ -508,6 +512,7 @@ export const makeBrowserWebSocketTransport = (
       send,
       inbound,
       rejectLimit,
+      limitReason: () => limitReason,
       sleepInbound,
       witherInbound,
       enderDragonInbound,

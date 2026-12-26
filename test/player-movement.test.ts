@@ -55,7 +55,7 @@ const makeFrame = (deltaSecs = 0.025): H5aMovementFrameInput => ({
   held: () => 0,
 })
 
-const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed', joined = false) => {
+const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed', joined = false, limitReason?: string) => {
   const transitions: Array<unknown> = []
   const outbound: Array<unknown> = []
   const player = PlayerId.make('alice')
@@ -68,6 +68,7 @@ const makeMultiplayer = (transportState: 'connecting' | 'open' | 'closed', joine
     },
     transport: {
       state: () => transportState,
+      limitReason: () => limitReason,
       isAuthenticated: () => true,
     },
     players: new Map(),
@@ -739,6 +740,17 @@ describe('tick player movement branches', () => {
     expect(harness.canvasAttributes.get('data-multiplayer-connection')).toBe('closed')
     expect(harness.multiplayerStatus).toEqual({ textContent: 'Multiplayer connection closed.', hidden: false })
     expect(harness.drainOrder).toEqual(['multiplayer', 'crafting', 'anvil', 'enchanting', 'player-damage'])
+  })
+
+  it('keeps the player-limit reason after the next tick', async () => {
+    const multiplayer = makeMultiplayer('closed', false, 'Too many multiplayer players.')
+    const harness = await makeHarness(multiplayer.runtime)
+    harness.multiplayerStatus.textContent = 'Too many multiplayer players.'
+    harness.multiplayerStatus.hidden = false
+
+    runTickPlayerMovement(harness.context, makeFrame())
+
+    expect(harness.multiplayerStatus.textContent).toBe('Too many multiplayer players.')
   })
 
   it('requests furnace progress with deferred time and a stable request id', async () => {
