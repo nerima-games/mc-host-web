@@ -61,7 +61,7 @@ const lifecycleContext = () => {
     autosaveIntervalMs: 1000,
     requestBackgroundFlush: vi.fn(),
     requestAutomaticFlush: vi.fn(),
-    writeJournal: vi.fn(() => 'ignored'),
+    writeJournal: vi.fn<PlayerLifecycleContext['writeJournal']>(() => 'ignored'),
     hasUnsavedChanges: () => false,
     disposeSaveIndicator: vi.fn(),
     resetTouchInput: vi.fn(),

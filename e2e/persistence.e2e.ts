@@ -13,6 +13,7 @@ import { withoutNaturalMobs } from './helpers/entities'
 import { autoStartSessions, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { give } from './helpers/entity-stage'
+import { askToDeleteWorld, openWorldList, playWorld, worldRow } from './helpers/title'
 
 const CATALOG_TAGS = catalogTags('persistence')
 
@@ -28,6 +29,7 @@ type Pose = {
   readonly yawRadians: number
   readonly pitchRadians: number
 }
+
 type InventorySlot = null | {
   readonly item?: string
   readonly itemId?: string
@@ -295,6 +297,39 @@ const openPauseMenu = async (page: Page): Promise<void> => {
   await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
   await expect(page.getByTestId('save-quit-button')).toBeVisible()
 }
+
+test('lists a journal-only world and does not restore it after deletion', { tag: CATALOG_TAGS }, async ({ page }) => {
+  const sessionId = 'journal-only'
+  const key = `tsumiki-lands:unload-journal:${sessionId}`
+  await clearDatabase(page)
+  await installStorageWriteFault(page, true)
+  await startGameSession(page, sessionId)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await give(page, 'oak_log')
+  expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toBeUndefined()
+  await page.goto('/@vite/client')
+  const journal = await page.evaluate((keyName) => localStorage.getItem(keyName), key)
+  expect(journal).not.toBeNull()
+
+  await page.goto('/')
+  await openWorldList(page)
+  const row = worldRow(page, sessionId)
+  await expect(row).toHaveCount(1)
+  await playWorld(row)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect.poll(async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  await page.goto('/')
+  await openWorldList(page)
+  await page.evaluate(({ keyName, value }) => { if (value !== null) localStorage.setItem(keyName, value) }, { keyName: key, value: journal })
+  await askToDeleteWorld(worldRow(page, sessionId))
+  await page.getByTestId('input-S03-confirm-name').fill(sessionId)
+  await page.getByTestId('btn-S03-confirm-delete').click()
+  await expect(worldRow(page, sessionId)).toHaveCount(0)
+  expect(await page.evaluate((keyName) => localStorage.getItem(keyName), key)).toBeNull()
+  await page.reload()
+  await openWorldList(page)
+  await expect(worldRow(page, sessionId)).toHaveCount(0)
+})
 
 test('keeps the creation URL until the first save of a new world succeeds', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
