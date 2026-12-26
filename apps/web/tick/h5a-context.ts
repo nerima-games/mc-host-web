@@ -17,6 +17,7 @@ import type { InputAction, InputServiceApi, InputSnapshot } from '@nerima-games/
 import type { Effect } from 'effect'
 
 import type { ChunkRenderFailure, DimensionChunkContext } from '../chunk-streaming'
+import type { DroppedItemLifetimeTracker } from '../dropped-item-lifetime'
 import type { DropRequest } from './basic-controls'
 import type { MultiplayerRuntime } from '../multiplayer-client'
 import type { PlayerSettingsV1 } from '../settings'
@@ -183,13 +184,7 @@ export type H5aTickContext = {
   readonly drainChunkRenderFaults: () => Effect.Effect<void, ChunkRenderFailure>
   readonly applyPlayerDamage: (damage: { readonly amount: number; readonly cause: 'drowning' | 'generic' }) => void
   readonly failBoot: (message: string, error: unknown) => void
-  readonly droppedItemLifetime: {
-    readonly advance: (
-      dimension: Dimension,
-      deltaSecs: number,
-      entityIds: ReadonlyArray<string>,
-    ) => ReadonlyArray<string>
-  }
+  readonly droppedItemLifetime: Pick<DroppedItemLifetimeTracker, 'elapsed' | 'advance'>
   readonly droppedItemMetadata: { readonly delete: (key: string) => boolean }
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
   readonly isDroppedItemBehaviour: typeof import('@nerima-games/mx-gameplay').isDroppedItemBehaviour

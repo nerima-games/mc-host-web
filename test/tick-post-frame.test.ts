@@ -530,6 +530,41 @@ describe('tick post-frame processing', () => {
     expect(context.projectileHud).toEqual({ textContent: 'Arrows 1', hidden: false })
   })
 
+  it('throws the selected item into the world along the view', async () => {
+    const harness = await makeContext(cell(false))
+    const { inventory } = harness.context.h5a.world
+    const empty = Effect.runSync(inventory.storageSnapshot)
+    const slotIndex = harness.context.h5a.state.selectedHotbarIndex.get()
+    const cobblestone = Result.getOrThrow(itemStack('cobblestone', 3))
+    Effect.runSync(inventory.restoreStorage({
+      ...empty,
+      inventory: { slots: empty.inventory.slots.map((stack, slot) => slot === slotIndex ? cobblestone : stack) },
+    }))
+    const feet = Effect.runSync(harness.context.h5a.playerApi.pose).feetPosition
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 5))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: { ...harness.input, dropRequest: 'one' },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 100,
+    })
+
+    const { items } = Effect.runSync(harness.coordinator.snapshot(
+      gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+      gameplay.DroppedItemOwnerSnapshotSchema,
+    )).state
+    expect(items).toMatchObject([{
+      dimension: 'overworld',
+      feetPosition: { x: feet.x, z: feet.z },
+      velocity: { y: 2 },
+      behaviour: { item: 'cobblestone', count: 1, eligibleFromFrame: 45 },
+    }])
+    expect(items[0]?.feetPosition.y).toBeCloseTo(feet.y + 1.32)
+    expect(items[0]?.velocity?.z).toBeCloseTo(-6)
+    expect(Effect.runSync(inventory.snapshot).slots[slotIndex]).toMatchObject({ item: 'cobblestone', count: 2 })
+    expect(harness.sessionDirtyCount()).toBe(1)
+  })
+
   it('picks up a nearby local drop and transfers its metadata to the inventory slot', async () => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
@@ -1462,7 +1497,6 @@ describe('tick post-frame processing', () => {
       dimension: 'overworld',
       position: at,
       blockId: Option.getOrThrow(blockIdOf('chest')),
-      slotsBefore: [],
     })
 
     const context = {
@@ -1485,6 +1519,7 @@ describe('tick post-frame processing', () => {
       yawRadians: 0,
       pitchRadians: 0,
     }, 'overworld'))
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 100))
     runTickPostFrame(context, {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
@@ -1609,10 +1644,9 @@ describe('tick post-frame processing', () => {
       slotIndex: 2,
       storage: Effect.runSync(inventory.storageSnapshot),
       restoreStorage: (storage) => Effect.orDie(inventory.restoreStorage(storage)),
-      pose: { feetPosition, yawRadians: AngleRadians(0) },
+      pose: { feetPosition, yawRadians: AngleRadians(0), pitchRadians: AngleRadians(0) },
       dimension: 'overworld',
       currentTick: 5,
-      isSolid: (_x, y) => y < 64,
       customNames: harness.customNames,
       droppedItemMetadata: harness.droppedItemMetadata,
       droppedItemMetadataKey: harness.context.h5a.droppedItemMetadataKey,
@@ -1627,6 +1661,7 @@ describe('tick post-frame processing', () => {
       yawRadians: 0,
       pitchRadians: 0,
     }, 'overworld'))
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 100))
     runTickPostFrame(inOverworld(harness.context), {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
@@ -1658,7 +1693,6 @@ describe('tick post-frame processing', () => {
       dimension: 'overworld',
       position: at,
       blockId: Option.getOrThrow(blockIdOf('chest')),
-      slotsBefore: [],
     })
 
     runTickPostFrame({
@@ -1687,7 +1721,6 @@ describe('tick post-frame processing', () => {
       dimension: 'overworld',
       position: at,
       blockId: Option.getOrThrow(blockIdOf('furnace')),
-      slotsBefore: [],
     })
 
     runTickPostFrame({
@@ -1783,7 +1816,7 @@ describe('tick post-frame processing', () => {
       ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
     }
-    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop, slotsBefore: [] })
+    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop })
     Effect.runSync(gameplay.requestPotatoHarvest(context.h5a.gameplayState, 'retry-harvest', at, 0.25))
     const frame = { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 }
 
@@ -1806,7 +1839,7 @@ describe('tick post-frame processing', () => {
 
   it.each([
     ['records and completes a fixed creative block-break request', false, ['blockBreak']],
-    ['sounds a pickup when the loot of a confirmed break went straight into the inventory', true, ['blockBreak', 'itemPickup']],
+    ['sounds a pickup only once the loot of a confirmed break is picked up from the ground', true, ['blockBreak', 'itemPickup']],
   ] as const)('%s', async (_name, looted, cues) => {
     const harness = await makeContext(cell(false))
     const position = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
@@ -1844,13 +1877,29 @@ describe('tick post-frame processing', () => {
 
     await Effect.runPromise(harness.generated.worldgenChunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
     await Effect.runPromise(harness.generated.chunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
-    if (looted) Effect.runSync(context.h5a.world.inventory.add('stone', 1))
+    if (looted) {
+      Effect.runSync(gameplay.spawnDroppedItems(context.h5a.entityManager, [{
+        item: 'cobblestone',
+        count: 1,
+        at: Effect.runSync(context.h5a.playerApi.pose).feetPosition,
+        eligibleFromFrame: 16,
+      }]))
+    }
+    Effect.runSync(Ref.set(context.h5a.gameplayState.tickCount, 6))
     runTickPostFrame(context, {
       frame: { ...harness.input, attackTriggered: false, attackHeld: false },
       movement: inOverworldMovement(harness.movement),
-      ticksTotal: 6,
+      ticksTotal: 106,
     })
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
+    expect(harness.playedCues).toEqual(['blockBreak'])
+
+    Effect.runSync(Ref.set(context.h5a.gameplayState.tickCount, 16))
+    runTickPostFrame(context, {
+      frame: { ...harness.input, attackTriggered: false, attackHeld: false },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 116,
+    })
     expect(harness.playedCues).toEqual(cues)
   })
 
@@ -2083,8 +2132,10 @@ describe('tick post-frame processing', () => {
 
     const targetAfter = Effect.runSync(world.entities.find(target.id))
     expect(targetAfter?.healthPoints).toBe(6)
-    expect(targetAfter?.feetPosition).toMatchObject({ x: 3.2, y: 64 })
-    expect(targetAfter?.feetPosition.z).toBeCloseTo(-0.4, 12)
+    expect(targetAfter?.feetPosition).toEqual(target.feetPosition)
+    expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingMobKnockbacks))).toEqual([
+      { id: target.id, direction: { _tag: 'Away', x: 0.6, z: 0.8 }, distance: 2 },
+    ])
     expect(harness.sessionDirtyCount()).toBe(1)
   })
 
@@ -2097,7 +2148,7 @@ describe('tick post-frame processing', () => {
       ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
     }
-    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: stone, slotsBefore: [] })
+    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: stone })
 
     runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
 

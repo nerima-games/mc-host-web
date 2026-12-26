@@ -5,6 +5,7 @@ import {
   requestBlockUse,
   resolveBlockUse,
   resolveTargetedBlock,
+  type BlockReach,
   type GameplayFrameState,
 } from '@nerima-games/mx-gameplay'
 import type { ChunkStoreApi } from '@nerima-games/mc-worldgen'
@@ -16,6 +17,7 @@ export type AimedBlockUse = {
   readonly gameplayState: GameplayFrameState
   readonly chunkStore: ChunkStoreApi
   readonly targeting: Parameters<typeof resolveTargetedBlock>[1]
+  readonly reach: BlockReach
   readonly dimension: Dimension
   readonly nextRequestId: () => string
   /** Told of a lever request, because the host owns which levers are on. */
@@ -27,7 +29,7 @@ export type AimedBlockUse = {
 export const useAimedBlock = (
   context: AimedBlockUse,
 ): Effect.Effect<boolean, Effect.Error<ReturnType<typeof resolveTargetedBlock>>> => Effect.gen(function* () {
-  const target = yield* resolveTargetedBlock(context.chunkStore, context.targeting)
+  const target = yield* resolveTargetedBlock(context.chunkStore, context.targeting, context.reach)
   if (Option.isNone(target)) return false
   const { x, y, z } = target.value.position
   const position = blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))

@@ -13,6 +13,7 @@ import {
 } from '@nerima-games/mx-gameplay'
 import { Effect, Option } from 'effect'
 
+import { blockReachFor } from '../block-reach'
 import { isFoodItem } from './eating'
 
 type Slots = PlayerStorage['inventory']['slots']
@@ -33,7 +34,8 @@ export type HostHeldItemUseContext = Readonly<{
 export type HostHeldItemUse = Readonly<{
   /** True when the crosshair is on an animal the held item acts on, which spends the click. */
   useOnAnimal: (slotIndex: number) => Effect.Effect<boolean>
-  useBoneMeal: Effect.Effect<void>
+  /** True when the crosshair is on a block, which spends the click. */
+  useBoneMeal: Effect.Effect<boolean>
   /** Returns false for a result that does not answer a use queued here. */
   settle: (result: ItemUseResult) => Effect.Effect<boolean>
 }>
@@ -53,6 +55,7 @@ type Pending = Readonly<{ before: Slots; meal?: Readonly<{ slotIndex: number; it
 
 export const createHostHeldItemUse = (context: HostHeldItemUseContext): HostHeldItemUse => {
   const pending = new Map<string, Pending>()
+  const blockReach = blockReachFor(context.mode === 'creative')
   let sequence = 0
   const nextRequestId = (): string => {
     sequence += 1
@@ -63,7 +66,7 @@ export const createHostHeldItemUse = (context: HostHeldItemUseContext): HostHeld
       const before = yield* context.slots
       const item = before[slotIndex]?.item
       if (item === undefined) return false
-      const aimed = yield* resolveTargetedPrimaryAttack(context.store, context.targeting, {})
+      const aimed = yield* resolveTargetedPrimaryAttack(context.store, context.targeting, { blockReach })
       if (aimed._tag !== 'Melee') return false
       const kind = (yield* context.entities).find((entity) => entity.id === aimed.target.id)?.kind
       if (kind === undefined) return false
@@ -75,12 +78,13 @@ export const createHostHeldItemUse = (context: HostHeldItemUseContext): HostHeld
       return true
     }).pipe(Effect.orDie),
     useBoneMeal: Effect.gen(function* () {
-      const target = yield* resolveTargetedBlock(context.store, context.targeting)
-      if (Option.isNone(target)) return
+      const target = yield* resolveTargetedBlock(context.store, context.targeting, blockReach)
+      if (Option.isNone(target)) return false
       const { x, y, z } = target.value.position
       const requestId = nextRequestId()
       pending.set(requestId, { before: yield* context.slots })
       yield* requestBoneMeal(context.gameplayState, requestId, blockPosition(BlockAxis(Number(x)), BlockAxis(Number(y)), BlockAxis(Number(z))))
+      return true
     }).pipe(Effect.orDie),
     settle: (result) => Effect.gen(function* () {
       const use = pending.get(result.requestId)

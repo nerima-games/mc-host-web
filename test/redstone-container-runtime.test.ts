@@ -147,7 +147,7 @@ const makeRuntimeHarness = async (
     deleteItemMetadata: () => {},
     containerMachineStatus: createContainerMachineStatus(),
     droppedItemMetadataKey: (worldDimension, entityId) => `${worldDimension}:${entityId}`,
-    getFramesTotal: () => 0,
+    getGameplayTick: () => 0,
     asBlockPosition: (position) => blockPosition(position.x, position.y, position.z),
     leverKeyOf: ({ dimension: worldDimension, position }) => JSON.stringify([
       worldDimension,
@@ -1047,6 +1047,7 @@ describe('redstone container runtime', () => {
           _tag: 'DroppedItem',
           item: 'dirt',
           count: 1,
+          ...(named ? { customName } : {}),
           ...(named || enchanted ? { eligibleFromFrame: 1 } : {}),
         },
       })
