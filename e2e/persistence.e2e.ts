@@ -355,6 +355,30 @@ test('keeps the creation URL until the first save of a new world succeeds', { ta
 })
 
 for (const existing of [false, true]) {
+  test(`recovers inventory after navigating away from ${existing ? 'a saved' : 'a new'} world with writes blocked`, { tag: CATALOG_TAGS }, async ({ page }) => {
+    const sessionId = existing ? 'journal-navigation-saved' : 'journal-navigation-new'
+    await clearDatabase(page)
+    await installStorageWriteFault(page, !existing)
+    await startGameSession(page, sessionId)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    if (existing) {
+      await callQa(page, 'persistence.flush')
+      await setStorageWriteFault(page, true)
+    }
+    const before = await readStoredRecord(page, sessionHeadKey(sessionId))
+    if (existing) expect(before).toBeDefined()
+    else expect(before).toBeUndefined()
+    await give(page, 'oak_log')
+    expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+    expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
+    const route = new URL(page.url()).pathname + new URL(page.url()).search
+    await page.goto('/@vite/client')
+    expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
+    await page.goto(route)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await expect.poll(async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  })
+
   test(`recovers inventory after reload with storage writes blocked in ${existing ? 'a saved' : 'a new'} world`, { tag: CATALOG_TAGS }, async ({ page }) => {
     const sessionId = existing ? 'journal-saved' : 'journal-new'
     await clearDatabase(page)
