@@ -186,8 +186,8 @@ const gather = async (page: Page): Promise<boolean> => {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (await holding()) return true
     await resume(page)
-    // Down by more than a right angle from any pitch: the view ends at the floor.
-    await page.mouse.move(640, 0, { steps: 8 })
+    // Down by more than two right angles, so the view ends straight down from any pitch.
+    await page.mouse.move(640, -1_000, { steps: 8 })
     await page.mouse.move(640, 720, { steps: 8 })
     await page.mouse.down()
     for (let held = 0; held < 30 && !(await holding()); held += 1) await page.waitForTimeout(1_000)
