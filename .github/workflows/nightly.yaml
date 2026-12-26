@@ -102,7 +102,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-real-input --project=webkit-webgl --project=chromium-real-input --project=chromium-webgl --repeat-each=3 --grep "after the pointer is released|is measured where the driver has the timer" e2e/ux/ux-04-pause-log.e2e.ts e2e/shader-probe.e2e.ts
+      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --reporter=list --retries=0 --workers=1 --project=webkit-real-input --project=webkit-webgl --project=chromium-real-input --project=chromium-webgl --repeat-each=3 --grep "after the pointer is released|is measured where the driver has the timer|the F3 screen follows the player" e2e/ux/ux-04-pause-log.e2e.ts e2e/shader-probe.e2e.ts e2e/debug-overlay.e2e.ts
         env:
           PLAYWRIGHT_USE_SWIFTSHADER: "1"
       - if: always()
