@@ -1,0 +1,84 @@
+name: Check WebKit icon drag
+
+# Lives on this branch only: one test, in WebKit, with mx-ui before and after the fix.
+on:
+  push:
+    branches: [takeokunn-check-webkit-icon-drag]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  webkit:
+    name: webkit with mx-ui ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["0.18.0", "0.18.1"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies with the pinned mx-ui
+        if: matrix.version == '0.18.0'
+        run: pnpm install --frozen-lockfile
+
+      - name: Install dependencies with mx-ui 0.18.1
+        if: matrix.version == '0.18.1'
+        run: |
+          sed -i 's|"@nerima-games/mx-ui": "0.18.0"|"@nerima-games/mx-ui": "0.18.1"|' package.json e2e/fixtures/manifest.json
+          sed -i "/@nerima-games\/mx-ui@/s/0\.18\.0'/0.18.0 || 0.18.1'/" pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+          git diff
+
+      - name: Check the installed mx-ui
+        env:
+          EXPECTED: ${{ matrix.version }}
+        run: |
+          installed=$(node -p 'JSON.parse(require("fs").readFileSync("node_modules/@nerima-games/mx-ui/package.json", "utf8")).version')
+          echo "mx-ui $installed"
+          test "$installed" = "$EXPECTED"
+
+      - name: Install WebKit
+        run: pnpm exec playwright install --with-deps webkit
+
+      - name: Add a silent audio output
+        run: |
+          sudo apt-get install --yes pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+
+      - name: Drag a stack by its icon in WebKit
+        run: >-
+          xvfb-run --auto-servernum pnpm exec playwright test
+          --config=playwright.matrix.config.ts --project=webkit-webgl --retries=0 --trace=on --reporter=list
+          --grep "a stack grabbed by its icon moves to the slot it is dropped on"
+          e2e/player-experience.e2e.ts
+
+      - name: Upload the trace
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: webkit-icon-drag-mx-ui-${{ matrix.version }}
+          path: test-results/
+          if-no-files-found: warn
