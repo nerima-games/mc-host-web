@@ -1,6 +1,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { makePlatformAdapters, RequestedSessionUnavailableError } from '../apps/web/platform-adapters'
+import { isSoftwareRenderer, makePlatformAdapters, RequestedSessionUnavailableError } from '../apps/web/platform-adapters'
+
+describe('software renderer detection', () => {
+  it.each([
+    ['Google SwiftShader', true],
+    ['Microsoft Basic Render Driver', true],
+    ['llvmpipe', true],
+    ['softpipe', true],
+    ['Software Rasterizer', true],
+    ['NVIDIA GeForce', false],
+  ])('classifies %s', (renderer, expected) => {
+    const context = {
+      RENDERER: 1,
+      getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 2 }),
+      getParameter: (parameter: number) => parameter === 2 ? renderer : 'hardware',
+    } as unknown as WebGLRenderingContext
+    expect(isSoftwareRenderer(context)).toBe(expected)
+  })
+
+  it('uses RENDERER when the debug extension is unavailable', () => {
+    const context = {
+      RENDERER: 1,
+      getExtension: () => null,
+      getParameter: () => 'Microsoft Basic Render Driver',
+    } as unknown as WebGLRenderingContext
+    expect(isSoftwareRenderer(context)).toBe(true)
+    expect(isSoftwareRenderer(null)).toBe(false)
+  })
+})
 
 const mocks = vi.hoisted(() => ({ openSession: vi.fn(), withLegacyEnchantedItems: vi.fn() }))
 
