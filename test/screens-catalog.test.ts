@@ -9,6 +9,15 @@ const ATTRIBUTE_MISMATCH_SCREENS = new Set(['S02', 'S03', 'S04', 'S06', 'S11', '
 const keyOf = (entry: (typeof SCREEN_CATALOG)[number]): string => `${entry.screen}/${entry.state}`
 
 describe('screen catalog', () => {
+  it.each(['zombie', 'fall', 'drown', 'starve'])('registers the S11 %s capture with its board state', (cause) => {
+    const entry = SCREEN_CATALOG.find((candidate) => candidate.screen === 'S11' && candidate.state === cause)
+    expect(entry).toMatchObject({
+      board: { tweaks: { cause } },
+      root: '#hud-root [data-mx-ui="death"]',
+      world: 'hidden',
+    })
+  })
+
   it('names each screen state once', () => {
     const keys = SCREEN_CATALOG.map(keyOf)
     expect(keys.length).toBeGreaterThan(0)

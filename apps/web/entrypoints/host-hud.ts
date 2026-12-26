@@ -97,6 +97,7 @@ export const createHostScreenViews = (context: {
   readonly captionsParent: HTMLElement
   readonly motion: 'full' | 'reduced'
   readonly onRespawn: () => void
+  readonly onSaveQuit: () => void
   readonly onCloseScreen: () => void
   readonly creativeActions: Parameters<typeof createCreativeInventoryScreen>[1]
   readonly getLanguage: () => UiLanguage
@@ -117,10 +118,11 @@ export const createHostScreenViews = (context: {
   readonly swimmingHud: HTMLElement
   readonly projectileHud: HTMLElement
 } => {
-  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onCloseScreen, creativeActions, getLanguage, motion } = context
+  const { hudParent, inventoryParent, tradeParent, brewingParent, captionsParent, onRespawn, onSaveQuit, onCloseScreen, creativeActions, getLanguage, motion } = context
   // mx-ui builds the Respawn button disabled unless the host passes `onRespawn`.
   const hud = createHudView(document, hudParent, motion, {
     onRespawn,
+    onSaveQuit,
     onCopyCoordinates: (coordinates) => {
       // `navigator.clipboard` is missing outside a secure context, so the access itself can throw.
       void Promise.resolve().then(() => navigator.clipboard.writeText(coordinates)).catch((error: unknown) => {
