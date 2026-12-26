@@ -18,7 +18,7 @@ const STAGE_TWO_OPACITY = 0.288
 
 // Enlarging the picture to a dense screen must not blend a line with its neighbours.
 const captureFace = (page: Page): Promise<Buffer> =>
-  page.screenshot({ clip: FACE, scale: 'css', style: '#game-canvas { image-rendering: pixelated; }' })
+  page.screenshot({ clip: FACE, scale: 'css', style: '#game-canvas { image-rendering: pixelated; } [data-mx-ui="crosshair-feedback"] { visibility: hidden; }' })
 
 const faceOf = async (page: Page): Promise<PNG> => PNG.sync.read(await captureFace(page))
 
