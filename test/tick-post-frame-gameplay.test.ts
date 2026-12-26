@@ -2616,10 +2616,11 @@ describe('leaving a vehicle', () => {
     await ride({ mounted: false, targetedBlock: endPortal, sendPortalUseCommand }, ({ step, harness: { context, world } }) => {
       const pose = Effect.runSync(world.player.pose)
       const { x, y, z } = pose.feetPosition
-      const placeAtFeet = (block: 'nether_portal' | 'air') => Effect.runSync(world.chunkStore.setBlock(
+      Effect.runSync(world.chunkStore.load(chunkCoord(Math.floor(x / 16), Math.floor(z / 16))))
+      const placeAtFeet = (block: 'nether_portal' | 'air') => expect(Effect.runSync(world.chunkStore.setBlock(
         blockPosition(Math.floor(x), Math.floor(y), Math.floor(z)),
         Option.getOrThrow(blockIdOf(block)),
-      ))
+      ))).toMatchObject({ _tag: 'Written' })
       const useWithoutBoarding = { sneak: true, use: true }
       const walk = askServerForPortalTravel({ id: StageId('test:interactions'), run: () => Effect.void }, {
         state: context.h5a.gameplayState,
