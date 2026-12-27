@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 
 import { floor, withServer, Y } from './catalog/exec/t1/s12-multiplayer-server'
 
+test.use({ channel: 'chromium' })
+
 for (const limit of ['frame', 'queue'] as const) {
   test(`shows the ${limit} limit reason while paused`, async ({ browser }) => {
     await withServer(browser, {
