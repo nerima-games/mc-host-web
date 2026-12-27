@@ -1563,6 +1563,7 @@ const bootGame = async (
     heldToolSensitivityScale = presentation.sensitivityScale
     Result.getOrThrow(heldToolScreen.render(presentation.screen, playerSettingsWrites.applied.language))
     hudParent.hidden = heldToolHidesHud(presentation.screen)
+    sessionOnboarding.hidden = hudParent.hidden
   })
 
   const { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen } = createHostWorkstations({
