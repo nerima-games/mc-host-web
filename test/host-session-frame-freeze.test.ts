@@ -38,6 +38,13 @@ it('drains incoming multiplayer messages during paused frames', async () => {
   let now = 0
   let incoming = 0
   const received: number[] = []
+  const drains = {
+    multiplayer: vi.fn(() => Effect.void),
+    crafting: vi.fn(),
+    anvil: vi.fn(),
+    enchanting: vi.fn(),
+    playerDamage: vi.fn(),
+  }
   const frame = () => runHostSessionFrame({
     frameBoundary: { frame: (body: Effect.Effect<unknown>) => body },
     readNow: () => MonotonicTimeSecs(now),
@@ -50,8 +57,8 @@ it('drains incoming multiplayer messages during paused frames', async () => {
       state: { ...hostInput, touchLookState: hostInput.touchLook, previousSecs: state.previousSecs },
       touchLook: { consume: consumeTouchLook }, paused: () => true, travelling: () => false,
       playerIsDead: () => false, overlayOpen: () => false, renderCrosshair: () => {},
-      drainMultiplayerInbound: () => Effect.void, drainCraftingInbound: () => {}, drainAnvilInbound: () => {},
-      drainEnchantingInbound: () => {}, drainPlayerDamageInbound: () => {},
+      drainMultiplayerInbound: drains.multiplayer, drainCraftingInbound: drains.crafting, drainAnvilInbound: drains.anvil,
+      drainEnchantingInbound: drains.enchanting, drainPlayerDamageInbound: drains.playerDamage,
     },
   } as never)
   for (let tick = 0; tick < 1100; tick++) {
@@ -63,4 +70,5 @@ it('drains incoming multiplayer messages during paused frames', async () => {
   await Effect.runPromise(frame())
   expect(received.reduce((sum, count) => sum + count, 0)).toBe(1100)
   expect(incoming).toBe(0)
+  for (const drain of Object.values(drains)) expect(drain).toHaveBeenCalledTimes(received.length)
 })
