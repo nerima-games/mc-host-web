@@ -233,9 +233,10 @@ describe('multiplayer client server-state rejection', () => {
     const playerPosition = Effect.runSync(harness.world.player.pose).feetPosition
 
     harness.deliver({
-      _tag: 'EnchantingCommandAccepted',
+      _tag: 'EnchantingCommandResult',
       commandId: CommandId.make(harness.client.requestIdFor('enchanting', 1)),
       revision: 1,
+      accepted: true,
     })
     harness.client.drainEnchantingInbound()
 
@@ -248,9 +249,10 @@ describe('multiplayer client server-state rejection', () => {
     expect(harness.client.requestEnchanting(0)).toBe(true)
 
     harness.deliver({
-      _tag: 'EnchantingCommandRejected',
+      _tag: 'EnchantingCommandResult',
       commandId: CommandId.make(harness.client.requestIdFor('enchanting', 1)),
       revision: 1,
+      accepted: false,
       reason: 'insufficient-lapis',
     })
     harness.client.drainEnchantingInbound()

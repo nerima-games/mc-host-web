@@ -110,6 +110,7 @@ describe('an enchantment from the table', () => {
   it('does not play the enchant cue when an offer cannot be paid', () => {
     const { harness } = openWith({ 0: stackOf('diamond_sword') }, 0)
     harness.runtime.setInventoryOpen(true, 'enchanting')
+    harness.context.audio.play.mockClear()
     const offer = new FakeElement()
     offer.setAttribute('data-operation-target', 'offer-1')
     harness.elements.inventoryParent.append(offer)
