@@ -19,7 +19,8 @@ const settledPose = async (page: Page): ReturnType<typeof pose> => {
   return pose(page)
 }
 
-export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<void> => {
+/** Returns where the mouse ends up across the page, so that a caller can turn on from there. */
+export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<number> => {
   let x = 640
   let y = 360
   await page.mouse.move(x, y)
@@ -27,7 +28,7 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
     const current = await settledPose(page)
     const yawDelta = Math.atan2(Math.sin(yaw - current.yawRadians), Math.cos(yaw - current.yawRadians))
     const pitchDelta = pitch - current.pitchRadians
-    if (Math.abs(yawDelta) < 0.02 && Math.abs(pitchDelta) < 0.02) return
+    if (Math.abs(yawDelta) < 0.02 && Math.abs(pitchDelta) < 0.02) return x
     x -= yawDelta / 0.0022
     y -= pitchDelta / 0.0022
     await page.mouse.move(x, y, { steps: 10 })

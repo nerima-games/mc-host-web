@@ -62,7 +62,7 @@ const HOLD_KEY_BEYOND_METRES = 4
 const JUMP_MS = 1_000
 
 /** A jump clears a block only around its top, so both keys stay down until the step is taken or the jump is over. */
-const jumpForward = async (page: Page, from: Point, deadline: number): Promise<void> => {
+export const jumpForward = async (page: Page, from: Point, deadline: number): Promise<void> => {
   const landing = Math.min(Date.now() + JUMP_MS, deadline)
   await page.keyboard.down('Space')
   try {

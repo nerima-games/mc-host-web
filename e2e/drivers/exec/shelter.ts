@@ -3,10 +3,11 @@ import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
 import type { AutopilotObservation } from '@nerima-games/mx-gameplay'
 
 import { lookAt } from '../input'
-import { ensurePointerLock, feet, horizontalDistance, lookAtPoint, settleAt, walkTo, type Point } from '../navigate'
+import { ensurePointerLock, feet, horizontalDistance, lookAtPoint, settleAt, type Point } from '../navigate'
 import { observe } from '../observe'
 import { autopilotObservation, countOf } from './observation'
 import { select } from './screen'
+import { shakeOff } from './shake-off'
 import { breakBlock, dig, shows } from './world'
 
 type Scene = Readonly<{
@@ -16,9 +17,8 @@ type Scene = Readonly<{
 
 /** A creeper lights its fuse three blocks from the feet, so one more keeps those above from doing so. */
 const DEPTH = 4
-/** A creeper that explodes this far from the workplace leaves it whole. */
-const AWAY_FROM_WORKPLACE = 5
 const PITCH_LIMIT = 1.5
+const FLUSH = 0.01
 /** mc-sim counts a day from midnight, so the sun rises a quarter into it. */
 const DAWN = 0.25
 const DUSK = 0.75
@@ -32,7 +32,6 @@ const NIGHT_TIMEOUT_MS = 6 * 60_000
 const CLIMB_TIMEOUT_MS = 5_000
 const COVER_TIMEOUT_MS = 3_000
 const EXIT_TIMEOUT_MS = 60_000
-const CREEPER_TIMEOUT_MS = 20_000
 
 const timeOfDay = ({ time }: AutopilotObservation): number => (time.ticks % time.dayLengthTicks) / time.dayLengthTicks
 
@@ -58,12 +57,16 @@ const hold = async (page: Page, item: string): Promise<void> => {
   await ensurePointerLock(page)
 }
 
-/** Halfway first: `walkTo` turns with the key held when it has more than four blocks to go, and strays. */
-const goTo = async (page: Page, spot: Point): Promise<void> => {
-  const from = await feet(page)
-  const halfway = { x: (from.x + spot.x) / 2, y: spot.y, z: (from.z + spot.z) / 2 }
-  if (!(await walkTo(page, halfway)) || !(await walkTo(page, spot))) throw new Error('the way across the building place is blocked')
-  await settleAt(page, spot)
+/** The feet once the player is on the ground: a jump from a block below can pass over the edge of the hole. */
+const standing = async (page: Page): Promise<Point> => {
+  const deadline = Date.now() + CLIMB_TIMEOUT_MS
+  let last = await feet(page)
+  while (Date.now() < deadline) {
+    const now = await feet(page)
+    if (now.y === last.y && Math.abs(now.y - Math.round(now.y)) < FLUSH) return now
+    last = now
+  }
+  throw new Error('the player did not come to stand')
 }
 
 const SIDES = [[0, -1], [0, 1], [-1, 0], [1, 0]] as const
@@ -82,11 +85,11 @@ const putOver = async (page: Page, cover: Point): Promise<boolean> => {
   return false
 }
 
-/** Jumps and puts a block underneath, once. Clicks made before the player is high enough place nothing. */
-const climb = async (page: Page): Promise<void> => {
+/** Jumps and puts a block underneath, once, and returns where the mouse is. Clicks made before the player is high enough place nothing. */
+const climb = async (page: Page): Promise<number> => {
   await hold(page, 'dirt')
-  await lookAt(page, 0, -PITCH_LIMIT)
-  const { x, y, z } = await feet(page)
+  const mouse = await lookAt(page, 0, -PITCH_LIMIT)
+  const { x, y, z } = await standing(page)
   const under = { x: Math.floor(x), y: Math.round(y), z: Math.floor(z) }
   const deadline = Date.now() + CLIMB_TIMEOUT_MS
   await page.keyboard.down('Space')
@@ -98,6 +101,7 @@ const climb = async (page: Page): Promise<void> => {
   } finally {
     await page.keyboard.up('Space')
   }
+  return mouse
 }
 
 /**
@@ -129,23 +133,18 @@ export const shelter = async (page: Page): Promise<void> => {
   if (!morning) throw new Error('the morning did not come')
 
   await hold(page, 'diamond_pickaxe')
-  await lookAt(page, 0, PITCH_LIMIT)
+  let mouse = await lookAt(page, 0, PITCH_LIMIT)
   if (!(await dig(page, (seen) => !shows(seen, cover)))) throw new Error('the cover was not dug away')
   const deadline = Date.now() + EXIT_TIMEOUT_MS
-  while ((await feet(page)).y < hole.y - 0.5) {
+  while ((await standing(page)).y < hole.y - FLUSH) {
     if (Date.now() >= deadline) throw new Error('the player did not get out of the hole')
     if (countOf(await autopilotObservation(page), 'dirt') > 0) {
-      await climb(page)
+      mouse = await climb(page)
       continue
     }
     await hold(page, 'diamond_pickaxe')
     const { y } = await feet(page)
     await breakBlock(page, { _tag: 'Break', target: blockPosition(BlockAxis(cover.x + 1), BlockAxis(Math.round(y)), cover.z) })
   }
-  const creeper: ReadonlySet<string> = new Set(['creeper'])
-  if (!(await anyNear(page, creeper))) return
-  // It comes for the player and explodes there rather than at the workplace.
-  await goTo(page, { ...hole, z: hole.z + AWAY_FROM_WORKPLACE })
-  await waitUntil(page, async () => !(await anyNear(page, creeper)), CREEPER_TIMEOUT_MS)
-  await goTo(page, hole)
+  await shakeOff(page, hole, { x: mouse, yaw: 0 })
 }
