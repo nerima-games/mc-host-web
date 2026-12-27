@@ -111,6 +111,7 @@ test('P-07 a summoned wither can be slain for its nether star', { tag: ['@catalo
     floor: 'bedrock',
     blocks: [
       ...fill(cell(0, 0, Y - 2), cell(31, 31, Y - 2), 'bedrock'),
+      ...fill(cell(0, 16, Y - 1), cell(31, 31, Y - 1), 'bedrock'),
       ...fill(cell(7, 5, Y - 1), cell(9, 5, Y - 1), 'air'),
       ...fill(cell(7, 4), cell(9, 4), 'bedrock'),
     ],
@@ -156,7 +157,8 @@ test('P-07 a summoned wither can be slain for its nether star', { tag: ['@catalo
   expect(awake[0]?.snapshot.state.phase, 'the wither once it has charged').toBe('airborne')
   await page.keyboard.down('KeyW')
   try {
-    await within(page, 8, () => snapshot(page), (current) => current.pose.feetPosition.z <= 9)
+    const returned = await within(page, 8, () => snapshot(page), (current) => current.pose.feetPosition.z <= 9)
+    expect(returned.pose.feetPosition.z, 'the player returns to the fight').toBeLessThanOrEqual(9)
   } finally {
     await page.keyboard.up('KeyW')
   }

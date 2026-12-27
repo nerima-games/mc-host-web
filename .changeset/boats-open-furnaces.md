@@ -2,4 +2,4 @@
 '@nerima-games/mc-host-web': patch
 ---
 
-Open an aimed furnace when holding a boat instead of placing the boat.
+Use an aimed interactive block when holding a boat or minecart, unless sneaking.

@@ -304,8 +304,15 @@ export const runTickPostFrameGameplay = (
     const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
       && h5aState.fishingSession.get() === undefined
       && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach))
-    const boatYieldsToBlock = specialSelected?.item === 'oak_boat'
-      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach))
+    const holdingVehicle = !sneakHeld && (specialSelected?.item === 'oak_boat' || specialSelected?.item === 'minecart')
+    const vehicleTarget = holdingVehicle
+      ? yield* targetedBlock()
+      : undefined
+    const vehicleTargetType = vehicleTarget === undefined ? undefined : typeOfBlock(vehicleTarget.block)
+    const vehicleYieldsToBlock = holdingVehicle
+      && (vehicleTargetType === 'lever' || vehicleTargetType === 'stone_button'
+        || vehicleTargetType === 'repeater' || vehicleTargetType === 'comparator'
+        || (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach)))
     if (
       multiplayer !== undefined
       && h5aState.multiplayerHandshakeComplete.get()
@@ -458,7 +465,7 @@ export const runTickPostFrameGameplay = (
         }
       }
     }
-    if (!usedSpecialItem && !boatYieldsToBlock && specialSelected !== undefined
+    if (!usedSpecialItem && !vehicleYieldsToBlock && specialSelected !== undefined
       && (specialSelected.item === 'oak_boat' || specialSelected.item === 'minecart')) {
       if (multiplayer !== undefined && h5aState.multiplayerHandshakeComplete.get()) {
         sendEntityCommand({ _tag: 'VehicleUseCommand' })
