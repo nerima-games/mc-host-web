@@ -117,6 +117,7 @@ describe('an enchantment from the table', () => {
 
     harness.elements.inventoryParent.dispatch('click', offer)
 
+    expect(harness.context.setEnchantingStatus).toHaveBeenLastCalledWith('insufficient_lapis')
     expect(harness.context.audio.play).not.toHaveBeenCalled()
   })
 })

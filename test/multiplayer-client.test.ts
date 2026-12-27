@@ -257,6 +257,7 @@ describe('multiplayer client server-state rejection', () => {
     }))
     harness.client.drainEnchantingInbound()
 
+    expect(harness.context.state.enchantingStatus).toBe('Cannot enchant: insufficient-lapis')
     expect(harness.calls.playedCues).toEqual([])
   })
 

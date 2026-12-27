@@ -1,4 +1,4 @@
-import { SoundCueId } from '@nerima-games/mc-audio'
+import { makeEnchantCueAtPlayer } from '../../apps/web/audio-runtime'
 import { createMutableState, mutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi, type Mock } from 'vitest'
@@ -350,7 +350,7 @@ export const createPlayerUiRuntimeHarness = (
     queueEndAudio: vi.fn(),
     customNames: new Map(),
     audio,
-    playEnchantCueAtPlayer: () => audio.play(SoundCueId('enchant'), { position: playerPose.feetPosition }),
+    playEnchantCueAtPlayer: makeEnchantCueAtPlayer(audio, () => playerPose.feetPosition),
     getMultiplayer: () => state.multiplayer,
     getPlayerHealthPoints: () => 20,
     getSyncedPlayerHealthPoints: () => 20,
