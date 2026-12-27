@@ -310,8 +310,9 @@ export const runTickPostFrameGameplay = (
       : undefined
     const vehicleTargetType = vehicleTarget === undefined ? undefined : typeOfBlock(vehicleTarget.block)
     const vehicleYieldsToBlock = holdingVehicle
-      && (vehicleTargetType === 'lever' || vehicleTargetType === 'stone_button'
-        || vehicleTargetType === 'repeater' || vehicleTargetType === 'comparator'
+      && (vehicleTargetType === 'lever'
+        || (multiplayer === undefined && (vehicleTargetType === 'stone_button'
+          || vehicleTargetType === 'repeater' || vehicleTargetType === 'comparator'))
         || (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach)))
     if (
       multiplayer !== undefined
