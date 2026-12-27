@@ -591,7 +591,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     items: [stack('obsidian', 10), stack('iron_ingot', 1), stack('flint', 1), stack('diamond_pickaxe', 1)],
     entities: [],
     furnaces: [],
-    ticks: MORNING_TICKS,
+    ticks: 1000,
     villagers: false,
     pad: true,
     // The top of a portal frame has nothing under it, so it is placed against this wall.

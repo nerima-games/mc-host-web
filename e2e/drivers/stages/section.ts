@@ -12,6 +12,8 @@ export type Stage = Readonly<{
   /** The saved world the section run starts from. */
   fixture: FixtureId
   end: string
+  /** The section builds outside at night, when mobs attack. */
+  fendsOffMobs?: boolean
 }>
 
 /** One section has to fit in ten minutes, including opening its world. */
@@ -21,7 +23,10 @@ export const playStage = async (page: Page, stage: Stage): Promise<AutopilotRun>
   // The stage deadline is only checked between intents, so a screen that never opens must fail on its own.
   page.setDefaultTimeout(10_000)
   await ensurePointerLock(page)
-  return runAutopilot(page, { start: GoalStageId('logs'), end: GoalStageId(stage.end) }, STAGE_LIMITS)
+  return runAutopilot(page, { start: GoalStageId('logs'), end: GoalStageId(stage.end) }, {
+    ...STAGE_LIMITS,
+    fendsOffMobs: stage.fendsOffMobs === true,
+  })
 }
 
 const stateChanges = (page: Page): Promise<number | undefined> => page.evaluate(() =>

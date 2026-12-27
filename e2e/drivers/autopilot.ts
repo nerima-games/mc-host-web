@@ -10,6 +10,7 @@ import {
 
 import { strikeDragon } from './exec/dragon'
 import { useEndPortalBlock } from './exec/end-portal'
+import { fendOff } from './exec/fend-off'
 import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useItem, wait, walk, type Acted } from './exec/world'
@@ -36,7 +37,12 @@ export type AutopilotRun =
   | { readonly finished: true; readonly intents: ReadonlyArray<string> }
   | { readonly finished: false; readonly intents: ReadonlyArray<string>; readonly reason: string }
 
-export type AutopilotLimits = Readonly<{ maxIntents: number; timeoutMs: number }>
+export type AutopilotLimits = Readonly<{
+  maxIntents: number
+  timeoutMs: number
+  /** Fights mobs that come near between two intents, for a section that builds in the open at night. */
+  fendsOffMobs?: boolean
+}>
 
 /** Observe, decide, act until the autopilot finishes, gives up, or a limit is reached. */
 export const runAutopilot = async (
@@ -51,6 +57,10 @@ export const runAutopilot = async (
   // Every pass either returns or appends an intent, so `maxIntents` bounds the loop. The limits
   // are checked after deciding, so a goal reached by the last intent still counts.
   for (;;) {
+    // The autopilot still counts on the item it selected last.
+    if (limits.fendsOffMobs === true && await fendOff(page) && memory.selected !== undefined) {
+      await select(page, { _tag: 'Select', location: memory.selected })
+    }
     const seen = acted?.seen ?? await autopilotObservation(page)
     const decision = decideAutopilot(memory, seen, acted?.outcome)
     if (decision._tag === 'Finished') return { finished: true, intents }
