@@ -656,6 +656,13 @@ describe('player damage armour mitigation', () => {
     expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
   })
 
+  it('reports the applied fall damage after immunity and absorption', () => {
+    const immune = makeDamageHarness(withEffect('slow_falling'), NO_ARMOUR)
+    expect(immune.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })).toBe(0)
+    const absorbed = makeDamageHarness(withAbsorptionLeft(2), NO_ARMOUR)
+    expect(absorbed.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })).toBe(5)
+  })
+
   it('takes void damage in full through resistance and armour', () => {
     const { harness, health } = makeDamageHarness(withEffect('resistance', 4))
     harness.runtime.applyPlayerDamage({ amount: 4, cause: 'void' })
