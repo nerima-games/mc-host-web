@@ -14,7 +14,16 @@ import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useItem, wait, walk, type Acted } from './exec/world'
 
-const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>): Promise<AutopilotOutcome> => {
+type DirectIntent = Exclude<AutopilotIntent, { _tag: 'Equip' | 'Drop' }>
+
+const directIntent = (intent: AutopilotIntent): DirectIntent => {
+  if (intent._tag === 'Equip' || intent._tag === 'Drop') {
+    throw new Error(`decideAutopilot returned unsupported intent: ${intent._tag}`)
+  }
+  return intent
+}
+
+const act = (page: Page, intent: Exclude<DirectIntent, { _tag: 'UseItem' }>): Promise<AutopilotOutcome> => {
   switch (intent._tag) {
     case 'Walk': return walk(page, intent)
     case 'Look': return look(page, intent)
@@ -29,7 +38,7 @@ const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>):
   }
 }
 
-const execute = async (page: Page, intent: AutopilotIntent): Promise<Acted> =>
+const execute = async (page: Page, intent: DirectIntent): Promise<Acted> =>
   intent._tag === 'UseItem' ? useItem(page) : { outcome: await act(page, intent) }
 
 export type AutopilotRun =
@@ -62,6 +71,6 @@ export const runAutopilot = async (
     if (Date.now() >= deadline) return { finished: false, intents, reason: 'deadline' }
     memory = decision.memory
     intents.push(decision.intent._tag)
-    acted = await execute(page, decision.intent)
+    acted = await execute(page, directIntent(decision.intent))
   }
 }
