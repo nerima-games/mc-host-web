@@ -1599,7 +1599,7 @@ export const makeQaSurface = (
       pose,
       dimension,
       activeChunkDimension: getCurrentChunkContext().dimension,
-      drawnFrames: deps.getDrawnFrames(),
+      drawnFrames: deps.gameplay.getDrawnFrames(),
       environmentalContact: {
         simulationElapsedSecs: getSimulationElapsedSecs(),
         lastDamageElapsedSecs: getEnvironmentalContactDamageState().lastDamageElapsedSecs ?? null,
