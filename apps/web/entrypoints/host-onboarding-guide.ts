@@ -1,5 +1,6 @@
 import { KeyCode } from '@nerima-games/mc-kernel'
-import { createOnboardingGuideView, keyDisplayName, UiMessageTextSchema } from '@nerima-games/mx-ui'
+import type { InputAction } from '@nerima-games/mc-render'
+import { createOnboardingGuideView, keyDisplayName, ONBOARDING_GUIDE_ACTIONS, UiMessageTextSchema } from '@nerima-games/mx-ui'
 import { Schema } from 'effect'
 
 import { advanceOnboarding, initialOnboarding, ONBOARDING_COMPLETED_KEY } from '../onboarding-progress'
@@ -45,17 +46,22 @@ export const installHostOnboardingGuide = (context: {
     const settings = context.settings()
     const display = (code: string) => keyDisplayName(KeyCode(code), settings.language)
     const bindings = settings.bindings
+    const displayBinding = (action: InputAction) => {
+      const code = bindings[action]
+      if (code === undefined) throw new Error(`Missing key binding for ${action}`)
+      return display(code)
+    }
     view.render({
       input: context.touch ? 'touch' : 'keyboard',
       done: progress.done,
       keys: {
         look: text(settings.language === 'ja' ? 'マウス' : 'Mouse'),
-        move: text([bindings['moveForward']!, bindings['moveLeft']!, bindings['moveBackward']!, bindings['moveRight']!].map(display).join(' ')),
-        mine: display(bindings['attack']!),
-        inventory: display(bindings['openInventory']!),
+        move: text([displayBinding('moveForward'), displayBinding('moveLeft'), displayBinding('moveBackward'), displayBinding('moveRight')].join(' ')),
+        mine: displayBinding('attack'),
+        inventory: displayBinding('openInventory'),
         pause: display('Escape'),
       },
-      jumpKey: display(bindings['jump']!),
+      jumpKey: displayBinding('jump'),
       overdue: progress.overdue,
       collapsed: completionSaved || progress.collapsed,
     })
@@ -90,7 +96,7 @@ export const installHostOnboardingGuide = (context: {
       }
     }
     if (progress.overdue !== before.overdue || progress.collapsed !== before.collapsed ||
-      Object.keys(progress.done).some((action) => progress.done[action as keyof typeof progress.done] !== before.done[action as keyof typeof before.done])) render()
+      ONBOARDING_GUIDE_ACTIONS.some((action) => progress.done[action] !== before.done[action])) render()
   }
 
   render()
