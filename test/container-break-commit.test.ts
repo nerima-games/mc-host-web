@@ -84,6 +84,7 @@ describe('container destruction commits', () => {
     expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([
       ['diamond', 1], [kind, 1], ['apple', 2], ['cobblestone', 3],
     ])
+    expect(state.drops().slice(2).map((drop) => drop.behaviour.eligibleFromFrame)).toEqual([6, 6])
     expect(new Set(state.drops().map((drop) => drop.id)).size).toBe(4)
     expect(state.containers()).toHaveLength(0)
     expect(state.dirty()).toBe(1)

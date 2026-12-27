@@ -45,7 +45,7 @@ export const wrapContainerBreakCommit = (
         drops.push({
           ...withDroppedItemComponents(stack), at, dimension,
           ...(customName === undefined ? {} : { customName }),
-          ...(customName === undefined && enchantedItem === undefined ? {} : { eligibleFromFrame: context.getTick() + 1 }),
+          eligibleFromFrame: context.getTick() + 1,
         })
         metadata.push({
           ...(customName === undefined ? {} : { customName }),

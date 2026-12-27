@@ -131,7 +131,7 @@ describe('host startup', () => {
   })
   it('leaves container contents to the server during multiplayer block writes', async () => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
-    const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState: undefined, serverSeed: 1, isMultiplayer: true,
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState: undefined, isMultiplayer: true,
       containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'server-container-test',
       getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot: vi.fn() })
