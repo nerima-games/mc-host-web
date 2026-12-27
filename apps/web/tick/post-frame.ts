@@ -1,6 +1,6 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
-import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
+import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, isEntityKind, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
 import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, shotTarget, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
@@ -1222,14 +1222,14 @@ export const runTickPostFrame = (
           reach: DEFAULT_MELEE_REACH,
         }
         const origin = position(PositionAxis(sight.origin.x), PositionAxis(sight.origin.y), PositionAxis(sight.origin.z))
-        const candidates = (entries: ReadonlyArray<{ readonly x: number; readonly y: number; readonly z: number }>) =>
-          entries.flatMap((at, index) => Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z)
-            ? [{ id: EntityId(String(index)), feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)) }]
+        const candidates = (entries: ReadonlyArray<{ readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly kind: string }>) =>
+          entries.flatMap(({ at, kind }, index) => isEntityKind(kind) && Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z)
+            ? [{ id: EntityId(String(index)), kind, feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)) }]
             : [])
         const players = [...(multiplayer?.players.entries() ?? [])].filter(([, player]) => player.world === dimensionAfterFrame)
         const living = multiplayer === undefined ? [] : [...multiplayerEntities.values()].filter((entity) => entity._tag === 'living')
-        const aimedPlayer = shotTarget(candidates(players.map(([, player]) => player.at)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
-        const aimedMob = shotTarget(candidates(living.map((entity) => entity.at)), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const aimedPlayer = shotTarget(candidates(players.map(([, player]) => ({ at: player.at, kind: 'player' }))), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const aimedMob = shotTarget(candidates(living.map((entity) => ({ at: entity.at, kind: entity.entityType }))), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
         const networkTarget = aimedMob !== undefined && (aimedPlayer === undefined || aimedMob.distance <= aimedPlayer.distance)
           ? { kind: 'mob' as const, hit: aimedMob }
           : aimedPlayer === undefined ? undefined : { kind: 'player' as const, hit: aimedPlayer }
