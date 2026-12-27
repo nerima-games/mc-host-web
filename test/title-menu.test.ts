@@ -587,6 +587,18 @@ describe('title menu worlds', () => {
     expect(state.titleStatus.textContent).toBe('Could not finish saving settings. Please try again.')
   })
 
+  it('keeps a persistent journal when removing a memory world', async () => {
+    const state = makeTitleMenuContext()
+    await bootTitleMenu({ ...state.context, storage: { kind: 'memory' } })
+    const context = mocks.createHostTitleScreens.mock.calls.at(-1)?.[0]
+    if (context === undefined) throw new Error('the title screens were not created')
+    const [world] = context.worlds()
+    if (world === undefined) throw new Error('the memory world was not listed')
+    state.window.localStorage.removeItem.mockClear()
+    await context.removeWorld(world)
+    expect(state.window.localStorage.removeItem).not.toHaveBeenCalledWith('tsumiki-lands:unload-journal:saved-world')
+  })
+
   it('removes a deleted world from the list and from storage', async () => {
     const storage = Effect.runSync(makeInMemoryStorage)
     mocks.storage.layer = Layer.succeed(StoragePort, storage)
