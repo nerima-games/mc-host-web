@@ -37,6 +37,7 @@ type FishingEnvironmentFailure =
   | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
 type EndFeatureFailure =
   | import('effect').Brand.BrandError
+  | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
   | TargetedBlockFailure
   | Effect.Error<ReturnType<import('../chunk-streaming').DimensionChunkContext['chunkStore']['load']>>
   | Effect.Error<ReturnType<import('@nerima-games/mc-kernel').WorldWritePort['Service']['applyBatch']>>
