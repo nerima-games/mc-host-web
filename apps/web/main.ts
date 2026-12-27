@@ -175,6 +175,7 @@ import {
   type MobDropEvent,
   GOAL_CATALOG,
   getGoalProgressView,
+  settleNetherPortals,
 } from '@nerima-games/mx-gameplay'
 import {
   WorldId,
@@ -1687,6 +1688,8 @@ const bootGame = async (
     setBlockEffect: (position, block) =>
       writeBlocksThroughPort(currentChunkContext.dimension, [{ position, block }]),
     writeBlocks: writeBlocksThroughPort,
+    settleNetherPortals: (dimension, removed) =>
+      settleNetherPortals(hostWorldWrite.coordinator, ownerIds.playerStorage, gameplayState.portalCandidates, dimension, removed),
     resolveExplosionEffects: (effects) => resolveHostExplosionEffects(ownerBacked.entityManager, effects),
     getActiveSeed: () => activeSeed,
     endPortalFrames,

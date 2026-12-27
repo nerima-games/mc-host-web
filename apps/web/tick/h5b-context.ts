@@ -13,6 +13,7 @@ type WorldExplosionFailure =
   | Result.Result.Failure<ReturnType<typeof import('@nerima-games/mc-sim').planExplosion>>
   | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
   | Effect.Error<ReturnType<import('@nerima-games/mc-kernel').WorldWritePort['Service']['applyBatch']>>
+  | import('@nerima-games/mx-gameplay').PortalSettlementFailure
   | import('../owner-backed-services').OwnerBackedPlayerSyncError
 
 export type H5bPostFrameInput = Readonly<{
