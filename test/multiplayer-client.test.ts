@@ -1088,6 +1088,47 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 4 }))).toBe(true)
   })
 
+  it('retries a stale drink after the matching inventory snapshot and accepts it', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    const potion = { item: 'potion_of_regeneration', count: 1 }
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 1, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith(potion) })
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 0 }))).toBe(true)
+    harness.deliver({ _tag: 'DrinkPotionCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), reason: 'stale-revision', revision: 2 })
+    expect(sent.mock.calls.map(([message]) => message._tag)).toEqual(['DrinkPotionCommand', 'AuthoritativeResyncRequest'])
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), inventories: [{ player: harness.localPlayer, state: inventoryWith(potion) }] })
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ _tag: 'DrinkPotionCommand', expectedRevision: 3, slot: 0, commandId: harness.commandIds.commandIdFor('brewing', 2) }))
+    harness.deliver({ _tag: 'DrinkPotionCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 2), revision: 4 })
+    expect(harness.context.state.brewingStatus).toBe('')
+  })
+
+  it('does not retry a stale drink when the potion in its slot changed', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 1, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith({ item: 'potion_of_regeneration', count: 1 }) })
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 0 }))).toBe(true)
+    harness.deliver({ _tag: 'DrinkPotionCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), reason: 'stale-revision', revision: 2 })
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), inventories: [{ player: harness.localPlayer, state: inventoryWith({ item: 'potion_of_poison', count: 1 }) }] })
+    expect(sent.mock.calls.map(([message]) => message._tag)).toEqual(['DrinkPotionCommand', 'AuthoritativeResyncRequest'])
+    expect(harness.context.state.brewingStatus).toBe('Cannot drink potion: stale-revision')
+  })
+
+  it('stops retrying a stale drink after three retries', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    const potion = { item: 'potion_of_regeneration', count: 1 }
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 1, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith(potion) })
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 0 }))).toBe(true)
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const revision = attempt * 2
+      harness.deliver({ _tag: 'DrinkPotionCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', attempt), reason: 'stale-revision', revision })
+      if (attempt < 4) harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), revision: revision + 1, inventories: [{ player: harness.localPlayer, state: inventoryWith(potion) }] })
+    }
+    expect(sent.mock.calls.filter(([message]) => message._tag === 'DrinkPotionCommand')).toHaveLength(4)
+    expect(sent.mock.calls.filter(([message]) => message._tag === 'AuthoritativeResyncRequest')).toHaveLength(3)
+    expect(harness.context.state.brewingStatus).toBe('Cannot drink potion: stale-revision')
+  })
+
   it('re-sends a stale brewing command with the revision the rejection carried', async () => {
     const harness = await makeMultiplayerClientHarness()
     const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
