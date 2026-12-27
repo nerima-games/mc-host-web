@@ -1,12 +1,13 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
 import { MAX_FOV_DEGREES, MAX_RENDER_DISTANCE, MIN_FOV_DEGREES, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
-import type { InputAction, QualityPreset } from '@nerima-games/mc-render'
+import type { InputAction } from '@nerima-games/mc-render'
 import { applyUiLanguage, applyUiScale, createColorVisionFilterController } from '@nerima-games/mx-ui'
-import { Result } from 'effect'
+import { Result, Schema } from 'effect'
 
 import {
   DEFAULT_PLAYER_SETTINGS,
   PLAYER_BINDING_ACTIONS,
+  PLAYER_SETTINGS_FORMAT,
   rebindPlayerSettings,
   resetPlayerBinding,
   updatePlayerSettings,
@@ -227,6 +228,11 @@ export const createSettingsView = (
     ))
   }
 
+  const publishSelection = (patch: Record<string, unknown>): void => {
+    const decoded = Schema.decodeUnknownResult(PLAYER_SETTINGS_FORMAT.schema)({ ...current, ...patch })
+    if (Result.isSuccess(decoded)) publish(decoded.success)
+  }
+
   const renderBindings = (): void => {
     bindingList.replaceChildren(...PLAYER_BINDING_ACTIONS.map((action) => {
       const row = document.createElement('div')
@@ -322,12 +328,12 @@ export const createSettingsView = (
   sfx.addEventListener('input', () => publishControl({ sfxVolume: sliderVolume(sfx) }))
   audioEnabled.addEventListener('change', () => publishControl({ audioEnabled: audioEnabled.checked }))
   captionsEnabled.addEventListener('change', () => publishControl({ captionsEnabled: captionsEnabled.checked }))
-  language.addEventListener('change', () => publishControl({ language: language.value as PlayerSettingsV1['language'] }))
-  uiScale.addEventListener('change', () => publishControl({ uiScale: Number(uiScale.value) as PlayerSettingsV1['uiScale'] }))
-  colorVision.addEventListener('change', () => publishControl({ colorVisionCorrection: colorVision.value as PlayerSettingsV1['colorVisionCorrection'] }))
-  reducedMotion.addEventListener('change', () => publishControl({ reducedMotion: reducedMotion.value as PlayerSettingsV1['reducedMotion'] }))
+  language.addEventListener('change', () => publishSelection({ language: language.value }))
+  uiScale.addEventListener('change', () => publishSelection({ uiScale: Number(uiScale.value) }))
+  colorVision.addEventListener('change', () => publishSelection({ colorVisionCorrection: colorVision.value }))
+  reducedMotion.addEventListener('change', () => publishSelection({ reducedMotion: reducedMotion.value }))
   showFps.addEventListener('change', () => publishControl({ showFps: showFps.checked }))
-  graphicsQuality.addEventListener('change', () => publishControl({ graphicsQuality: graphicsQuality.value as QualityPreset }))
+  graphicsQuality.addEventListener('change', () => publishSelection({ graphicsQuality: graphicsQuality.value }))
   adaptiveQuality.addEventListener('change', () => publishControl({ adaptiveQuality: adaptiveQuality.checked }))
   required('[data-reset-bindings]').addEventListener('click', () => {
     capturing = undefined

@@ -49,18 +49,6 @@
   },
   {
     "count": 1,
-    "file": "apps/web/chunk-archive.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "source[start] as Value"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/chunk-archive.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "values[run] as Value"
-  },
-  {
-    "count": 1,
     "file": "apps/web/entrypoints/host-achievements.ts",
     "ruleId": "type-safety-as-assertion-ts",
     "text": "stage as GoalStageId"
@@ -163,93 +151,9 @@
   },
   {
     "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "event as CustomEvent<{ readonly entityId: string; readonly action: 'attack' | 'pickup' | 'mount' | 'dismount' | 'move'; readonly direction?: 'forward' | 'backward' }>"
-  },
-  {
-    "count": 2,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "{ ...command, commandId, player: clientContext.multiplayer.query.player, world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)), expectedRevision: multiplayerRevision, } as NetworkMessage"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "{ ...command, commandId: commandIdFor('entity', nextEntityCommand), player: clientContext.multiplayer.query.player, world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)), expectedRevision: multiplayerRevision, } as NetworkMessage"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/multiplayer-client.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "{ _tag: 'PlayerDamageCommand' as const, commandId, player: String(clientContext.multiplayer.query.player), world: String(WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension))), expectedRevision: multiplayerRevision, amount: next.amount, minimumHealthPoints: next.minimumHealthPoints, } as PlayerDamageCommand & Readonly<{ minimumHealthPoints: number }>"
-  },
-  {
-    "count": 1,
     "file": "apps/web/qa-read-only.ts",
     "ruleId": "type-safety-as-assertion-ts",
     "text": "READ_ONLY_QA as readonly string[]"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/session-persistence.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "entity as Record<string, unknown>"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/session-persistence.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "roster as Record<string, unknown>"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/session-persistence.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "rosters as Record<string, unknown>"
-  },
-  {
-    "count": 5,
-    "file": "apps/web/session-persistence.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "value as Record<string, unknown>"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/session-restoration.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "match[1] as Dimension"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/settings-view.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "Number(uiScale.value) as PlayerSettingsV1['uiScale']"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/settings-view.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "colorVision.value as PlayerSettingsV1['colorVisionCorrection']"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/settings-view.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "graphicsQuality.value as QualityPreset"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/settings-view.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "language.value as PlayerSettingsV1['language']"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/settings-view.ts",
-    "ruleId": "type-safety-as-assertion-ts",
-    "text": "reducedMotion.value as PlayerSettingsV1['reducedMotion']"
   },
   {
     "count": 1,
@@ -370,11 +274,5 @@
     "file": "apps/web/qa-world-observation.ts",
     "ruleId": "type-safety-non-null-ts",
     "text": "chunk.blocks[blockIndex(lx, y, lz)]!"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/session-persistence.ts",
-    "ruleId": "type-safety-non-null-ts",
-    "text": "match[1]!"
   }
 ]

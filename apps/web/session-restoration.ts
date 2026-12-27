@@ -152,7 +152,8 @@ const positionKey = (dimension: string, at: { readonly x: number; readonly z: nu
 const containerLocationOf = (id: string) => {
   const match = /^(overworld|nether|end):(-?\d+),(-?\d+),(-?\d+)$/u.exec(id)
   if (match === null) return Option.none()
-  const dimension = match[1] as Dimension
+  const dimension = match[1]
+  if (dimension !== 'overworld' && dimension !== 'nether' && dimension !== 'end') return Option.none()
   const at = { x: Number(match[2]), y: Number(match[3]), z: Number(match[4]) }
   return Object.values(at).every(Number.isSafeInteger) && containerIdAt(dimension, at) === id
     ? Option.some({ dimension, at })
