@@ -72,7 +72,7 @@ export const createHostSessionSave = (context: {
   readonly journalPersistent: boolean
   readonly worldLockHeld: () => boolean
   readonly journalEnabled: () => boolean
-  readonly finishFrame: () => void
+  readonly finishFrame: (last: boolean) => void
   readonly quit: Pick<HostQuit, 'progress' | 'saving'>
   /** True when another tab may have saved the world since; no save, even one under way, is then committed. */
   readonly superseded: () => boolean
@@ -164,11 +164,11 @@ export const createHostSessionSave = (context: {
     }
     return 'reserved'
   }
-  const writeJournal = (): 'written' | 'failed' | 'reserved' | 'ignored' => {
+  const recordJournal = (last: boolean): 'written' | 'failed' | 'reserved' | 'ignored' => {
     if (!allowed()) return 'ignored'
     if (checkpointAwaitingSave) return 'failed'
     try {
-      context.finishFrame()
+      context.finishFrame(last)
       const result = Effect.runSync(context.frameBoundary.outsideFrameIfIdle(write))
       return Option.isSome(result) ? result.value : reserve()
     } catch (error: unknown) {
@@ -190,8 +190,8 @@ export const createHostSessionSave = (context: {
       return { state: state.state, chunks }
     },
     startJournal: () => { ready = true },
-    writeJournal,
-    pagehide: () => { try { writeJournal() } finally { pageHidden = true } },
+    writeJournal: () => recordJournal(false),
+    pagehide: () => { try { recordJournal(true) } finally { pageHidden = true } },
     discardJournal: () => {
       ended = true
       if (context.journalPersistent) removeUnloadJournal(context.journalStorage, context.sessionId)

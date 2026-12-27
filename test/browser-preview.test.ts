@@ -81,7 +81,7 @@ describe('browser preview', () => {
       const handle = yield* preview.start
       animation.runNext(100)
       expect(changes).toEqual(['started'])
-      handle.finishFrame()
+      handle.finishFrame(false)
       expect(changes).toEqual(['started', 'finished'])
       yield* handle.stop
     }),

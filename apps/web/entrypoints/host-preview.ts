@@ -42,7 +42,7 @@ export const reportFrameFailure = <A, E>(frame: Effect.Effect<A, E>, failBoot: H
     if (!Cause.hasInterruptsOnly(cause)) failBoot('a frame failed', Cause.squash(cause))
   })))
 
-export const startHostPreview = async (context: HostPreviewContext): Promise<{ readonly stop: () => Promise<void>; readonly finishFrame: () => void }> => {
+export const startHostPreview = async (context: HostPreviewContext): Promise<{ readonly stop: () => Promise<void>; readonly finishFrame: (last: boolean) => void }> => {
   const preview = Effect.runSync(makeBrowserPreview({
     container: context.container,
     canvas: context.canvas,
