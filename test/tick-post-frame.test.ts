@@ -313,6 +313,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     pendingBlockBreakConfirmations: [],
     pendingMiningToolDamage: [],
     customNames,
+    containerIdAt,
     furnaceKeyOf: () => '',
     isDroppedItemPickupEligible,
     droppedItemMetadataFromBehaviour,

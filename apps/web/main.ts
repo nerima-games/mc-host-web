@@ -2417,6 +2417,7 @@ const bootGame = async (
       pendingBlockBreakConfirmations,
       pendingMiningToolDamage,
       customNames,
+      containerIdAt,
       furnaceKeyOf,
       renderPlayerUi,
       renderTradeUi,
