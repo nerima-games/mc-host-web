@@ -41,6 +41,7 @@ type HostRespawnContext = {
   readonly player: OwnerBackedPlayer
   readonly initialSpawnPose: Effect.Success<OwnerBackedPlayer['pose']>
   readonly initialSpawnDimension: Effect.Success<OwnerBackedPlayer['dimension']>
+  readonly random: () => number
   readonly alignActiveDimension: (dimension: Dimension) => boolean
   readonly deathDropDimension: MutableState<Dimension | undefined>
   readonly resetSimState: (enabled: boolean) => void
@@ -50,7 +51,7 @@ type HostRespawnContext = {
   readonly markSessionDirty: () => void
 }
 
-type RespawnPlaceContext = Pick<HostRespawnContext, 'respawnLocation' | 'getDimension' | 'initialSpawnPose' | 'initialSpawnDimension'>
+type RespawnPlaceContext = Pick<HostRespawnContext, 'respawnLocation' | 'getDimension' | 'initialSpawnPose' | 'initialSpawnDimension' | 'random'>
 
 /** Saved respawn points sit on the corner of the bed's cell, where the body reaches into the cells beside it. */
 const centreOfCell = ({ x, y, z }: Point): Position =>
@@ -159,9 +160,55 @@ const worldSpawnPlace = (context: RespawnPlaceContext): Position => {
   })), () => spawn)
 }
 
+const scatteredWorldSpawn = (context: RespawnPlaceContext): Position => {
+  const spawn = context.initialSpawnPose.feetPosition
+  const { chunkStore } = context.getDimension(context.initialSpawnDimension)
+  const width = 21
+  const count = width * width
+  const start = Math.floor(context.random() * count)
+  const borrowed: ChunkCoord[] = []
+  const unavailable = new Set<string>()
+  const place = Effect.runSync(Effect.gen(function* () {
+    const boxes = collisionBoxesOf(chunkStore)
+    for (let offset = 0; offset < count; offset += 1) {
+      const index = (start + offset) % count
+      const x = Math.floor(spawn.x) + Math.floor(index / width) - 10
+      const z = Math.floor(spawn.z) + index % width - 10
+      const coord = chunkCoordOfBlock(blockPosition(BlockAxis(x), BlockAxis(Math.floor(spawn.y)), BlockAxis(z)))
+      const key = chunkKeyOf(coord)
+      if (unavailable.has(key)) continue
+      if (!(yield* chunkStore.isLoaded(coord))) {
+        const loaded = yield* Effect.result(chunkStore.load(coord))
+        if (Result.isFailure(loaded)) {
+          console.warn('[mc-compose] a chunk around the respawn point could not be loaded', loaded.failure)
+          unavailable.add(key)
+          continue
+        }
+        borrowed.push(coord)
+      }
+      for (let y = CHUNK_HEIGHT - 1; y >= 0; y -= 1) {
+        const reading = yield* chunkStore.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)))
+        if (reading._tag !== 'Block') break
+        const type = Result.getOrThrow(blockTypeOfId(reading.block))
+        if (type === 'water' || type === 'lava') break
+        if (type === 'air') continue
+        const floor = yield* boxes.read(x, y, z)
+        if (floor === null || floor.maxY < 1) continue
+        const feet = centreOfCell({ x, y: y + 1, z })
+        if (yield* isSafePlace(chunkStore, boxes, feet)) return feet
+        break
+      }
+    }
+    return undefined
+  }).pipe(Effect.ensuring(Effect.suspend(() =>
+    Effect.orDie(Effect.forEach(borrowed, (coord) => chunkStore.unload(coord), { discard: true })),
+  ))))
+  return place ?? worldSpawnPlace(context)
+}
+
 /** Where the End's exit portal puts a player: at their bed, or at the world spawn without a usable one. */
 export const respawnFeetPosition = (context: RespawnPlaceContext): Result.Result<Position, BlockRegistryResolutionFailure> =>
-  Result.map(usableBed(context), (bed) => bed === null || bed === 'unread' ? worldSpawnPlace(context) : bed.position)
+  Result.map(usableBed(context), (bed) => bed === null || bed === 'unread' ? scatteredWorldSpawn(context) : bed.position)
 
 // A respawn is a UI action with no caller to return to; a failed bed check
 // leaves the player dead and is reported like a failed screenshot capture.
@@ -211,7 +258,7 @@ export const createHostRespawn = (context: HostRespawnContext): (() => void) => 
     restorePlayerForRespawn: (validRespawn) => {
       const respawnDimension = validRespawn?.dimension ?? context.initialSpawnDimension
       const respawnPose = validRespawn === null
-        ? { ...context.initialSpawnPose, feetPosition: worldSpawnPlace(context) }
+        ? { ...context.initialSpawnPose, feetPosition: scatteredWorldSpawn(context) }
         : { ...context.initialSpawnPose, feetPosition: validRespawn.position }
       Effect.runSync(context.player.restore(respawnPose, respawnDimension))
       context.alignActiveDimension(respawnDimension)
