@@ -1470,6 +1470,8 @@ export const runTickPostFrameGameplay = (
         }
         break
       case 'DragonDamagedByPlayer':
+        canvas.setAttribute('data-end-dragon-hit-count', String(Number(canvas.getAttribute('data-end-dragon-hit-count') ?? '0') + 1))
+        canvas.setAttribute('data-end-dragon-hit-health', String(event.remainingHealth))
         queueEndAudio('dragonHurt', endDragonWorldPosition())
         playAudioEvent(adapters.audio, { kind: 'attack' }, { position: endDragonWorldPosition() })
         break

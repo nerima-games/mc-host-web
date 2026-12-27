@@ -1304,6 +1304,12 @@ export const makeQaSurface = (
         targetCompletedEndPortal: frameOperation('targetCompletedEndPortal', Schema.Null, () => targetCompletedEndPortal()),
         seedEndDragonFinalHit: frameOperation('seedEndDragonFinalHit', Schema.Null, () => seedEndDragonFinalHit()),
         targetEndDragon: frameOperation('targetEndDragon', Schema.Null, () => targetEndDragon()),
+        prepareEndDragonAttack: frameOperation('prepareEndDragonAttack', Schema.Null, () => prepareEndDragonAttack()),
+        aimEndDragon: frameOperation('aimEndDragon', Schema.Null, () => aimEndDragon()),
+        clearEndDragonAttackFloor: frameOperation('clearEndDragonAttackFloor', Schema.Null, () => {
+          clearEndDragonAttackFloor()
+          return null
+        }),
         targetEndExitPortal: {
           name: Schema.decodeUnknownSync(QaOperationNameSchema)('targetEndExitPortal'),
           input: Schema.Null,
@@ -3026,6 +3032,72 @@ export const makeQaSurface = (
     alignActiveDimension('end')
     resetSimState(true)
     return gameplaySnapshot()
+  }
+
+  let endDragonAttackFloor: ReadonlyArray<BlockPosition> = []
+
+  const clearEndDragonAttackFloor = () => {
+    for (const at of endDragonAttackFloor) {
+      const reading = Effect.runSync(currentChunkStore.getBlock(at))
+      if (reading._tag !== 'Block' || reading.block !== blockIdOf('stone')) {
+        throw new Error(`dragon attack floor changed at ${JSON.stringify(at)}`)
+      }
+    }
+    for (const at of endDragonAttackFloor) Effect.runSync(currentChunkStore.setBlock(at, blockIdOf('air')))
+    endDragonAttackFloor = []
+  }
+
+  const prepareEndDragonAttack = () => {
+    const target = endDragonPosition()
+    alignActiveDimension('end')
+    clearEndDragonAttackFloor()
+    Effect.runSync(streamAround(getCurrentChunkContext(), target.x, target.z))
+    const floorY = Math.floor(target.y + 0.5 - EYE_LEVEL_OFFSET)
+    const offsets = [{ x: 0, z: 5 }, { x: 5, z: 0 }, { x: 0, z: -5 }, { x: -5, z: 0 }]
+    const isAir = (at: BlockPosition): boolean => {
+      const reading = Effect.runSync(currentChunkStore.getBlock(at))
+      return reading._tag === 'Block' && reading.block === blockIdOf('air')
+    }
+    const isFloor = (at: BlockPosition): boolean => {
+      const reading = Effect.runSync(currentChunkStore.getBlock(at))
+      return reading._tag === 'Block' && [
+        blockIdOf('air'), blockIdOf('stone'), blockIdOf('end_stone'), blockIdOf('obsidian'), blockIdOf('bedrock'),
+      ].includes(reading.block)
+    }
+    const candidates = offsets.map((offset) => {
+      const feetPosition = { x: target.x + 0.5 + offset.x, y: floorY + 1, z: target.z + 0.5 + offset.z }
+      const floor: Array<BlockPosition> = []
+      for (let x = Math.floor(feetPosition.x - PLAYER_HALF_WIDTH); x <= Math.floor(feetPosition.x + PLAYER_HALF_WIDTH); x += 1) {
+        for (let z = Math.floor(feetPosition.z - PLAYER_HALF_WIDTH); z <= Math.floor(feetPosition.z + PLAYER_HALF_WIDTH); z += 1) {
+          floor.push(blockPosition(x, floorY, z))
+        }
+      }
+      return { feetPosition, floor }
+    })
+    const candidate = candidates.find(({ floor }) => floor.every((at) => (
+      isFloor(at) && isAir(blockPosition(at.x, floorY + 1, at.z)) && isAir(blockPosition(at.x, floorY + 2, at.z))
+    )))
+    if (candidate === undefined) throw new Error(`no clear floor near dragon at ${JSON.stringify(target)}`)
+    endDragonAttackFloor = candidate.floor.filter(isAir)
+    for (const at of endDragonAttackFloor) Effect.runSync(currentChunkStore.setBlock(at, blockIdOf('stone')))
+    Effect.runSync(restorePlayer({ feetPosition: candidate.feetPosition, yawRadians: 0, pitchRadians: 0 }, 'end'))
+    resetSimState(true)
+    return null
+  }
+
+  const aimEndDragon = () => {
+    if (!Effect.runSync(Ref.get(simState.isGrounded))) throw new Error('player must be grounded before aiming at the dragon')
+    const pose = Effect.runSync(playerApi.pose)
+    const target = endDragonPosition()
+    const dx = target.x - pose.feetPosition.x
+    const dy = target.y - (pose.feetPosition.y + EYE_LEVEL_OFFSET)
+    const dz = target.z - pose.feetPosition.z
+    Effect.runSync(restorePlayer({
+      ...pose,
+      yawRadians: Math.atan2(-dx, -dz),
+      pitchRadians: Math.atan2(dy, Math.hypot(dx, dz)),
+    }, 'end'))
+    return { pose, target }
   }
 
   const seedEndDragonFinalHit = () => {
