@@ -47,7 +47,7 @@ const HOTBAR_SLOTS = 9
 const PLAYER_Z = 3.5
 type Room = { readonly southWall: number; readonly mobZ: number }
 const CELL: Room = { southWall: 7, mobZ: 5.5 }
-/** A blow throws a mob back 2.4 blocks. These do not walk up again, so the wall has to stop them within reach. */
+/** Each blow pushes a mob back 0.35 blocks. These do not walk up again, so the wall has to stop them within reach. */
 const STAYS_AWAY = new Set(['bat', 'chicken', 'bee', 'blaze', 'enderman', 'skeleton', 'witch'])
 const SHALLOW_CELL: Room = { southWall: 6, mobZ: 5.5 }
 /** A creeper that starts within reach explodes before the first swing lands, so it has to walk up. */
