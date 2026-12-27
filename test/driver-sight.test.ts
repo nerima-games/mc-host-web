@@ -2,7 +2,8 @@ import { BlockAxis, blockIdOf, blockPosition } from '@nerima-games/mc-kernel'
 import { ReplicatedPlayerPoseSchema, targetBlockFromPlayerPose } from '@nerima-games/mc-sim'
 import { Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { targeted } from '../e2e/drivers/exec/world'
+import { placementAim, targeted } from '../e2e/drivers/exec/world'
+import { anglesTo } from '../e2e/drivers/navigate'
 
 type Cell = readonly [x: number, y: number, z: number]
 
@@ -13,7 +14,7 @@ const poseOf = ([x, y, z]: Cell, yawRadians: number, pitchRadians: number) =>
 
 type Pose = ReturnType<typeof poseOf>
 
-const seenByDriver = (pose: Pose, cells: ReadonlyArray<Cell>) => targeted({
+const observed = (pose: Pose, cells: ReadonlyArray<Cell>) => ({
   pose,
   blocks: cells.map(([x, y, z]) => ({
     position: blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)),
@@ -24,7 +25,8 @@ const seenByDriver = (pose: Pose, cells: ReadonlyArray<Cell>) => targeted({
 const hitByGame = (pose: Pose, cells: ReadonlyArray<Cell>) => {
   const solid = new Set(cells.map(String))
   const target = Result.getOrThrow(targetBlockFromPlayerPose(pose, REACH, (x, y, z) => solid.has(String([x, y, z]))))
-  return Option.getOrUndefined(Option.map(target, ({ position: { x, y, z } }) => String([x, y, z])))
+  return Option.getOrUndefined(Option.map(target, ({ position: at, adjacentPosition: next }) =>
+    ({ block: String([at.x, at.y, at.z]), placedAt: String([next.x, next.y, next.z]) })))
 }
 
 /** Where the player of a failed J10 run stood, aiming at the middle of `AIMED` for 30 seconds. */
@@ -49,7 +51,37 @@ describe('the block under the crosshair', () => {
     ['the one behind when the line passes just outside the one to the north', towardEdge(0.0001), [BEHIND, NORTH], BEHIND],
     ['none when the line meets no block', towardEdge(-0.0001), [EAST], undefined],
   ] as const)('is %s, as in the game', (_, pose, cells, expected) => {
-    expect(seenByDriver(pose, cells)).toBe(expected?.toString())
-    expect(hitByGame(pose, cells)).toBe(expected?.toString())
+    expect(targeted(observed(pose, cells))).toBe(expected?.toString())
+    expect(hitByGame(pose, cells)?.block).toBe(expected?.toString())
+  })
+})
+
+/** From here the line to the top of `FLOOR` meets the upper near edge of `NEAR` exactly, at y = 69 and z = -1. */
+const EDGE_STANCE = 0.534653465346538
+const TARGET = { x: 0, y: 68, z: -4 }
+const FLOOR: Cell = [0, 67, -4]
+const WALL: Cell = [0, 68, -5]
+const NEAR: Cell = [0, 68, -1]
+const TOP_OF_FLOOR = { x: 0.5, y: 67.99, z: -3.5 }
+const FACE_OF_WALL = { x: 0.5, y: 68.5, z: -4.01 }
+
+describe('where to right click to place a block', () => {
+  it.each([
+    ['the wall when the line to the floor clips a nearer block', 0.0001, FACE_OF_WALL, WALL, NEAR],
+    ['the wall when the line to the floor meets the edge of a nearer block', 0, FACE_OF_WALL, WALL, NEAR],
+    ['the floor when the line passes just outside the nearer block', -0.0001, TOP_OF_FLOOR, FLOOR, FLOOR],
+  ] as const)('is %s, as in the game', (_, dz, aim, against, underFloorLine) => {
+    const cells = [FLOOR, WALL, NEAR]
+    const stance = { x: 0.5, y: 68, z: EDGE_STANCE + dz }
+    const lookingAt = (point: typeof aim | typeof TOP_OF_FLOOR) => {
+      const { yaw, pitch } = anglesTo(stance, point)
+      return poseOf([stance.x, stance.y, stance.z], yaw, pitch)
+    }
+    const chosen = placementAim(observed(lookingAt(TOP_OF_FLOOR), cells), TARGET)
+    expect(chosen.x).toBeCloseTo(aim.x)
+    expect(chosen.y).toBeCloseTo(aim.y)
+    expect(chosen.z).toBeCloseTo(aim.z)
+    expect(hitByGame(lookingAt(aim), cells)).toEqual({ block: String(against), placedAt: '0,68,-4' })
+    expect(hitByGame(lookingAt(TOP_OF_FLOOR), cells)?.block).toBe(String(underFloorLine))
   })
 })
