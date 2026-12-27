@@ -988,6 +988,19 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('2')
   })
 
+  it('restores protection effects and absorption health from the server', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const effects = ['absorption', 'resistance', 'fire_resistance'] as const
+    harness.deliver({
+      _tag: 'PlayerStatusEffectsDelta', revision: 1, world: OVERWORLD, player: harness.localPlayer,
+      state: { absorptionHealthPoints: 4, effects: effects.map((type) => ({ type, amplifier: 0, remainingSecs: 30, pulseClockSecs: 0 })) },
+    })
+    expect(statusEffects(harness)).toMatchObject({
+      absorptionHealthPoints: 4,
+      effects: effects.map((type) => ({ type, amplifier: 0, remainingSecs: 30 })),
+    })
+  })
+
   it('drops a status-effect delta naming an effect outside the visible set at the codec', async () => {
     const harness = await makeMultiplayerClientHarness()
     const countersBefore = Effect.runSync(runtimeOf(harness).host.countersSnapshot)
