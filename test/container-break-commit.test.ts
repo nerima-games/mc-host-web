@@ -1,4 +1,4 @@
-import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, itemStack, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
@@ -6,6 +6,7 @@ import { Effect, Exit, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
+import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { createItemMetadataStore } from '../apps/web/item-metadata-store'
 
 const source: ChunkSource = (coord) => Effect.succeed({
@@ -93,6 +94,28 @@ describe('container destruction commits', () => {
     expect(state.containers()).toEqual(before)
     expect(state.drops()).toEqual([])
     expect(state.dirty()).toBe(0)
+  })
+
+  it('preserves a name and an incompatible enchantment on the dropped stack', async () => {
+    const state = await setup('chest', 27)
+    const enchantments = [{ id: 'unbreaking' as const, level: EnchantmentLevel(1) }]
+    const stack = withEnchantments(Result.getOrThrow(itemStack('gravel', 1)), enchantments)
+    await Effect.runPromise(state.world.inventory.restoreContainerStorage({
+      version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+      containers: [{ id: state.id, kind: 'chest', slots: [{ ...stack, durability: null }, ...Array.from({ length: 26 }, () => null)] }],
+    }))
+    state.metadata.customNames.set(state.metadata.containerMetadataKey(state.id, 0), 'Named gravel')
+    const batch = await state.batch('air')
+    await Effect.runPromise(state.coordinator.commit({
+      expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+      changes: [], blockWrite: batch,
+    }))
+    const [drop] = state.drops()
+    expect(drop?.behaviour).toMatchObject({ item: 'gravel', count: 1, customName: 'Named gravel' })
+    expect(state.metadata.droppedItemMetadata.get(state.metadata.droppedItemMetadataKey('overworld', String(drop?.id))))
+      .toEqual({ customName: 'Named gravel', enchantedItem: { item: 'gravel', durability: null, enchantments } })
+    expect(state.metadata.customNames.size).toBe(0)
   })
 
   it('keeps both stacks in the container when the revision is stale', async () => {
