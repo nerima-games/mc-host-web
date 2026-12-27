@@ -1,9 +1,14 @@
-import { BlockAxis, BlockId, PositionAxis, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DimensionIdSchema, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, EnchantmentLevel, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
+import { BlockAxis, BlockId, PositionAxis, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, DimensionIdSchema, EpochMillis, FixedClockLayer, MonotonicTimeSecs, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, EnchantmentLevel, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
 import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
 import {
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
   containerIdAt,
   containerCapacity,
+  EntitySerial,
+  makeBrewingService,
+  makeSimFrameState,
+  makeTimeService,
+  makeVehicleService,
   makeWorldCommitCoordinator,
   itemStack as makeItemStack,
   type ItemStack,
@@ -21,13 +26,18 @@ import {
   makeGeneratedWorld,
   spawnDroppedItems,
   DroppedItemOwnerSnapshotSchema,
+  GAMEPLAY_BREWING_OWNER_ID,
+  GAMEPLAY_CROPS_OWNER_ID,
   GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
+  GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
   GameplayEntityRosterSchema,
   gameplayOwnerRegistrations,
+  makeGameplayFrameStateForOwner,
   type DroppedItemSpawn,
   type GeneratedWorld,
   type MobBehaviour,
@@ -46,12 +56,9 @@ import {
   type RedstoneWorldSnapshot,
 } from '@nerima-games/mx-redstone'
 import { InMemoryStorageLayer } from '@nerima-games/mc-save'
-import { DeltaTimeSecs, EpochMillis, FixedClockLayer, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { composeGame } from '@nerima-games/mc-compose'
-import { EntitySerial, makeBrewingService, makeSimFrameState, makeTimeService, makeVehicleService } from '@nerima-games/mc-sim'
 import { InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET } from '@nerima-games/mc-render'
 import { makeUiFrameState } from '@nerima-games/mx-ui'
-import { GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_STATUS_EFFECTS_OWNER_ID, GAMEPLAY_VILLAGER_TRADES_OWNER_ID, makeGameplayFrameStateForOwner } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
 import {
