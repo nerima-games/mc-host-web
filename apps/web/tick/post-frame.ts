@@ -2,8 +2,8 @@ import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { addExperience as addVitalsExperience, CropSnapshotSchema, durabilityForItem, ExperienceDelta, PlayerStorageSnapshotSchema, type ItemStack } from '@nerima-games/mc-sim'
+import { DEFAULT_MELEE_REACH, DroppedItemOwnerSnapshotSchema, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
@@ -15,7 +15,7 @@ import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
 import { aimedNetworkMob } from '../network-melee'
 import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
-import { launchDroppedItem } from '../dropped-item-owner'
+import { isDropInDimension, launchDroppedItem } from '../dropped-item-owner'
 import { throwHeldItem, throwSelectedItem, type ThrowSpawnContext } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
@@ -259,7 +259,8 @@ export const runTickPostFrame = (
       const dz = entity.feetPosition.z - playerPosition.z
       if (dx * dx + dy * dy + dz * dz > 1.5 * 1.5) continue
 
-      const storage = Effect.runSync(world.inventory.storageSnapshot)
+      const storageOwner = yield* targeting.coordinator.snapshot(GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema).pipe(Effect.orDie)
+      const storage = storageOwner.state
       const slots = [...storage.inventory.slots]
       const durability = [...storage.inventoryDurability]
       const destinations: number[] = []
@@ -308,30 +309,29 @@ export const runTickPostFrame = (
       }
       if (remaining === entity.behaviour.count) continue
 
-      Effect.runSync(world.inventory.restoreStorage({
-        ...storage,
-        inventory: { slots },
-        inventoryDurability: durability,
-      }))
+      const dropsOwner = yield* targeting.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema).pipe(Effect.orDie)
+      const drop = dropsOwner.state.items.find((item) => item.id === entity.id && isDropInDimension(item, playerDimension))
+      if (drop === undefined || drop.behaviour.count !== behaviour.count) continue
+      const items = remaining === 0
+        ? dropsOwner.state.items.filter((item) => item.id !== entity.id)
+        : dropsOwner.state.items.map((item) => item.id === entity.id
+          ? { ...item, behaviour: { ...item.behaviour, count: StackCount(remaining) } }
+          : item)
+      yield* targeting.coordinator.commit({
+        expectedRevision: storageOwner.revision,
+        expectedDimensions: [],
+        changes: [
+          { ownerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, state: { ...storage, inventory: { slots }, inventoryDurability: durability } },
+          { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { ...dropsOwner.state, items } },
+        ],
+      }).pipe(Effect.orDie)
       for (const slot of destinations) {
         const key = String(slot)
         if (metadata.customName === undefined) customNames.delete(key)
         else customNames.set(key, metadata.customName)
       }
       if (remaining === 0) {
-        Effect.runSync(world.entities.despawn(entity.id))
         droppedItemMetadata.delete(metadataKey)
-      } else {
-        Effect.runSync(world.entities.sweep((candidate) => ({
-          transition: candidate.id === entity.id && isDroppedItemBehaviour(candidate.behaviour)
-            ? changed({
-                feetPosition: candidate.feetPosition,
-                healthPoints: candidate.healthPoints,
-                behaviour: { ...candidate.behaviour, count: StackCount(remaining) },
-              })
-            : UNCHANGED,
-          emit: undefined,
-        })))
       }
       playAudioEvent(audio, { kind: 'pickup' })
       markSessionDirty()
