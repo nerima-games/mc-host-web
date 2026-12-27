@@ -203,7 +203,7 @@ export const runTickPlayerMovement = (
     Effect.runSync(multiplayer.host.transitionConnection({ _tag: 'PeerClosed' }))
     context.state.multiplayerClosed.set(true)
     context.canvas.setAttribute('data-multiplayer-connection', 'closed')
-    context.multiplayerStatus.textContent = 'Multiplayer connection closed.'
+    context.multiplayerStatus.textContent = multiplayer.transport.limitReason() ?? 'Multiplayer connection closed.'
     context.multiplayerStatus.hidden = false
   }
 
