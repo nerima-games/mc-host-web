@@ -29,7 +29,7 @@ const setup = async (count: number) => {
     syncEntities: () => Effect.sync(() => { synced += 1 }),
   } as never)
   const stage = { run: () => Effect.void }
-  let finishFrame = (_last: boolean) => {}
+  let finishFrame = () => {}
   const state = createHostSaveState()
   const values = new Map<string, string>()
   const save = createHostSessionSave({
@@ -40,7 +40,7 @@ const setup = async (count: number) => {
     storageContext: Context.make(StoragePort, Effect.runSync(makeInMemoryStorage)), runStorage: Effect.runPromise,
     baseRevision: undefined, loadedSession: false,
     journalStorage: () => ({ setItem: (k: string, v: string) => { values.set(k, v) } }) as Storage, journalPersistent: true,
-    worldLockHeld: () => true, journalEnabled: () => !failBoot.mock.calls.length, finishFrame: (last) => finishFrame(last),
+    worldLockHeld: () => true, journalEnabled: () => !failBoot.mock.calls.length, finishFrame: () => finishFrame(),
     quit: { progress: () => {}, saving: () => false }, superseded: () => false,
   })
   save.startJournal()

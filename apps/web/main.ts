@@ -439,7 +439,7 @@ const bootGame = async (
   disposeStartupQa?.()
   const { sessionId } = route
   let discardJournal = (): void => {}
-  let finishBrowserFrame: ((last: boolean) => void) | undefined
+  let finishBrowserFrame: (() => void) | undefined
   const rejoined = takeRejoinMark(() => window.sessionStorage)
   const gameShell = requireElement('game-shell')
   const pauseRoot = requireElement('pause-root')
@@ -945,7 +945,7 @@ const bootGame = async (
     journalPersistent: storage.kind !== 'memory',
     worldLockHeld: releaseWorld.held,
     journalEnabled: () => storage.kind !== 'memory' && !savingSuspended && !startup.crashed(),
-    finishFrame: (last) => finishBrowserFrame?.(last),
+    finishFrame: () => finishBrowserFrame?.(),
     superseded: worldVisit.superseded,
     onPublished: worldVisit.saved,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.

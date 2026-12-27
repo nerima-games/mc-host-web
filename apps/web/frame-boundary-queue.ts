@@ -123,7 +123,7 @@ export const makeFrameBoundary = <E>(): Effect.Effect<FrameBoundary<E>> =>
         ? Effect.die(new Error('Frame boundary stopped'))
         : body))),
       drainOutsideFrame: Semaphore.withPermit(lock, drain).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true)),
-      outsideFrame: (work) => Semaphore.withPermit(lock, work),
+      outsideFrame: (work) => Semaphore.withPermit(lock, work).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true)),
       outsideFrameIfIdle: (work) => lock.withPermitsIfAvailable(1)(work),
       atFrameBoundary,
       close,
