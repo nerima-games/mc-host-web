@@ -2,6 +2,7 @@ import { WorldId } from '@nerima-games/mc-kernel'
 import { loadWorldIndexEntry, makeInMemoryStorage, StoragePort, type StorageService } from '@nerima-games/mc-save'
 import { Context, Effect, Option } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 
 import { createHostWorldVisit } from '../apps/web/entrypoints/host-world-visit'
 
@@ -26,6 +27,11 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
 }
 
 describe('host world visit', () => {
+  it('registers the save coordinator pagehide callback in the host entrypoint', () => {
+    const main = readFileSync(new URL('../apps/web/main.ts', import.meta.url), 'utf8')
+    expect(main).toContain('worldVisit.beforeRelease(saveCoordinator.pagehide)')
+  })
+
   it('writes the journal before releasing the world lock', () => {
     const { visit, emit, releaseWorld } = makeVisit([])
     const journal = vi.fn()

@@ -139,7 +139,6 @@ export const createHostSessionSave = (context: {
   const allowed = (): boolean => ready && !ended && !pageHidden && context.journalEnabled() && !context.superseded()
   const write = Effect.suspend(() => {
     if (!allowed()) return Effect.succeed('ignored' as const)
-    if (checkpointAwaitingSave || follows.size === 0) return Effect.succeed('failed' as const)
     return Effect.gen(function* () {
       const state = yield* snapshotHostSession(context.snapshot())
       const residents = yield* Effect.forEach(context.dimensionContexts(), (dimension) =>

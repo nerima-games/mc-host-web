@@ -57,6 +57,20 @@ const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boo
 }
 
 describe('host unload journal', () => {
+  it('keeps a persistent journal when a memory world is saved', async () => {
+    const persistent = fixture()
+    persistent.save.startJournal()
+    expect(persistent.save.writeJournal()).toBe('written')
+    const key = 'tsumiki-lands:unload-journal:world'
+    const journal = persistent.values.get(key)
+    expect(journal).toBeDefined()
+    const memory = fixture({ memory: true })
+    memory.values.set(key, journal!)
+    await memory.save.requestSave()
+    expect(memory.values.get(key)).toBe(journal)
+    expect(memory.removeItem).not.toHaveBeenCalled()
+  })
+
   it('keeps another tab’s journal when an unlocked save succeeds', async () => {
     let writeOtherJournal = () => {}
     const { save, values, removeItem } = fixture({ worldLockHeld: false, duringCommit: () => writeOtherJournal() })
