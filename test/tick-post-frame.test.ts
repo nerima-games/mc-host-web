@@ -1590,6 +1590,32 @@ describe('tick post-frame processing', () => {
     },
   )
 
+  it('commits chest contents with the block removal', async () => {
+    const harness = await makeContext(cell(false))
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+    const inventory = harness.context.h5a.world.inventory
+    Effect.runSync(inventory.restoreContainerStorage({
+      version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+      containers: [{ id: containerIdAt('overworld', at), kind: 'chest', slots: [
+        { ...Result.getOrThrow(itemStack('apple', 2)), durability: null }, ...Array.from({ length: 26 }, () => null),
+      ] }],
+    }))
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('chest'))))
+    const port = makeWorldWritePortFromCoordinator(harness.coordinator)
+    const batch = await Effect.runPromise(Schema.decodeUnknownEffect(WorldWriteBatchSchema)({
+      world: harness.coordinator.worldId,
+      expectedWorldRevision: Effect.runSync(harness.coordinator.revision),
+      dimension: 'overworld',
+      expectedDimensionRevision: Effect.runSync(harness.coordinator.dimensionRevision('overworld')),
+      edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }],
+    }))
+    await Effect.runPromise(port.applyBatch(batch))
+    expect(Effect.runSync(harness.context.h5a.world.entities.snapshot).entities.map((entity) => entity.behaviour))
+      .toMatchObject([{ item: 'apple', count: 2 }])
+    expect(Effect.runSync(inventory.containerStorageSnapshot).containers).toHaveLength(0)
+  })
+
   it('spills a broken chest with the effect of its book', async () => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
