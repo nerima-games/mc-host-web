@@ -157,6 +157,35 @@ describe('host startup', () => {
     expect((await Effect.runPromise(host.world.inventory.containerStorageSnapshot)).containers).toHaveLength(1)
     expect((await Effect.runPromise(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))).state.items).toEqual([])
   })
+  it('drops single-player container contents with the block write', async () => {
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState: undefined, isMultiplayer: false,
+      containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
+      initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'single-player-container-test',
+      getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot: vi.fn() })
+    expect(host).toBeDefined()
+    if (host === undefined) throw new Error('host did not start')
+    const at = blockPosition(BlockAxis(1), BlockAxis(100), BlockAxis(1))
+    const id = containerIdAt('overworld', at)
+    await Effect.runPromise(host.world.inventory.restoreContainerStorage({
+      version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+      containers: [{ id, kind: 'chest', slots: [
+        { ...Result.getOrThrow(itemStack('apple', 2)), durability: null }, ...Array.from({ length: 26 }, () => null),
+      ] }],
+    }))
+    await Effect.runPromise(generatedWorld.worldgenChunkStore.load(chunkCoordOfBlock(at)))
+    await Effect.runPromise(generatedWorld.worldgenChunkStore.setBlock(at, Option.getOrThrow(blockIdOf('chest'))))
+    const { coordinator, port } = host.hostWorldWrite
+    const batch = await Effect.runPromise(Schema.decodeUnknownEffect(WorldWriteBatchSchema)({
+      world: coordinator.worldId, expectedWorldRevision: Effect.runSync(coordinator.revision), dimension: 'overworld',
+      expectedDimensionRevision: Effect.runSync(coordinator.dimensionRevision('overworld')),
+      edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }],
+    }))
+    await Effect.runPromise(port.applyBatch(batch))
+    expect((await Effect.runPromise(host.world.inventory.containerStorageSnapshot)).containers).toHaveLength(0)
+    const items = (await Effect.runPromise(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))).state.items
+    expect(items.map(({ behaviour }) => [behaviour.item, behaviour.count])).toEqual([['apple', 2]])
+  })
   it('keeps the origin column as the start of a saved world', async () => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const head: SessionHead = {

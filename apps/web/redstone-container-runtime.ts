@@ -784,7 +784,12 @@ export const makeRedstoneContainerRuntime = (
         },
       },
       {
-        pistonImmovable: (block) => capabilityOfBlockId(BlockId(Number(block)), 'pistonImmovable'),
+        // Java Edition pistons cannot move blocks with stored container state.
+        pistonImmovable: (block) => {
+          const id = BlockId(Number(block))
+          return Result.map(capabilityOfBlockId(id, 'pistonImmovable'), (immovable) => immovable
+            || containerKindForStorageBlock(Result.getOrThrow(blockTypeOfId(id))) !== undefined)
+        },
       },
     )
     if (outcome.kind === 'noop' || outcome.kind === 'refused') return

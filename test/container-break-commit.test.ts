@@ -188,12 +188,13 @@ describe('container destruction commits', () => {
     await Effect.runPromise(state.raw.commit({ expectedRevision: owner.revision, expectedDimensions: [], changes: [
       { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: owner.state },
     ] }))
-    const result = await Effect.runPromiseExit(state.coordinator.commit({
+    const result = await Effect.runPromise(Effect.result(state.coordinator.commit({
       expectedRevision: batch.expectedWorldRevision,
       expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
       changes: [], blockWrite: batch,
-    }))
-    expect(Exit.isFailure(result)).toBe(true)
+    })))
+    expect(Result.isFailure(result)).toBe(true)
+    if (Result.isFailure(result)) expect(result.failure._tag).toBe('WorldRevisionConflict')
     expect(state.containers()).toEqual(before)
     expect(state.drops()).toEqual([])
     expect(await Effect.runPromise(state.world.chunkStore.getBlock(state.at)))
@@ -264,6 +265,52 @@ describe('container destruction commits', () => {
     expect(state.drops()).toEqual([])
     expect(await Effect.runPromise(state.world.chunkStore.getBlock(state.at)))
       .toEqual({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('chest')) })
+  })
+
+  it('does not reject a non-container block write after an intervening owner commit', async () => {
+    const state = await setup('chest', 27)
+    const at = blockPosition(BlockAxis(2), BlockAxis(64), BlockAxis(2))
+    const expectedDimensionRevision = Effect.runSync(state.raw.dimensionRevision('overworld'))
+    let intervened = false
+    const racing = {
+      ...state.raw,
+      commitFromSnapshot: ((ownerId, schema, buildRequest) => Effect.gen(function* () {
+        if (ownerId === GAMEPLAY_DROPPED_ITEMS_OWNER_ID && !intervened) {
+          const snapshot = yield* state.raw.snapshot(ownerId, DroppedItemOwnerSnapshotSchema)
+          intervened = true
+          yield* state.raw.commit({
+            expectedRevision: snapshot.revision,
+            expectedDimensions: [],
+            changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: snapshot.state }],
+          })
+        }
+        return yield* state.raw.commitFromSnapshot(ownerId, schema, buildRequest)
+      })) satisfies typeof state.raw.commitFromSnapshot,
+    }
+    const coordinator = wrapContainerBreakCommit(racing, {
+      inventory: state.world.inventory, metadata: state.metadata, getTick: () => 5, markDirty: () => undefined,
+    })
+    const result = await Effect.runPromiseExit(coordinator.commitFromSnapshot(
+      GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+      DroppedItemOwnerSnapshotSchema,
+      (snapshot) => Effect.succeed({
+        expectedRevision: snapshot.revision,
+        expectedDimensions: [{ dimension: 'overworld', expectedRevision: expectedDimensionRevision }],
+        changes: [],
+        blockWrite: Schema.decodeUnknownSync(WorldWriteBatchSchema)({
+          world: state.raw.worldId,
+          expectedWorldRevision: snapshot.revision,
+          dimension: 'overworld',
+          expectedDimensionRevision,
+          edits: [{ position: at, block: Option.getOrThrow(blockIdOf('stone')) }],
+        }),
+      }),
+    ))
+    expect(Exit.isSuccess(result)).toBe(true)
+    expect(await Effect.runPromise(state.world.chunkStore.getBlock(at)))
+      .toEqual({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('stone')) })
+    expect(state.containers()).toHaveLength(1)
+    expect(state.drops()).toEqual([])
   })
 
   it.each(['before', 'after'] as const)('saves all items after a frame fails %s the commit', async (failurePoint) => {

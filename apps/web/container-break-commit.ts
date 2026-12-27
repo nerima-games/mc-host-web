@@ -105,10 +105,11 @@ export const wrapContainerBreakCommit = (
       const result = yield* coordinator.commitFromSnapshot(ownerId, schema, (snapshot) => Effect.gen(function* () {
         const request = yield* buildRequest(snapshot)
         if (request.blockWrite === undefined) return request
-        if (request.expectedRevision !== before.revision) {
+        const candidate = yield* prepare(request, before.state)
+        if (candidate.containers.length > 0 && request.expectedRevision !== before.revision) {
           return yield* Effect.fail(new WorldRevisionConflict({ expected: before.revision, actual: request.expectedRevision }))
         }
-        prepared = yield* prepare(request, before.state)
+        prepared = candidate
         return prepared.request
       }))
       if (prepared !== undefined) yield* finish(prepared)
