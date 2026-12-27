@@ -1,9 +1,12 @@
 import { emptySessionFields } from './fixtures/u9-session'
-import { Effect, Option, Result, Schema } from 'effect'
+import { BlockAxis, blockIdOf, blockPosition, chunkCoordOfBlock, PortalHeight, PortalWidth } from '@nerima-games/mc-kernel'
+import { generatePortalLayout } from '@nerima-games/mc-worldgen'
+import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
 import { createHostGameEvents, createPortalStates, portalKeyOf } from '../apps/web/entrypoints/host-game-events'
+import { suffocationAt } from './helpers/suffocation'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, type SessionHead } from '../apps/web/session-persistence'
 
 describe('portal ledger', () => {
@@ -64,5 +67,50 @@ describe('portal chunk loading', () => {
     }))
 
     expect(loaded).toEqual(['0,0', '1,0'])
+  })
+})
+
+describe('portal arrival', () => {
+  it.each(['x', 'z'] as const)('stands the player in the middle of a portal along the %s axis, clear of its frame', async (axis) => {
+    const { chunkStore } = await Effect.runPromise(makeGeneratedWorld({ dimension: 'nether', spawnX: 0.5, spawnZ: 0.5 }))
+    const destination = blockPosition(BlockAxis(6), BlockAxis(110), BlockAxis(6))
+    const source = blockPosition(BlockAxis(48), BlockAxis(64), BlockAxis(48))
+    await Effect.runPromise(chunkStore.load(chunkCoordOfBlock(destination)))
+    const layout = generatePortalLayout(destination, axis, PortalWidth(2), PortalHeight(3))
+    for (const [cells, type] of [[layout.frame, 'obsidian'], [layout.interior, 'nether_portal']] as const) {
+      for (const cell of cells) {
+        await Effect.runPromise(chunkStore.setBlock(cell, Option.getOrThrow(blockIdOf(type))))
+      }
+    }
+    const portals = [
+      { dimension: 'overworld', position: source },
+      { dimension: 'nether', position: destination },
+    ] as const
+    const arrivals: Array<{ readonly x: number; readonly y: number; readonly z: number }> = []
+    const events = createHostGameEvents({
+      gameplayState: {
+        portalTravels: await Effect.runPromise(Ref.make([{
+          sourceDimension: 'overworld', sourcePosition: source,
+          plan: { toDimension: 'nether', destination, portalToCreate: Option.none() },
+        }])),
+      },
+      portalStates: new Map(portals.map((portal) => [portalKeyOf(portal), portal])),
+      playerApi: {
+        pose: Effect.succeed({ feetPosition: source, yawRadians: 0, pitchRadians: 0 }),
+        restore: ({ feetPosition }: { readonly feetPosition: (typeof arrivals)[number] }) =>
+          Effect.sync(() => { arrivals.push(feetPosition) }),
+      },
+      getOrCreateDimensionChunkContext: () => ({ dimension: 'nether', chunkStore, streamLoaded: new Set(['0,0']) }),
+      loadChunk: () => Effect.void,
+      writeBlocksThroughPort: () => Effect.die('an arrival in a finished portal edits nothing'),
+      onChunkStreamedIn: () => {},
+      markSessionDirty: () => {},
+    } as unknown as Parameters<typeof createHostGameEvents>[0])
+
+    await Effect.runPromise(events.applyPortalTravels())
+
+    expect(arrivals).toEqual([{ x: 6.5, y: 110, z: 6.5 }])
+    expect(arrivals.map((feet) => suffocationAt(chunkStore, feet))).toEqual([[]])
+    expect(suffocationAt(chunkStore, destination)).not.toEqual([])
   })
 })

@@ -46,6 +46,7 @@ const UNBREAKING_TOOLS: ReadonlySet<ItemType> = new Set([
   'iron_sword',
   'diamond_sword',
   'bow',
+  'shield',
 ])
 
 const isArmor = (item: ItemType): boolean => enchantmentAppliesTo('protection', item)

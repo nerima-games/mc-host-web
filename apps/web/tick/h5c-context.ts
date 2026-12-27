@@ -37,6 +37,7 @@ type FishingEnvironmentFailure =
   | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
 type EndFeatureFailure =
   | import('effect').Brand.BrandError
+  | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
   | TargetedBlockFailure
   | Effect.Error<ReturnType<import('../chunk-streaming').DimensionChunkContext['chunkStore']['load']>>
   | Effect.Error<ReturnType<import('@nerima-games/mc-kernel').WorldWritePort['Service']['applyBatch']>>
@@ -87,6 +88,8 @@ export type H5cTickContext = {
     readonly mobDeathMemory: MutableState<import('../experience-orbs').MobDeathMemory>
     readonly lastObservedItemUse: MutableState<ObservedItemUse | undefined>
     readonly eating: MutableState<import('./eating').Eating | undefined>
+    /** Whether this tick's click was used up, so holding the button must not raise a shield. */
+    readonly useSpent: MutableState<boolean>
   }
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
@@ -109,6 +112,7 @@ export type H5cTickContext = {
     readonly playerSettings: () => PlayerSettingsV1
     readonly vehicleService: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeVehicleService>>
     readonly vehicleList: () => ReadonlyArray<Vehicle>
+    readonly networkVehicles: import('../entrypoints/host-network-vehicles').HostNetworkVehicles
     /** The touch controls have no sneak button, so a touch player leaves a vehicle with use. */
     readonly touchAvailable: boolean
     readonly localVehicleOccupant: Parameters<typeof import('@nerima-games/mx-gameplay').boardVehicle>[1]

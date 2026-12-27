@@ -94,7 +94,7 @@ export const createHostQuit = (context: {
   readonly saveSettings: (again: boolean) => Promise<void>
   /** Fails with the message to show the player. */
   readonly exportWorld: () => Promise<Result.Result<void, string>>
-  readonly leave: () => void
+  readonly leave: (withoutSaving: boolean) => void
   readonly schedule: (callback: () => void, delay: number) => number
   readonly cancel: (timer: number) => void
 }): HostQuit => {
@@ -186,7 +186,7 @@ export const createHostQuit = (context: {
       if (state.phase === 'exporting') void exportThenLeave()
       if (state.phase === 'leaving') {
         stopConfirmingUnload()
-        context.leave()
+        context.leave(event.type === 'quitWithoutSaving')
       } else {
         context.window.addEventListener('beforeunload', confirmUnload)
       }

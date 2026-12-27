@@ -1,5 +1,5 @@
-import { Effect } from 'effect'
-import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
+import { Effect, Result } from 'effect'
+import { BlockAxis, blockPosition, position, PositionAxis } from '@nerima-games/mc-kernel'
 import { BLOCK, END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -60,13 +60,16 @@ describe('walking into an End portal', () => {
     )
   })
 
-  it('returns the player to the overworld spawn from the exit portal', async () => {
-    const { travel, restore, queueEndAudio, writeBlocks } = walk([outOfTheEnd])
+  it('returns the player to their respawn point from the exit portal', async () => {
+    const respawnPoint = position(PositionAxis(212.5), PositionAxis(71), PositionAxis(-87.5))
+    const { travel, restore, queueEndAudio, writeBlocks } = walk([outOfTheEnd], {
+      respawnFeetPosition: () => Result.succeed(respawnPoint),
+    })
 
     expect(await travel).toMatchObject({ _tag: 'Success' })
     expect(writeBlocks).not.toHaveBeenCalled()
     expect(restore).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ feetPosition: { x: 0.5, y: 80, z: 0.5 } }), 'overworld',
+      expect.objectContaining({ feetPosition: respawnPoint }), 'overworld',
     )
     expect(queueEndAudio).toHaveBeenCalledExactlyOnceWith('exitPortal', { x: 0, y: 64, z: 0 })
   })

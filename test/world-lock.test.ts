@@ -16,8 +16,10 @@ describe('world locks', () => {
   it('reports a held world until it is released', async () => {
     const { locks } = makeWorldLocks()
     const release = await holdWorldLock(locks, 'a')
+    expect(release?.held()).toBe(true)
     expect(await readWorldsOpenElsewhere(locks)).toEqual(new Set(['a']))
     release?.()
+    expect(release?.held()).toBe(false)
     await vi.waitFor(async () => expect(await readWorldsOpenElsewhere(locks)).toEqual(new Set()))
   })
 
@@ -46,7 +48,9 @@ describe('world locks', () => {
   })
 
   it('treats every world as free where the browser has no lock manager', async () => {
-    expect(await holdWorldLock(undefined, 'a')).toBeTypeOf('function')
+    const release = await holdWorldLock(undefined, 'a')
+    expect(release).toBeTypeOf('function')
+    expect(release?.held()).toBe(false)
     expect(await readWorldsOpenElsewhere(undefined)).toEqual(new Set())
   })
 
@@ -54,7 +58,9 @@ describe('world locks', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { locks } = makeWorldLocks()
     const request = (() => Promise.reject(new DOMException('denied', 'SecurityError'))) as LockManager['request']
-    expect(await holdWorldLock({ ...locks, request }, 'a')).toBeTypeOf('function')
+    const release = await holdWorldLock({ ...locks, request }, 'a')
+    expect(release).toBeTypeOf('function')
+    expect(release?.held()).toBe(false)
     expect(warn).toHaveBeenCalledOnce()
   })
 

@@ -843,11 +843,16 @@ describe('H4a player UI', () => {
     const recordDeathSite = vi.fn()
     const recordDeathSummary = vi.fn()
 
+    let cursorReturned = false
     handleLocalPlayerDeath({
+      closeInventory: () => { cursorReturned = true },
       getPlayerPosition: () => deathPosition,
-      getStorageSnapshot: () => storage,
+      getStorageSnapshot: () => {
+        expect(cursorReturned, 'the cursor stack must be back in the storage before it drops').toBe(true)
+        return storage
+      },
       customNames,
-      getFramesTotal: () => 40,
+      getGameplayTick: () => 40,
       spawnDroppedItems: (drops) => {
         spawnedDrops = drops
         return [{ id: 'drop-1' }, { id: 'drop-2' }]
@@ -877,6 +882,7 @@ describe('H4a player UI', () => {
         count: 1,
         at: { x: 4.5, y: 65, z: -2.25 },
         durability: { current: 1500, max: 1561 },
+        customName: 'Fortune Miner',
         eligibleFromFrame: 41,
         ...droppedItemComponentsOf(Result.getOrThrow(itemStack('diamond_pickaxe', 1))),
       },
@@ -885,6 +891,7 @@ describe('H4a player UI', () => {
         count: 4,
         at: { x: 4.5, y: 65, z: -2.25 },
         durability: null,
+        customName: 'Stone stash',
         eligibleFromFrame: 41,
         ...droppedItemComponentsOf(Result.getOrThrow(itemStack('stone', 1))),
       },

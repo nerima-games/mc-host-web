@@ -1,5 +1,5 @@
-import { Array as Arr, Option, Result } from 'effect'
-import { BlockAxis, type ChunkCoord } from '@nerima-games/mc-kernel'
+import { Array as Arr, Effect, Option, Result } from 'effect'
+import { BlockAxis, blockPosition, chunkCoordOfBlock, type ChunkCoord } from '@nerima-games/mc-kernel'
 import { bonusChestChunkSource, bonusChestPlan } from './bonus-chest'
 import { createChunkArchive, type ChunkArchive } from './chunk-archive'
 import {
@@ -19,7 +19,7 @@ import {
 } from '@nerima-games/mx-gameplay'
 
 import type { DroppedItemLifetimeTracker } from './dropped-item-lifetime'
-import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { droppedItemBehaviourOf, type DroppedItemMetadata } from './dropped-item-metadata'
 import { createServerBlockOverlay, type ServerBlockOverlay } from './server-block-overlay'
 import {
   normalizePersistedEntityRosters,
@@ -42,16 +42,7 @@ const SAVED_DIMENSIONS: ReadonlyArray<Dimension> = ['overworld', 'nether', 'end'
  */
 const ownerBehaviourOf = (behaviour: MobBehaviour): MobBehaviour => {
   if (isDroppedItemBehaviour(behaviour)) {
-    return {
-      _tag: 'DroppedItem',
-      item: behaviour.item,
-      count: behaviour.count,
-      durability: behaviour.durability,
-      ...(behaviour.eligibleFromFrame === undefined ? {} : { eligibleFromFrame: behaviour.eligibleFromFrame }),
-      ...(behaviour.customName === undefined ? {} : { customName: behaviour.customName }),
-      ...(behaviour.itemComponents === undefined ? {} : { itemComponents: behaviour.itemComponents }),
-      ...(behaviour.enchantments === undefined ? {} : { enchantments: behaviour.enchantments }),
-    }
+    return droppedItemBehaviourOf(behaviour)
   }
   if (isHostileMobSnapshot(behaviour) && behaviour.behaviour === undefined) {
     const { behaviour: _absent, ...withoutInner } = behaviour
@@ -146,8 +137,18 @@ export const initializeSessionWorld = async <
     })
   }
   const serverBlocks = createServerBlockOverlay()
-  const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    serverBlocks.over(dimension, makeSessionChunkSourceFor(dimension, archive.restore, sources[dimension]))
+  const chunkSourceFor = (dimension: Dimension): ChunkSource => {
+    const generated: ChunkSource = (coord) => Effect.map(sources[dimension](coord), (chunk) => {
+      const containsBonusChest = dimension === 'overworld' && Option.isSome(bonusChest)
+        && bonusChest.value.blocks.some(({ x, y, z }) => {
+          const at = chunkCoordOfBlock(blockPosition(x, y, z))
+          return at.cx === coord.cx && at.cz === coord.cz
+        })
+      if (!containsBonusChest) archive.noteGenerated(dimension, { ...chunk, blockStates: new Uint32Array(chunk.blocks.length) })
+      return chunk
+    })
+    return serverBlocks.over(dimension, makeSessionChunkSourceFor(dimension, archive.restore, generated))
+  }
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),

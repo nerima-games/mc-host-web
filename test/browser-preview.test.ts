@@ -60,6 +60,33 @@ const fakeScheduler = () => {
 }
 
 describe('browser preview', () => {
+  it.effect('finishes a yielded frame synchronously when requested', () =>
+    Effect.gen(function* () {
+      const dom = fakeDom()
+      const animation = fakeScheduler()
+      const changes: Array<string> = []
+      const preview = yield* makeBrowserPreview({
+        container: dom.container,
+        canvas: dom.canvas,
+        scheduler: animation.scheduler,
+        startRuntime: () => Effect.succeed({
+          frame: () => Effect.gen(function* () {
+            changes.push('started')
+            yield* Effect.yieldNow
+            changes.push('finished')
+          }),
+          stop: Effect.void,
+        }),
+      })
+      const handle = yield* preview.start
+      animation.runNext(100)
+      expect(changes).toEqual(['started'])
+      handle.finishFrame()
+      expect(changes).toEqual(['started', 'finished'])
+      yield* handle.stop
+    }),
+  )
+
   it.effect('owns one canvas/runtime and restarts as a fresh generation', () =>
     Effect.gen(function* () {
       const dom = fakeDom()
