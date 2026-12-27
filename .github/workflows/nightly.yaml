@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [boot, quota, snapshot, memory]
+        probe: [boot, quota, snapshot, memory, mutation]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,6 +41,12 @@ jobs:
         run: pnpm exec vitest run test/journal-snapshot-race.test.ts
       - if: matrix.probe == 'memory'
         run: node --expose-gc --import tsx scripts/generated-memory-probe.ts
+      - if: matrix.probe == 'mutation'
+        run: |
+          node scripts/journal-race-mutation.mjs mutate
+          mkdir -p test-results
+          if pnpm exec vitest run test/journal-snapshot-race.test.ts --testNamePattern="adopts a journal written after a save captured its state and before its commit" --reporter=json --outputFile=test-results/race-mutation.json; then exit 1; fi
+          node scripts/journal-race-mutation.mjs check test-results/race-mutation.json
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
