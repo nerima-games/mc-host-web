@@ -142,6 +142,7 @@ const noticeFaults = (page: Page): Promise<ReadonlyArray<string>> => page.evalua
   const name = (element: Element): string => element.id !== ''
     ? element.id
     : element.getAttribute('data-mx-ui') ?? element.getAttribute('data-touch-action') ?? 'show-controls'
+  const coordinates = (box: DOMRect): string => [box.left, box.top, box.right, box.bottom].map(Math.round).join(',')
   // The open guide scrolls inside its container, so only the part inside it is on screen.
   const visible = (element: Element): DOMRect => {
     const box = element.getBoundingClientRect()
@@ -160,7 +161,7 @@ const noticeFaults = (page: Page): Promise<ReadonlyArray<string>> => page.evalua
       const box = visible(other)
       const width = Math.min(own.right, box.right) - Math.max(own.left, box.left)
       const height = Math.min(own.bottom, box.bottom) - Math.max(own.top, box.top)
-      if (width > 0 && height > 0) found.push(`${notice.id} covers ${name(other)} ${String(Math.round(width))}x${String(Math.round(height))}`)
+      if (width > 0 && height > 0) found.push(`${notice.id} covers ${name(other)} ${String(Math.round(width))}x${String(Math.round(height))} [${coordinates(own)}] [${coordinates(box)}]`)
     }
   }
   for (const notice of notices) {
@@ -187,7 +188,17 @@ const expectPlaced = async (page: Page, sizes: ReadonlyArray<Size>): Promise<voi
       const frame = guide.getBoundingClientRect()
       return row.scrollWidth > row.clientWidth || bounds.left < frame.left || bounds.right > frame.right || bounds.top < frame.top || bounds.bottom > frame.bottom
         || bounds.right > window.innerWidth || bounds.bottom > window.innerHeight
-    }).map((row) => row.getAttribute('data-testid')))
+    }).map((row) => {
+      const bounds = row.getBoundingClientRect()
+      const frame = row.closest('[data-mx-ui="S05"]')?.getBoundingClientRect()
+      return {
+        row: row.getAttribute('data-testid'),
+        width: row.clientWidth,
+        scrollWidth: row.scrollWidth,
+        bounds: [bounds.left, bounds.top, bounds.right, bounds.bottom].map(Math.round),
+        frame: frame === undefined ? undefined : [frame.left, frame.top, frame.right, frame.bottom].map(Math.round),
+      }
+    }))
     expect.soft(clippedRows, `${String(size.width)}x${String(size.height)}, clipped guide rows`).toEqual([])
   }
   await page.setViewportSize({ width: 1440, height: 900 })

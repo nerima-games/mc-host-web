@@ -1328,6 +1328,7 @@
         position: fixed;
         top: 2px;
         left: 10px;
+        box-sizing: border-box;
         max-width: calc(100vw - 140px);
         overflow-wrap: anywhere;
         z-index: 37;
@@ -2051,12 +2052,16 @@
       }
 
       @media (max-width: 599px), (max-height: 499px) {
+        #session-onboarding:has([data-mx-ui="S05"]:not([hidden])) {
+          top: 2px;
+        }
+
         #session-onboarding [data-mx-ui="S05"] {
-          top: 72px;
+          top: 48px;
           left: 8px;
           width: calc(100vw - 16px) !important;
           max-width: none !important;
-          max-height: calc(100vh - 72px) !important;
+          max-height: calc(100vh - 48px) !important;
           margin: 0 !important;
           padding: 4px 8px !important;
         }
@@ -2068,8 +2073,9 @@
         }
 
         #session-onboarding [data-mx-ui="S05"] [role="checkbox"] {
-          align-items: flex-start !important;
-          flex-wrap: wrap;
+          display: grid !important;
+          grid-template-columns: 16px minmax(0, 1fr);
+          align-items: start !important;
           gap: 2px 4px !important;
           min-height: 0 !important;
         }
@@ -2083,6 +2089,17 @@
         #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > kbd {
           min-width: 0;
           overflow-wrap: anywhere;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > div {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > kbd {
+          grid-column: 2;
+          grid-row: 1;
+          margin-left: 0 !important;
         }
       }
 
