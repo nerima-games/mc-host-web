@@ -1,5 +1,5 @@
-import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
-import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, itemStack, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
+import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, ITEM_TYPES, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, itemStack, makeWorldCommitCoordinator, maxStackCountForItem } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Option, Result, Schema } from 'effect'
@@ -132,6 +132,46 @@ describe('container destruction commits', () => {
     expect(state.metadata.droppedItemMetadata.get(state.metadata.droppedItemMetadataKey('overworld', String(drop?.id))))
       .toEqual({ customName: 'Named gravel', enchantedItem: { item: 'gravel', durability: null, enchantments } })
     expect(state.metadata.customNames.size).toBe(0)
+  })
+
+  it('preserves every item in normal, maximum, named and enchanted stacks', async () => {
+    const enchantments = [{ id: 'unbreaking' as const, level: EnchantmentLevel(1) }]
+    for (const mode of ['normal', 'maximum', 'named', 'enchanted'] as const) {
+      const state = await setup('chest', 27)
+      for (let offset = 0; offset < ITEM_TYPES.length; offset += 27) {
+        const items = ITEM_TYPES.slice(offset, offset + 27)
+        const slots = items.map((item, slot) => {
+          const count = mode === 'maximum' ? maxStackCountForItem(item) : 1
+          const plain = Result.getOrThrow(itemStack(item, count))
+          const stack = mode === 'enchanted' ? withEnchantments(plain, enchantments) : plain
+          if (mode === 'named') state.metadata.customNames.set(state.metadata.containerMetadataKey(state.id, slot), `item-${String(offset + slot)}`)
+          return { ...stack, durability: durabilityForItem(item) }
+        })
+        await Effect.runPromise(state.world.inventory.restoreContainerStorage({
+          version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+          containers: [{ id: state.id, kind: 'chest', slots: [...slots, ...Array.from({ length: 27 - slots.length }, () => null)] }],
+        }))
+        await Effect.runPromise(state.world.chunkStore.setBlock(state.at, Option.getOrThrow(blockIdOf('chest'))))
+        const prior = state.drops().length
+        const batch = await state.batch('air')
+        await Effect.runPromise(state.coordinator.commit({
+          expectedRevision: batch.expectedWorldRevision,
+          expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+          changes: [], blockWrite: batch,
+        }))
+        const drops = state.drops().slice(prior)
+        expect(drops).toHaveLength(items.length)
+        drops.forEach((drop, index) => {
+          const item = items[index]
+          const stack = slots[index]
+          expect(drop.behaviour).toMatchObject({ item, count: stack?.count, durability: stack?.durability })
+          const metadata = state.metadata.droppedItemMetadata.get(state.metadata.droppedItemMetadataKey('overworld', String(drop.id)))
+          if (mode === 'named') expect(metadata?.customName).toBe(`item-${String(offset + index)}`)
+          if (mode === 'enchanted') expect(metadata?.enchantedItem).toEqual({ item, durability: stack?.durability, enchantments })
+        })
+        expect(state.containers()).toHaveLength(0)
+      }
+    }
   })
 
   it('keeps both stacks in the container when the revision is stale', async () => {
