@@ -416,7 +416,7 @@ test('completes and persists a survival End journey without progression-state se
     const hitsAfter = Number(await canvas.getAttribute('data-end-dragon-hit-count') ?? '0')
     const hitHealth = await canvas.getAttribute('data-end-dragon-hit-health')
     const current = await snapshot(page)
-    throw new Error(`dragon attack failed: ${JSON.stringify({ hitsBefore: dragonHitsBefore, hitsAfter, hitHealth, dragon: current.end.dragon, pose: current.pose, fall: current.fall })}; ${String(error)}`)
+    throw new Error(`dragon attack failed: ${JSON.stringify({ hitsBefore: dragonHitsBefore, hitsAfter, hitHealth, dragon: current.end.dragon, pose: current.pose, fall: current.fall })}; ${String(error)}`, { cause: error })
   }
   await waitForEndSimulation(
     page,
