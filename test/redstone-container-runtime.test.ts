@@ -20,6 +20,14 @@ import {
 import {
   makeGeneratedWorld,
   spawnDroppedItems,
+  DroppedItemOwnerSnapshotSchema,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+  GAMEPLAY_ENTITIES_OWNER_ID,
+  GAMEPLAY_PLAYER_OWNER_ID,
+  GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+  GAMEPLAY_VITALS_OWNER_ID,
+  GameplayEntityRosterSchema,
+  gameplayOwnerRegistrations,
   type DroppedItemSpawn,
   type GeneratedWorld,
   type MobBehaviour,
@@ -38,6 +46,12 @@ import {
   type RedstoneWorldSnapshot,
 } from '@nerima-games/mx-redstone'
 import { InMemoryStorageLayer } from '@nerima-games/mc-save'
+import { DeltaTimeSecs, EpochMillis, FixedClockLayer, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
+import { composeGame } from '@nerima-games/mc-compose'
+import { EntitySerial, makeBrewingService, makeSimFrameState, makeTimeService, makeVehicleService } from '@nerima-games/mc-sim'
+import { InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET } from '@nerima-games/mc-render'
+import { makeUiFrameState } from '@nerima-games/mx-ui'
+import { GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_STATUS_EFFECTS_OWNER_ID, GAMEPLAY_VILLAGER_TRADES_OWNER_ID, makeGameplayFrameStateForOwner } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
 import {
@@ -61,6 +75,13 @@ import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import { loadSession, loadSessionChunks, saveSession, snapshotResidentChunks } from '../apps/web/session-persistence'
 import { sessionState } from './fixtures/session-state'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
+import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
+import { makeHostServiceContext, registerHostModules } from '../apps/web/host-modules'
+import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
+import { initializeSessionWorld } from '../apps/web/session-world'
+import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
+import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
+import { gameplayOwnerInitialState } from '../apps/web/session-restoration'
 
 // Fixtures use registered built-ins and valid stack/coordinate inputs.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
@@ -465,6 +486,7 @@ describe('redstone container runtime', () => {
     })).toBe(slot !== undefined)
     expect(movedTo).toEqual(slot === undefined ? [] : [slot])
   })
+
 
   it('moves a later stack when the first one has no room', () => {
     const moves: Array<readonly [number, number]> = []
@@ -2104,6 +2126,147 @@ describe('redstone parts read their block state', () => {
       version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
       containers: [{ id: hopperId, kind: 'hopper', slots: slots.map((stack) => stack === null ? null : { ...stack, durability: null }) }],
     }))
+
+  const ownerIds = {
+    player: GAMEPLAY_PLAYER_OWNER_ID,
+    playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+    vitals: GAMEPLAY_VITALS_OWNER_ID,
+    entities: GAMEPLAY_ENTITIES_OWNER_ID,
+  }
+
+  const makeOwnedHopper = async () => {
+    const harness = await makeRuntimeHarness()
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: Schema.decodeUnknownSync(WorldIdSchema)('owned-hopper-test'),
+      owners: gameplayOwnerRegistrations(),
+      chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
+    }))
+    const owned = await Effect.runPromise(makeOwnerBackedHost({ coordinator, world: harness.world, ownerIds }))
+    const world = { ...harness.world, entities: owned.entityManager }
+    const runtime = makeRedstoneContainerRuntime({ ...harness.runtimeContext, world })
+    await placeStated(harness, centre, 'hopper', { facing: 'east', enabled: true })
+    Effect.runSync(runtime.syncRedstoneSnapshot(harness.dimensionContext))
+    return { harness, coordinator, owned, runtime }
+  }
+
+  it.each([
+    { room: 'all', existing: 0, dimension: 'overworld', remaining: 0, stored: 5 },
+    { room: 'some', existing: 62, dimension: 'overworld', remaining: 3, stored: 64 },
+    { room: 'none', existing: 64, dimension: 'overworld', remaining: 5, stored: 64 },
+    { room: 'another dimension', existing: 0, dimension: 'nether', remaining: 5, stored: 0 },
+  ] as const)('conserves owner-backed drops when the hopper has room for $room', async ({ existing, dimension, remaining, stored }) => {
+    const { harness, coordinator, owned, runtime } = await makeOwnedHopper()
+    try {
+      if (existing > 0) fillHopper(harness, [itemStack('cobblestone', existing), ...Array.from({ length: 4 }, () => itemStack('dirt', 64))])
+      Effect.runSync(owned.views.player.setDimension(dimension))
+      const [spawned] = Effect.runSync(spawnDroppedItems(owned.entityManager, [{ item: 'cobblestone', count: 5, at: overHopper }]))
+      Effect.runSync(owned.views.player.setDimension('overworld'))
+      Effect.runSync(runtime.applyHopperTransfer(harness.dimension, centre, redstoneTick))
+      const drops = Effect.runSync(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)).state.items
+      const entities = Effect.runSync(coordinator.snapshot(GAMEPLAY_ENTITIES_OWNER_ID, GameplayEntityRosterSchema)).state.entities
+      expect(drops.map(({ id }) => id)).toEqual(remaining === 0 ? [] : [spawned?.id])
+      expect(drops.reduce((sum, drop) => sum + drop.behaviour.count, 0)).toBe(remaining)
+      expect(entities.some(({ id }) => id === spawned?.id)).toBe(false)
+      const inHopper = (slotsAt(harness, hopperId) ?? []).filter((slot) => slot?.item === 'cobblestone').reduce((sum, slot) => sum + (slot?.count ?? 0), 0)
+      expect(inHopper).toBe(stored)
+      expect(inHopper - existing).toBe(5 - remaining)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('does not recreate a collected owner-backed drop in the next gameplay frame', async () => {
+    const { harness, coordinator, owned, runtime } = await makeOwnedHopper()
+    try {
+      const [spawned] = Effect.runSync(spawnDroppedItems(owned.entityManager, [{ item: 'cobblestone', count: 5, at: overHopper }]))
+      Effect.runSync(runtime.applyHopperTransfer(harness.dimension, centre, redstoneTick))
+      expect(slotsAt(harness, hopperId)?.[0]).toMatchObject({ item: 'cobblestone', count: 5 })
+      await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+        const chunkStores = { forDimension: () => harness.world.worldgenChunkStore }
+        const instances = {
+          time: yield* makeTimeService(), player: owned.stagePlayer, vehicles: yield* makeVehicleService(),
+          entities: owned.entityManager, chunkStore: harness.world.worldgenChunkStore,
+          worldWrite: makeWorldWritePortFromCoordinator(coordinator),
+          inputContext: yield* Layer.build(InputServiceLayer()),
+          redstoneContext: yield* Layer.build(RedstoneWorldRuntimeLayer),
+        }
+        const gameplayCommit = {
+          coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+          cropOwnerId: GAMEPLAY_CROPS_OWNER_ID, droppedItemsOwnerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+          entitiesOwnerId: GAMEPLAY_ENTITIES_OWNER_ID, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID,
+          statusEffectsOwnerId: GAMEPLAY_STATUS_EFFECTS_OWNER_ID, villagerTradesOwnerId: GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
+          brewingOwnerId: GAMEPLAY_BREWING_OWNER_ID, brewingService: yield* makeBrewingService(GAMEPLAY_BREWING_OWNER_ID),
+        }
+        const game = yield* composeGame(yield* registerHostModules({
+          services: makeHostServiceContext(instances), renderQuality: undefined, draw: NO_DRAW_TARGET, chunkSync: NO_CHUNK_SYNC,
+          uiFrameState: yield* makeUiFrameState, simState: yield* makeSimFrameState,
+          gameplayState: yield* makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }),
+          gameplayCommit,
+          gameplayBlockStateWorld: makeHostGameplayBlockStateWorld({ coordinator, chunkStores, dimensionIds: {
+            overworld: Schema.decodeUnknownSync(DimensionIdSchema)('overworld'), nether: Schema.decodeUnknownSync(DimensionIdSchema)('nether'), end: Schema.decodeUnknownSync(DimensionIdSchema)('end'),
+          } }),
+          isActiveDimension: () => true, poweredRails: new Set(), leverKeyOf: (lever) => JSON.stringify(lever),
+          getMountedVehicleId: () => undefined, setMountedVehicleId: () => {}, getVehicleControls: () => ({ throttle: 0, steering: 0 }),
+          multiplayer: undefined, sendPortalUseCommand: () => false, isCreativeMode: false,
+        }))
+        yield* Effect.provide(game.runFrame(DeltaTimeSecs(0.05)), FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }))
+      })))
+      const drops = Effect.runSync(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)).state.items
+      expect(drops.some(({ id }) => id === spawned?.id)).toBe(false)
+      expect(slotsAt(harness, hopperId)?.[0]).toMatchObject({ item: 'cobblestone', count: 5 })
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('preserves the item total when a partial hopper pickup is saved and reloaded', async () => {
+    const { harness, coordinator, owned, runtime } = await makeOwnedHopper()
+    try {
+      fillHopper(harness, [itemStack('cobblestone', 62), ...Array.from({ length: 4 }, () => itemStack('dirt', 64))])
+      Effect.runSync(spawnDroppedItems(owned.entityManager, [{ item: 'cobblestone', count: 5, at: overHopper }]))
+      Effect.runSync(runtime.applyHopperTransfer(harness.dimension, centre, redstoneTick))
+      const sessionWorld = Result.getOrThrow(await initializeSessionWorld({
+        loadedSession: Option.none(), initialDimension: 'overworld', worldSeed: 1,
+        locateNewWorldSpawn: async () => ({ x: BlockAxis(0), z: BlockAxis(0) }), loadSavedChunks: async () => {},
+        makeWorld: async () => ({}), restoreEntities: () => {}, snapshotEntities: () => ({ entities: [], nextSerial: EntitySerial(0) }),
+        droppedItemLifetime: createDroppedItemLifetimeTracker(), droppedItemMetadata: new Map(),
+        droppedItemMetadataKey: (dimension, id) => `${dimension}:${id}`, droppedItemMetadataFromBehaviour: () => ({}),
+      }))
+      const ownedState = Effect.runSync(snapshotOwnedSessionState(coordinator, ownerIds, sessionWorld.snapshotEntityRosters))
+      const containerStorage = Effect.runSync(harness.world.inventory.containerStorageSnapshot)
+      const loaded = await Effect.runPromise(Effect.gen(function* () {
+        yield* saveSession({ sessionId: 'owned-hopper', revision: 'r1', metadata: { name: 'owned-hopper', mode: 'survival', difficulty: 'normal' },
+          state: { ...sessionState(1), ...ownedState, containerStorage }, chunks: [] })
+        return Option.getOrThrow(yield* loadSession('owned-hopper'))
+      }).pipe(Effect.provide(InMemoryStorageLayer)))
+      const restored = Result.getOrThrow(await initializeSessionWorld({
+        loadedSession: Option.some(loaded), initialDimension: 'overworld', worldSeed: 1,
+        locateNewWorldSpawn: async () => ({ x: BlockAxis(0), z: BlockAxis(0) }), loadSavedChunks: async () => {},
+        makeWorld: ({ seed, chunkSource, dimension }) => Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ seed, chunkSource, dimension, spawnX: 8, spawnZ: 8 })),
+        restoreEntities: (world, roster) => { Effect.runSync(world.entities.restore(roster as Parameters<typeof world.entities.restore>[0])) },
+        snapshotEntities: (world) => Effect.runSync(world.entities.snapshot),
+        droppedItemLifetime: createDroppedItemLifetimeTracker(), droppedItemMetadata: new Map(),
+        droppedItemMetadataKey: (dimension, id) => `${dimension}:${id}`, droppedItemMetadataFromBehaviour: () => ({}),
+      }))
+      const generated = restored.world
+      const initial = Result.getOrThrow(gameplayOwnerInitialState(loaded.state, {
+        pose: Effect.runSync(generated.player.pose), dimension: 'overworld',
+        storage: Effect.runSync(generated.inventory.storageSnapshot), vitals: Effect.runSync(generated.vitals.snapshot),
+      }, restored.entities))
+      const reopenedCoordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+        world: Schema.decodeUnknownSync(WorldIdSchema)('reopened-hopper-test'),
+        owners: Result.getOrThrow(gameplayOwnerRegistrations(initial)),
+      }))
+      Effect.runSync(generated.inventory.restoreContainerStorage(loaded.state.containerStorage))
+      const stored = (Effect.runSync(generated.inventory.containerSnapshot(hopperId))?.slots ?? []).filter((slot) => slot?.item === 'cobblestone').reduce((sum, slot) => sum + (slot?.count ?? 0), 0)
+      const restoredDrops = Effect.runSync(reopenedCoordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)).state.items
+      expect(stored).toBe(64)
+      expect(restoredDrops).toMatchObject([{ behaviour: { item: 'cobblestone', count: 3 } }])
+      expect(stored + restoredDrops.reduce((sum, drop) => sum + drop.behaviour.count, 0)).toBe(67)
+    } finally {
+      await harness.close()
+    }
+  })
 
   it('takes the item dropped on a sideways hopper and passes it on', async () => {
     const harness = await makeRuntimeHarness()
