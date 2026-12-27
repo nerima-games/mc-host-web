@@ -784,7 +784,7 @@ export const makeRedstoneContainerRuntime = (
         },
       },
       {
-        // Java Edition pistons cannot move blocks with stored container state.
+        // Keep container blocks in place; Java Edition drops pushed shulker boxes as items.
         pistonImmovable: (block) => {
           const id = BlockId(Number(block))
           return Result.map(capabilityOfBlockId(id, 'pistonImmovable'), (immovable) => immovable
