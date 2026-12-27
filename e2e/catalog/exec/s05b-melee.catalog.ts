@@ -24,7 +24,7 @@ const ENCHANTMENTS = [
 ]
 type Enchantment = (typeof ENCHANTMENTS)[number]
 
-const UNDEAD = new Set(['zombie', 'skeleton', 'zombified_piglin', 'wither_skeleton', 'drowned', 'husk', 'stray', 'phantom'])
+const UNDEAD = new Set(['zombie', 'zombie_villager', 'skeleton', 'zombified_piglin', 'wither_skeleton', 'drowned', 'husk', 'stray', 'phantom'])
 const ARTHROPODS = new Set(['spider', 'cave_spider', 'silverfish', 'endermite', 'bee'])
 
 /** Java Edition's damage of one full-strength hit on a mob without armour. */
@@ -47,8 +47,9 @@ const HOTBAR_SLOTS = 9
 const PLAYER_Z = 3.5
 type Room = { readonly southWall: number; readonly mobZ: number }
 const CELL: Room = { southWall: 7, mobZ: 5.5 }
-/** A bat flees to the far wall, which has to stay within reach. */
-const BAT_CELL: Room = { southWall: 6, mobZ: 5.5 }
+/** A blow throws a mob back 2.4 blocks. These do not walk up again, so the wall has to stop them within reach. */
+const STAYS_AWAY = new Set(['bat', 'chicken', 'bee', 'blaze', 'enderman', 'skeleton', 'witch'])
+const SHALLOW_CELL: Room = { southWall: 6, mobZ: 5.5 }
 /** A creeper that starts within reach explodes before the first swing lands, so it has to walk up. */
 const CORRIDOR: Room = { southWall: 13, mobZ: 11.38 }
 /** A creeper steps an eighth of a block until it is this near, then lights its fuse. From 11.38 it stops at 2.88, in reach. */
@@ -126,12 +127,13 @@ for (const kind of MOB_KINDS) {
     const name = enchantment === undefined ? 'no enchantment' : `${enchantment.id} ${String(enchantment.level)}`
     test(`t3/X-05 ${kind} hit by every weapon with ${name}`, { tag: '@catalog:t3/X-05' }, async ({ page }) => {
       test.skip(NEVER_SPAWNED.has(kind), 'not checked: the game never spawns this kind, so it is not a mob that appears')
-      // A creeper is gone before a second weapon has recovered, so each weapon meets a new one. The first swing has full strength.
       const creeper = kind === 'creeper'
-      const perScene = creeper ? 1 : HOTBAR_SLOTS - 1
+      // A creeper is gone before a second weapon has recovered, and a bee dies after its sting, so each weapon meets a new one.
+      // The first swing has full strength.
+      const perScene = creeper || kind === 'bee' ? 1 : HOTBAR_SLOTS - 1
       for (let first = 0; first < WEAPONS.length; first += perScene) {
         const weapons = WEAPONS.slice(first, first + perScene)
-        await open(page, kind, creeper ? CORRIDOR : kind === 'bat' ? BAT_CELL : CELL, weapons, enchantment)
+        await open(page, kind, creeper ? CORRIDOR : STAYS_AWAY.has(kind) ? SHALLOW_CELL : CELL, weapons, enchantment)
         for (const [slot, weapon] of weapons.entries()) {
           const expected = expectedDamage(kind, weapon, enchantment)
           expect.soft(await hit(page, slot, kind), weapon[0]).toBeCloseTo(expected, 3)
