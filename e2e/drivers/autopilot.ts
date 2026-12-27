@@ -10,16 +10,15 @@ import {
 
 import { strikeDragon } from './exec/dragon'
 import { useEndPortalBlock } from './exec/end-portal'
-import { fendOff } from './exec/fend-off'
 import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useItem, wait, walk, type Acted } from './exec/world'
 
-const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>, leaveDrops: boolean): Promise<AutopilotOutcome> => {
+const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>): Promise<AutopilotOutcome> => {
   switch (intent._tag) {
     case 'Walk': return walk(page, intent)
     case 'Look': return look(page, intent)
-    case 'Break': return breakBlock(page, intent, leaveDrops)
+    case 'Break': return breakBlock(page, intent)
     case 'Place': return place(page, intent)
     case 'UseBlock': return useEndPortalBlock(page, intent)
     case 'Attack': return intent.target === 'ender-dragon' ? strikeDragon(page, intent.target) : attack(page, intent)
@@ -30,19 +29,14 @@ const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>, 
   }
 }
 
-const execute = async (page: Page, intent: AutopilotIntent, leaveDrops: boolean): Promise<Acted> =>
-  intent._tag === 'UseItem' ? useItem(page) : { outcome: await act(page, intent, leaveDrops) }
+const execute = async (page: Page, intent: AutopilotIntent): Promise<Acted> =>
+  intent._tag === 'UseItem' ? useItem(page) : { outcome: await act(page, intent) }
 
 export type AutopilotRun =
   | { readonly finished: true; readonly intents: ReadonlyArray<string> }
   | { readonly finished: false; readonly intents: ReadonlyArray<string>; readonly reason: string }
 
-export type AutopilotLimits = Readonly<{
-  maxIntents: number
-  timeoutMs: number
-  /** Fights mobs that come near between two intents, and leaves what it digs away lying to be done sooner. */
-  buildsAtNight?: boolean
-}>
+export type AutopilotLimits = Readonly<{ maxIntents: number; timeoutMs: number }>
 
 /** Observe, decide, act until the autopilot finishes, gives up, or a limit is reached. */
 export const runAutopilot = async (
@@ -57,10 +51,6 @@ export const runAutopilot = async (
   // Every pass either returns or appends an intent, so `maxIntents` bounds the loop. The limits
   // are checked after deciding, so a goal reached by the last intent still counts.
   for (;;) {
-    // The autopilot still counts on the item it selected last.
-    if (limits.buildsAtNight === true && await fendOff(page) && memory.selected !== undefined) {
-      await select(page, { _tag: 'Select', location: memory.selected })
-    }
     const seen = acted?.seen ?? await autopilotObservation(page)
     const decision = decideAutopilot(memory, seen, acted?.outcome)
     if (decision._tag === 'Finished') return { finished: true, intents }
@@ -72,6 +62,6 @@ export const runAutopilot = async (
     if (Date.now() >= deadline) return { finished: false, intents, reason: 'deadline' }
     memory = decision.memory
     intents.push(decision.intent._tag)
-    acted = await execute(page, decision.intent, limits.buildsAtNight === true)
+    acted = await execute(page, decision.intent)
   }
 }

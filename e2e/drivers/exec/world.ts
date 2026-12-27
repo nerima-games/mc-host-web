@@ -15,7 +15,7 @@ const BREAK_TIMEOUT_MS = 30_000
 const EFFECT_TIMEOUT_MS = 10_000
 const PICKUP_TIMEOUT_MS = 5_000
 
-const shows = ({ blocks }: AutopilotObservation, position: Point): boolean =>
+export const shows = ({ blocks }: AutopilotObservation, position: Point): boolean =>
   blocks.some(({ position: seen }) => seen.x === position.x && seen.y === position.y && seen.z === position.z)
 
 const blockAt = async (page: Page, position: Point): Promise<boolean> => shows(await autopilotObservation(page), position)
@@ -94,7 +94,7 @@ export const look = async (page: Page, intent: Intent<'Look'>): Promise<Autopilo
 }
 
 /** Digs whatever is under the crosshair until `done`. One press breaks one block, so each block takes a press of its own. */
-const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): Promise<boolean> => {
+export const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): Promise<boolean> => {
   let digging = targeted(await autopilotObservation(page))
   await page.mouse.down()
   const finished = await eventually(page, async () => {
@@ -123,8 +123,7 @@ const stanceOf = async (page: Page): Promise<Point> => {
   return here
 }
 
-/** The walk to the drop and back takes seconds, so `leaveDrop` is for a block dug only to clear its place. */
-export const breakBlock = async (page: Page, intent: Intent<'Break'>, leaveDrop: boolean): Promise<AutopilotOutcome> => {
+export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<AutopilotOutcome> => {
   const centre = centreOf(intent.target)
   await ensurePointerLock(page)
   if (!(await approach(page, centre, BLOCK_REACH))) return { _tag: 'Failed', reason: 'OutOfReach' }
@@ -140,7 +139,6 @@ export const breakBlock = async (page: Page, intent: Intent<'Break'>, leaveDrop:
   const held = totalItems(await autopilotObservation(page))
   const stance = await stanceOf(page)
   if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { _tag: 'TimedOut' }
-  if (leaveDrop) return { _tag: 'Completed' }
   await collect(page, centre, held)
   // What the autopilot uses next can be out of its sight from where the drop lay, or even 0.2 blocks off its stance.
   if (await walkTo(page, stance)) await settleAt(page, stance)
