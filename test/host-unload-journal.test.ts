@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context, Deferred, Effect } from 'effect'
-import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
+import { makeInMemoryStorage, StorageError, StoragePort } from '@nerima-games/mc-save'
 
 import { createChunkArchive } from '../apps/web/chunk-archive'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
@@ -8,7 +8,7 @@ import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoi
 import { chunk, sessionState } from './fixtures/session-state'
 import { journalSnapshot } from './fixtures/journal-snapshot'
 
-const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boolean; readonly worldLockHeld?: boolean; readonly duringCommit?: () => void } = {}) => {
+const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boolean; readonly worldLockHeld?: boolean; readonly duringCommit?: () => void; readonly failCommit?: boolean } = {}) => {
   const state = sessionState(1)
   const values = new Map<string, string>()
   const setItem = vi.fn((key: string, value: string) => { values.set(key, value) })
@@ -34,7 +34,9 @@ const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boo
     sessionMetadata: () => ({ name: 'World', mode: 'survival', difficulty: 'normal' }),
     storageContext: Context.make(StoragePort, {
       ...storage,
-      commitBatch: (mutations) => storage.commitBatch(mutations).pipe(Effect.tap(() => Effect.sync(() => options.duringCommit?.()))),
+      commitBatch: (mutations) => options.failCommit === true
+        ? Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'test failure' }))
+        : storage.commitBatch(mutations).pipe(Effect.tap(() => Effect.sync(() => options.duringCommit?.()))),
     }),
     runStorage: Effect.runPromise,
     baseRevision: undefined,
@@ -90,6 +92,24 @@ describe('host unload journal', () => {
     full.save.startJournal()
     full.setItem.mockImplementation(() => { throw new Error('quota') })
     expect(full.save.writeJournal()).toBe('failed')
+  })
+
+  it('does not write after exporting a checkpoint before the first successful save', async () => {
+    const checkpoint = fixture({ checkpoint: true })
+    checkpoint.save.startJournal()
+    await checkpoint.save.capture()
+    expect(checkpoint.save.writeJournal()).toBe('failed')
+    expect(checkpoint.setItem).not.toHaveBeenCalled()
+    await checkpoint.save.requestSave()
+    expect(checkpoint.save.writeJournal()).toBe('written')
+  })
+
+  it('does not write after a checkpoint save fails', async () => {
+    const checkpoint = fixture({ checkpoint: true, failCommit: true })
+    checkpoint.save.startJournal()
+    await expect(checkpoint.save.requestSave()).rejects.toBeDefined()
+    expect(checkpoint.save.writeJournal()).toBe('failed')
+    expect(checkpoint.setItem).not.toHaveBeenCalled()
   })
 
   it('does not write for a crashed, superseded, or memory page', () => {

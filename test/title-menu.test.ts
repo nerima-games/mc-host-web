@@ -251,6 +251,14 @@ describe('title menu boot', () => {
     vi.clearAllMocks()
   })
 
+  it('does not enumerate persistent journals when using memory storage', async () => {
+    const state = makeTitleMenuContext()
+    const journalKeys = vi.fn(() => 0)
+    Object.defineProperty(state.window.localStorage, 'length', { get: journalKeys })
+    await bootTitleMenu({ ...state.context, storage: { kind: 'memory' } })
+    expect(journalKeys).not.toHaveBeenCalled()
+  })
+
   it('populates saved worlds and joins one through the title form', async () => {
     const state = makeTitleMenuContext()
 

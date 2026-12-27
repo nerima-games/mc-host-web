@@ -147,6 +147,19 @@ describe('host startup errors', () => {
     expect(session.stop).toHaveBeenCalledTimes(1)
   })
 
+  it('discards the journal before a crashed session stops when quitting without saving', async () => {
+    const { startup, assign } = makeStartup()
+    const session = hooks(async () => { throw new Error('quota') })
+    session.stop.mockImplementation(() => { expect(session.discardJournal).toHaveBeenCalledOnce() })
+    startup.attachSession(session)
+    startup.crash('unexpected')
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed' })))
+    views.quit?.callbacks.quitWithoutSaving()
+    expect(session.discardJournal).toHaveBeenCalledOnce()
+    expect(session.stop).toHaveBeenCalledOnce()
+    expect(assign).toHaveBeenCalledExactlyOnceWith('./')
+  })
+
   it('leaves for the title after a crash only once the save has finished', async () => {
     const { startup, assign } = makeStartup()
     let finish = (): void => {}
