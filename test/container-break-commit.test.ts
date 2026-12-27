@@ -115,4 +115,20 @@ describe('container destruction commits', () => {
       .toEqual({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('chest')) })
     expect(state.dirty()).toBe(0)
   })
+
+  it('spills contents for a block write built from a snapshot', async () => {
+    const state = await setup('chest', 27)
+    const batch = await state.batch('air')
+    await Effect.runPromise(state.coordinator.commitFromSnapshot(
+      GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+      DroppedItemOwnerSnapshotSchema,
+      (snapshot) => Effect.succeed({
+        expectedRevision: snapshot.revision,
+        expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+        changes: [], blockWrite: batch,
+      }),
+    ))
+    expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['apple', 2], ['cobblestone', 3]])
+    expect(state.containers()).toHaveLength(0)
+  })
 })
