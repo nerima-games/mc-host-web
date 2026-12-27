@@ -177,6 +177,17 @@ const expectPlaced = async (page: Page, sizes: ReadonlyArray<Size>): Promise<voi
   for (const size of sizes) {
     await page.setViewportSize(size)
     expect.soft(await noticeFaults(page), `${String(size.width)}x${String(size.height)}, guide open`).toEqual([])
+    const guideRows = page.locator('[data-mx-ui="S05"] [role="checkbox"]')
+    expect.soft(await guideRows.count(), `${String(size.width)}x${String(size.height)}, guide rows`).toBe(5)
+    const clippedRows = await guideRows.evaluateAll((rows) => rows.filter((row) => {
+      const guide = row.closest('[data-mx-ui="S05"]')
+      if (guide === null) return true
+      const bounds = row.getBoundingClientRect()
+      const frame = guide.getBoundingClientRect()
+      return bounds.left < frame.left || bounds.right > frame.right || bounds.top < frame.top || bounds.bottom > frame.bottom
+        || bounds.right > window.innerWidth || bounds.bottom > window.innerHeight
+    }).map((row) => row.getAttribute('data-testid')))
+    expect.soft(clippedRows, `${String(size.width)}x${String(size.height)}, clipped guide rows`).toEqual([])
   }
   await page.setViewportSize({ width: 1440, height: 900 })
   await reloadWithCompletedOnboarding(page)
