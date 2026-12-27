@@ -91,6 +91,7 @@ export type PlayerUiRuntimeHarness = {
     readonly sendInventoryCommand: Mock
     readonly requestCrafting: Mock
     readonly writeBlocks: Mock<HarnessContext['writeBlocks']>
+    readonly settleNetherPortals: Mock<HarnessContext['settleNetherPortals']>
   }
   readonly addPlayerStack: (slot: number, item: Parameters<typeof itemStack>[0], count: number) => void
   readonly makeSlot: (region: 'hotbar' | 'main' | 'crafting-grid' | 'armour' | 'offhand', index: number) => FakeElement
@@ -265,6 +266,7 @@ export const createPlayerUiRuntimeHarness = (
   const requestCrafting = vi.fn()
   const writeBlocks = vi.fn<HarnessContext['writeBlocks']>(() =>
     state.worldWriteFailure === undefined ? Effect.void : Effect.fail(state.worldWriteFailure))
+  const settleNetherPortals = vi.fn<HarnessContext['settleNetherPortals']>(() => Effect.void)
   const audio: HarnessContext['audio'] = { play: vi.fn() }
   const playerPose = {
     feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
@@ -334,6 +336,7 @@ export const createPlayerUiRuntimeHarness = (
     getEntitiesForExplosion: () => [],
     setBlockEffect: () => Effect.succeed(undefined),
     writeBlocks,
+    settleNetherPortals,
     resolveExplosionEffects: vi.fn(),
     getActiveSeed: () => 0,
     endPortalFrames: new Map(),
@@ -503,7 +506,7 @@ export const createPlayerUiRuntimeHarness = (
     runtime,
     elements: { body, document, inventoryParent, touchControlsParent, swimmingHud, canvas, requestedFrames },
     views: { inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, renderHud },
-    calls: { sendFacilityCommand, sendInventoryCommand, requestCrafting, writeBlocks },
+    calls: { sendFacilityCommand, sendInventoryCommand, requestCrafting, writeBlocks, settleNetherPortals },
     addPlayerStack,
     makeSlot,
     makeChestSlot,

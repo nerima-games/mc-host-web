@@ -153,6 +153,7 @@ describe('player inventory runtime', () => {
       getEntitiesForExplosion: () => [],
       setBlockEffect: () => Effect.succeed(undefined),
       writeBlocks: () => Effect.succeed(undefined),
+      settleNetherPortals: () => Effect.void,
       resolveExplosionEffects: vi.fn(),
       getActiveSeed: () => 0,
       endPortalFrames: new Map(),

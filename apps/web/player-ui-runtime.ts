@@ -91,6 +91,7 @@ import {
   type FishingSession,
   type Damage as PlayerDamage,
   type drainEndPortalTravels,
+  type PortalSettlementFailure,
   type ValidatedStatusEffectState,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -202,6 +203,7 @@ type WorldExplosionFailure =
   | ExplosionValidationFailure
   | BlockRegistryResolutionFailure
   | WorldWriteFailure
+  | PortalSettlementFailure
   | OwnerBackedPlayerSyncError
 
 // The kernel vocabulary always registers 'air', so the registry lookup cannot be empty.
@@ -333,6 +335,11 @@ export type PlayerUiRuntimeContext = {
     dimension: Dimension,
     edits: ReadonlyArray<WorldWriteBlockEdit>,
   ) => Effect.Effect<void, WorldWriteFailure>
+  /** Extinguishes the nether portals that lost a block at `removed`. Runs after the write that removed them. */
+  readonly settleNetherPortals: (
+    dimension: Dimension,
+    removed: ReadonlyArray<BlockPosition>,
+  ) => Effect.Effect<void, PortalSettlementFailure>
   readonly resolveExplosionEffects: (effects: ExplosionPlan['entityEffects']) => void
   readonly getActiveSeed: () => number
   readonly endPortalFrames: Map<string, PersistedEndPortalFrameState>
@@ -1816,10 +1823,9 @@ export const createPlayerUiRuntime = (
     })
     const explosion = Effect.gen(function* () {
       const { plan, destroyed } = yield* Effect.fromResult(planned)
-      yield* writeCells(
-        yield* context.getPlayerDimension(),
-        destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })),
-      )
+      const dimension = yield* context.getPlayerDimension()
+      yield* writeCells(dimension, destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })))
+      const settled = yield* Effect.result(context.settleNetherPortals(dimension, destroyed))
       context.resolveExplosionEffects(plan.entityEffects)
       const playerPosition = (yield* context.getPlayerPose()).feetPosition
       const playerDistance = Math.hypot(
@@ -1835,6 +1841,7 @@ export const createPlayerUiRuntime = (
         })
       }
       context.markSessionDirty()
+      yield* Effect.fromResult(settled)
     })
     return Effect.runSync(Effect.result(explosion))
   }
