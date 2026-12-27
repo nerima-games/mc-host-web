@@ -368,6 +368,7 @@ test('completes and persists a survival End journey without progression-state se
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
   const clickDragon = combatClick(page, canvas)
 
+  await clickDragon() // The first call focuses the canvas and records its center; it does not attack.
   await callQa(page, 'gameplay.targetEndDragon')
   await clickDragon()
   await expect.poll(async () => (await snapshot(page)).end.dragon.health).toBeLessThan(200)
