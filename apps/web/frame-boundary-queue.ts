@@ -1,4 +1,4 @@
-import { Deferred, Effect, Semaphore } from 'effect'
+import { Deferred, Effect, Semaphore, type Option } from 'effect'
 
 /**
  * World writes from outside the frame fiber (DOM handlers, timers, QA hooks),
@@ -72,6 +72,7 @@ export type FrameBoundary<E> = Readonly<{
    * for it, because the frame already holds the lock.
    */
   outsideFrame: <A, WorkError, R>(work: Effect.Effect<A, WorkError, R>) => Effect.Effect<A, WorkError, R>
+  outsideFrameIfIdle: <A, WorkError, R>(work: Effect.Effect<A, WorkError, R>) => Effect.Effect<Option.Option<A>, WorkError, R>
   /**
    * Queues `work` and resumes with its outcome once a drain has run it. The
    * queued write itself always succeeds, so a failing `work` fails this
@@ -123,6 +124,7 @@ export const makeFrameBoundary = <E>(): Effect.Effect<FrameBoundary<E>> =>
         : body))),
       drainOutsideFrame: Semaphore.withPermit(lock, drain),
       outsideFrame: (work) => Semaphore.withPermit(lock, work),
+      outsideFrameIfIdle: (work) => lock.withPermitsIfAvailable(1)(work),
       atFrameBoundary,
       close,
       isClosed: () => closed,
