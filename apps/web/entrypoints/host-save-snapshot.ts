@@ -86,6 +86,7 @@ export const createHostSessionSave = (context: {
   let ended = false
   let pageHidden = false
   let pending = false
+  let checkpointAwaitingSave = context.loadedSession && context.baseRevision === undefined
   const follows = new Set<string | null>(context.baseRevision === undefined
     ? context.loadedSession ? [] : [null]
     : [context.baseRevision])
@@ -121,6 +122,7 @@ export const createHostSessionSave = (context: {
     )),
     publish: async ({ state }, captured) => {
       const revision = await publish(state.state, captured, state.revision)
+      checkpointAwaitingSave = false
       follows.clear()
       follows.add(revision)
       if (context.journalPersistent && context.worldLockHeld()) removeSupersededJournal(context.journalStorage, context.sessionId, revision)
@@ -137,7 +139,7 @@ export const createHostSessionSave = (context: {
   const allowed = (): boolean => ready && !ended && !pageHidden && context.journalEnabled() && !context.superseded()
   const write = Effect.suspend(() => {
     if (!allowed()) return Effect.succeed('ignored' as const)
-    if (follows.size === 0) return Effect.succeed('failed' as const)
+    if (checkpointAwaitingSave || follows.size === 0) return Effect.succeed('failed' as const)
     return Effect.gen(function* () {
       const state = yield* snapshotHostSession(context.snapshot())
       const residents = yield* Effect.forEach(context.dimensionContexts(), (dimension) =>

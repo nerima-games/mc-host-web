@@ -8,7 +8,7 @@ import { createHostSaveState, createHostSessionSave } from '../apps/web/entrypoi
 import { chunk, sessionState } from './fixtures/session-state'
 import { journalSnapshot } from './fixtures/journal-snapshot'
 
-const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boolean; readonly worldLockHeld?: boolean; readonly duringCommit?: () => void; readonly failCommit?: boolean } = {}) => {
+const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boolean; readonly worldLockHeld?: boolean; readonly duringCommit?: () => void; readonly beforeCommit?: () => Promise<void>; readonly failCommit?: boolean } = {}) => {
   const state = sessionState(1)
   const values = new Map<string, string>()
   const setItem = vi.fn((key: string, value: string) => { values.set(key, value) })
@@ -36,7 +36,10 @@ const fixture = (options: { readonly checkpoint?: boolean; readonly memory?: boo
       ...storage,
       commitBatch: (mutations) => options.failCommit === true
         ? Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'test failure' }))
-        : storage.commitBatch(mutations).pipe(Effect.tap(() => Effect.sync(() => options.duringCommit?.()))),
+        : Effect.promise(() => options.beforeCommit?.() ?? Promise.resolve()).pipe(
+          Effect.andThen(storage.commitBatch(mutations)),
+          Effect.tap(() => Effect.sync(() => options.duringCommit?.())),
+        ),
     }),
     runStorage: Effect.runPromise,
     baseRevision: undefined,
@@ -104,12 +107,42 @@ describe('host unload journal', () => {
     expect(checkpoint.save.writeJournal()).toBe('written')
   })
 
+  it('does not write while the first checkpoint save is in flight', async () => {
+    let entered = () => {}
+    let release = () => {}
+    const started = new Promise<void>((resolve) => { entered = resolve })
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const checkpoint = fixture({ checkpoint: true, beforeCommit: async () => { entered(); await blocked } })
+    checkpoint.save.startJournal()
+    const saving = checkpoint.save.requestSave()
+    await started
+    try {
+      expect(checkpoint.save.writeJournal()).toBe('failed')
+      expect(checkpoint.setItem).not.toHaveBeenCalled()
+    } finally {
+      release()
+      await saving
+    }
+    expect(checkpoint.save.writeJournal()).toBe('written')
+  })
+
   it('does not write after a checkpoint save fails', async () => {
     const checkpoint = fixture({ checkpoint: true, failCommit: true })
     checkpoint.save.startJournal()
     await expect(checkpoint.save.requestSave()).rejects.toBeDefined()
     expect(checkpoint.save.writeJournal()).toBe('failed')
     expect(checkpoint.setItem).not.toHaveBeenCalled()
+  })
+
+  it('does not recreate a discarded journal on pagehide', () => {
+    const { save, values, setItem } = fixture()
+    save.startJournal()
+    expect(save.writeJournal()).toBe('written')
+    save.discardJournal()
+    expect(values.size).toBe(0)
+    save.pagehide()
+    expect(setItem).toHaveBeenCalledOnce()
+    expect(values.size).toBe(0)
   })
 
   it('does not write for a crashed, superseded, or memory page', () => {
