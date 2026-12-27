@@ -86,7 +86,7 @@ const makeDocument = (attributes: Map<string, string>): Document => ({
 
 type HarnessOptions = Readonly<{
   useTriggered?: boolean
-  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'wheat_seeds' | 'nether_wart' | 'bread' | 'bone_meal' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs' | 'wither_skeleton_skull'
+  selectedItem?: 'eye_of_ender' | 'ender_pearl' | 'fishing_rod' | 'stone' | 'flint_and_steel' | 'wooden_hoe' | 'potato' | 'wheat_seeds' | 'nether_wart' | 'bread' | 'bone_meal' | 'blaze_powder' | 'potion_of_poison' | 'wooden_sword' | 'iron_sword' | 'bucket' | 'water_bucket' | 'piston' | 'sticky_piston' | 'repeater' | 'comparator' | 'observer' | 'dispenser' | 'dropper' | 'hopper' | 'door' | 'oak_stairs' | 'purpur_stairs' | 'wither_skeleton_skull' | 'oak_boat' | 'minecart'
   /** Durability points already worn off the selected item before the frame. */
   selectedItemWear?: number
   /** A zombie one block and a half in front of the player, at full health. */
@@ -1194,6 +1194,83 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each(['oak_boat', 'minecart'] as const)('opens a furnace instead of placing a held %s', async (selectedItem) => {
+    await withHarness({ useTriggered: true, selectedItem }, (harness) => {
+      const feet = Effect.runSync(harness.world.player.pose).feetPosition
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(
+        blockPosition(0, Math.floor(feet.y + 1.62), -1),
+        Option.getOrThrow(blockIdOf('furnace')),
+      ))
+
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+
+      expect(opened).toEqual([[true, 'furnace']])
+      expect(Effect.runSync(harness.world.inventory.snapshot).slots[0]?.item).toBe(selectedItem)
+    })
+  })
+
+  it.each([
+    { item: 'minecart', block: 'rail', sneak: false, expectedY: 54 },
+    { item: 'oak_boat', block: 'furnace', sneak: true, expectedY: 55 },
+  ] as const)('places $item while targeting $block with sneak=$sneak', async ({ item, block, sneak, expectedY }) => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(55), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf(block)),
+    }
+    await withHarness({ useTriggered: true, selectedItem: item, targetedBlock: target }, (harness) => {
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
+      const vehicleService = Effect.runSync(makeVehicleService())
+      const services = { ...harness.context.services, vehicleService }
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: { ...harness.frame, held: (action) => action === 'sneak' && sneak ? 1 : 0 },
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      const vehicles = Effect.runSync(vehicleService.vehicles)
+      expect(vehicles).toHaveLength(1)
+      expect(vehicles[0]).toMatchObject({ type: item === 'minecart' ? 'minecart' : 'boat', position: { x: 0.5, y: expectedY, z: -0.5 } })
+    })
+  })
+
+  it.each((['oak_boat', 'minecart'] as const).flatMap((selectedItem) =>
+    (['door', 'door_open', 'repeater', 'stone_button'] as const).map((block) => ({ selectedItem, block })),
+  ))('sends vehicle use in multiplayer when $selectedItem targets $block', async ({ selectedItem, block }) => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(55), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf(block)),
+    }
+    await withHarness({ useTriggered: true, selectedItem, targetedBlock: target }, (harness) => {
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
+      harness.context.h5a.state.multiplayerHandshakeComplete.set(true)
+      const sendEntityCommand = vi.fn()
+      const h5a = { ...harness.context.h5a, multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']> }
+      const services = { ...harness.context.services, multiplayerClient: { ...harness.context.services.multiplayerClient, sendEntityCommand } }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(sendEntityCommand).toHaveBeenCalledWith({ _tag: 'VehicleUseCommand' })
+    })
+  })
+
   it('records the targeted brewing stand before opening it', async () => {
     const target = {
       position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),
@@ -1448,9 +1525,13 @@ describe('tick post-frame gameplay processing', () => {
   it.each([
     { block: 'repeater' as const, changed: { delay: 2 } },
     { block: 'comparator' as const, changed: { mode: 'subtract' } },
-  ].flatMap((part) => (['stone', 'flint_and_steel', undefined] as const).map((selectedItem) => ({ ...part, selectedItem }))))(
+  ].flatMap((part) => (['stone', 'flint_and_steel', 'oak_boat', 'minecart', undefined] as const).map((selectedItem) => ({ ...part, selectedItem }))))(
     'clicking a $block while holding $selectedItem changes its state, places nothing and resyncs the circuit', async ({ block, changed, selectedItem }) => {
-    await withHarness({ useTriggered: true, ...(selectedItem === undefined ? {} : { selectedItem }) }, async (harness) => {
+    await withHarness({ useTriggered: true, ...(selectedItem === undefined ? {} : { selectedItem }), targetedBlock: {
+      position: position(PositionAxis(0), PositionAxis(65), PositionAxis(-2)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(65), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf(block)),
+    } }, async (harness) => {
       const target = blockPosition(0, 65, -2)
       aimAtSupport(harness, target, block)
 
@@ -1473,8 +1554,12 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
-  it.each(['stone', 'flint_and_steel', undefined] as const)('asks for the aimed lever while holding %s', async (selectedItem) => {
-    await withHarness({ useTriggered: true, ...(selectedItem === undefined ? {} : { selectedItem }) }, async (harness) => {
+  it.each(['stone', 'flint_and_steel', 'oak_boat', 'minecart', undefined] as const)('asks for the aimed lever while holding %s', async (selectedItem) => {
+    await withHarness({ useTriggered: true, ...(selectedItem === undefined ? {} : { selectedItem }), targetedBlock: {
+      position: position(PositionAxis(0), PositionAxis(65), PositionAxis(-2)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(65), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf('lever')),
+    } }, async (harness) => {
       const target = blockPosition(0, 65, -2)
       aimAtSupport(harness, target, 'lever')
 
@@ -1483,6 +1568,26 @@ describe('tick post-frame gameplay processing', () => {
       expect([...harness.context.services.pendingBlockUses.values()]).toEqual([{ dimension: 'overworld', position: target }])
       expect(harness.context.services.pendingBlockPlacements.size).toBe(0)
       expect(harness.context.services.pendingItemUses.size).toBe(0)
+    })
+  })
+
+  it.each(['oak_boat', 'minecart'] as const)('presses the aimed button while holding %s', async (selectedItem) => {
+    const target = blockPosition(0, 65, -2)
+    await withHarness({ useTriggered: true, selectedItem, targetedBlock: {
+      position: position(PositionAxis(0), PositionAxis(65), PositionAxis(-2)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(65), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf('stone_button')),
+    } }, (harness) => {
+      aimAtSupport(harness, target, 'stone_button')
+      const pressButton = vi.fn(() => Effect.void)
+      const redstoneRuntime = { ...harness.context.services.redstoneRuntime, pressButton }
+      runTickPostFrameGameplay({ ...harness.context, services: { ...harness.context.services, redstoneRuntime } }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: harness.postFrame,
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(pressButton).toHaveBeenCalledWith('overworld', target)
     })
   })
 
