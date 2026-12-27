@@ -2527,6 +2527,8 @@ const bootGame = async (
         const fishing = snapshotFishing().phase === 'bite'
         const observations: CrosshairFeedback[] = fishing ? [{ kind: 'fishing' }] : []
         if (sprintDenied) observations.push({ kind: 'hungerNoSprint' })
+        const absorption = Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).absorptionHealthPoints ?? 0
+        if (absorption > 0) observations.push({ kind: 'absorption', points: Schema.decodeUnknownSync(ScreenIndexSchema)(Math.ceil(absorption)) })
         const miningProgress = inputState.miningProgress.get()
         const inventory = miningProgress !== null || bowFeedbackActive ? Effect.runSync(world.inventory.snapshot) : undefined
         const selectedItem = inventory?.slots[inventoryInteractionState.selectedHotbarIndex.get()]?.item

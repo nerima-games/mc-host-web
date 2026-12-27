@@ -111,6 +111,20 @@ describe('crosshair feedback runtime', () => {
     runtime.dispose()
   })
 
+  it('hides riding immediately after dismount and shows it again on remount', () => {
+    const dom = createOverlayDom()
+    const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })
+    const root = dom.parent.children[0] as unknown as FakeElement
+    const riding = { kind: 'riding' as const, key: Schema.decodeUnknownSync(UiMessageTextSchema)('Shift') }
+    runtime.frame(0.1, [riding])
+    expect(root.attributes.get('data-screen-state')).toBe('riding')
+    runtime.frame(0.1)
+    expect(root.attributes.has('hidden')).toBe(true)
+    runtime.frame(0.1, [riding])
+    expect(root.attributes.get('data-screen-state')).toBe('riding')
+    runtime.dispose()
+  })
+
   it('keeps a sprint refusal for three seconds after the input stops', () => {
     const dom = createOverlayDom()
     const runtime = createCrosshairFeedbackRuntime({ document: dom.factory, parent: dom.parent, language: () => 'en' })

@@ -102,7 +102,7 @@ export const createCrosshairFeedbackRuntime = (deps: {
           candidates.push({ feedback, startedAt })
         }
       }
-      riding = advanceTimedCrosshair(riding, MonotonicTimeSecs(now))
+      riding = nextStarts.has('riding') ? advanceTimedCrosshair(riding, MonotonicTimeSecs(now)) : initialTimedCrosshairState()
       hunger = advanceTimedCrosshair(hunger, MonotonicTimeSecs(now))
       if (riding.active !== undefined) candidates.push({ feedback: riding.active.feedback, startedAt: ridingStartedAt })
       if (hunger.active !== undefined) candidates.push({ feedback: hunger.active.feedback, startedAt: hungerStartedAt })

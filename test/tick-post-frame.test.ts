@@ -2220,11 +2220,23 @@ describe('tick post-frame processing', () => {
       fallDistance: BlockLength(fallDistance), impactVelocityY: BlocksPerSecond(-10),
     })))
 
-    runTickPostFrame(inOverworld(harness.context), {
+    runTickPostFrame({ ...inOverworld(harness.context), applyPlayerDamage: (hit) => hit.amount }, {
       frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
     })
 
     expect(harness.lastDamageDetail.get()).toEqual(detail)
     expect(harness.fallDamages).toEqual(damage)
+  })
+
+  it('does not show fall damage when damage was prevented', async () => {
+    const harness = await makeContext(cell(false))
+    Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+      fallDistance: BlockLength(24), impactVelocityY: BlocksPerSecond(-10),
+    })))
+    runTickPostFrame({ ...inOverworld(harness.context), applyPlayerDamage: () => 0 }, {
+      frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })
+    expect(harness.fallDamages).toEqual([])
+    expect(harness.lastDamageDetail.get()).toEqual({})
   })
 })
