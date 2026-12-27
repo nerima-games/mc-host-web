@@ -14,10 +14,10 @@ type GameplaySnapshot = Readonly<{
   }>
 }>
 
-// One zombie contact is 3 damage on normal difficulty. A raised shield lets 34% through and wears by the whole hit.
+// One zombie contact is 3 damage on normal difficulty. A raised shield blocks it and wears by the whole hit.
 const FULL_HEALTH = 20
 const CONTACT_DAMAGE = 3
-const BLOCKED_DAMAGE = CONTACT_DAMAGE * 0.34
+const BLOCKED_DAMAGE = 0
 const SHIELD_DURABILITY = 336
 const SHIELD_DISABLED_SECS = 5
 // Longer than a raise (one held-back tick, then five) and than the ten ticks of immunity after a hit.
@@ -35,8 +35,8 @@ const waitForGameplay = (
 ): Promise<GameplaySnapshot> =>
   waitForSimulationProgress(page, () => callQaWithFrames<GameplaySnapshot>(page, 'gameplay.snapshot'), predicate, { description })
 
-const waitForFirstHit = (page: Page, description: string): Promise<GameplaySnapshot> =>
-  waitForGameplay(page, (value) => value.vitals.healthPoints < FULL_HEALTH, description)
+const waitForFirstHit = (page: Page, before: GameplaySnapshot, description: string): Promise<GameplaySnapshot> =>
+  waitForGameplay(page, (value) => value.vitals.healthPoints < before.vitals.healthPoints || shieldDurability(value) !== shieldDurability(before), description)
 
 // Headless Chromium's SwiftShader backend cannot grant pointer lock. Model the
 // granted state, then use real mouse input. Hover first: a pointer move after
@@ -83,7 +83,7 @@ type Side = 'front' | 'behind'
 const takeHit = async (page: Page, side: Side, description: string): Promise<Readonly<{ damage: number; wear: number }>> => {
   await settle(page)
   const before = await callQa<GameplaySnapshot>(page, SCENE, side)
-  const after = await waitForFirstHit(page, description)
+  const after = await waitForFirstHit(page, before, description)
   await callQa(page, SCENE, 'clear')
   return {
     damage: FULL_HEALTH - after.vitals.healthPoints,
@@ -173,7 +173,7 @@ test('loses the shield for five seconds after blocking an axe', { tag: '@ledger:
   const seeded = await callQa<GameplaySnapshot>(page, SCENE, 'axe')
   let beforeBlock = seeded
   const blocked = await waitForGameplay(page, (value) => {
-    if (value.vitals.healthPoints < FULL_HEALTH) return true
+    if (value.vitals.healthPoints < FULL_HEALTH || shieldDurability(value) !== shieldDurability(seeded)) return true
     beforeBlock = value
     return false
   }, 'the first axe hit on the raised shield')

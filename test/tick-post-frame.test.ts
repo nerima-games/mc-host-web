@@ -40,7 +40,7 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import * as gameplay from '@nerima-games/mx-gameplay'
-import { EntityId as NetworkEntityId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
+import { EntityId as NetworkEntityId, PlayerId, PlayerName, WorldId as NetworkWorldId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -123,6 +123,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   const activities: Array<Parameters<gameplay.SurvivalHungerRuntimeApi['submit']>[0]> = []
   const observedHits: Array<Parameters<HitFeedbackSink['observe']>[0]> = []
   const damageDirections: Array<Parameters<HitFeedbackSink['playerHurt']>[0]> = []
+  const fallDamages: number[] = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
   const lastDamageDetail = cell<DeathDetail>({})
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
@@ -283,6 +284,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       })).state,
       eyeOfEnderRuntimeState: cell(initialEyeOfEnderRuntimeState()).state,
       bowUseState: bowUseState.state,
+      bowFeedbackActive: cell(false).state,
       footstepRuntimeState: cell(initialFootstepRuntimeState()).state,
       nextWitherCommand: cell(0).state,
       nextEnderDragonCommand: cell(0).state,
@@ -361,6 +363,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     hitFeedback: {
       observe: (event) => { observedHits.push(event) },
       playerHurt: (direction) => { damageDirections.push(direction) },
+      playerFell: (amount) => { fallDamages.push(amount) },
     },
     advanceWitherRuntime,
     damageRuntimeWither,
@@ -419,6 +422,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     activities,
     observedHits,
     damageDirections,
+    fallDamages,
     lastMeleeHitAtSecs,
     lastDamageDetail,
     coordinator,
@@ -2114,6 +2118,16 @@ describe('tick post-frame processing', () => {
       expect(sendEntityCommand).toHaveBeenCalledOnce()
     })
 
+    it('aims past a dead player at the mob behind them', async () => {
+      const { context, sendEntityCommand, step } = await online([villager(-1.5)])
+      context.h5a.multiplayer!.players.set(PlayerId.make('bob'), {
+        name: PlayerName.make('Bob'), world: NetworkWorldId.make('overworld'),
+        at: { x: 0.5, y: 64, z: -0.5 }, facing: { yawRadians: 0, pitchRadians: 0 }, health: 0,
+      })
+      step(click)
+      expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityAttackCommand', entityId: 'villager', heldSlot: 0 }]])
+    })
+
     it('attacks nothing behind a wall, out of reach, behind the player, or when dead', async () => {
       const walled = await online([villager(-1.5)])
       walled.step(click, { isGameplayBlockSolid: ({ z }) => Result.succeed(z === -1) })
@@ -2594,19 +2608,73 @@ describe('tick post-frame processing', () => {
   })
 
   it.each([
-    ['tells how far a fall that hurt went', 24, { deathFallBlocks: 24 }],
-    ['forgets an earlier attacker after a fall that did not hurt', 3, {}],
-  ])('%s', async (_name, fallDistance, detail) => {
+    ['tells how far a fall that hurt went', 24, { deathFallBlocks: 24 }, [21]],
+    ['forgets an earlier attacker after a fall that did not hurt', 3, {}, []],
+  ])('%s', async (_name, fallDistance, detail, damage) => {
     const harness = await makeContext(cell(false))
     harness.lastDamageDetail.state.set({ deathMob: 'zombie' })
     Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
       fallDistance: BlockLength(fallDistance), impactVelocityY: BlocksPerSecond(-10),
     })))
 
-    runTickPostFrame(inOverworld(harness.context), {
+    runTickPostFrame({ ...inOverworld(harness.context), applyPlayerDamage: (hit) => hit.amount }, {
       frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
     })
 
     expect(harness.lastDamageDetail.get()).toEqual(detail)
+    expect(harness.fallDamages).toEqual(damage)
+  })
+
+  it('does not show fall damage when damage was prevented', async () => {
+    const harness = await makeContext(cell(false))
+    Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+      fallDistance: BlockLength(24), impactVelocityY: BlocksPerSecond(-10),
+    })))
+    runTickPostFrame({ ...inOverworld(harness.context), applyPlayerDamage: () => 0 }, {
+      frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })
+    expect(harness.fallDamages).toEqual([])
+    expect(harness.lastDamageDetail.get()).toEqual({})
+  })
+
+  it.each([[3.6400000000000006, 3.6], [6.719999999999999, 6.7]])(
+    'shows the applied fall damage %s rounded to %s', async (applied, shown) => {
+      const harness = await makeContext(cell(false))
+      Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+        fallDistance: BlockLength(10), impactVelocityY: BlocksPerSecond(-10),
+      })))
+      runTickPostFrame({ ...inOverworld(harness.context), applyPlayerDamage: () => applied }, {
+        frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+      })
+      expect(harness.fallDamages).toEqual([shown])
+    },
+  )
+
+  it('does not show fall damage in creative multiplayer', async () => {
+    const harness = await makeContext(cell(false))
+    Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+      fallDistance: BlockLength(24), impactVelocityY: BlocksPerSecond(-10),
+    })))
+    const context = inOverworld(harness.context)
+    runTickPostFrame({
+      ...context,
+      h5a: { ...context.h5a, isCreativeMode: true, multiplayer: {} as NonNullable<typeof context.h5a.multiplayer> },
+      applyPlayerDamage: () => undefined,
+    }, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+    expect(harness.fallDamages).toEqual([])
+  })
+
+  it('keeps the existing fall feedback while multiplayer damage is pending', async () => {
+    const harness = await makeContext(cell(false))
+    Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+      fallDistance: BlockLength(24), impactVelocityY: BlocksPerSecond(-10),
+    })))
+    const context = inOverworld(harness.context)
+    runTickPostFrame({
+      ...context,
+      h5a: { ...context.h5a, multiplayer: {} as NonNullable<typeof context.h5a.multiplayer> },
+      applyPlayerDamage: () => undefined,
+    }, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+    expect(harness.fallDamages).toEqual([21])
   })
 })

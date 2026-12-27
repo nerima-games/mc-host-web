@@ -33,6 +33,7 @@
   "ledger-host.e2e.ts": 171,
   "minecart-corners.e2e.ts": 10,
   "movement-jump-sprint.e2e.ts": 48,
+  "multiplayer-pvp.e2e.ts": 120,
   "multiplayer-survival-authority.e2e.ts": 87,
   "multiplayer-wither-protocol.e2e.ts": 16,
   "multiplayer.e2e.ts": 201,

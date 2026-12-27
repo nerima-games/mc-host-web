@@ -92,6 +92,7 @@ import {
   blockPositionOfPosition,
   blockTypeOfId,
   EnchantmentLevel,
+  KeyCode,
   type Position as Vec3,
   QaOperationNameSchema,
 } from '@nerima-games/mc-kernel'
@@ -137,6 +138,10 @@ import {
   makeUiFrameState,
   applyUiLanguage,
   createNotSavingBadge,
+  keyDisplayName,
+  ScreenIndexSchema,
+  ScreenNumberSchema,
+  type CrosshairFeedback,
 } from '@nerima-games/mx-ui'
 import {
   advanceFishing,
@@ -211,6 +216,7 @@ import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoin
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
 import { createHostStartup } from './entrypoints/host-startup-errors'
 import { createHostQuit } from './entrypoints/host-quit'
+import { makeEnchantCueAtPlayer } from './audio-runtime'
 import type { HostStorage } from './host-storage'
 import { createHostRespawn, respawnFeetPosition } from './entrypoints/host-respawn'
 import { createHostFishingState } from './entrypoints/host-fishing'
@@ -358,6 +364,7 @@ import {
 } from './player-session-runtime'
 import { FIXED_TICK_SECS, makeFixedStepFrameLoop } from './tick/fixed-step-frame'
 import { createHitFeedback } from './tick/hit-feedback'
+import { createCrosshairFeedbackRuntime, miningFeedbackOf } from './crosshair-feedback-runtime'
 import { mutableState } from './mutable-state'
 import { createH5aOwnedState, createH5bOwnedState, createH5cOwnedState, h5bCombatOperations, h5bMiningAndInventoryOperations } from './entrypoints/host-tick-wiring'
 import type { H5aTickContext } from './tick/h5a-context'
@@ -766,12 +773,16 @@ const bootGame = async (
     DomainEventBusLayer(Schema.decodeUnknownSync(EventSubscriberCapacitySchema)(256)),
     gameplayScope,
   ))
-  const hitFeedback = Effect.runSync(createHitFeedback({
+  const crosshairFeedback = createCrosshairFeedbackRuntime({
     document,
     parent: hudParent,
+    language: () => playerSettingsWrites.applied.language,
+    pose: () => Effect.runSync(world.player.pose),
+  })
+  const hitFeedback = Effect.runSync(createHitFeedback({
+    crosshairFeedback,
     renderer: worldRenderer,
     dimension: () => currentChunkContext.dimension,
-    language: () => playerSettingsWrites.applied.language,
   }))
   const gameplayEventBus = notifications.observeBus(hitFeedback.observeBus(Context.get(gameplayEventContext, DomainEventBus)))
   const gameplayCommit = await Effect.runPromise(makeHostGameplayCommit({
@@ -855,6 +866,7 @@ const bootGame = async (
     pressurePlateObservation,
   } = hostRedstone
   const hostVehicle = createHostVehicleState(loadedSession)
+  let sprintDenied = false
   const { vehicleService, vehicleList, vehicleById, replaceVehicle, applyAuthoritativeVehicle, localVehicleOccupant } = createHostVehicles({
     loadedSession,
     state: hostVehicle,
@@ -1057,6 +1069,7 @@ const bootGame = async (
   // mc-compose is allowed to import mx-gameplay. Nothing here reaches past it.
   //
   const playerApi = world.player
+  const playEnchantCueAtPlayer = makeEnchantCueAtPlayer(audio, () => Effect.runSync(playerApi.pose).feetPosition)
   installHostAudioListener(adapters, playerApi)
   const inputApi = Context.get(inputContext, InputService)
   const hostGamepad = makeHostGamepadInput(inputApi, browserGamepadSource(navigator))
@@ -1156,6 +1169,7 @@ const bootGame = async (
     | { readonly kind: 'brewing'; readonly action: 'collect' | 'drink' }
   const pendingItemUses = new Map<string, PendingItemUse>()
   let bowUseState: BowUseState = IDLE_BOW_USE
+  let bowFeedbackActive = false
   const hostProjectile = createHostProjectileState()
   const hostEye = createHostEyeOfEnderState()
   let nextEyeOfEnderBreaks: boolean | undefined
@@ -1337,6 +1351,7 @@ const bootGame = async (
       resetSimState,
       presentWeather,
       queueEndAudio,
+      playEnchantCueAtPlayer,
       audio,
       endDragonPosition,
       craftingStaleRetryLimit: CRAFTING_STALE_RETRY_LIMIT,
@@ -1475,6 +1490,11 @@ const bootGame = async (
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion,
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
+    onSaveQuit: () => {
+      if (startup.refuseUnsavedQuit()) return
+      pauseMenu.hold()
+      hostQuit.start()
+    },
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
     creativeActions: createCreativeInventoryActions({
       inventory: world.inventory,
@@ -1620,6 +1640,7 @@ const bootGame = async (
     inventoryStorageSnapshot: world.inventory.storageSnapshot,
     updatePlayerStorage,
     getPlayerPose: () => playerApi.pose,
+    playEnchantCueAtPlayer,
     getPlayerDimension: () => playerApi.dimension,
     restorePlayerForDimension: (pose, dimension) => playerApi.restore(pose, dimension),
     respawnFeetPosition: () => respawnFeetPosition({
@@ -2021,6 +2042,8 @@ const bootGame = async (
       hostSaveIndicator.relabel(language)
       // The frame loop does not reach the notifications while the frame is frozen.
       notifications.relabel()
+      const dismountKey = playerSettingsWrites.applied.bindings['sneak']
+      crosshairFeedback.relabel(dismountKey === undefined ? undefined : keyDisplayName(KeyCode(dismountKey), language))
       debugOverlay.showTarget(debugObservation === undefined ? undefined : debugTarget({ ...debugObservation, language }))
     },
   }
@@ -2200,6 +2223,7 @@ const bootGame = async (
     disposeQaSurface: qaTeardown.dispose,
     disposeWorldRenderer: () => {
       Effect.runSync(hitFeedback.dispose)
+      crosshairFeedback.dispose()
       Effect.runSync(worldRenderer.dispose)
     },
     disposeAtlasTexture: () => { atlasTexture.dispose() },
@@ -2300,6 +2324,7 @@ const bootGame = async (
       presentSwimmingState,
       simPhysicsConfig,
       sprintSpeedMPerSec: SPRINT_SPEED_M_PER_S,
+      observeSprintDenied: (denied) => { sprintDenied = denied },
       getPlayerMovementSpeedMultiplier,
       gameplayState,
       time,
@@ -2351,6 +2376,7 @@ const bootGame = async (
         voidDamageState: mutableState(() => voidDamageState, (value) => { voidDamageState = value }),
         suffocationDamageState: mutableState(() => suffocationDamageState, (value) => { suffocationDamageState = value }),
         bowUseState: mutableState(() => bowUseState, (value) => { bowUseState = value }),
+        bowFeedbackActive: mutableState(() => bowFeedbackActive, (value) => { bowFeedbackActive = value }),
         footstepRuntimeState: mutableState(() => footstepRuntimeState, (value) => { footstepRuntimeState = value }),
         nextMeleeAttackRequestId: mutableState(() => nextMeleeAttackRequestId, (value) => { nextMeleeAttackRequestId = value }),
         lastDamageDetail: mutableState(() => lastDamageDetail, (value) => { lastDamageDetail = value }),
@@ -2580,7 +2606,32 @@ const bootGame = async (
       showLightning: (strike) => { authoritativeLightning = strike },
       runFrameStages: (deltaSecs) => {
         viewBobbing.frame(deltaSecs)
-        return hitFeedback.frame(deltaSecs).pipe(Effect.andThen(runFrameStages(deltaSecs)))
+        const fishing = snapshotFishing().phase === 'bite'
+        const observations: CrosshairFeedback[] = fishing ? [{ kind: 'fishing' }] : []
+        if (sprintDenied) observations.push({ kind: 'hungerNoSprint' })
+        const absorption = Effect.runSync(snapshotStatusEffects(gameplayState, gameplayCommit)).absorptionHealthPoints ?? 0
+        if (absorption > 0) observations.push({ kind: 'absorption', points: Schema.decodeUnknownSync(ScreenIndexSchema)(Math.ceil(absorption)) })
+        const miningProgress = inputState.miningProgress.get()
+        const inventory = miningProgress !== null || bowFeedbackActive ? Effect.runSync(world.inventory.snapshot) : undefined
+        const selectedItem = inventory?.slots[inventoryInteractionState.selectedHotbarIndex.get()]?.item
+        const miningItem = selectedItem !== undefined && h5bMiningAndInventoryOperations.isLegacyGameplayItemType(selectedItem) ? selectedItem : null
+        const mining = miningFeedbackOf(miningProgress, miningItem, playerSettingsWrites.applied.language)
+        if (bowFeedbackActive && !paused && inventory !== undefined) {
+          const arrows = inventory.slots.reduce((count, slot) => count + (slot?.item === 'arrow' ? slot.count : 0), 0)
+          observations.push({
+            kind: 'bow',
+            drawSecs: Schema.decodeUnknownSync(ScreenNumberSchema)(bowUseState._tag === 'Drawing' ? bowUseState.chargeSecs : 0),
+            arrows: Schema.decodeUnknownSync(ScreenIndexSchema)(arrows),
+          })
+        }
+        const dismountKey = playerSettingsWrites.applied.bindings['sneak']
+        if (hostVehicle.mountedVehicleId.get() !== undefined && dismountKey !== undefined) {
+          observations.push({ kind: 'riding', key: keyDisplayName(KeyCode(dismountKey), playerSettingsWrites.applied.language) })
+        }
+        return hitFeedback.frame(deltaSecs).pipe(
+          Effect.andThen(Effect.sync(() => crosshairFeedback.frame(deltaSecs, observations, mining))),
+          Effect.andThen(runFrameStages(deltaSecs)),
+        )
       },
       updateHeldToolInput: (frame) => Effect.gen(function* () {
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
