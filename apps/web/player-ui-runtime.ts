@@ -335,7 +335,10 @@ export type PlayerUiRuntimeContext = {
     dimension: Dimension,
     edits: ReadonlyArray<WorldWriteBlockEdit>,
   ) => Effect.Effect<void, WorldWriteFailure>
-  /** Extinguishes the nether portals that lost a block at `removed`. Runs after the write that removed them. */
+  /**
+   * Extinguishes the nether portals that lost a block at `removed`. Runs after the write that removed them,
+   * and only in single player: a server's portal is one block without a frame, which this rule would put out.
+   */
   readonly settleNetherPortals: (
     dimension: Dimension,
     removed: ReadonlyArray<BlockPosition>,
@@ -1825,7 +1828,9 @@ export const createPlayerUiRuntime = (
       const { plan, destroyed } = yield* Effect.fromResult(planned)
       const dimension = yield* context.getPlayerDimension()
       yield* writeCells(dimension, destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })))
-      const settled = yield* Effect.result(context.settleNetherPortals(dimension, destroyed))
+      const settled = context.getMultiplayer()
+        ? Result.succeed(undefined)
+        : yield* Effect.result(context.settleNetherPortals(dimension, destroyed))
       context.resolveExplosionEffects(plan.entityEffects)
       const playerPosition = (yield* context.getPlayerPose()).feetPosition
       const playerDistance = Math.hypot(

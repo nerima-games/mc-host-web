@@ -480,6 +480,7 @@ const fillStoneAroundExplosion = (blocks: Map<string, number>): void => {
 describe('player UI runtime world writes', () => {
   it('submits the cells an explosion destroys as one batch of unique air edits', () => {
     const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = false
     fillStoneAroundExplosion(harness.state.blocks)
 
     const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
@@ -497,8 +498,23 @@ describe('player UI runtime world writes', () => {
     expect(harness.calls.settleNetherPortals).toHaveBeenCalledAfter(harness.calls.writeBlocks)
   })
 
+  it('leaves the portals of a server alone when a blast runs in multiplayer', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = true
+    fillStoneAroundExplosion(harness.state.blocks)
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
+
+    expect(Result.isSuccess(result)).toBe(true)
+    expect(harness.calls.writeBlocks).toHaveBeenCalledOnce()
+    expect(harness.calls.settleNetherPortals).not.toHaveBeenCalled()
+    expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+    expect(harness.context.markSessionDirty).toHaveBeenCalledOnce()
+  })
+
   it('finishes an explosion whose blocks are gone before it returns a portal failure', () => {
     const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = false
     fillStoneAroundExplosion(harness.state.blocks)
     const failure = { _tag: 'PortalSettlementIncomplete' } as const
     harness.calls.settleNetherPortals.mockReturnValueOnce(Effect.fail(failure))
