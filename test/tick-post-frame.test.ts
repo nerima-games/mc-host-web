@@ -2239,4 +2239,18 @@ describe('tick post-frame processing', () => {
     expect(harness.fallDamages).toEqual([])
     expect(harness.lastDamageDetail.get()).toEqual({})
   })
+
+  it('keeps the existing fall feedback while multiplayer damage is pending', async () => {
+    const harness = await makeContext(cell(false))
+    Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+      fallDistance: BlockLength(24), impactVelocityY: BlocksPerSecond(-10),
+    })))
+    const context = inOverworld(harness.context)
+    runTickPostFrame({
+      ...context,
+      h5a: { ...context.h5a, multiplayer: {} as NonNullable<typeof context.h5a.multiplayer> },
+      applyPlayerDamage: () => undefined,
+    }, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+    expect(harness.fallDamages).toEqual([21])
+  })
 })

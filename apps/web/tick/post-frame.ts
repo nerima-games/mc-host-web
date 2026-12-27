@@ -634,8 +634,9 @@ export const runTickPostFrame = (
       if (fallDamage !== undefined) {
         const previousDamageDetail = state.lastDamageDetail.get()
         if (multiplayer === undefined) state.lastDamageDetail.set({ deathFallBlocks: landingImpact.value.fallDistance })
+        else hitFeedback.playerFell(fallDamage.amount)
         const appliedDamage = applyPlayerDamage(fallDamage)
-        if (appliedDamage !== undefined && appliedDamage > 0) hitFeedback.playerFell(appliedDamage)
+        if (multiplayer === undefined && appliedDamage !== undefined && appliedDamage > 0) hitFeedback.playerFell(appliedDamage)
         else if (multiplayer === undefined) state.lastDamageDetail.set(previousDamageDetail)
         markSessionDirty()
         if (playerIsDead()) {
