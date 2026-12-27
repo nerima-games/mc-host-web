@@ -79,8 +79,10 @@ export const installHostOnboardingGuide = (context: {
       return display(code)
     }
     const gamepad = previous?.gamepad === true
+    const pointerInput = context.touch ? 'touch' : 'keyboard'
     view.render({
-      input: context.touch ? 'touch' : 'keyboard',
+      input: gamepad ? 'gamepad' : pointerInput,
+      howToPlayHint: false,
       done: progress.done,
       keys: gamepad
         ? {
