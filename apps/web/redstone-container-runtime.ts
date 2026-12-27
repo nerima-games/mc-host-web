@@ -156,7 +156,7 @@ export type RedstoneContainerRuntimeContext = {
   readonly deleteItemMetadata: (key: string) => void
   readonly sameItemMetadata: (left: string, right: string) => boolean
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
-  readonly getFramesTotal: () => number
+  readonly getGameplayTick: () => number
   readonly asBlockPosition: (position: RedstoneBlockPosition) => BlockPosition
   readonly leverKeyOf: (lever: Pick<PersistedLeverState, 'dimension' | 'position'>) => string
 }
@@ -339,7 +339,7 @@ export const makeRedstoneContainerRuntime = (
     sameItemMetadata,
     droppedItemMetadataKey,
     containerMachineStatus,
-    getFramesTotal,
+    getGameplayTick,
     asBlockPosition,
     leverKeyOf,
   } = deps
@@ -727,6 +727,7 @@ export const makeRedstoneContainerRuntime = (
       const spawned = yield* spawnDroppedItems(world.entities, [
           {
             ...extracted.stack,
+            ...(metadata.customName === undefined ? {} : { customName: metadata.customName }),
             at: worldPosition(
               PositionAxis(position.x + 0.5 + out.x * DROP_DISTANCE),
               PositionAxis(position.y + 0.5 + out.y * DROP_DISTANCE),
@@ -735,7 +736,7 @@ export const makeRedstoneContainerRuntime = (
             ...(metadata.customName === undefined &&
             metadata.enchantedItem === undefined
               ? {}
-              : { eligibleFromFrame: getFramesTotal() + 1 }),
+              : { eligibleFromFrame: getGameplayTick() + 1 }),
           },
         ])
       const entity = spawned[0]

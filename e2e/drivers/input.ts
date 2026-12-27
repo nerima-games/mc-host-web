@@ -10,12 +10,21 @@ export const moveLook = async (page: Page, x: number, y: number): Promise<void> 
   await page.mouse.move(x, y, { steps: 20 })
 }
 
+/**
+ * The pose once every mouse move so far has turned the view. A QA read runs at the start of a
+ * frame, before that frame applies the mouse, so only the second read is sure to include it.
+ */
+const settledPose = async (page: Page): ReturnType<typeof pose> => {
+  await pose(page)
+  return pose(page)
+}
+
 export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<void> => {
   let x = 640
   let y = 360
   await page.mouse.move(x, y)
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const current = await pose(page)
+    const current = await settledPose(page)
     const yawDelta = Math.atan2(Math.sin(yaw - current.yawRadians), Math.cos(yaw - current.yawRadians))
     const pitchDelta = pitch - current.pitchRadians
     if (Math.abs(yawDelta) < 0.02 && Math.abs(pitchDelta) < 0.02) return

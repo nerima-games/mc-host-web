@@ -1,3 +1,4 @@
+import type { ItemStack } from '@nerima-games/mc-sim'
 import { Effect } from 'effect'
 
 import type { OwnerBackedInventory, UpdatePlayerStorage } from '../owner-backed-services'
@@ -9,6 +10,6 @@ export const createPlayerStorageUpdate = (
   (storage) => inventory.restoreStorage(change(storage)),
 )))
 
-export const createPlayerSlotCount = (
+export const createPlayerSlotStack = (
   inventory: Pick<OwnerBackedInventory, 'storageSnapshot'>,
-) => (slot: number): number => Effect.runSync(inventory.storageSnapshot).inventory.slots[slot]?.count ?? 0
+) => (slot: number): ItemStack | undefined => Effect.runSync(inventory.storageSnapshot).inventory.slots[slot]

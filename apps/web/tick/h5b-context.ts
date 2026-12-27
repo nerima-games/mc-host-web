@@ -77,6 +77,7 @@ export type H5bPostFrameContext = {
     readonly blockBreakCounters: MutableState<import('../mining-completion').BlockBreakCounters>
     readonly environmentalContactDamageState: MutableState<import('@nerima-games/mx-gameplay').EnvironmentalContactDamageState>
     readonly voidDamageState: MutableState<import('@nerima-games/mx-gameplay').VoidDamageState>
+    readonly suffocationDamageState: MutableState<import('@nerima-games/mx-gameplay').SuffocationDamageState>
     readonly witherRuntimeState: MutableState<ReturnType<typeof import('@nerima-games/mc-server/shared').restoreWitherRuntime>>
     readonly projectileRuntimeState: MutableState<ReturnType<typeof import('../projectile-runtime').initialProjectileRuntimeState>>
     readonly eyeOfEnderRuntimeState: MutableState<ReturnType<typeof import('../eye-of-ender-runtime').initialEyeOfEnderRuntimeState>>
@@ -103,13 +104,12 @@ export type H5bPostFrameContext = {
     readonly amount: number
   }) => void
   readonly multiplayerEntities: ReadonlyMap<string, import('@nerima-games/mx-multiplayer').AuthoritativeEntityState>
-  readonly thrownDrops: ReadonlyMap<string, number>
+  readonly pickupRetryTicks: ReadonlyMap<string, number>
   readonly dimensionContexts: Map<import('../session-persistence').SessionState['dimension'], import('../chunk-streaming').DimensionChunkContext>
   readonly pendingBlockBreakConfirmations: Array<{
     readonly dimension: import('../session-persistence').SessionState['dimension']
     readonly position: import('../session-persistence').SessionPosition
     readonly blockId: number
-    readonly slotsBefore: import('../mining-completion').CountedSlots
   }>
   readonly pendingMiningToolDamage: Array<{
     readonly dimension: import('../session-persistence').SessionState['dimension']
@@ -175,6 +175,9 @@ export type H5bPostFrameContext = {
   readonly environmentalContactsForPose: (
     pose: Readonly<{ readonly feetPosition: Readonly<{ readonly x: number; readonly y: number; readonly z: number }> }>,
   ) => ReadonlyArray<import('@nerima-games/mx-gameplay').EnvironmentalContact>
+  readonly eyeBlocksForPose: (
+    pose: Readonly<{ readonly feetPosition: Readonly<{ readonly x: number; readonly y: number; readonly z: number }> }>,
+  ) => ReadonlyArray<import('@nerima-games/mc-kernel').BlockId>
   readonly isGameplayBlockSolid: ReturnType<typeof import('@nerima-games/mx-gameplay').solidityFromStore>
   readonly applyWorldExplosion: (
     center: Readonly<{ readonly x: number; readonly y: number; readonly z: number }>,
@@ -184,6 +187,8 @@ export type H5bPostFrameContext = {
   ) => Result.Result<void, WorldExplosionFailure>
   readonly resetBowUse: () => void
   readonly projectileHud: Pick<HTMLElement, 'textContent' | 'hidden'>
+  readonly takeHoveredItem: import('../player-ui-runtime').PlayerUiRuntime['takeHoveredItem']
+  readonly takeOverflow: import('../player-ui-runtime').PlayerUiRuntime['takeOverflow']
   readonly projectedInventoryEnchantedItem: (slotIndex: number) => import('@nerima-games/mx-gameplay').EnchantedItem | null
   readonly durabilityWearWithEnchantments: typeof import('@nerima-games/mx-gameplay').durabilityWearWithEnchantments
   readonly witherRevision: () => number
