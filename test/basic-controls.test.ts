@@ -9,6 +9,7 @@ import { createHostPerspective, perspectiveCamera } from '../apps/web/perspectiv
 import {
   applyMovementAbilities,
   dropRequestFromInput,
+  throwHeldItem,
   throwSelectedItem,
   type ThrowContext,
 } from '../apps/web/tick/basic-controls'
@@ -171,6 +172,20 @@ describe('throwing the selected item', () => {
     expect(Effect.runSync(throwSelectedItem(context, 'stack'))).toBe(false)
     expect(restored).toEqual([])
     expect(spawned).toEqual([])
+  })
+
+  it('throws a stack that already left its slot without touching the storage', () => {
+    const { context, restored, spawned, velocities } = harness(emptyPlayerStorage())
+    const stack = { ...Result.getOrThrow(itemStack('iron_sword', StackCount(1))), durability: { current: 7, max: 250 } }
+
+    Effect.runSync(throwHeldItem(context, { stack, name: 'Keeper' }))
+
+    expect(spawned).toMatchObject([
+      { item: 'iron_sword', count: 1, eligibleFromFrame: 140, durability: { current: 7, max: 250 } },
+    ])
+    expect(velocities).toEqual([{ x: expect.closeTo(0), y: 2, z: expect.closeTo(-6) }])
+    expect(restored).toEqual([])
+    expect(context.droppedItemMetadata.get('overworld:dropped')).toMatchObject({ customName: 'Keeper' })
   })
 })
 

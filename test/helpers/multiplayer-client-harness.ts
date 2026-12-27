@@ -36,7 +36,7 @@ import {
   type NetworkMessage,
 } from '@nerima-games/mx-multiplayer'
 import { initialSleepClientState, restoreWitherRuntime } from '@nerima-games/mc-server/shared'
-import { createPlayerSlotCount, createPlayerStorageUpdate } from '../../apps/web/entrypoints/host-player-storage'
+import { createPlayerSlotStack, createPlayerStorageUpdate } from '../../apps/web/entrypoints/host-player-storage'
 import { initialEyeOfEnderRuntimeState } from '../../apps/web/eye-of-ender-runtime'
 import {
   createMultiplayerClient,
@@ -98,6 +98,7 @@ export type MultiplayerClientHarnessCalls = {
   confirmCraftOnce: number
   renderPlayerUi: number
   readonly setInventoryOpen: Array<boolean>
+  readonly slotCommandSettled: Array<readonly [channel: 'inventory' | 'facility', accepted: boolean]>
   readonly resetSimState: Array<boolean>
   readonly alignActiveDimension: Array<Dimension>
   readonly presentWeather: Array<WeatherState>
@@ -120,6 +121,8 @@ export type MultiplayerClientHarness = Readonly<{
   deliver: (message: NetworkMessage) => void
   /** Hands the frames to the socket in order, then drains all of them as one frame does. */
   receiveFrames: (...data: ReadonlyArray<string>) => void
+  /** Runs after each settled slot command. */
+  onSlotCommandSettled: (handler: () => void) => void
 }>
 
 /**
@@ -165,12 +168,14 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     players: new Map(),
   }
 
+  let slotCommandSettled = (): void => undefined
   const canvasAttributes = new Map<string, string>()
   const multiplayerStatus = { hidden: true, textContent: '' }
   const calls: MultiplayerClientHarnessCalls = {
     confirmCraftOnce: 0,
     renderPlayerUi: 0,
     setInventoryOpen: [],
+    slotCommandSettled: [],
     resetSimState: [],
     alignActiveDimension: [],
     presentWeather: [],
@@ -249,7 +254,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       ticksTotal: () => 0,
       world,
       updatePlayerStorage: createPlayerStorageUpdate(world.inventory),
-      playerSlotCount: createPlayerSlotCount(world.inventory),
+      playerSlotStack: createPlayerSlotStack(world.inventory),
       gameplayState,
       gameplayCommit: {
         coordinator,
@@ -289,6 +294,10 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       renderTradeUi: () => undefined,
       renderBrewingUi: () => undefined,
       setInventoryOpen: (open) => { calls.setInventoryOpen.push(open) },
+      slotCommandSettled: (channel, accepted) => {
+        calls.slotCommandSettled.push([channel, accepted])
+        slotCommandSettled()
+      },
     },
   }
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(HARNESS_SESSION_ID)
@@ -321,5 +330,6 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     commandIds: makeMultiplayerCommandIds(HARNESS_SESSION_ID, CommandId.make),
     deliver,
     receiveFrames,
+    onSlotCommandSettled: (handler) => { slotCommandSettled = handler },
   }
 }

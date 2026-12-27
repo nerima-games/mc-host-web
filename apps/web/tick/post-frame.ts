@@ -3,7 +3,7 @@ import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 
@@ -16,7 +16,7 @@ import { furnaceExperience } from '../furnace-runtime'
 import { aimedNetworkMob } from '../network-melee'
 import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
 import { launchDroppedItem } from '../dropped-item-owner'
-import { throwSelectedItem } from './basic-controls'
+import { throwHeldItem, throwSelectedItem, type ThrowSpawnContext } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
 import { miningWearOf } from './mining-tool-wear'
@@ -76,10 +76,13 @@ export const runTickPostFrame = (
     isStandingOnCell,
     pressurePlateOccupancy,
     environmentalContactsForPose,
+    eyeBlocksForPose,
     isGameplayBlockSolid,
     applyWorldExplosion,
     resetBowUse: resetBowUseAction,
     projectedInventoryEnchantedItem,
+    takeHoveredItem,
+    takeOverflow,
     durabilityWearWithEnchantments,
     endDragonPosition,
     inventoryMeleeDamage,
@@ -148,6 +151,7 @@ export const runTickPostFrame = (
   let blockBreakCounters = state.blockBreakCounters.get()
   let environmentalContactDamageState = state.environmentalContactDamageState.get()
   let voidDamageState = state.voidDamageState.get()
+  let suffocationDamageState = state.suffocationDamageState.get()
   let witherRuntimeState = state.witherRuntimeState.get()
   let projectileRuntimeState = state.projectileRuntimeState.get()
   let eyeOfEnderRuntimeState = state.eyeOfEnderRuntimeState.get()
@@ -187,6 +191,7 @@ export const runTickPostFrame = (
     } finally {
       environmentalContactDamageState = state.environmentalContactDamageState.get()
       voidDamageState = state.voidDamageState.get()
+      suffocationDamageState = state.suffocationDamageState.get()
       bowUseState = state.bowUseState.get()
     }
   }
@@ -530,22 +535,31 @@ export const runTickPostFrame = (
     // After the pending mining wear, so a tool is worn before it leaves the inventory.
     if (frame.dropRequest !== undefined && multiplayer !== undefined) {
       sendItemThrow(h5aState.selectedHotbarIndex.get(), frame.dropRequest)
-    } else if (frame.dropRequest !== undefined) {
+    }
+    const localDropRequest = multiplayer === undefined ? frame.dropRequest : undefined
+    const overflow = takeOverflow()
+    if (localDropRequest !== undefined || frame.hoveredDropRequest !== undefined || overflow.length > 0) {
       const dimension = yield* playerApi.dimension
-      const thrown = yield* throwSelectedItem({
-        slotIndex: h5aState.selectedHotbarIndex.get(),
-        storage: yield* world.inventory.storageSnapshot,
-        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+      const spawnContext: ThrowSpawnContext = {
         pose: yield* playerApi.pose,
         dimension,
         currentTick: gameplayTick,
-        customNames,
         droppedItemMetadata,
         droppedItemMetadataKey,
         spawnDroppedItem: (drop, velocity) =>
           launchDroppedItem(h5a.targeting.coordinator, { ...drop, dimension }, velocity).pipe(Effect.orDie),
-      }, frame.dropRequest)
-      if (thrown) {
+      }
+      const hovered = frame.hoveredDropRequest === undefined ? undefined : yield* takeHoveredItem(frame.hoveredDropRequest)
+      const held = hovered === undefined ? overflow : [...overflow, hovered]
+      for (const item of held) yield* throwHeldItem(spawnContext, item)
+      const thrown = localDropRequest !== undefined && (yield* throwSelectedItem({
+        ...spawnContext,
+        slotIndex: h5aState.selectedHotbarIndex.get(),
+        storage: yield* world.inventory.storageSnapshot,
+        restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
+        customNames,
+      }, localDropRequest))
+      if (thrown || held.length > 0) {
         markSessionDirty()
         renderPlayerUi()
       }
@@ -678,16 +692,20 @@ export const runTickPostFrame = (
         h5aState.simulationElapsedSecs.get(),
       ))
       environmentalContactDamageState = environmentalDamage.state
+      const gameMode = isCreativeMode ? 'creative' : 'survival'
       const voidDamage = Result.getOrThrow(resolveVoidDamage(
         voidDamageState,
-        {
-          feetY: PositionAxis(postFramePose.feetPosition.y),
-          gameMode: isCreativeMode ? 'creative' : 'survival',
-        },
+        { feetY: PositionAxis(postFramePose.feetPosition.y), gameMode },
         VoidDamageElapsedSecs(h5aState.simulationElapsedSecs.get()),
       ))
       voidDamageState = voidDamage.state
-      const damages = [...environmentalDamage.damages, ...voidDamage.damages]
+      const suffocationDamage = Result.getOrThrow(resolveSuffocationDamage(
+        suffocationDamageState,
+        { eyeBlocks: eyeBlocksForPose(postFramePose), gameMode },
+        SuffocationDamageElapsedSecs(h5aState.simulationElapsedSecs.get()),
+      ))
+      suffocationDamageState = suffocationDamage.state
+      const damages = [...environmentalDamage.damages, ...voidDamage.damages, ...suffocationDamage.damages]
       for (const damage of damages) applyPlayerDamage(damage)
       if (damages.length > 0) {
         markSessionDirty()
@@ -699,6 +717,7 @@ export const runTickPostFrame = (
     } else if (deadAfterFrame) {
       environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
       voidDamageState = INITIAL_VOID_DAMAGE_STATE
+      suffocationDamageState = INITIAL_SUFFOCATION_DAMAGE_STATE
     }
     deadAfterFrame = playerIsDead()
     syncTouchControls()
@@ -781,17 +800,20 @@ export const runTickPostFrame = (
         entities: [
           ...projectileEntities
             .filter(({ kind }) => kind !== 'dropped_item')
-            .map((entity) => ({
-              id: entity.id,
-              bounds: {
-                minX: PositionAxis(entity.feetPosition.x - 0.3),
-                minY: PositionAxis(entity.feetPosition.y),
-                minZ: PositionAxis(entity.feetPosition.z - 0.3),
-                maxX: PositionAxis(entity.feetPosition.x + 0.3),
-                maxY: PositionAxis(entity.feetPosition.y + 1.8),
-                maxZ: PositionAxis(entity.feetPosition.z + 0.3),
-              },
-            })),
+            .map((entity) => {
+              const { width, height } = entityHitboxDimensionsOf(entity.kind, entity.behaviour)
+              return {
+                id: entity.id,
+                bounds: {
+                  minX: PositionAxis(entity.feetPosition.x - width / 2),
+                  minY: PositionAxis(entity.feetPosition.y),
+                  minZ: PositionAxis(entity.feetPosition.z - width / 2),
+                  maxX: PositionAxis(entity.feetPosition.x + width / 2),
+                  maxY: PositionAxis(entity.feetPosition.y + height),
+                  maxZ: PositionAxis(entity.feetPosition.z + width / 2),
+                },
+              }
+            }),
           ...witherRuntimeState.withers
             .filter((wither) => wither.dimension === dimensionAfterFrame)
             .map((wither) => ({
@@ -1386,6 +1408,7 @@ export const runTickPostFrame = (
     state.blockBreakCounters.set(blockBreakCounters)
     state.environmentalContactDamageState.set(environmentalContactDamageState)
     state.voidDamageState.set(voidDamageState)
+    state.suffocationDamageState.set(suffocationDamageState)
     state.witherRuntimeState.set(witherRuntimeState)
     state.projectileRuntimeState.set(projectileRuntimeState)
     state.eyeOfEnderRuntimeState.set(eyeOfEnderRuntimeState)

@@ -37,6 +37,7 @@ import {
 import { advanceFpsCounter, captionLines } from '@nerima-games/mx-ui'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
+import { enderPearlFlight } from '../ender-pearl-landing'
 import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
@@ -162,7 +163,6 @@ export const runTickPostFrameGameplay = (
     pendingFurnaceAdvances,
     deferredFurnaceAdvanceSecs,
   } = h5a
-  const EYE_LEVEL_OFFSET = h5a.eyeLevelOffset
   const blockReach = blockReachFor(isCreativeMode)
   // Targeted blocks and store readings come from the kernel registry.
   const typeOfBlock = (id: number) => Result.getOrThrow(h5a.blockTypeOfId(BlockId(id)))
@@ -398,19 +398,11 @@ export const runTickPostFrameGameplay = (
       } else {
         const pose = Effect.runSync(playerApi.pose)
         const horizontal = Math.cos(pose.pitchRadians)
-        const origin = {
-          x: pose.feetPosition.x,
-          y: pose.feetPosition.y + EYE_LEVEL_OFFSET,
-          z: pose.feetPosition.z,
-        }
-        const target = yield* targetedBlock()
-        const hitDistance = target === undefined
-          ? undefined
-          : Math.hypot(
-              target.position.x + 0.5 - origin.x,
-              target.position.y + 0.5 - origin.y,
-              target.position.z + 0.5 - origin.z,
-            )
+        const flight = yield* enderPearlFlight(currentChunkStore, pose.feetPosition, {
+          x: -Math.sin(pose.yawRadians) * horizontal,
+          y: Math.sin(pose.pitchRadians),
+          z: -Math.cos(pose.yawRadians) * horizontal,
+        })
         increment(h5aState.nextItemUseRequestId)
         yield* requestEnderPearlThrow(gameplayState, {
           requestId: `item-use-${String(h5aState.nextItemUseRequestId.get())}`,
@@ -418,10 +410,10 @@ export const runTickPostFrameGameplay = (
             mode: isCreativeMode ? 'creative' : 'survival',
             slotIndex: h5aState.selectedHotbarIndex.get(),
           },
-          dirX: -Math.sin(pose.yawRadians) * horizontal,
-          dirY: Math.sin(pose.pitchRadians),
-          dirZ: -Math.cos(pose.yawRadians) * horizontal,
-          ...(hitDistance === undefined ? {} : { hitDistance }),
+          dirX: flight.direction.x,
+          dirY: flight.direction.y,
+          dirZ: flight.direction.z,
+          hitDistance: flight.distance,
         })
         markSessionDirty()
         renderPlayerUi()
