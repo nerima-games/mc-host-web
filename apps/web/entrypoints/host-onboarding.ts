@@ -21,6 +21,7 @@ export const installHostOnboarding = (
     getQuickControls: () => playerControlHints(getBindings()).quickControls,
     getAllControls: () => playerControlHints(getBindings()).allControls,
     onFailure: reportOnboardingFailure,
+    startHidden: true,
   })
   if (Result.isFailure(onboarding)) {
     reportOnboardingFailure(onboarding.failure)

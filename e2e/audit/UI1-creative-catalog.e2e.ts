@@ -1,14 +1,14 @@
 import { expect, test } from '@playwright/test'
 
 import { callQa } from '../helpers/qa'
-import { dismissOnboarding } from '../helpers/screens'
+import { completeOnboardingBeforeStart } from '../helpers/screens'
 import { recordStateChanges, startWorld, stateChangesOf } from '../helpers/world'
 
 type Snapshot = { readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> } }
 
 test('S27 で検索すると絞り込まれる', { tag: '@audit:UI1/creative-catalog' }, async ({ page }, testInfo) => {
+  await completeOnboardingBeforeStart(page)
   await startWorld(page, 'audit-ui1-creative')
-  await dismissOnboarding(page)
   await page.keyboard.press('KeyE')
   const screen = page.locator('[data-screen="S27"]')
   await expect(screen).toBeVisible()
