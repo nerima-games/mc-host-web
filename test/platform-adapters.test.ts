@@ -28,9 +28,10 @@ vi.mock('../apps/web/legacy-enchanted-items', () => ({ withLegacyEnchantedItems:
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-const openWorld = () => makePlatformAdapters({
+const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }) => makePlatformAdapters({
   beginCaptureClick: () => undefined,
-  storage: { kind: 'indexeddb', factory: {} as IDBFactory },
+  storage,
+  worldLockHeld: () => true,
   route: { kind: 'load', sessionId: 'world' },
   canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
   touchControls: [],
@@ -61,7 +62,7 @@ describe('opening the routed session', () => {
       }).pipe(Effect.flatMap(() => Effect.sync(() => { completed = true })), Effect.flatMap(() => Effect.die('stop after save')))
     })
     vi.stubGlobal('indexedDB', {})
-    vi.stubGlobal('window', { location: { search: '?session=world' } })
+    vi.stubGlobal('window', { location: { search: '?session=world' }, localStorage: { getItem: () => null } })
 
     try {
       await expect(openWorld()).rejects.toBeDefined()
@@ -83,11 +84,25 @@ describe('opening the routed session', () => {
     const { StorageError } = await import('@nerima-games/mc-save')
     mocks.openSession.mockReturnValue(Effect.fail(new StorageError({ operation: 'get', cause: 'stop here' })))
     vi.stubGlobal('indexedDB', {})
-    vi.stubGlobal('window', { location: { search } })
+    vi.stubGlobal('window', { location: { search }, localStorage: { getItem: () => null } })
 
     await expect(openWorld()).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
 
     expect(mocks.openSession).toHaveBeenLastCalledWith('world', { multiplayer })
+  })
+
+  it('does not read the persistent journal when opening in memory', async () => {
+    const { Effect } = await import('effect')
+    const { StorageError } = await import('@nerima-games/mc-save')
+    const getItem = vi.fn(() => null)
+    mocks.openSession.mockClear()
+    mocks.openSession.mockReturnValue(Effect.fail(new StorageError({ operation: 'get', cause: 'stop here' })))
+    vi.stubGlobal('window', { location: { search: '?session=world' }, localStorage: { getItem } })
+
+    await expect(openWorld({ kind: 'memory' })).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
+    expect(mocks.openSession).toHaveBeenCalledOnce()
+    expect(mocks.openSession).toHaveBeenCalledWith('world', { multiplayer: false })
+    expect(getItem).not.toHaveBeenCalled()
   })
 
   it('moves the enchantments of an older save onto its stacks', async () => {
@@ -97,7 +112,7 @@ describe('opening the routed session', () => {
     mocks.openSession.mockReturnValue(Effect.succeed(Option.some({ _tag: 'Live', head: { state } })))
     mocks.withLegacyEnchantedItems.mockImplementation(() => { throw reached })
     vi.stubGlobal('indexedDB', {})
-    vi.stubGlobal('window', { location: { search: '?session=world' } })
+    vi.stubGlobal('window', { location: { search: '?session=world' }, localStorage: { getItem: () => null } })
 
     await expect(openWorld()).rejects.toBe(reached)
 

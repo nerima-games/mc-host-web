@@ -335,6 +335,7 @@ import {
 import {
   makePlatformAdapters,
 } from './platform-adapters'
+import type { HeldWorldLock } from './world-lock'
 import { createHostPerspective } from './perspective-camera'
 import { createViewBobbing } from './view-bobbing'
 import { createHostHeldItemUse } from './tick/held-item-use'
@@ -422,7 +423,7 @@ const INVENTORY_PRESENTATIONS = {
 const bootGame = async (
   route: SessionRoute,
   storage: HostStorage,
-  releaseWorld: () => void,
+  releaseWorld: HeldWorldLock,
 ): Promise<void> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
@@ -430,6 +431,8 @@ const bootGame = async (
   try {
   disposeStartupQa?.()
   const { sessionId } = route
+  let discardJournal = (): void => {}
+  let finishBrowserFrame: (() => void) | undefined
   const rejoined = takeRejoinMark(() => window.sessionStorage)
   const gameShell = requireElement('game-shell')
   const pauseRoot = requireElement('pause-root')
@@ -480,7 +483,10 @@ const bootGame = async (
       ? retrySettingsWrites({ settingsWrites, runStorage, storageContext, getPlayerSettingsWrites: () => playerSettingsWrites })
       : drainSettingsWrites(settingsWrites),
     exportWorld: () => exportWorld(),
-    leave: () => window.location.assign('./'),
+    leave: (withoutSaving) => {
+      if (withoutSaving || releaseWorld.held()) discardJournal()
+      window.location.assign('./')
+    },
     schedule: (callback, delay) => window.setTimeout(callback, delay),
     cancel: (timer) => window.clearTimeout(timer),
   })
@@ -592,6 +598,7 @@ const bootGame = async (
   const adapters = await makePlatformAdapters({
     beginCaptureClick: nativeMouse.beginCaptureClick,
     storage,
+    worldLockHeld: releaseWorld.held,
     route,
     canvas,
     touchControls,
@@ -921,12 +928,20 @@ const bootGame = async (
     runStorage,
     storageContext,
     baseRevision: liveRevision,
+    loadedSession: Option.isSome(loadedSession),
+    journalStorage: () => window.localStorage,
+    journalPersistent: storage.kind !== 'memory',
+    worldLockHeld: releaseWorld.held,
+    journalEnabled: () => storage.kind !== 'memory' && !savingSuspended && !startup.crashed(),
+    finishFrame: () => finishBrowserFrame?.(),
     superseded: worldVisit.superseded,
     onPublished: worldVisit.saved,
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
     ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search)) } : {}),
   })
+  discardJournal = saveCoordinator.discardJournal
+  worldVisit.beforeRelease(saveCoordinator.pagehide)
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
   clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
   const exportWorld = createHostWorldExport({
@@ -2160,6 +2175,8 @@ const bootGame = async (
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
     requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
+    writeJournal: saveCoordinator.writeJournal,
+    hasUnsavedChanges: () => hostSave.dirtyGeneration.get() > hostSave.savedGeneration.get(),
     disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notifications.dispose(); notSavingBadge.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
@@ -2203,6 +2220,7 @@ const bootGame = async (
   hostLoading.onStart((event) => {
     gameShellFocus.sync()
     markHostRunning(document.body)
+    saveCoordinator.startJournal()
     if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
     if (!event.isTrusted) return
     canvas.focus({ preventScroll: true })
@@ -2591,7 +2609,7 @@ const bootGame = async (
   })()
 
   Effect.runSync(multiplayerClientApi.applyServerMessages(worldHandshake.pending))
-  stopBrowserPreview = await startHostPreview({
+  const browserPreview = await startHostPreview({
     container: gameShell,
     canvas,
     frameBoundary,
@@ -2617,8 +2635,11 @@ const bootGame = async (
     disposeRuntime,
   })
   gameplayScopeOwner.relinquish()
+  stopBrowserPreview = browserPreview.stop
+  finishBrowserFrame = browserPreview.finishFrame
   startup.attachSession({
     save: requestFlush,
+    discardJournal,
     stop: () => { void stopBrowserPreview?.() },
     lastSavedAtMillis: hostSaveIndicator.lastSavedAt,
     worldName: () => sessionMetadata.name,

@@ -194,7 +194,7 @@ const makeTitleMenuContext = () => {
     location,
     navigator: {},
     sessionStorage,
-    localStorage: { getItem: vi.fn(() => null), setItem: vi.fn() },
+    localStorage: { length: 0, key: vi.fn(() => null), getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() },
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     HTMLFormElement: FakeFormElement,
@@ -249,6 +249,14 @@ describe('title menu boot', () => {
     mocks.storage.layer = undefined
     vi.restoreAllMocks()
     vi.clearAllMocks()
+  })
+
+  it('does not enumerate persistent journals when using memory storage', async () => {
+    const state = makeTitleMenuContext()
+    const journalKeys = vi.fn(() => 0)
+    Object.defineProperty(state.window.localStorage, 'length', { get: journalKeys })
+    await bootTitleMenu({ ...state.context, storage: { kind: 'memory' } })
+    expect(journalKeys).not.toHaveBeenCalled()
   })
 
   it('populates saved worlds and joins one through the title form', async () => {
@@ -577,6 +585,18 @@ describe('title menu worlds', () => {
     await vi.waitFor(() => expect(screens.reopen).toHaveBeenCalledOnce())
     expect(state.location.assign).not.toHaveBeenCalled()
     expect(state.titleStatus.textContent).toBe('Could not finish saving settings. Please try again.')
+  })
+
+  it('keeps a persistent journal when removing a memory world', async () => {
+    const state = makeTitleMenuContext()
+    await bootTitleMenu({ ...state.context, storage: { kind: 'memory' } })
+    const context = mocks.createHostTitleScreens.mock.calls.at(-1)?.[0]
+    if (context === undefined) throw new Error('the title screens were not created')
+    const [world] = context.worlds()
+    if (world === undefined) throw new Error('the memory world was not listed')
+    state.window.localStorage.removeItem.mockClear()
+    await context.removeWorld(world)
+    expect(state.window.localStorage.removeItem).not.toHaveBeenCalledWith('tsumiki-lands:unload-journal:saved-world')
   })
 
   it('removes a deleted world from the list and from storage', async () => {
