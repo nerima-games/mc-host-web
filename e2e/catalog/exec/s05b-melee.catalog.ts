@@ -24,7 +24,7 @@ const ENCHANTMENTS = [
 ]
 type Enchantment = (typeof ENCHANTMENTS)[number]
 
-const UNDEAD = new Set(['zombie', 'skeleton', 'zombified_piglin', 'wither_skeleton', 'drowned', 'husk', 'stray', 'phantom'])
+const UNDEAD = new Set(['zombie', 'zombie_villager', 'skeleton', 'zombified_piglin', 'wither_skeleton', 'drowned', 'husk', 'stray', 'phantom'])
 const ARTHROPODS = new Set(['spider', 'cave_spider', 'silverfish', 'endermite', 'bee'])
 
 /** Java Edition's damage of one full-strength hit on a mob without armour. */
