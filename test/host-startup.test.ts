@@ -96,10 +96,10 @@ describe('host startup', () => {
     const worldSpawn = Schema.decodeUnknownSync(WorldSpawnSnapshotSchema)(encodedSpawn)
     const loadedSessionState = await savedState(generatedWorld, { seed: 1, worldSpawn })
     const failBoot = vi.fn()
-    const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState, isMultiplayer: false, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'loaded-spawn-test',
       getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
-    const onServer = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState, serverSeed: 1, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
+    const onServer = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState, serverSeed: 1, isMultiplayer: true, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'server-spawn-test',
       getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
     expect(onServer?.initialSpawnPose.feetPosition).toEqual((await Effect.runPromise(generatedWorld.player.pose)).feetPosition)
@@ -131,7 +131,7 @@ describe('host startup', () => {
   })
   it('leaves container contents to the server during multiplayer block writes', async () => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
-    const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState: undefined, serverSeed: 1,
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState: undefined, serverSeed: 1, isMultiplayer: true,
       containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'server-container-test',
       getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot: vi.fn() })
@@ -169,7 +169,7 @@ describe('host startup', () => {
   it('records the selected generated spawn when starting a new world', async () => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
     const failBoot = vi.fn()
-    const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState: undefined, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: true, loadedSessionState: undefined, isMultiplayer: false, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
       initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'spawn-test',
       getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot })
     expect(host).toBeDefined()

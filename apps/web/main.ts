@@ -713,6 +713,7 @@ const bootGame = async (
   let getContainerDropTick = () => 0
   const hostOwners = await initializeHostOwners({
     generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
+    isMultiplayer: multiplayerConnection.multiplayer !== undefined,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
     containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty() },
   })

@@ -63,6 +63,7 @@ export const initializeHostOwners = async (context: {
   readonly perfDebug: boolean
   readonly loadedSessionState: SessionState | undefined
   readonly serverSeed?: number | undefined
+  readonly isMultiplayer: boolean
   readonly initialEntities: Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>>['entities']
   readonly sessionId: string
   readonly getChunkStore: ChunkStoreRegistryApi['forDimension']
@@ -127,7 +128,7 @@ export const initializeHostOwners = async (context: {
     failBoot('world commit coordinator creation failed', Cause.squash(result.cause))
     return undefined
   }
-  const coordinator = context.serverSeed === undefined
+  const coordinator = !context.isMultiplayer
     ? wrapContainerBreakCommit(result.value.coordinator, { ...context.containerBreak, inventory: generatedWorld.inventory })
     : result.value.coordinator
   const hostWorldWrite = { coordinator, port: makeWorldWritePortFromCoordinator(coordinator) }

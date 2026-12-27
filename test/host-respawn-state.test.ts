@@ -117,7 +117,7 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
     entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
     statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
   }
-  const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
+  const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState, isMultiplayer: false, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
     initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'reopened-respawn-test',
     getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot: vi.fn() })
   if (host === undefined) throw new Error('host owners were not initialized')
