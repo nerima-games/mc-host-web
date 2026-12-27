@@ -167,6 +167,7 @@ export const createHostSessionSave = (context: {
   }
   const writeJournal = (): 'written' | 'failed' | 'reserved' | 'ignored' => {
     if (!allowed()) return 'ignored'
+    if (checkpointAwaitingSave) return 'failed'
     try {
       context.finishFrame()
       const result = Effect.runSync(context.frameBoundary.outsideFrameIfIdle(write))

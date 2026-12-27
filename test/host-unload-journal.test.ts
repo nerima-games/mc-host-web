@@ -160,6 +160,25 @@ describe('host unload journal', () => {
     expect(memory.removeItem).not.toHaveBeenCalled()
   })
 
+  it('reports failure for an unsaved checkpoint even when the frame lock is held', async () => {
+    const { save, frameBoundary, setItem } = fixture({ checkpoint: true })
+    const entered = Effect.runSync(Deferred.make<void>())
+    const release = Effect.runSync(Deferred.make<void>())
+    const frame = Effect.runPromise(frameBoundary.frame(Effect.gen(function* () {
+      yield* Deferred.succeed(entered, undefined)
+      yield* Deferred.await(release)
+    })))
+    await Effect.runPromise(Deferred.await(entered))
+    save.startJournal()
+    try {
+      expect(save.writeJournal()).toBe('failed')
+      expect(setItem).not.toHaveBeenCalled()
+    } finally {
+      Effect.runSync(Deferred.succeed(release, undefined))
+      await frame
+    }
+  })
+
   it('reserves one write until the frame lock becomes available', async () => {
     const { save, frameBoundary, setItem } = fixture()
     const entered = Effect.runSync(Deferred.make<void>())
