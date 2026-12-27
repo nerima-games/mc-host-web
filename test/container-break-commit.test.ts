@@ -1,7 +1,7 @@
 import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, ITEM_TYPES, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, itemStack, makeWorldCommitCoordinator, maxStackCountForItem } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
-import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
+import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -16,7 +16,7 @@ const source: ChunkSource = (coord) => Effect.succeed({
 })
 
 const setup = async (kind: 'chest' | 'shulker_box' | 'dispenser' | 'dropper' | 'hopper', capacity: number) => {
-  const world = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', chunkSource: source, spawnX: 0.5, spawnZ: 0.5 }))
+  const world = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', chunkSource: source, spawnX: 0.5, spawnZ: 0.5 }))
   const owners = await Effect.runPromise(Effect.fromResult(gameplayOwnerRegistrations({
     playerPose: Effect.runSync(world.player.pose),
     dimension: 'overworld',
