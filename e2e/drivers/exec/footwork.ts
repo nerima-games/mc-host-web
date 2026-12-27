@@ -3,7 +3,7 @@ import type { Point } from '../navigate'
 export type Keys = ReadonlyArray<string>
 
 /** A zombie hurts from 1.5 blocks and a creeper burns down from 3. */
-export const CLEAR = 3.4
+export const CLEAR = 4
 /** How far from the building place a step costs nothing. */
 const LEASH = 2
 const LEASH_WEIGHT = 2
@@ -11,7 +11,7 @@ const DANGER_WEIGHT = 4
 /** Under half a second of walking: far enough ahead to see that a way leads past one mob into another. */
 const STRIDE = 1.8
 /** Looks past the stride, so that the opening of a half built frame does not pass for a way out. */
-const SIGHT = 2.7
+const SIGHT = 3.6
 const SIGHT_STEP = 0.3
 const WALL_WEIGHT = 60
 const HALF_WIDTH = 0.3
