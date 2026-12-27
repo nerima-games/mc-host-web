@@ -232,12 +232,12 @@ describe('multiplayer client server-state rejection', () => {
     expect(harness.client.requestEnchanting(0)).toBe(true)
     const playerPosition = Effect.runSync(harness.world.player.pose).feetPosition
 
-    harness.deliver({
+    harness.receiveFrames(JSON.stringify({
       _tag: 'EnchantingCommandResult',
       commandId: CommandId.make(harness.client.requestIdFor('enchanting', 1)),
       revision: 1,
       accepted: true,
-    })
+    }))
     harness.client.drainEnchantingInbound()
 
     expect(harness.calls.playedCues).toEqual([{ cueId: 'enchant', position: playerPosition }])
@@ -248,13 +248,13 @@ describe('multiplayer client server-state rejection', () => {
     harness.context.state.multiplayerHandshakeComplete = true
     expect(harness.client.requestEnchanting(0)).toBe(true)
 
-    harness.deliver({
+    harness.receiveFrames(JSON.stringify({
       _tag: 'EnchantingCommandResult',
       commandId: CommandId.make(harness.client.requestIdFor('enchanting', 1)),
       revision: 1,
       accepted: false,
       reason: 'insufficient-lapis',
-    })
+    }))
     harness.client.drainEnchantingInbound()
 
     expect(harness.calls.playedCues).toEqual([])
