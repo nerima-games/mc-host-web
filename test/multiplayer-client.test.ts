@@ -7,6 +7,7 @@ import {
   encodeFrameAsVersion,
   EntityId,
   PlayerId,
+  PlayerName,
   PROTOCOL_VERSION,
   WorldId,
   type BrewingAction,
@@ -28,6 +29,7 @@ import { browserClock, createScreensClock } from '../apps/web/clock'
 
 import {
   BREWING_STALE_RETRY_LIMIT,
+  MULTIPLAYER_REPLICATION_OWNERS,
   connectMultiplayer,
   makeMultiplayerChatCommand,
   makeMultiplayerCommandIds,
@@ -37,6 +39,88 @@ import { createSlotCommandSteps } from '../apps/web/slot-command-steps'
 import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
 
 describe('multiplayer client', () => {
+  it('does not apply later messages from the same batch after the player limit closes the connection', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    for (let i = 0; i < 256; i++) {
+      harness.deliver({ _tag: 'PlayerMove', player: PlayerId.make(`remote-${i}`), world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } })
+    }
+    const overflow = Result.getOrThrow(encodeFrame({ _tag: 'PlayerMove', player: PlayerId.make('overflow'), world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } }))
+    const leave = Result.getOrThrow(encodeFrame({ _tag: 'PlayerLeave', player: PlayerId.make('remote-0') }))
+    const cell = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(2))
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    const state = Result.getOrThrow(encodeBlockState(stone, Result.getOrThrow(defaultBlockState(stone))))
+    const revision = Schema.decodeUnknownSync(WorldRevisionSchema)(1)
+    const worldChange = Result.getOrThrow(encodeFrame({
+      _tag: 'ReplicatedWorldSnapshot', world: OVERWORLD, revision, owners: [],
+      blocks: [{ dimension: 'overworld', position: cell, reading: { _tag: 'Block', block: stone }, state }],
+    }, MULTIPLAYER_REPLICATION_OWNERS))
+    const setBlock = vi.spyOn(harness.context.services.currentChunkContext().chunkStore, 'setBlock')
+    harness.receiveFrames(overflow, leave, worldChange)
+    expect(multiplayer.transport.state()).toBe('closed')
+    expect(multiplayer.players.size).toBe(256)
+    expect(multiplayer.players.has(PlayerId.make('remote-0'))).toBe(true)
+    expect(setBlock).not.toHaveBeenCalled()
+    harness.receiveFrames(worldChange)
+    harness.client.drainCraftingInbound()
+    harness.client.drainAnvilInbound()
+    harness.client.drainEnchantingInbound()
+    harness.client.drainPlayerDamageInbound()
+    expect(setBlock).not.toHaveBeenCalled()
+  })
+
+  it.each([64, 65])('limits a displayed chat name of %i characters without changing the player', async (length) => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    const player = PlayerId.make('remote')
+    const name = PlayerName.make('n'.repeat(length))
+    const row = { textContent: '' }
+    const recordChat = vi.spyOn(harness.context.ui, 'recordChat')
+    vi.stubGlobal('document', { createElement: () => row })
+    try {
+      harness.deliver({ _tag: 'PlayerJoin', player, name, at: { x: 1, y: 64, z: 2 } })
+      harness.deliver({ _tag: 'Chat', player, text: 'hello' })
+      expect(multiplayer.players.get(player)?.name).toBe(name)
+      expect(row.textContent).toBe(`<${'n'.repeat(64)}> hello`)
+      expect(recordChat).toHaveBeenCalledWith('n'.repeat(64), 'hello')
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it.each([256, 257])('handles a snapshot of %i remote players at the limit', async (count) => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    const players = Array.from({ length: count }, (_, i) => ({
+      player: PlayerId.make(`remote-${i}`), name: PlayerName.make(`Remote ${i}`), world: OVERWORLD,
+      at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 },
+    }))
+    harness.deliver({ _tag: 'WorldSnapshot', revision: 1, seed: 1, world: OVERWORLD, blocks: [], levers: [], poweredRails: [], players })
+    expect(multiplayer.transport.state()).toBe(count === 256 ? 'open' : 'closed')
+    expect(multiplayer.players.size).toBe(count === 256 ? 256 : 0)
+  })
+
+  it.each(['PlayerJoin', 'PlayerMove'] as const)('closes on a 257th remote player arriving by %s', async (tag) => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    for (let i = 0; i < 256; i++) {
+      harness.deliver({
+        _tag: 'PlayerMove', player: PlayerId.make(`remote-${i}`), world: OVERWORLD,
+        at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 },
+      })
+    }
+    expect(multiplayer.players.size).toBe(256)
+    expect(multiplayer.transport.state()).toBe('open')
+    if (tag === 'PlayerMove') {
+      harness.deliver({ _tag: 'PlayerMove', player: PlayerId.make('overflow'), world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } })
+    } else {
+      harness.deliver({ _tag: 'PlayerJoin', player: PlayerId.make('overflow'), name: PlayerName.make('Overflow'), at: { x: 1, y: 64, z: 2 } })
+    }
+    expect(multiplayer.transport.state()).toBe('closed')
+    expect(multiplayer.players.size).toBe(256)
+  })
+
   it('keeps lightning and player move timing on the frozen clock', async () => {
     let now = 10
     const clock = createScreensClock({
@@ -182,6 +266,24 @@ const authoritativeSnapshot = (
 })
 
 describe('multiplayer client server-state rejection', () => {
+  it('keeps remote health from snapshots and deltas across movement', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const remote = PlayerId.make('bob')
+    const move = { _tag: 'PlayerMove' as const, player: remote, world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } }
+    harness.deliver(move)
+    const players = runtimeOf(harness).players
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), vitals: [{ player: remote, state: { health: 0, hunger: 20, experience: 0 } }] })
+    expect(players.get(remote)?.health).toBe(0)
+    harness.deliver(move)
+    expect(players.get(remote)?.health).toBe(0)
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 4, world: OVERWORLD, player: remote, state: { health: 20, hunger: 20, experience: 0 } })
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 3, world: OVERWORLD, player: remote, state: { health: 0, hunger: 20, experience: 0 } })
+    expect(players.get(remote)?.health).toBe(20)
+    harness.deliver({ _tag: 'PlayerLeave', player: remote })
+    harness.deliver(move)
+    expect(players.get(remote)?.health).toBeUndefined()
+  })
+
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -1215,7 +1317,7 @@ describe('multiplayer item throws and vehicle commands', () => {
     const sent = () => enqueueOutbound.mock.calls.map(([message]) =>
       message._tag === 'PlayerInventoryCommand' || message._tag === 'VehicleCommand' ? message.action : message._tag)
     stock(1, count)
-    return { harness, stock, accept, spawnDrop, sent }
+    return { harness, stock, accept, spawnDrop, sent, enqueueOutbound }
   }
   const dropItem = (count: number) => ({ _tag: 'drop-item', count, destination: 'world', source: 0 })
 
@@ -1352,6 +1454,18 @@ describe('multiplayer item throws and vehicle commands', () => {
     }
     for (const sequence of [1, 2, 3, 4]) accept('entity', sequence, sequence + 1)
     expect(sent()).toEqual(['EntityAttackCommand', 'EntityAttackCommand', 'EntityAttackCommand'])
+  })
+
+  it('keeps one more attack per player while an attack is open', async () => {
+    const { harness, accept, sent, enqueueOutbound } = await setup()
+    for (const target of [...Array<string>(20).fill('bob'), 'charlie']) {
+      harness.client.sendEntityCommand({ _tag: 'PlayerAttackCommand', target: PlayerId.make(target), heldSlot: 0 })
+    }
+    expect(sent()).toEqual(['PlayerAttackCommand'])
+    for (const sequence of [1, 2, 3, 4]) accept('entity', sequence, sequence + 1)
+    expect(sent()).toEqual(['PlayerAttackCommand', 'PlayerAttackCommand', 'PlayerAttackCommand'])
+    expect(enqueueOutbound.mock.calls.flatMap(([message]) => message._tag === 'PlayerAttackCommand' ? [message.target] : []))
+      .toEqual(['bob', 'bob', 'charlie'])
   })
 
   it('selects the slot the player moved to before the queued throw', async () => {

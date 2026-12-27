@@ -55,6 +55,23 @@ const uniqueChunk = (): ChunkWithBlockStates => ({
 })
 
 describe('chunk archive', () => {
+  it('tracks generated chunks without making them saved and never restores the marker after a change', () => {
+    const archive = createChunkArchive()
+    const original = chunk(COORD.cx, COORD.cz, 1)
+    archive.noteGenerated('overworld', original)
+    expect(archive.has('overworld', COORD)).toBe(false)
+    expect(archive.restore('overworld', COORD)).toBeUndefined()
+    expect(archive.capture()).toEqual([])
+
+    archive.put('overworld', original)
+    expect(archive.capture()[0]).toMatchObject({ generated: true, unsaved: true })
+    archive.markSaved(archive.capture())
+    archive.put('overworld', chunk(COORD.cx, COORD.cz, 2))
+    archive.put('overworld', original)
+    archive.noteGenerated('overworld', original)
+    expect(archive.capture()[0]).toMatchObject({ generated: false, unsaved: true })
+  })
+
   it.each(['overworld', 'nether', 'end'] as const)('restores a generated %s chunk unchanged', async (dimension) => {
     const source = dimension === 'overworld' ? generatedChunkSource(SEED) : generatedDimensionChunkSource(SEED, dimension)
     const original = await (await loaded(source)).snapshot()

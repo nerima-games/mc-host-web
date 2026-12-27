@@ -83,7 +83,7 @@ const playInMemory = async (environment: Environment = {}) => {
 
 const hooks = (save: () => Promise<void>, exportWorld = async (): Promise<Result.Result<void, string>> => Result.succeed(undefined)) => {
   const release = vi.fn()
-  return { save, stop: vi.fn(), lastSavedAtMillis: () => 0, worldName: () => 'World', exportWorld, hold: vi.fn(() => release), release }
+  return { save, stop: vi.fn(), discardJournal: vi.fn(), lastSavedAtMillis: () => 0, worldName: () => 'World', exportWorld, hold: vi.fn(() => release), release }
 }
 
 afterEach(() => {
@@ -145,6 +145,19 @@ describe('host startup errors', () => {
     await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith('./'))
     expect(reload).not.toHaveBeenCalled()
     expect(session.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('discards the journal before a crashed session stops when quitting without saving', async () => {
+    const { startup, assign } = makeStartup()
+    const session = hooks(async () => { throw new Error('quota') })
+    session.stop.mockImplementation(() => { expect(session.discardJournal).toHaveBeenCalledOnce() })
+    startup.attachSession(session)
+    startup.crash('unexpected')
+    await vi.waitFor(() => expect(views.quit?.render).toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed' })))
+    views.quit?.callbacks.quitWithoutSaving()
+    expect(session.discardJournal).toHaveBeenCalledOnce()
+    expect(session.stop).toHaveBeenCalledOnce()
+    expect(assign).toHaveBeenCalledExactlyOnceWith('./')
   })
 
   it('leaves for the title after a crash only once the save has finished', async () => {

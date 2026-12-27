@@ -39,7 +39,7 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import * as gameplay from '@nerima-games/mx-gameplay'
-import { EntityId as NetworkEntityId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
+import { EntityId as NetworkEntityId, PlayerId, PlayerName, WorldId as NetworkWorldId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -2083,6 +2083,16 @@ describe('tick post-frame processing', () => {
       expect(harness.primaryAttackConsumed.get()).toBe(true)
       step({ attackHeld: true })
       expect(sendEntityCommand).toHaveBeenCalledOnce()
+    })
+
+    it('aims past a dead player at the mob behind them', async () => {
+      const { context, sendEntityCommand, step } = await online([villager(-1.5)])
+      context.h5a.multiplayer!.players.set(PlayerId.make('bob'), {
+        name: PlayerName.make('Bob'), world: NetworkWorldId.make('overworld'),
+        at: { x: 0.5, y: 64, z: -0.5 }, facing: { yawRadians: 0, pitchRadians: 0 }, health: 0,
+      })
+      step(click)
+      expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityAttackCommand', entityId: 'villager', heldSlot: 0 }]])
     })
 
     it('attacks nothing behind a wall, out of reach, behind the player, or when dead', async () => {

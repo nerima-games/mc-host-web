@@ -5,95 +5,21 @@ import { advance, floor, press, seenPlayer, snapshot, withServer, Y, type Player
 const SYNC_MS = 30_000
 const WALK_MS = 240_000
 
-export const traceLook = async (page: Page, label: string): Promise<void> => {
-  page.on('console', (message) => {
-    if (message.text().startsWith('[look-observation]')) console.log(label, message.text())
-  })
-  await page.evaluate(() => {
-    let count = 0
-    let pendingFrame = false
-    let frameX = 0
-    let frameY = 0
-    console.info('[look-observation]', JSON.stringify({
-      pointerLock: document.pointerLockElement?.id ?? null,
-      focus: document.hasFocus(),
-      paused: document.body.getAttribute('data-session-paused'),
-    }))
-    document.addEventListener('mousemove', (event) => {
-      if (count++ >= 40) return
-      frameX += event.movementX
-      frameY += event.movementY
-      if (!pendingFrame) {
-        pendingFrame = true
-        requestAnimationFrame(() => {
-          console.info('[look-observation]', JSON.stringify({ frameX, frameY }))
-          pendingFrame = false
-          frameX = 0
-          frameY = 0
-        })
-      }
-      console.info('[look-observation]', JSON.stringify({
-        movementX: event.movementX,
-        movementY: event.movementY,
-        trusted: event.isTrusted,
-        target: (event.target as Element | null)?.id,
-        pointerLock: document.pointerLockElement?.id ?? null,
-        focus: document.hasFocus(),
-        paused: document.body.getAttribute('data-session-paused'),
-      }))
-      if (count === 1 || count === 40) {
-        const qa = window.__NERIMA_GAMES_QA__
-        if (qa !== undefined) {
-          void qa.dispatch('pointer', 'state', null).then((state) => {
-            console.info('[look-observation]', JSON.stringify({ uiPointerState: state }))
-          })
-        }
-      }
-    }, true)
-  })
-}
-
-const tracedPages = new WeakSet<Page>()
 const strike = async (page: Page, target: { x: number; y: number; z: number }): Promise<void> => {
-  if (!tracedPages.has(page)) {
-    await traceLook(page, 'pvp')
-    tracedPages.add(page)
-  }
   await page.bringToFront()
-  await page.evaluate(() => {
-    console.info('[look-observation]', JSON.stringify({
-      stage: 'before-press',
-      pointerLock: document.pointerLockElement?.id ?? null,
-      focus: document.hasFocus(),
-      paused: document.body.getAttribute('data-session-paused'),
-    }))
-  })
   await press(page, target, 'left')
 }
 
 const observeAttacks = async (page: Page, attacks: string[]): Promise<void> => {
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (client) => {
     const upstream = client.connectToServer()
-    let entityObservations = 0
     client.onMessage((data) => {
       const frame = JSON.parse(String(data)) as { readonly _tag?: string; readonly message?: { readonly _tag?: string } }
       const tag = (frame.message ?? frame)._tag
       if (tag === 'PlayerAttackCommand' || tag === 'EntityAttackCommand') attacks.push(tag)
       upstream.send(data)
     })
-    upstream.onMessage((data) => {
-      try {
-        const frame = JSON.parse(String(data)) as { readonly _tag?: string; readonly revision?: number; readonly entityId?: string; readonly message?: { readonly _tag?: string; readonly revision?: number; readonly entityId?: string; readonly entities?: ReadonlyArray<{ readonly entityId?: string }>; readonly entity?: { readonly entityId?: string } }; readonly entities?: ReadonlyArray<{ readonly entityId?: string }>; readonly entity?: { readonly entityId?: string } }
-        const message = frame.message ?? frame
-        if (entityObservations < 50 && ['WorldSnapshot', 'AuthoritativeSnapshot', 'EntitySpawnDelta', 'EntityUpdateDelta', 'EntityDespawnDelta'].includes(message._tag ?? '')) {
-          entityObservations += 1
-          console.log('[entity-observation]', JSON.stringify({ tag: message._tag, revision: message.revision, ids: message.entities?.map((entity) => entity.entityId), entity: message.entity?.entityId ?? message.entityId }))
-        }
-      } catch {
-        console.log('[entity-observation] non-JSON frame')
-      }
-      client.send(data)
-    })
+    upstream.onMessage((data) => client.send(data))
   })
 }
 

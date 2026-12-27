@@ -1226,7 +1226,7 @@ export const runTickPostFrame = (
           entries.flatMap(({ at, kind }, index) => isEntityKind(kind) && Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z)
             ? [{ id: EntityId(String(index)), kind, feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)) }]
             : [])
-        const players = [...(multiplayer?.players.entries() ?? [])].filter(([, player]) => player.world === dimensionAfterFrame)
+        const players = [...(multiplayer?.players.entries() ?? [])].filter(([, player]) => player.world === dimensionAfterFrame && (player.health === undefined || player.health > 0))
         const living = multiplayer === undefined ? [] : [...multiplayerEntities.values()].filter((entity) => entity._tag === 'living')
         const aimedPlayer = shotTarget(candidates(players.map(([, player]) => ({ at: player.at, kind: 'player' }))), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
         const aimedMob = shotTarget(candidates(living.map((entity) => ({ at: entity.at, kind: entity.entityType }))), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)

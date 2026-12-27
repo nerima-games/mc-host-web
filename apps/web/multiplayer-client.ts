@@ -140,6 +140,7 @@ export type RemotePlayer = {
   readonly world: WorldId
   readonly at: { readonly x: number; readonly y: number; readonly z: number }
   readonly facing: { readonly yawRadians: number; readonly pitchRadians: number }
+  readonly health?: number
 }
 
 export type MultiplayerRuntime = {
@@ -1283,7 +1284,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const repeatsEntityCommand = (earlier: RetryableEntityCommand, next: RetryableEntityCommand): boolean => {
-    if (earlier._tag === 'PlayerAttackCommand' || next._tag === 'PlayerAttackCommand') return false
+    if (earlier._tag === 'PlayerAttackCommand' || next._tag === 'PlayerAttackCommand') {
+      return earlier._tag === 'PlayerAttackCommand' && next._tag === 'PlayerAttackCommand' && earlier.target === next.target
+    }
     if (earlier.entityId !== next.entityId) return false
     if (next._tag !== 'VehicleCommand') return earlier._tag === next._tag
     return earlier._tag === 'VehicleCommand'
@@ -1298,6 +1301,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       if (
         (pendingEntityCommand !== null
           && command._tag !== 'EntityAttackCommand'
+          && command._tag !== 'PlayerAttackCommand'
           && repeatsEntityCommand(pendingEntityCommand.command, command))
         || queuedEntityCommands.some((queued) => repeatsEntityCommand(queued, command))
       ) return
@@ -1768,6 +1772,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       return {
         message,
         vitals: vitals === undefined ? undefined : yield* Effect.fromResult(decodeNetworkVitals(vitals.state)),
+        remoteVitals: yield* Effect.fromResult(Result.all(message.vitals.filter(({ player }) => player !== localPlayer).map(({ player, state }) =>
+          Result.map(decodeNetworkVitals(state), (decoded) => ({ player, health: decoded.healthPoints }))))),
         inventory: inventory === undefined ? undefined : yield* decodeLocalInventory(inventory.state),
         villagerTrades: yield* Effect.fromResult(Result.all(message.villagerTrades.map(decodeNetworkVillagerTrade))),
         timeWeather: yield* Effect.fromResult(decodeNetworkTimeWeather(message.timeWeather)),
@@ -1815,9 +1821,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       for (const edit of blocks) yield* applyNetworkBlockEdit(edit)
       multiplayerRevision = message.revision
+      const previousPlayers = new Map(multiplayer.players)
       multiplayer.players.clear()
       for (const player of message.players) {
-        if (player.player !== multiplayer.query.player) multiplayer.players.set(player.player, player)
+        if (player.player !== multiplayer.query.player) multiplayer.players.set(player.player, { ...previousPlayers.get(player.player), ...player })
       }
       const dimension = dimensionFromWorld(message.world)
       if (dimension !== undefined) {
@@ -1901,7 +1908,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       clientContext.services.presentWeather(timeWeather.weather)
     })
 
-  const applyAuthoritativeSnapshot = (decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
+  const applyAuthoritativeSnapshot = (multiplayer: MultiplayerRuntime, decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       const { message } = decoded
       if (decoded.vitals !== undefined) yield* applyNetworkVitals(decoded.vitals)
@@ -1910,6 +1917,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       yield* applyNetworkTimeWeather(decoded.timeWeather)
       yield* appliedAs('container', clientContext.services.world.inventory.restoreContainerStorage(decoded.containers))
       multiplayerRevision = message.revision
+      const remoteHealth = new Map(decoded.remoteVitals.map(({ player, health }) => [player, health]))
+      for (const [id, player] of multiplayer.players) {
+        const health = remoteHealth.get(id)
+        multiplayer.players.set(id, health === undefined
+          ? { name: player.name, world: player.world, at: player.at, facing: player.facing }
+          : { ...player, health })
+      }
       if (decoded.vitals !== undefined) settlePlayerDamageAfterVitals(message.revision)
       clientContext.state.networkFishingState = { phase: 'idle', result: 'idle' }
       clientContext.state.furnaceStates.clear()
@@ -1947,12 +1961,27 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       pendingVillagerTradeCommand = null
     })
 
+  let rejectedExcessPlayers = false
+  const rejectExcessPlayers = (multiplayer: MultiplayerRuntime): Effect.Effect<void> =>
+    Effect.sync(() => {
+      rejectedExcessPlayers = true
+      clientContext.ui.multiplayerStatus.textContent = 'Too many multiplayer players.'
+      clientContext.ui.multiplayerStatus.hidden = false
+      multiplayer.transport.rejectLimit('Too many multiplayer players.')
+    })
+
   const handleNetworkMessage = (
     multiplayer: MultiplayerRuntime,
     message: NetworkMessage,
   ): Effect.Effect<void, ServerStateFailure> =>
     Effect.gen(function* () {
+      if (rejectedExcessPlayers) return
       const localPlayer = multiplayer.query.player
+      const snapshot = message._tag === 'WorldSnapshot' ? message : message._tag === 'RealmTransferSnapshot' && message.player === localPlayer ? message.worldSnapshot : undefined
+      if (snapshot !== undefined && new Set(snapshot.players.filter((player) => player.player !== localPlayer).map((player) => player.player)).size > 256) {
+        yield* rejectExcessPlayers(multiplayer)
+        return
+      }
       switch (message._tag) {
         case 'WorldSnapshot': {
           if (message.revision < multiplayerRevision) return
@@ -1966,7 +1995,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             return
           }
           const decoded = yield* decodeAuthoritativeSnapshot(message, localPlayer)
-          yield* applyAuthoritativeSnapshot(decoded)
+          yield* applyAuthoritativeSnapshot(multiplayer, decoded)
           return
         }
         case 'RealmTransferSnapshot': {
@@ -1982,7 +2011,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           // world snapshot is adopted whatever the current revision.
           yield* applyWorldSnapshot(multiplayer, worldSnapshot)
           if (authoritativeSnapshot.message.revision < multiplayerRevision) resumeCommandsAfterResync()
-          else yield* applyAuthoritativeSnapshot(authoritativeSnapshot)
+          else yield* applyAuthoritativeSnapshot(multiplayer, authoritativeSnapshot)
           yield* appliedAs('realm transfer position', clientContext.services.playerApi.restore({
             feetPosition: feet,
             yawRadians: message.facing.yawRadians,
@@ -2071,6 +2100,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         case 'PlayerVitalsDelta': {
           if (message.revision < multiplayerRevision) return
           if (message.player !== localPlayer) {
+            const player = multiplayer.players.get(message.player)
+            if (player !== undefined) {
+              const vitals = yield* Effect.fromResult(decodeNetworkVitals(message.state))
+              multiplayer.players.set(message.player, { ...player, health: vitals.healthPoints })
+            }
             multiplayerRevision = message.revision
             return
           }
@@ -2285,7 +2319,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           return
         case 'PlayerJoin':
           if (message.player !== localPlayer) {
+            if (!multiplayer.players.has(message.player) && multiplayer.players.size >= 256) {
+              yield* rejectExcessPlayers(multiplayer)
+              return
+            }
             multiplayer.players.set(message.player, {
+              ...multiplayer.players.get(message.player),
               name: message.name,
               world: WorldId.make(clientContext.services.currentChunkContext().dimension),
               at: message.at,
@@ -2313,7 +2352,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             return
           }
           const previous = multiplayer.players.get(message.player)
+          if (previous === undefined && multiplayer.players.size >= 256) {
+            yield* rejectExcessPlayers(multiplayer)
+            return
+          }
           multiplayer.players.set(message.player, {
+            ...previous,
             name: previous?.name ?? PlayerName.make(String(message.player)),
             world: message.world ?? previous?.world ?? WorldId.make(clientContext.services.currentChunkContext().dimension),
             at: message.at,
@@ -2368,9 +2412,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const sender = message.player === localPlayer
             ? multiplayer.query.name
             : multiplayer.players.get(message.player)?.name ?? message.player
-          row.textContent = `<${String(sender)}> ${message.text}`
+          row.textContent = `<${String(sender).slice(0, 64)}> ${message.text}`
           clientContext.ui.multiplayerChatLog.append(row)
-          clientContext.ui.recordChat(String(sender), message.text)
+          clientContext.ui.recordChat(String(sender).slice(0, 64), message.text)
           while (clientContext.ui.multiplayerChatLog.childElementCount > 50) {
             clientContext.ui.multiplayerChatLog.firstElementChild?.remove()
           }

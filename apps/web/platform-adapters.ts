@@ -74,6 +74,8 @@ import { sessionLoadErrorOf, sessionOpenNotice, type SessionLoadError } from './
 import { createSessionHref, keepMultiplayerQuery, sessionHref, type SessionRoute } from './session-navigation'
 import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
+import { adoptUnloadJournal } from './unload-journal'
+import { runStorage } from './entrypoints/host-storage-runner'
 import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
 
 type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean; interaction: InteractionView }>
@@ -216,6 +218,7 @@ export const makePlatformAdapters = async (deps: {
   readonly pointer: Pick<PointerStateController, 'send'>
   readonly beginCaptureClick: () => void
   readonly storage: HostStorage
+  readonly worldLockHeld: () => boolean
 }): Promise<PlatformAdapters> => {
   const { route, canvas, touchControls, allowsPointerLock, uiModalOpen, pointer } = deps
   const { sessionId } = route
@@ -232,8 +235,6 @@ export const makePlatformAdapters = async (deps: {
       scope,
     ),
   )
-  const runStorage = <A, E>(effect: Effect.Effect<A, E, never>): Promise<A> =>
-    Effect.runPromise(effect)
   const { settings: playerSettings, failure: playerSettingsLoadFailure } = await runStorage(
     Effect.provide(loadPlayerSettingsForSession(), storageContext),
   )
@@ -283,6 +284,14 @@ export const makePlatformAdapters = async (deps: {
   const placementAudio = makePlacementAudioLatch(audio)
   // Read from the URL because the session opens before the server is joined.
   const multiplayer = readMultiplayerQuery(window.location.search) !== undefined
+  if (deps.storage.kind !== 'memory') {
+    const adoption = await runStorage(Effect.provide(adoptUnloadJournal(() => window.localStorage, sessionId, deps.worldLockHeld).pipe(Effect.result), storageContext))
+    if (Result.isFailure(adoption)) {
+      const error = adoption.failure
+      const loadError = error._tag === 'SessionIncompatibleError' ? sessionLoadErrorOf(error) : 'session-storage-failure'
+      throw new RequestedSessionUnavailableError(loadError, error)
+    }
+  }
   const opened = await runStorage(
     Effect.provide(openSession(sessionId, { multiplayer }).pipe(Effect.result), storageContext),
   )
