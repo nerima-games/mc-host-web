@@ -1355,6 +1355,24 @@ test('drinks a held potion in multiplayer without a brewing stand', async ({ bro
   }, { aliceSlot: { item: 'potion_of_regeneration', count: 1 } })
 })
 
+test('receives absorption after eating a golden apple in multiplayer', async ({ browser }) => {
+  test.setTimeout(150_000)
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice }) => {
+    await alice.page.locator('#game-canvas').hover()
+    await grantPointerLock(alice.page)
+    await alice.page.mouse.down({ button: 'right' })
+    try {
+      await expect.poll(async () => {
+        const state = await callQa<{ statusEffects: { absorptionHealthPoints: number; effects: ReadonlyArray<{ type: string }> } }>(alice.page, 'gameplay.snapshot')
+        return { health: state.statusEffects.absorptionHealthPoints, active: state.statusEffects.effects.some((effect) => effect.type === 'absorption') }
+      }).toEqual({ health: 4, active: true })
+      expect(itemCount(await snapshot(alice.page), 'golden_apple')).toBe(0)
+    } finally {
+      await alice.page.mouse.up({ button: 'right' })
+    }
+  }, { aliceSlot: { item: 'golden_apple', count: 1 } })
+})
+
 test('shows a bottle one player puts in a brewing stand to another player who opens it', async ({ browser }) => {
   test.setTimeout(150_000)
   await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice, bob }) => {
