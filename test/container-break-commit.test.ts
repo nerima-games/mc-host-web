@@ -1,7 +1,7 @@
-import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, itemStack, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
-import { DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
+import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -59,14 +59,24 @@ describe('container destruction commits', () => {
     ['chest', 27], ['shulker_box', 27], ['dispenser', 9], ['dropper', 9], ['hopper', 5],
   ] as const)('spills %s contents with the block write', async (kind, capacity) => {
     const state = await setup(kind, capacity)
+    const at = position(PositionAxis(1.5), PositionAxis(64.5), PositionAxis(1.5))
+    const initial = Effect.runSync(state.raw.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))
+    const existing = Result.getOrThrow(appendDroppedItemSpawns(initial.state, [{ item: 'diamond', count: 1, at }], initial.revision))
+    await Effect.runPromise(state.raw.commit({ expectedRevision: initial.revision, expectedDimensions: [], changes: [
+      { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: existing },
+    ] }))
+    const before = Effect.runSync(state.raw.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))
+    const blockDrop = Result.getOrThrow(appendDroppedItemSpawns(before.state, [{ item: kind, count: 1, at }], before.revision))
     const batch = await state.batch('air')
     await Effect.runPromise(state.coordinator.commit({
       expectedRevision: batch.expectedWorldRevision,
       expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
-      changes: [], blockWrite: batch,
+      changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: blockDrop }], blockWrite: batch,
     }))
-    expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['apple', 2], ['cobblestone', 3]])
-    expect(new Set(state.drops().map((drop) => drop.id)).size).toBe(2)
+    expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([
+      ['diamond', 1], [kind, 1], ['apple', 2], ['cobblestone', 3],
+    ])
+    expect(new Set(state.drops().map((drop) => drop.id)).size).toBe(4)
     expect(state.containers()).toHaveLength(0)
     expect(state.dirty()).toBe(1)
   })
