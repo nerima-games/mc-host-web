@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [boot, quota, snapshot]
+        probe: [boot, quota, snapshot, memory]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,6 +39,8 @@ jobs:
           MATRIX_REPORT: test-results/quota.json
       - if: matrix.probe == 'snapshot'
         run: pnpm exec vitest run test/journal-snapshot-race.test.ts
+      - if: matrix.probe == 'memory'
+        run: node --expose-gc --import tsx scripts/generated-memory-probe.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
