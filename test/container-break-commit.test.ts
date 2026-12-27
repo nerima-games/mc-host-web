@@ -1,0 +1,108 @@
+import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, itemStack, makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
+import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
+import { DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
+import { Effect, Exit, Option, Result, Schema } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
+import { createItemMetadataStore } from '../apps/web/item-metadata-store'
+
+const source: ChunkSource = (coord) => Effect.succeed({
+  coord,
+  blocks: new Uint16Array(CHUNK_VOLUME).fill(Option.getOrThrow(blockIdOf('air'))),
+  biomes: Array.from({ length: CHUNK_SIZE_XZ * CHUNK_SIZE_XZ }, () => 'PLAINS'),
+})
+
+const setup = async (kind: 'chest' | 'shulker_box' | 'dispenser' | 'dropper' | 'hopper', capacity: number) => {
+  const world = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', chunkSource: source, spawnX: 0.5, spawnZ: 0.5 }))
+  const owners = await Effect.runPromise(Effect.fromResult(gameplayOwnerRegistrations({
+    playerPose: Effect.runSync(world.player.pose),
+    dimension: 'overworld',
+    playerStorage: Effect.runSync(world.inventory.storageSnapshot),
+    vitals: Effect.runSync(world.vitals.snapshot),
+    entities: Effect.runSync(world.entities.snapshot),
+  })))
+  const raw = await Effect.runPromise(makeWorldCommitCoordinator({
+    world: WorldId('container-break-test'), owners, dimensions: ['overworld'],
+    chunkStores: { forDimension: () => world.chunkStore },
+  }))
+  const metadata = createItemMetadataStore()
+  let dirty = 0
+  const coordinator = wrapContainerBreakCommit(raw, { inventory: world.inventory, metadata, getTick: () => 5, markDirty: () => { dirty += 1 } })
+  const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+  const id = containerIdAt('overworld', at)
+  await Effect.runPromise(world.inventory.restoreContainerStorage({
+    version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+    containers: [{ id, kind, slots: [
+      { ...Result.getOrThrow(itemStack('apple', 2)), durability: null },
+      { ...Result.getOrThrow(itemStack('cobblestone', 3)), durability: null },
+      ...Array.from({ length: capacity - 2 }, () => null),
+    ] }],
+  }))
+  await Effect.runPromise(world.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+  await Effect.runPromise(world.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(kind))))
+  const batch = async (block: 'air' | typeof kind) => Effect.runPromise(Schema.decodeUnknownEffect(WorldWriteBatchSchema)({
+    world: coordinator.worldId,
+    expectedWorldRevision: Effect.runSync(coordinator.revision),
+    dimension: 'overworld',
+    expectedDimensionRevision: Effect.runSync(coordinator.dimensionRevision('overworld')),
+    edits: [{ position: at, block: Option.getOrThrow(blockIdOf(block)) }],
+  }))
+  const drops = () => Effect.runSync(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)).state.items
+  const containers = () => Effect.runSync(world.inventory.containerStorageSnapshot).containers
+  return { at, batch, containers, coordinator, dirty: () => dirty, drops, id, metadata, raw, world }
+}
+
+describe('container destruction commits', () => {
+  it.each([
+    ['chest', 27], ['shulker_box', 27], ['dispenser', 9], ['dropper', 9], ['hopper', 5],
+  ] as const)('spills %s contents with the block write', async (kind, capacity) => {
+    const state = await setup(kind, capacity)
+    const batch = await state.batch('air')
+    await Effect.runPromise(state.coordinator.commit({
+      expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+      changes: [], blockWrite: batch,
+    }))
+    expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['apple', 2], ['cobblestone', 3]])
+    expect(new Set(state.drops().map((drop) => drop.id)).size).toBe(2)
+    expect(state.containers()).toHaveLength(0)
+    expect(state.dirty()).toBe(1)
+  })
+
+  it('leaves the container alone when the same kind is written', async () => {
+    const state = await setup('chest', 27)
+    const before = state.containers()
+    const batch = await state.batch('chest')
+    await Effect.runPromise(state.coordinator.commit({
+      expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+      changes: [], blockWrite: batch,
+    }))
+    expect(state.containers()).toEqual(before)
+    expect(state.drops()).toEqual([])
+    expect(state.dirty()).toBe(0)
+  })
+
+  it('keeps both stacks in the container when the revision is stale', async () => {
+    const state = await setup('chest', 27)
+    const batch = await state.batch('air')
+    const before = state.containers()
+    const owner = Effect.runSync(state.raw.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))
+    await Effect.runPromise(state.raw.commit({ expectedRevision: owner.revision, expectedDimensions: [], changes: [
+      { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: owner.state },
+    ] }))
+    const result = await Effect.runPromiseExit(state.coordinator.commit({
+      expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+      changes: [], blockWrite: batch,
+    }))
+    expect(Exit.isFailure(result)).toBe(true)
+    expect(state.containers()).toEqual(before)
+    expect(state.drops()).toEqual([])
+    expect(await Effect.runPromise(state.world.chunkStore.getBlock(state.at)))
+      .toEqual({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('chest')) })
+    expect(state.dirty()).toBe(0)
+  })
+})
