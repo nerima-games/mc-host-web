@@ -67,10 +67,11 @@ export const runAutopilot = async (
       const detail = decision.reason === 'ActionFailed' ? ` ${JSON.stringify(decision.outcome)}` : ''
       return { finished: false, intents, reason: `${decision.reason}${detail}` }
     }
+    const intent = directIntent(decision.intent)
     if (intents.length >= limits.maxIntents) return { finished: false, intents, reason: 'intent limit' }
     if (Date.now() >= deadline) return { finished: false, intents, reason: 'deadline' }
     memory = decision.memory
-    intents.push(decision.intent._tag)
-    acted = await execute(page, directIntent(decision.intent))
+    intents.push(intent._tag)
+    acted = await execute(page, intent)
   }
 }
