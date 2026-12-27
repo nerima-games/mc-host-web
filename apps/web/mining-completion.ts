@@ -27,11 +27,3 @@ export const observeBlockBreakCompletion = (
         completed: counters.completed + 1,
       }
 )
-
-export type CountedSlots = ReadonlyArray<Readonly<{ item: string; count: number }> | null | undefined>
-
-const countOf = (slots: CountedSlots, item: string): number =>
-  slots.reduce((total, slot) => slot?.item === item ? total + slot.count : total, 0)
-
-export const inventoryGained = (before: CountedSlots, after: CountedSlots): boolean =>
-  after.some((slot) => slot !== null && slot !== undefined && countOf(after, slot.item) > countOf(before, slot.item))

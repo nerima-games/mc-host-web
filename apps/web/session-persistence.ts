@@ -15,6 +15,7 @@ import {
   SaveEnvelopeSchema,
   SaveKey,
   sealSaveEnvelope,
+  StorageError,
   StoragePort,
   defineFormat,
   SaveFormatVersion,
@@ -23,7 +24,6 @@ import {
   type SaveEnvelope,
   type SaveFormat,
   type SaveFormatMigration,
-  type StorageError,
   type StorageService,
 } from '@nerima-games/mc-save'
 import {
@@ -98,9 +98,10 @@ import {
   reconcileTerrainMigrationState,
   restoreDimensionTerrain,
 } from './session-restoration'
+import { migrateStackedShields } from './stacked-shield-migration'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 23
+export const SESSION_FORMAT_VERSION = 24
 // The first version whose Nether and End terrain comes from their own generators.
 const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
@@ -1251,13 +1252,18 @@ const SESSION_V22_MIGRATION: SaveFormatMigration = {
   ),
 }
 
+const SESSION_V23_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(23),
+  migrate: migrateStackedShields,
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION, SESSION_V23_MIGRATION],
 }))
 
 type SessionManifestErrorFields = {
@@ -2113,7 +2119,8 @@ const replaceRevision = (
  */
 const extendRevision = (
   storage: StorageService,
-  input: SaveSessionChangesInput,
+  input: Omit<SaveSessionChangesInput, 'unchanged'> & { readonly unchanged: ReadonlyArray<Pick<DeferredDimensionChunk, 'dimension' | 'coord'>> },
+  forceRevision = false,
 ): Effect.Effect<Option.Option<SessionHead>, StorageError | SaveDecodeError | SessionIncompatibleError> =>
   Effect.gen(function* () {
     const live = yield* readReplaceableHead(storage, input.sessionId)
@@ -2129,7 +2136,7 @@ const extendRevision = (
       kept.push(entry)
     }
     // Coordinates are unique, so equal counts mean the same chunks.
-    if (input.changed.length === 0 && kept.length === base.head.chunks.length) {
+    if (!forceRevision && input.changed.length === 0 && kept.length === base.head.chunks.length) {
       const repeated = yield* sealedRecord(SESSION_FORMAT, {
         ...sessionHeadOf(input, base.head.chunks),
         revision: base.head.revision,
@@ -2161,6 +2168,83 @@ const extendRevision = (
     }
     return Option.none()
   })
+
+export type SealedSessionJournal = {
+  readonly head: SaveEnvelope
+  readonly chunks: ReadonlyArray<{ readonly dimension: Dimension; readonly envelope: SaveEnvelope }>
+}
+
+export const sealSessionJournal = (input: SaveSessionInput): Effect.Effect<SealedSessionJournal, SaveDecodeError> =>
+  Effect.gen(function* () {
+    const head = yield* sealedRecord(SESSION_FORMAT, sessionHeadOf(input, []))
+    const chunks = yield* Effect.forEach(input.chunks, ({ dimension, chunk }) =>
+      Effect.map(sealedRecord(CHUNK_FORMAT, chunk), (envelope) => ({ dimension, envelope })))
+    return { head, chunks }
+  })
+
+export const decodeSessionJournal = (
+  sessionId: string,
+  revision: string,
+  journal: SealedSessionJournal,
+): Effect.Effect<SaveSessionInput, SaveDecodeError | SessionIncompatibleError | SessionManifestError> =>
+  Effect.gen(function* () {
+    const key = sessionHeadKey(sessionId)
+    const headVersion = recordIncompatibility(SESSION_FORMAT, key, journal.head)
+    if (Option.isSome(headVersion)) return yield* Effect.fail(headVersion.value)
+    const { head } = yield* decodeSessionHead(sessionId, journal.head)
+    if (head.revision !== revision || head.chunks.length !== 0) {
+      return yield* Effect.fail(sessionHeadDecodeError('the journal head does not match its revision'))
+    }
+    const chunks = yield* Effect.forEach(journal.chunks, ({ dimension, envelope }) => Effect.gen(function* () {
+      const incompatible = recordIncompatibility(CHUNK_FORMAT, key, envelope)
+      if (Option.isSome(incompatible)) return yield* Effect.fail(incompatible.value)
+      const chunk = chunkSnapshotOf(yield* decodeStoredRecord(CHUNK_FORMAT, envelope))
+      return { dimension, chunk }
+    }))
+    const input = { sessionId, revision, metadata: head.metadata, state: head.state, chunks }
+    yield* rejectDuplicateCoordinates(sessionHeadOf(input, chunks.map(({ dimension, chunk }) =>
+      chunkManifestEntry(input, { dimension, coord: chunk.coord, restore: () => chunk }))))
+    return input
+  })
+
+export type JournalAdoption = 'adopted' | 'already-adopted' | 'discarded' | 'damaged'
+
+export const adoptSessionChanges = (
+  input: SaveSessionInput,
+  follows: ReadonlyArray<string | null>,
+): Effect.Effect<JournalAdoption, SessionPersistenceError, StoragePort> => Effect.gen(function* () {
+  const storage = yield* StoragePort
+  const changed = input.chunks.map(({ dimension, chunk }): DeferredDimensionChunk =>
+    ({ dimension, coord: chunk.coord, restore: () => chunk }))
+  const changedKeys = new Set(changed.map(({ dimension, coord }) => coordId(dimension, coord)))
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const live = yield* readReplaceableHead(storage, input.sessionId)
+    const checkpoint = yield* readStoredHead(storage, input.sessionId, sessionCheckpointHeadKey(input.sessionId))
+    if (Option.isSome(live.record) && Option.isNone(live.decoded)) return 'damaged'
+    if (Option.isNone(live.record)) {
+      if (Option.isSome(checkpoint.record) || !follows.includes(null)) return 'discarded'
+      const replaced = yield* Effect.result(replaceRevision(storage, input, changed))
+      if (Result.isSuccess(replaced)) return 'adopted'
+      if (!(replaced.failure instanceof StorageError)) return yield* Effect.fail(replaced.failure)
+      const after = yield* readReplaceableHead(storage, input.sessionId)
+      if (Option.isNone(after.record)) return yield* Effect.fail(replaced.failure)
+      continue
+    }
+    if (Option.isNone(live.decoded)) return 'damaged'
+    const base = live.decoded.value
+    if (base.head.revision === input.revision) return 'already-adopted'
+    if (!follows.includes(base.head.revision)) return 'discarded'
+    const intact = yield* copyLiveRecords(storage, base.keys, Effect.void)
+    if (Option.isNone(intact)) return 'damaged'
+    const unchanged = base.head.chunks.filter(({ dimension, coord }) => !changedKeys.has(coordId(dimension, coord)))
+    const extended = yield* extendRevision(storage, { ...input, baseRevision: base.head.revision, changed, unchanged }, true)
+    if (Option.isSome(extended)) return 'adopted'
+    const after = yield* readReplaceableHead(storage, input.sessionId)
+    if (Option.isNone(after.record)) continue
+    if (Option.isNone(after.decoded) || after.decoded.value.head.revision === base.head.revision) return 'damaged'
+  }
+  return yield* Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'journal adoption exceeded the retry limit' }))
+})
 
 /**
  * Replace the stored session with `chunks` in one batch, keeping the previous

@@ -22,7 +22,8 @@ export const openedLiveRevision = (opened: Option.Option<OpenedSession>): string
 export type SessionPublisher = (
   state: SessionState,
   captured: ReadonlyArray<ChunkArchiveEntry>,
-) => Promise<void>
+  revision: string,
+) => Promise<string>
 
 const deferredChunk = ({ archived }: ChunkArchiveEntry): DeferredDimensionChunk => ({
   dimension: archived.dimension,
@@ -40,7 +41,6 @@ export const createSessionPublisher = ({
   baseRevision,
   storageContext,
   runStorage,
-  newRevision,
   onProgress,
   yieldBudgetMillis,
 }: Pick<SaveSessionInput, 'sessionId' | 'onProgress' | 'yieldBudgetMillis'> & {
@@ -50,15 +50,13 @@ export const createSessionPublisher = ({
   readonly baseRevision: string | undefined
   readonly storageContext: Context.Context<StoragePort>
   readonly runStorage: <A, E>(effect: Effect.Effect<A, E, never>) => Promise<A>
-  /** A new id on every call. */
-  readonly newRevision: () => string
 }): SessionPublisher => {
   let base = baseRevision
-  return async (state, captured) => {
+  return async (state, captured, revision) => {
     const head = await runStorage(Effect.provide(
       saveSessionChanges({
         sessionId,
-        revision: newRevision(),
+        revision,
         metadata: metadata(),
         state,
         baseRevision: base,
@@ -70,5 +68,6 @@ export const createSessionPublisher = ({
       storageContext,
     ))
     base = head.revision
+    return head.revision
   }
 }

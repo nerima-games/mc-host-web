@@ -103,10 +103,12 @@ type Vitals = Parameters<typeof addVitalsExperience>[0]
 type Dimension = SessionState['dimension']
 
 export type H4aDeathContext = {
+  /** Returns the stack on the cursor to the storage, so it drops with the rest. */
+  readonly closeInventory: () => void
   readonly getPlayerPosition: () => Parameters<typeof deathDropsFromPlayerStorage>[1]
   readonly getStorageSnapshot: () => Parameters<typeof deathDropsFromPlayerStorage>[0]
   readonly customNames: Map<string, string>
-  readonly getFramesTotal: () => number
+  readonly getGameplayTick: () => number
   readonly spawnDroppedItems: (drops: ReadonlyArray<SpawnDrop>) => ReadonlyArray<{ readonly id: string }>
   readonly getPlayerDimension: () => Dimension
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
@@ -123,6 +125,7 @@ export type H4aDeathContext = {
 }
 
 export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
+  context.closeInventory()
   const deathPosition = context.getPlayerPosition()
   const storage = context.getStorageSnapshot()
   const drops = deathDropsFromPlayerStorage(storage, deathPosition, context.customNames)
@@ -132,9 +135,9 @@ export const handleLocalPlayerDeath = (context: H4aDeathContext): void => {
     lostLevels: context.getExperienceLevel(),
   }
   if (drops.length > 0) {
-    const dropped = context.spawnDroppedItems(drops.map(({ customName: _customName, enchantments: _enchantments, ...drop }) => ({
+    const dropped = context.spawnDroppedItems(drops.map(({ enchantments: _enchantments, ...drop }) => ({
       ...drop,
-      eligibleFromFrame: context.getFramesTotal() + 1,
+      eligibleFromFrame: context.getGameplayTick() + 1,
     })))
     const dimension = context.getPlayerDimension()
     context.recordDeathSite({
