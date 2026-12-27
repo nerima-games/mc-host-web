@@ -184,7 +184,7 @@ const expectPlaced = async (page: Page, sizes: ReadonlyArray<Size>): Promise<voi
       if (guide === null) return true
       const bounds = row.getBoundingClientRect()
       const frame = guide.getBoundingClientRect()
-      return bounds.left < frame.left || bounds.right > frame.right || bounds.top < frame.top || bounds.bottom > frame.bottom
+      return row.scrollWidth > row.clientWidth || bounds.left < frame.left || bounds.right > frame.right || bounds.top < frame.top || bounds.bottom > frame.bottom
         || bounds.right > window.innerWidth || bounds.bottom > window.innerHeight
     }).map((row) => row.getAttribute('data-testid')))
     expect.soft(clippedRows, `${String(size.width)}x${String(size.height)}, clipped guide rows`).toEqual([])
