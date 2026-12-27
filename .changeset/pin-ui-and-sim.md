@@ -2,4 +2,4 @@
 '@nerima-games/mc-host-web': patch
 ---
 
-Update gameplay, UI, kernel, and simulation dependencies for cooking stations and offhand items.
+Update world generation, gameplay, UI, kernel, and simulation dependencies for tree species, cooking stations, and offhand items.
