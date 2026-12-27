@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Effect, Exit } from 'effect'
-import { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
-import { runHostSessionFrame } from '../apps/web/entrypoints/host-frame'
+import { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
+import { createHostFrameState, runHostSessionFrame } from '../apps/web/entrypoints/host-frame'
 import { createHostInputState } from '../apps/web/entrypoints/host-input'
 import { makeInputService } from '@nerima-games/mc-render'
 import { makeFixedStepFrameLoop } from '../apps/web/tick/fixed-step-frame'
-import { createHostFrameState } from '../apps/web/entrypoints/host-frame'
 import { consumeTouchLook } from '../apps/web/touch-input'
-import { DeltaTimeSecs } from '@nerima-games/mc-kernel'
 
 // Only the fields the freeze guard and the first reads touch are real; a frame that
 // gets past the guard runs into the missing ones, which these tests do not look at.
