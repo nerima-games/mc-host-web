@@ -69,8 +69,9 @@ export const wrapContainerBreakCommit = (
     return {
       request: {
         ...request,
-        changes: [...request.changes.filter((change) => change.ownerId !== GAMEPLAY_DROPPED_ITEMS_OWNER_ID),
-          { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: next }],
+        changes: candidate === undefined
+          ? [...request.changes, { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: next }]
+          : request.changes.map((change) => change === candidate ? { ...change, state: next } : change),
       },
       containers,
       metadata: entries,
