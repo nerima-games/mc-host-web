@@ -672,6 +672,7 @@ describe('tick frame input branches', () => {
       },
       previousFrameSecs: createMutableState(MonotonicTimeSecs(9)),
       ticksTotal: createMutableState(0),
+      processedFrames: createMutableState(0),
       firstFrameSecs: 0,
       clampDelta: DeltaTimeSecs,
       markSessionDirty: () => undefined,

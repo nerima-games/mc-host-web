@@ -490,6 +490,7 @@ type QaSurfaceDeps = {
     readonly registerQaTeardown: (dispose: () => void) => void
     readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
     readonly getPointerState: () => string
+    readonly getProcessedFrames: () => number
     /** State-changing commands an earlier transport already counted. */
     readonly initialStateChangingQaCommands?: number | undefined
     /** Runs queued `run` under the frame lock and settles with its result or what it threw. */
@@ -1596,6 +1597,7 @@ export const makeQaSurface = (
       mode: sessionMetadata.mode,
       difficulty: difficulty(),
       pose,
+      processedFrames: lifecycle.getProcessedFrames(),
       dimension,
       activeChunkDimension: getCurrentChunkContext().dimension,
       environmentalContact: {

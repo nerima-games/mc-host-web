@@ -50,7 +50,7 @@ it('drains incoming multiplayer messages during paused frames', async () => {
     readNow: () => MonotonicTimeSecs(now),
     beginStageTimings: () => {}, renderLoading: () => {}, renderSaveIndicator: () => {}, renderNetwork: () => {},
     pollGamepad: Effect.void, input, fixedStep, previousFrameSecs: state.previousFrameSecs,
-    ticksTotal: state.ticksTotal, firstFrameSecs: 0.05, clampDelta: (raw: number) => DeltaTimeSecs(raw),
+    ticksTotal: state.ticksTotal, processedFrames: state.processedFrames, firstFrameSecs: 0.05, clampDelta: (raw: number) => DeltaTimeSecs(raw),
     markSessionDirty: () => {}, paused: () => true, updateHeldToolInput: () => Effect.void,
     multiplayerInboundStage: { run: () => Effect.sync(() => { received.push(incoming); incoming = 0 }) },
     h5a: {
