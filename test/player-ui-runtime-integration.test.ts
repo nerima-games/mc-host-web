@@ -577,13 +577,14 @@ describe('player damage armour mitigation', () => {
   const makeDamageHarness = (
     initialEffects: ValidatedStatusEffectState = emptyStatusEffectState(),
     slots: typeof IRON_ARMOUR | typeof DIAMOND_ARMOUR | typeof ELYTRA | typeof NO_ARMOUR = IRON_ARMOUR,
+    multiplayer = false,
   ) => {
     const vitals = Effect.runSync(makeInMemoryVitals())
     const health = () => Effect.runSync(vitals.view).healthPoints
     let statusEffects = initialEffects
     const damageAt = vi.fn((_location: StorageLocation) => Effect.succeed({ _tag: 'Damaged' }))
     const harness = createPlayerUiRuntimeHarness({
-      getMultiplayer: () => false,
+      getMultiplayer: () => multiplayer,
       getPlayerHealthPoints: health,
       getVitalsDamageSnapshot: () => Effect.runSync(vitals.snapshot),
       applyVitalsDamage: vi.fn<PlayerUiRuntimeContext['applyVitalsDamage']>((damage) => { Effect.runSync(vitals.damage(damage)) }),
@@ -654,6 +655,35 @@ describe('player damage armour mitigation', () => {
     resistant.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
 
     expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
+  })
+
+  it.each(['fall', 'drowning'] as const)('applies resistance once to multiplayer %s without consuming client absorption', (cause) => {
+    const effects = Result.getOrThrow(applyStatusEffect(withAbsorptionLeft(4), { type: 'resistance', amplifier: 0, durationSecs: 60 })).state
+    const { harness, absorptionLeft } = makeDamageHarness(effects, NO_ARMOUR, true)
+
+    harness.runtime.applyPlayerDamage({ amount: 5, cause })
+
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBe(4)
+  })
+
+  it('does not reapply multiplayer effects to stage-applied damage', () => {
+    const effects = Result.getOrThrow(applyStatusEffect(withAbsorptionLeft(4), { type: 'resistance', amplifier: 0, durationSecs: 60 })).state
+    const { harness, absorptionLeft } = makeDamageHarness(effects, NO_ARMOUR, true)
+
+    harness.runtime.applyPlayerDamage({ amount: 4, cause: 'fall' }, undefined, 'applied')
+
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBe(4)
+  })
+
+  it('reports the applied fall damage after immunity and absorption', () => {
+    const immune = makeDamageHarness(withEffect('slow_falling'), NO_ARMOUR)
+    expect(immune.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })).toBe(0)
+    const absorbed = makeDamageHarness(withAbsorptionLeft(2), NO_ARMOUR)
+    expect(absorbed.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })).toBe(5)
   })
 
   it('takes void damage in full through resistance and armour', () => {

@@ -169,11 +169,12 @@ const entry = (
   how: string,
   arrange: ScreenEntry['arrange'],
   root?: string,
+  tweaks: ScreenEntry['board']['tweaks'] = {},
 ): ScreenEntry => ({
   screen,
   state: name,
   title: `${board.replace('-', ' ')} · ${name}`,
-  board: { png: `docs/ux/design/png/${board}.png`, tweaks: {} },
+  board: { png: `docs/ux/design/png/${board}.png`, tweaks },
   spec: `docs/ux/30-screens-interrupt.md#${screen}`,
   how,
   world: 'hidden',
@@ -181,7 +182,63 @@ const entry = (
   arrange,
 })
 
+const DEATH_ROOT = '#hud-root [data-mx-ui="death"]'
+type DeathCause = 'fall' | 'drown'
+
+const deathEntry = (cause: DeathCause, how: string, arrange: ScreenEntry['arrange']): ScreenEntry =>
+  entry('S11', cause, 'S11-Death', how, arrange, DEATH_ROOT, { cause })
+
+const debug = async (page: Page, operation: string, input: unknown): Promise<void> => {
+  const result = await page.evaluate(({ operation, input }) => {
+    const qa = Reflect.get(window, '__NERIMA_GAMES_QA__') as {
+      dispatch: (namespace: string, operation: string, input: unknown) => Promise<unknown>
+    }
+    return qa.dispatch('screens.debug', operation, input)
+  }, { operation, input })
+  expect(result).toMatchObject({ _tag: 'Success' })
+}
+
+type DeathSnapshot = {
+  readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
+  readonly entities: ReadonlyArray<{ readonly kind: string; readonly item?: string; readonly count?: number }>
+}
+
+const prepareDeath = async (page: Page): Promise<void> => {
+  await debug(page, 'give', { item: 'cobblestone', count: 27 })
+  const snapshot = await callQa<DeathSnapshot>(page, 'gameplay.snapshot')
+  expect(snapshot.inventory.slots.reduce((sum, slot) => sum + (slot?.item === 'cobblestone' ? slot.count : 0), 0)).toBeGreaterThanOrEqual(27)
+}
+
+const setVitals = (page: Page, hunger: number, oxygen: number): Promise<void> =>
+  debug(page, 'setVitals', { health: 1, hunger, oxygen })
+
+const freezeDeath = async (page: Page, cause: string | RegExp): Promise<void> => {
+  const death = page.locator(DEATH_ROOT)
+  await expect(death.locator('[data-mx-ui="death-cause"]')).toHaveText(cause, WAIT)
+  await expect(death.getByRole('button', { name: 'リスポーン', exact: true })).toBeEnabled(WAIT)
+  await expect.poll(async () => {
+    const snapshot = await callQa<DeathSnapshot>(page, 'gameplay.snapshot')
+    return snapshot.entities.reduce((sum, entity) => sum + (entity.kind === 'dropped_item' && entity.item === 'cobblestone' ? entity.count ?? 0 : 0), 0)
+  }, WAIT).toBeGreaterThanOrEqual(27)
+  await expect(death.locator('[data-mx-ui="death-expiry"]')).toContainText(/\d+:\d{2}/u)
+  await expect(death.getByRole('button', { name: '保存してタイトルへ' })).toBeEnabled()
+  await freezeScreen(page)
+}
+
 export const LANE_B: readonly ScreenEntry[] = [
+  deathEntry('fall', 'Fall from a lethal height.', async (page) => {
+    await startWorld(page)
+    await prepareDeath(page)
+    await callQa(page, 'gameplay.seedLethalFall')
+    await freezeDeath(page, '高いところから落ちました（23ブロック）')
+  }),
+  deathEntry('drown', 'Run out of air underwater.', async (page) => {
+    await startWorld(page)
+    await prepareDeath(page)
+    await callQa(page, 'gameplay.seedSubmergedSwimmingEncounter')
+    await setVitals(page, 17, 0)
+    await freezeDeath(page, 'おぼれました')
+  }),
   entry('S18', 'sleeping', 'S18-Sleep', 'Use a bed during a storm.', async (page) => {
     await useBed(page, 'storm')
     await freezeOn(page, state('S18', 'sleeping'))

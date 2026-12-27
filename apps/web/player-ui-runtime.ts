@@ -6,7 +6,7 @@ import { type MutableState } from './mutable-state'
 import type { PlayerInventoryScreen } from './player-inventory-screen'
 import { recipeBookOf } from './recipe-book'
 import { recipeShortages } from './recipe-shortages'
-import { Brand, Effect, Option, Result } from 'effect'
+import { Brand, Effect, Option, Result, Schema } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
   BlockAxis,
@@ -86,6 +86,7 @@ import {
   armorDurabilityWearFromPreMitigationDamage,
   durabilityWearWithEnchantments,
   isBucketCollectTarget,
+  ValidatedStatusEffectStateSchema,
   type EnchantedItem,
   type FishingSession,
   type Damage as PlayerDamage,
@@ -506,7 +507,7 @@ export type PlayerUiRuntime = {
     damage: PlayerDamage,
     minimumHealthPoints?: EntityHealthPoints,
     mitigation?: PlayerDamageMitigation,
-  ) => void
+  ) => number | void
   readonly applyWorldExplosion: (
     center: Readonly<{ x: number; y: number; z: number }>,
     radius: number,
@@ -1683,7 +1684,7 @@ export const createPlayerUiRuntime = (
     damage: PlayerDamage,
     minimumHealthPoints: EntityHealthPoints = NO_MINIMUM_HEALTH,
     mitigation: PlayerDamageMitigation = 'unmitigated',
-  ): void => {
+  ): number | void => {
     if (context.isCreativeMode) return
     if (mitigation === 'applied') {
       presentStageAppliedPlayerDamage(damage, minimumHealthPoints)
@@ -1705,10 +1706,18 @@ export const createPlayerUiRuntime = (
           armorToughnessForEquipment(equipment),
         )
     let reducedDamage = armoredDamage
-    if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {
+    let absorptionDamage = 0
+    if (isHostDealtDamage(damage.cause)) {
       const statusEffects = context.getStatusEffects()
-      const absorbed = damageAfterStatusEffects(statusEffects, armoredDamage)
-      if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      const multiplayer = context.getMultiplayer()
+      const effectiveState = multiplayer
+        ? Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)({ ...statusEffects, absorptionHealthPoints: 0 })
+        : statusEffects
+      const absorbed = damageAfterStatusEffects(effectiveState, armoredDamage)
+      if (!multiplayer) {
+        absorptionDamage = (statusEffects.absorptionHealthPoints ?? 0) - (absorbed.state.absorptionHealthPoints ?? 0)
+        if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      }
       reducedDamage = { ...armoredDamage, amount: absorbed.damage }
     }
     if (context.getMultiplayer()) {
@@ -1719,7 +1728,7 @@ export const createPlayerUiRuntime = (
     }
     if (reducedDamage.amount <= 0) {
       settleAfterPlayerDamage()
-      return
+      return absorptionDamage
     }
     const healthBefore = context.getPlayerHealthPoints()
     context.applyVitalsDamage(reducedDamage)
@@ -1758,6 +1767,7 @@ export const createPlayerUiRuntime = (
       context.handleLocalPlayerDeath()
     }
     settleAfterPlayerDamage()
+    return absorptionDamage + Math.max(0, healthBefore - healthAfter)
   }
   const explosionBlockAt = (cell: ExplosionBlockPosition, destroysResistantBlocks: boolean) =>
     Result.gen(function* () {

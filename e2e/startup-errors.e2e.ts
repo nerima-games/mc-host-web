@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { strFromU8, unzipSync } from 'fflate'
 
 import { lockPointer } from './drivers/input'
 import { openFixture } from './helpers/open-fixture'
@@ -113,6 +115,45 @@ test('save and quit while playing without saving offers the world as a file', as
   const download = page.waitForEvent('download')
   await page.getByTestId('btn-S13-export').filter({ visible: true }).click()
   expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(failure).toBeVisible()
+})
+
+test('saving from death without browser storage keeps the world and blocks respawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => { throw new DOMException('blocked by the test', 'SecurityError') }
+  })
+  await startGameSession(page, 'memory-death-quit-e2e')
+  await page.getByTestId('btn-S30-playWithoutSaving').click()
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running', { timeout: 30_000 })
+  await callQa(page, 'gameplay.seedLethalFall')
+  const death = page.locator('#hud-root [data-mx-ui="death"]')
+  const respawn = death.getByRole('button', { name: 'リスポーン' })
+  const saveQuit = death.getByRole('button', { name: '保存してタイトルへ' })
+  await expect(saveQuit).toBeEnabled({ timeout: 60_000 })
+  await saveQuit.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(respawn).toBeFocused()
+  await saveQuit.focus()
+  await page.keyboard.press('Enter')
+
+  const failure = page.locator('[data-screen="S13"][data-screen-state="failed"]').filter({ visible: true })
+  await expect(failure).toContainText('保存されません')
+  await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
+  const focusableCount = await page.locator('button:visible:enabled, a[href]:visible, input:visible:enabled, select:visible:enabled, textarea:visible:enabled, [tabindex]:visible').count()
+  for (let index = 0; index < focusableCount + 2; index += 1) {
+    await page.keyboard.press('Shift+Tab')
+    await expect(respawn).not.toBeFocused()
+  }
+  await expect(death).toBeVisible()
+  await expect(failure).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('session')).toBe('memory-death-quit-e2e')
+  const download = page.waitForEvent('download')
+  await failure.getByTestId('btn-S13-export').focus()
+  await page.keyboard.press('Enter')
+  const saved = await download
+  expect(saved.suggestedFilename()).toMatch(/\.zip$/)
+  const archive = unzipSync(new Uint8Array(await readFile(await saved.path())))
+  expect(strFromU8(archive['world.json']!)).toContain('memory-death-quit-e2e')
   await expect(failure).toBeVisible()
 })
 

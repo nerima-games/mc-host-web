@@ -141,6 +141,7 @@ export type RemotePlayer = {
   readonly world: WorldId
   readonly at: { readonly x: number; readonly y: number; readonly z: number }
   readonly facing: { readonly yawRadians: number; readonly pitchRadians: number }
+  readonly health?: number
 }
 
 export type MultiplayerRuntime = {
@@ -759,7 +760,7 @@ export type MultiplayerClientApi = Readonly<{
   sendVillagerTradeCommand: (villagerId: string, offerId: string) => boolean
   sendEntityCommand: (
     command: WithoutAuthority<Extract<NetworkMessage, {
-      readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand'
+      readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand'
     }>>,
   ) => void
   sendFacilityCommand: (
@@ -938,7 +939,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     acceptedRevision: number | null
   } | null = null
   type RetryableEntityCommand = WithoutAuthority<Extract<NetworkMessage, {
-    readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'VehicleCommand'
+    readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'VehicleCommand'
   }>>
   let pendingEntityCommand: { readonly commandId: CommandId; readonly command: RetryableEntityCommand } | null = null
   let queuedEntityCommands: ReadonlyArray<RetryableEntityCommand> = []
@@ -1293,6 +1294,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const repeatsEntityCommand = (earlier: RetryableEntityCommand, next: RetryableEntityCommand): boolean => {
+    if (earlier._tag === 'PlayerAttackCommand' || next._tag === 'PlayerAttackCommand') {
+      return earlier._tag === 'PlayerAttackCommand' && next._tag === 'PlayerAttackCommand' && earlier.target === next.target
+    }
     if (earlier.entityId !== next.entityId) return false
     if (next._tag !== 'VehicleCommand') return earlier._tag === next._tag
     return earlier._tag === 'VehicleCommand'
@@ -1300,13 +1304,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const sendEntityCommand = (
-    command: WithoutAuthority<Extract<NetworkMessage, { readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand' }>>,
+    command: WithoutAuthority<Extract<NetworkMessage, { readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand' }>>,
   ): void => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return
-    if (command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
+    if (command._tag === 'PlayerAttackCommand' || command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
       if (
         (pendingEntityCommand !== null
           && command._tag !== 'EntityAttackCommand'
+          && command._tag !== 'PlayerAttackCommand'
           && repeatsEntityCommand(pendingEntityCommand.command, command))
         || queuedEntityCommands.some((queued) => repeatsEntityCommand(queued, command))
       ) return
@@ -1323,7 +1328,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         player: clientContext.multiplayer.query.player,
         world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
         expectedRevision: multiplayerRevision,
-      } as NetworkMessage))
+      }))
       return
     }
     nextEntityCommand += 1
@@ -1333,7 +1338,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       player: clientContext.multiplayer.query.player,
       world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
       expectedRevision: multiplayerRevision,
-    } as NetworkMessage))
+    }))
   }
 
   const pumpEntityCommands = (): void => {
@@ -1373,7 +1378,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       player: clientContext.multiplayer.query.player,
       world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
       expectedRevision: multiplayerRevision,
-    } as NetworkMessage))
+    }))
     return true
   }
 
@@ -1405,15 +1410,15 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     nextPlayerDamageCommand += 1
     const commandId = requestIdFor('damage', nextPlayerDamageCommand)
     pendingPlayerDamage = { commandId, acceptedRevision: null }
-    const command = {
-      _tag: 'PlayerDamageCommand' as const,
+    const command: PlayerDamageCommand = {
+      _tag: 'PlayerDamageCommand',
       commandId,
       player: String(clientContext.multiplayer.query.player),
       world: String(WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension))),
       expectedRevision: multiplayerRevision,
       amount: next.amount,
-      minimumHealthPoints: next.minimumHealthPoints,
-    } as PlayerDamageCommand & Readonly<{ minimumHealthPoints: number }>
+      ...(next.minimumHealthPoints === undefined ? {} : { minimumHealthPoints: next.minimumHealthPoints }),
+    }
     Effect.runSync(clientContext.multiplayer.transport.sendPlayerDamage(command))
   }
 
@@ -1799,8 +1804,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   document.addEventListener('mc-entity-command', (event) => {
-    const detail = (event as CustomEvent<{ readonly entityId: string; readonly action: 'attack' | 'pickup' | 'mount' | 'dismount' | 'move'; readonly direction?: 'forward' | 'backward' }>).detail
-    if (detail === undefined) return
+    if (!(event instanceof CustomEvent)) return
+    const decoded = Schema.decodeUnknownResult(Schema.Struct({
+      entityId: Schema.String,
+      action: Schema.Literals(['attack', 'pickup', 'mount', 'dismount', 'move']),
+      direction: Schema.optionalKey(Schema.Literals(['forward', 'backward'])),
+    }))(event.detail)
+    if (Result.isFailure(decoded)) return
+    const detail = decoded.success
     const entityId = EntityId.make(detail.entityId)
     // A command names the player's dimension, which is read from the world.
     clientContext.services.deferToFrameBoundary(() => {
@@ -1839,6 +1850,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       return {
         message,
         vitals: vitals === undefined ? undefined : yield* Effect.fromResult(decodeNetworkVitals(vitals.state)),
+        remoteVitals: yield* Effect.fromResult(Result.all(message.vitals.filter(({ player }) => player !== localPlayer).map(({ player, state }) =>
+          Result.map(decodeNetworkVitals(state), (decoded) => ({ player, health: decoded.healthPoints }))))),
         inventory: inventory === undefined ? undefined : yield* decodeLocalInventory(inventory.state),
         villagerTrades: yield* Effect.fromResult(Result.all(message.villagerTrades.map(decodeNetworkVillagerTrade))),
         timeWeather: yield* Effect.fromResult(decodeNetworkTimeWeather(message.timeWeather)),
@@ -1886,9 +1899,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       for (const edit of blocks) yield* applyNetworkBlockEdit(edit)
       multiplayerRevision = message.revision
+      const previousPlayers = new Map(multiplayer.players)
       multiplayer.players.clear()
       for (const player of message.players) {
-        if (player.player !== multiplayer.query.player) multiplayer.players.set(player.player, player)
+        if (player.player !== multiplayer.query.player) multiplayer.players.set(player.player, { ...previousPlayers.get(player.player), ...player })
       }
       const dimension = dimensionFromWorld(message.world)
       if (dimension !== undefined) {
@@ -1919,6 +1933,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const current = yield* appliedAs('vitals', clientContext.services.world.vitals.snapshot)
       yield* appliedAs('vitals', clientContext.services.world.vitals.restore({ ...current, ...vitals }))
+      if (current.healthPoints > 0 && vitals.healthPoints <= 0) {
+        clientContext.callbacks.setInventoryOpen(false)
+        if (document.pointerLockElement === clientContext.ui.canvas) document.exitPointerLock()
+      }
       serverVitalsApplied = true
       clientContext.callbacks.renderPlayerUi()
     })
@@ -1968,7 +1986,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       clientContext.services.presentWeather(timeWeather.weather)
     })
 
-  const applyAuthoritativeSnapshot = (decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
+  const applyAuthoritativeSnapshot = (multiplayer: MultiplayerRuntime, decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       const { message } = decoded
       if (decoded.vitals !== undefined) yield* applyNetworkVitals(decoded.vitals)
@@ -1977,6 +1995,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       yield* applyNetworkTimeWeather(decoded.timeWeather)
       yield* appliedAs('container', clientContext.services.world.inventory.restoreContainerStorage(decoded.containers))
       multiplayerRevision = message.revision
+      const remoteHealth = new Map(decoded.remoteVitals.map(({ player, health }) => [player, health]))
+      for (const [id, player] of multiplayer.players) {
+        const health = remoteHealth.get(id)
+        multiplayer.players.set(id, health === undefined
+          ? { name: player.name, world: player.world, at: player.at, facing: player.facing }
+          : { ...player, health })
+      }
       if (decoded.vitals !== undefined) settlePlayerDamageAfterVitals(message.revision)
       clientContext.state.networkFishingState = { phase: 'idle', result: 'idle' }
       clientContext.state.furnaceStates.clear()
@@ -2050,7 +2075,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             return
           }
           const decoded = yield* decodeAuthoritativeSnapshot(message, localPlayer)
-          yield* applyAuthoritativeSnapshot(decoded)
+          yield* applyAuthoritativeSnapshot(multiplayer, decoded)
           return
         }
         case 'RealmTransferSnapshot': {
@@ -2066,7 +2091,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           // world snapshot is adopted whatever the current revision.
           yield* applyWorldSnapshot(multiplayer, worldSnapshot)
           if (authoritativeSnapshot.message.revision < multiplayerRevision) resumeCommandsAfterResync()
-          else yield* applyAuthoritativeSnapshot(authoritativeSnapshot)
+          else yield* applyAuthoritativeSnapshot(multiplayer, authoritativeSnapshot)
           yield* appliedAs('realm transfer position', clientContext.services.playerApi.restore({
             feetPosition: feet,
             yawRadians: message.facing.yawRadians,
@@ -2155,6 +2180,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         case 'PlayerVitalsDelta': {
           if (message.revision < multiplayerRevision) return
           if (message.player !== localPlayer) {
+            const player = multiplayer.players.get(message.player)
+            if (player !== undefined) {
+              const vitals = yield* Effect.fromResult(decodeNetworkVitals(message.state))
+              multiplayer.players.set(message.player, { ...player, health: vitals.healthPoints })
+            }
             multiplayerRevision = message.revision
             return
           }
@@ -2365,7 +2395,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             const command = pendingEntityCommand.command
             pendingEntityCommand = null
             if (message.resyncRequired) {
-              queuedEntityCommands = [command, ...queuedEntityCommands]
+              queuedEntityCommands = [command, ...queuedEntityCommands.filter((queued) => !repeatsEntityCommand(queued, command))]
             } else {
               if (command._tag === 'EntityPickupCommand' && clientContext.state.multiplayerEntities.has(command.entityId)) {
                 clientContext.state.pickupRetryTicks.set(command.entityId, clientContext.services.ticksTotal() + PICKUP_RETRY_TICKS)
@@ -2388,6 +2418,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               return
             }
             multiplayer.players.set(message.player, {
+              ...multiplayer.players.get(message.player),
               name: message.name,
               world: WorldId.make(clientContext.services.currentChunkContext().dimension),
               at: message.at,
@@ -2420,6 +2451,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             return
           }
           multiplayer.players.set(message.player, {
+            ...previous,
             name: previous?.name ?? PlayerName.make(String(message.player)),
             world: message.world ?? previous?.world ?? WorldId.make(clientContext.services.currentChunkContext().dimension),
             at: message.at,
