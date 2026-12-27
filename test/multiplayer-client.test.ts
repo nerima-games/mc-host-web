@@ -1468,6 +1468,28 @@ describe('multiplayer item throws and vehicle commands', () => {
       .toEqual(['bob', 'bob', 'charlie'])
   })
 
+  it.each(['player', 'mob'] as const)('retries a stale %s attack without losing the queue', async (kind) => {
+    const { harness, accept, enqueueOutbound } = await setup()
+    const attack = (target: string): void => harness.client.sendEntityCommand(kind === 'player'
+      ? { _tag: 'PlayerAttackCommand', target: PlayerId.make(target), heldSlot: 0 }
+      : { _tag: 'EntityAttackCommand', entityId: EntityId.make(target), heldSlot: 0 })
+    attack('first')
+    attack('first')
+    attack('second')
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('entity', 1),
+      reason: 'stale-revision', resyncRequired: true, revision: 2, world: OVERWORLD,
+    })
+    harness.deliver(authoritativeSnapshot(harness.localPlayer, []))
+    accept('entity', 2, 4)
+    const targets = enqueueOutbound.mock.calls.flatMap<string>(([message]) => {
+      if (message._tag === 'PlayerAttackCommand') return [message.target]
+      if (message._tag === 'EntityAttackCommand') return [message.entityId]
+      return []
+    })
+    expect(targets).toEqual(['first', 'first', 'second'])
+  })
+
   it('selects the slot the player moved to before the queued throw', async () => {
     const { harness, stock, accept, sent } = await setup()
     harness.client.sendItemThrow(0, 'one')

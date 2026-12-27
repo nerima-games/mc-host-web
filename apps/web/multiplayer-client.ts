@@ -2301,7 +2301,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             const command = pendingEntityCommand.command
             pendingEntityCommand = null
             if (message.resyncRequired) {
-              queuedEntityCommands = [command, ...queuedEntityCommands]
+              queuedEntityCommands = [command, ...queuedEntityCommands.filter((queued) => !repeatsEntityCommand(queued, command))]
             } else {
               if (command._tag === 'EntityPickupCommand' && clientContext.state.multiplayerEntities.has(command.entityId)) {
                 clientContext.state.pickupRetryTicks.set(command.entityId, clientContext.services.ticksTotal() + PICKUP_RETRY_TICKS)
