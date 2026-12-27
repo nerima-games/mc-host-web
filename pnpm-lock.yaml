@@ -172,7 +172,7 @@ overrides:
   '@nerima-games/mc-sim': 0.23.0
   '@nerima-games/mc-kernel': 0.25.0
   '@nerima-games/mc-audio': 0.10.1
-  '@nerima-games/mc-meshing': 0.7.6
+  '@nerima-games/mc-meshing': 0.8.0
   '@nerima-games/mx-gameplay': 0.28.0
   '@nerima-games/mc-physics': 0.7.0
 
@@ -600,8 +600,8 @@ packages:
     resolution: {integrity: sha512-bO12aKQMrZIDMnD8VQ8TNtgwD3K+fanZP/2FJqrjom4INc/xok+qsVuIXwO1AqgvNkX6fpHpLTqXOnM9hFBlVA==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-kernel/0.25.0/8102959449f93e978f59dade319eb346959daeca}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
-  '@nerima-games/mc-meshing@0.7.6':
-    resolution: {integrity: sha512-vl7m1RtJlr/mZircg6UmLAms+Iy+JCUszz/YvF90dFnO5nPgby54xmQ9eXkF0euBquTTaubRnw4u5Khu5DQwQw==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-meshing/0.7.6/0327ec080ef365129252215b27dc827940ceb902}
+  '@nerima-games/mc-meshing@0.8.0':
+    resolution: {integrity: sha512-++b0KnaRet0B77+uN22ssgAWAv0g87kpVSJd2UIHR8lxHdZN1dXRry+beQae/ipgaIBV5yD1rqVf+nIBfAczeQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-meshing/0.8.0/8ce320d2c05bb609ee3660e3d5183cf7a2041aef}
     engines: {node: '>=24.0.0', pnpm: '>=12.14.0'}
 
   '@nerima-games/mc-noise@0.7.0':
@@ -1642,7 +1642,7 @@ snapshots:
     dependencies:
       effect: 4.0.5
 
-  '@nerima-games/mc-meshing@0.7.6':
+  '@nerima-games/mc-meshing@0.8.0':
     dependencies:
       '@nerima-games/mc-kernel': 0.25.0
       effect: 4.0.5
@@ -1660,7 +1660,7 @@ snapshots:
   '@nerima-games/mc-render@0.15.1':
     dependencies:
       '@nerima-games/mc-kernel': 0.25.0
-      '@nerima-games/mc-meshing': 0.7.6
+      '@nerima-games/mc-meshing': 0.8.0
       '@nerima-games/mc-sim': 0.23.0
       '@nerima-games/mc-worldgen': 0.17.0
       '@types/three': 0.186.0(patch_hash=f24dd792bcb58f32a179ae994bc14b1945dbbb990a5bf76a6ae1a0b4fcef9460)
@@ -1670,7 +1670,7 @@ snapshots:
   '@nerima-games/mc-render@0.22.2':
     dependencies:
       '@nerima-games/mc-kernel': 0.25.0
-      '@nerima-games/mc-meshing': 0.7.6
+      '@nerima-games/mc-meshing': 0.8.0
       '@nerima-games/mc-sim': 0.23.0
       '@nerima-games/mc-worldgen': 0.17.0
       '@types/three': 0.186.0(patch_hash=f24dd792bcb58f32a179ae994bc14b1945dbbb990a5bf76a6ae1a0b4fcef9460)
