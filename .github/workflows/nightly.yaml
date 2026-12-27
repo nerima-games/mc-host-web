@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [boot, quota]
+        probe: [boot, quota, snapshot]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,6 +37,8 @@ jobs:
         run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --retries=0 --workers=1 e2e/journal-quota-probe.e2e.ts
         env:
           MATRIX_REPORT: test-results/quota.json
+      - if: matrix.probe == 'snapshot'
+        run: pnpm exec vitest run test/journal-snapshot-race.test.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
