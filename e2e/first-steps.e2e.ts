@@ -57,8 +57,31 @@ test('the guide shows the buttons the host binds while a gamepad is connected', 
   await expect(keyOf(page, 'move')).toHaveText(/Left stick|左スティック/u)
   await expect(page.getByTestId('row-S05-move').locator('strong + span')).toContainText(/\bA\b/u)
 
+  await expect(page.getByTestId('row-S05-look').locator('strong + span')).toHaveText(/Tilt|倒す/u)
+  await expect(page.getByTestId('row-S05-mine').locator('strong + span')).toHaveText(/Hold RT|RT を押し続ける/u)
+
   await pad(page, 'connect', false)
   await expect(keyOf(page, 'inventory')).toHaveText('E')
+  await expect(page.getByTestId('row-S05-look').locator('strong + span')).toHaveText(/mouse|マウス/u)
+})
+
+test.describe('with touch controls', () => {
+  test.use({ hasTouch: true })
+
+  test('a connected gamepad replaces the touch wording', async ({ page }) => {
+    await installGamepad(page)
+    await openGuide(page, 'first-steps-touch-gamepad')
+    const howOf = (action: string) => page.getByTestId(`row-S05-${action}`).locator('strong + span')
+    await expect(howOf('look')).toHaveText(/right half|右半分/u)
+
+    await pad(page, 'connect', true)
+    await expect(howOf('look')).toHaveText(/Tilt|倒す/u)
+    await expect(howOf('mine')).toHaveText(/Hold RT|RT を押し続ける/u)
+    await expect(howOf('move')).toHaveText(/Left stick|左スティック/u)
+
+    await pad(page, 'connect', false)
+    await expect(howOf('look')).toHaveText(/right half|右半分/u)
+  })
 })
 
 test('the gamepad Back button opens the inventory and checks its row', async ({ page }) => {
@@ -77,6 +100,13 @@ test('an unreadable guide completion value is reported', async ({ page }) => {
   await page.addInitScript((key) => { localStorage.setItem(key, 'yes') }, ONBOARDING_COMPLETED_KEY)
   await openGuide(page, 'first-steps-invalid')
   await expect(page.locator('#session-onboarding').getByText('Controls preferences could not be loaded.')).toBeVisible()
+})
+
+test('the guide does not offer How to Play while the game has no such screen', async ({ page }) => {
+  await openGuide(page, 'first-steps-footer')
+  const footer = page.locator('[data-mx-ui="S05"] > p:last-child')
+  await expect(footer).toContainText('F1')
+  await expect(footer).not.toContainText(/Press H|H で/u)
 })
 
 test('F1 hides the HUD and the guide, and shows them again', async ({ page }) => {
