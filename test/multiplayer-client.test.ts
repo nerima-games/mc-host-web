@@ -266,6 +266,24 @@ const authoritativeSnapshot = (
 })
 
 describe('multiplayer client server-state rejection', () => {
+  it('keeps remote health from snapshots and deltas across movement', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const remote = PlayerId.make('bob')
+    const move = { _tag: 'PlayerMove' as const, player: remote, world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } }
+    harness.deliver(move)
+    const players = runtimeOf(harness).players
+    harness.deliver({ ...authoritativeSnapshot(harness.localPlayer, []), vitals: [{ player: remote, state: { health: 0, hunger: 20, experience: 0 } }] })
+    expect(players.get(remote)?.health).toBe(0)
+    harness.deliver(move)
+    expect(players.get(remote)?.health).toBe(0)
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 4, world: OVERWORLD, player: remote, state: { health: 20, hunger: 20, experience: 0 } })
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 3, world: OVERWORLD, player: remote, state: { health: 0, hunger: 20, experience: 0 } })
+    expect(players.get(remote)?.health).toBe(20)
+    harness.deliver({ _tag: 'PlayerLeave', player: remote })
+    harness.deliver(move)
+    expect(players.get(remote)?.health).toBeUndefined()
+  })
+
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -1334,7 +1352,7 @@ describe('multiplayer item throws and vehicle commands', () => {
     const sent = () => enqueueOutbound.mock.calls.map(([message]) =>
       message._tag === 'PlayerInventoryCommand' || message._tag === 'VehicleCommand' ? message.action : message._tag)
     stock(1, count)
-    return { harness, stock, accept, spawnDrop, sent }
+    return { harness, stock, accept, spawnDrop, sent, enqueueOutbound }
   }
   const dropItem = (count: number) => ({ _tag: 'drop-item', count, destination: 'world', source: 0 })
 
@@ -1471,6 +1489,40 @@ describe('multiplayer item throws and vehicle commands', () => {
     }
     for (const sequence of [1, 2, 3, 4]) accept('entity', sequence, sequence + 1)
     expect(sent()).toEqual(['EntityAttackCommand', 'EntityAttackCommand', 'EntityAttackCommand'])
+  })
+
+  it('keeps one more attack per player while an attack is open', async () => {
+    const { harness, accept, sent, enqueueOutbound } = await setup()
+    for (const target of [...Array<string>(20).fill('bob'), 'charlie']) {
+      harness.client.sendEntityCommand({ _tag: 'PlayerAttackCommand', target: PlayerId.make(target), heldSlot: 0 })
+    }
+    expect(sent()).toEqual(['PlayerAttackCommand'])
+    for (const sequence of [1, 2, 3, 4]) accept('entity', sequence, sequence + 1)
+    expect(sent()).toEqual(['PlayerAttackCommand', 'PlayerAttackCommand', 'PlayerAttackCommand'])
+    expect(enqueueOutbound.mock.calls.flatMap(([message]) => message._tag === 'PlayerAttackCommand' ? [message.target] : []))
+      .toEqual(['bob', 'bob', 'charlie'])
+  })
+
+  it.each(['player', 'mob'] as const)('retries a stale %s attack without losing the queue', async (kind) => {
+    const { harness, accept, enqueueOutbound } = await setup()
+    const attack = (target: string): void => harness.client.sendEntityCommand(kind === 'player'
+      ? { _tag: 'PlayerAttackCommand', target: PlayerId.make(target), heldSlot: 0 }
+      : { _tag: 'EntityAttackCommand', entityId: EntityId.make(target), heldSlot: 0 })
+    attack('first')
+    attack('first')
+    attack('second')
+    harness.deliver({
+      _tag: 'AuthoritativeCommandRejected', commandId: harness.commandIds.commandIdFor('entity', 1),
+      reason: 'stale-revision', resyncRequired: true, revision: 2, world: OVERWORLD,
+    })
+    harness.deliver(authoritativeSnapshot(harness.localPlayer, []))
+    accept('entity', 2, 4)
+    const targets = enqueueOutbound.mock.calls.flatMap<string>(([message]) => {
+      if (message._tag === 'PlayerAttackCommand') return [message.target]
+      if (message._tag === 'EntityAttackCommand') return [message.entityId]
+      return []
+    })
+    expect(targets).toEqual(['first', 'first', 'second'])
   })
 
   it('selects the slot the player moved to before the queued throw', async () => {
