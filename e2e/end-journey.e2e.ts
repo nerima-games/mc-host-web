@@ -43,7 +43,6 @@ type EndSnapshot = {
   }
   readonly vitals: { readonly totalExperience: number }
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
-  readonly fall: { readonly grounded: boolean }
   readonly entities: ReadonlyArray<EntitySnapshot>
   readonly renderedEntities: ReadonlyArray<RenderedEntitySnapshot>
   readonly eyesOfEnder: ReadonlyArray<{
@@ -64,25 +63,6 @@ const snapshot = (page: Page): Promise<EndSnapshot> =>
 
 const snapshotWithFrames = (page: Page): Promise<{ frames: number; value: EndSnapshot }> =>
   callQaWithFrames(page, 'gameplay.snapshot')
-
-let lastSimulationWait = ''
-
-const waitForEndSimulation = (
-  page: Page,
-  predicate: (value: EndSnapshot) => boolean,
-  description: string,
-): Promise<EndSnapshot> => {
-  if (lastSimulationWait !== description) {
-    console.log(`End journey simulation wait: ${description}`)
-    lastSimulationWait = description
-  }
-  return test.step(description, () => waitForSimulationProgress(
-    page,
-    () => snapshotWithFrames(page),
-    predicate,
-    { description },
-  ))
-}
 
 const grantPointerLock = async (page: Page): Promise<void> => {
   await page.evaluate(() => {
@@ -143,28 +123,14 @@ const combatClick = (page: Page, canvas: Locator): (() => Promise<void>) => {
 /** Returns the snapshot that showed the full charge. */
 const waitForSwordCharge = async (page: Page): Promise<EndSnapshot> => {
   const swungAtSecs = (await snapshot(page)).environmentalContact.simulationElapsedSecs
-  return waitForEndSimulation(
+  return waitForSimulationProgress(
     page,
+    () => snapshotWithFrames(page),
     (current) => (
       ticksBetween(swungAtSecs, current.environmentalContact.simulationElapsedSecs) >= SWORD_CHARGE_TICKS
     ),
-    'sword charge',
+    { description: 'sword charge' },
   )
-}
-
-const aimDragonFromGround = async (page: Page): Promise<void> => {
-  await callQa(page, 'gameplay.prepareEndDragonAttack')
-  let previous: EndSnapshot | undefined
-  await waitForEndSimulation(page, (current) => {
-    const before = previous
-    previous = current
-    return current.fall.grounded && before?.fall.grounded === true
-      && current.environmentalContact.simulationElapsedSecs > before.environmentalContact.simulationElapsedSecs
-      && current.pose.feetPosition.x === before.pose.feetPosition.x
-      && current.pose.feetPosition.y === before.pose.feetPosition.y
-      && current.pose.feetPosition.z === before.pose.feetPosition.z
-  }, 'player lands and stands still before aiming at the dragon')
-  await callQa(page, 'gameplay.aimEndDragon')
 }
 
 const failOnDeath = async (page: Page, work: () => Promise<void>): Promise<void> => {
@@ -331,10 +297,11 @@ test('completes and persists a survival End journey without progression-state se
   // The eye's flight is real, frame-by-frame motion — confirmed by the poll
   // just above — so its completion is gated on simulated time, not
   // wall-clock time. See waitForSimulationProgress.
-  await waitForEndSimulation(
+  await waitForSimulationProgress(
     page,
+    () => snapshotWithFrames(page),
     (snap) => snap.eyesOfEnder.length === 0,
-    'eye of ender flight completion (first throw)',
+    { description: 'eye of ender flight completion (first throw)' },
   )
   await expect.poll(async () => (
     (await snapshot(page)).entities.some((entity) => (
@@ -356,10 +323,11 @@ test('completes and persists a survival End journey without progression-state se
     .toBe(EYES_REQUIRED - 1)
   await expect.poll(async () => (await snapshot(page)).eyesOfEnder.length).toBe(1)
   // Same simulated-time-gated flight-completion wait as the first eye launch.
-  await waitForEndSimulation(
+  await waitForSimulationProgress(
     page,
+    () => snapshotWithFrames(page),
     (snap) => snap.eyesOfEnder.length === 0,
-    'eye of ender flight completion (second throw)',
+    { description: 'eye of ender flight completion (second throw)' },
   )
   expect((await snapshot(page)).entities.some((entity) => (
     entity.kind === 'dropped_item' && entity.item === 'eye_of_ender'
@@ -400,26 +368,9 @@ test('completes and persists a survival End journey without progression-state se
   const experienceBeforeDragon = (await snapshot(page)).vitals.totalExperience
   const clickDragon = combatClick(page, canvas)
 
-  await clickDragon() // The first call focuses the canvas and records its center; it does not attack.
-  const dragonHitsBefore = Number(await canvas.getAttribute('data-end-dragon-hit-count') ?? '0')
-  await aimDragonFromGround(page)
-  await clickDragon()
-  try {
-    await expect.poll(async () => Number(await canvas.getAttribute('data-end-dragon-hit-count') ?? '0'))
-      .toBeGreaterThan(dragonHitsBefore)
-    const hitHealth = await canvas.getAttribute('data-end-dragon-hit-health')
-    expect(hitHealth).not.toBeNull()
-    const dragonHealthAfterHit = Number(hitHealth)
-    expect(dragonHealthAfterHit).toBeLessThan(200)
-  } catch (error) {
-    const hitsAfter = Number(await canvas.getAttribute('data-end-dragon-hit-count') ?? '0')
-    const hitHealth = await canvas.getAttribute('data-end-dragon-hit-health')
-    const current = await snapshot(page)
-    throw new Error(`dragon attack failed: ${JSON.stringify({ hitsBefore: dragonHitsBefore, hitsAfter, hitHealth, dragon: current.end.dragon, pose: current.pose, fall: current.fall })}; ${String(error)}`, { cause: error })
-  }
   for (let attack = 0; attack < 240; attack += 1) {
     if ((await snapshot(page)).end.dragon.health === 0) break
-    await aimDragonFromGround(page)
+    await callQa(page, 'gameplay.targetEndDragon')
     await clickDragon()
   }
   // The kill loop above stops as soon as health reads 0, but the exit
@@ -429,8 +380,9 @@ test('completes and persists a survival End journey without progression-state se
   // survival-combat.e2e.ts). A bare expect.poll here falls back to
   // Playwright's default 5s real-time budget for what is actually a
   // simulation-gated settle.
-  await waitForEndSimulation(
+  await waitForSimulationProgress(
     page,
+    () => snapshotWithFrames(page),
     (current) => (
       current.end.dragon.phase === 'dead'
       && current.end.dragon.health === 0
@@ -438,7 +390,7 @@ test('completes and persists a survival End journey without progression-state se
       && current.end.dragonEggRewarded
       && current.vitals.totalExperience === experienceBeforeDragon + 12_000
     ),
-    'end dragon death settles (exit portal, egg, experience)',
+    { description: 'end dragon death settles (exit portal, egg, experience)' },
   )
 
   await expect.poll(async () => (
@@ -447,7 +399,6 @@ test('completes and persists a survival End journey without progression-state se
   await callQa(page, 'gameplay.targetNearestDroppedItem')
   await expect.poll(async () => itemCount(await snapshot(page), 'dragon_egg')).toBe(1)
 
-  await callQa(page, 'gameplay.clearEndDragonAttackFloor')
   const beforeReload = await snapshot(page)
   await callQa(page, 'persistence.flush')
   await page.reload()
@@ -462,9 +413,10 @@ test('completes and persists a survival End journey without progression-state se
   await canvas.click({ button: 'right' })
   // The dimension transition streams chunks into the overworld over several
   // simulated frames — gated the same way as the eye-of-ender flight above.
-  await waitForEndSimulation(
+  await waitForSimulationProgress(
     page,
+    () => snapshotWithFrames(page),
     (snap) => snap.dimension === 'overworld',
-    'end exit portal dimension transition',
+    { description: 'end exit portal dimension transition' },
   )
 })

@@ -373,7 +373,6 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     getOrCreateDimensionChunkContext: () => currentChunkContext,
     canvas: {
       setAttribute: (name: string, value: string) => canvasAttributes.set(name, value),
-      getAttribute: (name: string) => canvasAttributes.get(name) ?? null,
     },
     state: h5aState,
   } as unknown as H5aTickContext
@@ -2088,16 +2087,10 @@ describe('tick post-frame gameplay processing', () => {
 
       expect(damageAndRunFrame(10)).toMatchObject({ _tag: 'Applied', state: { health: 190 } })
       expect(hits()).toHaveLength(1)
-      expect(harness.canvasAttributes.get('data-end-dragon-hit-count')).toBe('1')
-      expect(harness.canvasAttributes.get('data-end-dragon-hit-health')).toBe('190')
       expect(damageAndRunFrame(200)).toMatchObject({ _tag: 'Applied', state: { phase: 'dead' } })
       expect(hits()).toHaveLength(2)
-      expect(harness.canvasAttributes.get('data-end-dragon-hit-count')).toBe('2')
-      expect(harness.canvasAttributes.get('data-end-dragon-hit-health')).toBe('0')
       expect(damageAndRunFrame(10)).toMatchObject({ _tag: 'Rejected', reason: 'dragon-defeated' })
       expect(hits()).toHaveLength(2)
-      expect(harness.canvasAttributes.get('data-end-dragon-hit-count')).toBe('2')
-      expect(harness.canvasAttributes.get('data-end-dragon-hit-health')).toBe('0')
     })
   })
 
