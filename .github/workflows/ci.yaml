@@ -38,7 +38,7 @@ jobs:
           cachix-cache: ${{ vars.CACHIX_CACHE }}
 
       - name: Check shared conformance
-        uses: nerima-games/.github/conformance/ast-grep@5ea5e287f71193d6fa9be27c943bde3df4d96742
+        uses: nerima-games/.github/conformance/ast-grep@d0106e8765a6c0fec2812b819f0e6094409c54cd
         with:
           public-api-baseline: .github/conformance/public-api-baseline.json
           type-safety-baseline: .github/conformance/type-safety-baseline.json
