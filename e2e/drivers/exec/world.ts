@@ -123,8 +123,8 @@ const stanceOf = async (page: Page): Promise<Point> => {
   return here
 }
 
-/** `beforePickup` runs where the player dug, before the walk to the drop, which takes seconds. */
-export const breakBlock = async (page: Page, intent: Intent<'Break'>, beforePickup?: () => Promise<void>): Promise<AutopilotOutcome> => {
+/** The walk to the drop and back takes seconds, so `leaveDrop` is for a block dug only to clear its place. */
+export const breakBlock = async (page: Page, intent: Intent<'Break'>, leaveDrop: boolean): Promise<AutopilotOutcome> => {
   const centre = centreOf(intent.target)
   await ensurePointerLock(page)
   if (!(await approach(page, centre, BLOCK_REACH))) return { _tag: 'Failed', reason: 'OutOfReach' }
@@ -140,7 +140,7 @@ export const breakBlock = async (page: Page, intent: Intent<'Break'>, beforePick
   const held = totalItems(await autopilotObservation(page))
   const stance = await stanceOf(page)
   if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { _tag: 'TimedOut' }
-  await beforePickup?.()
+  if (leaveDrop) return { _tag: 'Completed' }
   await collect(page, centre, held)
   // What the autopilot uses next can be out of its sight from where the drop lay, or even 0.2 blocks off its stance.
   if (await walkTo(page, stance)) await settleAt(page, stance)

@@ -13,7 +13,7 @@ export type Stage = Readonly<{
   fixture: FixtureId
   end: string
   /** The section builds outside at night, when mobs attack. */
-  fendsOffMobs?: boolean
+  buildsAtNight?: boolean
 }>
 
 /** One section has to fit in ten minutes, including opening its world. */
@@ -25,7 +25,7 @@ export const playStage = async (page: Page, stage: Stage): Promise<AutopilotRun>
   await ensurePointerLock(page)
   return runAutopilot(page, { start: GoalStageId('logs'), end: GoalStageId(stage.end) }, {
     ...STAGE_LIMITS,
-    fendsOffMobs: stage.fendsOffMobs === true,
+    buildsAtNight: stage.buildsAtNight === true,
   })
 }
 

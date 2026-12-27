@@ -1,0 +1,46 @@
+import type { Point } from '../navigate'
+
+export type Keys = ReadonlyArray<string>
+
+/** A zombie hurts from 1.5 blocks and a creeper burns down from 3. */
+export const CLEAR = 3.4
+/** How far from the building place a step costs nothing. */
+const LEASH = 4
+const DANGER_WEIGHT = 4
+/** A quarter of a second of walking, which is about the time between two looks at the scene. */
+const STRIDE = 1.1
+
+const WAYS: ReadonlyArray<Readonly<{ keys: Keys; forward: number; right: number }>> = [
+  { keys: ['KeyS'], forward: -1, right: 0 },
+  { keys: ['KeyS', 'KeyD'], forward: -Math.SQRT1_2, right: Math.SQRT1_2 },
+  { keys: ['KeyS', 'KeyA'], forward: -Math.SQRT1_2, right: -Math.SQRT1_2 },
+  { keys: ['KeyD'], forward: 0, right: 1 },
+  { keys: ['KeyA'], forward: 0, right: -1 },
+  { keys: ['KeyW', 'KeyD'], forward: Math.SQRT1_2, right: Math.SQRT1_2 },
+  { keys: ['KeyW', 'KeyA'], forward: Math.SQRT1_2, right: -Math.SQRT1_2 },
+  { keys: ['KeyW'], forward: 1, right: 0 },
+]
+
+const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.z - b.z)
+
+/**
+ * The keys that keep the player out of every mob's reach and near `stance`. The mobs follow at 2.5
+ * blocks a second and the player walks 4.3, so there is always a way round them on open ground.
+ * `blocked` is the way that was just tried and led nowhere.
+ */
+export const evade = (here: Point, yaw: number, mobs: ReadonlyArray<Point>, stance: Point, blocked: Keys): Keys => {
+  const danger = (at: Point): number => mobs.reduce((sum, mob) => sum + Math.max(0, CLEAR - distance(at, mob)), 0)
+  const cost = ({ forward, right }: (typeof WAYS)[number]): number => {
+    // Forward at this yaw is (-sin, -cos), and the player's right is (cos, -sin).
+    const at = (metres: number): Point => ({
+      x: here.x + metres * (right * Math.cos(yaw) - forward * Math.sin(yaw)),
+      y: here.y,
+      z: here.z - metres * (right * Math.sin(yaw) + forward * Math.cos(yaw)),
+    })
+    const end = at(STRIDE)
+    return DANGER_WEIGHT * (danger(at(STRIDE / 2)) + danger(end)) + Math.max(0, distance(end, stance) - LEASH)
+  }
+  return WAYS.filter(({ keys }) => keys.join() !== blocked.join())
+    .map((way) => ({ keys: way.keys, cost: cost(way) }))
+    .reduce((best, way) => (way.cost < best.cost ? way : best)).keys
+}
