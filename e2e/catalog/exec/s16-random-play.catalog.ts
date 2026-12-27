@@ -45,7 +45,7 @@ type Snapshot = {
   readonly containerStorage: unknown
   /** Every item a mob has dropped since the page was opened or the player last respawned. */
   readonly mobDrops: ReadonlyArray<{ readonly item: string; readonly count: number }>
-  readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
+  readonly entities: ReadonlyArray<{ readonly kind: string; readonly item?: string; readonly count?: number; readonly feetPosition: Position }>
 }
 
 type Terrain = {
@@ -126,14 +126,31 @@ const whereabouts = ({ pose, entities }: Snapshot): string => {
   return `player at ${at(pose.feetPosition)}; on the ground: ${lying.join('; ') || 'nothing'}`
 }
 
+type Death = { readonly during: string; readonly cause: string; readonly at: Position; readonly near: ReadonlyArray<string> }
+
+const DEATH_SURROUNDINGS = 8
+
+/** What the death screen says, and the mobs that were close by. */
+const deathOf = async (page: Page, during: string): Promise<Death> => {
+  const { pose: { feetPosition: at }, entities } = await observe<Snapshot>(page, 'gameplay.snapshot')
+  const near = entities.flatMap(({ kind, item, feetPosition: { x, y, z } }) => {
+    const distance = Math.hypot(x - at.x, y - at.y, z - at.z)
+    return item === undefined && distance <= DEATH_SURROUNDINGS ? [`${kind} ${distance.toFixed(1)}`] : []
+  })
+  return { during, cause: (await page.locator('#hud-root [data-mx-ui="death-cause"]').allInnerTexts()).join(' '), at, near }
+}
+
 /**
  * Returns the page to a state that accepts game input: alive, no screen, pointer
- * locked. Reports whether the player had to respawn.
+ * locked. Reports whether the player had to respawn, and records that death.
  */
-const resume = async (page: Page): Promise<boolean> => {
+const resume = async (page: Page, during: string, deaths: Death[]): Promise<boolean> => {
   const respawn = page.getByRole('button', { name: 'リスポーン' })
   const died = await respawn.isVisible()
-  if (died) await respawn.click()
+  if (died) {
+    deaths.push(await deathOf(page, during))
+    await respawn.click()
+  }
   for (let attempt = 0; attempt < 5; attempt += 1) {
     if (await page.evaluate(() => document.pointerLockElement !== null)) return died
     try {
@@ -468,6 +485,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   const dugCompared: number[] = []
   const saveLives: number[] = []
   const digs: Dug[] = []
+  const deaths: Death[] = []
 
   /** Digs once, or until something is carried; `dug` is missing where no block was in reach. */
   const dig = async (untilCarrying: boolean): Promise<{ readonly alive: boolean; readonly dug?: Dug }> => {
@@ -499,7 +517,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     let lives = 0
     while (Date.now() < givesUpAt) {
       lives += 1
-      await resume(page)
+      await resume(page, doing, deaths)
       // Comparing two empty inventories would show nothing about saving.
       const { alive, dug } = await dig(canGather)
       if (!alive) continue
@@ -570,7 +588,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     if (fall > 0.5) violations.push(`reload moved the player ${fall.toFixed(2)} blocks vertically (${since})`)
     const state = ({ inventory, containerStorage }: Snapshot) => JSON.stringify([inventory.slots, inventory.equipment, containerStorage])
     if (state(restored) !== state(saved)) violations.push(`reload changed the inventory or containers: ${state(saved)} -> ${state(restored)} (${since})`)
-    return (await resume(page)) ? observe<Snapshot>(page, 'gameplay.snapshot') : restored
+    return (await resume(page, doing, deaths)) ? observe<Snapshot>(page, 'gameplay.snapshot') : restored
   }
 
   const next = random(SEED)
@@ -578,10 +596,10 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   // A stuck run must not discard what it had already found.
   const play = async (): Promise<void> => {
     await waitForWorld(page)
-    await resume(page)
+    await resume(page, doing, deaths)
     // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
     doing = 'gathering'
-    for (let attempt = 0; attempt < 3 && !(await dig(true)).alive; attempt += 1) await resume(page)
+    for (let attempt = 0; attempt < 3 && !(await dig(true)).alive; attempt += 1) await resume(page, doing, deaths)
     canGather = await carries(page)
     const endsAt = Date.now() + DURATION_MS
     let reloadAt = Date.now() + RELOAD_EVERY_MS
@@ -594,7 +612,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
       step += 1
       operationsRun[operation.name] = (operationsRun[operation.name] ?? 0) + 1
       // Death scatters the inventory: compare from the respawned state.
-      if (await resume(page)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+      if (await resume(page, doing, deaths)) previous = await observe<Snapshot>(page, 'gameplay.snapshot')
       doing = `step ${String(step)} (${operation.name})`
       await operation.run(page, next)
       const current = await observe<Snapshot>(page, 'gameplay.snapshot')
@@ -626,7 +644,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   } finally {
     await testInfo.attach('s16-run', {
       contentType: 'application/json',
-      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, missed: totalMissed, dugCompared, saveLives, digs, violations }),
+      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, missed: totalMissed, dugCompared, saveLives, digs, deaths, violations }),
     })
   }
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
