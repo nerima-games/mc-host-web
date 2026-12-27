@@ -47,9 +47,6 @@ export const runTickPostFrame = (
     pendingBlockBreakConfirmations,
     pendingMiningToolDamage,
     customNames,
-    containerMetadataKey,
-    deleteContainerMetadata,
-    containerIdAt,
     furnaceKeyOf,
     isDroppedItemPickupEligible,
     droppedItemMetadataFromBehaviour,
@@ -361,6 +358,13 @@ export const runTickPostFrame = (
       () => notify('travelFailed'),
     )
 
+    if (multiplayer === undefined && activeChestId !== undefined && h5aState.inventoryOpen.get()
+      && readInventoryMode() === 'chest' && (yield* world.inventory.containerSnapshot(activeChestId)) === null) {
+      activeChestId = undefined
+      state.activeChestId.set(activeChestId)
+      setInventoryOpen(false)
+    }
+
     const retryingHarvestPositions = new Set(
       (yield* Ref.get(gameplayState.pendingItemUses))
         .filter((request) => 'action' in request && request.action === 'HarvestPotato')
@@ -396,69 +400,6 @@ export const runTickPostFrame = (
           ),
         },
       )
-      if (
-        pending.blockId === Option.getOrThrow(blockIdOf('chest')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('shulker_box')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('dispenser')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('dropper')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('hopper'))
-      ) {
-        const id = containerIdAt(pending.dimension, pending.position)
-        const container = Effect.runSync(world.inventory.containerStorageSnapshot).containers
-          .find((candidate) => candidate.id === id)
-        const slotMetadata = container?.slots.flatMap((stack, slot) => stack === null
-          ? []
-          : [{
-              customName: customNames.get(containerMetadataKey(id, slot)),
-              enchantedItem: enchantedItemOf(stack, stack.durability),
-            }]) ?? []
-        const drainage = Effect.runSync(world.inventory.drainContainer(id))
-        const drained = drainage._tag === 'Drained'
-          ? { ...drainage, items: drainage.items.map(withDroppedItemComponents) }
-          : drainage
-        if (drained._tag === 'Drained') {
-          const at = position(
-            PositionAxis(pending.position.x + 0.5),
-            PositionAxis(pending.position.y + 0.5),
-            PositionAxis(pending.position.z + 0.5),
-          )
-          if (drained.items.length > 0) {
-            const dropped = yield* spawnDroppedItems(
-              entityManager,
-              drained.items.map((stack, index) => {
-                const { customName, enchantedItem } = slotMetadata[index] ?? {}
-                return {
-                  ...stack,
-                  at,
-                  ...(customName === undefined ? {} : { customName }),
-                  ...(customName === undefined && enchantedItem === undefined ? {} : { eligibleFromFrame: gameplayTick + 1 }),
-                }
-              }),
-            ).pipe(Effect.orDie)
-            dropped.forEach((entity, index) => {
-              const metadata = slotMetadata[index]
-              if (metadata?.customName === undefined && metadata?.enchantedItem === undefined) return
-              droppedItemMetadata.set(
-                droppedItemMetadataKey(pending.dimension, String(entity.id)),
-                {
-                  ...(metadata.customName === undefined ? {} : { customName: metadata.customName }),
-                  ...(metadata.enchantedItem === undefined
-                    ? {}
-                    : { enchantedItem: metadata.enchantedItem }),
-                },
-              )
-            })
-          }
-          deleteContainerMetadata(id)
-          markSessionDirty()
-        }
-        if (activeChestId === id && h5aState.inventoryOpen.get() && readInventoryMode() === 'chest') {
-          activeChestId = undefined
-          state.activeChestId.set(activeChestId)
-          setInventoryOpen(false)
-        }
-        continue
-      }
       if (pending.blockId !== 104) continue
       const key = furnaceKeyOf(pending)
       const furnace = furnaceStates.get(key)

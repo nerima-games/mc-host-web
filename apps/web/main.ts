@@ -526,6 +526,7 @@ const bootGame = async (
   let tradeStatus = ''
   let inventoryMode: InventoryMode = 'player'
   let enchantmentSeed = WORLD_SEED
+  const itemMetadata = createItemMetadataStore()
   const {
     customNames,
     droppedItemMetadata,
@@ -536,9 +537,8 @@ const bootGame = async (
     sameItemMetadata,
     copyItemMetadata,
     deleteItemMetadata,
-    deleteContainerMetadata,
     moveItemMetadata,
-  } = createItemMetadataStore()
+  } = itemMetadata
   const droppedItemLifetime = createDroppedItemLifetimeTracker()
   // Not saved: a world reloaded while dead shows the death screen without these lines.
   let deathSummary: DeathSummary | undefined
@@ -709,9 +709,13 @@ const bootGame = async (
     loadedSessionState,
   } = sessionWorld
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
+  const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
+  let getContainerDropTick = () => 0
   const hostOwners = await initializeHostOwners({
     generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
+    isMultiplayer: multiplayerConnection.multiplayer !== undefined,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
+    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty() },
   })
   if (hostOwners === undefined) return
   const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
@@ -820,6 +824,7 @@ const bootGame = async (
     coordinator: hostWorldWrite.coordinator,
     vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID,
   }))
+  getContainerDropTick = () => Effect.runSync(Ref.get(gameplayState.tickCount))
   const hostDifficulty = createHostDifficulty({
     metadata: sessionMetadata,
     survivalHunger: gameplayState.survivalHunger,
@@ -974,7 +979,6 @@ const bootGame = async (
     download: downloadBlob,
     notify: worldExportNotice,
   })
-  const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   const spawnPose = await Effect.runPromise(world.player.pose)
   const STREAM_RADIUS_CHUNKS = configureHostWorldCanvas(canvas, activeSeed, restored, softwareRenderer)
   let displayedStreamRadius = STREAM_RADIUS_CHUNKS
@@ -2417,8 +2421,6 @@ const bootGame = async (
       pendingBlockBreakConfirmations,
       pendingMiningToolDamage,
       customNames,
-      containerMetadataKey,
-      deleteContainerMetadata,
       containerIdAt,
       furnaceKeyOf,
       renderPlayerUi,

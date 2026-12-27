@@ -1201,6 +1201,42 @@ describe('redstone container runtime', () => {
     }
   })
 
+  it.each(['chest', 'shulker_box', 'dispenser', 'dropper', 'hopper'] as const)(
+    'leaves the %s and its contents in place when a piston would move it',
+    async (type) => {
+      const harness = await makeRuntimeHarness()
+      try {
+        const piston = blockPosition(8, 64, 8)
+        const source = blockPosition(8, 64, 7)
+        const destination = blockPosition(8, 64, 6)
+        const kind = containerKindForStorageBlock(type)
+        if (kind === undefined) throw new Error(`${type} has no container kind`)
+        const id = containerIdAt(harness.dimension, source)
+        const slots = Array.from({ length: containerCapacity(kind) }, (_, slot) =>
+          slot === 0 ? { ...itemStack('dirt', 1), durability: null } : null)
+        await Effect.runPromise(harness.world.chunkStore.setBlock(piston, blockIdOf('piston')))
+        await Effect.runPromise(harness.world.chunkStore.setBlock(source, blockIdOf(type)))
+        await Effect.runPromise(harness.world.inventory.restoreContainerStorage({
+          version: CONTAINER_STORAGE_SNAPSHOT_VERSION, containers: [{ id, kind, slots }],
+        }))
+        const storage = await Effect.runPromise(harness.world.inventory.containerStorageSnapshot)
+
+        harness.runtime.applyPoweredPistonTransition({
+          dimension: harness.dimension, piston, facing: 'north', kind: 'normal', state: 'retracted', powered: true,
+        })
+
+        expect(await readWorldBlock(harness.world, source)).toEqual({ _tag: 'Block', block: blockIdOf(type) })
+        expect(await readWorldBlock(harness.world, destination)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+        expect(await Effect.runPromise(harness.world.inventory.containerStorageSnapshot)).toEqual(storage)
+        expect(harness.batches).toHaveLength(0)
+        expect(harness.redstoneDirty).toEqual([])
+        expect(harness.sessionDirtyCalls()).toBe(0)
+      } finally {
+        await harness.close()
+      }
+    },
+  )
+
   it('leaves an immovable block and retracted piston unchanged when extension is blocked', async () => {
     const harness = await makeRuntimeHarness()
     try {

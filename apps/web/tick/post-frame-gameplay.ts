@@ -1,6 +1,6 @@
 import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, chunkCoordOfBlock, DimensionIdSchema, EntityId, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, SimulationTick, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
-import { addExperience as addVitalsExperience, ExperienceDelta, emptyFurnaceState, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, containerIdAt, ExperienceDelta, emptyFurnaceState, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import {
   boardVehicle,
@@ -171,7 +171,6 @@ export const runTickPostFrameGameplay = (
     applyWorldExplosion,
     endDragonPosition,
     spawnDroppedItems,
-    containerIdAt,
     furnaceKeyOf,
     isLegacyGameplayItemType,
     inventoryMode,
