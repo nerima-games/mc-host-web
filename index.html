@@ -2181,7 +2181,8 @@
       }
 
       body:has(#session-onboarding [data-mx-ui="S05"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
-        top: 80px !important;
+        /* Below the collapsed sunset warning. */
+        top: 156px !important;
         left: auto !important;
         right: 24px;
       }
@@ -2484,6 +2485,10 @@
       #startup-root[hidden],
       #startup-fallback[hidden] {
         display: none;
+      }
+
+      body[data-hud-hidden] :is(#hud-root, #session-onboarding, #sound-captions, #fps-counter, #multiplayer-status, #multiplayer-chat) {
+        display: none !important;
       }
 
       #startup-fallback {

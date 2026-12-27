@@ -178,6 +178,7 @@ const expectPlaced = async (page: Page, sizes: ReadonlyArray<Size>): Promise<voi
   await expect(page.locator('[data-mx-ui="S05"]')).toBeVisible()
   for (const size of sizes) {
     await page.setViewportSize(size)
+    expect.soft(await faults(page), `${String(size.width)}x${String(size.height)}, guide open, HUD`).toEqual([])
     expect.soft(await noticeFaults(page), `${String(size.width)}x${String(size.height)}, guide open`).toEqual([])
     const guideRows = page.locator('[data-mx-ui="S05"] [role="checkbox"]')
     expect.soft(await guideRows.count(), `${String(size.width)}x${String(size.height)}, guide rows`).toBe(5)

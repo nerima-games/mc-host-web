@@ -247,6 +247,7 @@ import {
   createHostDebugOverlay,
   createHostWeatherPresentation,
   downloadBlob,
+  installHostHudToggle,
   installHostScreenshots,
   makeScreenshotDrawPort,
   MAX_CHUNK_UPDATES_PER_FRAME,
@@ -459,6 +460,7 @@ const bootGame = async (
   const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
+  const disposeHudToggle = installHostHudToggle(canvas)
   const hudParent = requireElement('hud-root')
   const saveIndicatorContainer = requireElement('save-indicator-root')
   const saveIndicator = createSaveIndicator(document, saveIndicatorContainer, {
@@ -2612,6 +2614,7 @@ const bootGame = async (
           mining: onboardingInput.mining,
           inventoryOpen: dialogs.inventoryOpen.get(),
           paused,
+          gamepad: hostGamepad.connected(),
         })
       },
       renderNetwork,
@@ -2712,7 +2715,7 @@ const bootGame = async (
     stopPreview: () => { void stopBrowserPreview?.() },
     bootOwnsGameplayScope: gameplayScopeOwner.owned,
     gameplayScope,
-    disposeScreenshots: screenshots.dispose,
+    disposeScreenshots: () => { screenshots.dispose(); disposeHudToggle() },
     disposeDebugOverlay,
     disposeQaSurface: qaTeardown.dispose,
     tick,

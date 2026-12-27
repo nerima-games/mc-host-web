@@ -3,8 +3,10 @@ import type { InputAction } from '@nerima-games/mc-render'
 import { createOnboardingGuideView, keyDisplayName, ONBOARDING_GUIDE_ACTIONS, UiMessageTextSchema } from '@nerima-games/mx-ui'
 import { Schema } from 'effect'
 
+import { hostGamepadButton } from '../gamepad-input'
 import { advanceOnboarding, initialOnboarding, ONBOARDING_COMPLETED_KEY } from '../onboarding-progress'
 import type { PlayerSettingsV1 } from '../settings'
+import { onboardingFailureMessage, type OnboardingPersistenceFailure } from '../title-menu'
 
 type GuideSample = {
   readonly nowSecs: number
@@ -15,9 +17,24 @@ type GuideSample = {
   readonly mining: boolean
   readonly inventoryOpen: boolean
   readonly paused: boolean
+  readonly gamepad: boolean
 }
 
 const text = Schema.decodeUnknownSync(UiMessageTextSchema)
+
+const GAMEPAD_BUTTON_NAMES: Partial<Record<NonNullable<ReturnType<typeof hostGamepadButton>>, string>> = {
+  a: 'A',
+  back: 'Back',
+  rightTrigger: 'RT',
+  start: 'Start',
+}
+
+const gamepadButtonName = (action: InputAction) => {
+  const button = hostGamepadButton(action)
+  const name = button === undefined ? undefined : GAMEPAD_BUTTON_NAMES[button]
+  if (name === undefined) throw new Error(`Missing gamepad button name for ${action}`)
+  return text(name)
+}
 
 export const installHostOnboardingGuide = (context: {
   readonly parent: HTMLElement
@@ -32,10 +49,20 @@ export const installHostOnboardingGuide = (context: {
   let completionSaved = false
   let completionAttempted = false
   let started = false
+  const status = document.createElement('p')
+  status.setAttribute('role', 'status')
+  context.parent.appendChild(status)
+  const reportReadFailure = (cause: unknown): void => {
+    const failure: OnboardingPersistenceFailure = { _tag: 'OnboardingPersistenceFailure', operation: 'read', cause }
+    status.textContent = onboardingFailureMessage(failure)
+    console.error('[mc-compose] onboarding progress could not be read', failure)
+  }
   try {
-    completionSaved = window.localStorage.getItem(ONBOARDING_COMPLETED_KEY) === 'true'
+    const stored = window.localStorage.getItem(ONBOARDING_COMPLETED_KEY)
+    if (stored !== null && stored !== 'true') reportReadFailure(stored)
+    completionSaved = stored === 'true'
   } catch (error) {
-    console.error('[mc-compose] onboarding progress could not be read', error)
+    reportReadFailure(error)
   }
 
   const render = (): void => {
@@ -51,17 +78,26 @@ export const installHostOnboardingGuide = (context: {
       if (code === undefined) throw new Error(`Missing key binding for ${action}`)
       return display(code)
     }
+    const gamepad = previous?.gamepad === true
     view.render({
       input: context.touch ? 'touch' : 'keyboard',
       done: progress.done,
-      keys: {
-        look: text(settings.language === 'ja' ? 'マウス' : 'Mouse'),
-        move: text([displayBinding('moveForward'), displayBinding('moveLeft'), displayBinding('moveBackward'), displayBinding('moveRight')].join(' ')),
-        mine: displayBinding('attack'),
-        inventory: displayBinding('openInventory'),
-        pause: display('Escape'),
-      },
-      jumpKey: displayBinding('jump'),
+      keys: gamepad
+        ? {
+            look: text(settings.language === 'ja' ? '右スティック' : 'Right stick'),
+            move: text(settings.language === 'ja' ? '左スティック' : 'Left stick'),
+            mine: gamepadButtonName('attack'),
+            inventory: gamepadButtonName('openInventory'),
+            pause: gamepadButtonName('escape'),
+          }
+        : {
+            look: text(settings.language === 'ja' ? 'マウス' : 'Mouse'),
+            move: text([displayBinding('moveForward'), displayBinding('moveLeft'), displayBinding('moveBackward'), displayBinding('moveRight')].join(' ')),
+            mine: displayBinding('attack'),
+            inventory: displayBinding('openInventory'),
+            pause: display('Escape'),
+          },
+      jumpKey: gamepad ? gamepadButtonName('jump') : displayBinding('jump'),
       overdue: progress.overdue,
       collapsed: completionSaved || progress.collapsed,
     })
@@ -77,6 +113,7 @@ export const installHostOnboardingGuide = (context: {
     const resumed = pauseRequested && previous?.paused === true && !next.paused
     if (resumed) pauseRequested = false
     const before = progress
+    const gamepadChanged = next.gamepad !== (previous?.gamepad === true)
     progress = advanceOnboarding(progress, {
       elapsedSecs: next.nowSecs - startedAt,
       lookDegrees: Math.hypot(yaw, pitch) * 180 / Math.PI,
@@ -95,7 +132,7 @@ export const installHostOnboardingGuide = (context: {
         console.error('[mc-compose] onboarding progress could not be saved', error)
       }
     }
-    if (progress.overdue !== before.overdue || progress.collapsed !== before.collapsed ||
+    if (gamepadChanged || progress.overdue !== before.overdue || progress.collapsed !== before.collapsed ||
       ONBOARDING_GUIDE_ACTIONS.some((action) => progress.done[action] !== before.done[action])) render()
   }
 
