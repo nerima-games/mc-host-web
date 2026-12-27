@@ -58,7 +58,8 @@ type Snapshot = {
   readonly target: { readonly block: number | null }
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
   readonly inventory: { readonly slots: ReadonlyArray<null | undefined | { readonly item: string; readonly count: number }> }
-  readonly entities: ReadonlyArray<{ readonly behaviour?: { readonly _tag?: string; readonly stack?: { readonly item: string; readonly count: number } } }>
+  /** Only an item lying on the ground has `item` and `count`. */
+  readonly entities: ReadonlyArray<{ readonly item?: string; readonly count?: number }>
 }
 
 const snapshot = (page: Page): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
@@ -69,10 +70,7 @@ const itemCounts = (value: Snapshot): Map<string, number> => {
   const counts = new Map<string, number>()
   const add = (item: string, count: number): void => { counts.set(item, (counts.get(item) ?? 0) + count) }
   for (const slot of value.inventory.slots) if (slot !== null && slot !== undefined) add(slot.item, slot.count)
-  for (const entity of value.entities) {
-    const stack = entity.behaviour?._tag === 'DroppedItem' ? entity.behaviour.stack : undefined
-    if (stack !== undefined) add(stack.item, stack.count)
-  }
+  for (const { item, count } of value.entities) if (item !== undefined && count !== undefined) add(item, count)
   return counts
 }
 
