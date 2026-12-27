@@ -24,6 +24,7 @@ import {
   itemStack,
   EntityKind,
   PlayerServiceSnapshotSchema,
+  PlayerStorageSnapshotSchema,
   WorldRevisionConflict,
   CROP_TYPES,
   type CropSnapshot,
@@ -145,10 +146,20 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     dimensions: ['overworld', 'nether', 'end'],
     chunkStores: { forDimension: () => generated.chunkStore },
   }))
+  let rejectDroppedItemCommit = false
+  let rejectedDropCommits = 0
+  const ownerCoordinator = {
+    ...coordinator,
+    commit: (request: Parameters<typeof coordinator.commit>[0]) => {
+      if (!rejectDroppedItemCommit || !request.changes.some(({ ownerId }) => ownerId === gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID)) return coordinator.commit(request)
+      rejectedDropCommits += 1
+      return Effect.fail(new WorldRevisionConflict({ expected: request.expectedRevision, actual: request.expectedRevision }))
+    },
+  }
   // The host reaches the generated world's services only through the
   // owner-backed views and adapters, as main.ts wires them.
   const host = await Effect.runPromise(makeOwnerBackedHost({
-    coordinator,
+    coordinator: ownerCoordinator,
     world: generated,
     ownerIds: {
       player: gameplay.GAMEPLAY_PLAYER_OWNER_ID,
@@ -159,7 +170,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   }))
   const world = host.views
   const targeting = {
-    coordinator,
+    coordinator: ownerCoordinator,
     playerOwnerId: gameplay.GAMEPLAY_PLAYER_OWNER_ID,
     entitiesOwnerId: gameplay.GAMEPLAY_ENTITIES_OWNER_ID,
   }
@@ -415,6 +426,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     lastMeleeHitAtSecs,
     lastDamageDetail,
     coordinator,
+    rejectDroppedItemCommits: () => { rejectDroppedItemCommit = true },
+    rejectedDropCommits: () => rejectedDropCommits,
     generated,
     vehicleService,
     input,
@@ -626,6 +639,22 @@ describe('tick post-frame processing', () => {
     expect(harness.droppedItemMetadata.has(metadataKey)).toBe(false)
     expect(remainingDropIds).toEqual([])
     expect(harness.sessionDirtyCount()).toBe(1)
+  })
+
+  it('keeps the player inventory and drop unchanged when pickup commit fails', async () => {
+    const harness = await makeContext(cell(false))
+    const at = Effect.runSync(harness.context.h5a.playerApi.pose).feetPosition
+    Effect.runSync(gameplay.spawnDroppedItems(harness.context.h5a.entityManager, [{ item: 'apple', count: 2, at }]))
+    const beforeStorage = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state
+    const beforeDrops = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state
+    harness.rejectDroppedItemCommits()
+
+    Effect.runSync(Effect.exit(runTickPostFrameEffect(inOverworld(harness.context), {
+      frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })))
+    expect(harness.rejectedDropCommits()).toBeGreaterThan(0)
+    expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state).toEqual(beforeStorage)
+    expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state).toEqual(beforeDrops)
   })
 
   it('reconciles a completed trade for the active villager', async () => {
