@@ -1,13 +1,20 @@
 import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, ITEM_TYPES, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, itemStack, makeWorldCommitCoordinator, maxStackCountForItem } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
-import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { Effect, Exit, Option, Result, Schema } from 'effect'
+import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
+import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, isDroppedItemBehaviour, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { Effect, Exit, Layer, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
 import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { createItemMetadataStore } from '../apps/web/item-metadata-store'
+import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
+import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, loadSessionChunks, saveSession } from '../apps/web/session-persistence'
+import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
+import { emptySessionFields } from './fixtures/u9-session'
+import { emptyBrewingState } from '@nerima-games/mc-sim'
+import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 
 const source: ChunkSource = (coord) => Effect.succeed({
   coord,
@@ -225,5 +232,62 @@ describe('container destruction commits', () => {
     ))
     expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['apple', 2], ['cobblestone', 3]])
     expect(state.containers()).toHaveLength(0)
+  })
+
+  it.each(['before', 'after'] as const)('saves all items after a frame fails %s the commit', async (failurePoint) => {
+    const state = await setup('chest', 27)
+    const batch = await state.batch('air')
+    const commit = state.coordinator.commit({
+      expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+      changes: [], blockWrite: batch,
+    })
+    const crash = Effect.die(new Error('frame failure'))
+    const frame = createHostFrameBoundary().frameBoundary
+    const result = await Effect.runPromiseExit(frame.frame(failurePoint === 'before' ? crash : Effect.andThen(commit, crash)))
+    expect(Exit.isFailure(result)).toBe(true)
+    const ownerIds = {
+      player: GAMEPLAY_PLAYER_OWNER_ID, playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+      vitals: GAMEPLAY_VITALS_OWNER_ID, entities: GAMEPLAY_ENTITIES_OWNER_ID,
+    }
+    const owned = await Effect.runPromise(snapshotOwnedSessionState(state.coordinator, ownerIds, (roster) => ({
+      ...EMPTY_ENTITY_ROSTERS,
+      overworld: {
+        entities: roster.entities.filter((entity) => entity.dimension === 'overworld')
+          .map(({ id, kind, feetPosition, healthPoints, behaviour }) => ({ id, kind, feetPosition, healthPoints, behaviour })),
+        nextSerial: roster.nextSerial,
+      },
+    })))
+    const session = {
+      ...emptySessionFields, ...owned, seed: 1,
+      containerStorage: await Effect.runPromise(state.world.inventory.containerStorageSnapshot),
+      time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear' as const, remainingSecs: 120 },
+      redstone: { levers: [], outputs: [] }, furnaces: [], portals: [],
+      villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+      statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
+    }
+    const chunk = await Effect.runPromise(state.world.chunkStore.snapshot(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    expect(chunk).toBeDefined()
+    if (chunk === undefined) throw new Error('chunk is not resident')
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const layer = Layer.succeed(StoragePort, storage)
+    await Effect.runPromise(Effect.provide(saveSession({
+      sessionId: 'crash-container', revision: 'r1', metadata: { name: 'Crash', mode: 'survival', difficulty: 'normal' },
+      state: session, chunks: [{ dimension: 'overworld', chunk }],
+    }), layer))
+    const loaded = Option.getOrThrow(await Effect.runPromise(Effect.provide(loadSession('crash-container'), layer)))
+    const chunks = await Effect.runPromise(Effect.provide(loadSessionChunks(loaded), layer))
+    expect(chunks).toHaveLength(1)
+    const restored = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', chunkSource: () => Effect.succeed(chunks[0]!.chunk), spawnX: 0.5, spawnZ: 0.5 }))
+    await Effect.runPromise(restored.inventory.restoreContainerStorage(loaded.state.containerStorage))
+    await Effect.runPromise(restored.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    const containerCount = (await Effect.runPromise(restored.inventory.containerStorageSnapshot)).containers
+      .flatMap((container) => container.slots).reduce((sum, stack) => sum + (stack?.count ?? 0), 0)
+    const dropCount = loaded.state.entities.overworld.entities.reduce((sum, entity) =>
+      sum + (isDroppedItemBehaviour(entity.behaviour) ? entity.behaviour.count : 0), 0)
+    expect(containerCount + dropCount).toBe(5)
+    expect(await Effect.runPromise(restored.chunkStore.getBlock(state.at))).toEqual({
+      _tag: 'Block', block: Option.getOrThrow(blockIdOf(failurePoint === 'before' ? 'chest' : 'air')),
+    })
   })
 })
