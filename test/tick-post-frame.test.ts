@@ -2453,6 +2453,8 @@ describe('tick post-frame processing', () => {
         ...storage.inventory,
         slots: storage.inventory.slots.map((stack, slot) => slot === 0 ? pickaxe : stack),
       },
+      inventoryDurability: storage.inventoryDurability.map((durability, slot) =>
+        slot === 0 ? durabilityForItem('diamond_pickaxe') : durability),
     }))
     const { chunkStore } = harness.generated
     const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
