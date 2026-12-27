@@ -51,6 +51,7 @@ import {
 import {
   EMPTY_ENTITY_ROSTER,
   EMPTY_ENTITY_ROSTERS,
+  SESSION_FORMAT,
   SESSION_FORMAT_NAME,
   SESSION_FORMAT_VERSION,
   deleteSession,
@@ -99,6 +100,14 @@ const flintAndSteelSlots = () => {
 }
 
 describe('dynamic entity persistence', () => {
+  it('rejects non-record v17 migration payloads without throwing', () => {
+    const migration = SESSION_FORMAT.migrations?.find((candidate) => candidate.fromVersion === 17)
+    expect(migration).toBeDefined()
+    if (migration === undefined) throw new Error('v17 migration missing')
+    for (const payload of [null, []]) {
+      expect(Result.isFailure(migration.migrate(payload))).toBe(true)
+    }
+  })
   it('reads item-drop elapsed time and defaults legacy saves to zero', () => {
     const roster = normalizePersistedEntityRoster({
       entities: [{

@@ -135,8 +135,8 @@ const WitherRuntimeSnapshotSchema = Schema.declare(isValidWitherRuntimeSnapshot,
 // on encode and back on decode is unambiguous here because these three fields
 // never use `null` for anything else.
 const restoreBrewingUndefined = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return {
     ...record,
     bottle: record['bottle'] === null ? undefined : record['bottle'],
@@ -148,8 +148,8 @@ const restoreBrewingUndefined = (value: unknown): unknown => {
 // Untyped because `makeBoundaryCodec` swaps on the raw field value before the
 // target schema has validated it.
 const encodeBrewingUndefined = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return {
     ...record,
     bottle: record['bottle'] ?? null,
@@ -531,8 +531,8 @@ const FiniteNumberSchema = Schema.Finite
 // stays untouched; only the `lastDamageCause` value is swapped at the
 // boundary, same as the other three fixes above.
 const restoreVitalsLastDamageCause = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return {
     ...record,
     lastDamageCause: record['lastDamageCause'] === null ? undefined : record['lastDamageCause'],
@@ -540,8 +540,8 @@ const restoreVitalsLastDamageCause = (value: unknown): unknown => {
 }
 
 const encodeVitalsLastDamageCause = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return { ...record, lastDamageCause: record['lastDamageCause'] ?? null }
 }
 
@@ -634,22 +634,22 @@ const encodeDroppedItemComponents = (behaviour: unknown): unknown => {
 }
 
 const encodePersistedEntityRosters = (rosters: unknown): unknown => {
-  if (rosters === null || typeof rosters !== 'object') return rosters
+  if (!isRecord(rosters)) return rosters
   const encodeRoster = (roster: unknown): unknown => {
-    if (roster === null || typeof roster !== 'object') return roster
-    const record = roster as Record<string, unknown>
+    if (!isRecord(roster)) return roster
+    const record = roster
     const entities = record['entities']
     if (!Array.isArray(entities)) return roster
     return {
       ...record,
       entities: entities.map((entity: unknown) => {
-        if (entity === null || typeof entity !== 'object') return entity
-        const entityRecord = entity as Record<string, unknown>
+        if (!isRecord(entity)) return entity
+        const entityRecord = entity
         return { ...entityRecord, behaviour: encodeHostileMobBehaviour(encodeDroppedItemComponents(entityRecord['behaviour'])) ?? null }
       }),
     }
   }
-  const record = rosters as Record<string, unknown>
+  const record = rosters
   return {
     overworld: encodeRoster(record['overworld']),
     nether: encodeRoster(record['nether']),
@@ -1004,10 +1004,11 @@ const SessionHeadSchema = Schema.Struct({
   chunks: Schema.Array(ChunkManifestEntrySchema),
 })
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null
-    ? value as Record<string, unknown>
-    : undefined
+  isRecord(value) ? value : undefined
 
 // v17 is the last format written against mc-sim 0.4 (Effect 3). Only the
 // fields whose shape changed are described here; every other key is carried
@@ -1373,10 +1374,10 @@ const sessionCheckpointChunkKey = (
 
 const sessionIdFromHeadKey = (key: SaveKey): string | undefined => {
   const match = SESSION_HEAD_KEY_PATTERN.exec(key)
-  if (match === null) return undefined
+  if (match === null || match[1] === undefined) return undefined
 
   try {
-    const sessionId = decodeURIComponent(match[1]!)
+    const sessionId = decodeURIComponent(match[1])
     return sessionHeadKey(sessionId) === key ? sessionId : undefined
   } catch {
     return undefined

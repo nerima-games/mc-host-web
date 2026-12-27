@@ -53,7 +53,9 @@ const runsOf = <Value>(source: ArrayLike<Value>): Runs<Array<Value>> => {
   let start = 0
   for (let index = 1; index <= source.length; index += 1) {
     if (index < source.length && source[index] === source[start]) continue
-    values.push(source[start] as Value)
+    const value = source[start]
+    if (value === undefined) throw new Error('Missing chunk run value')
+    values.push(value)
     lengths.push(index - start)
     start = index
   }
@@ -67,7 +69,9 @@ const expandRuns = <Value, Target extends { fill: (value: Value, start: number, 
   const target = allocate(lengths.reduce((total, length) => total + length, 0))
   let start = 0
   lengths.forEach((length, run) => {
-    target.fill(values[run] as Value, start, start + length)
+    const value = values[run]
+    if (value === undefined) throw new Error('Missing archived chunk run value')
+    target.fill(value, start, start + length)
     start += length
   })
   return target

@@ -1319,7 +1319,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         player: clientContext.multiplayer.query.player,
         world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
         expectedRevision: multiplayerRevision,
-      } as NetworkMessage))
+      }))
       return
     }
     nextEntityCommand += 1
@@ -1329,7 +1329,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       player: clientContext.multiplayer.query.player,
       world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
       expectedRevision: multiplayerRevision,
-    } as NetworkMessage))
+    }))
   }
 
   const pumpEntityCommands = (): void => {
@@ -1369,7 +1369,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       player: clientContext.multiplayer.query.player,
       world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
       expectedRevision: multiplayerRevision,
-    } as NetworkMessage))
+    }))
     return true
   }
 
@@ -1401,15 +1401,15 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     nextPlayerDamageCommand += 1
     const commandId = requestIdFor('damage', nextPlayerDamageCommand)
     pendingPlayerDamage = { commandId, acceptedRevision: null }
-    const command = {
-      _tag: 'PlayerDamageCommand' as const,
+    const command: PlayerDamageCommand = {
+      _tag: 'PlayerDamageCommand',
       commandId,
       player: String(clientContext.multiplayer.query.player),
       world: String(WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension))),
       expectedRevision: multiplayerRevision,
       amount: next.amount,
-      minimumHealthPoints: next.minimumHealthPoints,
-    } as PlayerDamageCommand & Readonly<{ minimumHealthPoints: number }>
+      ...(next.minimumHealthPoints === undefined ? {} : { minimumHealthPoints: next.minimumHealthPoints }),
+    }
     Effect.runSync(clientContext.multiplayer.transport.sendPlayerDamage(command))
   }
 
@@ -1736,8 +1736,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   document.addEventListener('mc-entity-command', (event) => {
-    const detail = (event as CustomEvent<{ readonly entityId: string; readonly action: 'attack' | 'pickup' | 'mount' | 'dismount' | 'move'; readonly direction?: 'forward' | 'backward' }>).detail
-    if (detail === undefined) return
+    if (!(event instanceof CustomEvent)) return
+    const decoded = Schema.decodeUnknownResult(Schema.Struct({
+      entityId: Schema.String,
+      action: Schema.Literals(['attack', 'pickup', 'mount', 'dismount', 'move']),
+      direction: Schema.optionalKey(Schema.Literals(['forward', 'backward'])),
+    }))(event.detail)
+    if (Result.isFailure(decoded)) return
+    const detail = decoded.success
     const entityId = EntityId.make(detail.entityId)
     // A command names the player's dimension, which is read from the world.
     clientContext.services.deferToFrameBoundary(() => {
