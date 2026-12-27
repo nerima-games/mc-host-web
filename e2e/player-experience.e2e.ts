@@ -187,6 +187,37 @@ test.describe('player inventory experience', () => {
     })
     })
 
+    test('a stack grabbed by its icon moves to the slot it is dropped on', { tag: CATALOG_TAGS }, async ({ page }) => {
+      await startGameSession(page)
+      await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+      await callQa(page, 'gameplay.seedCreativeBreakEncounter')
+
+      const inventory = page.locator('#inventory-root')
+      const source = inventory.locator('[data-region="hotbar"] [data-slot-index="0"]')
+      const destination = inventory.locator('[data-region="main"] [data-slot-index="13"]')
+      await page.keyboard.press('KeyE')
+      await expect(source).toHaveAttribute('aria-label', /: 石、2 個$/)
+      await expect(destination).toHaveAttribute('aria-label', /空き/)
+
+      const pressed = await source.evaluate((slot) => {
+        const box = slot.getBoundingClientRect()
+        return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.tagName
+      })
+      expect(pressed, 'the middle of the slot is its icon').toBe('IMG')
+      const drag = await page.evaluateHandle(() => {
+        const seen: { source?: string | null } = {}
+        document.addEventListener('dragstart', ({ target }) => {
+          seen.source = target instanceof Element ? target.getAttribute('data-mx-ui') ?? target.tagName : null
+        }, { capture: true, once: true })
+        return seen
+      })
+      await source.dragTo(destination)
+
+      await expect.soft(destination, 'the stack lands where it is dropped').toHaveAttribute('aria-label', /: 石、2 個$/)
+      await expect.soft(source).toHaveAttribute('aria-label', /空き/)
+      expect(await drag.evaluate(({ source: element }) => element), 'the slot is dragged, not the picture in it').toBe('slot')
+    })
+
     test('places an inventory stack into the crafting grid by dragging', { tag: CATALOG_TAGS }, async ({ page }) => {
       await startGameSession(page)
       await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')

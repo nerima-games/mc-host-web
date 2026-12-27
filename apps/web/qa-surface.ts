@@ -97,6 +97,8 @@ import {
   type WorldCommitCoordinatorError,
   type TimeServiceApi,
   ReplicatedPlayerPoseSchema,
+  FoodSaturation,
+  HungerPoints,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -110,6 +112,7 @@ import {
   emptyStatusEffectState,
   initialBehaviourOfKind,
   isDroppedItemBehaviour,
+  isHostileMobSnapshot,
   requestBowShot,
   requestItemUse,
   requestMobSpawn,
@@ -763,6 +766,10 @@ const enchantedItemsBySlot = (
   return Object.fromEntries(items.flatMap(([key, item]) => item === undefined ? [] : [[key, item]]))
 }
 
+/** `shield` hands one over, `clear` removes the zombies, and the others put a zombie on that side of the player. */
+const ShieldSceneSchema = Schema.Literals(['shield', 'clear', 'front', 'behind', 'axe'])
+type ShieldScene = typeof ShieldSceneSchema.Type
+
 export const makeQaSurface = (
   deps: QaSurfaceDeps,
 ):
@@ -778,6 +785,65 @@ export const makeQaSurface = (
   ): QaOperation<Input, typeof Schema.Unknown, unknown> => makeQaOperation(name, input, (value) => lifecycle.atFrameBoundary(() => run(value)))
   const enchantFirstSlot = (enchantments: EnchantedItem['enchantments']): void => {
     Result.getOrThrow(updatePlayerStorage((storage) => withSlotEnchantments(storage, 0, enchantments)))
+  }
+  // The player faces -z in a one-block-wide corridor, so the attacker cannot walk round to the other side.
+  const clearZombies = Effect.gen(function* () {
+    for (const { id, kind } of (yield* world.entities.snapshot).entities) {
+      if (kind === ZOMBIE_KIND) yield* world.entities.despawn(id)
+    }
+    return gameplaySnapshot()
+  })
+  const seedShieldAttacker = (side: -1 | 1, heldItem?: 'iron_axe') => Effect.gen(function* () {
+    respawnPlayer()
+    yield* clearZombies
+    const { x, z } = QA_IGNITION_FLOOR_BLOCK
+    // A write to a chunk that is not loaded does nothing, and the spawn point can be far from the corridor.
+    yield* streamAround(getCurrentChunkContext(), x, z)
+    for (let dz = -3; dz <= 3; dz += 1) {
+      for (const dx of [-1, 0, 1]) {
+        yield* currentChunkStore.setBlock(blockPosition(x + dx, 64, z + dz), blockIdOf('stone'))
+        for (const y of [65, 66]) {
+          const open = dx === 0 && Math.abs(dz) < 3
+          yield* currentChunkStore.setBlock(blockPosition(x + dx, y, z + dz), blockIdOf(open ? 'air' : 'stone'))
+        }
+      }
+    }
+    yield* restorePlayer(QA_IGNITION_POSE, yield* playerApi.dimension)
+    resetSimState(true)
+    // Too hungry to heal, so the health lost is the damage taken.
+    yield* world.vitals.restore({ ...(yield* world.vitals.snapshot), hungerPoints: HungerPoints(17), saturation: FoodSaturation(0) })
+    const { feetPosition } = yield* playerApi.pose
+    const zombie = initialBehaviourOfKind(ZOMBIE_KIND)
+    yield* world.entities.spawn({
+      kind: ZOMBIE_KIND,
+      feetPosition: { ...feetPosition, z: PositionAxis(feetPosition.z + side) },
+      healthPoints: EntityHealthPoints(20),
+      behaviour: heldItem === undefined || !isHostileMobSnapshot(zombie) ? zombie : { ...zombie, heldItem },
+    })
+    markSessionDirty()
+    return gameplaySnapshot()
+  })
+  const seedShieldScene = (scene: ShieldScene): Effect.Effect<unknown, unknown> => {
+    switch (scene) {
+      case 'shield':
+        return Effect.gen(function* () {
+          yield* world.inventory.reset
+          yield* world.inventory.add('shield', 1)
+          yield* world.inventory.add('stone', 2)
+          inventoryInteraction.reset()
+          markSessionDirty()
+          renderPlayerUi()
+          return gameplaySnapshot()
+        })
+      case 'clear':
+        return clearZombies
+      case 'front':
+        return seedShieldAttacker(-1)
+      case 'behind':
+        return seedShieldAttacker(1)
+      case 'axe':
+        return seedShieldAttacker(-1, 'iron_axe')
+    }
   }
   // An operation whose body is an Effect run to completion at the frame boundary. The body
   // yields Effects (such as a spawn request) instead of running each with Effect.runSync.
@@ -1115,7 +1181,7 @@ export const makeQaSurface = (
           }))
           return gameplaySnapshot()
         }),
-        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', Schema.Null, () => Effect.gen(function* () {
+        seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', Schema.NullOr(ShieldSceneSchema), (scene) => scene !== null ? seedShieldScene(scene) : Effect.gen(function* () {
           respawnPlayer()
           Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
           Effect.runSync(currentChunkStore.setBlock(blockPosition(8, 65, 10), blockIdOf('air')))
@@ -2620,15 +2686,18 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const poseLookingAt = (target: SessionPosition, distance: number): QaPose => ({
+  /** `centre` is on the vertical axis of the target, at its lowest point. An entity's feetPosition is already there. */
+  const poseFacing = (centre: SessionPosition, distance: number): QaPose => ({
     feetPosition: {
-      x: target.x + 0.5,
-      y: target.y + 0.5 - EYE_LEVEL_OFFSET,
-      z: target.z + 0.5 + distance,
+      x: centre.x,
+      y: centre.y + 0.5 - EYE_LEVEL_OFFSET,
+      z: centre.z + distance,
     },
     yawRadians: 0,
     pitchRadians: 0,
   })
+  const centreOfColumn = (cell: SessionPosition): SessionPosition => ({ x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 })
+  const poseLookingAt = (cell: SessionPosition, distance: number): QaPose => poseFacing(centreOfColumn(cell), distance)
 
   // poseLookingAt centers the eye on the target's own middle, which for a
   // ground-level target drops the feet below the target's surface with
@@ -2665,11 +2734,8 @@ export const makeQaSurface = (
   // still well inside reach=3, and unlike either alternative above it holds
   // from frame zero.
   //
-  // A single column is not enough either: poseLookingAt's x/z are
-  // target.<axis> + 0.5 (+ distance for z), and every caller's target comes
-  // from another fixture's own .5-centered feetPosition, so the result
-  // routinely lands exactly on a block boundary (measured: x = 1.0 for a
-  // target.x of 0.5). The player's AABB extends PLAYER_HALF_WIDTH either
+  // A single column is not enough either: a mob walks, so the pose taken from
+  // it can land on a block boundary. The player's AABB extends PLAYER_HALF_WIDTH either
   // side of that point, so a boundary-aligned spawn straddles two columns
   // per axis — up to four — and filling only the one under the coordinate
   // leaves the other corners of the footprint over open air. Filling every
@@ -2690,11 +2756,11 @@ export const makeQaSurface = (
   // of a fixed line to the target — removes whatever natural terrain might
   // otherwise be standing there regardless of its height.
   const restoreLookingAt = (
-    target: SessionPosition,
+    centre: SessionPosition,
     distance: number,
     dimension: Dimension,
   ) => {
-    const rawPose = poseLookingAt(target, distance)
+    const rawPose = poseFacing(centre, distance)
     // Rounding DOWN to the nearest block boundary costs the whole fractional
     // part (~0.88 of a block, itself already past the 0.348 reach-cylinder
     // tolerance — as bad as the original bug). Rounding UP costs only
@@ -2712,7 +2778,7 @@ export const makeQaSurface = (
       x += 1
     ) {
       for (
-        let z = Math.floor(target.z);
+        let z = Math.floor(centre.z);
         z <= Math.floor(pose.feetPosition.z + PLAYER_HALF_WIDTH);
         z += 1
       ) {
@@ -2732,7 +2798,7 @@ export const makeQaSurface = (
     respawnPlayer()
     const water = { x: QA_IGNITION_HIT_BLOCK.x, y: QA_IGNITION_HIT_BLOCK.y, z: QA_IGNITION_HIT_BLOCK.z }
     Effect.runSync(streamAround(getCurrentChunkContext(), water.x, water.z))
-    restoreLookingAt(water, 3, 'overworld')
+    restoreLookingAt(centreOfColumn(water), 3, 'overworld')
     for (let x = water.x - 2; x <= water.x + 2; x += 1) {
       for (let z = water.z - 2; z <= water.z + 2; z += 1) {
         Effect.runSync(currentChunkStore.setBlock(blockPosition(x, water.y, z), blockIdOf('water')))
@@ -2920,7 +2986,7 @@ export const makeQaSurface = (
       healthPoints: EntityHealthPoints(healthPoints),
       behaviour: initialBehaviourOfKind(kind),
     }))
-    restoreLookingAt(target, 2, Effect.runSync(playerApi.dimension))
+    restoreLookingAt(target, 2.5, Effect.runSync(playerApi.dimension))
     resetSimState(true)
     markSessionDirty()
     return gameplaySnapshot()
@@ -2947,7 +3013,7 @@ export const makeQaSurface = (
     for (const entityId of qaNaturalHostileDespawnIds(entities, hostile.feetPosition)) {
       Effect.runSync(world.entities.despawn(entityId))
     }
-    restoreLookingAt(hostile.feetPosition, 2, Effect.runSync(playerApi.dimension))
+    restoreLookingAt(hostile.feetPosition, 2.5, Effect.runSync(playerApi.dimension))
     resetSimState(true)
     return gameplaySnapshot()
   }

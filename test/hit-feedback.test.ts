@@ -228,7 +228,7 @@ describe('damage direction', () => {
     expect(damageDirection(facing(yaw), source)).toBe(side)
   })
 
-  it('shows the latest direction for one second', () => {
+  it('shows the latest direction for 0.6 seconds', () => {
     const { feedback, frame, root } = setup()
     feedback.playerHurt('left')
     frame()
@@ -237,9 +237,9 @@ describe('damage direction', () => {
     frame()
     expect(feedback.snapshot().damageDirection).toBe('right')
 
-    for (let elapsed = 0; elapsed < 17; elapsed += 1) frame()
+    for (let elapsed = 0; elapsed < 10; elapsed += 1) frame()
     expect(root.attributes.has('hidden')).toBe(false)
-    for (let elapsed = 0; elapsed < 4; elapsed += 1) frame()
+    for (let elapsed = 0; elapsed < 3; elapsed += 1) frame()
     expect(root.attributes.has('hidden')).toBe(true)
     expect(feedback.snapshot().damageDirection).toBeNull()
   })

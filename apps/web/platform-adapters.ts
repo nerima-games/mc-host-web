@@ -75,6 +75,7 @@ import { createSessionHref, keepMultiplayerQuery, sessionHref, type SessionRoute
 import { openedLiveRevision } from './session-publisher'
 import { STORAGE_NAMESPACE } from './storage-namespace'
 import { adoptUnloadJournal } from './unload-journal'
+import { runStorage } from './entrypoints/host-storage-runner'
 import { loadTerrainAtlas, type TerrainAtlasFailure } from './terrain-atlas'
 
 type HeldToolDrawing = Readonly<{ view: HeldToolViewEncoded; spinRadians: number; firstPerson: boolean; interaction: InteractionView }>
@@ -215,6 +216,7 @@ export const makePlatformAdapters = async (deps: {
   readonly allowsPointerLock: () => boolean
   readonly uiModalOpen: () => boolean
   readonly pointer: Pick<PointerStateController, 'send'>
+  readonly beginCaptureClick: () => void
   readonly storage: HostStorage
   readonly worldLockHeld: () => boolean
 }): Promise<PlatformAdapters> => {
@@ -233,8 +235,6 @@ export const makePlatformAdapters = async (deps: {
       scope,
     ),
   )
-  const runStorage = <A, E>(effect: Effect.Effect<A, E, never>): Promise<A> =>
-    Effect.runPromise(effect)
   const { settings: playerSettings, failure: playerSettingsLoadFailure } = await runStorage(
     Effect.provide(loadPlayerSettingsForSession(), storageContext),
   )
@@ -340,6 +340,7 @@ export const makePlatformAdapters = async (deps: {
     document,
     pointer,
     uiModalOpen,
+    beginCaptureClick: deps.beginCaptureClick,
     unlockAudio: () => audio.unlock(),
   })
   canvas.addEventListener('click', enterGame)

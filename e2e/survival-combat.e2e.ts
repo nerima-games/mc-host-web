@@ -1,4 +1,5 @@
 import { blockIdOf, itemComponents, type ItemComponents } from '@nerima-games/mc-kernel'
+import { SATURATED_REGEN_TICK_SECS } from '@nerima-games/mc-sim'
 import { expect, type ConsoleMessage, type Locator, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 import { Option, Result } from 'effect'
@@ -362,17 +363,38 @@ test('renders a zombie pursuing the player and persists contact damage', { tag: 
     { description: 'zombie pursuit closing distance' },
   )
 
-  await waitForSimulationProgress(
+  const hit = await waitForSimulationProgress(
     page,
     () => snapshotWithFrames(page),
     (current) => current.vitals.healthPoints < pursuitStart.vitals.healthPoints,
     { description: 'zombie contact damage' },
   )
+  expect(hit.vitals.healthPoints).toBeLessThan(hit.vitals.maxHealthPoints)
 
-  const damaged = await snapshot(page)
+  // The player stands still, so natural healing is all that spends nutrition: health may
+  // only come back by the heals that nutrition paid for.
+  const afterHit: GameplaySnapshot[] = [hit]
+  const damaged = await waitForSimulationProgress(
+    page,
+    () => snapshotWithFrames(page),
+    (current) => {
+      afterHit.push(current)
+      return current.environmentalContact.simulationElapsedSecs
+        >= hit.environmentalContact.simulationElapsedSecs + SATURATED_REGEN_TICK_SECS
+    },
+    { description: 'one natural healing interval after the zombie contact damage' },
+  )
+  for (const [index, current] of afterHit.slice(1).entries()) {
+    const previous = afterHit[index]!
+    const heals = regenerationHeals(previous.vitals, current.vitals)
+    expect(heals).toBeGreaterThanOrEqual(0)
+    expect(heals).toBeCloseTo(Math.round(heals), 5)
+    expect(current.vitals.healthPoints, 'the damage stays until natural healing pays for it')
+      .toBeLessThanOrEqual(previous.vitals.healthPoints + Math.round(heals))
+  }
+
   expect(damaged.entities.map((entity) => entity.id)).toContain(zombieId)
   expect(damaged.renderedEntities.map((entity) => entity.id)).toContain(zombieId)
-  expect(damaged.vitals.healthPoints).toBeLessThan(damaged.vitals.maxHealthPoints)
   expect(faults.pageErrors).toEqual([])
   expect(faults.consoleErrors).toEqual([])
 })

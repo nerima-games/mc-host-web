@@ -424,6 +424,42 @@ test('one key can be captured, traded on a conflict, and reset alone', { tag: CA
   })
 })
 
+test('the camera sways while the player walks, until the setting or reduced motion stops it', { tag: CATALOG_TAGS }, async ({ page }) => {
+  await startGameSession(page, 'view-bobbing', 'peaceful')
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'gameplay.seedSmokeGroundingEncounter')
+  type Snapshot = { readonly fall: { readonly grounded: boolean }; readonly pose: { readonly feetPosition: { readonly x: number; readonly z: number } } }
+  const read = () => callQaWithFrames<Snapshot>(page, 'gameplay.snapshot')
+  const canvas = page.locator('#game-canvas')
+  /** How strongly the camera sways once the player has walked a block. */
+  const swayWhileWalking = async (key: 'KeyW' | 'KeyS'): Promise<number> => {
+    const start = await waitForSimulationProgress(page, read, ({ fall }) => fall.grounded, { description: 'the player stands on the platform' })
+    await canvas.focus()
+    await page.keyboard.down(key)
+    await waitForSimulationProgress(page, read, ({ pose }) =>
+      Math.hypot(pose.feetPosition.x - start.pose.feetPosition.x, pose.feetPosition.z - start.pose.feetPosition.z) > 1, { description: `${key} walks the player a block` })
+    const sway = Number(await canvas.getAttribute('data-view-bobbing'))
+    await page.keyboard.up(key)
+    return sway
+  }
+
+  expect(await swayWhileWalking('KeyW')).toBeGreaterThan(0.02)
+  await expect(canvas, 'the camera rests on the eye after the player stops').toHaveAttribute('data-view-bobbing', '0.000')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await swayWhileWalking('KeyS')).toBe(0)
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.keyboard.press('Escape')
+  await page.getByTestId('options-button').click()
+  await page.getByLabel('View bobbing').uncheck()
+  await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
+  await page.locator('[data-settings-close]').click()
+  await page.getByTestId('resume-button').click()
+  await expect(page.getByTestId('pause-overlay')).toBeHidden()
+  expect(await swayWhileWalking('KeyW')).toBe(0)
+})
+
 test.describe('field of view', () => {
   test.use({ baseURL: E2E_DEBUG_BASE_URL })
 

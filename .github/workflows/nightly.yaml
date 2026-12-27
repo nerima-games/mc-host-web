@@ -75,6 +75,8 @@ jobs:
     strategy:
       # A failing shard must not cancel the others, or its results are lost.
       fail-fast: false
+      # Leaves runners of the organisation free for the CI of pull requests.
+      max-parallel: 10
       # One shard per S group, `t1-*` for the lanes under exec/t1, and `other`
       # for every remaining spec. S02a alone outlasts one job, so its tests are
       # dealt across several; the T1 lanes are dealt across several by file.

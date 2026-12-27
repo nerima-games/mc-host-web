@@ -5,6 +5,7 @@ import { Effect, Exit, Option, Ref, Result } from 'effect'
 import type { InputAction } from '@nerima-games/mc-render'
 import type { Vitals } from '@nerima-games/mc-sim'
 import type { H5aMovementContext, H5aMovementFrameInput, H5aMovementResult } from './h5a-context'
+import type { DroppedStack } from '../dropped-item-lifetime'
 import { hasJoinedAtBoot } from '../entrypoints/host-multiplayer'
 import { applyMovementAbilities } from './basic-controls'
 import { moveSwimmer } from '../swimming-collision'
@@ -47,9 +48,9 @@ export const runTickPlayerMovement = (
   const groundedBeforeFrame = Effect.runSync(Ref.get(context.simState.isGrounded))
   const dimensionBeforeFrame = Effect.runSync(context.playerApi.dimension)
   const mountedVehicleId = context.mountedVehicleId()
-  const mountedVehicle = mountedVehicleId === undefined
+  const mountedVehicle = context.networkVehicle() ?? (mountedVehicleId === undefined
     ? undefined
-    : context.vehicleById(mountedVehicleId)
+    : context.vehicleById(mountedVehicleId))
   const input = movementInput(mountedVehicle !== undefined, frame.held)
   const movementForward = input.forward
   const movementStrafe = input.strafe
@@ -117,6 +118,11 @@ export const runTickPlayerMovement = (
             * Effect.runSync(context.getPlayerMovementSpeedMultiplier(context.gameplayState)),
         })),
   )
+  // The interaction stage adds a pearl's flight to where physics leaves the player, and the flight was
+  // measured from here. A step in between would end inside the wall or floor the pearl hit.
+  if ((yield* Ref.get(context.gameplayState.pendingPearlThrows)).length > 0) {
+    yield* Ref.set(context.simState.physicsConfig, Option.none())
+  }
   const timeOfDay = yield* context.time.timeOfDay
   yield* Ref.set(context.gameplayState.timeOfDay, timeOfDay)
   const weatherBeforeFrame = Effect.runSync(context.weather.snapshot)
@@ -254,7 +260,7 @@ export const runTickPlayerMovement = (
     context.markSessionDirty()
   }
   if (mountedVehicle !== undefined) {
-    const moved = context.vehicleById(String(mountedVehicle.id))
+    const moved = context.networkVehicle() ?? context.vehicleById(String(mountedVehicle.id))
     if (moved !== undefined && !pearlTeleported) Effect.runSync(context.playerApi.moveTo(moved.position))
   }
 
@@ -278,16 +284,21 @@ export const runTickPlayerMovement = (
   }
 
   const activeEntities = Effect.runSync(context.world.entities.entities)
-  const droppedEntitiesById = new Map(
-    activeEntities
-      .filter((entity) => context.isDroppedItemBehaviour(entity.behaviour))
-      .map((entity) => [String(entity.id), entity]),
-  )
+  const droppedEntitiesById = new Map<string, typeof activeEntities[number]>()
+  const droppedStacks: Array<DroppedStack> = []
+  for (const entity of activeEntities) {
+    if (!context.isDroppedItemBehaviour(entity.behaviour)) continue
+    const entityId = String(entity.id)
+    droppedEntitiesById.set(entityId, entity)
+    droppedStacks.push({ entityId, item: entity.behaviour.item, count: entity.behaviour.count })
+  }
   if (multiplayer === undefined) {
+    const hasNewItem = [...droppedEntitiesById.keys()].some((entityId) =>
+      context.droppedItemLifetime.elapsed(context.currentChunkContext().dimension, entityId) === 0)
     const expiredDroppedItemIds = context.droppedItemLifetime.advance(
       context.currentChunkContext().dimension,
       deltaSecs,
-      [...droppedEntitiesById.keys()],
+      droppedStacks,
     )
     for (const entityId of expiredDroppedItemIds) {
       const entity = droppedEntitiesById.get(entityId)
@@ -295,7 +306,7 @@ export const runTickPlayerMovement = (
       Effect.runSync(context.world.entities.despawn(entity.id))
       context.droppedItemMetadata.delete(context.droppedItemMetadataKey(context.currentChunkContext().dimension, entityId))
     }
-    if (expiredDroppedItemIds.length > 0) context.markSessionDirty()
+    if (hasNewItem || expiredDroppedItemIds.length > 0) context.markSessionDirty()
   }
 
   return {

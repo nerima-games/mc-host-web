@@ -21,6 +21,7 @@
  * #16 and #17 are OBSOLETE in the triage for exactly that reason, and nothing
  * here is allowed to reintroduce the shape.
  */
+import { QUALITY_PRESETS, type QualityPreset } from '@nerima-games/mc-render'
 import { expect, type ConsoleMessage, type Page } from '@playwright/test'
 import { catalogTags, test } from './catalog/cases/measured'
 
@@ -139,10 +140,11 @@ test.describe('smoke — the composed frame in a real browser', () => {
    *      FIRST — and this is asked before anything in this file has touched the
    *      canvas, so that somebody is mc-render. On a bare canvas it returns a
    *      `CanvasRenderingContext2D` and this test fails.
-   *   2. `canvas.width` EQUALS ITS LAYOUT WIDTH. A canvas with no width
-   *      attribute is 300x150 regardless of its CSS size, and `index.html`
-   *      gives it none — only `renderer.setSize(clientWidth, clientHeight,
-   *      false)` inside mc-render makes the two agree. 1280, not 300.
+   *   2. `canvas.width` FOLLOWS ITS LAYOUT WIDTH, times the screen's density up
+   *      to the preset's cap. A canvas with no width attribute is 300x150
+   *      regardless of its CSS size, and `index.html` gives it none — only
+   *      `renderer.setSize(clientWidth, clientHeight, false)` inside mc-render
+   *      relates the two.
    *
    * ---------------------------------------------------------------------------
    * What this still does NOT assert
@@ -172,6 +174,8 @@ test.describe('smoke — the composed frame in a real browser', () => {
         bufferHeight: canvas.height,
         layoutWidth: canvas.clientWidth,
         layoutHeight: canvas.clientHeight,
+        devicePixelRatio: window.devicePixelRatio,
+        quality: canvas.dataset['renderQuality'],
         audioSamples: Number(canvas.dataset['audioSamples']),
         atlasSize: canvas.dataset['atlasSize'],
         hasWebgl2: gl !== null,
@@ -182,8 +186,10 @@ test.describe('smoke — the composed frame in a real browser', () => {
     expect(probe).toBeDefined()
     // The two that a test cannot satisfy for itself.
     expect(probe?.somebodyElseHoldsAContext).toBe(true)
-    expect(probe?.bufferWidth).toBe(probe?.layoutWidth)
-    expect(probe?.bufferHeight).toBe(probe?.layoutHeight)
+    const { pixelRatioCap } = QUALITY_PRESETS[probe?.quality as QualityPreset]
+    const pixelRatio = Math.min(pixelRatioCap, probe?.devicePixelRatio ?? Number.NaN)
+    expect(probe?.bufferWidth).toBe(Math.floor((probe?.layoutWidth ?? Number.NaN) * pixelRatio))
+    expect(probe?.bufferHeight).toBe(Math.floor((probe?.layoutHeight ?? Number.NaN) * pixelRatio))
     expect(probe?.layoutWidth).toBeGreaterThan(0)
     expect(probe?.audioSamples).toBeGreaterThan(0)
     // ATLAS_COLUMNS=32, ATLAS_ROWS=32, TILE_PIXELS=16, TILE_GUTTER_PIXELS=16: each axis is 32 * (16 + 2 * 16) = 1536.

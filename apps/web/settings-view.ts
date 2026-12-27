@@ -140,6 +140,7 @@ export const createSettingsView = (
           <label class="settings-range">Field of view <output data-fov-output></output>
             <input data-fov type="range" min="${MIN_FOV_DEGREES}" max="${MAX_FOV_DEGREES}" step="1" />
           </label>
+          <label><input data-view-bobbing type="checkbox" /> View bobbing</label>
           <label>Language <select data-language><option value="ja">日本語</option><option value="en">English</option></select></label>
           <label>UI scale <select data-ui-scale><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
           <label>Color vision <select data-color-vision><option value="off">Off</option><option value="protanopia">Protanopia</option><option value="deuteranopia">Deuteranopia</option><option value="tritanopia">Tritanopia</option></select></label>
@@ -149,14 +150,14 @@ export const createSettingsView = (
           <label><input data-adjust-graphics type="checkbox" /> Adjust graphics automatically</label>
         </fieldset>
         <fieldset><legend>Audio &amp; captions</legend>
-          <label class="settings-toggle"><input data-audio-enabled type="checkbox" /> Audio enabled</label>
+          <label><input data-audio-enabled type="checkbox" /> Audio enabled</label>
           <label class="settings-range">Master volume <output data-master-output></output>
             <input data-master type="range" min="0" max="100" step="1" />
           </label>
           <label class="settings-range">SFX volume <output data-sfx-output></output>
             <input data-sfx type="range" min="0" max="100" step="1" />
           </label>
-          <label class="settings-toggle"><input data-captions-enabled type="checkbox" /> Sound captions</label>
+          <label><input data-captions-enabled type="checkbox" /> Sound captions</label>
         </fieldset>
       </div>
       <p class="settings-status" data-settings-status role="status" aria-live="polite"></p>
@@ -175,6 +176,7 @@ export const createSettingsView = (
   const sensitivityOutput = required<HTMLOutputElement>('[data-sensitivity-output]')
   const fov = required<HTMLInputElement>('[data-fov]')
   const fovOutput = required<HTMLOutputElement>('[data-fov-output]')
+  const viewBobbing = required<HTMLInputElement>('[data-view-bobbing]')
   const master = required<HTMLInputElement>('[data-master]')
   const masterOutput = required<HTMLOutputElement>('[data-master-output]')
   const sfx = required<HTMLInputElement>('[data-sfx]')
@@ -259,6 +261,7 @@ export const createSettingsView = (
     sensitivityOutput.value = `${Math.round(current.sensitivity * 100)}%`
     fov.value = String(current.fovDegrees)
     fovOutput.value = `${Math.round(current.fovDegrees)}°`
+    viewBobbing.checked = current.viewBobbing
     master.value = String(Math.round(current.masterVolume * 100))
     masterOutput.value = `${Math.round(current.masterVolume * 100)}%`
     sfx.value = String(Math.round(current.sfxVolume * 100))
@@ -314,6 +317,7 @@ export const createSettingsView = (
   renderDistance.addEventListener('input', () => publishControl({ renderDistance: Number(renderDistance.value) }))
   sensitivity.addEventListener('input', () => publishControl({ sensitivity: Number(sensitivity.value) / 100 }))
   fov.addEventListener('input', () => publishControl({ fovDegrees: Number(fov.value) }))
+  viewBobbing.addEventListener('change', () => publishControl({ viewBobbing: viewBobbing.checked }))
   master.addEventListener('input', () => publishControl({ masterVolume: sliderVolume(master) }))
   sfx.addEventListener('input', () => publishControl({ sfxVolume: sliderVolume(sfx) }))
   audioEnabled.addEventListener('change', () => publishControl({ audioEnabled: audioEnabled.checked }))

@@ -29,6 +29,8 @@ type Gesture = (typeof GESTURES)[number]
 
 type Stack = { readonly item: string; readonly count?: number } | null | undefined
 type Snapshot = {
+  /** Only a tick moves this clock. */
+  readonly environmentalContact: { readonly simulationElapsedSecs: number }
   readonly inventory: { readonly slots: ReadonlyArray<Stack>; readonly equipment: Readonly<Record<string, Stack>> }
   readonly containerStorage: { readonly containers: ReadonlyArray<{ readonly slots: ReadonlyArray<Stack> }> }
   readonly chestUi: { readonly selectedSlot: unknown }
@@ -166,10 +168,19 @@ const sourceSelector = (container: Container, slot: number): string => {
   return slot < 9 ? region('hotbar', slot) : region('main', slot - 9)
 }
 
-/** Clicks and keys take effect at a frame boundary, before the snapshots asked for after them. */
+/**
+ * A key takes effect in a 20 Hz tick, and most drawn frames run none. A snapshot is served between
+ * two frames, so the first tick after it has read every key pressed before it.
+ */
 const settledSnapshot = async (page: Page): Promise<Snapshot> => {
-  await callQa<Snapshot>(page, 'gameplay.snapshot')
-  return callQa<Snapshot>(page, 'gameplay.snapshot')
+  const read = (): Promise<Snapshot> => callQa<Snapshot>(page, 'gameplay.snapshot')
+  const pressed = await read()
+  let settled = pressed
+  await expect.poll(async () => {
+    settled = await read()
+    return settled.environmentalContact.simulationElapsedSecs
+  }, { intervals: [25] }).toBeGreaterThan(pressed.environmentalContact.simulationElapsedSecs)
+  return settled
 }
 
 const countIn = (stacks: ReadonlyArray<Stack>, item: ItemType): number =>

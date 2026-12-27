@@ -17,6 +17,7 @@ import type { InputAction, InputServiceApi, InputSnapshot } from '@nerima-games/
 import type { Effect } from 'effect'
 
 import type { ChunkRenderFailure, DimensionChunkContext } from '../chunk-streaming'
+import type { DroppedItemLifetimeTracker } from '../dropped-item-lifetime'
 import type { DropRequest } from './basic-controls'
 import type { MultiplayerRuntime } from '../multiplayer-client'
 import type { PlayerSettingsV1 } from '../settings'
@@ -44,6 +45,10 @@ export type H5aFrameInputResult = {
   readonly useTriggered: boolean
   readonly useHeld: boolean
   readonly dropRequest: DropRequest | undefined
+  /** The hotbar slot of the number key pressed while an inventory screen is open. */
+  readonly hoveredHotbarIndex: number | undefined
+  /** The drop key pressed while an inventory screen is open. */
+  readonly hoveredDropRequest: DropRequest | undefined
   readonly canPick: boolean
   readonly looked: boolean
 }
@@ -126,6 +131,7 @@ export type H5aTickContext = {
   readonly selectedHotbarAfterInput: typeof import('../player-experience').selectedHotbarAfterInput
   readonly wrapHotbarSelection: typeof import('@nerima-games/mc-render').wrapHotbarSelection
   readonly sendInventorySelection: (index: number) => void
+  readonly swapHoveredWithHotbar: import('../player-ui-runtime').PlayerUiRuntime['swapHoveredWithHotbar']
   readonly resetPrimaryAttackGesture: () => void
   readonly consumeNativeInput: (
     state: NativeInputQueueState,
@@ -144,6 +150,7 @@ export type H5aTickContext = {
   readonly blockTypeOfId: typeof import('@nerima-games/mc-kernel').blockTypeOfId
   readonly mountedVehicleId: () => string | undefined
   readonly vehicleById: (id: string) => Vehicle | undefined
+  readonly networkVehicle: import('../entrypoints/host-network-vehicles').HostNetworkVehicles['ridden']
   readonly advanceSwimming: typeof import('../player-swimming-runtime').advancePlayerSwimmingRuntime
   readonly presentSwimmingState: () => void
   readonly simPhysicsConfig: SimPhysicsConfig
@@ -182,13 +189,7 @@ export type H5aTickContext = {
   readonly drainChunkRenderFaults: () => Effect.Effect<void, ChunkRenderFailure>
   readonly applyPlayerDamage: (damage: { readonly amount: number; readonly cause: 'drowning' | 'generic' }) => void
   readonly failBoot: (message: string, error: unknown) => void
-  readonly droppedItemLifetime: {
-    readonly advance: (
-      dimension: Dimension,
-      deltaSecs: number,
-      entityIds: ReadonlyArray<string>,
-    ) => ReadonlyArray<string>
-  }
+  readonly droppedItemLifetime: Pick<DroppedItemLifetimeTracker, 'elapsed' | 'advance'>
   readonly droppedItemMetadata: { readonly delete: (key: string) => boolean }
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
   readonly isDroppedItemBehaviour: typeof import('@nerima-games/mx-gameplay').isDroppedItemBehaviour
@@ -261,6 +262,7 @@ export type H5aMovementContext = {
   readonly blockTypeOfId: H5aTickContext['blockTypeOfId']
   readonly mountedVehicleId: H5aTickContext['mountedVehicleId']
   readonly vehicleById: H5aTickContext['vehicleById']
+  readonly networkVehicle: H5aTickContext['networkVehicle']
   readonly advanceSwimming: H5aTickContext['advanceSwimming']
   readonly isCreativeMode: H5aTickContext['isCreativeMode']
   readonly presentSwimmingState: H5aTickContext['presentSwimmingState']
