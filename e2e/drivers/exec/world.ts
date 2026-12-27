@@ -3,7 +3,7 @@ import { blockTypeOfId } from '@nerima-games/mc-kernel'
 import type { AutopilotIntent, AutopilotObservation, AutopilotOutcome } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
 
-import { EYE_HEIGHT, ensurePointerLock, feet, horizontalDistance, lookAtPoint, walkTo, type Point } from '../navigate'
+import { EYE_HEIGHT, SETTLED_METRES, ensurePointerLock, feet, horizontalDistance, lookAtPoint, settleAt, walkTo, type Point } from '../navigate'
 import { autopilotObservation, totalItems } from './observation'
 import { centreOf } from './screen'
 
@@ -112,6 +112,17 @@ const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): P
   return finished
 }
 
+const stances = new WeakMap<Page, Point>()
+
+/** Where the player digs from. The spot of the last dig counts while the player is back on it, so that small errors do not add up. */
+const stanceOf = async (page: Page): Promise<Point> => {
+  const here = await feet(page)
+  const last = stances.get(page)
+  if (last !== undefined && horizontalDistance(here, last) <= 2 * SETTLED_METRES) return last
+  stances.set(page, here)
+  return here
+}
+
 export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<AutopilotOutcome> => {
   const centre = centreOf(intent.target)
   await ensurePointerLock(page)
@@ -126,8 +137,11 @@ export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<A
     return { _tag: 'Failed', reason: 'Blocked' }
   }
   const held = totalItems(await autopilotObservation(page))
+  const stance = await stanceOf(page)
   if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { _tag: 'TimedOut' }
   await collect(page, centre, held)
+  // What the autopilot uses next can be out of its sight from where the drop lay, or even 0.2 blocks off its stance.
+  if (await walkTo(page, stance)) await settleAt(page, stance)
   return { _tag: 'Completed' }
 }
 

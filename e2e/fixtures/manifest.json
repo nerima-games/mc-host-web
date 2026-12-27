@@ -176,7 +176,7 @@
     "J10": {
       "file": "J10.json",
       "sessionId": "fixture-j10",
-      "sha256": "0acf946d74547a4ee96ea52b6d67072edcb99f1c0096801123ed403c3a014bdd",
+      "sha256": "6d9a470d3cc2f4812d558210d014156088f75067874e963c123ff5e763cdbd11",
       "bytes": 24996,
       "records": 2,
       "usedBy": [
