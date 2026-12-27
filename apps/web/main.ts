@@ -97,7 +97,6 @@ import {
   QaOperationNameSchema,
 } from '@nerima-games/mc-kernel'
 import {
-  containerIdAt,
   emptyPlayerStorage,
   makeBrewingService,
   makeMapService,
@@ -536,7 +535,6 @@ const bootGame = async (
     sameItemMetadata,
     copyItemMetadata,
     deleteItemMetadata,
-    deleteContainerMetadata,
     moveItemMetadata,
   } = itemMetadata
   const droppedItemLifetime = createDroppedItemLifetimeTracker()

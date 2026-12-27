@@ -1,8 +1,8 @@
 import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, ITEM_TYPES, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
-import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, itemStack, makeWorldCommitCoordinator, maxStackCountForItem } from '@nerima-games/mc-sim'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, emptyBrewingState, itemStack, makeWorldCommitCoordinator, maxStackCountForItem } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, isDroppedItemBehaviour, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, emptyStatusEffectState, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, isDroppedItemBehaviour, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Layer, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -13,8 +13,6 @@ import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, loadSessionChunks, saveSession } from '../apps/web/session-persistence'
 import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
 import { emptySessionFields } from './fixtures/u9-session'
-import { emptyBrewingState } from '@nerima-games/mc-sim'
-import { emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 
 const source: ChunkSource = (coord) => Effect.succeed({
   coord,
