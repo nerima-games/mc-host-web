@@ -353,6 +353,7 @@ export type PlayerUiRuntimeContext = {
   readonly queueEndAudio: (event: 'exitPortal' | 'portalActivate' | 'frameInsert' | 'eyeThrow', at: Position) => void
   readonly customNames: Map<string, string>
   readonly audio: Parameters<typeof announceInventoryTransition>[0]
+  readonly playEnchantCueAtPlayer: () => void
   readonly getMultiplayer: () => boolean
   readonly getPlayerHealthPoints: () => number
   /** Health as of the last vitals operation, read without the commit permit so a DOM handler can run it. */
@@ -2525,6 +2526,7 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
+    context.playEnchantCueAtPlayer()
     const status = appliedEnchantmentsText(offer)
     context.setEnchantingStatus(status)
     context.documentBody.setAttribute('data-enchanting-result', status)

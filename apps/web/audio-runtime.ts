@@ -89,6 +89,13 @@ export const playAudioEvent = (
   return mapping
 }
 
+export const makeEnchantCueAtPlayer = (
+  audio: Pick<AudioRuntime, 'play'>,
+  playerPosition: () => Position,
+): (() => void) => () => {
+  playAudioEvent(audio, { kind: 'enchant' }, { position: playerPosition() })
+}
+
 // A casualty reports once per drop stack and once for its experience.
 export const playMobDeaths = (
   audio: Pick<AudioRuntime, 'play'>,
