@@ -122,9 +122,6 @@ export type H5bPostFrameContext = {
     readonly wear: number
   }>
   readonly customNames: Map<string, string>
-  readonly containerMetadataKey: (containerId: string, slot: number) => string
-  readonly deleteContainerMetadata: (containerId: string) => void
-  readonly containerIdAt: (dimension: import('../session-persistence').SessionState['dimension'], position: import('../session-persistence').SessionPosition) => string
   readonly furnaceKeyOf: (input: { readonly dimension: import('../session-persistence').SessionState['dimension']; readonly position: import('../session-persistence').SessionPosition }) => string
   readonly isDroppedItemPickupEligible: typeof import('../dropped-item-pickup').isDroppedItemPickupEligible
   readonly droppedItemMetadataFromBehaviour: typeof import('../dropped-item-metadata').droppedItemMetadataFromBehaviour

@@ -1,11 +1,11 @@
 import { emptySessionFields } from './fixtures/u9-session'
-import { BlockAxis, BlockId, blockPosition, blockTypeOfId, chunkCoordOfBlock, VANILLA_CRAFTING_RECIPES, type RecipeTable } from '@nerima-games/mc-kernel'
+import { BlockAxis, BlockId, blockIdOf, blockPosition, blockTypeOfId, chunkCoordOfBlock, VANILLA_CRAFTING_RECIPES, WorldWriteBatchSchema, type RecipeTable } from '@nerima-games/mc-kernel'
 import { blockIndex, generatedChunkSource, NoiseSeed, SEA_LEVEL, surfaceHeightAt } from '@nerima-games/mc-worldgen'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { Context, Deferred, Effect, Option, Ref, Result, Schema } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { CropSnapshotSchema, EntitySerial, WorldSpawnSnapshotSchema, emptyBrewingState, makeWorldSpawnService } from '@nerima-games/mc-sim'
-import { emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, CropSnapshotSchema, EntitySerial, itemStack, WorldSpawnSnapshotSchema, emptyBrewingState, makeWorldSpawnService } from '@nerima-games/mc-sim'
+import { DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionHead, type SessionState } from '../apps/web/session-persistence'
 import { savedArchive } from './helpers/chunk-archive'
@@ -128,6 +128,34 @@ describe('host startup', () => {
   it('starts at the origin column on a server, where the server places players', async () => {
     const feet = await startingFeetPosition(Option.none(), OCEAN_ORIGIN_SEED, OCEAN_ORIGIN_SEED)
     expect({ x: feet.x, z: feet.z }).toEqual({ x: 0.5, z: 0.5 })
+  })
+  it('leaves container contents to the server during multiplayer block writes', async () => {
+    const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState: undefined, serverSeed: 1,
+      containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },
+      initialEntities: { entities: [], nextSerial: EntitySerial(0) }, sessionId: 'server-container-test',
+      getChunkStore: () => generatedWorld.worldgenChunkStore, failBoot: vi.fn() })
+    expect(host).toBeDefined()
+    if (host === undefined) throw new Error('host did not start')
+    const at = blockPosition(BlockAxis(1), BlockAxis(100), BlockAxis(1))
+    const id = containerIdAt('overworld', at)
+    await Effect.runPromise(host.world.inventory.restoreContainerStorage({
+      version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+      containers: [{ id, kind: 'chest', slots: [
+        { ...Result.getOrThrow(itemStack('apple', 2)), durability: null }, ...Array.from({ length: 26 }, () => null),
+      ] }],
+    }))
+    await Effect.runPromise(generatedWorld.worldgenChunkStore.load(chunkCoordOfBlock(at)))
+    await Effect.runPromise(generatedWorld.worldgenChunkStore.setBlock(at, Option.getOrThrow(blockIdOf('chest'))))
+    const { coordinator, port } = host.hostWorldWrite
+    const batch = await Effect.runPromise(Schema.decodeUnknownEffect(WorldWriteBatchSchema)({
+      world: coordinator.worldId, expectedWorldRevision: Effect.runSync(coordinator.revision), dimension: 'overworld',
+      expectedDimensionRevision: Effect.runSync(coordinator.dimensionRevision('overworld')),
+      edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }],
+    }))
+    await Effect.runPromise(port.applyBatch(batch))
+    expect((await Effect.runPromise(host.world.inventory.containerStorageSnapshot)).containers).toHaveLength(1)
+    expect((await Effect.runPromise(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))).state.items).toEqual([])
   })
   it('keeps the origin column as the start of a saved world', async () => {
     const generatedWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))

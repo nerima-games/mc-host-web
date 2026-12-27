@@ -64,6 +64,8 @@ import {
 import { createHostEnvironmentalContacts } from '../apps/web/entrypoints/host-environmental-contacts'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
+import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
+import { createItemMetadataStore } from '../apps/web/item-metadata-store'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
 import { type DimensionChunkContext } from '../apps/web/chunk-streaming'
 import { type H5aFrameInputResult, type H5aMovementResult } from '../apps/web/tick/h5a-context'
@@ -118,7 +120,7 @@ const isLegacyGameplayItemType = (
   item: ItemStack['item'],
 ): item is LegacyGameplayItemType => item !== 'arrow' && item !== 'bow'
 
-const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>, crops: CropSnapshot['crops'] = []) => {
+const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>, crops: CropSnapshot['crops'] = [], atomicContainers = false) => {
   const playedCues: string[] = []
   const activities: Array<Parameters<gameplay.SurvivalHungerRuntimeApi['submit']>[0]> = []
   const observedHits: Array<Parameters<HitFeedbackSink['observe']>[0]> = []
@@ -140,12 +142,19 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     entities: Effect.runSync(generated.entities.snapshot),
     crops: { crops },
   })))
-  const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+  const rawCoordinator = await Effect.runPromise(makeWorldCommitCoordinator({
     world: WorldId('tick-post-frame-test'),
     owners,
     dimensions: ['overworld', 'nether', 'end'],
     chunkStores: { forDimension: () => generated.chunkStore },
   }))
+  const metadata = createItemMetadataStore()
+  const { customNames, droppedItemMetadata } = metadata
+  let sessionDirtyCount = 0
+  let getTick = () => 0
+  const coordinator = atomicContainers
+    ? wrapContainerBreakCommit(rawCoordinator, { inventory: generated.inventory, metadata, getTick: () => getTick(), markDirty: () => { sessionDirtyCount += 1 } })
+    : rawCoordinator
   let rejectDroppedItemCommit = false
   let rejectedDropCommits = 0
   const ownerCoordinator = {
@@ -178,6 +187,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     coordinator,
     vitalsOwnerId: gameplay.GAMEPLAY_VITALS_OWNER_ID,
   }))
+  getTick = () => Effect.runSync(Ref.get(gameplayState.tickCount))
   const simState = await Effect.runPromise(makeSimFrameState)
   const vehicleService = await Effect.runPromise(makeVehicleService())
   const weatherService = await Effect.runPromise(makeWeatherService())
@@ -211,11 +221,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   const miningProgress = cell<gameplay.MiningProgressState | null>(null)
   const environmentalContactDamageInitial = gameplay.INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
   const bowUseState = cell(IDLE_BOW_USE)
-  const droppedItemMetadata = new Map<string, { readonly customName?: string; readonly enchantedItem?: gameplay.EnchantedItem }>()
-  const customNames = new Map<string, string>()
   const inventoryOpenEvents: Array<boolean> = []
   const canvasAttributes = new Map<string, string>()
-  let sessionDirtyCount = 0
 
   const h5a = {
     world,
@@ -306,9 +313,6 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     pendingBlockBreakConfirmations: [],
     pendingMiningToolDamage: [],
     customNames,
-    containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
-    deleteContainerMetadata: () => undefined,
-    containerIdAt: () => '',
     furnaceKeyOf: () => '',
     isDroppedItemPickupEligible,
     droppedItemMetadataFromBehaviour,
@@ -517,6 +521,17 @@ const droppedItems = (harness: Awaited<ReturnType<typeof makeContext>>) =>
     gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
     gameplay.DroppedItemOwnerSnapshotSchema,
   )).state.items
+
+const commitContainerBreak = async (harness: Awaited<ReturnType<typeof makeContext>>, at: ReturnType<typeof blockPosition>) => {
+  const batch = await Effect.runPromise(Schema.decodeUnknownEffect(WorldWriteBatchSchema)({
+    world: harness.coordinator.worldId,
+    expectedWorldRevision: Effect.runSync(harness.coordinator.revision),
+    dimension: 'overworld',
+    expectedDimensionRevision: Effect.runSync(harness.coordinator.dimensionRevision('overworld')),
+    edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }],
+  }))
+  await Effect.runPromise(makeWorldWritePortFromCoordinator(harness.coordinator).applyBatch(batch))
+}
 
 describe('tick post-frame processing', () => {
   it('keeps dimension-change resets when post-frame locals are committed', async () => {
@@ -1604,7 +1619,7 @@ describe('tick post-frame processing', () => {
   })
 
   it('commits chest contents with the block removal', async () => {
-    const harness = await makeContext(cell(false))
+    const harness = await makeContext(cell(false), [], true)
     const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
     const inventory = harness.context.h5a.world.inventory
     Effect.runSync(inventory.restoreContainerStorage({
@@ -1630,7 +1645,7 @@ describe('tick post-frame processing', () => {
   })
 
   it('spills a broken chest with the effect of its book', async () => {
-    const harness = await makeContext(cell(false))
+    const harness = await makeContext(cell(false), [], true)
     const world = harness.context.h5a.world
     const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
     Effect.runSync(world.inventory.restoreContainerStorage({
@@ -1642,7 +1657,8 @@ describe('tick post-frame processing', () => {
       }],
     }))
     Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
-    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('chest'))))
+    await commitContainerBreak(harness, at)
     harness.context.pendingBlockBreakConfirmations.push({
       dimension: 'overworld',
       position: at,
@@ -1650,7 +1666,7 @@ describe('tick post-frame processing', () => {
     })
 
     const context = {
-      ...inOverworld({ ...harness.context, containerIdAt }),
+      ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
     }
 
@@ -1874,7 +1890,7 @@ describe('tick post-frame processing', () => {
   })
 
   it('spills a broken chest with the enchantments of its sword', async () => {
-    const harness = await makeContext(cell(false))
+    const harness = await makeContext(cell(false), [], true)
     const { world } = harness.context.h5a
     const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
     const enchantments = [{ id: 'sharpness' as const, level: EnchantmentLevel(4) }]
@@ -1889,7 +1905,8 @@ describe('tick post-frame processing', () => {
       }],
     }))
     Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
-    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('chest'))))
+    await commitContainerBreak(harness, at)
     harness.context.pendingBlockBreakConfirmations.push({
       dimension: 'overworld',
       position: at,
@@ -1897,7 +1914,7 @@ describe('tick post-frame processing', () => {
     })
 
     runTickPostFrame({
-      ...inOverworld({ ...harness.context, containerIdAt }),
+      ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
     }, {
       frame: harness.input,
