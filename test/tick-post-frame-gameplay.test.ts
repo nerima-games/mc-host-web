@@ -1233,7 +1233,8 @@ describe('tick post-frame gameplay processing', () => {
       Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
       const vehicleService = Effect.runSync(makeVehicleService())
       const services = { ...harness.context.services, vehicleService }
-      runTickPostFrameGameplay({ ...harness.context, services }, {
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
         frame: { ...harness.frame, held: (action) => action === 'sneak' && sneak ? 1 : 0 },
         movement: harness.movement,
         postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
