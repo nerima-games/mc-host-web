@@ -174,6 +174,7 @@ const expectPlaced = async (page: Page, sizes: ReadonlyArray<Size>): Promise<voi
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page.locator('[data-mx-ui="heart-row"] [data-mx-ui="icon"]').first()).toBeVisible()
+  await expect(page.locator('[data-mx-ui="S05"]')).toBeVisible()
   for (const size of sizes) {
     await page.setViewportSize(size)
     expect.soft(await noticeFaults(page), `${String(size.width)}x${String(size.height)}, guide open`).toEqual([])
