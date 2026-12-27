@@ -1,4 +1,4 @@
-import { mutableState } from '../apps/web/mutable-state'
+import { createMutableState, mutableState } from '../apps/web/mutable-state'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Result } from 'effect'
 
@@ -15,6 +15,7 @@ import {
 import { makeWorldCommitCoordinator, PlayerServiceSnapshotSchema } from '@nerima-games/mc-sim'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 
+import { runHostSessionFrame } from '../apps/web/entrypoints/host-frame'
 import { applyFrameLook, runTickFrameInput, readFrameTiming } from '../apps/web/tick/frame-input'
 import { type H5aFrameInputContext } from '../apps/web/tick/h5a-context'
 import { consumeNativeInput, EMPTY_NATIVE_INPUT_QUEUE, type NativeInputQueueState } from '../apps/web/native-input-queue'
@@ -36,6 +37,7 @@ type FrameInputFixtureOptions = {
   readonly nativeInputQueue?: NativeInputQueueState
   readonly triggeredActions?: ReadonlyArray<InputAction>
   readonly activeActions?: ReadonlyArray<InputAction>
+  readonly pressedKeys?: ReadonlyArray<string>
   readonly wheelSteps?: number
   readonly playerDead?: boolean
   readonly isCreativeMode?: boolean
@@ -139,8 +141,8 @@ const makeFrameInputFixture = (options: FrameInputFixtureOptions = {}) => {
   const frameInput: InputSnapshot = {
     sequence: INITIAL_INPUT_SEQUENCE,
     bindings: defaultBindings(),
-    pressed: new Set(),
-    justPressed: new Set(options.escapePressed ? [ESCAPE_KEY_CODE] : []),
+    pressed: new Set(options.pressedKeys ?? []),
+    justPressed: new Set(options.escapePressed ? [ESCAPE_KEY_CODE] : options.pressedKeys ?? []),
     heldActions: new Set(),
     justTriggeredActions: new Set(),
     uiClicks: new Set(),
@@ -635,6 +637,76 @@ describe('tick frame input branches', () => {
       'touch-sync',
       'reset-attack',
     ])
+  })
+
+  it('gives the number and drop keys to the open inventory screen', () => {
+    const fixture = makeFrameInputFixture({
+      inventoryOpen: true,
+      selectedHotbarIndex: 6,
+      triggeredActions: ['hotbarSlot4'],
+      pressedKeys: ['KeyQ', 'ControlLeft'],
+    })
+
+    const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(fixture.context.state.selectedHotbarIndex.get()).toBe(6)
+    expect(frame).toMatchObject({ dropRequest: undefined, hoveredHotbarIndex: 3, hoveredDropRequest: 'stack' })
+  })
+
+  it('exchanges the slot under the pointer first in the tick', async () => {
+    const fixture = makeFrameInputFixture({ inventoryOpen: true, triggeredActions: ['hotbarSlot4'] })
+    const steps: string[] = []
+
+    await Effect.runPromiseExit(runHostSessionFrame({
+      frameBoundary: { frame: (body: Effect.Effect<unknown>) => body },
+      readNow: () => MonotonicTimeSecs(10),
+      beginStageTimings: () => undefined,
+      renderLoading: () => undefined,
+      renderSaveIndicator: () => undefined,
+      renderNetwork: () => undefined,
+      pollGamepad: Effect.void,
+      input: { snapshot: Effect.succeed(fixture.frameInput), endFrame: () => Effect.void },
+      fixedStep: {
+        runFrame: ({ input }: { input: InputSnapshot }, runTick: (tick: unknown) => Effect.Effect<void>) =>
+          runTick({ input, tick: 1, index: 0 }),
+      },
+      previousFrameSecs: createMutableState(MonotonicTimeSecs(9)),
+      ticksTotal: createMutableState(0),
+      firstFrameSecs: 0,
+      clampDelta: DeltaTimeSecs,
+      markSessionDirty: () => undefined,
+      h5a: {
+        ...fixture.context,
+        swapHoveredWithHotbar: (index: number) => Effect.sync(() => { steps.push(`swap:${index}`) }),
+      },
+      updateHeldToolInput: () => {
+        steps.push('held tool')
+        return Effect.die('the rest of the tick is not under test')
+      },
+    } as never))
+
+    expect(steps).toEqual(['swap:3', 'held tool'])
+  })
+
+  it('passes the drop key over a slot on in multiplayer', () => {
+    const fixture = makeFrameInputFixture({ inventoryOpen: true, pressedKeys: ['KeyQ'] })
+    const context = { ...fixture.context, multiplayer: {} as never }
+
+    const frame = runTickFrameInput(context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(frame).toMatchObject({ dropRequest: undefined, hoveredDropRequest: 'one' })
+  })
+
+  it.each([
+    { when: 'no screen is open', options: {} },
+    { when: 'the player is dead', options: { inventoryOpen: true, playerDead: true } },
+  ])('keeps the slot keys from the inventory screen when $when', ({ options }) => {
+    const fixture = makeFrameInputFixture({ ...options, triggeredActions: ['hotbarSlot4'], pressedKeys: ['KeyQ'] })
+
+    const frame = runTickFrameInput(fixture.context, MonotonicTimeSecs(10), fixture.frameInput)
+
+    expect(frame?.hoveredHotbarIndex).toBeUndefined()
+    expect(frame?.hoveredDropRequest).toBeUndefined()
   })
 
   it('passes wheel input to hotbar wrapping when no direct slot is selected', () => {

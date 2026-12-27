@@ -151,14 +151,15 @@ export const mobInFrontOfPlayer = async (browser: Browser): Promise<void> => {
   const attacks: string[] = []
   await withServer(browser, {
     players: {
-      alice: { at: { x: 8.5, y: Y, z: 10.5 }, item: { item: 'iron_sword', count: 1 } },
-      bob: { at: { x: 8.5, y: Y, z: 8.5 } },
+      alice: { at: { x: 7.5, y: Y, z: 10.5 }, item: { item: 'iron_sword', count: 1 } },
+      bob: { at: { x: 9.5, y: Y, z: 8.5 } },
     },
     blocks: floor([0, 0], [15, 15]),
     entities: [{ _tag: 'living', entityId: 'pvp-villager', entityType: 'villager', at: { x: 8.5, y: Y, z: 9.5 }, health: 4, maxHealth: 20 }],
   }, async ({ alice, bob }) => {
     await expect.poll(async () => (await snapshot(alice!.page)).renderedEntities.some(({ id }) => id === 'authoritative:pvp-villager'), { timeout: SYNC_MS }).toBe(true)
     await expect.poll(() => seenPlayer(alice!.page, bob!.name), { timeout: SYNC_MS }).toBeDefined()
+    expect(attacks).toEqual([])
     await strike(alice!.page, { x: 8.5, y: Y + 1, z: 9.5 })
     await expect.poll(() => attacks.length, { timeout: SYNC_MS }).toBe(1)
     await expect.poll(async () => (await snapshot(alice!.page)).renderedEntities.some(({ id }) => id === 'authoritative:pvp-villager'), { timeout: SYNC_MS }).toBe(false)

@@ -32,7 +32,9 @@ import {
   type WorldCommitCoordinatorApi,
 } from '@nerima-games/mc-sim'
 import {
+  DroppedItemOwnerSnapshotSchema,
   ExperienceOrbVitalsOwnerSnapshotSchema,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
@@ -42,6 +44,7 @@ import {
   makeInMemoryInventory,
   makeInMemoryPlayer,
   makeInMemoryWorld,
+  spawnDroppedItems,
   totalOf,
   type InMemoryVitalsApi,
   type InMemoryWorld,
@@ -51,6 +54,7 @@ import { Effect, Option, Ref, Result } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
+  makeOwnerBackedEntityManager,
   makeOwnerBackedStagePlayer,
   makeOwnerBackedWorld,
   type OwnerBackedCoordinator,
@@ -350,6 +354,53 @@ describe('owner-backed views', () => {
       expect(failure).toEqual({ _tag: 'OwnerBackedEntityIdCollision', ids: ['zombie-2'] })
       expect(ownerRoster(coordinator)).toEqual(seeded)
       expect(Effect.runSync(view.entities.entities).map((entity) => entity.id)).toEqual(['zombie-1', 'zombie-3'])
+    })
+  })
+
+  describe('dropped items', () => {
+    const ownedDrops = (coordinator: WorldCommitCoordinatorApi) =>
+      snapshotOf(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)).state.items
+    const ownedEntities = (coordinator: WorldCommitCoordinatorApi) =>
+      snapshotOf(coordinator.snapshot(GAMEPLAY_ENTITIES_OWNER_ID, GameplayEntityRosterSchema)).state
+    const droppedDirt = (id: string, dimension: string, extra: Readonly<Record<string, unknown>> = {}) => ({
+      id,
+      feetPosition: { x: 1, y: 70, z: 2 },
+      dimension,
+      behaviour: { _tag: 'DroppedItem', item: 'dirt', count: 3, durability: null },
+      ...extra,
+    })
+
+    it('puts a spawned item in the dropped-items owner, at rest in the player dimension', async () => {
+      const { coordinator, view } = await makeHarness()
+      const mob = Effect.runSync(view.entities.spawn(zombie(1)))
+      const [item] = Effect.runSync(spawnDroppedItems(makeOwnerBackedEntityManager(view.entities), [{
+        item: 'dirt', count: 2, at: at(4, 70, 5),
+      }]))
+
+      expect(ownedEntities(coordinator).entities.map(({ id }) => id)).toEqual([mob.id])
+      expect(ownedDrops(coordinator)).toMatchObject([{
+        id: item?.id,
+        feetPosition: { x: 4, y: 70, z: 5 },
+        velocity: { x: 0, y: 0, z: 0 },
+        dimension: 'overworld',
+        behaviour: { _tag: 'DroppedItem', item: 'dirt', count: 2 },
+      }])
+      expect(Effect.runSync(view.entities.entities).map(({ id }) => id)).toEqual([mob.id, item?.id])
+      expect(ownedEntities(coordinator).nextSerial).toBe(2)
+    })
+
+    it('shows the items of the player dimension and keeps their motion through another write', async () => {
+      const { coordinator, view } = await makeHarness()
+      const moving = droppedDirt('moving', 'overworld', { velocity: { x: 1, y: -2, z: 0 } })
+      const elsewhere = droppedDirt('elsewhere', 'nether', { velocity: { x: 0, y: -1, z: 0 } })
+      commitOwners(coordinator, [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { items: [moving, elsewhere] } }])
+
+      expect(Effect.runSync(view.entities.entities)).toMatchObject([{ id: 'moving', kind: 'dropped_item', behaviour: { count: 3 } }])
+      Effect.runSync(view.entities.spawn(zombie(1)))
+      expect(ownedDrops(coordinator)).toEqual([moving, elsewhere])
+
+      expect(Effect.runSync(view.entities.despawn(EntityId('moving')))).toBe(true)
+      expect(ownedDrops(coordinator)).toEqual([elsewhere])
     })
   })
 

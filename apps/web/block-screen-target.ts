@@ -1,6 +1,6 @@
 import { BlockAxis, blockIdOf, blockPosition } from '@nerima-games/mc-kernel'
 import type { ChunkStoreApi } from '@nerima-games/mc-worldgen'
-import { resolveTargetedBlock, targetedRightClickRoute } from '@nerima-games/mx-gameplay'
+import { resolveTargetedBlock, targetedRightClickRoute, type BlockReach } from '@nerima-games/mx-gameplay'
 import { Effect, Option } from 'effect'
 
 /**
@@ -11,16 +11,17 @@ export const targetsInteractiveBlock = (
   chunkStore: Parameters<typeof resolveTargetedBlock>[0],
   targeting: Parameters<typeof resolveTargetedBlock>[1],
   pose: Parameters<typeof targetedRightClickRoute>[1],
+  reach: BlockReach,
 ): Effect.Effect<
   boolean,
   | Effect.Error<ReturnType<typeof targetedRightClickRoute>>
   | Effect.Error<ReturnType<typeof resolveTargetedBlock>>
   | Effect.Error<ReturnType<ChunkStoreApi['getBlock']>>
 > => Effect.gen(function* () {
-  const route = yield* targetedRightClickRoute(chunkStore, pose)
+  const route = yield* targetedRightClickRoute(chunkStore, pose, reach)
   if (route !== undefined && 'kind' in route) return true
   // The brewing stand has no right-click route of its own.
-  const target = yield* resolveTargetedBlock(chunkStore, targeting)
+  const target = yield* resolveTargetedBlock(chunkStore, targeting, reach)
   if (Option.isNone(target)) return false
   const { x, y, z } = target.value.position
   const reading = yield* chunkStore.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)))
