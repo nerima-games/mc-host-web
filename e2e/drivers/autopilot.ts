@@ -15,11 +15,11 @@ import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useItem, wait, walk, type Acted } from './exec/world'
 
-const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>): Promise<AutopilotOutcome> => {
+const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>, guard: () => Promise<void>): Promise<AutopilotOutcome> => {
   switch (intent._tag) {
     case 'Walk': return walk(page, intent)
     case 'Look': return look(page, intent)
-    case 'Break': return breakBlock(page, intent)
+    case 'Break': return breakBlock(page, intent, guard)
     case 'Place': return place(page, intent)
     case 'UseBlock': return useEndPortalBlock(page, intent)
     case 'Attack': return intent.target === 'ender-dragon' ? strikeDragon(page, intent.target) : attack(page, intent)
@@ -30,8 +30,8 @@ const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>):
   }
 }
 
-const execute = async (page: Page, intent: AutopilotIntent): Promise<Acted> =>
-  intent._tag === 'UseItem' ? useItem(page) : { outcome: await act(page, intent) }
+const execute = async (page: Page, intent: AutopilotIntent, guard: () => Promise<void>): Promise<Acted> =>
+  intent._tag === 'UseItem' ? useItem(page) : { outcome: await act(page, intent, guard) }
 
 export type AutopilotRun =
   | { readonly finished: true; readonly intents: ReadonlyArray<string> }
@@ -54,13 +54,16 @@ export const runAutopilot = async (
   const intents: string[] = []
   let memory = startAutopilot(objective, RandomSeed(20260728))
   let acted: Acted | undefined
-  // Every pass either returns or appends an intent, so `maxIntents` bounds the loop. The limits
-  // are checked after deciding, so a goal reached by the last intent still counts.
-  for (;;) {
+  const guard = async (): Promise<void> => {
     // The autopilot still counts on the item it selected last.
     if (limits.fendsOffMobs === true && await fendOff(page) && memory.selected !== undefined) {
       await select(page, { _tag: 'Select', location: memory.selected })
     }
+  }
+  // Every pass either returns or appends an intent, so `maxIntents` bounds the loop. The limits
+  // are checked after deciding, so a goal reached by the last intent still counts.
+  for (;;) {
+    await guard()
     const seen = acted?.seen ?? await autopilotObservation(page)
     const decision = decideAutopilot(memory, seen, acted?.outcome)
     if (decision._tag === 'Finished') return { finished: true, intents }
@@ -72,6 +75,6 @@ export const runAutopilot = async (
     if (Date.now() >= deadline) return { finished: false, intents, reason: 'deadline' }
     memory = decision.memory
     intents.push(decision.intent._tag)
-    acted = await execute(page, decision.intent)
+    acted = await execute(page, decision.intent, guard)
   }
 }
