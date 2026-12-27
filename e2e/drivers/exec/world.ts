@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
-import { blockTypeOfId, position, PositionAxis } from '@nerima-games/mc-kernel'
-import { BlockLength, voxelRaycast } from '@nerima-games/mc-physics'
+import { blockTypeOfId, position, PositionAxis, type Position } from '@nerima-games/mc-kernel'
+import { BlockLength, voxelRaycast, type VoxelHit } from '@nerima-games/mc-physics'
 import type { AutopilotIntent, AutopilotObservation, AutopilotOutcome } from '@nerima-games/mx-gameplay'
 import { Option, Result } from 'effect'
 
@@ -21,43 +21,32 @@ const shows = ({ blocks }: AutopilotObservation, position: Point): boolean =>
 
 const blockAt = async (page: Page, position: Point): Promise<boolean> => shows(await autopilotObservation(page), position)
 
-const RAY_STEP = 0.02
 const SIGHT = 6
 
 const cellKey = ({ x, y, z }: Point): string =>
   `${String(Math.floor(x))},${String(Math.floor(y))},${String(Math.floor(z))}`
 
-/** The cells on the straight line from the eyes to `point`, the one the eyes are in first. */
-const cellsToward = (from: Point, point: Point): ReadonlyArray<string> => {
-  const eye = { x: from.x, y: from.y + EYE_HEIGHT, z: from.z }
-  const delta = { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z }
-  const steps = Math.ceil(Math.hypot(delta.x, delta.y, delta.z) / RAY_STEP)
-  const cells = [cellKey(eye)]
-  for (let step = 1; step <= steps; step += 1) {
-    const t = step / steps
-    const cell = cellKey({ x: eye.x + delta.x * t, y: eye.y + delta.y * t, z: eye.z + delta.z * t })
-    if (cell !== cells.at(-1)) cells.push(cell)
-  }
-  return cells
-}
+/** The first of `cells` on the line from `eye`, found as the game finds its target: cell by cell, however short the way through each is. */
+const firstOnLine = (eye: Position, direction: Position, length: number, cells: ReadonlySet<string>): Option.Option<VoxelHit> =>
+  Result.getOrThrow(voxelRaycast(eye, direction, BlockLength(length), (x, y, z) => cells.has(cellKey({ x, y, z }))))
 
 const isFluid = ({ block }: AutopilotObservation['blocks'][number]): boolean => {
   const type = Result.getOrThrow(blockTypeOfId(block))
   return type === 'water' || type === 'lava'
 }
 
-/** The block under the crosshair, which is the one a held button digs, however little of it the line of sight crosses. */
+/** The block under the crosshair, which is the one a held button digs. */
 export const targeted = (
   { blocks, pose: { feetPosition: from, yawRadians, pitchRadians } }: Pick<AutopilotObservation, 'blocks' | 'pose'>,
 ): string | undefined => {
   const solid = new Set(blocks.filter((block) => !isFluid(block)).map(({ position }) => cellKey(position)))
   const level = Math.cos(pitchRadians)
-  const hit = Result.getOrThrow(voxelRaycast(
+  const hit = firstOnLine(
     position(from.x, PositionAxis(from.y + EYE_HEIGHT), from.z),
     position(PositionAxis(-Math.sin(yawRadians) * level), PositionAxis(Math.sin(pitchRadians)), PositionAxis(-Math.cos(yawRadians) * level)),
-    BlockLength(SIGHT),
-    (x, y, z) => solid.has(cellKey({ x, y, z })),
-  ))
+    SIGHT,
+    solid,
+  )
   return Option.getOrUndefined(Option.map(hit, ({ bx, by, bz }) => cellKey({ x: bx, y: by, z: bz })))
 }
 
@@ -143,24 +132,30 @@ const NEIGHBOURS = [[0, -1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0], [0
  * A point to right click so that the block lands in `target`: just inside a neighbour whose face
  * the eye reaches through `target`. The top face of the block below when no face qualifies.
  */
-const placementAim = async (page: Page, target: Point): Promise<Point> => {
-  const from = await feet(page)
-  const solid = new Set((await autopilotObservation(page)).blocks.map(({ position }) => cellKey(position)))
+export const placementAim = (
+  { blocks, pose: { feetPosition: from } }: Pick<AutopilotObservation, 'blocks' | 'pose'>,
+  target: Point,
+): Point => {
+  const solid = new Set(blocks.map(({ position }) => cellKey(position)))
   const aimAt = ([dx, dy, dz]: (typeof NEIGHBOURS)[number]): Point =>
     ({ x: target.x + 0.5 + dx * 0.51, y: target.y + 0.5 + dy * 0.51, z: target.z + 0.5 + dz * 0.51 })
   const face = NEIGHBOURS.find((offset) => {
     const [dx, dy, dz] = offset
     const neighbour = cellKey({ x: target.x + dx, y: target.y + dy, z: target.z + dz })
-    const cells = cellsToward(from, aimAt(offset))
-    const hit = cells.findIndex((cell) => solid.has(cell))
-    return hit > 0 && cells[hit] === neighbour && cells[hit - 1] === cellKey(target)
+    const eye = position(from.x, PositionAxis(from.y + EYE_HEIGHT), from.z)
+    const aim = aimAt(offset)
+    const line = position(PositionAxis(aim.x - eye.x), PositionAxis(aim.y - eye.y), PositionAxis(aim.z - eye.z))
+    const hit = firstOnLine(eye, line, Math.hypot(line.x, line.y, line.z), solid)
+    return Option.exists(hit, ({ bx, by, bz, normal }) =>
+      cellKey({ x: bx, y: by, z: bz }) === neighbour
+        && cellKey({ x: bx + normal.x, y: by + normal.y, z: bz + normal.z }) === cellKey(target))
   })
   return aimAt(face ?? NEIGHBOURS[0])
 }
 
 export const place = async (page: Page, intent: Intent<'Place'>): Promise<AutopilotOutcome> => {
   await ensurePointerLock(page)
-  await lookAtPoint(page, await placementAim(page, intent.target))
+  await lookAtPoint(page, placementAim(await autopilotObservation(page), intent.target))
   await rightClick(page)
   return await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS)
     ? { _tag: 'Completed' }
