@@ -16,7 +16,7 @@ const BREAK_TIMEOUT_MS = 30_000
 const EFFECT_TIMEOUT_MS = 10_000
 const PICKUP_TIMEOUT_MS = 5_000
 
-const shows = ({ blocks }: AutopilotObservation, position: Point): boolean =>
+export const shows = ({ blocks }: AutopilotObservation, position: Point): boolean =>
   blocks.some(({ position: seen }) => seen.x === position.x && seen.y === position.y && seen.z === position.z)
 
 const blockAt = async (page: Page, position: Point): Promise<boolean> => shows(await autopilotObservation(page), position)
@@ -88,7 +88,7 @@ export const look = async (page: Page, intent: Intent<'Look'>): Promise<Autopilo
 }
 
 /** Digs whatever is under the crosshair until `done`. One press breaks one block, so each block takes a press of its own. */
-const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): Promise<boolean> => {
+export const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): Promise<boolean> => {
   let digging = targeted(await autopilotObservation(page))
   await page.mouse.down()
   const finished = await eventually(page, async () => {
