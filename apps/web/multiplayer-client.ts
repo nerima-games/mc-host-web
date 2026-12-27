@@ -903,7 +903,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let nextPlayerDamageCommand = 0
   let nextCraftingCommand = 0
   let nextBrewingCommand = 0
-  let pendingDrinkCommand: CommandId | null = null
+  let pendingDrinkCommand: {
+    readonly commandId: CommandId
+    readonly slot: number
+    readonly item: string | undefined
+    readonly world: WorldId
+    readonly retries: number
+    readonly resyncRevision: number | null
+  } | null = null
   type BrewingTarget = {
     readonly world: WorldId
     readonly at: { readonly x: number; readonly y: number; readonly z: number }
@@ -1591,6 +1598,43 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       return true
     })
 
+  const finishDrink = (status: string): Effect.Effect<void, ServerStateNotApplied> =>
+    Effect.gen(function* () {
+      pendingDrinkCommand = null
+      showBrewingStatus(status)
+      const deferred = deferredBrewingOpen
+      deferredBrewingOpen = null
+      const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
+      if (deferred !== null && activeBrewingStandKey(world) === brewingStandKey(deferred.world, deferred.at)) {
+        yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
+      }
+    })
+
+  const retryDrinkAfterSnapshot = (decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
+    Effect.gen(function* () {
+      const pending = pendingDrinkCommand
+      if (pending === null || pending.resyncRevision === null) return
+      const multiplayer = clientContext.multiplayer
+      if (multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete
+        || decoded.message.world !== pending.world || decoded.message.revision < pending.resyncRevision
+        || decoded.inventory === undefined || pending.item === undefined
+        || clientContext.services.playerSlotStack(pending.slot)?.item !== pending.item) {
+        yield* finishDrink('Cannot drink potion: stale-revision')
+        return
+      }
+      const command = Schema.decodeUnknownResult(DrinkPotionCommand)({
+        _tag: 'DrinkPotionCommand', commandId: commandIdFor('brewing', nextBrewingCommand + 1),
+        player: multiplayer.query.player, world: pending.world, expectedRevision: decoded.message.revision, slot: pending.slot,
+      })
+      if (Result.isFailure(command)) {
+        yield* finishDrink('Cannot drink potion: invalid-command')
+        return
+      }
+      nextBrewingCommand += 1
+      pendingDrinkCommand = { ...pending, commandId: command.success.commandId, retries: pending.retries + 1, resyncRevision: null }
+      yield* multiplayer.host.enqueueOutbound(command.success)
+    })
+
   const requestBrewing = (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number }): Effect.Effect<boolean> =>
     Effect.gen(function* () {
       if (action._tag === 'drink') {
@@ -1611,7 +1655,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           return false
         }
         nextBrewingCommand += 1
-        pendingDrinkCommand = command.success.commandId
+        pendingDrinkCommand = { commandId: command.success.commandId, slot: action.slot, item: clientContext.services.playerSlotStack(action.slot)?.item, world, retries: 0, resyncRevision: null }
         yield* multiplayer.host.enqueueOutbound(command.success)
         return true
       }
@@ -1966,6 +2010,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         pendingPlayerDamage = null
         pumpPlayerDamage()
       }
+      yield* retryDrinkAfterSnapshot(decoded)
       resumeCommandsAfterResync()
       pendingVillagerTradeCommand = null
     })
@@ -2000,6 +2045,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         }
         case 'AuthoritativeSnapshot': {
           if (message.revision < multiplayerRevision) {
+            if (pendingDrinkCommand !== null && pendingDrinkCommand.resyncRevision !== null) yield* finishDrink('Cannot drink potion: stale-revision')
             resumeCommandsAfterResync()
             return
           }
@@ -2249,15 +2295,15 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         case 'DrinkPotionCommandAccepted':
         case 'DrinkPotionCommandRejected': {
           multiplayerRevision = Math.max(multiplayerRevision, message.revision)
-          if (message.commandId !== pendingDrinkCommand) return
-          pendingDrinkCommand = null
-          showBrewingStatus(message._tag === 'DrinkPotionCommandAccepted' ? '' : `Cannot drink potion: ${message.reason}`)
-          const deferred = deferredBrewingOpen
-          deferredBrewingOpen = null
-          const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
-          if (deferred !== null && activeBrewingStandKey(world) === brewingStandKey(deferred.world, deferred.at)) {
-            yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
+          const pending = pendingDrinkCommand
+          if (message.commandId !== pending?.commandId || pending.resyncRevision !== null) return
+          if (message._tag === 'DrinkPotionCommandRejected' && message.reason === 'stale-revision' && pending.retries < 3 && pending.item !== undefined) {
+            pendingDrinkCommand = { ...pending, resyncRevision: message.revision }
+            showBrewingStatus(BREWING_WAITING_STATUS)
+            yield* multiplayer.host.enqueueOutbound({ _tag: 'AuthoritativeResyncRequest', world: pending.world, lastKnownRevision: message.revision })
+            return
           }
+          yield* finishDrink(message._tag === 'DrinkPotionCommandAccepted' ? '' : `Cannot drink potion: ${message.reason}`)
           return
         }
         case 'VillagerTradeDelta': {
