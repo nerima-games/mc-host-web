@@ -1,8 +1,10 @@
+import { DeltaTimeSecs } from '@nerima-games/mc-kernel'
 import {
   ADAPTIVE_QUALITY_POLICY,
   advanceAdaptiveQuality,
   createAdaptiveQualityState,
   QUALITY_PRESETS,
+  recordAdaptiveFrameTime,
   type AdaptiveQualityChange,
   type GraphicsQuality,
   type QualityPreset,
@@ -26,6 +28,7 @@ export type HostGraphicsQuality = {
   readonly quality: () => GraphicsQuality
   readonly adaptive: () => AdaptiveObservation
   readonly apply: (settings: GraphicsSettings) => void
+  /** `nowSecs` is the render clock itself: the simulation's clamped delta would hide every slow frame. */
   readonly observeFrame: (nowSecs: number) => void
 }
 
@@ -44,7 +47,7 @@ const UNCHANGED = { step: 0, lastChangeAtMs: null, reason: null } as const
 /**
  * The graphics preset in use. The player's choice, or `low` on a software
  * renderer and `high` elsewhere when there is none, is the upper limit; slow
- * frames lower the preset below it, and it returns when frames are fast again.
+ * frames, or two seconds of very slow ones, lower the preset below it, and it returns when frames are fast again.
  * A preset that proves too slow a second time is not tried again until the
  * player changes a graphics setting.
  */
@@ -84,10 +87,13 @@ export const createHostGraphicsQuality = (
       publish(preset, enabled)
     },
     observeFrame: (nowSecs) => {
+      const frameSecs = nowSecs - (recentSecs.at(-1) ?? nowSecs)
       recentSecs = [...recentSecs, nowSecs].slice(-(AVERAGED_FRAMES + 1))
       const elapsedSecs = nowSecs - recentSecs[0]!
-      if (!enabled || recentSecs.length <= AVERAGED_FRAMES || elapsedSecs <= 0) return
-      const next = advanceAdaptiveQuality(state, preset, AVERAGED_FRAMES / elapsedSecs)
+      if (!enabled || elapsedSecs <= 0) return
+      const averageFps = recentSecs.length > AVERAGED_FRAMES ? AVERAGED_FRAMES / elapsedSecs : Number.NaN
+      const recorded = frameSecs > 0 ? recordAdaptiveFrameTime(state, DeltaTimeSecs(frameSecs)) : state
+      const next = advanceAdaptiveQuality(recorded, preset, averageFps)
       if (next.change === 'recover' && (preset === limit || next.preset === tooSlow)) {
         state = createAdaptiveQualityState()
         return

@@ -67,10 +67,11 @@ export type WorldExportOptions = {
   readonly maxBytes?: SaveMaxBytes
 }
 
+/** The notice shows this name, so it holds nothing a browser would replace when it saves the file. */
 export const worldExportFileName = (worldName: string, exportedAt: number): string => {
   const date = new Date(exportedAt)
   const two = (value: number): string => String(value).padStart(2, '0')
-  const safeName = worldName.replace(/[\p{Cc}"*/:<>?\\|]/gu, '_')
+  const safeName = worldName.replace(/^\.+|[\p{Cc}\p{Cf}\s"*/:<>?\\|~]/gu, '_')
   return `${safeName}-${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())}.zip`
 }
 

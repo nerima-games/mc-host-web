@@ -59,6 +59,27 @@ describe('host graphics quality', () => {
     expect(f.published).toEqual([['high', true]])
   })
 
+  it('lowers the preset within two seconds of counted time on a very slow machine', () => {
+    const f = setup({ adaptiveQuality: true })
+    f.run(1, 1.6)
+    f.run(3, 1.6)
+    expect(f.graphics.preset()).toBe('high')
+    f.run(1, 1.6)
+    expect(f.graphics.preset()).toBe('medium')
+    expect(f.graphics.adaptive()).toEqual({ enabled: true, step: 1, lastChangeAtMs: f.nowMs(), reason: 'downgrade' })
+    f.run(23, 1.6)
+    expect(f.graphics.preset()).toBe('medium')
+    f.run(1, 1.6)
+    expect(f.graphics.preset()).toBe('low')
+  })
+
+  it('keeps the preset when a fast frame interrupts very slow ones', () => {
+    const f = setup({ adaptiveQuality: true })
+    f.run(1, 60)
+    for (let group = 0; group < 3; group += 1) { f.run(3, 1.6); f.run(1, 60) }
+    expect(f.published).toEqual([['high', true]])
+  })
+
   it('counts uneven frames that are slow on average', () => {
     const f = setup({ adaptiveQuality: true })
     for (let group = 0; group < 30; group += 1) { f.run(2, 200); f.run(1, 8) }

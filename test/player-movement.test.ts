@@ -4,15 +4,15 @@ import { describe, expect, it } from '@effect/vitest'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 
 import { AngleRadians, BlockAxis, blockIdOf, blockPosition, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EpochMillis, FixedClockLayer, itemStack, InterpolationFraction, MonotonicTimeSecs, position, PositionAxis, StackCount, VehicleVelocityComponent } from '@nerima-games/mc-kernel'
-import { BlockLength, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
+import { BlockLength, BlocksPerSecond, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import type { InputAction } from '@nerima-games/mc-render'
 import { emptyFurnaceState, ExhaustionAmount, FoodTimerSecs, makeSimFrameState, makeWeatherService, VehicleId, makeCropService, simStages, HungerPoints, type FurnaceState, type SimPhysicsConfig, type Vehicle, type Vitals } from '@nerima-games/mc-sim'
-import { BIOMES, CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
-import { advanceFishing, cancelFishing, castFishing, enderPearlDisplacement, EnderPearlOutcomeSchema, isDroppedItemBehaviour, makeGameplayFrameState, makeGeneratedWorld, spawnDroppedItems, type FishingSession, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { BIOMES, CHUNK_HEIGHT, CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
+import { advanceFishing, cancelFishing, castFishing, enderPearlDisplacement, EnderPearlOutcomeSchema, isDroppedItemBehaviour, makeGameplayFrameState, makeGeneratedWorld, requestEnderPearlThrow, spawnDroppedItems, VOID_DAMAGE_BELOW_Y, type FishingSession, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { PlayerId, PlayerName, WorldId } from '@nerima-games/mx-multiplayer'
 
 import { ChunkRenderFailure } from '../apps/web/chunk-streaming'
-import { createHostPhysics } from '../apps/web/entrypoints/host-physics'
+import { createHostPhysics, resetHostSimState } from '../apps/web/entrypoints/host-physics'
 import { PLAYER_STEP_HEIGHT_M, WALK_SPEED_M_PER_S } from '../apps/web/entrypoints/host-tuning'
 import { createDroppedItemLifetimeTracker, DROPPED_ITEM_LIFETIME_SECS } from '../apps/web/dropped-item-lifetime'
 import {
@@ -152,6 +152,7 @@ const makeHarness = async (multiplayer?: H5aMovementContext['multiplayer']) => {
     },
     mountedVehicleId: () => mountedVehicleId,
     vehicleById: (id) => vehicle !== undefined && String(vehicle.id) === id ? vehicle : undefined,
+    networkVehicle: () => undefined,
     playerApi: {
       pose: Effect.succeed(pose),
       dimension: Effect.succeed('overworld'),
@@ -310,6 +311,7 @@ describe('tick player movement walking speed', () => {
         stepHeight: PLAYER_STEP_HEIGHT_M,
         walkSpeed: WALK_SPEED_M_PER_S,
         jumpSpeed: 1,
+        openBelowWorld: true,
       }).simPhysicsConfig,
       getPlayerMovementSpeedMultiplier: () => Effect.succeed(1),
       runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
@@ -348,6 +350,7 @@ describe('tick player movement walking speed', () => {
         stepHeight: PLAYER_STEP_HEIGHT_M,
         walkSpeed: WALK_SPEED_M_PER_S,
         jumpSpeed: 1,
+        openBelowWorld: true,
       }).simPhysicsConfig,
       getPlayerMovementSpeedMultiplier: () => Effect.succeed(1),
       runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
@@ -361,6 +364,103 @@ describe('tick player movement walking speed', () => {
     const walked = 14.5 - Effect.runSync(world.player.pose).feetPosition.z
     expect(walked).toBeGreaterThan(0)
     expect(walked).toBeLessThan(WALK_SPEED_M_PER_S / 2)
+  })
+})
+
+describe('tick player movement while a pearl is in flight', () => {
+  it.each([
+    { movement: 'walking', y: 64, forward: 1, fallSpeed: 0 },
+    { movement: 'falling', y: 80, forward: 0, fallSpeed: 10 },
+  ])('keeps a $movement player where the pearl was thrown until it lands', async ({ y, forward, fallSpeed }) => {
+    const harness = await makeHarness()
+    const { world, simState } = harness
+    Effect.runSync(world.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    for (let z = 8; z < CHUNK_SIZE_XZ; z += 1) {
+      Effect.runSync(world.chunkStore.setBlock(blockPosition(BlockAxis(8), BlockAxis(63), BlockAxis(z)), Option.getOrThrow(blockIdOf('stone'))))
+    }
+    const thrownFrom = position(PositionAxis(8.5), PositionAxis(y), PositionAxis(14.5))
+    Effect.runSync(world.player.moveTo(thrownFrom))
+    Effect.runSync(Ref.set(simState.velocity, { x: BlocksPerSecond(0), y: BlocksPerSecond(-fallSpeed), z: BlocksPerSecond(0) }))
+    const stages = simStages(simState, world.time, world.player, await Effect.runPromise(makeCropService()))
+    const context: H5aMovementContext = {
+      ...harness.context,
+      playerApi: world.player,
+      simPhysicsConfig: createHostPhysics(world.chunkStore, {
+        stepHeight: PLAYER_STEP_HEIGHT_M,
+        walkSpeed: WALK_SPEED_M_PER_S,
+        jumpSpeed: 1,
+        openBelowWorld: true,
+      }).simPhysicsConfig,
+      runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
+        Effect.provide(FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(12), wallClockEpochMillis: EpochMillis(0) })),
+      ),
+    }
+    const step = () => {
+      runTickPlayerMovement(context, { ...makeFrame(0.05), held: (action) => action === 'moveForward' ? forward : 0 })
+      return Effect.runSync(world.player.pose).feetPosition
+    }
+
+    Effect.runSync(requestEnderPearlThrow(harness.context.gameplayState, {
+      requestId: 'item-use-1',
+      inventory: { mode: 'survival', slotIndex: 0 },
+      dirX: 0, dirY: 0, dirZ: -1, hitDistance: 8,
+    }))
+    expect(step()).toEqual(thrownFrom)
+
+    Effect.runSync(Ref.set(harness.context.gameplayState.pendingPearlThrows, []))
+    expect(step()).not.toEqual(thrownFrom)
+    expect(harness.failureEvents).toEqual([])
+  })
+})
+
+describe('tick player movement below the world', () => {
+  const hostPhysicsIn = async (openBelowWorld: boolean) => {
+    const harness = await makeHarness()
+    Effect.runSync(harness.world.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    const { simPhysicsConfig } = createHostPhysics(harness.world.chunkStore, {
+      stepHeight: PLAYER_STEP_HEIGHT_M,
+      walkSpeed: WALK_SPEED_M_PER_S,
+      jumpSpeed: 1,
+      openBelowWorld,
+    })
+    return { harness, simPhysicsConfig }
+  }
+
+  const fallForTenSeconds = async (openBelowWorld: boolean) => {
+    const { harness, simPhysicsConfig } = await hostPhysicsIn(openBelowWorld)
+    const { world, simState } = harness
+    Effect.runSync(world.player.moveTo(position(PositionAxis(8.5), PositionAxis(15), PositionAxis(8.5))))
+    const stages = simStages(simState, world.time, world.player, await Effect.runPromise(makeCropService()))
+    const context: H5aMovementContext = {
+      ...harness.context,
+      playerApi: world.player,
+      simPhysicsConfig,
+      runFrame: (deltaSecs) => Effect.forEach(stages, (stage) => stage.run(deltaSecs), { discard: true }).pipe(
+        Effect.provide(FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(12), wallClockEpochMillis: EpochMillis(0) })),
+      ),
+    }
+    for (let tick = 0; tick < 200; tick += 1) runTickPlayerMovement(context, makeFrame(0.05))
+    expect(harness.failureEvents).toEqual([])
+    return Effect.runSync(world.player.pose).feetPosition.y
+  }
+
+  it('falls past the height where the void deals damage', async () => {
+    expect(await fallForTenSeconds(true)).toBeLessThan(VOID_DAMAGE_BELOW_Y)
+  })
+
+  it('stands on the bottom of the world when the space below it is closed', async () => {
+    expect(await fallForTenSeconds(false)).toBeCloseTo(0, 3)
+  })
+
+  it.each([
+    ['below the world', 8, -1, true, false],
+    ['below the world while it is closed', 8, -1, false, true],
+    ['above the height limit', 8, CHUNK_HEIGHT, true, true],
+    ['in a chunk that is not loaded', 8 + CHUNK_SIZE_XZ * 4, 64, true, true],
+  ])('collides with a cell %s: x %i, y %i', async (_case, x, y, openBelowWorld, solid) => {
+    const { simPhysicsConfig } = await hostPhysicsIn(openBelowWorld)
+    const properties = Result.getOrThrow(simPhysicsConfig.resolve.blockPropertiesAt(BlockAxis(x), BlockAxis(y), BlockAxis(8)))
+    expect(properties?.collisionShape).toBe(solid ? 'full' : undefined)
   })
 })
 
@@ -520,6 +620,7 @@ describe('tick player movement branches', () => {
       stepHeight: PLAYER_STEP_HEIGHT_M,
       walkSpeed: WALK_SPEED_M_PER_S,
       jumpSpeed: 1,
+      openBelowWorld: true,
     }).simPhysicsConfig
 
     runTickPlayerMovement({ ...context, simPhysicsConfig }, { ...makeFrame(0.25), held: (action) => action === 'jump' ? 1 : 0 })
@@ -767,6 +868,34 @@ describe('tick player movement branches', () => {
     expect(Option.isNone(Effect.runSync(Ref.get(harness.simState.physicsConfig)))).toBe(true)
   })
 
+  it('keeps the rider of a server vehicle at the position the server last sent', async () => {
+    const harness = await makeHarness()
+    let at = position(PositionAxis(0), PositionAxis(64), PositionAxis(0))
+    harness.setFrameRunner(() => {
+      at = position(PositionAxis(4.5), PositionAxis(66), PositionAxis(-3.25))
+      return Effect.void
+    })
+
+    runTickPlayerMovement({ ...harness.context, networkVehicle: () => ({ id: 'boat', position: at }) }, makeFrame())
+
+    expect(harness.moveToCalls).toEqual([{ x: 4.5, y: 66, z: -3.25 }])
+    expect(Effect.runSync(Ref.get(harness.simState.movementIntent))).toEqual({ forward: 0, strafe: 0 })
+  })
+
+  it('asks for a save once when an item appears in the world', async () => {
+    const harness = await makeHarness()
+    await Effect.runPromise(spawnDroppedItems(harness.world.entities, [{
+      item: 'stone',
+      count: 1,
+      at: harness.pose.feetPosition,
+    }]))
+
+    runTickPlayerMovement(harness.context, makeFrame(0.05))
+    expect(harness.dirtyCount()).toBe(1)
+    runTickPlayerMovement(harness.context, makeFrame(0.05))
+    expect(harness.dirtyCount()).toBe(1)
+  })
+
   it('despawns a dropped item at its fixed lifetime and removes metadata', async () => {
     const harness = await makeHarness()
     const spawned = await Effect.runPromise(spawnDroppedItems(harness.world.entities, [{
@@ -788,5 +917,28 @@ describe('tick player movement branches', () => {
     expect(harness.droppedItemMetadata.has(metadataKey)).toBe(false)
     expect(harness.dirtyCount()).toBe(1)
     expect(harness.droppedItemLifetime.elapsed('overworld', entityId)).toBe(0)
+  })
+})
+
+describe('host simulation reset', () => {
+  it('restarts every damage cycle and the bow', async () => {
+    const world = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const restarted: Array<string> = []
+    resetHostSimState({
+      resetBowUse: () => { restarted.push('bow') },
+      resetEnvironmentalContactDamage: () => { restarted.push('contact') },
+      resetVoidDamage: () => { restarted.push('void') },
+      resetSuffocationDamage: () => { restarted.push('suffocation') },
+      pendingMiningToolDamage: [],
+      pendingBlockBreakConfirmations: [],
+      simState: await Effect.runPromise(makeSimFrameState),
+      simPhysicsConfig: createHostPhysics(world.chunkStore, {
+        stepHeight: PLAYER_STEP_HEIGHT_M,
+        walkSpeed: WALK_SPEED_M_PER_S,
+        jumpSpeed: 1,
+        openBelowWorld: true,
+      }).simPhysicsConfig,
+    }, true)
+    expect(restarted.toSorted()).toEqual(['bow', 'contact', 'suffocation', 'void'])
   })
 })

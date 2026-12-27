@@ -46,6 +46,25 @@ const indexName = (name: string): WorldName => {
 // The index has no field for an unknown total, so a world first recorded after it was saved has no creation time.
 const UNKNOWN_CREATION = EpochMillis(0)
 
+/** Records a new world at its first save, before play starts, so its play time counts from zero. */
+export const createWorldRecord = (input: {
+  readonly sessionId: string
+  readonly metadata: SessionMetadata
+  readonly now: number
+}): Effect.Effect<void, IndexFailure, StoragePort> => {
+  const now = EpochMillis(input.now)
+  return putWorldIndexEntry({
+    worldId: WorldId(input.sessionId),
+    name: indexName(input.metadata.name),
+    mode: input.metadata.mode,
+    difficulty: input.metadata.difficulty,
+    createdAt: now,
+    lastPlayedAt: now,
+    playTimeMs: PlayTimeMillis(0),
+    teardownComplete: true,
+  })
+}
+
 /** Marks the world as being played; it stays marked until `closeWorldRecord`. */
 export const openWorldRecord = (input: {
   readonly sessionId: string
@@ -131,6 +150,11 @@ export type ListedSession = Pick<SessionHead, 'sessionId' | 'metadata'> & {
   readonly state: { readonly time: Pick<SessionHead['state']['time'], 'ticks' | 'dayLengthTicks'> }
 }
 
+export type ListedWorld = WorldListItem & {
+  /** Which world the title continues, and when it was last played. Absent without a record. */
+  readonly continueText?: WorldListItem['name']
+}
+
 /** Most recently played first; a world with no record follows in its given order. */
 export const worldListItems = (input: {
   readonly sessions: ReadonlyArray<ListedSession>
@@ -138,7 +162,7 @@ export const worldListItems = (input: {
   readonly openElsewhere: ReadonlySet<string>
   readonly now: number
   readonly language: UiLanguage
-}): ReadonlyArray<WorldListItem> => input.sessions.map((session): WorldListItem => {
+}): ReadonlyArray<ListedWorld> => input.sessions.map((session): ListedWorld => {
   const { metadata, sessionId, state } = session
   const { language } = input
   const record = input.records.get(sessionId)
@@ -155,20 +179,23 @@ export const worldListItems = (input: {
   if (record === undefined) return { ...world, description: text(`${mode} · ${difficulty}`) }
   const playTime = record.createdAt === UNKNOWN_CREATION ? undefined : playTimeText(record.playTimeMs, language)
   const values: Readonly<Record<string, string>> = {
+    name: metadata.name,
     mode,
     difficulty,
     ...(playTime === undefined ? {} : { playTime }),
     relative: relativeText(record.lastPlayedAt, input.now, language),
     days: String(Math.floor(state.time.ticks / state.time.dayLengthTicks) + 1),
   }
+  const fill = (template: string): string =>
+    template.replace(/\{(\w+)\}/gu, (placeholder: string, name: string) => values[name] ?? placeholder)
   return {
     ...world,
     lastPlayed: screenNumber(record.lastPlayedAt),
     ...(playTime === undefined ? {} : { playTime: text(playTime) }),
-    description: text(SCREEN_STRINGS['worlds.rowDesc'][language]
+    continueText: Result.getOrThrow(decodeWorldNameText(fill(SCREEN_STRINGS['title.continueSub'][language]))),
+    description: text(fill(SCREEN_STRINGS['worlds.rowDesc'][language]
       .split(' · ')
       .filter((part) => playTime !== undefined || !part.includes('{playTime}'))
-      .join(' · ')
-      .replace(/\{(\w+)\}/gu, (placeholder: string, name: string) => values[name] ?? placeholder)),
+      .join(' · '))),
   }
 }).sort((left, right) => (right.lastPlayed ?? 0) - (left.lastPlayed ?? 0))

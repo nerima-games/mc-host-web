@@ -47,8 +47,9 @@ test('catches fishing loot and consumes rod durability during the bite window', 
     throw new Error('seeded fishing rod has no durability')
   }
 
-  await grantPointerLock(page)
   const canvas = page.locator('#game-canvas')
+  await canvas.hover()
+  await grantPointerLock(page)
   await canvas.click({ button: 'right' })
   await expect(page.locator('body')).toHaveAttribute('data-fishing-phase', 'waiting')
 

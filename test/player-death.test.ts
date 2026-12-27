@@ -10,6 +10,7 @@ import {
 } from '@nerima-games/mc-sim'
 
 import { droppedItemComponentsOf } from '../apps/web/dropped-item-metadata'
+import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { deathDropsFromPlayerStorage } from '../apps/web/player-death'
 import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 
@@ -104,7 +105,9 @@ describe('deathDropsFromPlayerStorage', () => {
   it('associates inventory and equipment metadata with their death drops', () => {
     const empty = emptyPlayerStorage()
     const inventorySlots = [...empty.inventory.slots]
-    inventorySlots[3] = stackOf('diamond_pickaxe', 1)
+    const pickaxe = withEnchantments(stackOf('diamond_pickaxe', 1), [{ id: 'fortune', level: EnchantmentLevel(3) }])
+    const helmet = withEnchantments(stackOf('iron_helmet', 1), [{ id: 'protection', level: EnchantmentLevel(4) }])
+    inventorySlots[3] = pickaxe
     const storage: PlayerStorage = {
       ...empty,
       inventory: { slots: inventorySlots },
@@ -114,26 +117,15 @@ describe('deathDropsFromPlayerStorage', () => {
       equipment: {
         slots: {
           ...empty.equipment.slots,
-          head: equipmentItemOf(stackOf('iron_helmet', 1), { current: 150, max: 165 }),
+          head: equipmentItemOf(helmet, { current: 150, max: 165 }),
         },
       },
     }
 
-    expect(deathDropsFromPlayerStorage(storage, positionOf(0, 64, 0), {
-      customNames: { '3': 'Fortune Miner', 'equipment:head': 'Deep Guard' },
-      enchantedItems: {
-        '3': {
-          item: 'diamond_pickaxe',
-          durability: { current: 1500, max: 1561 },
-          enchantments: [{ id: 'fortune', level: EnchantmentLevel(3) }],
-        },
-        'equipment:head': {
-          item: 'iron_helmet',
-          durability: { current: 150, max: 165 },
-          enchantments: [{ id: 'protection', level: EnchantmentLevel(4) }],
-        },
-      },
-    })).toStrictEqual([
+    expect(deathDropsFromPlayerStorage(storage, positionOf(0, 64, 0), new Map([
+      ['3', 'Fortune Miner'],
+      ['equipment:head', 'Deep Guard'],
+    ]))).toStrictEqual([
       {
         item: 'diamond_pickaxe',
         count: 1,

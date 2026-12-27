@@ -1,12 +1,10 @@
 import type { Dimension } from '@nerima-games/mc-worldgen'
-import type { EnchantedItem } from '@nerima-games/mx-gameplay'
 import type { EquipmentSlotId } from '@nerima-games/mx-ui'
 
 import type { DroppedItemMetadata } from './dropped-item-metadata'
 
 export type ItemMetadataStore = {
   readonly customNames: Map<string, string>
-  readonly enchantedItems: Map<string, EnchantedItem>
   readonly droppedItemMetadata: Map<string, DroppedItemMetadata>
   readonly droppedItemMetadataKey: (dimension: Dimension, entityId: string) => string
   readonly equipmentMetadataKey: (slot: EquipmentSlotId) => string
@@ -21,15 +19,17 @@ export type ItemMetadataStore = {
   readonly moveItemMetadata: (source: string, target: string) => void
 }
 
+export const equipmentMetadataKey = (slot: EquipmentSlotId): string => `equipment:${slot}`
+
+export const containerMetadataKey = (containerId: string, slot: number): string =>
+  `container:${containerId}:${String(slot)}`
+
+/** Custom names live beside the stacks. Enchantments are part of a stack's own components. */
 export const createItemMetadataStore = (): ItemMetadataStore => {
   const customNames = new Map<string, string>()
-  const enchantedItems = new Map<string, EnchantedItem>()
   const droppedItemMetadata = new Map<string, DroppedItemMetadata>()
   const droppedItemMetadataKey = (dimension: Dimension, entityId: string): string =>
     `${dimension}:${entityId}`
-  const equipmentMetadataKey = (slot: EquipmentSlotId): string => `equipment:${slot}`
-  const containerMetadataKey = (containerId: string, slot: number): string =>
-    `container:${containerId}:${String(slot)}`
   const containerMetadataLocation = (
     key: string,
   ): { readonly containerId: string; readonly slot: number } | undefined => {
@@ -41,23 +41,17 @@ export const createItemMetadataStore = (): ItemMetadataStore => {
   }
   const sameItemMetadata = (left: string, right: string): boolean =>
     customNames.get(left) === customNames.get(right)
-    && JSON.stringify(enchantedItems.get(left) ?? null)
-      === JSON.stringify(enchantedItems.get(right) ?? null)
   const copyItemMetadata = (source: string, target: string): void => {
-    const enchantedItem = enchantedItems.get(source)
     const customName = customNames.get(source)
-    if (enchantedItem === undefined) enchantedItems.delete(target)
-    else enchantedItems.set(target, enchantedItem)
     if (customName === undefined) customNames.delete(target)
     else customNames.set(target, customName)
   }
   const deleteItemMetadata = (key: string): void => {
-    enchantedItems.delete(key)
     customNames.delete(key)
   }
   const deleteContainerMetadata = (containerId: string): void => {
     const prefix = `container:${containerId}:`
-    for (const key of [...customNames.keys(), ...enchantedItems.keys()]) {
+    for (const key of [...customNames.keys()]) {
       if (key.startsWith(prefix)) deleteItemMetadata(key)
     }
   }
@@ -68,7 +62,6 @@ export const createItemMetadataStore = (): ItemMetadataStore => {
 
   return {
     customNames,
-    enchantedItems,
     droppedItemMetadata,
     droppedItemMetadataKey,
     equipmentMetadataKey,

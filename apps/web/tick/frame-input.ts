@@ -3,6 +3,7 @@ import type { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { Effect, Result } from 'effect'
 
 import { gamepadLookDelta } from '../gamepad-input'
+import { HOTBAR_ACTIONS } from '../player-experience'
 import { dropRequestFromInput } from './basic-controls'
 import type { H5aFrameInputContext, H5aFrameInputResult } from './h5a-context'
 
@@ -117,11 +118,13 @@ export const runTickFrameInput = (
     )
   }
 
+  const justTriggered = (action: InputAction): boolean =>
+    Effect.runSync(inputApi.wasActionJustTriggered(action, frameInput))
   if (!dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get()) {
     const nextHotbarIndex = context.selectedHotbarAfterInput(
       state.selectedHotbarIndex.get(),
       walk.wheelSteps,
-      (action) => Effect.runSync(inputApi.wasActionJustTriggered(action, frameInput)),
+      justTriggered,
       // Selection and wheel steps come from validated local input; nine slots is fixed.
       (current, steps, size) => Result.getOrThrow(context.wrapHotbarSelection(current, steps, size)),
     )
@@ -139,6 +142,9 @@ export const runTickFrameInput = (
     }
   }
 
+  const slotKeysReachScreen = !dead && !overlayOpen && state.inventoryOpen.get()
+  const triggeredHotbarIndex = slotKeysReachScreen ? HOTBAR_ACTIONS.findIndex(justTriggered) : -1
+
   const held = (action: InputAction): number =>
     !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
       && Effect.runSync(inputApi.isActionActive(action, frameInput)) ? 1 : 0
@@ -152,10 +158,6 @@ export const runTickFrameInput = (
   const attackTriggered =
     !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
     && (Effect.runSync(inputApi.wasActionJustTriggered('attack', frameInput)) || queuedNativeAttack)
-  if (attackTriggered && !context.isCreativeMode) {
-    if (context.multiplayer === undefined) Effect.runSync(context.survivalHunger.submit({ _tag: 'attack', count: 1 }))
-    else context.sendVitalsCommand({ _tag: 'activity', activity: 'attack', amount: 1 })
-  }
   const attackHeld = held('attack') > 0 || queuedNativeAttack
   if (queuedNativeAttack) {
     state.nativeInputQueue.set(context.consumeNativeInput(state.nativeInputQueue.get(), 'attack').state)
@@ -171,8 +173,15 @@ export const runTickFrameInput = (
   const useHeld = held('use') > 0
   const dropRequest = dropRequestFromInput(
     frameInput,
-    canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
+    canUse && !context.bowInteractionLocked(),
   )
+
+  const hoveredDropRequest = dropRequestFromInput(
+    frameInput,
+    slotKeysReachScreen && !context.bowInteractionLocked(),
+  )
+
+  const canPick = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()
 
   return {
     nowSecs,
@@ -186,6 +195,9 @@ export const runTickFrameInput = (
     useTriggered,
     useHeld,
     dropRequest,
+    hoveredHotbarIndex: triggeredHotbarIndex < 0 ? undefined : triggeredHotbarIndex,
+    hoveredDropRequest,
+    canPick,
     looked: false,
   }
 }

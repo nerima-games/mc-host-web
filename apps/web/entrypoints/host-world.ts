@@ -6,7 +6,7 @@ import { Cause, Effect, Exit, Option, Ref, Result, Schema } from 'effect'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
 import { forEachSessionChunk, type SessionState } from '../session-persistence'
 import { EYE_LEVEL_OFFSET, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeGeneratedWorld, restoreStatusEffects, type GameplayFrameState, type GeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { makeTimeService, makeWeatherService, makeWorldSpawnService } from '@nerima-games/mc-sim'
+import { ACHIEVEMENT_OWNER_REGISTRATION, makeTimeService, makeWeatherService, makeWorldSpawnService } from '@nerima-games/mc-sim'
 import { gameplayOwnerInitialState, restoreInitialWorld, restoreLoadedSessionServices } from '../session-restoration'
 import type { GameplayCommitServices } from '../host-modules'
 import type { ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
@@ -117,7 +117,9 @@ export const initializeHostOwners = async (context: {
   const hostChunkStores: ChunkStoreRegistryApi = { forDimension: (dimension) => context.getChunkStore(dimension) }
   const result = await Effect.runPromiseExit(Effect.flatMap(
     Schema.decodeEffect(WorldIdSchema)(context.sessionId),
-    (worldId) => makeHostWorldWrite({ world: worldId, owners: owners.success, chunkStores: hostChunkStores }),
+    (worldId) => makeHostWorldWrite({
+      world: worldId, owners: [...owners.success, ACHIEVEMENT_OWNER_REGISTRATION], chunkStores: hostChunkStores,
+    }),
   ))
   if (Exit.isFailure(result)) {
     failBoot('world commit coordinator creation failed', Cause.squash(result.cause))

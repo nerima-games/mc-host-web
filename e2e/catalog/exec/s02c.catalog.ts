@@ -23,6 +23,7 @@ const STEP_HEIGHT = 0.6
 const FLOOR_Y = 199
 
 type Sample = {
+  readonly dimension: string
   readonly pose: { readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number } }
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
 }
@@ -115,7 +116,13 @@ for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
     await openSave(page, [], scene(block, target, [...floor(target), [8, FLOOR_Y - 1, 8]], [8.5, FLOOR_Y + 2, 8.5]))
     await expectPlaced(page, block, target)
     // Sinking through water takes far longer than falling the same height.
-    const end = rest(await hold(page, [], 100))
+    const samples = await hold(page, [], 100)
+    if (block === 'end_portal') {
+      // "it is instantly taken to the other dimension": https://minecraft.wiki/w/End_portal_(block)
+      expect(samples.at(-1)!.dimension, 'touching the portal moves the player to the End').toBe('end')
+      return
+    }
+    const end = rest(samples)
     // Water pushes an idle player up, so the feet come to rest just inside it instead of on the floor.
     if (block === 'water') expect(end.y, 'gets into the water').toBeLessThan(FLOOR_Y + 0.95)
     else expect(end.y).toBeCloseTo(FLOOR_Y + (boxOf(block)?.maxY ?? 0), 1)

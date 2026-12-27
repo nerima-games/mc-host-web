@@ -19,7 +19,8 @@ import {
 } from '@nerima-games/mx-gameplay'
 
 import type { DroppedItemLifetimeTracker } from './dropped-item-lifetime'
-import type { DroppedItemMetadata } from './dropped-item-metadata'
+import { droppedItemBehaviourOf, type DroppedItemMetadata } from './dropped-item-metadata'
+import { createServerBlockOverlay, type ServerBlockOverlay } from './server-block-overlay'
 import {
   normalizePersistedEntityRosters,
   persistedItemDropLifetime,
@@ -41,16 +42,7 @@ const SAVED_DIMENSIONS: ReadonlyArray<Dimension> = ['overworld', 'nether', 'end'
  */
 const ownerBehaviourOf = (behaviour: MobBehaviour): MobBehaviour => {
   if (isDroppedItemBehaviour(behaviour)) {
-    return {
-      _tag: 'DroppedItem',
-      item: behaviour.item,
-      count: behaviour.count,
-      durability: behaviour.durability,
-      ...(behaviour.eligibleFromFrame === undefined ? {} : { eligibleFromFrame: behaviour.eligibleFromFrame }),
-      ...(behaviour.customName === undefined ? {} : { customName: behaviour.customName }),
-      ...(behaviour.itemComponents === undefined ? {} : { itemComponents: behaviour.itemComponents }),
-      ...(behaviour.enchantments === undefined ? {} : { enchantments: behaviour.enchantments }),
-    }
+    return droppedItemBehaviourOf(behaviour)
   }
   if (isHostileMobSnapshot(behaviour) && behaviour.behaviour === undefined) {
     const { behaviour: _absent, ...withoutInner } = behaviour
@@ -79,6 +71,8 @@ export type SessionWorldInitialization<World> = {
   readonly restored: boolean
   /** Saved chunks and, later, every chunk that left the render distance. */
   readonly archive: ChunkArchive
+  /** Blocks a multiplayer server reported, laid over every chunk `chunkSourceFor` serves. */
+  readonly serverBlocks: ServerBlockOverlay
   readonly world: World
   readonly chunkSourceFor: (dimension: Dimension) => ChunkSource
   /** Whether this world already holds the chunk: saved earlier, or unloaded in this session. */
@@ -142,8 +136,9 @@ export const initializeSessionWorld = async <
       archive.putSaved(dimension, chunk)
     })
   }
+  const serverBlocks = createServerBlockOverlay()
   const chunkSourceFor = (dimension: Dimension): ChunkSource =>
-    makeSessionChunkSourceFor(dimension, archive.restore, sources[dimension])
+    serverBlocks.over(dimension, makeSessionChunkSourceFor(dimension, archive.restore, sources[dimension]))
   const world = await context.makeWorld({
     seed: activeSeed,
     chunkSource: chunkSourceFor(context.initialDimension),
@@ -248,6 +243,7 @@ export const initializeSessionWorld = async <
     hasSavedChunk: archive.has,
     restored,
     archive,
+    serverBlocks,
     world,
     chunkSourceFor,
     entities: {

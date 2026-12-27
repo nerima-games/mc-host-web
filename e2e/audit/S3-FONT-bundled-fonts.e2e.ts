@@ -4,7 +4,7 @@ type Probe = {
   readonly family: string
   readonly weight: string
   readonly text: string
-  /** Every face the page must declare for this family and weight, as `unicodeRange:status`. */
+  /** Every face the page must declare for this family and weight, as `unicodeRange:status`. Browsers differ in the case of the range. */
   readonly faces: ReadonlyArray<string>
 }
 
@@ -39,7 +39,7 @@ test('the three bundled screen fonts load from the site', { tag: '@audit:S3-FONT
       // `check` is also true when no @font-face matches, so the declared faces are compared too.
       const faces = [...document.fonts]
         .filter((font) => font.family.replaceAll('"', '') === family && font.weight === weight)
-        .map((font) => `${font.unicodeRange}:${font.status}`)
+        .map((font) => `${font.unicodeRange.toUpperCase()}:${font.status}`)
         .sort()
       return { check: document.fonts.check(descriptor, text), faces }
     }, probe)

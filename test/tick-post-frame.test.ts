@@ -1,6 +1,6 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
-import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, FixedDurationSecs, MonotonicTimeSecs, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, NonNegativeTickCount, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
   makeChunkStoreLightColor,
@@ -11,16 +11,22 @@ import {
 } from '@nerima-games/mc-render'
 import {
   makeSimFrameState,
+  makeTimeService,
   makeWorldCommitCoordinator,
+  makeVehicleService,
   makeWeatherService,
   maxStackCountForItem,
   witherSkullProjectile,
   containerIdAt,
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
+  durabilityForItem,
+  emptyFurnaceState,
   itemStack,
   EntityKind,
   PlayerServiceSnapshotSchema,
   WorldRevisionConflict,
+  CROP_TYPES,
+  type CropSnapshot,
   type ItemStack,
 } from '@nerima-games/mc-sim'
 import {
@@ -33,31 +39,35 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import * as gameplay from '@nerima-games/mx-gameplay'
+import { EntityId as NetworkEntityId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Ref, Result, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { BlocksPerSecond } from '@nerima-games/mc-physics'
+import { BlockLength, BlocksPerSecond } from '@nerima-games/mc-physics'
 import { trackChunkLightColor } from '../apps/web/render-lighting'
 import { isDroppedItemPickupEligible } from '../apps/web/dropped-item-pickup'
 import { droppedItemMetadataFromBehaviour } from '../apps/web/dropped-item-metadata'
+import type { DeathDetail } from '../apps/web/death-summary'
 import { mendingBook, STORED_MENDING } from './fixtures/enchanted-book'
 import { IDLE_BOW_USE, advanceBowUse } from '../apps/web/bow-use'
 import { advanceEyeOfEnderRuntime, initialEyeOfEnderRuntimeState } from '../apps/web/eye-of-ender-runtime'
 import { advanceFootstepRuntime, initialFootstepRuntimeState } from '../apps/web/footstep-runtime'
 import { EMPTY_BLOCK_BREAK_COUNTERS, observeBlockBreakCompletion, recordBlockBreakRequest } from '../apps/web/mining-completion'
-import { projectEnchantedItem } from '../apps/web/enchanted-item-state'
+import { enchantmentsOf, projectEnchantedItem, withEnchantments } from '../apps/web/enchanted-item-state'
 import {
   advanceProjectileRuntime,
   initialProjectileRuntimeState,
   launchRuntimeProjectile,
   recoverProjectile,
 } from '../apps/web/projectile-runtime'
+import { createHostEnvironmentalContacts } from '../apps/web/entrypoints/host-environmental-contacts'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
 import { initialPlayerSwimmingRuntimeState } from '../apps/web/player-swimming-runtime'
 import { type DimensionChunkContext } from '../apps/web/chunk-streaming'
 import { type H5aFrameInputResult, type H5aMovementResult } from '../apps/web/tick/h5a-context'
 import { type H5bPostFrameContext } from '../apps/web/tick/h5b-context'
+import { throwSelectedItem } from '../apps/web/tick/basic-controls'
 import { runTickPostFrame as runTickPostFrameEffect } from '../apps/web/tick/post-frame'
 import { type HitFeedbackSink } from '../apps/web/tick/hit-feedback'
 import {
@@ -107,11 +117,13 @@ const isLegacyGameplayItemType = (
   item: ItemStack['item'],
 ): item is LegacyGameplayItemType => item !== 'arrow' && item !== 'bow'
 
-const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>) => {
+const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean>>, crops: CropSnapshot['crops'] = []) => {
   const playedCues: string[] = []
+  const activities: Array<Parameters<gameplay.SurvivalHungerRuntimeApi['submit']>[0]> = []
   const observedHits: Array<Parameters<HitFeedbackSink['observe']>[0]> = []
   const damageDirections: Array<Parameters<HitFeedbackSink['playerHurt']>[0]> = []
   const lastMeleeHitAtSecs = cell<number | undefined>(undefined)
+  const lastDamageDetail = cell<DeathDetail>({})
   const generated = await Effect.runPromise(gameplay.makeGeneratedWorld<MobBehaviour>({
     dimension: 'overworld',
     chunkSource: allAirChunkSource,
@@ -124,6 +136,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     playerStorage: Effect.runSync(generated.inventory.storageSnapshot),
     vitals: Effect.runSync(generated.vitals.snapshot),
     entities: Effect.runSync(generated.entities.snapshot),
+    crops: { crops },
   })))
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
     world: WorldId('tick-post-frame-test'),
@@ -154,6 +167,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     vitalsOwnerId: gameplay.GAMEPLAY_VITALS_OWNER_ID,
   }))
   const simState = await Effect.runPromise(makeSimFrameState)
+  const vehicleService = await Effect.runPromise(makeVehicleService())
   const weatherService = await Effect.runPromise(makeWeatherService())
   const weatherBeforeFrame = Effect.runSync(weatherService.snapshot)
   const playerApi: typeof world.player = {
@@ -180,12 +194,13 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     lightingSnapshot: lighting.snapshot,
   }
   const environmentalContactDamageState = cell<EnvironmentalContactDamageState>({ lastDamageElapsedSecs: 3 })
+  const voidDamageState = cell<gameplay.VoidDamageState>(gameplay.INITIAL_VOID_DAMAGE_STATE)
+  const suffocationDamageState = cell<gameplay.SuffocationDamageState>(gameplay.INITIAL_SUFFOCATION_DAMAGE_STATE)
   const miningProgress = cell<gameplay.MiningProgressState | null>(null)
   const environmentalContactDamageInitial = gameplay.INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
   const bowUseState = cell(IDLE_BOW_USE)
   const droppedItemMetadata = new Map<string, { readonly customName?: string; readonly enchantedItem?: gameplay.EnchantedItem }>()
   const customNames = new Map<string, string>()
-  const enchantedItems = new Map<string, gameplay.EnchantedItem>()
   const inventoryOpenEvents: Array<boolean> = []
   const canvasAttributes = new Map<string, string>()
   let sessionDirtyCount = 0
@@ -204,7 +219,13 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     gameplayState,
     multiplayer: undefined,
     isCreativeMode: false,
-    survivalHunger: gameplayState.survivalHunger,
+    survivalHunger: {
+      ...gameplayState.survivalHunger,
+      submit: (activity) => Effect.andThen(
+        Effect.sync(() => { activities.push(activity) }),
+        gameplayState.survivalHunger.submit(activity),
+      ),
+    },
     playerIsDead: () => false,
     setInventoryOpen: (open) => { inventoryOpenEvents.push(open) },
     markSessionDirty: () => { sessionDirtyCount += 1 },
@@ -236,6 +257,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     state: {
       blockBreakCounters: cell(EMPTY_BLOCK_BREAK_COUNTERS).state,
       environmentalContactDamageState: environmentalContactDamageState.state,
+      voidDamageState: voidDamageState.state,
+      suffocationDamageState: suffocationDamageState.state,
       witherRuntimeState: cell(initialWitherRuntimeState()).state,
       projectileRuntimeState: cell(launchRuntimeProjectile(initialProjectileRuntimeState(), {
         dimension: 'overworld',
@@ -254,6 +277,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       nextEnderDragonCommand: cell(0).state,
       nextMeleeAttackRequestId: cell(0).state,
       lastMeleeHitAtSecs: lastMeleeHitAtSecs.state,
+      lastDamageDetail: lastDamageDetail.state,
       miningProgress: miningProgress.state,
       primaryAttackGestureConsumed: primaryAttackConsumed.state,
       activeChestId: cell<string | undefined>(undefined).state,
@@ -264,11 +288,11 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     activeVillagerId: () => undefined,
     sendVitalsCommand: () => undefined,
     multiplayerEntities: new Map(),
+    pickupRetryTicks: new Map(),
     dimensionContexts: new Map(),
     pendingBlockBreakConfirmations: [],
     pendingMiningToolDamage: [],
     customNames,
-    enchantedItems,
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     deleteContainerMetadata: () => undefined,
     containerIdAt: () => '',
@@ -287,23 +311,30 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     renderTradeUi: () => undefined,
     enqueueMultiplayerPlayerMove: () => undefined,
     sendEntityCommand: () => undefined,
+    sendItemThrow: () => undefined,
     applyPortalTravels: () => Effect.void,
+    applyEndPortalTravels: () => Effect.void,
     notify: () => {},
     applyPlayerDamage: () => undefined,
     alignActiveDimension: () => true,
     resetSimState: () => {
       environmentalContactDamageState.state.set(environmentalContactDamageInitial)
+      voidDamageState.state.set(gameplay.INITIAL_VOID_DAMAGE_STATE)
+      suffocationDamageState.state.set(gameplay.INITIAL_SUFFOCATION_DAMAGE_STATE)
       bowUseState.state.set(IDLE_BOW_USE)
     },
     resolveFallDamage: gameplay.resolveFallDamage,
     isStandingOnCell: () => false,
     pressurePlateOccupancy: new Map(),
     environmentalContactsForPose: () => [],
+    eyeBlocksForPose: () => [],
     isGameplayBlockSolid: () => Result.succeed(false),
     applyWorldExplosion: () => Result.succeed(undefined),
     resetBowUse: () => bowUseState.state.set(IDLE_BOW_USE),
     projectileHud: { textContent: '', hidden: true },
     projectedInventoryEnchantedItem: () => null,
+    takeHoveredItem: () => Effect.succeed(undefined),
+    takeOverflow: () => [],
     durabilityWearWithEnchantments: gameplay.durabilityWearWithEnchantments,
     witherRevision: () => 0,
     enderDragonRevision: () => 0,
@@ -339,6 +370,8 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     requestBlockBreak: gameplay.requestBlockBreak,
     requestPotatoHarvest: gameplay.requestPotatoHarvest,
     pendingItemUses: new Map(),
+    vehicleList: () => Effect.runSync(vehicleService.vehicles),
+    vehicleService,
     spawnDroppedItems: gameplay.spawnDroppedItems,
   }
 
@@ -356,6 +389,9 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
     useTriggered: false,
     useHeld: false,
     dropRequest: undefined,
+    hoveredHotbarIndex: undefined,
+    hoveredDropRequest: undefined,
+    canPick: false,
     looked: false,
   }
   const movement: H5aMovementResult = {
@@ -369,18 +405,22 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   return {
     context,
     playedCues,
+    activities,
     observedHits,
     damageDirections,
     lastMeleeHitAtSecs,
+    lastDamageDetail,
     coordinator,
     generated,
+    vehicleService,
     input,
     movement,
     environmentalContactDamageState,
+    voidDamageState,
+    suffocationDamageState,
     primaryAttackConsumed,
     bowUseState,
     customNames,
-    enchantedItems,
     droppedItemMetadata,
     inventoryOpenEvents,
     canvasAttributes,
@@ -455,6 +495,12 @@ const inOverworldMovement = (movement: H5aMovementResult): H5aMovementResult => 
   dimensionBeforeFrame: 'overworld',
 })
 
+const droppedItems = (harness: Awaited<ReturnType<typeof makeContext>>) =>
+  Effect.runSync(harness.coordinator.snapshot(
+    gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+    gameplay.DroppedItemOwnerSnapshotSchema,
+  )).state.items
+
 describe('tick post-frame processing', () => {
   it('keeps dimension-change resets when post-frame locals are committed', async () => {
     const primaryAttackConsumed = cell(true)
@@ -497,6 +543,41 @@ describe('tick post-frame processing', () => {
     expect(result.deadAfterFrame).toBe(true)
     expect(context.state.projectileRuntimeState.get().projectiles).toEqual([])
     expect(context.projectileHud).toEqual({ textContent: 'Arrows 1', hidden: false })
+  })
+
+  it('throws the selected item into the world along the view', async () => {
+    const harness = await makeContext(cell(false))
+    const { inventory } = harness.context.h5a.world
+    const empty = Effect.runSync(inventory.storageSnapshot)
+    const slotIndex = harness.context.h5a.state.selectedHotbarIndex.get()
+    const cobblestone = Result.getOrThrow(itemStack('cobblestone', 3))
+    Effect.runSync(inventory.restoreStorage({
+      ...empty,
+      inventory: { slots: empty.inventory.slots.map((stack, slot) => slot === slotIndex ? cobblestone : stack) },
+    }))
+    const feet = Effect.runSync(harness.context.h5a.playerApi.pose).feetPosition
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 5))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: { ...harness.input, dropRequest: 'one' },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 100,
+    })
+
+    const { items } = Effect.runSync(harness.coordinator.snapshot(
+      gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+      gameplay.DroppedItemOwnerSnapshotSchema,
+    )).state
+    expect(items).toMatchObject([{
+      dimension: 'overworld',
+      feetPosition: { x: feet.x, z: feet.z },
+      velocity: { y: 2 },
+      behaviour: { item: 'cobblestone', count: 1, eligibleFromFrame: 45 },
+    }])
+    expect(items[0]?.feetPosition.y).toBeCloseTo(feet.y + 1.32)
+    expect(items[0]?.velocity?.z).toBeCloseTo(-6)
+    expect(Effect.runSync(inventory.snapshot).slots[slotIndex]).toMatchObject({ item: 'cobblestone', count: 2 })
+    expect(harness.sessionDirtyCount()).toBe(1)
   })
 
   it('picks up a nearby local drop and transfers its metadata to the inventory slot', async () => {
@@ -602,6 +683,31 @@ describe('tick post-frame processing', () => {
     expect(owner.state).toEqual(harness.ownerBeforeFrame.state)
     expect(owner.revision).toBeGreaterThan(harness.ownerBeforeFrame.revision)
     expect(alignActiveDimension).not.toHaveBeenCalled()
+  })
+
+  it('rolls the player back when the End arrival fails after the portal travels', async () => {
+    const harness = await makePortalContext()
+    const notify = vi.fn()
+    const order: Array<string> = []
+    const context: H5bPostFrameContext = {
+      ...harness.context,
+      notify,
+      applyPortalTravels: () => Effect.sync(() => { order.push('nether') }),
+      applyEndPortalTravels: () => Effect.gen(function* () {
+        order.push('end')
+        yield* harness.write(32)
+      }),
+    }
+
+    const exit = await Effect.runPromiseExit(runTickPostFrameEffect(context, {
+      frame: harness.input, movement: harness.movement, ticksTotal: 5,
+    }))
+
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(order).toEqual(['nether', 'end'])
+    expect(notify).toHaveBeenCalledExactlyOnceWith('travelFailed')
+    expect(await Effect.runPromise(context.h5a.playerApi.pose)).toEqual(harness.movement.poseBeforeFrame)
+    expect(await Effect.runPromise(context.h5a.playerApi.dimension)).toBe('overworld')
   })
 
   it('restores the player owner and view when a suspended portal application is interrupted', async () => {
@@ -732,6 +838,145 @@ describe('tick post-frame processing', () => {
     expect(harness.primaryAttackConsumed.get()).toBe(false)
   })
 
+  const playerAt = async (feet: Readonly<{ x: number; y: number; z: number }>, isCreativeMode = false) => {
+    const harness = await makeContext(cell(false))
+    const world = harness.context.h5a.world
+    await Effect.runPromise(world.player.restore({
+      feetPosition: position(PositionAxis(feet.x), PositionAxis(feet.y), PositionAxis(feet.z)),
+      yawRadians: AngleRadians(0),
+      pitchRadians: AngleRadians(0),
+    }, 'overworld'))
+    const base = inOverworld(harness.context)
+    const { environmentalContactsForPose, eyeBlocksForPose } = createHostEnvironmentalContacts(harness.generated.chunkStore)
+    const applied: Array<Parameters<H5bPostFrameContext['applyPlayerDamage']>[0]> = []
+    const context: H5bPostFrameContext = {
+      ...base,
+      h5a: {
+        ...base.h5a,
+        isCreativeMode,
+        playerIsDead: () => Effect.runSync(world.vitals.view).healthPoints === 0,
+      },
+      environmentalContactsForPose,
+      eyeBlocksForPose,
+      applyPlayerDamage: (damage) => {
+        applied.push(damage)
+        Effect.runSync(world.vitals.damage(damage))
+      },
+    }
+    const runAt = (elapsedSecs: number) => {
+      context.h5a.state.simulationElapsedSecs.set(elapsedSecs)
+      const result = runTickPostFrame(context, {
+        frame: harness.input,
+        movement: {
+          ...inOverworldMovement(harness.movement),
+          poseBeforeFrame: Effect.runSync(world.player.pose),
+        },
+        ticksTotal: 5,
+      })
+      return { result, vitals: Effect.runSync(world.vitals.snapshot) }
+    }
+    return { harness, applied, runAt }
+  }
+  const fallenBelowWorld = (feetY: number, isCreativeMode = false) =>
+    playerAt({ x: 0.5, y: feetY, z: 0.5 }, isCreativeMode)
+
+  // The eyes of a player whose feet are at y 200 are in the cell at y 201.
+  const besideWall = async (
+    type: Parameters<typeof blockIdOf>[0],
+    x: number,
+    options: Readonly<{ isCreativeMode?: boolean; wallY?: number }> = {},
+  ) => {
+    const player = await playerAt({ x, y: 200, z: 0.5 }, options.isCreativeMode)
+    const { chunkStore } = player.harness.generated
+    await Effect.runPromise(chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    await Effect.runPromise(chunkStore.setBlock(
+      blockPosition(BlockAxis(1), BlockAxis(options.wallY ?? 201), BlockAxis(0)),
+      Option.getOrThrow(blockIdOf(type)),
+    ))
+    return player
+  }
+
+  it('deals one suffocation damage every half second while the eyes are in stone', async () => {
+    const { harness, applied, runAt } = await besideWall('stone', 1.5)
+    expect([4, 4.25, 4.5].map((at) => runAt(at).vitals.healthPoints)).toEqual([19, 19, 18])
+    expect(applied).toEqual([{ amount: 1, cause: 'suffocation' }, { amount: 1, cause: 'suffocation' }])
+    expect(harness.sessionDirtyCount()).toBe(2)
+    expect(harness.suffocationDamageState.get()).toEqual({ lastDamageElapsedSecs: 4.5 })
+  })
+
+  it.each([
+    ['the wall covers part of the eyes', 'stone', 0.77, {}, 19],
+    ['the wall stops just short of the eyes', 'stone', 0.75, {}, 20],
+    ['only the feet are in the wall', 'stone', 1.5, { wallY: 200 }, 20],
+    ['the block is glass', 'glass', 1.5, {}, 20],
+    ['the player is in creative mode', 'stone', 1.5, { isCreativeMode: true }, 20],
+  ] as const)('leaves the right health when %s', async (_name, type, x, options, health) => {
+    const { runAt } = await besideWall(type, x, options)
+    expect(runAt(4).vitals.healthPoints).toBe(health)
+  })
+
+  it('deals no suffocation damage where no chunk is loaded', async () => {
+    const { runAt } = await playerAt({ x: 1600.5, y: 200, z: 0.5 })
+    expect(runAt(4).vitals.healthPoints).toBe(20)
+  })
+
+  it('kills a player who stays in stone and restarts the suffocation cycle after death', async () => {
+    const { harness, runAt } = await besideWall('stone', 1.5)
+    const { vitals } = harness.context.h5a.world
+    Effect.runSync(vitals.restore({ ...Effect.runSync(vitals.snapshot), healthPoints: EntityHealthPoints(1) }))
+    const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { pointerLockElement: null } })
+    try {
+      expect(runAt(4)).toMatchObject({
+        result: { deadAfterFrame: true },
+        vitals: { healthPoints: 0, lastDamageCause: 'suffocation' },
+      })
+      expect(harness.suffocationDamageState.get()).toEqual({ lastDamageElapsedSecs: 4 })
+      runAt(4.05)
+      expect(harness.suffocationDamageState.get()).toEqual(gameplay.INITIAL_SUFFOCATION_DAMAGE_STATE)
+    } finally {
+      if (priorDocument === undefined) Reflect.deleteProperty(globalThis, 'document')
+      else Object.defineProperty(globalThis, 'document', priorDocument)
+    }
+  })
+
+  it('deals four void damage every half second below the world', async () => {
+    const { harness, applied, runAt } = await fallenBelowWorld(-64.5)
+    expect(runAt(4).vitals.healthPoints).toBe(16)
+    expect(harness.sessionDirtyCount()).toBe(1)
+    expect(runAt(4.25).vitals.healthPoints).toBe(16)
+    expect(harness.sessionDirtyCount()).toBe(1)
+    expect(runAt(4.5).vitals.healthPoints).toBe(12)
+    expect(applied).toEqual([{ amount: 4, cause: 'void' }, { amount: 4, cause: 'void' }])
+    expect(harness.voidDamageState.get()).toEqual({ lastDamageElapsedSecs: 4.5 })
+  })
+
+  it.each([
+    ['at the lowest safe height', -64, false],
+    ['in creative mode', -80, true],
+  ] as const)('deals no void damage %s', async (_name, feetY, isCreativeMode) => {
+    const { harness, runAt } = await fallenBelowWorld(feetY, isCreativeMode)
+    expect(runAt(4).vitals.healthPoints).toBe(20)
+    expect(harness.voidDamageState.get()).toEqual(gameplay.INITIAL_VOID_DAMAGE_STATE)
+  })
+
+  it('kills a player who keeps falling and restarts the void cycle after death', async () => {
+    const { harness, runAt } = await fallenBelowWorld(-70)
+    const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { pointerLockElement: null } })
+    try {
+      const frames = [4, 4.5, 5, 5.5, 6].map(runAt)
+      expect(frames.map(({ vitals }) => vitals.healthPoints)).toEqual([16, 12, 8, 4, 0])
+      expect(frames.at(-1)).toMatchObject({ result: { deadAfterFrame: true }, vitals: { lastDamageCause: 'void' } })
+      expect(harness.inventoryOpenEvents).toEqual([false])
+      runAt(6.05)
+      expect(harness.voidDamageState.get()).toEqual(gameplay.INITIAL_VOID_DAMAGE_STATE)
+    } finally {
+      if (priorDocument === undefined) Reflect.deleteProperty(globalThis, 'document')
+      else Object.defineProperty(globalThis, 'document', priorDocument)
+    }
+  })
+
   it('presents stage-applied fire damage and closes inventory on death', async () => {
     const harness = await makeContext(cell(false))
     const world = harness.context.h5a.world
@@ -810,6 +1055,47 @@ describe('tick post-frame processing', () => {
 
     expect(routed).toEqual(['applied'])
     expect(Effect.runSync(world.vitals.view).healthPoints).toBe(7)
+  })
+
+  it('heals a regeneration pulse once and hands it to the stage that saves', async () => {
+    const harness = await makeContext(cell(false))
+    const { world, gameplayState, entityManager } = harness.context.h5a
+    const startingVitals = Effect.runSync(world.vitals.snapshot)
+    await Effect.runPromise(world.vitals.restore({ ...startingVitals, healthPoints: EntityHealthPoints(10) }))
+    const interactions = gameplay.gameplayStages(
+      gameplayState,
+      harness.generated.chunkStore,
+      entityManager,
+      undefined,
+      undefined,
+      await Effect.runPromise(makeTimeService()),
+      undefined,
+      { droppedItemPickup: false, mobSimulation: false },
+      {
+        coordinator: harness.coordinator,
+        playerOwnerId: gameplay.GAMEPLAY_PLAYER_OWNER_ID,
+        playerStorageOwnerId: gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
+        vitalsOwnerId: gameplay.GAMEPLAY_VITALS_OWNER_ID,
+        statusEffectsOwnerId: gameplay.GAMEPLAY_STATUS_EFFECTS_OWNER_ID,
+      },
+    ).find((stage) => stage.id === gameplay.GAMEPLAY_STAGE_IDS.interactions)
+    if (interactions === undefined) throw new Error('expected the interactions stage')
+    await Effect.runPromise(gameplay.requestStatusEffect(gameplayState, { type: 'regeneration', durationSecs: 30 }))
+    await Effect.runPromise(Effect.provide(
+      interactions.run(DeltaTimeSecs(2.5)),
+      FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }),
+    ))
+    expect(Effect.runSync(Ref.get(gameplayState.playerHeals))).toHaveLength(1)
+
+    const result = runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(Effect.runSync(world.vitals.view).healthPoints).toBe(11)
+    expect(Effect.runSync(Ref.get(gameplayState.playerHeals))).toEqual([])
+    expect(result.playerHeals).toHaveLength(1)
   })
 
   it('queues the FireContact damage unchanged for multiplayer', async () => {
@@ -936,6 +1222,7 @@ describe('tick post-frame processing', () => {
 
     expect(harness.primaryAttackConsumed.get()).toBe(true)
     expect(harness.playedCues).toEqual(cues)
+    expect(harness.activities).toEqual(cues.map(() => ({ _tag: 'attack', count: 1 })))
   })
 
   it('persists advanced projectile state when targeting fails with a typed error', async () => {
@@ -1241,6 +1528,7 @@ describe('tick post-frame processing', () => {
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBeUndefined()
     expect(harness.playedCues).toEqual([])
+    expect(harness.activities).toEqual([])
     Effect.runSync(Ref.update(state.meleeAttackResults, (results) => [
       ...results,
       { requestId: 'melee-attack-2', success: true as const, target: { id: EntityId('mx-gameplay:test-target'), distance: 2 } },
@@ -1248,6 +1536,7 @@ describe('tick post-frame processing', () => {
     tick()
     expect(harness.lastMeleeHitAtSecs.get()).toBe(1)
     expect(harness.playedCues).toEqual(['entityHit'])
+    expect(harness.activities).toEqual([{ _tag: 'attack', count: 1 }])
   })
 
   it.each([['a miss before the hit', ['miss', 'hit']], ['a miss after the hit', ['hit', 'miss']]] as const)(
@@ -1286,7 +1575,6 @@ describe('tick post-frame processing', () => {
       dimension: 'overworld',
       position: at,
       blockId: Option.getOrThrow(blockIdOf('chest')),
-      slotsBefore: [],
     })
 
     const context = {
@@ -1309,6 +1597,7 @@ describe('tick post-frame processing', () => {
       yawRadians: 0,
       pitchRadians: 0,
     }, 'overworld'))
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 100))
     runTickPostFrame(context, {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
@@ -1322,20 +1611,26 @@ describe('tick post-frame processing', () => {
   })
 
   describe('metadata of emptied inventory slots', () => {
-    const sharpSword: gameplay.EnchantedItem = {
-      item: 'wooden_sword',
-      durability: { current: 59, max: 59 },
-      enchantments: [{ id: 'sharpness', level: EnchantmentLevel(1) }],
-    }
+    const sharpness = [{ id: 'sharpness' as const, level: EnchantmentLevel(1) }]
     const tick = (harness: Awaited<ReturnType<typeof makeContext>>) => runTickPostFrame(inOverworld(harness.context), {
       frame: harness.input,
       movement: inOverworldMovement(harness.movement),
       ticksTotal: 5,
     })
     const tagSlotZero = (harness: Awaited<ReturnType<typeof makeContext>>) => {
-      harness.enchantedItems.set('0', sharpSword)
+      const { inventory } = harness.context.h5a.world
+      const storage = Effect.runSync(inventory.storageSnapshot)
+      Effect.runSync(inventory.restoreStorage({
+        ...storage,
+        inventory: {
+          slots: storage.inventory.slots.map((stack, slot) =>
+            slot === 0 && stack !== undefined ? withEnchantments(stack, sharpness) : stack),
+        },
+      }))
       harness.customNames.set('0', 'Old Faithful')
     }
+    const slotZeroEnchantments = (harness: Awaited<ReturnType<typeof makeContext>>) =>
+      enchantmentsOf(Effect.runSync(harness.context.h5a.world.inventory.snapshot).slots[0])
 
     it('drops the metadata of a slot that gameplay emptied by breaking its tool', async () => {
       const harness = await makeContext(cell(false))
@@ -1348,7 +1643,7 @@ describe('tick post-frame processing', () => {
 
       tick(harness)
 
-      expect(harness.enchantedItems.has('0')).toBe(false)
+      expect(Effect.runSync(world.inventory.snapshot).slots[0]).toBeUndefined()
       expect(harness.customNames.has('0')).toBe(false)
       expect([...harness.customNames.keys()].sort()).toEqual(['container:chest-1:0', 'equipment:head'])
       expect(harness.sessionDirtyCount()).toBe(1)
@@ -1361,7 +1656,7 @@ describe('tick post-frame processing', () => {
 
       tick(harness)
 
-      expect(harness.enchantedItems.get('0')).toEqual(sharpSword)
+      expect(slotZeroEnchantments(harness)).toEqual(sharpness)
       expect(harness.customNames.get('0')).toBe('Old Faithful')
       expect(harness.sessionDirtyCount()).toBe(0)
     })
@@ -1374,29 +1669,217 @@ describe('tick post-frame processing', () => {
 
       const pickedUp = Effect.runSync(inventory.click({ _tag: 'LeftClick', slotIndex: 0, carried: undefined }))
       if (pickedUp._tag !== 'PickedUp') throw new Error(`expected PickedUp, got ${pickedUp._tag}`)
-      // The player UI moves a picked-up stack's metadata off the slot and onto the cursor.
-      harness.enchantedItems.delete('0')
+      // The player UI moves a picked-up stack's name off the slot and onto the cursor.
       harness.customNames.delete('0')
       tick(harness)
       expect(Effect.runSync(inventory.snapshot).slots[0]).toBeUndefined()
 
       const placed = Effect.runSync(inventory.click({ _tag: 'LeftClick', slotIndex: 0, carried: pickedUp.carried }))
       if (placed._tag !== 'Placed') throw new Error(`expected Placed, got ${placed._tag}`)
-      harness.enchantedItems.set('0', sharpSword)
       harness.customNames.set('0', 'Old Faithful')
       tick(harness)
 
-      expect(harness.enchantedItems.get('0')).toEqual(sharpSword)
+      expect(slotZeroEnchantments(harness)).toEqual(sharpness)
       expect(harness.customNames.get('0')).toBe('Old Faithful')
       expect(harness.sessionDirtyCount()).toBe(0)
     })
   })
 
-  it('queues a crop harvest before changing its block', async () => {
+  it('keeps the enchantments on one sword through a chest and the ground', async () => {
     const harness = await makeContext(cell(false))
-    const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
+    const { world } = harness.context.h5a
+    const { inventory } = world
+    const enchantments = [
+      { id: 'sharpness' as const, level: EnchantmentLevel(5) },
+      { id: 'unbreaking' as const, level: EnchantmentLevel(3) },
+    ]
+    const swords = () => Effect.runSync(inventory.snapshot).slots.flatMap((stack, slot) =>
+      stack?.item === 'diamond_sword' ? [{ slot, enchantments: enchantmentsOf(stack) }] : [])
+    const empty = Effect.runSync(inventory.storageSnapshot)
+    const sword = withEnchantments(Result.getOrThrow(itemStack('diamond_sword', 1)), enchantments)
+    Effect.runSync(inventory.restoreStorage({
+      ...empty,
+      inventory: { slots: empty.inventory.slots.map((stack, slot) => slot === 0 ? sword : stack) },
+      inventoryDurability: empty.inventoryDurability.map((durability, slot) =>
+        slot === 0 ? { current: 1000, max: 1561 } : durability),
+    }))
+
+    expect(Effect.runSync(inventory.moveStack(0, 4))._tag).toBe('Moved')
+    expect(swords()).toEqual([{ slot: 4, enchantments }])
+
+    const containerId = containerIdAt('overworld', { x: 1, y: 64, z: 1 })
+    expect(Effect.runSync(inventory.createContainer(containerId, 'chest'))._tag).toBe('Created')
+    const transfer = { containerId, containerSlot: 3, count: 1 }
+    expect(Effect.runSync(inventory.transferContainerItem({ ...transfer, direction: 'PlayerToContainer', playerSlot: 4 }))._tag)
+      .toBe('Transferred')
+    expect(swords()).toEqual([])
+    expect(Effect.runSync(inventory.transferContainerItem({ ...transfer, direction: 'ContainerToPlayer', playerSlot: 2 }))._tag)
+      .toBe('Transferred')
+    expect(swords()).toEqual([{ slot: 2, enchantments }])
+
+    const feetPosition = position(PositionAxis(8.5), PositionAxis(64), PositionAxis(8.5))
+    expect(Effect.runSync(throwSelectedItem({
+      slotIndex: 2,
+      storage: Effect.runSync(inventory.storageSnapshot),
+      restoreStorage: (storage) => Effect.orDie(inventory.restoreStorage(storage)),
+      pose: { feetPosition, yawRadians: AngleRadians(0), pitchRadians: AngleRadians(0) },
+      dimension: 'overworld',
+      currentTick: 5,
+      customNames: harness.customNames,
+      droppedItemMetadata: harness.droppedItemMetadata,
+      droppedItemMetadataKey: harness.context.h5a.droppedItemMetadataKey,
+      spawnDroppedItem: (drop) => Effect.orDie(gameplay.spawnDroppedItem(harness.context.h5a.entityManager, drop)),
+    }, 'one'))).toBe(true)
+    expect(swords()).toEqual([])
+
+    const [dropped] = Effect.runSync(world.entities.snapshot).entities
+    if (dropped === undefined) throw new Error('the thrown sword is not in the world')
+    await Effect.runPromise(world.player.restore({
+      feetPosition: dropped.feetPosition,
+      yawRadians: 0,
+      pitchRadians: 0,
+    }, 'overworld'))
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.tickCount, 100))
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 100,
+    })
+
+    expect(swords()).toEqual([{ slot: 0, enchantments }])
+    expect(Effect.runSync(inventory.storageSnapshot).inventoryDurability[0]).toEqual({ current: 1000, max: 1561 })
+  })
+
+  it('drops the item the open screen takes out of the slot under the pointer', async () => {
+    const harness = await makeContext(cell(false))
+    const requests: string[] = []
+    const bow = { ...Result.getOrThrow(itemStack('bow', 1)), durability: { current: 100, max: 384 } }
+
+    runTickPostFrame({
+      ...harness.context,
+      takeHoveredItem: (request) => Effect.sync(() => {
+        requests.push(request)
+        return { stack: bow, name: 'Old Faithful' }
+      }),
+    }, { frame: { ...harness.input, hoveredDropRequest: 'stack' }, movement: harness.movement, ticksTotal: 1 })
+
+    expect(requests).toEqual(['stack'])
+    expect(droppedItems(harness)).toMatchObject([{
+      velocity: { y: 2 },
+      behaviour: { item: 'bow', count: 1, durability: { current: 100, max: 384 }, customName: 'Old Faithful' },
+    }])
+    expect([...harness.droppedItemMetadata.values()]).toMatchObject([{ customName: 'Old Faithful' }])
+  })
+
+  it('drops the stack that a closed screen could not put back', async () => {
+    const harness = await makeContext(cell(false))
+    const helmet = Result.getOrThrow(itemStack('iron_helmet', 1))
+
+    runTickPostFrame({ ...harness.context, takeOverflow: () => [{ stack: helmet, name: 'Lid' }] }, {
+      frame: harness.input,
+      movement: harness.movement,
+      ticksTotal: 1,
+    })
+
+    expect(droppedItems(harness)).toMatchObject([{ behaviour: { item: 'iron_helmet', count: 1, customName: 'Lid' } }])
+    expect([...harness.droppedItemMetadata.values()]).toMatchObject([{ customName: 'Lid' }])
+    const idle = await makeContext(cell(false))
+    runTickPostFrame(idle.context, { frame: idle.input, movement: idle.movement, ticksTotal: 1 })
+    expect(harness.sessionDirtyCount()).toBe(idle.sessionDirtyCount() + 1)
+  })
+
+  it('drops nothing when the slot under the pointer is empty', async () => {
+    const harness = await makeContext(cell(false))
+
+    runTickPostFrame(harness.context, {
+      frame: { ...harness.input, hoveredDropRequest: 'one' },
+      movement: harness.movement,
+      ticksTotal: 1,
+    })
+
+    expect(droppedItems(harness)).toEqual([])
+    expect(Effect.runSync(harness.context.h5a.world.entities.snapshot).entities).toEqual([])
+  })
+
+  it('spills a broken chest with the enchantments of its sword', async () => {
+    const harness = await makeContext(cell(false))
+    const { world } = harness.context.h5a
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+    const enchantments = [{ id: 'sharpness' as const, level: EnchantmentLevel(4) }]
+    const durability = { current: 900, max: 1561 }
+    const sword = withEnchantments(Result.getOrThrow(itemStack('diamond_sword', 1)), enchantments)
+    Effect.runSync(world.inventory.restoreContainerStorage({
+      version: CONTAINER_STORAGE_SNAPSHOT_VERSION,
+      containers: [{
+        id: containerIdAt('overworld', at),
+        kind: 'chest',
+        slots: [{ ...sword, durability }, ...Array.from({ length: 26 }, () => null)],
+      }],
+    }))
     Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
-    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('potato_crop'))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    harness.context.pendingBlockBreakConfirmations.push({
+      dimension: 'overworld',
+      position: at,
+      blockId: Option.getOrThrow(blockIdOf('chest')),
+    })
+
+    runTickPostFrame({
+      ...inOverworld({ ...harness.context, containerIdAt }),
+      dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
+    }, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect([...harness.droppedItemMetadata.values()]).toEqual([
+      { enchantedItem: { item: 'diamond_sword', durability, enchantments } },
+    ])
+  })
+
+  it('drops the enchanted bow in the fuel slot of a broken furnace', async () => {
+    const harness = await makeContext(cell(false))
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+    const enchantments = [{ id: 'power' as const, level: EnchantmentLevel(3) }]
+    const fuel = withEnchantments(Result.getOrThrow(itemStack('bow', 1)), enchantments)
+    const context = inOverworld(harness.context)
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    harness.context.pendingBlockBreakConfirmations.push({
+      dimension: 'overworld',
+      position: at,
+      blockId: Option.getOrThrow(blockIdOf('furnace')),
+    })
+
+    runTickPostFrame({
+      ...context,
+      furnaceKeyOf: () => 'furnace',
+      h5a: {
+        ...context.h5a,
+        furnaceStates: new Map([['furnace', {
+          dimension: 'overworld' as const,
+          position: at,
+          state: { ...Result.getOrThrow(emptyFurnaceState()), fuel },
+        }]]),
+      },
+      dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
+    }, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect([...harness.droppedItemMetadata.values()]).toEqual([
+      { enchantedItem: { item: 'bow', durability: durabilityForItem('bow'), enchantments } },
+    ])
+  })
+
+  it.each(CROP_TYPES)('queues a %s harvest before changing its block', async (cropType) => {
+    const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
+    const harness = await makeContext(cell(false), [{ dimension: 'overworld', position: at, crop: cropType, growthSecs: 0 }])
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(cropType))))
     const harvestRequests = new Map<string, Parameters<H5bPostFrameContext['pendingItemUses']['set']>[1]>()
     const context: H5bPostFrameContext = {
       ...inOverworld(harness.context),
@@ -1416,7 +1899,7 @@ describe('tick post-frame processing', () => {
       ticksTotal: 5,
     })
 
-    expect(Effect.runSync(harness.generated.chunkStore.getBlock(at))).toMatchObject({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('potato_crop')) })
+    expect(Effect.runSync(harness.generated.chunkStore.getBlock(at))).toMatchObject({ _tag: 'Block', block: Option.getOrThrow(blockIdOf(cropType)) })
     expect(harvestRequests.get('item-use-1')).toMatchObject({ kind: 'harvest', dimension: 'overworld', position: at })
     expect(context.state.blockBreakCounters.get().completed).toBe(0)
     expect(context.pendingBlockBreakConfirmations).toHaveLength(1)
@@ -1426,17 +1909,43 @@ describe('tick post-frame processing', () => {
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('0')
   })
 
-  it('retains a retried harvest confirmation until the committed block is air', async () => {
+  it.each([
+    ['a crop the world generated without a record', 'nether_wart_crop', []],
+    ['a block that replaced a recorded crop', 'stone', ['wheat_crop']],
+  ] as const)('breaks %s as an ordinary block', async (_name, blockType, recorded) => {
+    const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
+    const harness = await makeContext(cell(false), recorded.map((crop) => ({ dimension: 'overworld', position: at, crop, growthSecs: 0 })))
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(blockType))))
+    const base = inOverworld(harness.context)
+    const target = position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z))
+    const context: H5bPostFrameContext = {
+      ...base,
+      h5a: { ...base.h5a, isCreativeMode: true },
+      resolveTargetedPrimaryAttack: () => Effect.succeed({ _tag: 'Block', target: { position: target, adjacentPosition: target, distance: 1 } }),
+    }
+
+    runTickPostFrame(context, {
+      frame: { ...harness.input, attackTriggered: true, attackHeld: true },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+
+    expect(Effect.runSync(Ref.get(context.h5a.gameplayState.pendingBreaks))).toEqual([blockPositionKeyOf(at)])
+    expect(Effect.runSync(Ref.get(context.h5a.gameplayState.pendingItemUses))).toEqual([])
+  })
+
+  it.each(CROP_TYPES)('retains a retried %s harvest confirmation until the committed block is air', async (cropType) => {
     const harness = await makeContext(cell(false))
     const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
-    const crop = Option.getOrThrow(blockIdOf('potato_crop'))
+    const crop = Option.getOrThrow(blockIdOf(cropType))
     Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
     Effect.runSync(harness.generated.chunkStore.setBlock(at, crop))
     const context: H5bPostFrameContext = {
       ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
     }
-    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop, slotsBefore: [] })
+    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: crop })
     Effect.runSync(gameplay.requestPotatoHarvest(context.h5a.gameplayState, 'retry-harvest', at, 0.25))
     const frame = { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 }
 
@@ -1459,7 +1968,7 @@ describe('tick post-frame processing', () => {
 
   it.each([
     ['records and completes a fixed creative block-break request', false, ['blockBreak']],
-    ['sounds a pickup when the loot of a confirmed break went straight into the inventory', true, ['blockBreak', 'itemPickup']],
+    ['sounds a pickup only once the loot of a confirmed break is picked up from the ground', true, ['blockBreak', 'itemPickup']],
   ] as const)('%s', async (_name, looted, cues) => {
     const harness = await makeContext(cell(false))
     const position = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
@@ -1497,14 +2006,257 @@ describe('tick post-frame processing', () => {
 
     await Effect.runPromise(harness.generated.worldgenChunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
     await Effect.runPromise(harness.generated.chunkStore.setBlock(position, Option.getOrThrow(blockIdOf('air'))))
-    if (looted) Effect.runSync(context.h5a.world.inventory.add('stone', 1))
+    if (looted) {
+      Effect.runSync(gameplay.spawnDroppedItems(context.h5a.entityManager, [{
+        item: 'cobblestone',
+        count: 1,
+        at: Effect.runSync(context.h5a.playerApi.pose).feetPosition,
+        eligibleFromFrame: 16,
+      }]))
+    }
+    Effect.runSync(Ref.set(context.h5a.gameplayState.tickCount, 6))
     runTickPostFrame(context, {
       frame: { ...harness.input, attackTriggered: false, attackHeld: false },
       movement: inOverworldMovement(harness.movement),
-      ticksTotal: 6,
+      ticksTotal: 106,
     })
     expect(harness.canvasAttributes.get('data-breaks-completed')).toBe('1')
+    expect(harness.playedCues).toEqual(['blockBreak'])
+
+    Effect.runSync(Ref.set(context.h5a.gameplayState.tickCount, 16))
+    runTickPostFrame(context, {
+      frame: { ...harness.input, attackTriggered: false, attackHeld: false },
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 116,
+    })
     expect(harness.playedCues).toEqual(cues)
+  })
+
+  describe('acting on entities the server owns', () => {
+    const online = async (entities: ReadonlyArray<AuthoritativeEntityState>) => {
+      const harness = await makeContext(cell(false))
+      for (const cz of [-1, 0]) Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(cz))))
+      await Effect.runPromise(harness.context.h5a.world.player.restore({
+        feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+        yawRadians: AngleRadians(0),
+        pitchRadians: AngleRadians(-0.3),
+      }, 'overworld'))
+      const base = inOverworld(harness.context)
+      const sendEntityCommand = vi.fn()
+      const sendItemThrow = vi.fn()
+      const context: H5bPostFrameContext = {
+        ...base,
+        h5a: {
+          ...base.h5a,
+          multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5bPostFrameContext['h5a']['multiplayer']>,
+        },
+        multiplayerEntities: new Map(entities.map((entity) => [entity.entityId, entity])),
+        pickupRetryTicks: new Map<string, number>(),
+        sendEntityCommand,
+        sendItemThrow,
+      }
+      const step = (
+        frame: Partial<H5aFrameInputResult> = {},
+        overrides: Partial<H5bPostFrameContext> = {},
+        ticksTotal = 5,
+      ) => runTickPostFrame({ ...context, ...overrides }, {
+        frame: { ...harness.input, ...frame },
+        movement: { ...inOverworldMovement(harness.movement), poseBeforeFrame: Effect.runSync(harness.context.h5a.world.player.pose) },
+        ticksTotal,
+      })
+      return { harness, context, sendEntityCommand, sendItemThrow, step }
+    }
+    const villager = (z: number): AuthoritativeEntityState => ({
+      _tag: 'living', entityId: NetworkEntityId.make('villager'), entityType: 'villager',
+      at: { x: 0.5, y: 64, z }, health: 20, maxHealth: 20,
+    })
+    const drop = (x: number): AuthoritativeEntityState => ({
+      _tag: 'item-drop', entityId: NetworkEntityId.make('drop'), at: { x, y: 64, z: 0.5 }, stack: { item: 'stone', count: 1 },
+    })
+    const click = { attackTriggered: true, attackHeld: true }
+
+    it('attacks the aimed mob with the held slot, once per click', async () => {
+      const { harness, context, sendEntityCommand, step } = await online([villager(-1.5)])
+      context.h5a.state.selectedHotbarIndex.set(3)
+      step(click)
+      expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityAttackCommand', entityId: 'villager', heldSlot: 3 }]])
+      expect(harness.primaryAttackConsumed.get()).toBe(true)
+      step({ attackHeld: true })
+      expect(sendEntityCommand).toHaveBeenCalledOnce()
+    })
+
+    it('attacks nothing behind a wall, out of reach, behind the player, or when dead', async () => {
+      const walled = await online([villager(-1.5)])
+      walled.step(click, { isGameplayBlockSolid: ({ z }) => Result.succeed(z === -1) })
+      const far = await online([villager(-4.5)])
+      far.step(click)
+      const behind = await online([villager(2.5)])
+      behind.step(click)
+      const dead = await online([villager(-1.5)])
+      dead.step(click, { h5a: { ...dead.context.h5a, playerIsDead: () => true } })
+      for (const { sendEntityCommand } of [walled, far, behind, dead]) expect(sendEntityCommand).not.toHaveBeenCalled()
+    })
+
+    it('asks the server to throw, and leaves the inventory to its answer', async () => {
+      const { harness, context, sendItemThrow, step } = await online([])
+      await Effect.runPromise(harness.context.h5a.world.inventory.add('stone', 5))
+      const before = Effect.runSync(context.h5a.world.inventory.storageSnapshot)
+      step({ dropRequest: 'stack' })
+      expect(sendItemThrow.mock.calls).toEqual([[0, 'stack']])
+      expect(Effect.runSync(context.h5a.world.inventory.storageSnapshot)).toEqual(before)
+      expect(Effect.runSync(context.h5a.world.entities.entities)).toEqual([])
+    })
+
+    it('asks again for a refused pickup once its wait has passed, without the player moving', async () => {
+      const { sendEntityCommand, step } = await online([drop(0.5)])
+      const pickupRetryTicks = new Map([['drop', 10]])
+      step({}, { pickupRetryTicks }, 5)
+      step({}, { pickupRetryTicks }, 9)
+      expect(sendEntityCommand).not.toHaveBeenCalled()
+      step({}, { pickupRetryTicks }, 10)
+      expect(sendEntityCommand.mock.calls).toEqual([[{ _tag: 'EntityPickupCommand', entityId: 'drop' }]])
+    })
+
+    it('leaves a refused item that is out of reach', async () => {
+      const { sendEntityCommand, step } = await online([drop(2.5)])
+      step({}, { pickupRetryTicks: new Map([['drop', 10]]) }, 10)
+      expect(sendEntityCommand).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('attacking a vehicle', () => {
+    const inFront = position(PositionAxis(0.5), PositionAxis(64), PositionAxis(-1.5))
+
+    const aimedAtVehicle = async (type: 'boat' | 'minecart', at = inFront) => {
+      const harness = await makeContext(cell(false))
+      for (const cz of [-1, 0]) Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(cz))))
+      await Effect.runPromise(harness.context.h5a.world.player.restore({
+        feetPosition: position(PositionAxis(0.5), PositionAxis(64), PositionAxis(0.5)),
+        yawRadians: AngleRadians(0),
+        pitchRadians: AngleRadians(Math.atan2(-1.32, 2)),
+      }, 'overworld'))
+      const vehicle = await Effect.runPromise(harness.vehicleService.spawn(type, 'overworld', at, AngleRadians(0)))
+      const setBlock = (x: number, y: number, z: number, type: 'stone' | 'rail') => Effect.runSync(harness.generated.chunkStore.setBlock(
+        blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z)), Option.getOrThrow(blockIdOf(type)),
+      ))
+      const base = inOverworld(harness.context)
+      const context: H5bPostFrameContext = {
+        ...base,
+        isGameplayBlockSolid: ({ x, y, z }) => {
+          const reading = Effect.runSync(harness.generated.chunkStore.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))))
+          return Result.succeed(reading._tag === 'Block' && reading.block === Option.getOrThrow(blockIdOf('stone')))
+        },
+      }
+      const attack = (overrides: Partial<H5bPostFrameContext['h5a']> = {}, attackTriggered = true) => runTickPostFrame(
+        { ...context, h5a: { ...context.h5a, ...overrides } },
+        {
+          frame: { ...harness.input, attackTriggered, attackHeld: true },
+          movement: { ...inOverworldMovement(harness.movement), poseBeforeFrame: Effect.runSync(harness.context.h5a.world.player.pose) },
+          ticksTotal: 5,
+        },
+      )
+      return {
+        harness, vehicle, setBlock, attack,
+        vehicles: () => Effect.runSync(harness.vehicleService.vehicles),
+        drops: () => Effect.runSync(context.h5a.world.entities.entities).map(({ behaviour }) => behaviour),
+      }
+    }
+
+    it.each([['boat', 'oak_boat'], ['minecart', 'minecart']] as const)('breaks a %s and drops it as %s', async (type, item) => {
+      const { harness, attack, vehicles, drops } = await aimedAtVehicle(type)
+      attack()
+      expect(vehicles()).toEqual([])
+      expect(drops()).toMatchObject([{ _tag: 'DroppedItem', item, count: 1 }])
+      expect(harness.primaryAttackConsumed.get()).toBe(true)
+      expect(harness.sessionDirtyCount()).toBe(1)
+    })
+
+    it('breaks a minecart standing on a rail and leaves the rail', async () => {
+      const { harness, setBlock, attack, vehicles } = await aimedAtVehicle('minecart')
+      for (const z of [-1, -2]) {
+        setBlock(0, 63, z, 'stone')
+        setBlock(0, 64, z, 'rail')
+      }
+      attack()
+      expect(vehicles()).toEqual([])
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingBreaks))).toEqual([])
+    })
+
+    it('drops nothing in creative mode', async () => {
+      const { attack, vehicles, drops } = await aimedAtVehicle('boat')
+      attack({ isCreativeMode: true })
+      expect(vehicles()).toEqual([])
+      expect(drops()).toEqual([])
+    })
+
+    it('does not reach a vehicle behind a wall', async () => {
+      const { setBlock, attack, vehicles } = await aimedAtVehicle('boat')
+      for (const y of [64, 65]) setBlock(0, y, -1, 'stone')
+      attack()
+      expect(vehicles()).toHaveLength(1)
+    })
+
+    it('does not mine the block behind a vehicle while the button stays down', async () => {
+      const { harness, vehicle, setBlock, attack, vehicles } = await aimedAtVehicle('boat')
+      setBlock(0, 63, -2, 'stone')
+      attack({}, false)
+      expect(vehicles()).toHaveLength(1)
+      expect(harness.context.state.miningProgress.get()).toBeNull()
+
+      Effect.runSync(harness.vehicleService.despawn(vehicle.id))
+      attack({}, false)
+      expect(harness.context.state.miningProgress.get()).toMatchObject({ blockId: Option.getOrThrow(blockIdOf('stone')) })
+    })
+
+    it('leaves a vehicle that is out of reach, ridden, elsewhere, or only under a held button', async () => {
+      const far = await aimedAtVehicle('boat', position(PositionAxis(0.5), PositionAxis(62), PositionAxis(-4.5)))
+      far.attack()
+      expect(far.vehicles()).toHaveLength(1)
+
+      const near = await aimedAtVehicle('boat')
+      near.attack({ mountedVehicleId: () => String(near.vehicle.id) })
+      near.attack({}, false)
+      expect(near.vehicles()).toHaveLength(1)
+      Effect.runSync(near.harness.vehicleService.updateState(near.vehicle.id, { ...near.vehicle, dimension: 'nether' }))
+      near.attack()
+      expect(near.vehicles()).toHaveLength(1)
+    })
+  })
+
+  it.each([
+    ['a spider', 'spider', gameplay.hostileMobSnapshot(undefined), 1.4, 0.9],
+    ['a grown cow', 'cow', gameplay.initialEcosystemMobState(), 0.9, 1.4],
+    ['a calf', 'cow', {
+      ...gameplay.initialEcosystemMobState(),
+      animal: { ...gameplay.initialAnimalState(), growthTicks: NonNegativeTickCount(24_000) },
+    }, 0.45, 0.7],
+  ] as const)('gives a projectile the body of %s to hit', async (_name, kind, behaviour, width, height) => {
+    const harness = await makeContext(cell(false))
+    const target = Effect.runSync(harness.context.h5a.world.entities.spawn({
+      kind: EntityKind(kind),
+      feetPosition: position(PositionAxis(2), PositionAxis(64), PositionAxis(-2)),
+      healthPoints: EntityHealthPoints(10),
+      behaviour,
+    }))
+    let offered: Parameters<typeof advanceProjectileRuntime>[1]['entities'] = []
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      advanceProjectileRuntime: (state, world) => {
+        offered = world.entities
+        return { state, impacts: [] }
+      },
+    }
+
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+
+    const bounds = offered.find(({ id }) => id === target.id)?.bounds
+    if (bounds === undefined) throw new Error('the projectile was not offered the mob')
+    expect(bounds.minX).toBeCloseTo(2 - width / 2, 10)
+    expect(bounds.maxX).toBeCloseTo(2 + width / 2, 10)
+    expect(bounds.minY).toBe(64)
+    expect(bounds.maxY).toBeCloseTo(64 + height, 10)
+    expect(bounds.minZ).toBeCloseTo(-2 - width / 2, 10)
+    expect(bounds.maxZ).toBeCloseTo(-2 + width / 2, 10)
   })
 
   it('applies a projectile impact with fixed entity damage and knockback', async () => {
@@ -1545,8 +2297,10 @@ describe('tick post-frame processing', () => {
 
     const targetAfter = Effect.runSync(world.entities.find(target.id))
     expect(targetAfter?.healthPoints).toBe(6)
-    expect(targetAfter?.feetPosition).toMatchObject({ x: 3.2, y: 64 })
-    expect(targetAfter?.feetPosition.z).toBeCloseTo(-0.4, 12)
+    expect(targetAfter?.feetPosition).toEqual(target.feetPosition)
+    expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingMobKnockbacks))).toEqual([
+      { id: target.id, direction: { _tag: 'Away', x: 0.6, z: 0.8 }, distance: 2 },
+    ])
     expect(harness.sessionDirtyCount()).toBe(1)
   })
 
@@ -1559,7 +2313,7 @@ describe('tick post-frame processing', () => {
       ...inOverworld(harness.context),
       dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
     }
-    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: stone, slotsBefore: [] })
+    context.pendingBlockBreakConfirmations.push({ dimension: 'overworld', position: at, blockId: stone })
 
     runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
 
@@ -1574,15 +2328,30 @@ describe('tick post-frame processing', () => {
     Effect.runSync(world.inventory.add('bow', 1))
     Effect.runSync(world.inventory.add('arrow', 1))
     harness.context.state.projectileRuntimeState.set(initialProjectileRuntimeState())
-    const context = inOverworld(harness.context)
+    const base = inOverworld(harness.context)
+    const yawRadians = AngleRadians(0.7)
+    const context: H5bPostFrameContext = {
+      ...base,
+      h5a: {
+        ...base.h5a,
+        playerApi: { ...base.h5a.playerApi, pose: Effect.map(base.h5a.playerApi.pose, (pose) => ({ ...pose, yawRadians })) },
+      },
+    }
     const movement = inOverworldMovement(harness.movement)
     runTickPostFrame(context, { frame: { ...harness.input, raw: 0.25, useTriggered: true, useHeld: true }, movement, ticksTotal: 5 })
     runTickPostFrame(context, { frame: harness.input, movement, ticksTotal: 6 })
 
-    const [arrow] = context.state.projectileRuntimeState.get().projectiles
+    const [launched] = context.state.projectileRuntimeState.get().projectiles
+    if (launched === undefined) throw new Error('the bow launched no arrow')
+    const eye = launched.arrow.position
     expect(harness.observedHits).toEqual([expect.objectContaining({
       _tag: 'ProjectileLaunched', tick: 6, projectile: 'arrow-1', shooter: 'player',
-      origin: { dimension: 'overworld', ...arrow?.arrow.position },
+      origin: {
+        dimension: 'overworld',
+        x: expect.closeTo(eye.x + 0.25 * Math.cos(yawRadians), 9),
+        y: expect.closeTo(eye.y - 0.2, 9),
+        z: expect.closeTo(eye.z - 0.25 * Math.sin(yawRadians), 9),
+      },
     })])
 
     harness.observedHits.length = 0
@@ -1607,6 +2376,92 @@ describe('tick post-frame processing', () => {
       ['arrow-2', { _tag: 'Block', address: { dimension: 'overworld', position: { x: 2, y: 65, z: 2 } } }],
       ['arrow-3', { _tag: 'Entity', entity: 'zombie-1' }],
     ])
+  })
+
+  it('hurts the player with an arrow no player shot', async () => {
+    const harness = await makeContext(cell(false))
+    const damages: Array<Parameters<H5bPostFrameContext['applyPlayerDamage']>> = []
+    const point = position(PositionAxis(0.5), PositionAxis(65), PositionAxis(0.2))
+    const shot = {
+      damage: 4,
+      knockback: 0,
+      velocity: { x: 0, y: 0, z: 4 },
+      hit: {
+        kind: 'entity', entityId: EntityId('player'), point,
+        normal: position(PositionAxis(0), PositionAxis(0), PositionAxis(-1)), flightTimeSeconds: FixedDurationSecs(0.05),
+      },
+    } as const
+
+    runTickPostFrame({
+      ...inOverworld(harness.context),
+      applyPlayerDamage: (...damage) => { damages.push(damage) },
+      advanceProjectileRuntime: (state) => ({
+        state,
+        impacts: [
+          { ...shot, projectileId: 'arrow-1', shooterId: EntityId('player') },
+          { ...shot, projectileId: 'arrow-2' },
+        ],
+      }),
+    }, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5 })
+
+    expect(damages).toEqual([[{ amount: 4, cause: 'projectile' }]])
+    expect(harness.damageDirections).toEqual(['front'])
+    expect(harness.observedHits).toEqual([])
+  })
+
+  it.each([
+    ['gold_pickaxe', 'stone', 31],
+    ['iron_axe', 'stone', 249],
+    ['wooden_shovel', 'stone', 58],
+    ['iron_sword', 'stone', 248],
+    ['gold_pickaxe', 'dandelion', 32],
+  ] as const)('leaves a %s that mined %s with %i durability', async (item, block, durability) => {
+    const harness = await makeContext(cell(false))
+    const { inventory } = harness.context.h5a.world
+    const { chunkStore } = harness.generated
+    const at = blockPosition(BlockAxis(0), BlockAxis(64), BlockAxis(1))
+    const aimed = position(PositionAxis(0), PositionAxis(64), PositionAxis(1))
+    Effect.runSync(inventory.add(item, 1))
+    Effect.runSync(chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(chunkStore.setBlock(at, Option.getOrThrow(blockIdOf(block))))
+    const context: H5bPostFrameContext = {
+      ...inOverworld(harness.context),
+      dimensionContexts: new Map([['overworld', harness.context.h5a.currentChunkContext()]]),
+      resolveTargetedPrimaryAttack: () => Effect.succeed({ _tag: 'Block', target: { position: aimed, adjacentPosition: aimed, distance: 1 } }),
+      advanceMiningProgress: () => ({ nextProgress: null, shouldBreak: true }),
+    }
+    const movement = inOverworldMovement(harness.movement)
+
+    runTickPostFrame(context, { frame: { ...harness.input, attackTriggered: true, attackHeld: true }, movement, ticksTotal: 5 })
+    Effect.runSync(chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    runTickPostFrame(context, { frame: harness.input, movement, ticksTotal: 6 })
+
+    expect(Effect.runSync(inventory.storageSnapshot).inventoryDurability[0]?.current).toBe(durability)
+    expect(harness.activities).toEqual([{ _tag: 'mine', blocks: 1 }])
+  })
+
+  it.each([
+    ['on the ground', true, [{ _tag: 'sprint', distance: 3 }]],
+    ['in the air', false, []],
+  ] as const)('charges the distance of a sprint only while %s', async (_name, grounded, expected) => {
+    const harness = await makeContext(cell(false))
+    const { poseBeforeFrame } = harness.movement
+    Effect.runSync(Ref.set(harness.context.h5a.simState.isGrounded, grounded))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input,
+      movement: {
+        ...inOverworldMovement(harness.movement),
+        sprinting: true,
+        poseBeforeFrame: {
+          ...poseBeforeFrame,
+          feetPosition: { ...poseBeforeFrame.feetPosition, x: PositionAxis(poseBeforeFrame.feetPosition.x - 3) },
+        },
+      },
+      ticksTotal: 5,
+    })
+
+    expect(harness.activities).toEqual(expected)
   })
 
   it('reports the side of a hit that hurt, and nothing for blocked hits or damage without a source', async () => {
@@ -1638,5 +2493,44 @@ describe('tick post-frame processing', () => {
     }
 
     expect(harness.damageDirections).toEqual(['back'])
+  })
+
+  it.each([
+    ['names the mob whose hit got through', { amount: 2, dead: false }, { deathMob: 'skeleton' }],
+    ['names no mob after a blocked hit', { amount: 0, dead: false }, {}],
+    ['keeps the killer when another mob hits the body', { amount: 2, dead: true }, { deathMob: 'zombie' }],
+  ])('%s', async (_name, { amount, dead }, detail) => {
+    const harness = await makeContext(cell(false))
+    harness.lastDamageDetail.state.set({ deathMob: 'zombie' })
+    Effect.runSync(Ref.set(harness.context.h5a.gameplayState.playerDamages, [{
+      _tag: 'HostileContact',
+      source: EntityId('skeleton-0'),
+      kind: EntityKind('skeleton'),
+      at: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
+      damage: { amount, cause: 'projectile' },
+    }]))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: { ...harness.input, dead }, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })
+
+    expect(harness.lastDamageDetail.get()).toEqual(detail)
+  })
+
+  it.each([
+    ['tells how far a fall that hurt went', 24, { deathFallBlocks: 24 }],
+    ['forgets an earlier attacker after a fall that did not hurt', 3, {}],
+  ])('%s', async (_name, fallDistance, detail) => {
+    const harness = await makeContext(cell(false))
+    harness.lastDamageDetail.state.set({ deathMob: 'zombie' })
+    Effect.runSync(Ref.set(harness.context.h5a.simState.landingImpact, Option.some({
+      fallDistance: BlockLength(fallDistance), impactVelocityY: BlocksPerSecond(-10),
+    })))
+
+    runTickPostFrame(inOverworld(harness.context), {
+      frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })
+
+    expect(harness.lastDamageDetail.get()).toEqual(detail)
   })
 })

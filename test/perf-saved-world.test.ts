@@ -30,7 +30,7 @@ const state: SessionState = {
   vitals: SPAWN_PLAYER_VITALS,
   time: { ticks: 0, dayLengthTicks: 24_000 },
   weather: { weather: 'clear', remainingSecs: 100 },
-  redstone: { levers: [] },
+  redstone: { levers: [], outputs: [] },
   furnaces: [],
   portals: [],
   crops: crops.snapshot,

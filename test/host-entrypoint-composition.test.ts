@@ -24,7 +24,7 @@ import { createCrosshairRenderer } from '../apps/web/player-ui-h4a'
 describe('host entrypoint composition', () => {
   it('fails boot before creating sleep state when saved coordinates are invalid', () => {
     const failBoot = vi.fn()
-    const metadata = { customNames: new Map(), enchantedItems: new Map(), containerMetadataLocation: () => undefined }
+    const metadata = { customNames: new Map(), containerMetadataLocation: () => undefined }
     const loaded = Option.some({
       state: { workstations: { respawn: { dimension: 'overworld', position: { x: Infinity, y: 65, z: 8 } } } },
     }) as unknown as Parameters<typeof restoreHostWorkstations>[0]
@@ -65,7 +65,7 @@ describe('host entrypoint composition', () => {
   })
 
   it('falls back to world seed only when no saved enchantment seed exists', () => {
-    const metadata = { customNames: new Map(), enchantedItems: new Map(), containerMetadataLocation: () => undefined }
+    const metadata = { customNames: new Map(), containerMetadataLocation: () => undefined }
     const failBoot = vi.fn()
     const none = restoreHostWorkstations(Option.none(), metadata, failBoot)
     expect(none?.enchantmentSeed(42)).toBe(42)

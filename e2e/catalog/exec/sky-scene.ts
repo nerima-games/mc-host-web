@@ -25,6 +25,7 @@ export type CatalogScene = {
   readonly statusEffects?: SessionState['statusEffects']
   readonly equipment?: Scene['equipment']
   readonly difficulty?: Scene['difficulty']
+  readonly mode?: Scene['mode']
   /** Everything alive in the overworld when the world opens. */
   readonly mobs?: ReadonlyArray<SceneMob>
 }
@@ -42,7 +43,7 @@ const blockOf = (id: number): BlockType => {
   return block
 }
 
-const sceneOf = (slots: ReadonlyArray<SlotSpec>, sky: CatalogScene | undefined): Scene => {
+const sceneOf = (slots: ReadonlyArray<SlotSpec | undefined>, sky: CatalogScene | undefined): Scene => {
   // Stated in full so that nothing the base world holds leaks into a case.
   const workstations = { enchantmentSeed: sky?.enchantmentSeed ?? 1, customNames: {}, enchantedItems: {}, respawn: null }
   if (sky === undefined) return { slots, state: { workstations } }
@@ -52,6 +53,7 @@ const sceneOf = (slots: ReadonlyArray<SlotSpec>, sky: CatalogScene | undefined):
     slots,
     ...(sky.equipment === undefined ? {} : { equipment: sky.equipment }),
     ...(sky.difficulty === undefined ? {} : { difficulty: sky.difficulty }),
+    ...(sky.mode === undefined ? {} : { mode: sky.mode }),
     blocks: sky.blocks.map(([x, y, z, id]) => ({ dimension: 'overworld', at: { x, y, z }, block: blockOf(id) })),
     state: {
       workstations,
@@ -89,7 +91,7 @@ export const waitForWorld = async (page: Page): Promise<void> => {
 /** Opens a world holding `slots`, built as `sky` when given, and waits until it is on screen. */
 export const openSave = async (
   page: Page,
-  slots: ReadonlyArray<SlotSpec>,
+  slots: ReadonlyArray<SlotSpec | undefined>,
   sky?: CatalogScene,
 ): Promise<CatalogSave['refused']> => {
   const refused = await openScene(page, BASE, sceneOf(slots, sky))

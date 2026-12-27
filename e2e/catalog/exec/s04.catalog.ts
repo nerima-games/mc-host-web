@@ -25,9 +25,10 @@ import {
   VANILLA_ENCHANTMENT_TABLE_RULES,
   totalExperienceAtLevel,
 } from '@nerima-games/mc-sim'
-import { enchantmentOffers, type AutopilotIntent } from '@nerima-games/mx-gameplay'
+import type { AutopilotIntent } from '@nerima-games/mx-gameplay'
 import { Option, Result } from 'effect'
 
+import { appliedEnchantmentsText, enchantingTableOffers } from '../../../apps/web/enchanting-offers'
 import { centreOf } from '../../drivers/exec/screen.ts'
 import { countOf, autopilotObservation } from '../../drivers/exec/observation.ts'
 import { ensurePointerLock, lookAtPoint } from '../../drivers/navigate.ts'
@@ -328,11 +329,21 @@ for (const recipe of VANILLA_BREWING_RECIPES) {
 
 const SEEDS_SEARCHED = 20_000
 
-/** The first table seed, with 15 bookshelves as the host assumes, whose offers include `id`. */
-const offerOf = (id: string): { readonly seed: number; readonly slot: number } | undefined => {
+type FoundOffer = { readonly seed: number; readonly slot: number; readonly item: ItemType; readonly applied: string }
+
+/** The first table seed, and the first of `items` under it, that the host offers `id` for. */
+const offerOf = (id: string, items: ReadonlyArray<ItemType>): FoundOffer | undefined => {
   for (let seed = 0; seed < SEEDS_SEARCHED; seed += 1) {
-    const slot = Result.getOrThrow(enchantmentOffers(seed, 15)).findIndex((offer) => offer.enchantment.id === id)
-    if (slot !== -1) return { seed, slot }
+    for (const item of items) {
+      const offers = Result.getOrThrow(enchantingTableOffers({
+        seed, item: { item, durability: null, enchantments: [] }, multiplayer: false,
+      }))
+      for (const [slot, offer] of offers.entries()) {
+        if (offer?.enchantments.some((enchantment) => enchantment.id === id) === true) {
+          return { seed, slot, item, applied: appliedEnchantmentsText(offer) }
+        }
+      }
+    }
   }
   return undefined
 }
@@ -340,13 +351,12 @@ const offerOf = (id: string): { readonly seed: number; readonly slot: number } |
 for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
   const id = String(rule.id)
   test(`t2/G-07 enchants with ${id} at the table`, { tag: '@catalog:t2/G-07' }, async ({ page }) => {
-    const found = offerOf(id)
+    expect(rule.applicableItems[0], `the game has no item ${id} goes on`).toBeDefined()
+    const found = offerOf(id, rule.applicableItems)
     const tableRule = Object.entries(VANILLA_ENCHANTMENT_TABLE_RULES).find(([name]) => name === id)
     test.skip(found === undefined && tableRule?.[1].treasureOnly === true, 'not checked: a treasure enchantment the table never offers')
     expect(found, `the table never offers ${id}`).toBeDefined()
-    const item = rule.applicableItems[0]
-    expect(item, `the game has no item ${id} goes on`).toBeDefined()
-    await openSave(page, [{ item: item!, count: 1 }, { item: 'lapis_lazuli', count: 3 }], {
+    await openSave(page, [{ item: found!.item, count: 1 }, { item: 'lapis_lazuli', count: 3 }], {
       blocks: [
         [8, 199, 8, Option.getOrThrow(blockIdOf('stone'))],
         [TABLE.x, TABLE.y, TABLE.z, Option.getOrThrow(blockIdOf('enchanting_table'))],
@@ -366,7 +376,7 @@ for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
     const offer = page.locator(`[data-mx-ui="enchanting-screen-offer"][data-operation-target="offer-${String(found!.slot + 1)}"]`)
     await expect(offer).toBeEnabled()
     await offer.click()
-    await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', `Applied ${id}`)
+    await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', found!.applied)
     // The result line is written from the computed item, so it shows even if the item was never stored.
     await expect.poll(async () => {
       const { itemMetadata } = await callQa<Snapshot>(page, 'gameplay.snapshot')

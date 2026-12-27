@@ -20,7 +20,7 @@ import {
   type SaveDecodeError,
   type SaveFormat,
   type StorageError,
-  type StoragePort,
+  StoragePort,
 } from '@nerima-games/mc-save'
 import { Effect, Option, Result, Schema } from 'effect'
 
@@ -36,6 +36,13 @@ export type RecipePackRejected = {
 }
 
 const rejected = (reason: string): RecipePackRejected => ({ _tag: 'RecipePackRejected', reason })
+
+export type InstalledRecipePack = {
+  readonly name: string
+  readonly recipes: number
+}
+
+type AcceptedPack = InstalledRecipePack & { readonly table: RecipeTable }
 
 type ItemSet = ReadonlySet<ItemType>
 
@@ -102,13 +109,7 @@ const recipesOverlap = (left: RecipeFootprint, right: RecipeFootprint): boolean 
     })
 }
 
-/**
- * The crafting table a session uses with `document` installed, or why the whole
- * document is refused. The document is mc-kernel's data-pack layer: `pack`,
- * `format`, `priority` and `entries`. A recipe takes the place of a built-in one
- * with the same id when the priority of the pack is above 0.
- */
-export const recipeTableWithPack = (document: unknown): Result.Result<RecipeTable, RecipePackRejected> =>
+const acceptPack = (document: unknown): Result.Result<AcceptedPack, RecipePackRejected> =>
   Result.gen(function* () {
     const decoded = yield* Result.mapError(recipeDataPackLayerFromUnknown(document), (failure) =>
       rejected(failure._tag === 'RecipeItemFailure' ? 'A recipe result is not a valid item stack.' : failure.message))
@@ -141,8 +142,17 @@ export const recipeTableWithPack = (document: unknown): Result.Result<RecipeTabl
         return yield* Result.fail(rejected(`${added.id} and ${other.id} can be made from the same ingredients.`))
       }
     }
-    return table
+    return { name: pack.pack, recipes: pack.entries.length, table }
   })
+
+/**
+ * The crafting table a session uses with `document` installed, or why the whole
+ * document is refused. The document is mc-kernel's data-pack layer: `pack`,
+ * `format`, `priority` and `entries`. A recipe takes the place of a built-in one
+ * with the same id when the priority of the pack is above 0.
+ */
+export const recipeTableWithPack = (document: unknown): Result.Result<RecipeTable, RecipePackRejected> =>
+  Result.map(acceptPack(document), ({ table }) => table)
 
 const parseJson = (text: string): Result.Result<unknown, RecipePackRejected> =>
   Result.try({ try: (): unknown => JSON.parse(text), catch: () => rejected('The file is not JSON.') })
@@ -159,15 +169,38 @@ const RECIPE_PACK_FORMAT: SaveFormat<unknown, unknown> = Result.getOrThrowWith(
  */
 export const installRecipePack = (
   file: Pick<Blob, 'size' | 'text'>,
-): Effect.Effect<void, RecipePackRejected | StorageError | SaveDecodeError, StoragePort> => Effect.gen(function* () {
+): Effect.Effect<InstalledRecipePack, RecipePackRejected | StorageError | SaveDecodeError, StoragePort> => Effect.gen(function* () {
   if (file.size > MAX_RECIPE_PACK_BYTES) {
     return yield* Effect.fail(rejected(`The file is larger than ${String(MAX_RECIPE_PACK_BYTES)} bytes.`))
   }
   const text = yield* Effect.tryPromise({ try: () => file.text(), catch: () => rejected('The file could not be read.') })
   const document = yield* Effect.fromResult(parseJson(text))
-  yield* Effect.fromResult(recipeTableWithPack(document))
+  const { name, recipes } = yield* Effect.fromResult(acceptPack(document))
   yield* saveTo(RECIPE_PACK_FORMAT, RECIPE_PACK_KEY, document)
+  return { name, recipes }
 })
+
+const readAcceptedPack: Effect.Effect<
+  Option.Option<AcceptedPack>,
+  RecipePackRejected | StorageError | SaveDecodeError,
+  StoragePort
+> = loadFrom(RECIPE_PACK_FORMAT, RECIPE_PACK_KEY).pipe(Effect.flatMap(Option.match({
+  onNone: () => Effect.succeed(Option.none<AcceptedPack>()),
+  onSome: (document) => Effect.map(Effect.fromResult(acceptPack(document)), Option.some),
+})))
+
+/** The pack on this device. It fails for a pack that sessions leave out. */
+export const readInstalledRecipePack: Effect.Effect<
+  Option.Option<InstalledRecipePack>,
+  RecipePackRejected | StorageError | SaveDecodeError,
+  StoragePort
+> = Effect.map(readAcceptedPack, Option.map(({ name, recipes }) => ({ name, recipes })))
+
+export const removeRecipePack: Effect.Effect<void, StorageError, StoragePort> =
+  Effect.flatMap(StoragePort, (storage) => storage.remove(RECIPE_PACK_KEY))
+
+export const recipePackFailureText = (failure: RecipePackRejected | StorageError | SaveDecodeError): string =>
+  failure._tag === 'RecipePackRejected' ? failure.reason : 'It could not be read from this device.'
 
 export type SessionRecipes = {
   readonly table: RecipeTable
@@ -180,18 +213,13 @@ export const loadSessionRecipes = (
   { multiplayer }: { readonly multiplayer: boolean },
 ): Effect.Effect<SessionRecipes, never, StoragePort> => multiplayer
   ? Effect.succeed({ table: VANILLA_CRAFTING_RECIPES, notice: Option.none() })
-  : loadFrom(RECIPE_PACK_FORMAT, RECIPE_PACK_KEY).pipe(
-      Effect.flatMap(Option.match({
-        onNone: () => Effect.succeed<RecipeTable>(VANILLA_CRAFTING_RECIPES),
-        onSome: (document) => Effect.fromResult(recipeTableWithPack(document)),
-      })),
-      Effect.match({
-        onSuccess: (table): SessionRecipes => ({ table, notice: Option.none() }),
-        onFailure: (failure): SessionRecipes => ({
-          table: VANILLA_CRAFTING_RECIPES,
-          notice: Option.some(`The recipe pack was not used. ${
-            failure._tag === 'RecipePackRejected' ? failure.reason : 'It could not be read from this device.'
-          }`),
-        }),
+  : readAcceptedPack.pipe(Effect.match({
+      onSuccess: (pack): SessionRecipes => ({
+        table: Option.match(pack, { onNone: () => VANILLA_CRAFTING_RECIPES, onSome: ({ table }) => table }),
+        notice: Option.none(),
       }),
-    )
+      onFailure: (failure): SessionRecipes => ({
+        table: VANILLA_CRAFTING_RECIPES,
+        notice: Option.some(`The recipe pack was not used. ${recipePackFailureText(failure)}`),
+      }),
+    }))

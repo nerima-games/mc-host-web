@@ -143,6 +143,8 @@ export type Stage = {
   readonly url: string
   /** The sender whose messages are under test. */
   readonly alice: Client
+  /** Brings one more player in, who stays until the stage ends. */
+  readonly join: (player: string) => Promise<Client>
   /** A second player in the same world, observing. */
   readonly bob: Client
 }
@@ -217,11 +219,15 @@ export const withServer = async (run: (server: { readonly url: string }) => Prom
 export const onStage = (run: (stage: Stage) => Promise<void>, state?: ServerState): Promise<void> => withServer(async ({ url }) => {
   const clients: Client[] = []
   try {
-    clients.push(await Client.joined(url, 'alice'))
-    clients.push(await Client.joined(url, 'bob'))
-    const [alice, bob] = clients as [Client, Client]
+    const join = async (player: string): Promise<Client> => {
+      const client = await Client.joined(url, player)
+      clients.push(client)
+      return client
+    }
+    const alice = await join('alice')
+    const bob = await join('bob')
     await alice.barrier()
-    await run({ url, alice, bob })
+    await run({ url, alice, bob, join })
   } finally {
     for (const client of clients) client.close()
   }

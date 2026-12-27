@@ -25,7 +25,7 @@ test('fall death shows its cause and coordinates and the player recovers their i
     const diedAt = Date.now()
     const cause = page.locator('#hud-root [data-mx-ui="death-cause"]')
     await expect(cause).toBeVisible()
-    await expect(cause).toContainText('落下')
+    await expect(cause).toHaveText('高いところから落ちました（30ブロック）')
     await expect(page.locator('#hud-root [data-mx-ui="death-coordinates"]')).toBeVisible()
     await page.getByRole('button', { name: 'リスポーン' }).click()
     await expect.poll(isDead, { message: 'the player must respawn' }).toBe(false)

@@ -92,7 +92,7 @@ export type PlayerUiRuntimeHarness = {
     readonly writeBlocks: Mock<HarnessContext['writeBlocks']>
   }
   readonly addPlayerStack: (slot: number, item: Parameters<typeof itemStack>[0], count: number) => void
-  readonly makeSlot: (region: 'hotbar' | 'main' | 'crafting-grid', index: number) => FakeElement
+  readonly makeSlot: (region: 'hotbar' | 'main' | 'crafting-grid' | 'armour' | 'offhand', index: number) => FakeElement
   readonly makeChestSlot: (region: 'chest' | 'player', slot: number) => FakeElement
   readonly makeFurnaceSlot: (slot: 'input' | 'fuel' | 'output') => FakeElement
   readonly makeCraftingOutput: () => FakeElement
@@ -309,8 +309,13 @@ export const createPlayerUiRuntimeHarness = (
     recipeTable: VANILLA_CRAFTING_RECIPES,
     worldInventory: {} as InventoryServiceApi,
     get inventoryStorageSnapshot() { return Effect.sync(() => state.storage) },
+    updatePlayerStorage: (change) => {
+      state.storage = change(state.storage)
+      return Result.succeed(undefined)
+    },
     getPlayerDimension: () => Effect.succeed('overworld'),
     restorePlayerForDimension: () => Effect.succeed(undefined),
+    respawnFeetPosition: () => Result.succeed(position(PositionAxis(0), PositionAxis(64), PositionAxis(0))),
     notify: () => {},
     getOrCreateDimensionChunkContext: (() => ({})) as unknown as HarnessContext['getOrCreateDimensionChunkContext'],
     getPlayerPose: () => Effect.succeed({
@@ -333,6 +338,7 @@ export const createPlayerUiRuntimeHarness = (
     getEndPortalComplete: () => false,
     setEndPortalComplete: vi.fn(),
     getExitPortalMaterialized: () => false,
+    drainEndPortalTravels: () => Effect.succeed([]),
     getEyeOfEnderRuntimeState: () => ({ nextId: 0, eyes: [] }),
     setEyeOfEnderRuntimeState: vi.fn(),
     getNextEyeOfEnderBreaks: () => undefined,
@@ -341,7 +347,6 @@ export const createPlayerUiRuntimeHarness = (
     alignActiveDimension: vi.fn(),
     queueEndAudio: vi.fn(),
     customNames: new Map(),
-    enchantedItems: new Map(),
     audio: { play: vi.fn() },
     getMultiplayer: () => state.multiplayer,
     getPlayerHealthPoints: () => 20,
@@ -410,7 +415,7 @@ export const createPlayerUiRuntimeHarness = (
     getFurnaceStatus: () => state.furnaceStatus,
     getInventoryFocus: () => ({ kind: 'slot', region: 'hotbar', index: 0 }),
     getActiveChestContainer: () => state.activeChestContainer,
-    transferContainerItem: () => Effect.succeed({ _tag: 'ContainerNotFound' }),
+    transferContainerItem: () => ({ _tag: 'ContainerNotFound' }),
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     sameItemMetadata: () => true,
     copyItemMetadata: vi.fn(),
@@ -454,7 +459,7 @@ export const createPlayerUiRuntimeHarness = (
     inventory[slot] = Result.getOrThrow(itemStack(item, count))
     state.storage = { ...state.storage, inventory: { ...state.storage.inventory, slots: inventory } }
   }
-  const makeSlot = (region: 'hotbar' | 'main' | 'crafting-grid', index: number): FakeElement => {
+  const makeSlot = (region: 'hotbar' | 'main' | 'crafting-grid' | 'armour' | 'offhand', index: number): FakeElement => {
     const group = new FakeElement()
     group.setAttribute('data-region', region)
     inventoryParent.append(group)

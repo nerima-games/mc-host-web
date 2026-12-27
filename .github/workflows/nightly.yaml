@@ -75,6 +75,8 @@ jobs:
     strategy:
       # A failing shard must not cancel the others, or its results are lost.
       fail-fast: false
+      # Leaves runners of the organisation free for the CI of pull requests.
+      max-parallel: 10
       # One shard per S group, `t1-*` for the lanes under exec/t1, and `other`
       # for every remaining spec. S02a alone outlasts one job, so its tests are
       # dealt across several; the T1 lanes are dealt across several by file.
@@ -120,6 +122,18 @@ jobs:
           - shard: s03a-2
             specs: "catalog/exec/s03a"
             options: "--fully-parallel --shard=2/2"
+          - shard: s03b-1
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=1/4"
+          - shard: s03b-2
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=2/4"
+          - shard: s03b-3
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=3/4"
+          - shard: s03b-4
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=4/4"
           - shard: s04-1
             specs: "catalog/exec/s04"
             options: "--fully-parallel --shard=1/2"
@@ -151,7 +165,7 @@ jobs:
             specs: "catalog/exec/s05b"
             options: "--fully-parallel --shard=6/6"
           - shard: s01-s08
-            specs: "catalog/exec/s0(?!2[abcd]|3a|4|5[ab])[1-8]"
+            specs: "catalog/exec/s0(?!2[abcd]|3[ab]|4|5[ab])[1-8]"
             options: ""
           - shard: s09-s11
             specs: "catalog/exec/s(09|10|11)"
@@ -163,8 +177,24 @@ jobs:
             specs: "catalog/exec/s12-m04"
             options: "--fully-parallel --shard=2/2"
           - shard: s12-s17
-            specs: "catalog/exec/s1(?!2-m04)[2-7]"
+            specs: "catalog/exec/s1(?!2-m04|5-existing)[2-7]"
             options: ""
+            browsers: "firefox webkit"
+          - shard: s15-e2e-1
+            specs: "catalog/exec/s15-existing"
+            options: "--fully-parallel --shard=1/4"
+            browsers: "firefox webkit"
+          - shard: s15-e2e-2
+            specs: "catalog/exec/s15-existing"
+            options: "--fully-parallel --shard=2/4"
+            browsers: "firefox webkit"
+          - shard: s15-e2e-3
+            specs: "catalog/exec/s15-existing"
+            options: "--fully-parallel --shard=3/4"
+            browsers: "firefox webkit"
+          - shard: s15-e2e-4
+            specs: "catalog/exec/s15-existing"
+            options: "--fully-parallel --shard=4/4"
             browsers: "firefox webkit"
           - shard: t1-1
             specs: "catalog/exec/t1/"
@@ -204,7 +234,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The S15 spec launches Firefox and WebKit itself; no other shard needs them.
+      # Only the S15 specs launch Firefox and WebKit.
       - name: Install browsers
         env:
           BROWSERS: chromium ${{ matrix.browsers }}
@@ -212,6 +242,15 @@ jobs:
         run: |
           read -ra browsers <<< "$BROWSERS"
           pnpm exec playwright install --with-deps "${browsers[@]}"
+
+      # The audio tests fail in Firefox without a sound output, and the runner has none.
+      - name: Add a silent audio output
+        if: matrix.browsers != ''
+        run: |
+          sudo apt-get install --yes pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
 
       # A job with no spec yet is a valid, empty run.
       - name: Run catalog tests
@@ -321,7 +360,8 @@ jobs:
         shell: bash
         run: |
           scenes="$(node -e 'const s = require("./test-results/recording-scenes.json"); if (!Array.isArray(s) || s.length === 0 || !s.every(x => typeof x === "number" && Number.isFinite(x) && x >= 0)) process.exit(1); process.stdout.write(s.join(","))')"
-          pnpm exec mc-audio-analyze test-results/recording.webm --scenes "$scenes" > test-results/recording-analysis.json
+          tracks="$(node -e 'const t = require("./test-results/recording-scene-tracks.json"); if (!Array.isArray(t) || t.length < 2 || !t.every(x => typeof x === "string" && /^[a-z]+$/u.test(x))) process.exit(1); process.stdout.write(t.join(","))')"
+          pnpm exec mc-audio-analyze test-results/recording.webm --scenes "$scenes" --scene-tracks "$tracks" > test-results/recording-analysis.json
       - name: Upload recording results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -367,7 +407,7 @@ jobs:
           reports=(
             reports/nightly-report-nightly/nightly.json
           )
-          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s02b-1 s02b-2 s02c-1 s02c-2 s02d s03a-1 s03a-2 s04-1 s04-2 s05a-1 s05a-2 s05b-1 s05b-2 s05b-3 s05b-4 s05b-5 s05b-6 s01-s08 s09-s11 s12-m04-1 s12-m04-2 s12-s17 t1-1 t1-2 t1-3 t1-4 other; do
+          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s02b-1 s02b-2 s02c-1 s02c-2 s02d s03a-1 s03a-2 s03b-1 s03b-2 s03b-3 s03b-4 s04-1 s04-2 s05a-1 s05a-2 s05b-1 s05b-2 s05b-3 s05b-4 s05b-5 s05b-6 s01-s08 s09-s11 s12-m04-1 s12-m04-2 s12-s17 s15-e2e-1 s15-e2e-2 s15-e2e-3 s15-e2e-4 t1-1 t1-2 t1-3 t1-4 other; do
             reports+=("reports/nightly-report-catalog-${shard}/catalog.json")
           done
           for shard in 1 2 3 4; do

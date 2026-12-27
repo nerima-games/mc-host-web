@@ -17,6 +17,7 @@ type GameplaySnapshot = {
     readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null>
   }
   readonly entities: ReadonlyArray<{ readonly kind: string; readonly behaviour: unknown }>
+  readonly renderedEntities: ReadonlyArray<{ readonly kind: string }>
   readonly brewing: {
     readonly fuelCharges: number
     readonly bottles: ReadonlyArray<{ readonly item: string; readonly count: number } | null>
@@ -180,6 +181,8 @@ test.describe('brewing, effects, and experience', () => {
       .filter(({ kind }) => kind !== 'dropped_item').length).toBe(0)
     await expect.poll(async () => (await snapshot(page)).vitals.totalExperience)
       .toBeGreaterThan(experienceBefore)
+    await expect.poll(async () => (await snapshot(page)).renderedEntities
+      .filter(({ kind }) => kind === 'experience_orb').length).toBe(0)
     const awardedExperience = (await snapshot(page)).vitals.totalExperience
     await expect(page.locator('[data-mx-ui="experience-fill"]')).not.toHaveCSS('width', '0px')
 

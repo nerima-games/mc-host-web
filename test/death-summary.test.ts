@@ -31,14 +31,16 @@ describe('death screen fields', () => {
 
   it('reaches the HUD only while the player is dead', () => {
     const present = (healthPoints: number) => hostHudPresentation({
+      dimension: 'overworld',
       time: { ticks: 0, dayLengthTicks: 24_000 },
       feetPosition: { x: 0, y: 64, z: 0 },
       effects: [],
       vitals: { healthPoints, lastDamageCause: undefined },
-      death: at(10),
+      death: { ...at(10), deathMob: 'zombie' },
     })
-    expect(present(0)).toMatchObject({ respawnDelaySecs: 1, deathDrops: { items: 66, kinds: 2 }, deathMarker: true })
+    expect(present(0)).toMatchObject({ respawnDelaySecs: 1, deathDrops: { items: 66, kinds: 2 }, deathMarker: true, deathMob: 'zombie' })
     expect(present(20).respawnDelaySecs).toBeUndefined()
     expect(present(20).deathDrops).toBeUndefined()
+    expect(present(20).deathMob).toBeUndefined()
   })
 })

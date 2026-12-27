@@ -118,6 +118,13 @@ describe('world list items', () => {
     expect(unrecorded?.description).toBe('Survival · Normal')
     expect(unrecorded).not.toHaveProperty('lastPlayed')
   })
+
+  it('names the world the title continues, its mode and its last visit', async () => {
+    const [, closed, unrecorded] = await listAfter()
+    expect(closed?.continueText).toBe('closed · Survival · Played 2 hours ago')
+    expect(unrecorded).not.toHaveProperty('continueText')
+  })
+
   it('gives no play time for a world saved before it was first recorded', async () => {
     const run = withStorage()
     await run(openWorldRecord({ sessionId: 'older', metadata, savedBefore: true, now: HOUR }))

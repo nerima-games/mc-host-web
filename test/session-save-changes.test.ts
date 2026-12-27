@@ -212,7 +212,7 @@ describe('saving only the changed chunks', () => {
     it.effect(`writes one live chunk for one change in a world opened from format ${String(version)}`, () =>
       Effect.gen(function* () {
         const storage = yield* makeRecordingStorage
-        const state: SessionState = { ...sessionState(1), redstone: { levers: [] }, portals: [] }
+        const state: SessionState = { ...sessionState(1), redstone: { levers: [], outputs: [] }, portals: [] }
         yield* saveAll(storage.service, 'r1', [1, 2, 3], state)
         const headKey = sessionHeadKey(SESSION)
         const { payload } = Option.getOrThrow(yield* storage.records.get(headKey))

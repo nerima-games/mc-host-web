@@ -76,6 +76,8 @@ export type H5bPostFrameContext = {
   readonly state: {
     readonly blockBreakCounters: MutableState<import('../mining-completion').BlockBreakCounters>
     readonly environmentalContactDamageState: MutableState<import('@nerima-games/mx-gameplay').EnvironmentalContactDamageState>
+    readonly voidDamageState: MutableState<import('@nerima-games/mx-gameplay').VoidDamageState>
+    readonly suffocationDamageState: MutableState<import('@nerima-games/mx-gameplay').SuffocationDamageState>
     readonly witherRuntimeState: MutableState<ReturnType<typeof import('@nerima-games/mc-server/shared').restoreWitherRuntime>>
     readonly projectileRuntimeState: MutableState<ReturnType<typeof import('../projectile-runtime').initialProjectileRuntimeState>>
     readonly eyeOfEnderRuntimeState: MutableState<ReturnType<typeof import('../eye-of-ender-runtime').initialEyeOfEnderRuntimeState>>
@@ -86,6 +88,8 @@ export type H5bPostFrameContext = {
     readonly nextMeleeAttackRequestId: MutableState<number>
     /** Monotonic seconds at which the last melee swing landed on a mob, for the crosshair hit pulse. */
     readonly lastMeleeHitAtSecs: MutableState<number | undefined>
+    /** Names the mob hit or fall of this frame in single player, and keeps that of the last frame alive while dead. */
+    readonly lastDamageDetail: MutableState<import('../death-summary').DeathDetail>
     readonly miningProgress: MutableState<import('@nerima-games/mx-gameplay').MiningProgressState | null>
     readonly primaryAttackGestureConsumed: MutableState<boolean>
     readonly activeChestId: MutableState<string | undefined>
@@ -100,22 +104,23 @@ export type H5bPostFrameContext = {
     readonly amount: number
   }) => void
   readonly multiplayerEntities: ReadonlyMap<string, import('@nerima-games/mx-multiplayer').AuthoritativeEntityState>
+  readonly pickupRetryTicks: ReadonlyMap<string, number>
   readonly dimensionContexts: Map<import('../session-persistence').SessionState['dimension'], import('../chunk-streaming').DimensionChunkContext>
   readonly pendingBlockBreakConfirmations: Array<{
     readonly dimension: import('../session-persistence').SessionState['dimension']
     readonly position: import('../session-persistence').SessionPosition
     readonly blockId: number
-    readonly slotsBefore: import('../mining-completion').CountedSlots
   }>
   readonly pendingMiningToolDamage: Array<{
     readonly dimension: import('../session-persistence').SessionState['dimension']
     readonly position: import('../session-persistence').SessionPosition
     readonly blockId: number
     readonly slotIndex: number
-    readonly item: 'wooden_pickaxe' | 'stone_pickaxe' | 'iron_pickaxe' | 'diamond_pickaxe'
+    readonly item: import('@nerima-games/mc-sim').ItemStack['item']
+    /** Durability points the block costs before Unbreaking. */
+    readonly wear: number
   }>
   readonly customNames: Map<string, string>
-  readonly enchantedItems: Map<string, import('@nerima-games/mx-gameplay').EnchantedItem>
   readonly containerMetadataKey: (containerId: string, slot: number) => string
   readonly deleteContainerMetadata: (containerId: string) => void
   readonly containerIdAt: (dimension: import('../session-persistence').SessionState['dimension'], position: import('../session-persistence').SessionPosition) => string
@@ -134,6 +139,7 @@ export type H5bPostFrameContext = {
   readonly renderTradeUi: () => void
   readonly enqueueMultiplayerPlayerMove: (nowSecs: MonotonicTimeSecs) => void
   readonly sendEntityCommand: import('../multiplayer-client').MultiplayerClientApi['sendEntityCommand']
+  readonly sendItemThrow: import('../multiplayer-client').MultiplayerClientApi['sendItemThrow']
   readonly applyPortalTravels: () => Effect.Effect<void,
     | import('@nerima-games/mc-sim').PlayerServiceInputError
     | import('../owner-backed-services').OwnerBackedPlayerWriteError
@@ -145,6 +151,7 @@ export type H5bPostFrameContext = {
     | import('@nerima-games/mc-kernel').WorldWriteInvalidBatch
     | import('../structure-markers').StructureChunkLoadFailure
   >
+  readonly applyEndPortalTravels: () => Effect.Effect<void, import('../player-ui-runtime').EndArrivalFailure>
   readonly applyPlayerDamage: (
     damage: Parameters<H5aTickContext['world']['vitals']['damage']>[0],
     minimumHealthPoints?: import('@nerima-games/mc-kernel').EntityHealthPoints,
@@ -168,6 +175,9 @@ export type H5bPostFrameContext = {
   readonly environmentalContactsForPose: (
     pose: Readonly<{ readonly feetPosition: Readonly<{ readonly x: number; readonly y: number; readonly z: number }> }>,
   ) => ReadonlyArray<import('@nerima-games/mx-gameplay').EnvironmentalContact>
+  readonly eyeBlocksForPose: (
+    pose: Readonly<{ readonly feetPosition: Readonly<{ readonly x: number; readonly y: number; readonly z: number }> }>,
+  ) => ReadonlyArray<import('@nerima-games/mc-kernel').BlockId>
   readonly isGameplayBlockSolid: ReturnType<typeof import('@nerima-games/mx-gameplay').solidityFromStore>
   readonly applyWorldExplosion: (
     center: Readonly<{ readonly x: number; readonly y: number; readonly z: number }>,
@@ -177,6 +187,8 @@ export type H5bPostFrameContext = {
   ) => Result.Result<void, WorldExplosionFailure>
   readonly resetBowUse: () => void
   readonly projectileHud: Pick<HTMLElement, 'textContent' | 'hidden'>
+  readonly takeHoveredItem: import('../player-ui-runtime').PlayerUiRuntime['takeHoveredItem']
+  readonly takeOverflow: import('../player-ui-runtime').PlayerUiRuntime['takeOverflow']
   readonly projectedInventoryEnchantedItem: (slotIndex: number) => import('@nerima-games/mx-gameplay').EnchantedItem | null
   readonly durabilityWearWithEnchantments: typeof import('@nerima-games/mx-gameplay').durabilityWearWithEnchantments
   readonly witherRevision: () => number
@@ -219,6 +231,8 @@ export type H5bPostFrameContext = {
       },
     ) => void
   }
+  readonly vehicleList: () => ReadonlyArray<import('@nerima-games/mc-sim').Vehicle>
+  readonly vehicleService: Pick<EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeVehicleService>>, 'despawn'>
   readonly spawnDroppedItems: typeof import('@nerima-games/mx-gameplay').spawnDroppedItems
 }
 

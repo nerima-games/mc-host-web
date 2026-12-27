@@ -10,13 +10,19 @@ const metadata = { name: 'World', mode: 'survival', difficulty: 'normal' } as co
 const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.runSync(makeInMemoryStorage)) => {
   const storage = Context.make(StoragePort, port)
   const remaining = [...times]
+  const page = new EventTarget()
+  const reload = vi.fn()
+  const releaseWorld = vi.fn()
   const visit = createHostWorldVisit({
-    window: { addEventListener: vi.fn(), navigator: {} as Navigator },
+    window: { addEventListener: page.addEventListener.bind(page), location: { reload } as unknown as Location },
     sessionId: 'a',
+    releaseWorld,
     now: () => remaining.shift() ?? 0,
   })
   const read = () => Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('a')), storage))
-  return { visit, storage, read }
+  const emit = (type: 'pagehide' | 'pageshow', persisted: boolean) =>
+    page.dispatchEvent(Object.assign(new Event(type), { persisted }))
+  return { visit, storage, read, emit, reload, releaseWorld }
 }
 
 describe('host world visit', () => {
@@ -85,10 +91,78 @@ describe('host world visit', () => {
     error.mockRestore()
   })
 
+  it('records a new world at its first save, before play starts', async () => {
+    const { visit, storage, read } = makeVisit([1_000])
+    visit.create({ metadata: () => metadata, storage })
+    visit.saved()
+    await vi.waitFor(async () => {
+      expect(Option.getOrThrow(await read())).toMatchObject({
+        createdAt: 1_000, lastPlayedAt: 1_000, playTimeMs: 0, teardownComplete: true,
+      })
+    })
+  })
+
+  it('counts play time from zero for a world left before it was first played', async () => {
+    const port = Effect.runSync(makeInMemoryStorage)
+    const first = makeVisit([1_000], port)
+    first.visit.create({ metadata: () => metadata, storage: first.storage })
+    first.visit.saved()
+    await vi.waitFor(async () => expect(Option.isSome(await first.read())).toBe(true))
+
+    const second = makeVisit([5_000, 8_000], port)
+    second.visit.begin({ metadata, savedBefore: true, storage: second.storage })
+    await second.visit.finish()
+    expect(Option.getOrThrow(await second.read())).toMatchObject({ createdAt: 1_000, playTimeMs: 3_000 })
+  })
+
+  it('records a new world at a later save when the first record could not be written', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const port = Effect.runSync(makeInMemoryStorage)
+    let denied = true
+    const flaky = new Proxy(port, {
+      get: (target, key) => {
+        if (denied) throw new Error('storage denied')
+        return Reflect.get(target, key)
+      },
+    })
+    const { visit, storage } = makeVisit([1_000, 2_000], flaky)
+    visit.create({ metadata: () => metadata, storage })
+    visit.saved()
+    await vi.waitFor(() => expect(error).toHaveBeenCalled())
+    denied = false
+    visit.saved()
+    await vi.waitFor(async () => {
+      expect(Option.getOrThrow(await makeVisit([], port).read()).createdAt).toBe(2_000)
+    })
+    error.mockRestore()
+  })
+
+  it('records nothing for a saved world the player never entered', async () => {
+    const { visit, read } = makeVisit([1_000])
+    visit.saved()
+    await visit.finish()
+    expect(Option.isNone(await read())).toBe(true)
+  })
+
   it('records nothing for a world the player never entered', async () => {
     const { visit, read } = makeVisit([1_000])
     await visit.finish()
     expect(Option.isNone(await read())).toBe(true)
+  })
+
+  it('gives the world up with the page, and enters it anew when the browser brings the page back', () => {
+    const { visit, emit, reload, releaseWorld } = makeVisit([])
+    emit('pageshow', false)
+    expect(reload).not.toHaveBeenCalled()
+    expect(releaseWorld).not.toHaveBeenCalled()
+
+    emit('pagehide', true)
+    expect(releaseWorld).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(false)
+
+    emit('pageshow', true)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(true)
   })
 
   it('lets the player leave when the record cannot be written', async () => {

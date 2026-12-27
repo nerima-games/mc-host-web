@@ -11,7 +11,7 @@ import {
 } from '@nerima-games/mc-audio'
 import { Effect } from 'effect'
 
-import { makeWeatherAudioPort, withBundledRainSample } from '../apps/web/entrypoints/host-weather-audio'
+import { makeWeatherAudioPort, withBundledAmbientSamples } from '../apps/web/entrypoints/host-weather-audio'
 
 // Without `ready` the fake answers synchronously, as the backend does for a
 // tone that needs no sample load.
@@ -119,10 +119,10 @@ describe('makeWeatherAudioPort', () => {
   })
 })
 
-describe('withBundledRainSample', () => {
-  it('points rainAmbient at the recording shipped by mc-audio', () => {
-    const source = withBundledRainSample(new Map()).get(AudioSampleId('rainAmbient'))
+describe('withBundledAmbientSamples', () => {
+  it.each(['rainAmbient', 'caveAmbient'])('points %s at the recording shipped by mc-audio', (cue) => {
+    const source = withBundledAmbientSamples(new Map()).get(AudioSampleId(cue))
 
-    expect(source).toMatchObject({ kind: 'url', url: expect.stringContaining('rainAmbient') })
+    expect(source).toMatchObject({ kind: 'url', url: expect.stringContaining(cue) })
   })
 })

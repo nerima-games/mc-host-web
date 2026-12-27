@@ -9,10 +9,14 @@ import { observeTeleport, readCatalog, readPlayer, readReadiness, readStart, rea
 import { inspectSavedWorld } from '../apps/web/entrypoints/inspect-saved-session'
 import { pauseAndReadExpectation, readStoredRecords, saveAndQuit } from '../perf/saved-world'
 import { E2E_SESSION_ID, startGameSession } from './helpers/session'
+import { supplyWebKitMovement } from './helpers/webkit-movement'
 import { E2E_PERF_DEBUG_BASE_URL } from '../playwright.config'
 
-// Pointer lock needs the full Chromium, as in the real-input project.
-test.use({ baseURL: E2E_PERF_DEBUG_BASE_URL, channel: 'chromium' })
+// In Chromium, pointer lock needs the full browser, as in the real-input project. The other engines have no such channel.
+test.use({
+  baseURL: E2E_PERF_DEBUG_BASE_URL,
+  channel: [async ({ browserName }, use) => { await use(browserName === 'chromium' ? 'chromium' : undefined) }, { scope: 'worker' }],
+})
 
 test('performance QA reads heap and completes a relative teleport', async ({ page }) => {
   await startGameSession(page)
@@ -36,7 +40,8 @@ test('performance QA reads heap and completes a relative teleport', async ({ pag
 })
 
 test.describe('performance observations', () => {
-  test('reads a ready ring, real input and a teleport, and rejects synthetic input', async ({ page }) => {
+  test('reads a ready ring, real input and a teleport, and rejects synthetic input', async ({ page, browserName }) => {
+    await supplyWebKitMovement(page, browserName)
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
     const canvas = page.locator('#game-canvas')

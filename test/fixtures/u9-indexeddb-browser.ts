@@ -20,7 +20,7 @@ export const exerciseIndexedDb = async (): Promise<{ mapId: number | undefined; 
       seed: 1, dimension: 'overworld', player: yield* world.player.pose,
       storage: { ...inventory, inventory: { slots } }, containerStorage: yield* world.inventory.containerStorageSnapshot,
       vitals: yield* world.vitals.snapshot, time: { ticks: 42, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
-      redstone: { levers: [] }, furnaces: [], portals: [], crops: yield* Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] }),
+      redstone: { levers: [], outputs: [] }, furnaces: [], portals: [], crops: yield* Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] }),
       entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
       statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE, maps,
       worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: position(PositionAxis(2), PositionAxis(70), PositionAxis(3)) },

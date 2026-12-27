@@ -22,7 +22,7 @@ import {
   type StorageError,
   type StoragePort,
 } from '@nerima-games/mc-save'
-import { RenderDistanceChunks } from '@nerima-games/mc-kernel'
+import { DEFAULT_SETTINGS, FieldOfViewDegrees, RenderDistanceChunks } from '@nerima-games/mc-kernel'
 import { decodeSettings } from '@nerima-games/mc-sim'
 import { Effect, Option, Result, Schema } from 'effect'
 
@@ -51,6 +51,10 @@ export type PlayerSettingsV1 = {
   /** Left out until the player chooses one; the host then picks by renderer. */
   readonly graphicsQuality?: QualityPreset
   readonly adaptiveQuality: boolean
+  /** Vertical, before a held tool magnifies the view. */
+  readonly fovDegrees: number
+  /** Reduced motion stops the sway whatever this says. */
+  readonly viewBobbing: boolean
 }
 
 // AudioVolume accepts every finite number in [0, 1] and 1 is inside it, so a
@@ -74,6 +78,8 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettingsV1 = {
   colorVisionCorrection: 'off',
   showFps: false,
   adaptiveQuality: true,
+  fovDegrees: DEFAULT_SETTINGS.fovDegrees,
+  viewBobbing: true,
 }
 
 export type PlayerBindingRejected = {
@@ -139,6 +145,10 @@ const PlayerSettingsFieldsSchema = Schema.Struct({
   showFps: Schema.Boolean,
   graphicsQuality: Schema.optionalKey(Schema.Literals(['low', 'medium', 'high', 'ultra'])),
   adaptiveQuality: Schema.Boolean,
+  fovDegrees: Schema.Number.check(Schema.makeFilter((value) =>
+    Result.isSuccess(FieldOfViewDegrees.result(value)) || 'Invalid field of view',
+  )),
+  viewBobbing: Schema.Boolean,
 })
 
 // mc-sim owns the ranges of the settings it shares with the host, so the raw
@@ -182,7 +192,8 @@ const fillOmitted = (
 const migrateFromV1 = (record: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
   const bindings = record['bindings']
   const { language: _language, uiScale: _uiScale, reducedMotion: _reducedMotion,
-    colorVisionCorrection: _colorVisionCorrection, showFps: _showFps, adaptiveQuality: _adaptiveQuality, ...v2Defaults } = DEFAULT_PLAYER_SETTINGS
+    colorVisionCorrection: _colorVisionCorrection, showFps: _showFps, adaptiveQuality: _adaptiveQuality,
+    fovDegrees: _fovDegrees, viewBobbing: _viewBobbing, ...v2Defaults } = DEFAULT_PLAYER_SETTINGS
   return fillOmitted(
     isRecord(bindings) ? { ...record, bindings: fillOmitted(bindings, DEFAULT_BINDINGS) } : record,
     v2Defaults,
@@ -190,6 +201,8 @@ const migrateFromV1 = (record: Readonly<Record<string, unknown>>): Readonly<Reco
 }
 
 const V2_KEYS = ['renderDistance', 'sensitivity', 'bindings', 'masterVolume', 'sfxVolume', 'audioEnabled', 'captionsEnabled']
+const V3_KEYS = [...V2_KEYS, 'language', 'uiScale', 'reducedMotion', 'colorVisionCorrection', 'showFps']
+const V4_KEYS = [...V3_KEYS, 'graphicsQuality', 'adaptiveQuality']
 
 // defineFormatMigration only rejects an invalid fromVersion or a migrate that
 // is not a function, and defineFormat only rejects a blank name or a version
@@ -202,7 +215,7 @@ const formatDefinitionError = (problems: ReadonlyArray<string>): Error =>
 export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Result.getOrThrowWith(
   defineFormat({
     name: PLAYER_SETTINGS_FORMAT_NAME,
-    version: 4,
+    version: 6,
     schema: PlayerSettingsSchema,
     migrations: [
       Result.getOrThrowWith(
@@ -230,10 +243,32 @@ export const PLAYER_SETTINGS_FORMAT: SaveFormat<PlayerSettingsV1, unknown> = Res
         defineFormatMigration({
           fromVersion: 3,
           schema: withExactKeys(
-            [...V2_KEYS, 'language', 'uiScale', 'reducedMotion', 'colorVisionCorrection', 'showFps'],
+            V3_KEYS,
             Schema.declare(isRecord, { expected: 'Player settings v3 record' }),
           ),
           migrate: (record) => fillOmitted(record, { adaptiveQuality: true }),
+        }),
+        formatDefinitionError,
+      ),
+      Result.getOrThrowWith(
+        defineFormatMigration({
+          fromVersion: 4,
+          schema: withExactKeys(
+            V4_KEYS,
+            Schema.declare(isRecord, { expected: 'Player settings v4 record' }),
+          ),
+          migrate: (record) => fillOmitted(record, { fovDegrees: 75 }),
+        }),
+        formatDefinitionError,
+      ),
+      Result.getOrThrowWith(
+        defineFormatMigration({
+          fromVersion: 5,
+          schema: withExactKeys(
+            [...V4_KEYS, 'fovDegrees'],
+            Schema.declare(isRecord, { expected: 'Player settings v5 record' }),
+          ),
+          migrate: (record) => fillOmitted(record, { viewBobbing: true }),
         }),
         formatDefinitionError,
       ),
@@ -260,6 +295,13 @@ export const rebindPlayerSettings = (
   if (conflictingAction !== undefined) next[conflictingAction] = previousCode
   return Result.succeed(next)
 }
+
+/** Takes one action back to its default key; an action holding that key gets the one given up. */
+export const resetPlayerBinding = (
+  bindings: Bindings,
+  action: BindableAction,
+): Result.Result<Bindings, PlayerBindingRejected> =>
+  rebindPlayerSettings(bindings, action, DEFAULT_BINDINGS[action] ?? '')
 
 export const updatePlayerSettings = (
   current: PlayerSettingsV1,

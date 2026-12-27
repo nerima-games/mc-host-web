@@ -14,6 +14,7 @@ import {
   type WeatherAudioPort,
   type WebAudioBackend,
 } from '@nerima-games/mc-audio'
+import caveAmbientUrl from '../../../node_modules/@nerima-games/mc-audio/audio/effects/generated/caveAmbient.ogg?url&no-inline'
 import rainAmbientUrl from '../../../node_modules/@nerima-games/mc-audio/audio/effects/generated/rainAmbient.ogg?url&no-inline'
 
 // Each literal satisfies its mc-audio brand's check, so the constructors cannot
@@ -23,11 +24,13 @@ export const CENTERED_PAN: AudioPan = AudioPan(0)
 const THUNDER_CLAP_DURATION_SECS = AudioDurationSecs(1.8)
 const THUNDER_CLAP_FREQUENCY = AudioFrequencyHz(46)
 
-/** The procedural `rainAmbient` sample is a short one-shot; the loop needs the bundled recording. */
-export const withBundledRainSample = (
+/** Ambient cues play the recordings mc-audio ships; its procedural samples are short plain tones. */
+export const withBundledAmbientSamples = (
   manifest: ReadonlyMap<AudioSampleId, AudioSampleSource>,
 ): ReadonlyMap<AudioSampleId, AudioSampleSource> =>
-  new Map(manifest).set(AudioSampleId('rainAmbient'), { kind: 'url', url: AudioSampleUrl(rainAmbientUrl) })
+  new Map(manifest)
+    .set(AudioSampleId('rainAmbient'), { kind: 'url', url: AudioSampleUrl(rainAmbientUrl) })
+    .set(AudioSampleId('caveAmbient'), { kind: 'url', url: AudioSampleUrl(caveAmbientUrl) })
 
 type RainLoop = { gain: AudioGain; tone: ToneHandle | undefined }
 

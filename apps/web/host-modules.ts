@@ -50,6 +50,7 @@ import {
   type StagePhase,
 } from '@nerima-games/mc-compose'
 import { type PersistedLeverState } from './session-persistence'
+import { askServerForPortalTravel, type SendPortalUse } from './multiplayer-portal-walk'
 
 /** mc-sim's EntityManager tag, typed for the host's mob behaviour. */
 export const MobEntityManager: Context.Service<EntityManager, EntityManagerApi<MobBehaviour>> =
@@ -126,6 +127,7 @@ export type HostModulesDeps = {
   readonly setMountedVehicleId: (id: string | undefined) => void
   readonly getVehicleControls: () => VehicleControlInput
   readonly multiplayer: { readonly host: MultiplayerHost } | undefined
+  readonly sendPortalUseCommand: SendPortalUse
   readonly isCreativeMode: boolean
 }
 
@@ -163,6 +165,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
     setMountedVehicleId,
     getVehicleControls,
     multiplayer,
+    sendPortalUseCommand,
     isCreativeMode,
   } = deps
 
@@ -228,6 +231,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
       const roster = yield* MobEntityManager
       const time = yield* TimeService
       const vehicles = yield* VehicleService
+      const player = yield* PlayerService
       // mx-gameplay 0.11.0 drops `_inventory` and `_player` without reading
       // them, so no inventory or player service needs to reach the stages here.
       const stages = gameplayStages(
@@ -266,8 +270,11 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
       // no hunger. Both are fixed before registration, so the stage keeps its
       // slot (`gameplay:entities` runs after it) with a run that does nothing.
       if (multiplayer === undefined && !isCreativeMode) return stages
-      return stages.map((stage) =>
-        stage.id === GAMEPLAY_STAGE_IDS.survivalHunger ? { ...stage, run: () => Effect.void } : stage)
+      return stages.map((stage) => {
+        if (stage.id === GAMEPLAY_STAGE_IDS.survivalHunger) return { ...stage, run: () => Effect.void }
+        if (stage.id !== GAMEPLAY_STAGE_IDS.interactions || multiplayer === undefined) return stage
+        return askServerForPortalTravel(stage, { state: gameplayState, player, store, sendPortalUse: sendPortalUseCommand })
+      })
     }),
   })
 

@@ -11,7 +11,7 @@ import {
   SimulationTickSchema,
   VANILLA_BREWING_RECIPES,
 } from '@nerima-games/mc-kernel'
-import { WorldCommitCoordinator, type BrewingState, type makeBrewingService } from '@nerima-games/mc-sim'
+import { WorldCommitCoordinator, type BrewingState, type ItemStack, type makeBrewingService } from '@nerima-games/mc-sim'
 import {
   BREWING_INGREDIENTS,
   GAMEPLAY_VILLAGER_TRADES_OWNER_ID,
@@ -46,7 +46,6 @@ import {
 } from '@nerima-games/mx-ui'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 
-import { decodeProjectedEnchantedItem } from '../enchanted-item-state'
 import { itemDisplayNameOptionsFor } from '../item-icons'
 import { inventoryScreenModel } from '../stored-enchantments'
 import type { ItemMetadataStore } from '../item-metadata-store'
@@ -72,49 +71,30 @@ export const createHostDialogState = (): {
 export type WorkstationMetadataRestore = {
   readonly loadedSession: PlatformAdapters['loadedSession']
   readonly restoredWorkstations: SessionState['workstations']
-  readonly metadataStore: Pick<ItemMetadataStore, 'customNames' | 'enchantedItems' | 'containerMetadataLocation'>
+  readonly metadataStore: Pick<ItemMetadataStore, 'customNames' | 'containerMetadataLocation'>
 }
 
-/** Restores the custom names and enchantments of the stacks the loaded session still holds. */
+/** Restores the custom names of the stacks the loaded session still holds. */
 export const restoreWorkstationMetadata = ({
   loadedSession,
   restoredWorkstations,
-  metadataStore: { customNames, enchantedItems, containerMetadataLocation },
+  metadataStore: { customNames, containerMetadataLocation },
 }: WorkstationMetadataRestore): void => {
-  const resolveMetadataStack = (key: string) => {
+  const resolveMetadataStack = (key: string): ItemStack | null | undefined => {
     if (!Option.isSome(loadedSession)) return undefined
-    const storage = loadedSession.value.state.storage
-    if (/^\d+$/.test(key)) {
-      const slot = Number(key)
-      const stack = storage.inventory.slots[slot]
-      if (stack === undefined) return undefined
-      return { stack, durability: storage.inventoryDurability[slot] ?? undefined }
-    }
+    const { storage, containerStorage } = loadedSession.value.state
+    if (/^\d+$/.test(key)) return storage.inventory.slots[Number(key)]
     if (key.startsWith('equipment:')) {
       const slot = key.slice('equipment:'.length)
-      if (!(slot in storage.equipment.slots)) return undefined
-      const item = storage.equipment.slots[slot as EquipmentSlotId]
-      if (item === null || item === undefined) return undefined
-      return { stack: item, durability: item.durability }
+      return slot in storage.equipment.slots ? storage.equipment.slots[slot as EquipmentSlotId] : undefined
     }
     const location = containerMetadataLocation(key)
-    if (location === undefined) return undefined
-    const stack = loadedSession.value.state.containerStorage.containers
-      .find((container) => container.id === location.containerId)
-      ?.slots[location.slot]
-    return stack === null || stack === undefined
+    return location === undefined
       ? undefined
-      : { stack, durability: stack.durability ?? undefined }
+      : containerStorage.containers.find((container) => container.id === location.containerId)?.slots[location.slot]
   }
   for (const [slot, name] of Object.entries(restoredWorkstations?.customNames ?? {})) {
-    if (resolveMetadataStack(slot) === undefined) continue
-    customNames.set(slot, name)
-  }
-  for (const [slot, encoded] of Object.entries(restoredWorkstations?.enchantedItems ?? {})) {
-    const resolved = resolveMetadataStack(slot)
-    if (resolved === undefined) continue
-    const restored = decodeProjectedEnchantedItem(encoded, resolved.stack, resolved.durability)
-    if (restored !== null) enchantedItems.set(slot, restored)
+    if (resolveMetadataStack(slot) != null) customNames.set(slot, name)
   }
 }
 

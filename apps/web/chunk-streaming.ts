@@ -12,10 +12,9 @@ import {
   type WorldRendererAttachment,
 } from '@nerima-games/mc-render'
 import {
-  biomeFor,
   DEFAULT_TERRAIN_LEVELS,
   NoiseSeed,
-  surfaceHeightAt,
+  terrainColumnAt,
   type ChunkStoreApi,
   type ChunkStoreError,
   type Dimension,
@@ -153,9 +152,9 @@ export const makeChunkStreaming = (
               chunk.cx,
               chunk.cz,
               (x, z) => {
-                const surfaceY = surfaceHeightAt(seed, x, z)
+                const { biome, surfaceY } = terrainColumnAt(seed, x, z, DEFAULT_TERRAIN_LEVELS)
                 return {
-                  biome: biomeFor(seed, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS),
+                  biome,
                   surfaceY,
                   seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel),
                 }

@@ -1,16 +1,16 @@
 import { Effect, Schema } from 'effect'
 import { createLoadingSessionView, ScreenNumberSchema, UiMessageTextSchema, type LoadingSessionView, type LoadingStageProgress } from '@nerima-games/mx-ui'
-import type { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
 import { multiplayerRegistrationTokenKey, readMultiplayerQuery } from '../multiplayer-client'
-import { bootTitleMenu } from '../title-menu'
+import { bootTitleMenu, type TitleMenu } from '../title-menu'
 import { startTitleMusic } from './title-music'
 import type { HostStorage } from '../host-storage'
 import { downloadBlob } from './host-render'
 import type { HostStartup } from './host-startup-errors'
 import { readSessionRoute, type SessionRoute } from '../session-navigation'
 import type { SessionMetadata } from '../session-persistence'
+import { holdWorldLock, WORLD_IN_USE_LOAD_ERROR, worldLocksOf } from '../world-lock'
 import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from '../platform-adapters'
 
 export type HostBootFailure = (reason: string, detail?: unknown) => void
@@ -40,12 +40,15 @@ export const requireCanvas = (id: string): HTMLCanvasElement => {
   return element
 }
 
+declare const __APP_VERSION__: string
+
 export const bootTitle = async (
   storage: HostStorage,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
-): Promise<void> => bootTitleMenu({
+): Promise<TitleMenu> => bootTitleMenu({
   document,
   window,
+  version: __APP_VERSION__,
   storage,
   crypto,
   requireElement,
@@ -89,7 +92,8 @@ export type HostLoading = {
   readonly onStart: (handler: (event: StartEvent) => void) => void
   /** True until the player starts the session: the world is drawn but does not run. */
   readonly startPending: () => boolean
-  readonly renderLoading: (nowSecs: MonotonicTimeSecs) => void
+  /** `firstView` is how much of the first view is on screen, from 0 to 1. */
+  readonly renderLoading: (firstView: () => number) => void
 }
 
 export const createHostLoading = (onFailure: (detail: unknown) => void = () => {}): HostLoading => {
@@ -190,10 +194,15 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
     render()
   }
 
-  // Called at the start of each frame: the second call follows the first drawn frame.
-  const renderLoading = (_nowSecs: MonotonicTimeSecs): void => {
+  // Called at the start of each frame.
+  const renderLoading = (firstView: () => number): void => {
     if (loading === undefined || loading.phase.phase !== 'loading') return
     if (loading.phase.stage !== 3) return advance({ phase: 'loading', stage: 3, fraction: 0 })
+    const fraction = firstView()
+    if (fraction < 1) {
+      if (fraction > loading.phase.fraction) advance({ phase: 'loading', stage: 3, fraction })
+      return
+    }
     advance({ phase: 'ready' })
     loading.root.querySelector<HTMLElement>('[data-testid="btn-S04-start"]')?.focus({ preventScroll: true })
   }
@@ -225,11 +234,18 @@ export const initializeHostSessionControls = (fpsValue: HTMLElement): {
   return { multiplayerStatus, multiplayerChat, multiplayerChatLog }
 }
 
+export type GameShellFocus = Pick<HTMLElement, 'inert'> & { readonly sync: () => void }
+
+/**
+ * Shows the session behind its loading screen. The pause menu sets `inert` on
+ * the result, not on the shell: the shell also takes no focus until the player
+ * starts, and `sync` must run then.
+ */
 export const startHostSessionDisplay = (
-  gameShell: HTMLElement,
+  gameShell: Pick<HTMLElement, 'hidden' | 'inert'>,
   route: SessionRoute,
-  loading: HostLoading,
-): void => {
+  loading: Pick<HostLoading, 'startLoading' | 'startPending'>,
+): GameShellFocus => {
   gameShell.hidden = false
   document.body.setAttribute('data-mc-compose-route', 'session')
   loading.startLoading({
@@ -237,19 +253,36 @@ export const startHostSessionDisplay = (
     multiplayer: readMultiplayerQuery(window.location.search) !== undefined,
   })
   document.body.setAttribute('data-session-id', route.sessionId)
+  let inert = false
+  const sync = (): void => { gameShell.inert = inert || loading.startPending() }
+  sync()
+  return {
+    sync,
+    get inert() { return inert },
+    set inert(next) {
+      inert = next
+      sync()
+    },
+  }
 }
 
 export const startHost = (
   startup: HostStartup,
-  bootGame: (route: SessionRoute, storage: HostStorage) => Promise<void>,
+  bootGame: (route: SessionRoute, storage: HostStorage, releaseWorld: () => void) => Promise<void>,
   failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
+  onTitle: (title: TitleMenu) => void,
 ): void => {
   const route = readSessionRoute(window.location.search)
   const boot = startup.check().then(async (storage) => {
     startup.watchUncaughtErrors()
-    if (route !== undefined) return bootGame(route, storage)
-    await bootTitle(storage, hot)
+    if (route !== undefined) {
+      const releaseWorld = await holdWorldLock(worldLocksOf(window.navigator), route.sessionId)
+      if (releaseWorld !== undefined) return bootGame(route, storage, releaseWorld)
+      window.location.replace(`./?loadError=${WORLD_IN_USE_LOAD_ERROR}`)
+      return
+    }
+    onTitle(await bootTitle(storage, hot))
     startup.watchVersion()
   })
   void boot.catch((error: unknown) => {

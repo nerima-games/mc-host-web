@@ -1,4 +1,5 @@
-import { DeltaTimeSecs, DomainEventSchema, FixedDurationSecs, position, PositionAxis } from '@nerima-games/mc-kernel'
+import { AngleRadians, DeltaTimeSecs, DomainEventSchema, EntityId, FixedDurationSecs, position, PositionAxis } from '@nerima-games/mc-kernel'
+import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { advanceParticles, makeParticlePool, NO_DRAW_TARGET, type MirroredCameraState, type RenderEntity } from '@nerima-games/mc-render'
 import { Effect, Result, Schema, Stream } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,8 +9,10 @@ import {
   createHitFeedback,
   damageDirection,
   projectileImpactedEvent,
+  projectileLaunchedEvent,
   type HitFeedback,
 } from '../apps/web/tick/hit-feedback'
+import { launchRuntimeProjectile } from '../apps/web/projectile-runtime'
 import { createOverlayDom, type FakeElement } from './helpers/overlay-dom'
 
 const FRAME = DeltaTimeSecs(0.05)
@@ -177,6 +180,39 @@ describe('tracers', () => {
   })
 })
 
+describe('tracer origin', () => {
+  const eye = { x: 8.5, y: 66.6, z: 10.5 }
+
+  it.each([
+    { name: 'level north', yaw: 0, pitch: 0 },
+    { name: 'level west', yaw: Math.PI / 2, pitch: 0 },
+    { name: 'down to the south-east', yaw: -2.3, pitch: -0.7 },
+    { name: 'straight up', yaw: 0.4, pitch: Math.PI / 2 },
+    { name: 'straight down', yaw: 0.4, pitch: -Math.PI / 2 },
+  ])('starts at the right hand, off the line of sight, when the player shoots $name', ({ yaw, pitch }) => {
+    const shot = launchRuntimeProjectile({ nextId: 0, projectiles: [] }, {
+      dimension: 'overworld',
+      position: position(PositionAxis(eye.x), PositionAxis(eye.y), PositionAxis(eye.z)),
+      yawRadians: AngleRadians(yaw),
+      pitchRadians: AngleRadians(-pitch),
+      speed: BlocksPerSecond(32),
+      damage: 1,
+      knockback: 0,
+      shooterId: EntityId('player'),
+    }).projectiles[0]!
+    const event = projectileLaunchedEvent(1, shot, yaw)
+    if (event._tag !== 'ProjectileLaunched') throw new Error(`unexpected ${event._tag}`)
+    const offset = { x: event.origin.x - eye.x, y: event.origin.y - eye.y, z: event.origin.z - eye.z }
+    const sight = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) }
+    const along = offset.x * sight.x + offset.y * sight.y + offset.z * sight.z
+    const apart = Math.hypot(offset.x - along * sight.x, offset.y - along * sight.y, offset.z - along * sight.z)
+
+    expect(apart).toBeGreaterThan(0.2)
+    expect(offset.x * Math.cos(yaw) - offset.z * Math.sin(yaw)).toBeCloseTo(0.25)
+    expect(offset.y).toBeCloseTo(-0.2)
+  })
+})
+
 describe('damage direction', () => {
   const facing = (yawRadians: number) => ({ feetPosition: { x: 10, z: 10 }, yawRadians })
 
@@ -192,7 +228,7 @@ describe('damage direction', () => {
     expect(damageDirection(facing(yaw), source)).toBe(side)
   })
 
-  it('shows the latest direction for one second', () => {
+  it('shows the latest direction for 0.6 seconds', () => {
     const { feedback, frame, root } = setup()
     feedback.playerHurt('left')
     frame()
@@ -201,9 +237,9 @@ describe('damage direction', () => {
     frame()
     expect(feedback.snapshot().damageDirection).toBe('right')
 
-    for (let elapsed = 0; elapsed < 17; elapsed += 1) frame()
+    for (let elapsed = 0; elapsed < 10; elapsed += 1) frame()
     expect(root.attributes.has('hidden')).toBe(false)
-    for (let elapsed = 0; elapsed < 4; elapsed += 1) frame()
+    for (let elapsed = 0; elapsed < 3; elapsed += 1) frame()
     expect(root.attributes.has('hidden')).toBe(true)
     expect(feedback.snapshot().damageDirection).toBeNull()
   })

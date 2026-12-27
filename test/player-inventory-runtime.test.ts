@@ -103,6 +103,7 @@ describe('player inventory runtime', () => {
     const context: PlayerUiRuntimeContext = {
       // This test drives the listeners' logic; frame-boundary routing is covered elsewhere.
       deferToFrameBoundary: (work) => work(),
+      drainEndPortalTravels: () => Effect.succeed([]),
       document: document as unknown as Document,
       window,
       canvas,
@@ -136,8 +137,10 @@ describe('player inventory runtime', () => {
       recipeTable: VANILLA_CRAFTING_RECIPES,
       worldInventory: {} as InventoryServiceApi,
       inventoryStorageSnapshot: Effect.succeed(emptyPlayerStorage() satisfies PlayerStorage),
+      updatePlayerStorage: () => Result.succeed(undefined),
       getPlayerDimension: () => Effect.succeed('overworld'),
       restorePlayerForDimension: () => Effect.succeed(undefined),
+      respawnFeetPosition: () => Result.succeed(position(PositionAxis(0), PositionAxis(64), PositionAxis(0))),
       notify: () => {},
       getOrCreateDimensionChunkContext: (() => ({})) as unknown as PlayerUiRuntimeContext['getOrCreateDimensionChunkContext'],
       getPlayerPose: () => Effect.succeed({
@@ -165,7 +168,6 @@ describe('player inventory runtime', () => {
       alignActiveDimension: vi.fn(),
       queueEndAudio: vi.fn(),
       customNames: new Map(),
-      enchantedItems: new Map(),
       audio: { play: vi.fn() },
       getMultiplayer: () => true,
       getPlayerHealthPoints: () => 20,
@@ -235,7 +237,7 @@ describe('player inventory runtime', () => {
       updateActiveFurnaceState: () => false,
       removeInventoryAt: () => Effect.succeed({ _tag: 'Unavailable' }),
       addInventoryItem: () => Effect.succeed(0),
-      transferContainerItem: () => Effect.succeed({ _tag: 'ContainerNotFound' }),
+      transferContainerItem: () => ({ _tag: 'ContainerNotFound' }),
       containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
       sameItemMetadata: () => true,
       copyItemMetadata: vi.fn(),

@@ -3,7 +3,7 @@ import { AngleRadians, position, PositionAxis } from '@nerima-games/mc-kernel'
 import { Effect, Result } from 'effect'
 
 import { makeHostAudioRuntime } from '../../apps/web/entrypoints/host-audio-runtime'
-import { withBundledRainSample } from '../../apps/web/entrypoints/host-weather-audio'
+import { withBundledAmbientSamples } from '../../apps/web/entrypoints/host-weather-audio'
 import { DEFAULT_PLAYER_SETTINGS } from '../../apps/web/settings'
 
 /**
@@ -62,7 +62,7 @@ Math.random = () => 0.5
 const axis = (value: number) => PositionAxis(value)
 const { audio, audioBackend } = makeHostAudioRuntime({
   settings: { ...DEFAULT_PLAYER_SETTINGS, masterVolume: Result.getOrThrow(AudioVolume.result(1)) },
-  sampleManifest: withBundledRainSample(Result.getOrThrow(createOriginalSampleManifest())),
+  sampleManifest: withBundledAmbientSamples(Result.getOrThrow(createOriginalSampleManifest())),
   listener: () => position(axis(0), axis(64), axis(0)),
   // Yaw 0 looks toward -z, so +x is on the right and +z is behind.
   listenerForward: () => horizontalListenerForward(AngleRadians(0)),

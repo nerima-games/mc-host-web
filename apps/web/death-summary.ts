@@ -1,3 +1,5 @@
+import type { HudPresentationSnapshot } from '@nerima-games/mx-ui'
+
 import { DROPPED_ITEM_LIFETIME_SECS } from './dropped-item-lifetime'
 
 export const RESPAWN_DELAY_SECS = 1
@@ -11,7 +13,10 @@ export type DeathSummary = {
   readonly diedAtSecs: number
 }
 
-export type DeathScreenFields = {
+/** What the sentence about the cause names: the attacker, or how far the player fell. */
+export type DeathDetail = Pick<HudPresentationSnapshot, 'deathMob' | 'deathFallBlocks'>
+
+export type DeathScreenFields = DeathDetail & {
   readonly respawnDelaySecs: number
   readonly deathDrops?: { readonly items: number; readonly kinds: number }
   readonly deathExpiry?: { readonly remainingSecs: number; readonly lostLevels: number }

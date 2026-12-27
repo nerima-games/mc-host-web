@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 import { freezeScreen, startWorld } from '../../helpers/screens'
 import { autoStartSessions } from '../../helpers/session'
-import { createWorldFromTitle, HOST_WORLD_SEED, openWorldList, worldRow } from '../../helpers/title'
+import { askToDeleteWorld, createWorldFromTitle, HOST_WORLD_SEED, openWorldList, worldRow } from '../../helpers/title'
 import type { ScreenEntry } from '../catalog'
 
 /**
@@ -163,11 +163,11 @@ export const LANE_A: readonly ScreenEntry[] = [
     await leaveWorld(page)
     await openWorldList(page)
   }, { root: '[data-screen="S03"]', tweaks: { showDelete: false } }),
-  entryScreen('S03', 'showDelete', 'Open Worlds and press Delete on a world.', async (page) => {
+  entryScreen('S03', 'showDelete', 'Open Worlds, open the menu of a world and press Delete.', async (page) => {
     await playWorldOnce(page)
     await leaveWorld(page)
     await openWorldList(page)
-    await worldRow(page, WORLD_NAME).getByRole('button', { name: '削除する', exact: true }).click()
+    await askToDeleteWorld(worldRow(page, WORLD_NAME))
   }, { root: '[data-screen="S03"]:has([role="alertdialog"]:not([hidden]))', tweaks: { showDelete: true } }),
   entryScreen('S04', 'default', 'Create a world and wait until it is ready to start.', async (page) => {
     await createWorld(page)

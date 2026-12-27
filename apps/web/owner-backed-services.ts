@@ -14,6 +14,7 @@ import {
   type PlayerPose,
   type PlayerServiceApi,
   type PlayerServiceInputError,
+  type PlayerStorage,
   type PlayerStorageValidationError,
   type ReplicatedOwnerCandidate,
   type ReplicatedOwnerId,
@@ -24,10 +25,13 @@ import {
   type WorldCommitCoordinatorError,
 } from '@nerima-games/mc-sim'
 import {
+  DroppedItemOwnerSnapshotSchema,
   ExperienceOrbVitalsOwnerSnapshotSchema,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GameplayEntityRosterSchema,
   makeInMemoryPlayer,
   restoreGameplayEntityMetadata,
+  type DroppedItemOwnerSnapshot,
   type GameplayEntityMetadataFailure,
   type GameplayEntityRoster,
   type InMemoryVitalsApi,
@@ -36,7 +40,9 @@ import {
   type MobEntity,
   type MobRoster,
 } from '@nerima-games/mx-gameplay'
-import { Effect, Option, Ref, type Schema } from 'effect'
+import { Effect, Option, Ref, type Result, type Schema } from 'effect'
+
+import { entityOfDrop, isDropInDimension, mergeDroppedItems, splitDroppedItems } from './dropped-item-owner'
 
 /**
  * The coordinator members a view may use. `commitFromSnapshot` is left out on
@@ -138,6 +144,13 @@ export type OwnerBackedInventory =
   & Widened<InventoryServiceApi, InventoryWriteKey, OwnerBackedInventoryWriteError>
   & Pick<InventoryServiceApi, InventoryLocalKey>
 
+/** Replaces the player's storage with what `change` makes of it, in one write. */
+export type UpdatePlayerStorage = (change: (storage: PlayerStorage) => PlayerStorage) => Result.Result<
+  void,
+  | Effect.Error<OwnerBackedInventory['storageSnapshot']>
+  | Effect.Error<ReturnType<OwnerBackedInventory['restoreStorage']>>
+>
+
 type VitalsReadKey = 'snapshot' | 'view'
 type VitalsWriteKey = 'damage' | 'heal' | 'addExhaustion' | 'eat' | 'advanceFoodTimer' | 'respawn' | 'restore' | 'reset'
 
@@ -153,6 +166,9 @@ type EntitiesWriteKey = 'spawn' | 'despawn' | 'restore' | 'reset'
  * Only the player's current dimension is visible. `restore` installs a roster
  * into that dimension and `reset` empties that dimension; entities in other
  * dimensions and the shared serial counter are kept.
+ *
+ * Dropped items appear here as entities, but the dropped-items owner holds
+ * them, where the gameplay stages move and merge them.
  */
 export type OwnerBackedEntities =
   & Widened<MobEntityManagerApi, EntitiesReadKey, OwnerBackedEntitiesSyncError>
@@ -435,7 +451,7 @@ const makeVitalsView = (
   }))
 }
 
-type EntitiesCache = Readonly<{ owner: GameplayEntityRoster; dimension: Dimension }>
+type EntitiesCache = Readonly<{ owner: GameplayEntityRoster; drops: DroppedItemOwnerSnapshot; dimension: Dimension }>
 
 /**
  * Put the local (current-dimension) entities back among the owner's other
@@ -468,7 +484,7 @@ const mergeCurrentDimension = (
   return { entities, nextSerial }
 }
 
-const duplicateIds = (entities: ReadonlyArray<MobEntity>): ReadonlyArray<EntityId> => {
+const duplicateIds = (entities: ReadonlyArray<Pick<MobEntity, 'id'>>): ReadonlyArray<EntityId> => {
   const seen = new Set<EntityId>()
   const duplicates = new Set<EntityId>()
   for (const entity of entities) {
@@ -485,10 +501,14 @@ const makeEntitiesView = (
 ): Effect.Effect<OwnerBackedEntities> => {
   const load: Effect.Effect<EntitiesCache, OwnerBackedEntitiesSyncError> = Effect.gen(function* () {
     const owner = (yield* coordinator.snapshot(ownerIds.entities, GameplayEntityRosterSchema)).state
+    const drops = (yield* coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)).state
     const player = yield* coordinator.snapshot(ownerIds.player, PlayerServiceSnapshotSchema)
     const dimension = player.state.pose.feetPosition.dimension
     const repair = yield* entities.restore({
-      entities: owner.entities.filter((entity) => entity.dimension === dimension),
+      entities: [
+        ...owner.entities.filter((entity) => entity.dimension === dimension),
+        ...drops.items.filter((drop) => isDropInDimension(drop, dimension)).map(entityOfDrop),
+      ],
       nextSerial: owner.nextSerial,
     })
     // A repair renumbers or drops owner entities in the local copy only, so the
@@ -497,7 +517,7 @@ const makeEntitiesView = (
       const failure: OwnerBackedEntityRosterRepaired = { _tag: 'OwnerBackedEntityRosterRepaired', repair }
       return yield* Effect.fail(failure)
     }
-    return { owner, dimension }
+    return { owner, drops, dimension }
   })
   const toCommit = (
     cache: EntitiesCache,
@@ -507,8 +527,10 @@ const makeEntitiesView = (
   > =>
     Effect.gen(function* () {
       const local = yield* entities.snapshot
-      const merged = mergeCurrentDimension(cache.owner, cache.dimension, local)
-      const collisions = duplicateIds(merged.entities)
+      const { mobs, drops: localDrops } = splitDroppedItems(local.entities)
+      const merged = mergeCurrentDimension(cache.owner, cache.dimension, { entities: mobs, nextSerial: local.nextSerial })
+      const drops = mergeDroppedItems(cache.drops, cache.dimension, localDrops)
+      const collisions = duplicateIds([...merged.entities, ...drops.items])
       if (collisions.length > 0) {
         const failure: OwnerBackedEntityIdCollision = { _tag: 'OwnerBackedEntityIdCollision', ids: collisions }
         return yield* Effect.fail(failure)
@@ -521,7 +543,15 @@ const makeEntitiesView = (
       // The local restore drops dimension, kill credit, last hit tick and the
       // projectile bookkeeping; the previous owner state supplies them again.
       const owner = yield* Effect.fromResult(restoreGameplayEntityMetadata(merged, cache.owner, cache.dimension))
-      return { changes: [{ ownerId: ownerIds.entities, state: owner }], cache: { owner, dimension: cache.dimension } }
+      return {
+        changes: [
+          { ownerId: ownerIds.entities, state: owner },
+          ...(cache.drops.items.length === 0 && drops.items.length === 0
+            ? []
+            : [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: drops }]),
+        ],
+        cache: { owner, drops, dimension: cache.dimension },
+      }
     })
   return Effect.map(makeOwnerSync(coordinator, load), ({ read, write }): OwnerBackedEntities => ({
     spawn: (request) => write(entities.spawn(request), toCommit),

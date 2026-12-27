@@ -2,14 +2,25 @@ import type { BlockReading } from '../block-reading'
 import { MAX_STREAM_CHUNK_CAPACITY } from '../chunk-capacity'
 import type { HostBootFailure } from './host-boot'
 import type { MutableState } from '../mutable-state'
-import { blockPositionOfPosition, chunkCoordOfBlock, DimensionIdSchema, type BlockPosition, type CoordinateConversionFailure, type Position } from '@nerima-games/mc-kernel'
+import { blockPositionOfPosition, ChunkAxis, chunkCoord, chunkCoordOfBlock, DimensionIdSchema, type BlockPosition, type CoordinateConversionFailure, type Position } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import type { ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Cause, Effect, Exit, Result, Schema } from 'effect'
 import { showDimensionChunks, type DimensionChunkContext } from '../chunk-streaming'
-import { makeDimensionChunkContext } from './host-render'
+import { makeDimensionChunkContext, type HostLevelOfDetail } from './host-render'
 import type { SessionState } from '../session-persistence'
+
+export const createHostLevelOfDetail = (
+  renderDistance: HostLevelOfDetail['renderDistance'],
+  pose: Effect.Effect<{ readonly feetPosition: Position }, unknown>,
+): HostLevelOfDetail => ({
+  renderDistance,
+  cameraChunk: () => {
+    const { x, z } = Effect.runSync(pose).feetPosition
+    return chunkCoord(ChunkAxis(Math.floor(x / 16)), ChunkAxis(Math.floor(z / 16)))
+  },
+})
 
 export const createInitialHostDimension = (
   worldRenderer: Parameters<typeof makeDimensionChunkContext>[0],
@@ -17,8 +28,9 @@ export const createInitialHostDimension = (
   world: Parameters<typeof makeDimensionChunkContext>[2],
   failBoot: HostBootFailure,
   observeUploads: boolean,
+  levelOfDetail: HostLevelOfDetail,
 ): { readonly dimensionContexts: Map<SessionState['dimension'], DimensionChunkContext>; readonly initialChunkContext: DimensionChunkContext } | undefined => {
-  const result = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, dimension, world, observeUploads))
+  const result = Effect.runSyncExit(makeDimensionChunkContext(worldRenderer, dimension, world, observeUploads, levelOfDetail))
   if (Exit.isFailure(result)) {
     failBoot('chunk renderer attachment failed', Cause.squash(result.cause))
     return undefined
@@ -83,6 +95,7 @@ export const createDimensionChunkContextResolver = (
   activeSeed: number,
   chunkSourceFor: (dimension: Dimension) => ChunkSource,
   observeUploads: boolean,
+  levelOfDetail: HostLevelOfDetail,
 ): ((dimension: Dimension) => DimensionChunkContext) => {
   return (dimension) => {
     const existing = dimensionContexts.get(dimension)
@@ -97,7 +110,7 @@ export const createDimensionChunkContextResolver = (
         spawnZ: 0.5,
       }),
     )
-    const created = Effect.runSync(makeDimensionChunkContext(worldRenderer, dimension, dimensionWorld, observeUploads))
+    const created = Effect.runSync(makeDimensionChunkContext(worldRenderer, dimension, dimensionWorld, observeUploads, levelOfDetail))
     dimensionContexts.set(dimension, created)
     return created
   }
