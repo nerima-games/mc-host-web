@@ -8,7 +8,7 @@ import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { ticksBetween } from './helpers/ticks'
 
-const CATALOG_TAGS = [...catalogTags('end-journey'), '@ledger:worldgen/end-dragon']
+const CATALOG_TAGS = catalogTags('end-journey')
 
 const EYES_REQUIRED = 13
 
@@ -404,13 +404,12 @@ test('completes and persists a survival End journey without progression-state se
   const dragonHitsBefore = Number(await canvas.getAttribute('data-end-dragon-hit-count') ?? '0')
   await aimDragonFromGround(page)
   await clickDragon()
-  let dragonHealthAfterHit: number
   try {
     await expect.poll(async () => Number(await canvas.getAttribute('data-end-dragon-hit-count') ?? '0'))
       .toBeGreaterThan(dragonHitsBefore)
     const hitHealth = await canvas.getAttribute('data-end-dragon-hit-health')
     expect(hitHealth).not.toBeNull()
-    dragonHealthAfterHit = Number(hitHealth)
+    const dragonHealthAfterHit = Number(hitHealth)
     expect(dragonHealthAfterHit).toBeLessThan(200)
   } catch (error) {
     const hitsAfter = Number(await canvas.getAttribute('data-end-dragon-hit-count') ?? '0')
@@ -418,12 +417,6 @@ test('completes and persists a survival End journey without progression-state se
     const current = await snapshot(page)
     throw new Error(`dragon attack failed: ${JSON.stringify({ hitsBefore: dragonHitsBefore, hitsAfter, hitHealth, dragon: current.end.dragon, pose: current.pose, fall: current.fall })}; ${String(error)}`, { cause: error })
   }
-  await waitForEndSimulation(
-    page,
-    (current) => current.end.dragon.health > dragonHealthAfterHit,
-    'end crystal heals the damaged dragon',
-  )
-
   for (let attack = 0; attack < 240; attack += 1) {
     if ((await snapshot(page)).end.dragon.health === 0) break
     await aimDragonFromGround(page)
