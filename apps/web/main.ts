@@ -2515,6 +2515,7 @@ const bootGame = async (
           sendToggleLeverCommand,
           sendEntityCommand,
           sendFacilityCommand,
+          requestBrewing,
         },
         endPortalComplete: hostEnd.complete.get,
         useEndFeature,

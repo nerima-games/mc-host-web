@@ -6,7 +6,7 @@ import { type MutableState } from './mutable-state'
 import type { PlayerInventoryScreen } from './player-inventory-screen'
 import { recipeBookOf } from './recipe-book'
 import { recipeShortages } from './recipe-shortages'
-import { Brand, Effect, Option, Result } from 'effect'
+import { Brand, Effect, Option, Result, Schema } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
   BlockAxis,
@@ -86,6 +86,7 @@ import {
   armorDurabilityWearFromPreMitigationDamage,
   durabilityWearWithEnchantments,
   isBucketCollectTarget,
+  ValidatedStatusEffectStateSchema,
   type EnchantedItem,
   type FishingSession,
   type Damage as PlayerDamage,
@@ -1706,11 +1707,17 @@ export const createPlayerUiRuntime = (
         )
     let reducedDamage = armoredDamage
     let absorptionDamage = 0
-    if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {
+    if (isHostDealtDamage(damage.cause)) {
       const statusEffects = context.getStatusEffects()
-      const absorbed = damageAfterStatusEffects(statusEffects, armoredDamage)
-      absorptionDamage = (statusEffects.absorptionHealthPoints ?? 0) - (absorbed.state.absorptionHealthPoints ?? 0)
-      if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      const multiplayer = context.getMultiplayer()
+      const effectiveState = multiplayer
+        ? Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)({ ...statusEffects, absorptionHealthPoints: 0 })
+        : statusEffects
+      const absorbed = damageAfterStatusEffects(effectiveState, armoredDamage)
+      if (!multiplayer) {
+        absorptionDamage = (statusEffects.absorptionHealthPoints ?? 0) - (absorbed.state.absorptionHealthPoints ?? 0)
+        if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      }
       reducedDamage = { ...armoredDamage, amount: absorbed.damage }
     }
     if (context.getMultiplayer()) {
