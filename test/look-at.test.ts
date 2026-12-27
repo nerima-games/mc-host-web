@@ -2,27 +2,39 @@ import type { Page } from '@playwright/test'
 import { afterEach, expect, test, vi } from 'vitest'
 import { lookAt } from '../e2e/drivers/input'
 
-const harness = (failure?: 'arrival' | 'frame') => {
-  let pointerY = 1041.8181818
-  let actualPitch = -1.5
+const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPitch = -1.5) => {
+  let pointerY = initialPitch === 0 ? 360 : 1041.8181818
+  let actualPitch = initialPitch
   let pendingPitch = actualPitch
   let arrivedPitch = actualPitch
   let frame = 0
+  let receivedY = 0
+  let appliedMovementY = 0
+  let pendingMovementY = 0
+  let moves = 0
   let arrivals = 0
   let staleReads = 0
   let framePolls = 0
   let stopped = false
-  const tracker = { count: 0, frame: null as number | null, pose: null as { yawRadians: number; pitchRadians: number } | null, error: null as string | null, pending: false, stop: () => { stopped = true } }
-  const snapshot = () => ({ pose: { yawRadians: 0, pitchRadians: actualPitch }, processedFrames: frame })
+  const tracker = { count: 0, x: 0, y: 0, baseline: null as unknown, arrivalFrame: null as number | null, startX: 0, startY: 0, pose: null as { yawRadians: number; pitchRadians: number } | null, error: null as string | null, pending: false, stop: () => { stopped = true } }
+  const snapshot = () => ({ pose: { yawRadians: 0, pitchRadians: actualPitch }, processedFrames: frame, appliedMovementX: 0, appliedMovementY })
   vi.stubGlobal('window', { __NERIMA_GAMES_QA__: { dispatch: async () => {
     framePolls += 1
-    if (failure !== 'frame' && framePolls % 3 === 0) { actualPitch = arrivedPitch; frame += 1 }
+    if (failure !== 'frame' && framePolls % 3 === 0) {
+      frame += 1
+      if (failure !== 'apply') {
+        actualPitch = failure === 'partial' ? actualPitch + (arrivedPitch - actualPitch) * 0.9 : arrivedPitch
+        appliedMovementY = failure === 'partial' ? receivedY * 0.9 : receivedY
+      }
+    }
     else staleReads += 1
     return { _tag: 'Success', value: snapshot() }
   } } })
   const page = {
     mouse: {
       move: async (_x: number, y: number) => {
+        moves += 1
+        pendingMovementY += y - pointerY
         pendingPitch = Math.max(-1.5, Math.min(1.5, pendingPitch - (y - pointerY) * 0.0022))
         pointerY = y
       },
@@ -35,6 +47,9 @@ const harness = (failure?: 'arrival' | 'frame') => {
           const { count } = argument as { count: number }
           arrivals += count - tracker.count
           tracker.count = count
+          tracker.y += pendingMovementY
+          receivedY += pendingMovementY
+          pendingMovementY = 0
           arrivedPitch = pendingPitch
         }
         const value = predicate((isFrame ? tracker : { ...(argument as object), tracker }) as never)
@@ -44,7 +59,7 @@ const harness = (failure?: 'arrival' | 'frame') => {
       throw new Error(`${isFrame ? 'frame' : 'arrival'} timeout`)
     },
   } as unknown as Page
-  return { page, get actualPitch() { return actualPitch }, get arrivals() { return arrivals }, get staleReads() { return staleReads }, get stopped() { return stopped } }
+  return { page, get actualPitch() { return actualPitch }, get arrivals() { return arrivals }, get receivedY() { return receivedY }, get staleReads() { return staleReads }, get stopped() { return stopped }, get moves() { return moves } }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -62,4 +77,22 @@ test.each(['arrival', 'frame'] as const)('fails when %s does not advance', async
   const rig = harness(failure)
   await expect(lookAt(rig.page, 0, -1.5)).rejects.toThrow(`${failure} timeout`)
   expect(rig.stopped).toBe(true)
+})
+
+test('fails when the inventory prevents the mouse input from being applied', async () => {
+  const rig = harness('apply')
+  await expect(lookAt(rig.page, 0, -1.5)).rejects.toThrow('frame timeout')
+})
+
+test('fails when only part of the mouse input is applied', async () => {
+  const rig = harness('partial', 0)
+  await expect(lookAt(rig.page, 0, -0.15)).rejects.toThrow('frame timeout')
+})
+
+test('accepts a zero-distance mousemove when the view already matches', async () => {
+  const rig = harness(undefined, 0)
+  await lookAt(rig.page, 0, 0)
+  expect(rig.moves).toBe(1)
+  expect(rig.arrivals).toBe(1)
+  expect(rig.receivedY).toBe(0)
 })

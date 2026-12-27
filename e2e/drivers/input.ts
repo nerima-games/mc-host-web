@@ -9,10 +9,15 @@ export const moveLook = async (page: Page, x: number, y: number): Promise<void> 
   await page.mouse.move(x, y, { steps: 20 })
 }
 
-type PoseSnapshot = { pose: { yawRadians: number; pitchRadians: number }; processedFrames: number }
+type PoseSnapshot = { pose: { yawRadians: number; pitchRadians: number }; processedFrames: number; appliedMovementX: number; appliedMovementY: number }
 type MouseTracker = {
   count: number
-  frame: number | null
+  x: number
+  y: number
+  baseline: PoseSnapshot | null
+  arrivalFrame: number | null
+  startX: number
+  startY: number
   pose: PoseSnapshot['pose'] | null
   error: string | null
   pending: boolean
@@ -29,11 +34,14 @@ const settledPose = async (page: Page, tracker: JSHandle<MouseTracker>): Promise
         try {
           const transport = window.__NERIMA_GAMES_QA__
           if (transport === undefined) throw new Error('missing QA transport')
-          const observed = await transport.dispatch('gameplay', 'snapshot', null)
+          const observed = await transport.dispatch('gameplay', 'lookSnapshot', null)
           if (observed._tag === 'Failure') throw new Error(JSON.stringify(observed.error))
           const snapshot = observed.value as PoseSnapshot
-          if (state.frame === null) state.frame = snapshot.processedFrames
-          else if (snapshot.processedFrames > state.frame) state.pose = snapshot.pose
+          const baseline = state.baseline
+          if (state.arrivalFrame === null) state.arrivalFrame = snapshot.processedFrames
+          else if (baseline !== null && snapshot.processedFrames > state.arrivalFrame
+            && snapshot.appliedMovementX - baseline.appliedMovementX === state.x - state.startX
+            && snapshot.appliedMovementY - baseline.appliedMovementY === state.y - state.startY) state.pose = snapshot.pose
         } catch (error) {
           state.error = String(error)
         } finally {
@@ -50,20 +58,30 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
   let x = 640
   let y = 360
   const events = await page.evaluateHandle(() => {
-    const tracker: MouseTracker = { count: 0, frame: null, pose: null, error: null, pending: false, stop: () => document.removeEventListener('mousemove', onMove) }
-    const onMove = (): void => { tracker.count += 1 }
+    const tracker: MouseTracker = { count: 0, x: 0, y: 0, baseline: null, arrivalFrame: null, startX: 0, startY: 0, pose: null, error: null, pending: false, stop: () => document.removeEventListener('mousemove', onMove) }
+    const onMove = (event: MouseEvent): void => { tracker.count += 1; tracker.x += event.movementX; tracker.y += event.movementY }
     document.addEventListener('mousemove', onMove)
     return tracker
   })
   let expected = 0
   const move = async (nextX: number, nextY: number, steps: number): Promise<void> => {
+    await events.evaluate(async (tracker) => {
+      const transport = window.__NERIMA_GAMES_QA__
+      if (transport === undefined) throw new Error('missing QA transport')
+      const observed = await transport.dispatch('gameplay', 'lookSnapshot', null)
+      if (observed._tag === 'Failure') throw new Error(JSON.stringify(observed.error))
+      tracker.baseline = observed.value as PoseSnapshot
+      tracker.startX = tracker.x
+      tracker.startY = tracker.y
+      tracker.pose = null
+      tracker.arrivalFrame = null
+      tracker.error = null
+    })
     await page.mouse.move(nextX, nextY, { steps })
     expected += steps
+    // Chromium emits mousemove for zero-distance moves; otherwise this wait fails closed.
     const arrived = await page.waitForFunction(({ tracker, count }) => {
       if (tracker.count < count) return false
-      tracker.frame = null
-      tracker.pose = null
-      tracker.error = null
       return true
     }, { tracker: events, count: expected }, { timeout: 5_000 })
     await arrived.dispose()

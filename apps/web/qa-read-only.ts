@@ -10,6 +10,7 @@ export const READ_ONLY_QA = [
   'hitFeedback.snapshot',
   'render.snapshotLighting',
   'gameplay.snapshot',
+  'gameplay.lookSnapshot',
   'gameplay.autopilotObservation',
   'gameplay.stickyPistonSnapshot',
   'gameplay.redstoneFixturesSnapshot',
