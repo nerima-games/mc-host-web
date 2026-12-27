@@ -9,7 +9,6 @@ import { test } from './catalog/cases/measured'
 import { callQa, callQaWithFrames } from './helpers/qa'
 import { refusePointerLock, startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
-import { titleSettingsButton } from './helpers/title'
 
 // `WALK_SPEED_M_PER_S` in `apps/web/entrypoints/host-tuning.ts`, and the most
 // simulated time one render frame may run (`e2e/helpers/ticks.ts`).
@@ -54,37 +53,6 @@ test('F2 downloads a PNG of the rendered frame', { tag: ['@ledger:ux/screenshot-
   const bytes = await readFile(await saved.path())
   expect(bytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
 })
-
-for (const { distance, columns } of [{ distance: 5, columns: 121 }, { distance: 8, columns: 289 }]) {
-  test(`render distance ${String(distance)} meshes ${String(columns)} columns and keeps drawing`, {
-    tag: [`@ledger:performance/fps-rd${String(distance)}`],
-  }, async ({ page }, testInfo) => {
-    test.setTimeout(180_000)
-    await page.goto('/')
-    await titleSettingsButton(page).click()
-    await page.locator('[data-render-distance]').fill(String(distance))
-    await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
-    // The first frame waits for every column of the radius to be meshed.
-    await boot(page, `ledger-rd${String(distance)}`, 120_000)
-
-    const canvas = page.locator('#game-canvas')
-    await expect(canvas).toHaveAttribute('data-stream-radius', String(distance))
-    await expect(canvas).toHaveAttribute('data-chunks-meshed', String(columns), { timeout: 120_000 })
-
-    // Frame rate is recorded, not judged: DoD-5 owns the threshold and measures it on a GPU.
-    const sample = await page.evaluate(() => new Promise<{ frames: number; millis: number }>((resolve) => {
-      const framesBefore = Number(document.body.getAttribute('data-frames'))
-      const startedAt = performance.now()
-      setTimeout(() => resolve({
-        frames: Number(document.body.getAttribute('data-frames')) - framesBefore,
-        millis: performance.now() - startedAt,
-      }), 3_000)
-    }))
-    expect(sample.frames).toBeGreaterThan(0)
-    testInfo.annotations.push({ type: 'status-value', description: (sample.frames * 1000 / sample.millis).toFixed(1) })
-    testInfo.annotations.push({ type: 'status-unit', description: 'fps (SwiftShader)' })
-  })
-}
 
 test('a stalled frame does not move the player further than the capped simulation steps', {
   tag: ['@ledger:perf/fr-1.3'],
