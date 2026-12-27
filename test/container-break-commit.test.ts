@@ -96,6 +96,22 @@ describe('container destruction commits', () => {
     expect(state.dirty()).toBe(0)
   })
 
+  it('does not read containers for a commit without a block write', async () => {
+    const state = await setup('chest', 27)
+    const owner = Effect.runSync(state.raw.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))
+    const coordinator = wrapContainerBreakCommit(state.raw, {
+      inventory: { ...state.world.inventory, containerStorageSnapshot: Effect.die('unexpected container read') },
+      metadata: state.metadata,
+      getTick: () => 5,
+      markDirty: () => { throw new Error('unexpected dirty mark') },
+    })
+    await Effect.runPromise(coordinator.commit({
+      expectedRevision: owner.revision, expectedDimensions: [],
+      changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: owner.state }],
+    }))
+    expect(state.containers()).toHaveLength(1)
+  })
+
   it('preserves a name and an incompatible enchantment on the dropped stack', async () => {
     const state = await setup('chest', 27)
     const enchantments = [{ id: 'unbreaking' as const, level: EnchantmentLevel(1) }]
@@ -136,6 +152,22 @@ describe('container destruction commits', () => {
     expect(state.drops()).toEqual([])
     expect(await Effect.runPromise(state.world.chunkStore.getBlock(state.at)))
       .toEqual({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('chest')) })
+    expect(state.dirty()).toBe(0)
+  })
+
+  it('keeps both stacks in the container when the chunk is unavailable', async () => {
+    const state = await setup('chest', 27)
+    const batch = await state.batch('air')
+    const before = state.containers()
+    await Effect.runPromise(state.world.chunkStore.unload(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    const result = await Effect.runPromiseExit(state.coordinator.commit({
+      expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+      changes: [], blockWrite: batch,
+    }))
+    expect(Exit.isFailure(result)).toBe(true)
+    expect(state.containers()).toEqual(before)
+    expect(state.drops()).toEqual([])
     expect(state.dirty()).toBe(0)
   })
 
