@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [boot, quota, snapshot, memory, mutation]
+        probe: [boot, quota, snapshot, memory, mutation, mutation-reuse]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,7 +28,8 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps webkit
+      - if: matrix.probe == 'boot' || matrix.probe == 'quota'
+        run: pnpm exec playwright install --with-deps webkit
       - if: matrix.probe == 'boot'
         run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --repeat-each=10 --retries=0 --workers=1 e2e/journal-boot-probe.e2e.ts
         env:
@@ -47,6 +48,12 @@ jobs:
           mkdir -p test-results
           if pnpm exec vitest run test/journal-snapshot-race.test.ts --testNamePattern="adopts a journal written after a save captured its state and before its commit" --reporter=json --outputFile=test-results/race-mutation.json; then exit 1; fi
           node scripts/journal-race-mutation.mjs check test-results/race-mutation.json
+      - if: matrix.probe == 'mutation-reuse'
+        run: |
+          node scripts/journal-race-mutation.mjs mutate-reuse
+          mkdir -p test-results
+          if pnpm exec vitest run test/journal-snapshot-race.test.ts --testNamePattern="does not apply an older journal after the save captures a newer state" --reporter=json --outputFile=test-results/race-mutation-reuse.json; then exit 1; fi
+          node scripts/journal-race-mutation.mjs check-reuse test-results/race-mutation-reuse.json
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
