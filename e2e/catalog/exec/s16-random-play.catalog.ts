@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 import { test } from '../cases/measured'
+import { installMonitor, type Monitor, type MonitorWindow } from './frame-monitor'
 import { random } from './random'
 import { lookAt } from '../../drivers/input'
 import { EYE_HEIGHT, anglesTo, horizontalDistance, lookAtPoint } from '../../drivers/navigate'
@@ -72,17 +73,6 @@ const written = (runs: Runs): string => runs.map(([block, height]) => `${block}*
 const nearbyColumns = async (page: Page): Promise<Map<string, string>> =>
   new Map([...await nearbyRuns(page)].map(([name, runs]) => [name, written(runs)]))
 
-type Monitor = {
-  frames: number
-  samples: number
-  /** Frames not sampled because the page had no game yet, and because the last reading was still under way. */
-  missed: { booting: number; reading: number }
-  violations: string[]
-  /** The first reading of the loaded game, and how many frames the game had run before it. */
-  first?: { readonly gameFrames: number; readonly snapshot: unknown }
-}
-type MonitorWindow = Window & { __s16?: Monitor }
-
 /** Item totals over every `{ item, count }` record reachable from `value`. */
 const countItems = (value: unknown, totals: Map<string, number>): Map<string, number> => {
   if (typeof value !== 'object' || value === null) return totals
@@ -134,42 +124,6 @@ const whereabouts = ({ pose, entities }: Snapshot): string => {
   const at = ({ x, y, z }: Position): string => [x, y, z].map((value) => value.toFixed(1)).join(',')
   const lying = entities.flatMap(({ item, feetPosition }) => item === undefined ? [] : [`${item} at ${at(feetPosition)}`])
   return `player at ${at(pose.feetPosition)}; on the ground: ${lying.join('; ') || 'nothing'}`
-}
-
-/** Samples the read-only snapshot once per animation frame, one read in flight at a time. */
-const installMonitor = (): void => {
-  const monitor: Monitor = { frames: 0, samples: 0, missed: { booting: 0, reading: 0 }, violations: [] }
-  ;(window as MonitorWindow).__s16 = monitor
-  let reading = false
-  const tick = (): void => {
-    monitor.frames += 1
-    const transport = window.__NERIMA_GAMES_QA__
-    if (transport === undefined) monitor.missed.booting += 1
-    else if (reading) monitor.missed.reading += 1
-    else {
-      reading = true
-      const gameFrames = Number(document.body.dataset['frames'] ?? 0)
-      transport.dispatch('gameplay', 'snapshot', null).then((result) => {
-        if (result._tag === 'Failure') {
-          monitor.violations.push(`snapshot failed: ${JSON.stringify(result.error)}`)
-          return
-        }
-        monitor.samples += 1
-        monitor.first ??= { gameFrames, snapshot: result.value }
-        const { pose } = result.value as { pose: { feetPosition: Record<string, number>; yawRadians: number; pitchRadians: number } }
-        const values = [pose.feetPosition['x'], pose.feetPosition['y'], pose.feetPosition['z'], pose.yawRadians, pose.pitchRadians]
-        if (!values.every((value) => Number.isFinite(value)) && monitor.violations.length < 20) {
-          monitor.violations.push(`non-finite pose: ${String(values)}`)
-        }
-      }).catch((error: unknown) => {
-        monitor.violations.push(`snapshot threw: ${String(error)}`)
-      }).finally(() => {
-        reading = false
-      })
-    }
-    requestAnimationFrame(tick)
-  }
-  requestAnimationFrame(tick)
 }
 
 /**
@@ -490,7 +444,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
 
   let frames = 0
   let samples = 0
-  let missed: Monitor['missed'] = { booting: 0, reading: 0 }
+  let missed: Monitor['missed'] = { booting: 0, reading: 0, repeated: 0 }
   const collect = async (): Promise<void> => {
     const monitor = await page.evaluate(() => {
       const current = (window as MonitorWindow).__s16
@@ -504,7 +458,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   }
   let totalFrames = 0
   let totalSamples = 0
-  const totalMissed = { booting: 0, reading: 0 }
+  const totalMissed = { booting: 0, reading: 0, repeated: 0 }
   let heldReloads = 0
   let emptyReloads = 0
   let uneditedReloads = 0
@@ -580,6 +534,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     totalSamples += samples
     totalMissed.booting += missed.booting
     totalMissed.reading += missed.reading
+    totalMissed.repeated += missed.repeated
     await page.reload()
     await waitForWorld(page)
     const first = await page.evaluate(() => (window as MonitorWindow).__s16?.first)
