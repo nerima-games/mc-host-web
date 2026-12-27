@@ -14,7 +14,16 @@ import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useItem, wait, walk, type Acted } from './exec/world'
 
-const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' | 'Break' }>): Promise<AutopilotOutcome> => {
+type DirectIntent = Exclude<AutopilotIntent, { _tag: 'Equip' | 'Drop' }>
+
+const directIntent = (intent: AutopilotIntent): DirectIntent => {
+  if (intent._tag === 'Equip' || intent._tag === 'Drop') {
+    throw new Error(`decideAutopilot returned unsupported intent: ${intent._tag}`)
+  }
+  return intent
+}
+
+const act = (page: Page, intent: Exclude<DirectIntent, { _tag: 'UseItem' | 'Break' }>): Promise<AutopilotOutcome> => {
   switch (intent._tag) {
     case 'Walk': return walk(page, intent)
     case 'Look': return look(page, intent)
@@ -28,7 +37,7 @@ const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' | 'B
   }
 }
 
-const execute = async (page: Page, intent: AutopilotIntent): Promise<Acted> => {
+const execute = async (page: Page, intent: DirectIntent): Promise<Acted> => {
   switch (intent._tag) {
     case 'UseItem': return useItem(page)
     case 'Break': return breakBlock(page, intent)
@@ -62,11 +71,12 @@ export const runAutopilot = async (
       const detail = decision.reason === 'ActionFailed' ? ` ${JSON.stringify(decision.outcome)}` : ''
       return { finished: false, intents, reason: `${decision.reason}${detail}` }
     }
+    const intent = directIntent(decision.intent)
     if (intents.length >= limits.maxIntents) return { finished: false, intents, reason: 'intent limit' }
     if (Date.now() >= deadline) return { finished: false, intents, reason: 'deadline' }
     memory = decision.memory
-    intents.push(decision.intent._tag)
-    acted = await execute(page, decision.intent)
-    if (acted.note !== undefined) intents[intents.length - 1] = `${decision.intent._tag}(${acted.note})`
+    intents.push(intent._tag)
+    acted = await execute(page, intent)
+    if (acted.note !== undefined) intents[intents.length - 1] = `${intent._tag}(${acted.note})`
   }
 }

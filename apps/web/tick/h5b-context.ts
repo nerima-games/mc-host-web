@@ -82,6 +82,7 @@ export type H5bPostFrameContext = {
     readonly projectileRuntimeState: MutableState<ReturnType<typeof import('../projectile-runtime').initialProjectileRuntimeState>>
     readonly eyeOfEnderRuntimeState: MutableState<ReturnType<typeof import('../eye-of-ender-runtime').initialEyeOfEnderRuntimeState>>
     readonly bowUseState: MutableState<import('../bow-use').BowUseState>
+    readonly bowFeedbackActive: MutableState<boolean>
     readonly footstepRuntimeState: MutableState<ReturnType<typeof import('../footstep-runtime').initialFootstepRuntimeState>>
     readonly nextWitherCommand: MutableState<number>
     readonly nextEnderDragonCommand: MutableState<number>
@@ -156,7 +157,7 @@ export type H5bPostFrameContext = {
     damage: Parameters<H5aTickContext['world']['vitals']['damage']>[0],
     minimumHealthPoints?: import('@nerima-games/mc-kernel').EntityHealthPoints,
     mitigation?: import('../player-ui-runtime').PlayerDamageMitigation,
-  ) => void
+  ) => number | void
   readonly notify: import('../entrypoints/host-notifications').HostNotifications['push']
   readonly alignActiveDimension: (dimension: import('../session-persistence').SessionState['dimension']) => boolean
   readonly resetSimState: (physicsEnabled: boolean) => void

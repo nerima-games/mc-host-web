@@ -860,7 +860,7 @@ test('isolates and restores edits while travelling overworld to nether and back'
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
-  await callQa(page, 'gameplay.setPose')
+  await callQa(page, 'gameplay.setPose', STONE_BLOCK_ID)
   expect(await callQa<unknown>(page, 'gameplay.breakTarget')).not.toBeNull()
   await expect.poll(async () => (await snapshot(page)).target.block).toBe(AIR_BLOCK_ID)
 

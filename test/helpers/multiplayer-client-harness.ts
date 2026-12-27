@@ -1,3 +1,4 @@
+import { makeEnchantCueAtPlayer } from '../../apps/web/audio-runtime'
 import { createMutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi } from 'vitest'
@@ -183,6 +184,9 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
     queueEndAudio: [],
     playedCues: [],
   }
+  const audio: MultiplayerClientContext['services']['audio'] = {
+    play: (cueId, options) => { calls.playedCues.push({ cueId, position: options?.position }) },
+  }
   const chunkContext: ReturnType<MultiplayerClientContext['services']['currentChunkContext']> = {
     dimension: 'overworld',
     chunkStore: inMemoryWorld.chunkStore,
@@ -281,7 +285,8 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       resetSimState: (reset) => { calls.resetSimState.push(reset) },
       presentWeather: (state) => { calls.presentWeather.push(state) },
       queueEndAudio: (cue, position) => { calls.queueEndAudio.push({ cue, position }) },
-      audio: { play: (cueId, options) => { calls.playedCues.push({ cueId, position: options?.position }) } },
+      playEnchantCueAtPlayer: makeEnchantCueAtPlayer(audio, () => Effect.runSync(world.player.pose).feetPosition),
+      audio,
       endDragonPosition: () => ({ x: 1, y: 80, z: 2 }),
       craftingStaleRetryLimit: 0,
     },

@@ -6,6 +6,7 @@ import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, dura
 import { DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
+import { advanceBowFeedback } from '../bow-use'
 
 import { playAudioEvent } from '../audio-runtime'
 import { withDroppedItemComponents } from '../dropped-item-metadata'
@@ -570,7 +571,7 @@ export const runTickPostFrame = (
     // go through the host's own armour rules.
     for (const event of playerDamages) {
       if ((event._tag === 'HostileContact' || event._tag === 'Explosion') && event.damage.amount > 0) {
-        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at))
+        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at), event.at)
       }
       if (event._tag === 'HostileContact' && event.damage.amount > 0 && multiplayer === undefined && !dead) {
         state.lastDamageDetail.set({ deathMob: event.kind })
@@ -650,8 +651,12 @@ export const runTickPostFrame = (
       // Landing impacts contain validated finite fall distances.
       const fallDamage = Result.getOrThrow(resolveFallDamage(landingImpact.value.fallDistance))
       if (fallDamage !== undefined) {
+        const previousDamageDetail = state.lastDamageDetail.get()
         if (multiplayer === undefined) state.lastDamageDetail.set({ deathFallBlocks: landingImpact.value.fallDistance })
-        applyPlayerDamage(fallDamage)
+        else if (!isCreativeMode) hitFeedback.playerFell(fallDamage.amount)
+        const appliedDamage = applyPlayerDamage(fallDamage)
+        if (multiplayer === undefined && appliedDamage !== undefined && appliedDamage > 0) hitFeedback.playerFell(Math.round(appliedDamage * 10) / 10)
+        else if (multiplayer === undefined) state.lastDamageDetail.set(previousDamageDetail)
         markSessionDirty()
         if (playerIsDead()) {
           setInventoryOpen(false)
@@ -869,10 +874,11 @@ export const runTickPostFrame = (
         if (impact.hit.kind === 'entity' && impact.hit.entityId === 'player') {
           if (impact.shooterId === 'player' || isCreativeMode) continue
           const { feetPosition, yawRadians } = postFramePose
-          hitFeedback.playerHurt(damageDirection({ feetPosition, yawRadians }, {
+          const source = {
             x: feetPosition.x - impact.velocity.x,
             z: feetPosition.z - impact.velocity.z,
-          }))
+          }
+          hitFeedback.playerHurt(damageDirection({ feetPosition, yawRadians }, source), source)
           applyPlayerDamage({ amount: impact.damage, cause: 'projectile' })
           markSessionDirty()
           continue
@@ -965,6 +971,11 @@ export const runTickPostFrame = (
     })
     const previousBowUseState = bowUseState
     bowUseState = bowAdvance.state
+    state.bowFeedbackActive.set(advanceBowFeedback(
+      state.bowFeedbackActive.get(), useHeld,
+      selectedBowItem === 'bow' && !deadAfterFrame && !dimensionChanged && !h5aState.inventoryOpen.get(),
+      bowAdvance.capturedUse,
+    ))
     if (multiplayer !== undefined) {
       if (previousBowUseState._tag === 'Idle' && (bowUseState._tag === 'Drawing' || bowAdvance.release !== null)) {
         sendEntityCommand({ _tag: 'BowUseCommand', action: 'start' })
