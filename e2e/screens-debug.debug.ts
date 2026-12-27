@@ -78,6 +78,33 @@ const screensDebug = (page: Page, operation: string, input: unknown) => page.eva
   return qa.dispatch('screens.debug', args.operation, args.input)
 }, { operation, input })
 
+test('saving from the death screen flushes the session before leaving', async ({ page }) => {
+  await startGameSession(page)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'gameplay.seedLethalFall')
+  const death = page.locator('#hud-root [data-mx-ui="death"]')
+  const respawn = death.getByRole('button', { name: 'リスポーン' })
+  const saveQuit = death.getByRole('button', { name: '保存してタイトルへ' })
+  await expect(saveQuit).toBeEnabled({ timeout: 60_000 })
+  await saveQuit.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(respawn).toBeFocused()
+  expect(await screensDebug(page, 'holdFlush', 'arm')).toMatchObject({ _tag: 'Success' })
+  await saveQuit.click()
+  await expect.poll(() => screensDebug(page, 'holdFlush', 'status')).toEqual({ _tag: 'Success', value: { armed: true, holding: true } })
+  await expect(page.locator('body')).toHaveAttribute('data-session-paused', 'true')
+  const focusableCount = await page.locator('button:visible:enabled, a[href]:visible, input:visible:enabled, select:visible:enabled, textarea:visible:enabled, [tabindex]:visible').count()
+  for (let index = 0; index < focusableCount + 2; index += 1) {
+    await page.keyboard.press('Shift+Tab')
+    await expect(respawn).not.toBeFocused()
+  }
+  await page.keyboard.press('Enter')
+  await expect(death).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('session')).toBe('e2e')
+  expect(await screensDebug(page, 'holdFlush', 'release')).toMatchObject({ _tag: 'Success' })
+  await expect.poll(() => new URL(page.url()).searchParams.has('session')).toBe(false)
+})
+
 test('save and quit stays at the flush stage while held and leaves after release', async ({ page }) => {
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')

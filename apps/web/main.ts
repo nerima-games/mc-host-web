@@ -1490,6 +1490,11 @@ const bootGame = async (
     hudParent, inventoryParent, tradeParent, brewingParent, captionsParent,
     motion,
     onRespawn: () => deferToFrameBoundary(respawnPlayer),
+    onSaveQuit: () => {
+      if (startup.refuseUnsavedQuit()) return
+      pauseMenu.hold()
+      hostQuit.start()
+    },
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
     creativeActions: createCreativeInventoryActions({
       inventory: world.inventory,
