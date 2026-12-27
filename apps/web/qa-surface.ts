@@ -167,6 +167,7 @@ import type { PlayerUiRuntime } from './player-ui-runtime'
 import {
   FARMLAND_BLOCK_ID,
   KNOWN_TARGET_BLOCK,
+  NETHER_PORTAL_BLOCK_ID,
   OBSIDIAN_BLOCK_ID,
   POTATO_CROP_BLOCK_ID,
   QA_CACTUS_APPROACH_POSE,
@@ -1117,7 +1118,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedPortalEncounter: frameOperation('seedPortalEncounter', Schema.Null, () => seedPortalEncounter()),
-        seedPortalArrivalIntoSolidGround: frameOperation('seedPortalArrivalIntoSolidGround', Schema.Null, () => seedPortalArrivalIntoSolidGround()),
+        seedPortalArrivalIntoSolidGround: frameEffectOperation('seedPortalArrivalIntoSolidGround', Schema.Null, () => seedPortalArrivalIntoSolidGround()),
         seedPortalIgnitionEncounter: frameOperation('seedPortalIgnitionEncounter', Schema.Null, () => seedPortalIgnitionEncounter()),
         seedWoodenPickaxeProgression: frameOperation('seedWoodenPickaxeProgression', Schema.Null, () => seedWoodenPickaxeProgression()),
         seedIronArmor: frameOperation('seedIronArmor', Schema.Null, () => {
@@ -2286,7 +2287,8 @@ export const makeQaSurface = (
   // exactly the case that does NOT exercise this defect. Registering the
   // Nether destination up front makes resolveNetherTravel REUSE it instead,
   // so no frame gets built and the arrival lands on whatever this fixture
-  // put there.
+  // put there. The one cell of the destination keeps its portal block: the
+  // host takes a portal that has gone out off the ledger and builds another.
   //
   // The fill is the SINGLE COLUMN planSafePortalLanding checks — same
   // x/z as the destination, nothing either side of it — because a wider
@@ -2297,7 +2299,7 @@ export const makeQaSurface = (
   // perfectly good landing as obstructed. Two zones in the one column, not
   // one:
   //
-  //   AT and ABOVE the destination: solid through the whole vertical search
+  //   ABOVE the destination cell: solid through the whole vertical search
   //   band. This both embeds the body (satisfying planSafePortalLanding's
   //   own "is the body's own space clear" test the way real solid terrain
   //   would) and blocks every candidate the search would try ABOVE the
@@ -2315,7 +2317,7 @@ export const makeQaSurface = (
   // fixture can pin exactly — while an unfixed arrival is left embedded
   // with open air below it, which mc-physics's resolver (component-tested
   // separately) does not push a body out of on its own.
-  const seedPortalArrivalIntoSolidGround = () => {
+  const seedPortalArrivalIntoSolidGround = () => Effect.gen(function* () {
     respawnPlayer()
     Effect.runSync(restorePlayer(QA_PORTAL_POSE, 'overworld'))
     alignActiveDimension('overworld')
@@ -2336,6 +2338,7 @@ export const makeQaSurface = (
     for (let y = baseY; y <= maxY; y += 1) {
       Effect.runSync(netherContext.chunkStore.setBlock(blockPosition(netherDestination.x, y, netherDestination.z), blockIdOf('stone')))
     }
+    yield* netherContext.chunkStore.setBlock(netherDestination, NETHER_PORTAL_BLOCK_ID)
 
     Effect.runSync(
       streamAround(
@@ -2346,7 +2349,7 @@ export const makeQaSurface = (
     )
     markSessionDirty()
     return gameplaySnapshot()
-  }
+  })
 
   const seedPortalIgnitionEncounter = () => {
     respawnPlayer()
