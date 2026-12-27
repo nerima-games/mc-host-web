@@ -98,7 +98,9 @@ export const fendOff = async (page: Page): Promise<boolean> => {
         closerAt = Date.now()
       }
       const comes = nearest !== undefined && !KEEP_OFF.has(nearest.mob.kind) && Date.now() - closerAt < WAITED_MS
-      if (nearest !== undefined && (recovering || !facing) && nearest.distance < CLEAR) {
+      // Two within reach hurt more than one blow is worth, so the player leaves even with the weapon ready.
+      const crowded = attackers[1] !== undefined && attackers[1].distance < SWING_REACH
+      if (nearest !== undefined && (recovering || !facing || crowded) && nearest.distance < CLEAR) {
         await hold(evade(here, yawRadians, attackers.map(({ mob }) => mob.feetPosition), stance, stalled ? held : []))
       } else if (facing && (nearest === undefined || (!recovering && !comes && nearest.distance > SWING_REACH))) {
         await hold(stalled ? ['KeyW', 'Space'] : ['KeyW'])

@@ -5,10 +5,11 @@ export type Keys = ReadonlyArray<string>
 /** A zombie hurts from 1.5 blocks and a creeper burns down from 3. */
 export const CLEAR = 3.4
 /** How far from the building place a step costs nothing. */
-const LEASH = 4
+const LEASH = 2
+const LEASH_WEIGHT = 2
 const DANGER_WEIGHT = 4
-/** A quarter of a second of walking, which is about the time between two looks at the scene. */
-const STRIDE = 1.1
+/** Under half a second of walking: far enough ahead to see that a way leads past one mob into another. */
+const STRIDE = 1.8
 
 const WAYS: ReadonlyArray<Readonly<{ keys: Keys; forward: number; right: number }>> = [
   { keys: ['KeyS'], forward: -1, right: 0 },
@@ -29,7 +30,7 @@ const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.z - b.z
  * `blocked` is the way that was just tried and led nowhere.
  */
 export const evade = (here: Point, yaw: number, mobs: ReadonlyArray<Point>, stance: Point, blocked: Keys): Keys => {
-  const danger = (at: Point): number => mobs.reduce((sum, mob) => sum + Math.max(0, CLEAR - distance(at, mob)), 0)
+  const danger = (at: Point): number => mobs.reduce((sum, mob) => sum + Math.max(0, CLEAR - distance(at, mob)) ** 2, 0)
   const cost = ({ forward, right }: (typeof WAYS)[number]): number => {
     // Forward at this yaw is (-sin, -cos), and the player's right is (cos, -sin).
     const at = (metres: number): Point => ({
@@ -38,7 +39,7 @@ export const evade = (here: Point, yaw: number, mobs: ReadonlyArray<Point>, stan
       z: here.z - metres * (right * Math.sin(yaw) + forward * Math.cos(yaw)),
     })
     const end = at(STRIDE)
-    return DANGER_WEIGHT * (danger(at(STRIDE / 2)) + danger(end)) + Math.max(0, distance(end, stance) - LEASH)
+    return DANGER_WEIGHT * (danger(at(STRIDE / 2)) + danger(end)) + LEASH_WEIGHT * Math.max(0, distance(end, stance) - LEASH)
   }
   return WAYS.filter(({ keys }) => keys.join() !== blocked.join())
     .map((way) => ({ keys: way.keys, cost: cost(way) }))
