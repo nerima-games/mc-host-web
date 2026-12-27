@@ -14,11 +14,10 @@ import { autopilotObservation } from './exec/observation'
 import { craft, select, smelt } from './exec/screen'
 import { attack, breakBlock, look, place, useItem, wait, walk, type Acted } from './exec/world'
 
-const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>): Promise<AutopilotOutcome> => {
+const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' | 'Break' }>): Promise<AutopilotOutcome> => {
   switch (intent._tag) {
     case 'Walk': return walk(page, intent)
     case 'Look': return look(page, intent)
-    case 'Break': return breakBlock(page, intent)
     case 'Place': return place(page, intent)
     case 'UseBlock': return useEndPortalBlock(page, intent)
     case 'Attack': return intent.target === 'ender-dragon' ? strikeDragon(page, intent.target) : attack(page, intent)
@@ -29,8 +28,13 @@ const act = (page: Page, intent: Exclude<AutopilotIntent, { _tag: 'UseItem' }>):
   }
 }
 
-const execute = async (page: Page, intent: AutopilotIntent): Promise<Acted> =>
-  intent._tag === 'UseItem' ? useItem(page) : { outcome: await act(page, intent) }
+const execute = async (page: Page, intent: AutopilotIntent): Promise<Acted> => {
+  switch (intent._tag) {
+    case 'UseItem': return useItem(page)
+    case 'Break': return breakBlock(page, intent)
+    default: return { outcome: await act(page, intent) }
+  }
+}
 
 export type AutopilotRun =
   | { readonly finished: true; readonly intents: ReadonlyArray<string> }
@@ -63,5 +67,6 @@ export const runAutopilot = async (
     memory = decision.memory
     intents.push(decision.intent._tag)
     acted = await execute(page, decision.intent)
+    if (acted.note !== undefined) intents[intents.length - 1] = `${decision.intent._tag}(${acted.note})`
   }
 }

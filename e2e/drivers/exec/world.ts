@@ -123,10 +123,10 @@ const stanceOf = async (page: Page): Promise<Point> => {
   return here
 }
 
-export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<AutopilotOutcome> => {
+export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<Acted> => {
   const centre = centreOf(intent.target)
   await ensurePointerLock(page)
-  if (!(await approach(page, centre, BLOCK_REACH))) return { _tag: 'Failed', reason: 'OutOfReach' }
+  if (!(await approach(page, centre, BLOCK_REACH))) return { outcome: { _tag: 'Failed', reason: 'OutOfReach' } }
   await lookAtPoint(page, centre)
   // Turning towards the target can put a nearer block in front of it that was out of view before.
   const facing = await autopilotObservation(page)
@@ -134,15 +134,17 @@ export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<A
   if (inFront !== undefined) await dig(page, (seen) => shows(seen, intent.target) || targeted(seen) !== inFront)
   // "Gone" is judged by sight, so the block has to be in sight before the button goes down.
   if (!(await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS))) {
-    return { _tag: 'Failed', reason: 'Blocked' }
+    return { outcome: { _tag: 'Failed', reason: 'Blocked' } }
   }
   const held = totalItems(await autopilotObservation(page))
   const stance = await stanceOf(page)
-  if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { _tag: 'TimedOut' }
+  if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { outcome: { _tag: 'TimedOut' } }
   await collect(page, centre, held)
   // What the autopilot uses next can be out of its sight from where the drop lay, or even 0.2 blocks off its stance.
-  if (await walkTo(page, stance)) await settleAt(page, stance)
-  return { _tag: 'Completed' }
+  if (await walkTo(page, stance) && await settleAt(page, stance)) return { outcome: { _tag: 'Completed' } }
+  // The block is gone all the same, so the autopilot goes on and the run's record says where from.
+  const off = horizontalDistance(await feet(page), stance)
+  return { outcome: { _tag: 'Completed' }, note: `ended ${off.toFixed(2)} from its stance` }
 }
 
 /** The six neighbours a block can be placed against, the one below first. */
@@ -183,7 +185,8 @@ export const useBlock = async (page: Page, intent: Intent<'UseBlock'>): Promise<
   return { _tag: 'Completed' }
 }
 
-export type Acted = Readonly<{ outcome: AutopilotOutcome; seen?: AutopilotObservation }>
+/** `note` goes into the list of intents that a failed run shows. */
+export type Acted = Readonly<{ outcome: AutopilotOutcome; seen?: AutopilotObservation; note?: string }>
 
 /** The autopilot takes a thrown eye's bearing from a position it has left the thrower by. */
 const showsThrownEye = ({ entities, pose }: AutopilotObservation): boolean =>

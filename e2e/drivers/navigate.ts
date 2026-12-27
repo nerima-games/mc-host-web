@@ -119,15 +119,16 @@ const REST_MS = 100
 
 /**
  * Sneaks the last part of a way back onto `spot`: `walkTo` stops up to 0.35 short, and a step at
- * walking speed is too long to correct that.
+ * walking speed is too long to correct that. Returns whether the player stands on it in the end.
  */
-export const settleAt = async (page: Page, spot: Point): Promise<void> => {
-  for (let step = 0; step < SETTLE_STEPS; step += 1) {
+export const settleAt = async (page: Page, spot: Point): Promise<boolean> => {
+  for (let step = 0; ; step += 1) {
     // The last stride carries on for some frames after its key is up.
     await page.waitForTimeout(REST_MS)
     const here = await feet(page)
     const distance = horizontalDistance(here, spot)
-    if (distance <= SETTLED_METRES) return
+    if (distance <= SETTLED_METRES) return true
+    if (step === SETTLE_STEPS) return false
     await lookAt(page, anglesTo(here, spot).yaw, 0)
     await page.keyboard.down('ShiftLeft')
     await page.keyboard.down('KeyW')
