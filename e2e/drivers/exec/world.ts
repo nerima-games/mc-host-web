@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test'
-import { blockTypeOfId } from '@nerima-games/mc-kernel'
+import { blockTypeOfId, position, PositionAxis } from '@nerima-games/mc-kernel'
+import { BlockLength, voxelRaycast } from '@nerima-games/mc-physics'
 import type { AutopilotIntent, AutopilotObservation, AutopilotOutcome } from '@nerima-games/mx-gameplay'
-import { Result } from 'effect'
+import { Option, Result } from 'effect'
 
 import { EYE_HEIGHT, ensurePointerLock, feet, horizontalDistance, lookAtPoint, walkTo, type Point } from '../navigate'
 import { autopilotObservation, totalItems } from './observation'
@@ -45,15 +46,19 @@ const isFluid = ({ block }: AutopilotObservation['blocks'][number]): boolean => 
   return type === 'water' || type === 'lava'
 }
 
-/** The block under the crosshair, which is the one a held button digs. */
-const targeted = ({ blocks, pose: { feetPosition: from, yawRadians, pitchRadians } }: AutopilotObservation): string | undefined => {
+/** The block under the crosshair, which is the one a held button digs, however little of it the line of sight crosses. */
+export const targeted = (
+  { blocks, pose: { feetPosition: from, yawRadians, pitchRadians } }: Pick<AutopilotObservation, 'blocks' | 'pose'>,
+): string | undefined => {
   const solid = new Set(blocks.filter((block) => !isFluid(block)).map(({ position }) => cellKey(position)))
-  const level = Math.cos(pitchRadians) * SIGHT
-  return cellsToward(from, {
-    x: from.x - Math.sin(yawRadians) * level,
-    y: from.y + EYE_HEIGHT + Math.sin(pitchRadians) * SIGHT,
-    z: from.z - Math.cos(yawRadians) * level,
-  }).find((cell) => solid.has(cell))
+  const level = Math.cos(pitchRadians)
+  const hit = Result.getOrThrow(voxelRaycast(
+    position(from.x, PositionAxis(from.y + EYE_HEIGHT), from.z),
+    position(PositionAxis(-Math.sin(yawRadians) * level), PositionAxis(Math.sin(pitchRadians)), PositionAxis(-Math.cos(yawRadians) * level)),
+    BlockLength(SIGHT),
+    (x, y, z) => solid.has(cellKey({ x, y, z })),
+  ))
+  return Option.getOrUndefined(Option.map(hit, ({ bx, by, bz }) => cellKey({ x: bx, y: by, z: bz })))
 }
 
 const approach = async (page: Page, target: Point, reach: number): Promise<boolean> =>
