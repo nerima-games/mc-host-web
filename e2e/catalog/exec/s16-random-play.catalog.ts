@@ -348,8 +348,11 @@ const digNearby = async (page: Page, land: Position | undefined): Promise<Dug | 
   return dug
 }
 
-/** At night the monsters gather where the player respawns, so a save can take several lives. */
-const SAVE_ATTEMPTS = 10
+/**
+ * At night the monsters gather where the player respawns and can kill it before each save. The
+ * lives are not counted: the player gets as long as a night lasts, so the morning is reached.
+ */
+const NIGHT_MS = 10 * 60_000
 
 const isDead = async (page: Page): Promise<boolean> => (await observe<Snapshot>(page, 'gameplay.snapshot')).dead
 
@@ -509,6 +512,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   /** Every column the test dug outside the random operations, and how many of them each reload compared. */
   const dugColumns = new Set<string>()
   const dugCompared: number[] = []
+  const saveLives: number[] = []
   const digs: Dug[] = []
 
   /** Digs once, or until something is carried; `dug` is missing where no block was in reach. */
@@ -537,16 +541,22 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   /** Escape does not pause a dead player, so a death on the way here starts again from the respawn. */
   const pauseAlive = async (): Promise<Dug | undefined> => {
     const paused = async (): Promise<boolean> => await page.locator('body').getAttribute('data-session-paused') === 'true'
-    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt += 1) {
+    const givesUpAt = Date.now() + NIGHT_MS
+    let lives = 0
+    while (Date.now() < givesUpAt) {
+      lives += 1
       await resume(page)
       // Comparing two empty inventories would show nothing about saving.
       const { alive, dug } = await dig(canGather)
       if (!alive) continue
       await page.keyboard.press('Escape')
       await expect.poll(async () => await paused() || await isDead(page), 'Escape pauses a living player').toBe(true)
-      if (await paused()) return dug
+      if (await paused()) {
+        saveLives.push(lives)
+        return dug
+      }
     }
-    throw new Error(`the player died ${String(SAVE_ATTEMPTS)} times before a save`)
+    throw new Error(`the player died ${String(lives)} times in a night before a save`)
   }
 
   /** Returns the state the next operation is compared with. */
@@ -661,7 +671,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   } finally {
     await testInfo.attach('s16-run', {
       contentType: 'application/json',
-      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, missed: totalMissed, dugCompared, digs, violations }),
+      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, missed: totalMissed, dugCompared, saveLives, digs, violations }),
     })
   }
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
