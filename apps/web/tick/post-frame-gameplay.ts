@@ -313,7 +313,8 @@ export const runTickPostFrameGameplay = (
       && (vehicleTargetType === 'lever'
         || (multiplayer === undefined && (vehicleTargetType === 'stone_button'
           || vehicleTargetType === 'repeater' || vehicleTargetType === 'comparator'))
-        || (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach)))
+        || ((multiplayer === undefined || (vehicleTargetType !== 'door' && vehicleTargetType !== 'door_open'))
+          && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach))))
     if (
       multiplayer !== undefined
       && h5aState.multiplayerHandshakeComplete.get()

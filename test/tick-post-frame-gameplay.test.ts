@@ -1220,17 +1220,17 @@ describe('tick post-frame gameplay processing', () => {
   })
 
   it.each([
-    { item: 'minecart', block: 'rail', sneak: false, expectedY: 65 },
-    { item: 'oak_boat', block: 'furnace', sneak: true, expectedY: 66 },
+    { item: 'minecart', block: 'rail', sneak: false, expectedY: 54 },
+    { item: 'oak_boat', block: 'furnace', sneak: true, expectedY: 55 },
   ] as const)('places $item while targeting $block with sneak=$sneak', async ({ item, block, sneak, expectedY }) => {
     const target = {
-      position: position(PositionAxis(0), PositionAxis(65), PositionAxis(-1)),
-      adjacentPosition: position(PositionAxis(0), PositionAxis(66), PositionAxis(-1)),
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(55), PositionAxis(-1)),
       block: Option.getOrThrow(blockIdOf(block)),
     }
     await withHarness({ useTriggered: true, selectedItem: item, targetedBlock: target }, (harness) => {
       for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
-      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 65, -1), target.block))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
       const vehicleService = Effect.runSync(makeVehicleService())
       const services = { ...harness.context.services, vehicleService }
       runTickPostFrameGameplay({ ...harness.context, services }, {
@@ -1242,6 +1242,31 @@ describe('tick post-frame gameplay processing', () => {
       const vehicles = Effect.runSync(vehicleService.vehicles)
       expect(vehicles).toHaveLength(1)
       expect(vehicles[0]).toMatchObject({ type: item === 'minecart' ? 'minecart' : 'boat', position: { x: 0.5, y: expectedY, z: -0.5 } })
+    })
+  })
+
+  it.each((['oak_boat', 'minecart'] as const).flatMap((selectedItem) =>
+    (['door', 'door_open', 'repeater', 'stone_button'] as const).map((block) => ({ selectedItem, block })),
+  ))('sends vehicle use in multiplayer when $selectedItem targets $block', async ({ selectedItem, block }) => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(55), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf(block)),
+    }
+    await withHarness({ useTriggered: true, selectedItem, targetedBlock: target }, (harness) => {
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
+      harness.context.h5a.state.multiplayerHandshakeComplete.set(true)
+      const sendEntityCommand = vi.fn()
+      const h5a = { ...harness.context.h5a, multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']> }
+      const services = { ...harness.context.services, multiplayerClient: { ...harness.context.services.multiplayerClient, sendEntityCommand } }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(sendEntityCommand).toHaveBeenCalledWith({ _tag: 'VehicleUseCommand' })
     })
   })
 
