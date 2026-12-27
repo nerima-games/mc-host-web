@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMonitor, type Monitor } from '../e2e/catalog/exec/frame-monitor.ts'
 
-type Answer = (clock: number, x?: number) => Promise<void>
+type Answer = (drawnFrames: number, x?: number) => Promise<void>
 
 /** Runs the monitor against a stubbed page; the test decides when each reading is answered, and from which frame. */
 const start = (): { readonly monitor: Monitor; readonly frame: () => void; readonly answers: Answer[]; readonly boot: () => void } => {
@@ -19,10 +19,10 @@ const start = (): { readonly monitor: Monitor; readonly frame: () => void; reado
     boot: () => {
       page.__NERIMA_GAMES_QA__ = {
         dispatch: () => new Promise((resolve) => {
-          answers.push(async (clock, x = 0) => {
+          answers.push(async (drawnFrames, x = 0) => {
             resolve({ _tag: 'Success', value: {
               pose: { feetPosition: { x, y: 64, z: 0 }, yawRadians: 0, pitchRadians: 0 },
-              environmentalContact: { simulationElapsedSecs: clock },
+              drawnFrames,
             } })
             await new Promise((settled) => { setTimeout(settled, 0) })
           })
@@ -51,7 +51,7 @@ describe('the frame monitor of the random play', () => {
     frame()
     frame()
     await answers[0]!(1)
-    await answers[1]!(1.05)
+    await answers[1]!(2)
     expect(monitor).toMatchObject({ frames: 2, samples: 2, missed: { repeated: 0 } })
   })
 
@@ -60,19 +60,19 @@ describe('the frame monitor of the random play', () => {
     boot()
     frame()
     frame()
-    await answers[1]!(1.05)
+    await answers[1]!(2)
     await answers[0]!(1)
     expect(monitor).toMatchObject({ samples: 1, missed: { repeated: 1 } })
   })
 
-  it('counts the frames of a paused game, whose clock stands still, one reading after another', async () => {
+  it('counts a frame once when it is read again after the first reading ended, as in a paused game', async () => {
     const { monitor, frame, answers, boot } = start()
     boot()
     frame()
     await answers[0]!(1)
     frame()
     await answers[1]!(1)
-    expect(monitor).toMatchObject({ frames: 2, samples: 2, missed: { repeated: 0 } })
+    expect(monitor).toMatchObject({ frames: 2, samples: 1, missed: { repeated: 1 } })
   })
 
   it('keeps at most two readings under way and counts every other frame as missed', async () => {

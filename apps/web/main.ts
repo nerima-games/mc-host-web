@@ -2126,6 +2126,7 @@ const bootGame = async (
       getWitherRuntimeState: hostWither.runtime.get,
       getEnvironmentalContactDamageState: () => environmentalContactDamageState,
       getSimulationElapsedSecs: () => simulationElapsedSecs,
+      getDrawnFrames: hostFrame.framesTotal.get,
       inventoryOpen: dialogs.inventoryOpen,
       getInventoryMode: () => inventoryMode,
       tradeOpen: dialogs.tradeOpen,

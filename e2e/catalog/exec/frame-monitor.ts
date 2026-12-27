@@ -4,7 +4,7 @@ export type Monitor = {
   samples: number
   /**
    * Frames without a sample: the page had no game yet, two readings were still under way,
-   * or the reading may have seen the same frame as one already counted.
+   * or the reading saw a frame already counted.
    */
   missed: { booting: number; reading: number; repeated: number }
   violations: string[]
@@ -15,21 +15,21 @@ export type MonitorWindow = Window & { __s16?: Monitor }
 
 type Reading = {
   readonly pose: { readonly feetPosition: Readonly<Record<string, number>>; readonly yawRadians: number; readonly pitchRadians: number }
-  readonly environmentalContact: { readonly simulationElapsedSecs: number }
+  readonly drawnFrames: number
 }
 
 /**
  * Reads the snapshot on each animation frame, with at most two readings under way.
- * Two overlapping readings can be answered from the same frame. The simulation clock moves on
- * with every frame the game runs, so a later clock proves another frame. While the clock stands
- * still, as in a paused game, only a reading that began after the last counted one ended counts.
+ * Two readings can be answered from the same frame, so one counts only when the game has drawn
+ * another frame since the last counted one. The simulation clock cannot tell: it moves on once a
+ * tick, and the game draws several frames in one tick. A paused game draws none.
  * Runs in the page through `addInitScript`, so it can use nothing from this module.
  */
 export const installMonitor = (): void => {
   const monitor: Monitor = { frames: 0, samples: 0, missed: { booting: 0, reading: 0, repeated: 0 }, violations: [] }
   ;(window as MonitorWindow).__s16 = monitor
   let underWay = 0
-  let counted = { clock: Number.NEGATIVE_INFINITY, endedAt: 0 }
+  let counted = -1
   const tick = (): void => {
     monitor.frames += 1
     const transport = window.__NERIMA_GAMES_QA__
@@ -37,7 +37,6 @@ export const installMonitor = (): void => {
     else if (underWay === 2) monitor.missed.reading += 1
     else {
       underWay += 1
-      const beganAt = monitor.frames
       const gameFrames = Number(document.body.dataset['frames'] ?? 0)
       transport.dispatch('gameplay', 'snapshot', null).then((result) => {
         if (result._tag === 'Failure') {
@@ -45,10 +44,10 @@ export const installMonitor = (): void => {
           return
         }
         monitor.first ??= { gameFrames, snapshot: result.value }
-        const { pose, environmentalContact: { simulationElapsedSecs: clock } } = result.value as Reading
-        if (clock > counted.clock || (clock === counted.clock && beganAt > counted.endedAt)) {
+        const { pose, drawnFrames } = result.value as Reading
+        if (drawnFrames > counted) {
           monitor.samples += 1
-          counted = { clock, endedAt: monitor.frames }
+          counted = drawnFrames
         } else monitor.missed.repeated += 1
         const values = [pose.feetPosition['x'], pose.feetPosition['y'], pose.feetPosition['z'], pose.yawRadians, pose.pitchRadians]
         if (!values.every((value) => Number.isFinite(value)) && monitor.violations.length < 20) {

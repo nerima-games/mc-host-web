@@ -464,6 +464,7 @@ type QaSurfaceDeps = {
     readonly getWitherRuntimeState: () => WitherRuntimeState
     readonly getEnvironmentalContactDamageState: () => EnvironmentalContactDamageState
     readonly getSimulationElapsedSecs: () => number
+    readonly getDrawnFrames: () => number
     readonly time: Pick<TimeServiceApi, 'snapshot'>
     readonly inventoryOpen: MutableState<boolean>
     readonly getInventoryMode: () => InventoryMode
@@ -1518,6 +1519,7 @@ export const makeQaSurface = (
     getWitherRuntimeState,
     getEnvironmentalContactDamageState,
     getSimulationElapsedSecs,
+    getDrawnFrames,
     time,
     inventoryOpen,
     getInventoryMode,
@@ -1597,6 +1599,7 @@ export const makeQaSurface = (
       pose,
       dimension,
       activeChunkDimension: getCurrentChunkContext().dimension,
+      drawnFrames: getDrawnFrames(),
       environmentalContact: {
         simulationElapsedSecs: getSimulationElapsedSecs(),
         lastDamageElapsedSecs: getEnvironmentalContactDamageState().lastDamageElapsedSecs ?? null,
