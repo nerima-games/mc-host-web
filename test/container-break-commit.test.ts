@@ -235,6 +235,39 @@ describe('container destruction commits', () => {
     expect(state.containers()).toHaveLength(0)
   })
 
+  it('rejects a snapshot commit if the dropped-item snapshot became stale', async () => {
+    const state = await setup('chest', 27)
+    const batch = await state.batch('air')
+    const before = state.containers()
+    const racing = {
+      ...state.raw,
+      commitFromSnapshot: ((ownerId, schema, build) => Effect.gen(function* () {
+        const current = yield* state.raw.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)
+        yield* state.raw.commit({ expectedRevision: current.revision, expectedDimensions: [], changes: [
+          { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: current.state },
+        ] })
+        return yield* state.raw.commitFromSnapshot(ownerId, schema, build)
+      })) satisfies typeof state.raw.commitFromSnapshot,
+    }
+    const coordinator = wrapContainerBreakCommit(racing, {
+      inventory: state.world.inventory, metadata: state.metadata, getTick: () => 5, markDirty: () => undefined,
+    })
+    const result = await Effect.runPromise(Effect.result(coordinator.commitFromSnapshot(
+      GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema,
+      (snapshot) => Effect.succeed({
+        expectedRevision: snapshot.revision,
+        expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+        changes: [], blockWrite: batch,
+      }),
+    )))
+    expect(Result.isFailure(result)).toBe(true)
+    if (Result.isFailure(result)) expect(result.failure._tag).toBe('WorldRevisionConflict')
+    expect(state.containers()).toEqual(before)
+    expect(state.drops()).toEqual([])
+    expect(await Effect.runPromise(state.world.chunkStore.getBlock(state.at)))
+      .toEqual({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('chest')) })
+  })
+
   it.each(['before', 'after'] as const)('saves all items after a frame fails %s the commit', async (failurePoint) => {
     const state = await setup('chest', 27)
     const batch = await state.batch('air')
