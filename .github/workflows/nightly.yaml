@@ -1,6 +1,5 @@
-name: Nightly
+name: Save pace observation probe
 
-# Dispatch-only copy: it has no job that publishes a status.
 on:
   workflow_dispatch:
 
@@ -8,101 +7,120 @@ permissions:
   contents: read
   packages: read
 
-concurrency:
-  group: nightly-probe-${{ github.run_id }}
-  cancel-in-progress: false
-
 jobs:
-  webkit-save:
+  smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps webkit
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --repeat-each=2 --retries=0 --workers=1 e2e/persistence.e2e.ts e2e/brewing-effects.e2e.ts --grep 'publishes a mined world, inventory, and exact pose across reload|brews through the normal UI and persists brewing and poison'
-        env:
-          MATRIX_REPORT: test-results/webkit-save.json
-      - run: node scripts/check-save-webkit.mjs
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: webkit-save
-          path: test-results/
-          retention-days: 7
-  webkit-portal:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "26"
-          cache: pnpm
-      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps webkit
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --retries=0 --workers=1 e2e/persistence.e2e.ts --grep 'materializes, persists, and reuses a portal round trip without duplicates'
-        env:
-          MATRIX_REPORT: test-results/webkit-portal.json
-      - run: node scripts/check-save-webkit.mjs portal
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: webkit-portal
-          path: test-results/
-          retention-days: 7
-  pace:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 5171dd0f19cc9c1e8f40bb9b455993a716450c3b
+          ref: main
           path: baseline
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/pull/405/merge
+          path: candidate
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify compared revisions
+        run: |
+          test "$(git -C candidate rev-parse HEAD^1)" = "$(git -C baseline rev-parse HEAD)"
+          test "$(git -C candidate rev-parse HEAD^2)" = "26d3e32f61062bcce6859f7541efbbcb8b3bd08b"
+          git -C candidate log -1 --format='%H %P' | tee candidate/compared-revisions.txt
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: "26"
-          cache: pnpm
       - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      - run: cp e2e/g22-pace.e2e.ts baseline/e2e/g22-pace.e2e.ts
-      - run: pnpm install --frozen-lockfile
-        working-directory: baseline
-      - run: pnpm exec playwright install --with-deps chromium webkit firefox
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=firefox-webgl --project=chromium-webgl --repeat-each=3 --retries=0 --workers=1 --grep=G22PACE
-        working-directory: baseline
-      - run: xvfb-run --auto-servernum pnpm exec playwright test --config playwright.matrix.config.ts --project=webkit-webgl --project=firefox-webgl --project=chromium-webgl --repeat-each=3 --retries=0 --workers=1 --grep=G22PACE
-      - run: node scripts/compare-g22-pace.mjs baseline/probe-results.jsonl probe-results.jsonl
+        working-directory: candidate
+      - run: pnpm exec playwright install --with-deps webkit
+        working-directory: candidate
+      - run: cp e2e/g22-observed-pace.e2e.ts candidate/e2e/g22-observed-pace.e2e.ts
+      - run: cp scripts/install-save-observation.mjs candidate/scripts/install-save-observation.mjs
+      - run: node scripts/install-save-observation.mjs --check
+        working-directory: candidate
+      - run: xvfb-run --auto-servernum node scripts/run-save-pace-probe.mjs
+        env:
+          SAVE_PROBE_RUNNER: "0"
+          SAVE_PROBE_SMOKE: "1"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-pace
+          name: pace-smoke
           path: |
-            test-results/
+            candidate/compared-revisions.txt
+            candidate/probe-verdict.txt
+            candidate/observed-pace.jsonl
+            candidate/test-results/
+          retention-days: 7
+  pace:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/pull/405/merge
+          path: candidate
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify compared revisions
+        run: |
+          test "$(git -C candidate rev-parse HEAD^1)" = "$(git -C baseline rev-parse HEAD)"
+          test "$(git -C candidate rev-parse HEAD^2)" = "26d3e32f61062bcce6859f7541efbbcb8b3bd08b"
+          git -C candidate log -1 --format='%H %P' | tee candidate/compared-revisions.txt
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+      - run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+        working-directory: baseline
+      - run: pnpm install --frozen-lockfile
+        working-directory: candidate
+      - run: pnpm exec playwright install --with-deps webkit
+        working-directory: candidate
+      - run: cp e2e/g22-observed-pace.e2e.ts baseline/e2e/g22-observed-pace.e2e.ts
+      - run: cp e2e/g22-observed-pace.e2e.ts candidate/e2e/g22-observed-pace.e2e.ts
+      - run: cp scripts/install-save-observation.mjs baseline/scripts/install-save-observation.mjs
+      - run: cp scripts/install-save-observation.mjs candidate/scripts/install-save-observation.mjs
+      - run: node scripts/install-save-observation.mjs --check
+        working-directory: baseline
+      - run: node scripts/install-save-observation.mjs --check
+        working-directory: candidate
+      - run: xvfb-run --auto-servernum node scripts/run-save-pace-probe.mjs
+        env:
+          SAVE_PROBE_RUNNER: ${{ matrix.runner }}
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: pace-runner-${{ matrix.runner }}
+          path: |
+            baseline/observed-pace.jsonl
+            candidate/compared-revisions.txt
+            candidate/probe-verdict.txt
+            candidate/observed-pace.jsonl
             baseline/test-results/
-            baseline/probe-results.jsonl
-            probe-results.jsonl
+            candidate/test-results/
           retention-days: 7
