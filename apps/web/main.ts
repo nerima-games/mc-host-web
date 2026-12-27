@@ -1364,11 +1364,16 @@ const bootGame = async (
     const { transport } = multiplayer
     multiplayerAuthenticated ||= transport.isAuthenticated()
     const latencyMs = transport.heartbeat()
+    const limitReason = transport.limitReason()
+    if (limitReason !== undefined) {
+      multiplayerStatus.textContent = limitReason
+      multiplayerStatus.hidden = false
+    }
     netOverlay.update(nowSecs, {
       closed: multiplayerAuthenticated && transport.state() === 'closed',
       latencyMs,
       server: new URL(multiplayer.query.url).host,
-      players: [String(multiplayer.query.name), ...[...multiplayer.players.values()].map((remote) => String(remote.name))],
+      players: [String(multiplayer.query.name).slice(0, 64), ...[...multiplayer.players.values()].map((remote) => String(remote.name).slice(0, 64))],
     })
   }
   const {
@@ -2569,6 +2574,7 @@ const bootGame = async (
       markSessionDirty: (change) => markSessionDirty(change),
       paused: () => paused,
       h5a: h5aTickContext,
+      multiplayerInboundStage,
       h5b: h5bTickContext,
       h5c: h5cTickContext,
       showLightning: (strike) => { authoritativeLightning = strike },
