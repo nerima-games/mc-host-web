@@ -1590,6 +1590,19 @@ describe('tick post-frame processing', () => {
     },
   )
 
+  it('closes an open container after its record is removed', async () => {
+    const harness = await makeContext(cell(false))
+    harness.context.state.activeChestId.set('removed-chest')
+    harness.context.h5a.state.inventoryOpen.set(true)
+    runTickPostFrame({ ...inOverworld(harness.context), inventoryMode: () => 'chest' }, {
+      frame: harness.input,
+      movement: inOverworldMovement(harness.movement),
+      ticksTotal: 5,
+    })
+    expect(harness.context.state.activeChestId.get()).toBeUndefined()
+    expect(harness.inventoryOpenEvents).toContain(false)
+  })
+
   it('commits chest contents with the block removal', async () => {
     const harness = await makeContext(cell(false))
     const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
