@@ -1118,7 +1118,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedPortalEncounter: frameOperation('seedPortalEncounter', Schema.Null, () => seedPortalEncounter()),
-        seedPortalArrivalIntoSolidGround: frameOperation('seedPortalArrivalIntoSolidGround', Schema.Null, () => seedPortalArrivalIntoSolidGround()),
+        seedPortalArrivalIntoSolidGround: frameEffectOperation('seedPortalArrivalIntoSolidGround', Schema.Null, () => seedPortalArrivalIntoSolidGround()),
         seedPortalIgnitionEncounter: frameOperation('seedPortalIgnitionEncounter', Schema.Null, () => seedPortalIgnitionEncounter()),
         seedWoodenPickaxeProgression: frameOperation('seedWoodenPickaxeProgression', Schema.Null, () => seedWoodenPickaxeProgression()),
         seedIronArmor: frameOperation('seedIronArmor', Schema.Null, () => {
@@ -2317,7 +2317,7 @@ export const makeQaSurface = (
   // fixture can pin exactly — while an unfixed arrival is left embedded
   // with open air below it, which mc-physics's resolver (component-tested
   // separately) does not push a body out of on its own.
-  const seedPortalArrivalIntoSolidGround = () => {
+  const seedPortalArrivalIntoSolidGround = () => Effect.gen(function* () {
     respawnPlayer()
     Effect.runSync(restorePlayer(QA_PORTAL_POSE, 'overworld'))
     alignActiveDimension('overworld')
@@ -2338,7 +2338,7 @@ export const makeQaSurface = (
     for (let y = baseY; y <= maxY; y += 1) {
       Effect.runSync(netherContext.chunkStore.setBlock(blockPosition(netherDestination.x, y, netherDestination.z), blockIdOf('stone')))
     }
-    Effect.runSync(netherContext.chunkStore.setBlock(netherDestination, NETHER_PORTAL_BLOCK_ID))
+    yield* netherContext.chunkStore.setBlock(netherDestination, NETHER_PORTAL_BLOCK_ID)
 
     Effect.runSync(
       streamAround(
@@ -2349,7 +2349,7 @@ export const makeQaSurface = (
     )
     markSessionDirty()
     return gameplaySnapshot()
-  }
+  })
 
   const seedPortalIgnitionEncounter = () => {
     respawnPlayer()
