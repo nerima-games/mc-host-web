@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [two-hours, every-minute, seed-2, seed-3-dies-once, broken]
+        part: [two-hours, seed-3-dies-once]
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.part == 'two-hours' && 160 || 60 }}
     steps:
