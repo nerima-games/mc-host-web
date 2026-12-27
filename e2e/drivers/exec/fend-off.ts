@@ -4,7 +4,7 @@ import { Result } from 'effect'
 
 import { anglesTo, ensurePointerLock, feet, horizontalDistance, settleAt, type Point } from '../navigate'
 import { observe } from '../observe'
-import { CLEAR, evade, type Keys } from './footwork'
+import { CLEAR, columnOf, evade, type Keys } from './footwork'
 import { autopilotObservation } from './observation'
 import { select } from './screen'
 
@@ -58,7 +58,10 @@ const seesPortal = async (page: Page): Promise<boolean> =>
 export const fendOff = async (page: Page): Promise<boolean> => {
   if (attackersNear(await sceneOf(page)).length === 0 || await seesPortal(page)) return false
   const stance = await feet(page)
-  const slotIndex = (await autopilotObservation(page)).storage.inventory.slots.findIndex((stack) => stack?.item === 'diamond_pickaxe')
+  const { blocks, storage } = await autopilotObservation(page)
+  // The builder faces what it builds, so this is the view that shows it.
+  const walls = new Set(blocks.filter(({ position: { y } }) => y >= Math.floor(stance.y) && y <= Math.floor(stance.y) + 1).map(({ position }) => columnOf(position)))
+  const slotIndex = storage.inventory.slots.findIndex((stack) => stack?.item === 'diamond_pickaxe')
   if (slotIndex !== -1) await select(page, { _tag: 'Select', location: { _tag: 'Inventory', slotIndex } })
   await ensurePointerLock(page)
   // `lookAt` first brings the pointer back to the middle, which turns the view away and takes as
@@ -101,7 +104,7 @@ export const fendOff = async (page: Page): Promise<boolean> => {
       // Two within reach hurt more than one blow is worth, so the player leaves even with the weapon ready.
       const crowded = attackers[1] !== undefined && attackers[1].distance < SWING_REACH
       if (nearest !== undefined && (recovering || !facing || crowded) && nearest.distance < CLEAR) {
-        await hold(evade(here, yawRadians, attackers.map(({ mob }) => mob.feetPosition), stance, stalled ? held : []))
+        await hold(evade(here, yawRadians, attackers.map(({ mob }) => mob.feetPosition), stance, walls, stalled ? held : []))
       } else if (facing && (nearest === undefined || (!recovering && !comes && nearest.distance > SWING_REACH))) {
         await hold(stalled ? ['KeyW', 'Space'] : ['KeyW'])
       } else {
