@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Effect, Option } from 'effect'
-import { makeInMemoryStorage, SaveFormatVersion, StorageError, StoragePort } from '@nerima-games/mc-save'
+import { Context, Effect, Option } from 'effect'
+import { makeInMemoryStorage, SaveFormatVersion, SaveKey, StorageError, StoragePort } from '@nerima-games/mc-save'
 
-import { loadSessionChunks, openSession, saveSession, sealSessionJournal } from '../apps/web/session-persistence'
+import { createHostSavedWorlds } from '../apps/web/entrypoints/host-saved-worlds'
+import { loadSessionChunks, openSession, saveSession, sealSessionJournal, sessionHeadKey } from '../apps/web/session-persistence'
 import { adoptUnloadJournal, removeUnloadJournal, unloadJournalSessions, writeUnloadJournal } from '../apps/web/unload-journal'
 import { dimensionChunk, sessionState } from './fixtures/session-state'
 
@@ -105,6 +106,65 @@ describe('unload journal', () => {
     expect(opened.head.revision).toBe('newer')
     expect(opened.head.state.seed).toBe(3)
     expect(Effect.runSync(unloadJournalSessions(() => local))).toEqual([])
+  })
+
+  it('does not recreate a deleted new world from its journal', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
+    expect(local.length).toBe(1)
+    await createHostSavedWorlds(Context.make(StoragePort, storage), () => local).remove('world')
+    expect(local.length).toBe(0)
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
+    expect(Option.isNone(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))).toBe(true)
+  })
+
+  it.each(['head', 'chunk'] as const)('discards the journal and opens the checkpoint when the live %s is damaged', async (damage) => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    await Effect.runPromise(saveSession(snapshot('checkpoint', 1)).pipe(Effect.provideService(StoragePort, storage)))
+    const live = await Effect.runPromise(saveSession(snapshot('live', 2)).pipe(Effect.provideService(StoragePort, storage)))
+    if (damage === 'head') {
+      const key = sessionHeadKey('world')
+      const envelope = Option.getOrThrow(await Effect.runPromise(storage.get(key)))
+      await Effect.runPromise(storage.commitBatch([{ _tag: 'Put', key, envelope: { ...envelope, payload: { tampered: true } } }]))
+    } else {
+      const chunk = live.chunks[0]
+      if (chunk === undefined) throw new Error('Expected a live chunk')
+      await Effect.runPromise(storage.commitBatch([{ _tag: 'Remove', key: SaveKey(chunk.key) }]))
+    }
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 3, ['live']))
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
+      const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+      expect(opened._tag).toBe('Checkpoint')
+      expect(opened.head.revision).toBe('checkpoint')
+      expect(opened.head.state.seed).toBe(1)
+      expect(local.length).toBe(0)
+      expect(warning).toHaveBeenCalled()
+    } finally {
+      warning.mockRestore()
+    }
+  })
+
+  it('discards a journal with a damaged sealed head without changing the live save', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    await Effect.runPromise(saveSession(snapshot('base', 1)).pipe(Effect.provideService(StoragePort, storage)))
+    const current = journal('journal-1', 2, ['base'])
+    writeUnloadJournal(() => local, 'world', { ...current, head: { ...current.head, payload: { tampered: true } } })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
+      const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+      expect(opened.head.revision).toBe('base')
+      expect(opened.head.state.seed).toBe(1)
+      expect(local.length).toBe(0)
+      expect(warning).toHaveBeenCalled()
+    } finally {
+      warning.mockRestore()
+    }
   })
 
   it('extends a matching live revision and uses the journal revision even for unchanged data', async () => {
