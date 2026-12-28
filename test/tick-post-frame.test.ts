@@ -2855,6 +2855,22 @@ describe('End crystals in a frame', () => {
     expect(end.attacks()).toEqual([{ _tag: 'attack', count: 1 }])
   })
 
+  it.each([
+    ['survival at reach', false, 3, 0],
+    ['survival beyond reach', false, 3.1, 1],
+    ['creative beyond reach', true, 3.1, 1],
+    ['creative at block reach', true, 4, 1],
+  ] as const)('applies entity reach to a crystal in %s', async (_name, creative, distance, remaining) => {
+    const end = await makeEnd()
+    Effect.runSync(end.context.h5a.world.player.restore({
+      feetPosition: position(PositionAxis(0.5), PositionAxis(70), PositionAxis(1.5 + distance)),
+      yawRadians: AngleRadians(0),
+      pitchRadians: AngleRadians(0),
+    }, 'end'))
+    expect(Result.isSuccess(end.run(swing, { h5a: { ...end.context.h5a, isCreativeMode: creative } }))).toBe(true)
+    expect(end.standing()).toBe(remaining)
+  })
+
   it('spends the swing on the crystal when the dragon is in reach behind it', async () => {
     const end = await makeEnd()
 
