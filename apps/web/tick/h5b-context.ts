@@ -13,6 +13,7 @@ type WorldExplosionFailure =
   | Result.Result.Failure<ReturnType<typeof import('@nerima-games/mc-sim').planExplosion>>
   | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
   | Effect.Error<ReturnType<import('@nerima-games/mc-kernel').WorldWritePort['Service']['applyBatch']>>
+  | import('@nerima-games/mx-gameplay').PortalSettlementFailure
   | import('../owner-backed-services').OwnerBackedPlayerSyncError
 
 export type H5bPostFrameInput = Readonly<{
@@ -122,9 +123,7 @@ export type H5bPostFrameContext = {
     readonly wear: number
   }>
   readonly customNames: Map<string, string>
-  readonly containerMetadataKey: (containerId: string, slot: number) => string
-  readonly deleteContainerMetadata: (containerId: string) => void
-  readonly containerIdAt: (dimension: import('../session-persistence').SessionState['dimension'], position: import('../session-persistence').SessionPosition) => string
+  readonly containerIdAt: typeof import('@nerima-games/mc-sim').containerIdAt
   readonly furnaceKeyOf: (input: { readonly dimension: import('../session-persistence').SessionState['dimension']; readonly position: import('../session-persistence').SessionPosition }) => string
   readonly isDroppedItemPickupEligible: typeof import('../dropped-item-pickup').isDroppedItemPickupEligible
   readonly droppedItemMetadataFromBehaviour: typeof import('../dropped-item-metadata').droppedItemMetadataFromBehaviour

@@ -122,6 +122,17 @@ export const downloadBlob = (blob: Blob, filename: string): void => {
   }
 }
 
+/** F1 hides and restores the HUD; the stylesheet decides what counts as HUD. */
+export const installHostHudToggle = (canvas: HTMLCanvasElement): (() => void) => {
+  const handleHudKey = (event: KeyboardEvent): void => {
+    if (event.code !== 'F1' || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    event.preventDefault()
+    document.body.toggleAttribute('data-hud-hidden')
+  }
+  canvas.addEventListener('keydown', handleHudKey)
+  return () => canvas.removeEventListener('keydown', handleHudKey)
+}
+
 export const installHostScreenshots = (canvas: HTMLCanvasElement): HostScreenshots => {
   // A throw from the download becomes the capture's ScreenshotSaveFailure.
   const screenshots = makeScreenshotRuntime({ canvas, save: downloadBlob })

@@ -119,7 +119,7 @@ export type H5cTickContext = {
     readonly replaceVehicle: (vehicle: Vehicle) => void
     readonly multiplayerClient: Pick<
       MultiplayerClientApi,
-      'sendVitalsCommand' | 'sendPortalUseCommand' | 'sendToggleLeverCommand' | 'sendEntityCommand' | 'sendFacilityCommand'
+      'sendVitalsCommand' | 'sendPortalUseCommand' | 'sendToggleLeverCommand' | 'sendEntityCommand' | 'sendFacilityCommand' | 'requestBrewing'
     >
     readonly endPortalComplete: () => boolean
     readonly useEndFeature: () => Effect.Effect<boolean, EndFeatureFailure>

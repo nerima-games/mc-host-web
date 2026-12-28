@@ -12,7 +12,8 @@ import type { GameplayCommitServices } from '../host-modules'
 import type { ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
 import { initializeSessionWorld } from '../session-world'
 import type { PlatformAdapters } from '../platform-adapters'
-import { makeHostWorldWrite } from '../world-write-port'
+import { makeHostWorldWrite, makeWorldWritePortFromCoordinator } from '../world-write-port'
+import { wrapContainerBreakCommit } from '../container-break-commit'
 
 type HostWorld = GeneratedWorld<MobBehaviour>
 type HostWorldInitialization = Parameters<typeof initializeSessionWorld<HostWorld>>[0]
@@ -62,10 +63,12 @@ export const initializeHostOwners = async (context: {
   readonly perfDebug: boolean
   readonly loadedSessionState: SessionState | undefined
   readonly serverSeed?: number | undefined
+  readonly isMultiplayer: boolean
   readonly initialEntities: Result.Result.Success<Awaited<ReturnType<typeof initializeSessionWorld<HostWorld>>>>['entities']
   readonly sessionId: string
   readonly getChunkStore: ChunkStoreRegistryApi['forDimension']
   readonly failBoot: HostBootFailure
+  readonly containerBreak: Omit<Parameters<typeof wrapContainerBreakCommit>[1], 'inventory'>
 }): Promise<{
   readonly initialSpawnPose: Effect.Success<HostWorld['player']['pose']>
   readonly initialSpawnDimension: Effect.Success<HostWorld['player']['dimension']>
@@ -125,7 +128,10 @@ export const initializeHostOwners = async (context: {
     failBoot('world commit coordinator creation failed', Cause.squash(result.cause))
     return undefined
   }
-  const hostWorldWrite = result.value
+  const coordinator = !context.isMultiplayer
+    ? wrapContainerBreakCommit(result.value.coordinator, { ...context.containerBreak, inventory: generatedWorld.inventory })
+    : result.value.coordinator
+  const hostWorldWrite = { coordinator, port: makeWorldWritePortFromCoordinator(coordinator) }
   const ownerIds: OwnerBackedOwnerIds = {
     player: GAMEPLAY_PLAYER_OWNER_ID,
     playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,

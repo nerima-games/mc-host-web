@@ -6,7 +6,7 @@ import { type MutableState } from './mutable-state'
 import type { PlayerInventoryScreen } from './player-inventory-screen'
 import { recipeBookOf } from './recipe-book'
 import { recipeShortages } from './recipe-shortages'
-import { Brand, Effect, Option, Result } from 'effect'
+import { Brand, Effect, Option, Result, Schema } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
   BlockAxis,
@@ -86,10 +86,12 @@ import {
   armorDurabilityWearFromPreMitigationDamage,
   durabilityWearWithEnchantments,
   isBucketCollectTarget,
+  ValidatedStatusEffectStateSchema,
   type EnchantedItem,
   type FishingSession,
   type Damage as PlayerDamage,
   type drainEndPortalTravels,
+  type PortalSettlementFailure,
   type ValidatedStatusEffectState,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -201,6 +203,7 @@ type WorldExplosionFailure =
   | ExplosionValidationFailure
   | BlockRegistryResolutionFailure
   | WorldWriteFailure
+  | PortalSettlementFailure
   | OwnerBackedPlayerSyncError
 
 // The kernel vocabulary always registers 'air', so the registry lookup cannot be empty.
@@ -332,6 +335,14 @@ export type PlayerUiRuntimeContext = {
     dimension: Dimension,
     edits: ReadonlyArray<WorldWriteBlockEdit>,
   ) => Effect.Effect<void, WorldWriteFailure>
+  /**
+   * Extinguishes the nether portals that lost a block at `removed`. Runs after the write that removed them,
+   * and only in single player: a server's portal is one block without a frame, which this rule would put out.
+   */
+  readonly settleNetherPortals: (
+    dimension: Dimension,
+    removed: ReadonlyArray<BlockPosition>,
+  ) => Effect.Effect<void, PortalSettlementFailure>
   readonly resolveExplosionEffects: (effects: ExplosionPlan['entityEffects']) => void
   readonly getActiveSeed: () => number
   readonly endPortalFrames: Map<string, PersistedEndPortalFrameState>
@@ -1706,11 +1717,17 @@ export const createPlayerUiRuntime = (
         )
     let reducedDamage = armoredDamage
     let absorptionDamage = 0
-    if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {
+    if (isHostDealtDamage(damage.cause)) {
       const statusEffects = context.getStatusEffects()
-      const absorbed = damageAfterStatusEffects(statusEffects, armoredDamage)
-      absorptionDamage = (statusEffects.absorptionHealthPoints ?? 0) - (absorbed.state.absorptionHealthPoints ?? 0)
-      if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      const multiplayer = context.getMultiplayer()
+      const effectiveState = multiplayer
+        ? Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)({ ...statusEffects, absorptionHealthPoints: 0 })
+        : statusEffects
+      const absorbed = damageAfterStatusEffects(effectiveState, armoredDamage)
+      if (!multiplayer) {
+        absorptionDamage = (statusEffects.absorptionHealthPoints ?? 0) - (absorbed.state.absorptionHealthPoints ?? 0)
+        if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      }
       reducedDamage = { ...armoredDamage, amount: absorbed.damage }
     }
     if (context.getMultiplayer()) {
@@ -1809,10 +1826,11 @@ export const createPlayerUiRuntime = (
     })
     const explosion = Effect.gen(function* () {
       const { plan, destroyed } = yield* Effect.fromResult(planned)
-      yield* writeCells(
-        yield* context.getPlayerDimension(),
-        destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })),
-      )
+      const dimension = yield* context.getPlayerDimension()
+      yield* writeCells(dimension, destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })))
+      const settled = context.getMultiplayer()
+        ? Result.succeed(undefined)
+        : yield* Effect.result(context.settleNetherPortals(dimension, destroyed))
       context.resolveExplosionEffects(plan.entityEffects)
       const playerPosition = (yield* context.getPlayerPose()).feetPosition
       const playerDistance = Math.hypot(
@@ -1828,6 +1846,7 @@ export const createPlayerUiRuntime = (
         })
       }
       context.markSessionDirty()
+      yield* Effect.fromResult(settled)
     })
     return Effect.runSync(Effect.result(explosion))
   }

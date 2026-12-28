@@ -28,6 +28,7 @@ export const applyFrameLook = (
   context: H5aFrameInputContext,
   frameInput: InputSnapshot,
   frameDeltaSecs: DeltaTimeSecs,
+  recordAppliedMouse: (x: number, y: number) => void,
 ): boolean => {
   const { state } = context
   const consumedTouchLook = context.touchLook.consume(state.touchLookState.get())
@@ -51,6 +52,7 @@ export const applyFrameLook = (
     -lookDelta.x * context.lookSensitivity * sensitivity,
     -lookDelta.y * context.lookSensitivity * sensitivity,
   ))
+  recordAppliedMouse(frameInput.pointerDelta.x, frameInput.pointerDelta.y)
   return looked
 }
 

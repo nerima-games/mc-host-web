@@ -175,6 +175,7 @@ import {
   type MobDropEvent,
   GOAL_CATALOG,
   getGoalProgressView,
+  settleNetherPortals,
 } from '@nerima-games/mx-gameplay'
 import {
   WorldId,
@@ -214,6 +215,7 @@ import { createHostAchievements } from './entrypoints/host-achievements'
 import { createHostLevelUps } from './entrypoints/host-level-ups'
 import { createHostNotifications, markRejoin, takeRejoinMark } from './entrypoints/host-notifications'
 import { installHostOnboarding, renderHostOnboarding } from './entrypoints/host-onboarding'
+import { installHostOnboardingGuide } from './entrypoints/host-onboarding-guide'
 import { createHostStartup } from './entrypoints/host-startup-errors'
 import { createHostQuit } from './entrypoints/host-quit'
 import { makeEnchantCueAtPlayer } from './audio-runtime'
@@ -246,6 +248,7 @@ import {
   createHostDebugOverlay,
   createHostWeatherPresentation,
   downloadBlob,
+  installHostHudToggle,
   installHostScreenshots,
   makeScreenshotDrawPort,
   MAX_CHUNK_UPDATES_PER_FRAME,
@@ -458,6 +461,7 @@ const bootGame = async (
   const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
+  const disposeHudToggle = installHostHudToggle(canvas)
   const hudParent = requireElement('hud-root')
   const saveIndicatorContainer = requireElement('save-indicator-root')
   const saveIndicator = createSaveIndicator(document, saveIndicatorContainer, {
@@ -522,6 +526,7 @@ const bootGame = async (
   let tradeStatus = ''
   let inventoryMode: InventoryMode = 'player'
   let enchantmentSeed = WORLD_SEED
+  const itemMetadata = createItemMetadataStore()
   const {
     customNames,
     droppedItemMetadata,
@@ -532,9 +537,8 @@ const bootGame = async (
     sameItemMetadata,
     copyItemMetadata,
     deleteItemMetadata,
-    deleteContainerMetadata,
     moveItemMetadata,
-  } = createItemMetadataStore()
+  } = itemMetadata
   const droppedItemLifetime = createDroppedItemLifetimeTracker()
   // Not saved: a world reloaded while dead shows the death screen without these lines.
   let deathSummary: DeathSummary | undefined
@@ -645,6 +649,11 @@ const bootGame = async (
     rejoined,
   })
   const onboarding = installHostOnboarding(sessionOnboarding, () => playerSettingsWrites.applied.bindings)
+  const onboardingGuide = installHostOnboardingGuide({
+    parent: sessionOnboarding,
+    settings: () => playerSettingsWrites.applied,
+    touch: touchAvailable,
+  })
   const music = initializeHostMusic(adapters.audioBackend, failBoot)
   if (music === undefined) return
 
@@ -700,9 +709,13 @@ const bootGame = async (
     loadedSessionState,
   } = sessionWorld
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
+  const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
+  let getContainerDropTick = () => 0
   const hostOwners = await initializeHostOwners({
     generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
+    isMultiplayer: multiplayerConnection.multiplayer !== undefined,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
+    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty() },
   })
   if (hostOwners === undefined) return
   const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
@@ -811,6 +824,7 @@ const bootGame = async (
     coordinator: hostWorldWrite.coordinator,
     vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID,
   }))
+  getContainerDropTick = () => Effect.runSync(Ref.get(gameplayState.tickCount))
   const hostDifficulty = createHostDifficulty({
     metadata: sessionMetadata,
     survivalHunger: gameplayState.survivalHunger,
@@ -965,7 +979,6 @@ const bootGame = async (
     download: downloadBlob,
     notify: worldExportNotice,
   })
-  const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   const spawnPose = await Effect.runPromise(world.player.pose)
   const STREAM_RADIUS_CHUNKS = configureHostWorldCanvas(canvas, activeSeed, restored, softwareRenderer)
   let displayedStreamRadius = STREAM_RADIUS_CHUNKS
@@ -1557,6 +1570,7 @@ const bootGame = async (
     heldToolSensitivityScale = presentation.sensitivityScale
     Result.getOrThrow(heldToolScreen.render(presentation.screen, playerSettingsWrites.applied.language))
     hudParent.hidden = heldToolHidesHud(presentation.screen)
+    sessionOnboarding.hidden = hudParent.hidden
   })
 
   const { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen } = createHostWorkstations({
@@ -1678,6 +1692,8 @@ const bootGame = async (
     setBlockEffect: (position, block) =>
       writeBlocksThroughPort(currentChunkContext.dimension, [{ position, block }]),
     writeBlocks: writeBlocksThroughPort,
+    settleNetherPortals: (dimension, removed) =>
+      settleNetherPortals(hostWorldWrite.coordinator, ownerIds.playerStorage, gameplayState.portalCandidates, dimension, removed),
     resolveExplosionEffects: (effects) => resolveHostExplosionEffects(ownerBacked.entityManager, effects),
     getActiveSeed: () => activeSeed,
     endPortalFrames,
@@ -1951,7 +1967,7 @@ const bootGame = async (
     applyGraphics: adapters.graphicsQuality.apply,
     getPlayerSettingsWrites: () => playerSettingsWrites,
     setPlayerSettingsWrites: (writes) => { playerSettingsWrites = writes },
-    renderOnboarding: () => renderHostOnboarding(onboarding),
+    renderOnboarding: () => { renderHostOnboarding(onboarding); onboardingGuide.render() },
     getPauseMenu: () => pauseMenu,
   })
 
@@ -1966,7 +1982,10 @@ const bootGame = async (
     settingsView,
     getPlayerSettings: () => playerSettingsWrites.applied,
     getPaused: () => paused,
-    setPaused: (next) => setHostPaused(next, (value) => { paused = value }, music),
+    setPaused: (next) => {
+      if (next && !paused) onboardingGuide.pauseRequested()
+      setHostPaused(next, (value) => { paused = value }, music)
+    },
     overlay: gameplayOverlay,
     brewingOpen: dialogs.brewingOpen,
     closeBrewing: () => setBrewingOpen(false),
@@ -2039,6 +2058,7 @@ const bootGame = async (
       playerSettingsWrites = { ...playerSettingsWrites, applied: { ...playerSettingsWrites.applied, language } }
       applyDisplaySettings(document, playerSettingsWrites.applied)
       renderPlayerUi()
+      onboardingGuide.render()
       hostSaveIndicator.relabel(language)
       // The frame loop does not reach the notifications while the frame is frozen.
       notifications.relabel()
@@ -2192,6 +2212,8 @@ const bootGame = async (
     lifecycle: {
       ...qaTeardown.lifecycle,
       getPointerState: pointer.get,
+      getProcessedFrames: hostFrame.processedFrames.get,
+      getAppliedMovement: hostFrame.appliedMovement.get,
       getStopBrowserPreview: () => stopBrowserPreview,
       ...qaBoundary,
     },
@@ -2239,6 +2261,7 @@ const bootGame = async (
 
   // The tick body's `runFrame` runs the tick stages only; `runFrameStages`
   // runs the presentation stages once per render frame.
+  let onboardingInput = { moving: false, mining: false }
   const { runFrame, readNow } = createPlayerFramePreparation({
     makeRunFrame: () => runHostStages(tickStages, stageTimings),
     readNow: () => Effect.runSync(browserClock.monotonicSecs),
@@ -2250,6 +2273,7 @@ const bootGame = async (
     gameShellFocus.sync()
     markHostRunning(document.body)
     saveCoordinator.startJournal()
+    onboardingGuide.start()
     if (multiplayer === undefined) worldVisit.begin({ metadata: hostDifficulty.sessionMetadata(), savedBefore: loadedSessionState !== undefined, storage: storageContext })
     if (!event.isTrusted) return
     canvas.focus({ preventScroll: true })
@@ -2399,8 +2423,6 @@ const bootGame = async (
       pendingBlockBreakConfirmations,
       pendingMiningToolDamage,
       customNames,
-      containerMetadataKey,
-      deleteContainerMetadata,
       containerIdAt,
       furnaceKeyOf,
       renderPlayerUi,
@@ -2515,6 +2537,7 @@ const bootGame = async (
           sendToggleLeverCommand,
           sendEntityCommand,
           sendFacilityCommand,
+          requestBrewing,
         },
         endPortalComplete: hostEnd.complete.get,
         useEndFeature,
@@ -2588,6 +2611,18 @@ const bootGame = async (
         hostSaveIndicator.render(now)
         notifications.update(multiplayerHandshakeComplete)
         notSavingBadge.render(storage.kind === 'memory', playerSettingsWrites.applied.language)
+        const pose = Effect.runSync(playerApi.pose)
+        onboardingGuide.sample({
+          nowSecs: now,
+          position: pose.feetPosition,
+          yaw: pose.yawRadians,
+          pitch: pose.pitchRadians,
+          moving: onboardingInput.moving,
+          mining: onboardingInput.mining,
+          inventoryOpen: dialogs.inventoryOpen.get(),
+          paused,
+          gamepad: hostGamepad.connected(),
+        })
       },
       renderNetwork,
       pollGamepad: hostGamepad.poll,
@@ -2595,6 +2630,8 @@ const bootGame = async (
       fixedStep,
       previousFrameSecs: hostFrame.previousFrameSecs,
       ticksTotal: hostFrame.ticksTotal,
+      processedFrames: hostFrame.processedFrames,
+      appliedMovement: hostFrame.appliedMovement,
       firstFrameSecs: FIRST_FRAME_SECS,
       clampDelta,
       markSessionDirty: (change) => markSessionDirty(change),
@@ -2634,6 +2671,10 @@ const bootGame = async (
         )
       },
       updateHeldToolInput: (frame) => Effect.gen(function* () {
+        onboardingInput = {
+          moving: frame !== undefined && (frame.held('moveForward') > 0 || frame.held('moveBackward') > 0 || frame.held('moveLeft') > 0 || frame.held('moveRight') > 0),
+          mining: frame?.attackHeld ?? false,
+        }
         const heldSlotIndex = hostHeldSlotIndex(inventoryInteractionState.selectedHotbarIndex.get())
         yield* Ref.set(gameplayState.selectedHotbarSlot, heldSlotIndex)
         const previousUse = heldUse
@@ -2683,7 +2724,7 @@ const bootGame = async (
     stopPreview: () => { void stopBrowserPreview?.() },
     bootOwnsGameplayScope: gameplayScopeOwner.owned,
     gameplayScope,
-    disposeScreenshots: screenshots.dispose,
+    disposeScreenshots: () => { screenshots.dispose(); disposeHudToggle() },
     disposeDebugOverlay,
     disposeQaSurface: qaTeardown.dispose,
     tick,

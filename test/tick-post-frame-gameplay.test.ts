@@ -2636,6 +2636,29 @@ describe('eating by holding the use button', () => {
     })
   })
 
+  it('sends the held potion after the hold without consuming it locally in multiplayer', async () => {
+    await withHarness({ selectedItem: 'potion_of_poison' }, (harness) => {
+      lookAt(harness, 'stone')
+      const requestBrewing = vi.fn(() => Effect.succeed(true))
+      harness.context.h5a.state.multiplayerHandshakeComplete.set(true)
+      const context: H5cTickContext = {
+        ...harness.context,
+        h5a: { ...harness.context.h5a, multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']> },
+        services: { ...harness.context.services, multiplayerClient: { ...harness.context.services.multiplayerClient, requestBrewing } },
+      }
+      for (let tick = 0; tick < TICKS_TO_EAT; tick += 1) {
+        runTickPostFrameGameplay(context, {
+          frame: { ...harness.frame, canUse: true, useHeld: true, useTriggered: tick === 0 },
+          movement: harness.movement, postFrame: { ...harness.postFrame, postFramePose: lookingPose }, nowSecs: MonotonicTimeSecs(2),
+        })
+        if (tick < TICKS_TO_EAT - 1) expect(requestBrewing).not.toHaveBeenCalled()
+      }
+      expect(requestBrewing).toHaveBeenCalledExactlyOnceWith({ _tag: 'drink', slot: 0 })
+      expect(queuedItemUses(harness)).toEqual([])
+      expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots[0]?.item).toBe('potion_of_poison')
+    })
+  })
+
   it('eats a potato when the targeted block is not farmland', async () => {
     await withHarness({ selectedItem: 'potato', hungry: true }, (harness) => {
       lookAt(harness, 'stone')

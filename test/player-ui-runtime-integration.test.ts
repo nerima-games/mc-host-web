@@ -480,6 +480,7 @@ const fillStoneAroundExplosion = (blocks: Map<string, number>): void => {
 describe('player UI runtime world writes', () => {
   it('submits the cells an explosion destroys as one batch of unique air edits', () => {
     const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = false
     fillStoneAroundExplosion(harness.state.blocks)
 
     const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
@@ -493,6 +494,36 @@ describe('player UI runtime world writes', () => {
     expect(edits.every(({ position, block }) =>
       block === AIR && harness.state.blocks.get(cellKey(position)) === STONE)).toBe(true)
     expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+    expect(harness.calls.settleNetherPortals).toHaveBeenCalledExactlyOnceWith('overworld', edits.map(({ position }) => position))
+    expect(harness.calls.settleNetherPortals).toHaveBeenCalledAfter(harness.calls.writeBlocks)
+  })
+
+  it('leaves the portals of a server alone when a blast runs in multiplayer', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = true
+    fillStoneAroundExplosion(harness.state.blocks)
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
+
+    expect(Result.isSuccess(result)).toBe(true)
+    expect(harness.calls.writeBlocks).toHaveBeenCalledOnce()
+    expect(harness.calls.settleNetherPortals).not.toHaveBeenCalled()
+    expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+    expect(harness.context.markSessionDirty).toHaveBeenCalledOnce()
+  })
+
+  it('finishes an explosion whose blocks are gone before it returns a portal failure', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = false
+    fillStoneAroundExplosion(harness.state.blocks)
+    const failure = { _tag: 'PortalSettlementIncomplete' } as const
+    harness.calls.settleNetherPortals.mockReturnValueOnce(Effect.fail(failure))
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
+
+    expect(Result.isFailure(result) ? result.failure : undefined).toBe(failure)
+    expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+    expect(harness.context.markSessionDirty).toHaveBeenCalledOnce()
   })
 
   it('keeps bedrock and the stone behind it intact during a normal explosion', () => {
@@ -543,6 +574,7 @@ describe('player UI runtime world writes', () => {
     const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
 
     expect(Result.isFailure(result) ? result.failure : undefined).toBe(conflict)
+    expect(harness.calls.settleNetherPortals).not.toHaveBeenCalled()
     expect(harness.context.resolveExplosionEffects).not.toHaveBeenCalled()
     expect(harness.context.markSessionDirty).not.toHaveBeenCalled()
   })
@@ -577,13 +609,14 @@ describe('player damage armour mitigation', () => {
   const makeDamageHarness = (
     initialEffects: ValidatedStatusEffectState = emptyStatusEffectState(),
     slots: typeof IRON_ARMOUR | typeof DIAMOND_ARMOUR | typeof ELYTRA | typeof NO_ARMOUR = IRON_ARMOUR,
+    multiplayer = false,
   ) => {
     const vitals = Effect.runSync(makeInMemoryVitals())
     const health = () => Effect.runSync(vitals.view).healthPoints
     let statusEffects = initialEffects
     const damageAt = vi.fn((_location: StorageLocation) => Effect.succeed({ _tag: 'Damaged' }))
     const harness = createPlayerUiRuntimeHarness({
-      getMultiplayer: () => false,
+      getMultiplayer: () => multiplayer,
       getPlayerHealthPoints: health,
       getVitalsDamageSnapshot: () => Effect.runSync(vitals.snapshot),
       applyVitalsDamage: vi.fn<PlayerUiRuntimeContext['applyVitalsDamage']>((damage) => { Effect.runSync(vitals.damage(damage)) }),
@@ -654,6 +687,28 @@ describe('player damage armour mitigation', () => {
     resistant.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
 
     expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
+  })
+
+  it.each(['fall', 'drowning'] as const)('applies resistance once to multiplayer %s without consuming client absorption', (cause) => {
+    const effects = Result.getOrThrow(applyStatusEffect(withAbsorptionLeft(4), { type: 'resistance', amplifier: 0, durationSecs: 60 })).state
+    const { harness, absorptionLeft } = makeDamageHarness(effects, NO_ARMOUR, true)
+
+    harness.runtime.applyPlayerDamage({ amount: 5, cause })
+
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBe(4)
+  })
+
+  it('does not reapply multiplayer effects to stage-applied damage', () => {
+    const effects = Result.getOrThrow(applyStatusEffect(withAbsorptionLeft(4), { type: 'resistance', amplifier: 0, durationSecs: 60 })).state
+    const { harness, absorptionLeft } = makeDamageHarness(effects, NO_ARMOUR, true)
+
+    harness.runtime.applyPlayerDamage({ amount: 4, cause: 'fall' }, undefined, 'applied')
+
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBe(4)
   })
 
   it('reports the applied fall damage after immunity and absorption', () => {

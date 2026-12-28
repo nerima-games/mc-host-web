@@ -37,7 +37,8 @@ const MESSAGES: ReadonlyArray<(player: string) => Record<string, unknown>> = [
   (player) => command('BucketUseCommand', player, {}),
   (player) => command('FishingCommand', player, { action: 'cast' }),
   (player) => command('VehicleCommand', player, { action: 'mount', entityId: 'boat' }),
-  (player) => command('BrewingCommand', player, { action: { _tag: 'drink', slot: 0 }, at }),
+  (player) => command('BrewingCommand', player, { action: { _tag: 'insert-bottle', slot: 0, bottleIndex: 0 }, at }),
+  (player) => command('DrinkPotionCommand', player, { slot: 0 }),
 ]
 
 const JUNK: ReadonlyArray<Json> = [

@@ -1,6 +1,6 @@
 import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, chunkCoordOfBlock, DimensionIdSchema, EntityId, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, SimulationTick, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
-import { addExperience as addVitalsExperience, ExperienceDelta, emptyFurnaceState, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, containerIdAt, ExperienceDelta, emptyFurnaceState, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import {
   boardVehicle,
@@ -171,7 +171,6 @@ export const runTickPostFrameGameplay = (
     applyWorldExplosion,
     endDragonPosition,
     spawnDroppedItems,
-    containerIdAt,
     furnaceKeyOf,
     isLegacyGameplayItemType,
     inventoryMode,
@@ -731,7 +730,7 @@ export const runTickPostFrameGameplay = (
       } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
         useSpent = yield* context.services.heldItemUse.useBoneMeal
         shouldAttemptPlacement = false
-      } else if (selected !== undefined && multiplayer === undefined && isDrinkableItem(selected.item)) {
+      } else if (selected !== undefined && isDrinkableItem(selected.item)) {
         if (route?.kind !== 'door') state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
         shouldAttemptPlacement = false
       } else if (selected !== undefined && (isFood || isPlantable)) {
@@ -906,15 +905,19 @@ export const runTickPostFrameGameplay = (
   state.eating.set(meal.eating)
   state.useSpent.set(useSpent || meal.eating !== undefined)
   if (meal.consumed !== undefined && isDrinkableItem(meal.consumed)) {
-    increment(h5aState.nextItemUseRequestId)
-    const requestId = `brewing-${String(h5aState.nextItemUseRequestId.get())}`
-    yield* useBrewingPotion(gameplayState, {
-      requestId,
-      actor: PLAYER_AVATAR_ID,
-      tick: SimulationTick(yield* Ref.get(gameplayState.tickCount)),
-      slotIndex: eatingSlot,
-    })
-    pendingItemUses.set(requestId, { kind: 'brewing', action: 'drink' })
+    if (multiplayer !== undefined) {
+      yield* multiplayerClient.requestBrewing({ _tag: 'drink', slot: eatingSlot })
+    } else {
+      increment(h5aState.nextItemUseRequestId)
+      const requestId = `brewing-${String(h5aState.nextItemUseRequestId.get())}`
+      yield* useBrewingPotion(gameplayState, {
+        requestId,
+        actor: PLAYER_AVATAR_ID,
+        tick: SimulationTick(yield* Ref.get(gameplayState.tickCount)),
+        slotIndex: eatingSlot,
+      })
+      pendingItemUses.set(requestId, { kind: 'brewing', action: 'drink' })
+    }
   } else if (meal.consumed !== undefined) {
     increment(h5aState.nextItemUseRequestId)
     const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
