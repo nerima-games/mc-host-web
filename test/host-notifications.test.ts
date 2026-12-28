@@ -152,6 +152,20 @@ describe('announcing gameplay events', () => {
     switchTo('en')
     expect(shown().slice(before).map((slot) => slot.attributes.get('aria-label'))).toEqual(['Advancement made: First Steps'])
   })
+
+  it('retains waiting advancements across a language change after five seconds', () => {
+    const { publish, shown, switchTo, advance } = observed()
+    for (const achievement of [
+      'minecraft:story/root', 'minecraft:story/mine_stone', 'minecraft:story/upgrade_tools',
+      'minecraft:story/smelt_iron', 'minecraft:story/obtain_armor', 'minecraft:story/lava_bucket',
+      'minecraft:story/mine_diamond',
+    ] as const) publish(unlocked(achievement))
+    advance(5_000)
+    const oldSlots = shown().length
+    switchTo('en')
+    expect(shown().slice(oldSlots).map((slot) => slot.attributes.get('aria-label')))
+      .toContain('Advancement made: Diamonds!')
+  })
 })
 
 describe('the rejoin mark', () => {
