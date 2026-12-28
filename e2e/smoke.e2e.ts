@@ -409,6 +409,7 @@ test.describe('smoke — the composed frame in a real browser', () => {
       'gameplay.targetCompletedEndPortal',
       'gameplay.seedEndDragonFinalHit',
       'gameplay.targetEndDragon',
+      'gameplay.targetNearestEndCrystal',
       'gameplay.targetEndExitPortal',
       'persistence.flush',
       'pointer.state',

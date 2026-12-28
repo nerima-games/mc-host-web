@@ -22,7 +22,7 @@ const setup = async (count: number) => {
   const entities = Array.from({ length: count }, (_, i) => [String(i), { _tag: 'living', entityId: i, entityType: 'zombie', at: { x: i, y: 64, z: 0 } }])
   const session = createPlayerSessionRuntime({
     getCurrentDimension: () => 'overworld', getLocalEntities: () => [], getAuthoritativeEntities: () => entities,
-    getProjectileEntities: () => [], getExperienceOrbEntities: () => [], getEyeOfEnderEntities: () => [], getWitherEntities: () => [],
+    getProjectileEntities: () => [], getExperienceOrbEntities: () => [], getEyeOfEnderEntities: () => [], getWitherEntities: () => [], getEndCrystalEntities: () => [],
     getRemotePlayers: () => [], getVillagerResidents: () => [], isCurrentChunkLoaded: () => Result.succeed(true),
     readLight: () => Effect.succeed({ _tag: 'Light', block: 0, sky: 15 }), getEndDragonPhase: () => 'dead',
     getEndDragonPosition: () => ({ x: 0, y: 0, z: 0 }), getVehicles: () => [],

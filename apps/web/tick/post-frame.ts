@@ -2,13 +2,14 @@ import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, isEntityKind, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { addExperience as addVitalsExperience, CropSnapshotSchema, durabilityForItem, ExperienceDelta, PlayerStorageSnapshotSchema, type ItemStack } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, CropSnapshotSchema, durabilityForItem, ExperienceDelta, PlayerStorageSnapshotSchema, targetBlockFromPlayerPose, type ItemStack } from '@nerima-games/mc-sim'
 import { DEFAULT_MELEE_REACH, DroppedItemOwnerSnapshotSchema, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, shotTarget, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 import { advanceBowFeedback } from '../bow-use'
 
 import { playAudioEvent } from '../audio-runtime'
+import { distanceToBounds, endCrystalBounds, endCrystalOnRay, standingEndCrystals } from '../end-crystals'
 import { withDroppedItemComponents } from '../dropped-item-metadata'
 import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../enchanted-item-state'
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
@@ -725,6 +726,9 @@ export const runTickPostFrame = (
     } else if (!dimensionChanged && multiplayer === undefined) {
       const projectileEntities = Effect.runSync(world.entities.entities)
       const projectileSolidity = recordingSolidity()
+      const crystals = dimensionAfterFrame === 'end'
+        ? yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie)
+        : []
       const projectileWorld = {
         blockBounds: (
           start: Readonly<{ x: number; y: number; z: number }>,
@@ -772,6 +776,7 @@ export const runTickPostFrame = (
                 maxZ: PositionAxis(wither.state.feetPosition.z + 0.75),
               },
             })),
+          ...crystals.map((crystal) => ({ id: crystal.id, bounds: endCrystalBounds(crystal) })),
           {
             id: EntityId('player'),
             bounds: {
@@ -838,6 +843,11 @@ export const runTickPostFrame = (
             }]))
           }
           markSessionDirty()
+          continue
+        }
+        if (crystals.some(({ id }) => id === entityId)) {
+          const destroyed = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(entityId)
+          if (destroyed._tag === 'Applied') markSessionDirty()
           continue
         }
         const target = projectileEntities.find(({ id }) => String(id) === entityId)
@@ -1039,6 +1049,28 @@ export const runTickPostFrame = (
     else if (looked || moved) markSessionDirty('continuous')
     Effect.runSync(Ref.set(gameplayState.targetPosition, postFramePose.feetPosition))
 
+    const crystalEye = { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET }
+    const crystalHorizontal = Math.cos(postFramePose.pitchRadians)
+    const crystalDirection = {
+      x: -Math.sin(postFramePose.yawRadians) * crystalHorizontal,
+      y: Math.sin(postFramePose.pitchRadians),
+      z: -Math.cos(postFramePose.yawRadians) * crystalHorizontal,
+    }
+    let visibleCrystal: ReturnType<typeof endCrystalOnRay>
+    if (attackTriggered && dimensionAfterFrame === 'end' && !primaryAttackGestureConsumed) {
+      const aimed = endCrystalOnRay(
+        yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie), crystalEye, crystalDirection, DEFAULT_MELEE_REACH,
+      )
+      if (aimed !== undefined) {
+        const sightSolidity = recordingSolidity()
+        const wall = yield* Effect.fromResult(targetBlockFromPlayerPose(postFramePose, blockReachFor(isCreativeMode),
+          (x, y, z) => sightSolidity.isSolid({ x, y, z })))
+        const sightFailure = sightSolidity.failure()
+        if (Option.isSome(sightFailure)) yield* Effect.fail(sightFailure.value)
+        if (Option.isNone(wall) || wall.value.distance >= aimed.distance) visibleCrystal = aimed
+      }
+    }
+
     if (attackTriggered && !primaryAttackGestureConsumed) {
       const eye = { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET }
       const horizontal = Math.cos(postFramePose.pitchRadians)
@@ -1060,7 +1092,16 @@ export const runTickPostFrame = (
         })
         .filter(({ distance, alignment }) => distance <= WITHER_MELEE_REACH && alignment >= 0.8)
         .sort((left, right) => left.distance - right.distance)[0]
-      if (target !== undefined) {
+      let crystalBeforeWither = false
+      if (target !== undefined && visibleCrystal !== undefined) {
+        const at = target.wither.state.feetPosition
+        const witherDistance = distanceToBounds(eye, forward, {
+          minX: PositionAxis(at.x - 0.75), minY: PositionAxis(at.y), minZ: PositionAxis(at.z - 0.75),
+          maxX: PositionAxis(at.x + 0.75), maxY: PositionAxis(at.y + 3.5), maxZ: PositionAxis(at.z + 0.75),
+        })
+        crystalBeforeWither = witherDistance === undefined || visibleCrystal.distance < witherDistance
+      }
+      if (target !== undefined && !crystalBeforeWither) {
         if (multiplayer === undefined) {
           const result = yield* Effect.fromResult(damageRuntimeWither(
             witherRuntimeState,
@@ -1100,6 +1141,55 @@ export const runTickPostFrame = (
       }
     }
 
+    let nearestOtherAttackDistance = Number.POSITIVE_INFINITY
+    let crystalInSight = false
+    if (attackTriggered && dimensionAfterFrame === 'end' && !primaryAttackGestureConsumed) {
+      const horizontal = Math.cos(postFramePose.pitchRadians)
+      const aimed = visibleCrystal
+      if (aimed !== undefined) {
+        const selectedSlotIndex = h5aState.selectedHotbarIndex.get()
+        const resolution = yield* resolveTargetedPrimaryAttack(currentChunkStore, targeting, {
+          meleeDamage: inventoryMeleeDamage(selectedSlotIndex),
+          blockReach: blockReachFor(isCreativeMode),
+        })
+        const vehicle = multiplayer === undefined
+          ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
+              && String(candidate.id) !== h5a.mountedVehicleId()), {
+              origin: { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET },
+              direction: {
+                x: -Math.sin(postFramePose.yawRadians) * horizontal,
+                y: Math.sin(postFramePose.pitchRadians),
+                z: -Math.cos(postFramePose.yawRadians) * horizontal,
+              },
+              reach: DEFAULT_MELEE_REACH,
+            })
+          : undefined
+        crystalInSight = true
+        nearestOtherAttackDistance = Math.min(
+          resolution._tag === 'Melee' ? resolution.target.distance : Number.POSITIVE_INFINITY,
+          vehicle?.distance ?? Number.POSITIVE_INFINITY,
+        )
+        const dragonPosition = endDragonPosition()
+        const dx = dragonPosition.x - postFramePose.feetPosition.x
+        const dy = dragonPosition.y - (postFramePose.feetPosition.y + EYE_LEVEL_OFFSET)
+        const dz = dragonPosition.z - postFramePose.feetPosition.z
+        const dragonDistance = Math.hypot(dx, dy, dz)
+        const alignment = dragonDistance === 0 ? 1 : (dx * -Math.sin(postFramePose.yawRadians) * horizontal
+          + dy * Math.sin(postFramePose.pitchRadians) + dz * -Math.cos(postFramePose.yawRadians) * horizontal) / dragonDistance
+        const dragonBeforeCrystal = dragonDistance <= ENDER_DRAGON_MELEE_REACH && alignment >= 0.8 && dragonDistance < aimed.distance
+        if ((resolution._tag !== 'Melee' || resolution.target.distance >= aimed.distance)
+          && (vehicle === undefined || vehicle.distance >= aimed.distance)
+          && !dragonBeforeCrystal) {
+          const destroyed = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(aimed.crystal.id)
+          if (destroyed._tag === 'Applied') {
+            yield* tireFromAttacks(1)
+            primaryAttackGestureConsumed = true
+            markSessionDirty()
+          }
+        }
+      }
+    }
+
     if (
       attackTriggered
       && dimensionAfterFrame === 'end'
@@ -1117,7 +1207,7 @@ export const runTickPostFrame = (
         z: -Math.cos(postFramePose.yawRadians) * horizontal,
       }
       const alignment = distance === 0 ? 1 : (dx * forward.x + dy * forward.y + dz * forward.z) / distance
-      if (distance <= ENDER_DRAGON_MELEE_REACH && alignment >= 0.8) {
+      if (distance <= ENDER_DRAGON_MELEE_REACH && distance <= nearestOtherAttackDistance && alignment >= 0.8) {
         const damage = inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())
         if (multiplayer === undefined) {
           const outcome = Effect.runSync(gameplayState.enderDragonEncounter.damageByPlayer(Math.max(1, damage)))
@@ -1189,11 +1279,13 @@ export const runTickPostFrame = (
         for (const cell of networkVisible && networkTarget !== undefined ? cellsAlong(sight, networkTarget.hit.distance) : []) {
           if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) networkVisible = false
         }
-        const aimed = multiplayer === undefined && resolution._tag !== 'Melee'
+        const aimed = multiplayer === undefined && (resolution._tag !== 'Melee' || crystalInSight)
           ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
               && String(candidate.id) !== h5a.mountedVehicleId()), sight)
           : undefined
-        let vehicle = aimed?.vehicle
+        let vehicle = aimed !== undefined && (resolution._tag !== 'Melee' || aimed.distance < resolution.target.distance)
+          ? aimed.vehicle
+          : undefined
         for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
           if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) vehicle = undefined
         }

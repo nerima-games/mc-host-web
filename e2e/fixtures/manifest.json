@@ -226,8 +226,8 @@
     "J15": {
       "file": "J15.json",
       "sessionId": "fixture-j15",
-      "sha256": "18a5230ea02a04203401a14f05c96158dc05387d0db5774dc654c473fb089fce",
-      "bytes": 34307,
+      "sha256": "775e5f402cf3a7aed62902ba716b423d87d70992f7371473e3d7c1af7d507607",
+      "bytes": 34738,
       "records": 5,
       "usedBy": [
         "J15"
