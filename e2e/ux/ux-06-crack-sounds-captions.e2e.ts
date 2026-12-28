@@ -69,9 +69,14 @@ test('digging a log shows cracks, two sounds and two captions', { tag: ['@ux:6',
   await page.mouse.up({ button: 'left' })
   let logReturned = false
   const brokeAt = Date.now()
-  while (broke && !logReturned && Date.now() - brokeAt < LOG_RETURN_DEADLINE_MS) {
-    await page.waitForTimeout(200)
-    logReturned = (await observe<{ inventory: { slots: Array<{ count: number } | null> } }>(page, 'gameplay.snapshot')).inventory.slots[1]?.count === logsBefore
+  if (broke) await page.keyboard.down('KeyW')
+  try {
+    while (broke && !logReturned && Date.now() - brokeAt < LOG_RETURN_DEADLINE_MS) {
+      await page.waitForTimeout(200)
+      logReturned = (await observe<{ inventory: { slots: Array<{ count: number } | null> } }>(page, 'gameplay.snapshot')).inventory.slots[1]?.count === logsBefore
+    }
+  } finally {
+    if (broke) await page.keyboard.up('KeyW')
   }
   if (logReturned) {
     const { samples } = await page.evaluate(() => window.__ux06 as Recording)
@@ -93,6 +98,7 @@ test('digging a log shows cracks, two sounds and two captions', { tag: ['@ux:6',
   testInfo.annotations.push({ type: 'log-returned', description: String(logReturned) })
   testInfo.annotations.push({ type: 'qa-state-changes', description: String(qaCommands) })
   expect(broke).toBe(true)
+  expect(logReturned).toBe(true)
   expect(crackPercent).toBeGreaterThanOrEqual(10)
   expect(result.maxCaptionLines).toBeGreaterThanOrEqual(2)
   expect(result.cues.length).toBeGreaterThanOrEqual(2)

@@ -163,6 +163,7 @@ describe('announcing gameplay events', () => {
     advance(5_000)
     const oldSlots = shown().length
     switchTo('en')
+    advance(5_000)
     expect(shown().slice(oldSlots).map((slot) => slot.attributes.get('aria-label')))
       .toContain('Advancement made: Diamonds!')
   })
@@ -180,6 +181,42 @@ describe('announcing gameplay events', () => {
       .toEqual(['進捗を達成: ダイヤモンド！'])
     advance(5_000)
     expect(shown().slice(oldSlots)).toHaveLength(0)
+  })
+
+  it('keeps the remaining display time when a queued advancement is relabeled', () => {
+    const { publish, shown, switchTo, advance } = observed()
+    for (const achievement of [
+      'minecraft:story/root', 'minecraft:story/mine_stone', 'minecraft:story/upgrade_tools', 'minecraft:story/mine_diamond',
+    ] as const) publish(unlocked(achievement))
+    advance(5_000)
+    advance(2_000)
+    const oldSlots = shown().length
+    switchTo('en')
+    const diamond = shown().slice(oldSlots).find((slot) => slot.attributes.get('aria-label') === 'Advancement made: Diamonds!')
+    expect(diamond).toBeDefined()
+    advance(2_999)
+    expect(diamond?.attributes.has('hidden')).toBe(false)
+    advance(1)
+    expect(diamond?.attributes.has('hidden')).toBe(true)
+  })
+
+  it('preserves the order of multiple waiting advancements across a language change', () => {
+    const { publish, shown, switchTo, advance } = observed()
+    for (const achievement of [
+      'minecraft:story/root', 'minecraft:story/mine_stone', 'minecraft:story/upgrade_tools',
+      'minecraft:story/smelt_iron', 'minecraft:story/obtain_armor', 'minecraft:story/mine_diamond',
+      'minecraft:story/iron_tools',
+    ] as const) publish(unlocked(achievement))
+    const oldSlots = shown().length
+    switchTo('en')
+    advance(5_000)
+    const labels = shown().slice(oldSlots).map((slot) => slot.attributes.get('aria-label'))
+    expect(labels).toEqual([
+      'Advancement made: Acquire Hardware', 'Advancement made: Suit Up', 'Advancement made: Diamonds!',
+    ])
+    advance(5_000)
+    expect(shown().slice(oldSlots).map((slot) => slot.attributes.get('aria-label')))
+      .toEqual(["Advancement made: Isn't It Iron Pick"])
   })
 })
 

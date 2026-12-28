@@ -55,6 +55,16 @@ export const createHostNotifications = (context: {
   })
   let language = context.language()
   let view = createView(language)
+  const updateView = (): void => {
+    const waiting = view.pendingAchievements()
+    view.update()
+    const pending = view.pendingAchievements()
+    const promoted = waiting.filter((event) => !pending.includes(event))
+    if (promoted.length === 0) return
+    const now = context.now()
+    pushed = pushed.filter(({ event }) => !promoted.some((item) => item === event))
+    for (const event of promoted) pushed = [...pushed, { show: () => view.event(event), at: now, event }]
+  }
   const show = (kind: HostNotificationKind): void =>
     view.push({ kind, text: text(SCREEN_STRINGS[`toast.${kind}`][language]) })
   const relabel = (): void => {
@@ -76,10 +86,11 @@ export const createHostNotifications = (context: {
       pushed = [...pushed, { show, at: now, event }]
       show()
     }
-    view.update()
+    updateView()
   }
   const announce = (showNow: () => void, event?: DomainEvent): void => {
     relabel()
+    updateView()
     const now = context.now()
     pushed = [...pushed.filter(({ at }) => now - at < LIFETIME_MS), { show: showNow, at: now, event }]
     showNow()
@@ -103,7 +114,7 @@ export const createHostNotifications = (context: {
         announceRejoin = false
         push('reconnected')
       }
-      view.update()
+      updateView()
     },
     dispose: () => view.dispose(),
   }
