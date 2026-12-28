@@ -486,6 +486,7 @@ export type SessionState = {
     readonly pitchRadians: number
   }
   readonly storage: PlayerStorage
+  readonly workstationItems?: ReadonlyArray<{ readonly stack: EquipmentItem; readonly name: string | null }> | undefined
   readonly containerStorage: ContainerStorageSnapshot
   readonly vitals: PlayerVitals
   readonly time: TimeState
@@ -891,6 +892,7 @@ const SessionStateSchema = Schema.Struct({
     pitchRadians: Schema.Number,
   }),
   storage: PlayerStorageSchema,
+  workstationItems: Schema.optionalKey(Schema.Array(Schema.Struct({ stack: StoredStackSchema, name: Schema.NullOr(Schema.String) }))),
   containerStorage: ContainerStorageSchema,
   vitals: PlayerVitalsSchema,
   time: TimeStateSchema,

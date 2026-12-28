@@ -919,6 +919,7 @@ const bootGame = async (
   // defect that stops the loop like any other frame defect.
   const { frameBoundary, deferToFrameBoundary } = createHostFrameBoundary()
   const snapshotFishing = createHostFishingSnapshot(hostFishing, () => multiplayer !== undefined, () => networkFishingState.phase)
+  let snapshotWorkstationItems = (): SessionState['workstationItems'] => loadedSessionState?.workstationItems
   if (multiplayerConnection.multiplayer === undefined && loadedSessionState === undefined) {
     worldVisit.create({ metadata: hostDifficulty.sessionMetadata, storage: storageContext })
   }
@@ -955,6 +956,7 @@ const bootGame = async (
       endingSeen: () => endingSeen,
       enchantmentSeed: () => enchantmentSeed,
       customNames,
+      workstationItems: () => snapshotWorkstationItems(),
       deathDropDimension: () => deathDropDimension,
       respawn: hostSleep.respawnLocation.get,
     }),
@@ -1822,6 +1824,11 @@ const bootGame = async (
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
   })
+  if (multiplayer === undefined && !inventoryRuntime.restoreWorkstationItems(loadedSessionState?.workstationItems)) {
+    failBoot('workstation items could not be restored')
+    return
+  }
+  snapshotWorkstationItems = inventoryRuntime.snapshotWorkstationItems
   const {
     inventoryInteraction,
     setInventoryOpen,

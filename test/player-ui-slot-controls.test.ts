@@ -109,6 +109,27 @@ const openScreen = async (mode: 'player' | 'chest', kind: 'chest' | 'shulker_box
 }
 
 describe('equipment slots of the inventory screen', () => {
+  it('restores saved workstation items once, including metadata', async () => {
+    const screen = await openScreen('player')
+    const stack = withEnchantments(Result.getOrThrow(itemStack('iron_sword', StackCount(1))), [{ id: 'sharpness', level: EnchantmentLevel(1) }])
+    const item = { stack: { ...stack, durability: { current: 50, max: 250 } }, name: 'Sword' }
+    expect(screen.harness.runtime.restoreWorkstationItems([item])).toBe(true)
+    expect(screen.at(hotbar(0))).toEqual(['iron_sword', 1, 'Sword'])
+    expect(Effect.runSync(screen.inventory.storageSnapshot).inventoryDurability[0]).toEqual(item.stack.durability)
+    expect(enchantmentsOf(Effect.runSync(screen.inventory.storageSnapshot).inventory.slots[0])).toEqual(enchantmentsOf(stack))
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
+    expect(screen.harness.runtime.takeOverflow()).toEqual([])
+  })
+
+  it('keeps saved workstation items in overflow when all slots are full', async () => {
+    const screen = await openScreen('player')
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) screen.put({ _tag: 'Inventory', slotIndex }, 'dirt', 64)
+    const stack = { ...Result.getOrThrow(itemStack('iron_sword', StackCount(1))), durability: { current: 50, max: 250 } }
+    expect(screen.harness.runtime.restoreWorkstationItems([{ stack, name: 'Sword' }])).toBe(true)
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toEqual([{ stack, name: 'Sword' }])
+    expect(screen.harness.runtime.takeOverflow()).toEqual([{ stack, name: 'Sword' }])
+    expect(screen.harness.runtime.takeOverflow()).toEqual([])
+  })
   it.each(['left', 'right'] as const)('puts on the carried armour with a %s click', async (button) => {
     const screen = await openScreen('player')
     screen.put(hotbar(0), 'iron_helmet', 1, 'Lid')

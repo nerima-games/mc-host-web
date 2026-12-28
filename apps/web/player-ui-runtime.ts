@@ -147,6 +147,8 @@ import {
   type SlotContent,
 } from './slot-moves'
 import { createSlotCommandSteps, type SlotCommandStep, type SlotCommandSteps } from './slot-command-steps'
+import { returnWorkstationItems } from './workstation-items'
+import type { SessionState } from './session-persistence'
 import { enchantedItemOf, enchantmentsOf, projectEnchantedItem, sameEnchantments, withSlotEnchantments } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
 import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
@@ -476,6 +478,8 @@ export type PlayerUiRuntimeContext = {
 }
 
 export type PlayerUiRuntime = {
+  readonly snapshotWorkstationItems: () => SessionState['workstationItems']
+  readonly restoreWorkstationItems: (items: SessionState['workstationItems']) => boolean
   readonly inventoryInteraction: InventoryInteractionController
   readonly setInventoryOpen: (open: boolean, mode?: InventoryMode) => void
   readonly projectedInventoryEnchantedItem: (slotIndex: number) => EnchantedItem | null
@@ -552,6 +556,7 @@ export const createPlayerUiRuntime = (
 ): PlayerUiRuntime => {
   let carriedCustomName: string | undefined
   let overflow: ReadonlyArray<HeldItem> = []
+  let workstationInputs: [HeldItem | undefined, HeldItem | undefined] = [undefined, undefined]
   let hoveredTarget: InventoryActionTarget | undefined
   let hoveredChestTarget: ChestStorageSlotTarget | undefined
   /** How much of the selected storage stack the next click moves. */
@@ -590,6 +595,31 @@ export const createPlayerUiRuntime = (
       }
     },
   })
+
+  const snapshotWorkstationItems = (): SessionState['workstationItems'] => {
+    const carried = inventoryInteraction.state().inventoryCarried
+    const stationOpen = context.inventoryOpen.get() && (context.getInventoryMode() === 'anvil' || context.getInventoryMode() === 'enchanting')
+    const items = [...workstationInputs, ...overflow, ...(stationOpen && carried !== undefined ? [{ stack: carried, name: carriedCustomName }] : [])]
+      .filter((item): item is HeldItem => item !== undefined)
+    return items.length === 0 ? undefined : items.map(({ stack, name }) => ({
+      stack: { ...stack, durability: stack.durability ?? null }, name: name ?? null,
+    }))
+  }
+  const returnHeld = (held: ReadonlyArray<HeldItem>): boolean => {
+    if (held.length === 0) return true
+    const returned = returnWorkstationItems(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, held)
+    const result = context.updatePlayerStorage(() => returned.storage)
+    if (Result.isFailure(result)) return false
+    context.customNames.clear()
+    for (const [key, value] of returned.names) context.customNames.set(key, value)
+    overflow = [...overflow, ...returned.overflow]
+    context.markSessionDirty()
+    return true
+  }
+  const restoreWorkstationItems = (items: SessionState['workstationItems']): boolean => returnHeld((items ?? []).map(({ stack, name }) => {
+    const { durability, ...item } = stack
+    return { stack: { ...item, ...(durability === null ? {} : { durability }) }, name: name ?? undefined }
+  }))
 
   const projectedInventoryEnchantedItem = (slotIndex: number): EnchantedItem | null => {
     const storage = Effect.runSync(context.inventoryStorageSnapshot)
@@ -2787,6 +2817,17 @@ export const createPlayerUiRuntime = (
         inventoryInteraction.holdInventoryStack(undefined)
       }
     }
+    if (previousOpen && !context.getMultiplayer()
+      && (context.getInventoryMode() === 'anvil' || context.getInventoryMode() === 'enchanting')
+      && (!open || switchingMode)) {
+      const carried = inventoryInteraction.state().inventoryCarried
+      const held = [...workstationInputs, ...(carried === undefined ? [] : [{ stack: carried, name: carriedCustomName }])]
+        .filter((item): item is HeldItem => item !== undefined)
+      if (!returnHeld(held)) return
+      workstationInputs = [undefined, undefined]
+      carriedCustomName = undefined
+      inventoryInteraction.holdInventoryStack(undefined)
+    }
 
     clearHoveredSlot()
     context.inventoryOpen.set(open)
@@ -2866,6 +2907,8 @@ export const createPlayerUiRuntime = (
   }
 
   return {
+    snapshotWorkstationItems,
+    restoreWorkstationItems,
     inventoryInteraction,
     setInventoryOpen,
     projectedInventoryEnchantedItem,
