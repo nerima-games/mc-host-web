@@ -445,9 +445,12 @@ const openEnd = async (
 ): Promise<void> => {
   const base = readFixture('F01')
   const { state } = savedWorld(base.records, base.sessionId)
-  const platform: SceneBlock[] = [1, 2, 3, 4].flatMap((x) => [1, 2, 3, 4].map((z) => ({
-    dimension: 'end', at: { x, y: PERCH.y - 1, z }, block: 'end_stone',
-  })))
+  const platform: SceneBlock[] = [1, 2, 3, 4].flatMap((x) => [1, 2, 3, 4].flatMap((z): SceneBlock[] => [
+    { dimension: 'end', at: { x, y: PERCH.y - 1, z }, block: 'end_stone' },
+    ...Array.from({ length: 9 }, (_, offset): SceneBlock => ({
+      dimension: 'end', at: { x, y: PERCH.y + offset, z }, block: 'air',
+    })),
+  ]))
   await openScene(page, 'F01', {
     ...scene,
     blocks: platform,
