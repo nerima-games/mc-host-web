@@ -84,7 +84,7 @@ test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG
     components: Result.getOrThrow(itemComponents('diamond_pickaxe')),
   })
   expect(inventoryCount(seeded, 'lapis_lazuli')).toBe(3)
-  expect(inventoryCount(seeded, 'iron_ingot')).toBe(1)
+  expect(inventoryCount(seeded, 'diamond')).toBe(1)
   expect(seeded.itemMetadata.customNames).toEqual({})
   expect(seeded.itemMetadata.enchantedItems).toEqual({})
   expect(seeded.vitals.totalExperience).toBe(totalExperienceAtLevel(30))
@@ -95,8 +95,15 @@ test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG
   await openTargetedStation(page)
   const enchanting = page.locator('[data-mx-ui="enchanting-table"]')
   await expect(enchanting).toBeVisible()
+  const screen = page.locator('[data-screen="S21"]')
+  await screen.locator('[data-region="hotbar"] [data-slot-index="0"]').click({ modifiers: ['Shift'] })
+  await screen.locator('[data-region="hotbar"] [data-slot-index="1"]').click({ modifiers: ['Shift'] })
   await page.locator('[data-mx-ui="enchanting-screen-offer"][data-operation-target="offer-1"]').click()
   await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', /^Applied /)
+  await enchanting.locator('[data-operation-target="item"]').click()
+  await screen.locator('[data-region="hotbar"] [data-slot-index="0"]').click()
+  await enchanting.locator('[data-operation-target="lapis"]').click()
+  await screen.locator('[data-region="hotbar"] [data-slot-index="1"]').click()
   const enchanted = await snapshot(page)
   expect(enchanted.itemMetadata.enchantedItems['0']?.enchantments.length).toBeGreaterThan(0)
   expect(inventoryCount(enchanted, 'lapis_lazuli')).toBe(inventoryCount(seeded, 'lapis_lazuli') - 1)
@@ -107,9 +114,13 @@ test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG
   await openTargetedStation(page)
   const anvil = page.locator('[data-mx-ui="anvil"]')
   await expect(anvil).toBeVisible()
+  const anvilScreen = page.locator('[data-screen="S22"]')
+  await anvilScreen.locator('[data-region="hotbar"] [data-slot-index="0"]').click({ modifiers: ['Shift'] })
+  await anvilScreen.locator('[data-region="hotbar"] [data-slot-index="2"]').click({ modifiers: ['Shift'] })
   await anvil.locator('[data-operation-target="name"]').fill('Deep Delver')
   await anvil.locator('[data-operation-target="output"]').click()
   await expect(page.locator('body')).toHaveAttribute('data-anvil-result', 'Renamed to Deep Delver')
+  await anvilScreen.locator('[data-region="hotbar"] [data-slot-index="0"]').click()
 
   const upgraded = await snapshot(page)
   expect(upgraded.itemMetadata.customNames['0']).toBe('Deep Delver')
@@ -120,7 +131,7 @@ test('enchants, repairs, renames, and persists an upgraded item', { tag: CATALOG
   expect(upgraded.itemMetadata.enchantedItems['0']?.durability).toEqual(
     upgraded.inventory.durability[0],
   )
-  expect(inventoryCount(upgraded, 'iron_ingot')).toBe(inventoryCount(enchanted, 'iron_ingot') - 1)
+  expect(inventoryCount(upgraded, 'diamond')).toBe(inventoryCount(enchanted, 'diamond') - 1)
   expect(upgraded.vitals.totalExperience).toBe(totalExperienceAtLevel(27))
 
   await callQa(page, 'persistence.flush')

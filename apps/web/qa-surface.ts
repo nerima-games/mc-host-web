@@ -2657,14 +2657,14 @@ export const makeQaSurface = (
     Effect.runSync(world.inventory.reset)
     Effect.runSync(world.inventory.add('diamond_pickaxe', 1))
     Effect.runSync(world.inventory.add('lapis_lazuli', 3))
-    Effect.runSync(world.inventory.add('iron_ingot', 1))
+    Effect.runSync(world.inventory.add('diamond', 1))
     const storage = Effect.runSync(world.inventory.storageSnapshot)
     const durability = [...storage.inventoryDurability]
     const pickaxeDurability = durability[0]
     if (pickaxeDurability === null || pickaxeDurability === undefined) {
       throw new Error('seeded diamond pickaxe has no durability')
     }
-    durability[0] = { current: Math.floor(pickaxeDurability.max / 2), max: pickaxeDurability.max }
+    durability[0] = { current: pickaxeDurability.max - Math.floor(pickaxeDurability.max / 4), max: pickaxeDurability.max }
     Effect.runSync(world.inventory.restoreStorage({ ...storage, inventoryDurability: durability }))
     for (const key of [...customNames.keys()]) {
       if (/^\d+$/.test(key)) deleteItemMetadata(key)

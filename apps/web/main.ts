@@ -1971,6 +1971,7 @@ const bootGame = async (
 
   const { requestFlush, requestBackgroundFlush, markSessionDirty: runtimeMarkSessionDirty } = inventoryRuntime
   installMarkSessionDirty(runtimeMarkSessionDirty)
+  if (multiplayer === undefined && (loadedSessionState?.workstationItems?.length ?? 0) > 0) markSessionDirty()
 
   const settingsView = installHostSettings({
     document,
