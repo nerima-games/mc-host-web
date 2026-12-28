@@ -12,6 +12,7 @@ import { SESSION_CHECKPOINT_OPENED_MESSAGE, SESSION_FUTURE_VERSION_MESSAGE } fro
 import { untilStill, withoutNaturalMobs } from './helpers/entities'
 import { autoStartSessions, startGameSession } from './helpers/session'
 import { walkTo } from './drivers/navigate'
+import { lockPointer } from './drivers/input'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 import { askToDeleteWorld, openWorldList, playWorld, worldRow } from './helpers/title'
 
@@ -506,12 +507,17 @@ test('retains death-drop custom name and enchantments through reload and pickup'
   expect(reloaded.entities.filter(({ kind }) => kind === 'dropped_item')).toHaveLength(1)
 
   await callQa(page, 'gameplay.respawn')
+  await lockPointer(page)
   const dropped = reloaded.entities.find(({ kind }) => kind === 'dropped_item')!
   expect(await walkTo(page, dropped.feetPosition, {
     within: DROPPED_ITEM_PICKUP_RADIUS,
     timeoutMs: 30_000,
     until: async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'diamond_pickaxe'),
   })).toBe(true)
+  await expect.poll(async () => {
+    const current = await snapshot(page)
+    return current.inventory.slots.findIndex((slot) => slot?.item === 'diamond_pickaxe')
+  }).toBeGreaterThanOrEqual(0)
 
   const recovered = await snapshot(page)
   const recoveredSlot = recovered.inventory.slots.findIndex(

@@ -337,10 +337,12 @@ describe('host respawn state', () => {
   it.each(['overworld', 'nether', 'end'] as const)('respawns at the overworld spawn after reopening a save made in the %s', async (dimension) => {
     const reopened = await reopenHost(dimension)
     const originWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const originPose = await Effect.runPromise(originWorld.player.pose)
     const host = makeRespawn(Option.getOrThrow(blockIdOf('stone')))
     host.sleep.respawnLocation.set(null)
+    expect(reopened.initialSpawnPose).toEqual(originPose)
     createHostRespawn({ ...host.context, initialSpawnPose: reopened.initialSpawnPose, initialSpawnDimension: reopened.initialSpawnDimension })()
-    expect(host.restore).toHaveBeenCalledExactlyOnceWith({ ...await Effect.runPromise(originWorld.player.pose), feetPosition: BED_CENTRE }, 'overworld')
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith({ ...originPose, feetPosition: BED_CENTRE }, 'overworld')
   })
 
   it.each(['nether', 'end'] as const)('keeps the bed after reopening a save made in the %s', async (dimension) => {
