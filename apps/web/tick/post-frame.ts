@@ -1110,6 +1110,7 @@ export const runTickPostFrame = (
       }
     }
 
+    let nearestOtherAttackDistance = Number.POSITIVE_INFINITY
     if (attackTriggered && dimensionAfterFrame === 'end' && !primaryAttackGestureConsumed) {
       const horizontal = Math.cos(postFramePose.pitchRadians)
       const aimed = endCrystalOnRay(
@@ -1123,6 +1124,27 @@ export const runTickPostFrame = (
         blockReachFor(isCreativeMode),
       )
       if (aimed !== undefined) {
+        const selectedSlotIndex = h5aState.selectedHotbarIndex.get()
+        const resolution = yield* resolveTargetedPrimaryAttack(currentChunkStore, targeting, {
+          meleeDamage: inventoryMeleeDamage(selectedSlotIndex),
+          blockReach: blockReachFor(isCreativeMode),
+        })
+        const vehicle = multiplayer === undefined
+          ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
+              && String(candidate.id) !== h5a.mountedVehicleId()), {
+              origin: { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET },
+              direction: {
+                x: -Math.sin(postFramePose.yawRadians) * horizontal,
+                y: Math.sin(postFramePose.pitchRadians),
+                z: -Math.cos(postFramePose.yawRadians) * horizontal,
+              },
+              reach: DEFAULT_MELEE_REACH,
+            })
+          : undefined
+        nearestOtherAttackDistance = Math.min(
+          resolution._tag === 'Melee' ? resolution.target.distance : Number.POSITIVE_INFINITY,
+          vehicle?.distance ?? Number.POSITIVE_INFINITY,
+        )
         const sightSolidity = recordingSolidity()
         const wall = yield* Effect.fromResult(targetBlockFromPlayerPose(
           postFramePose,
@@ -1131,7 +1153,9 @@ export const runTickPostFrame = (
         ))
         const sightFailure = sightSolidity.failure()
         if (Option.isSome(sightFailure)) yield* Effect.fail(sightFailure.value)
-        if (Option.isNone(wall) || wall.value.distance >= aimed.distance) {
+        if ((Option.isNone(wall) || wall.value.distance >= aimed.distance)
+          && (resolution._tag !== 'Melee' || resolution.target.distance >= aimed.distance)
+          && (vehicle === undefined || vehicle.distance >= aimed.distance)) {
           const destroyed = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(aimed.crystal.id)
           if (destroyed._tag === 'Applied') {
             yield* tireFromAttacks(1)
@@ -1159,7 +1183,7 @@ export const runTickPostFrame = (
         z: -Math.cos(postFramePose.yawRadians) * horizontal,
       }
       const alignment = distance === 0 ? 1 : (dx * forward.x + dy * forward.y + dz * forward.z) / distance
-      if (distance <= ENDER_DRAGON_MELEE_REACH && alignment >= 0.8) {
+      if (distance <= ENDER_DRAGON_MELEE_REACH && distance <= nearestOtherAttackDistance && alignment >= 0.8) {
         const damage = inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())
         if (multiplayer === undefined) {
           const outcome = Effect.runSync(gameplayState.enderDragonEncounter.damageByPlayer(Math.max(1, damage)))
@@ -1231,11 +1255,13 @@ export const runTickPostFrame = (
         for (const cell of networkVisible && networkTarget !== undefined ? cellsAlong(sight, networkTarget.hit.distance) : []) {
           if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) networkVisible = false
         }
-        const aimed = multiplayer === undefined && resolution._tag !== 'Melee'
+        const aimed = multiplayer === undefined
           ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
               && String(candidate.id) !== h5a.mountedVehicleId()), sight)
           : undefined
-        let vehicle = aimed?.vehicle
+        let vehicle = aimed !== undefined && (resolution._tag !== 'Melee' || aimed.distance < resolution.target.distance)
+          ? aimed.vehicle
+          : undefined
         for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
           if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) vehicle = undefined
         }

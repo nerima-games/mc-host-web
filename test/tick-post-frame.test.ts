@@ -2782,6 +2782,52 @@ describe('End crystals in a frame', () => {
 
   const swing = { attackTriggered: true, attackHeld: false } as const
 
+  it.each([
+    ['mob in front', 'mob', 2.5, 1],
+    ['mob behind', 'mob', -1, 0],
+    ['boat in front', 'boat', 2.5, 1],
+    ['boat behind', 'boat', -1, 0],
+  ] as const)('hits the nearer target with %s', async (_name, kind, z, crystalsLeft) => {
+    const end = await makeEnd()
+    for (const cz of [-1, 0]) Effect.runSync(end.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(cz))))
+    if (kind === 'mob') {
+      Effect.runSync(end.context.h5a.world.entities.spawn({
+        kind: EntityKind('zombie'),
+        feetPosition: position(PositionAxis(0.5), PositionAxis(70), PositionAxis(z)),
+        healthPoints: EntityHealthPoints(10),
+        behaviour: gameplay.hostileMobSnapshot(undefined),
+      }))
+    } else {
+      Effect.runSync(end.vehicleService.spawn('boat', 'end', position(PositionAxis(0.5), PositionAxis(71.3), PositionAxis(z)), AngleRadians(0)))
+    }
+    expect(Result.isSuccess(end.run({ attackTriggered: true, attackHeld: true }, {
+      endDragonPosition: () => ({ x: 0.5, y: 71.62, z: 0 }),
+    }))).toBe(true)
+    expect(end.standing()).toBe(crystalsLeft)
+    if (kind === 'mob') {
+      expect(Effect.runSync(Ref.get(end.context.h5a.gameplayState.pendingMeleeAttacks))).toHaveLength(crystalsLeft)
+    } else {
+      expect(Effect.runSync(end.vehicleService.vehicles)).toHaveLength(1 - crystalsLeft)
+    }
+  })
+
+  it('hits a boat in front of a mob and a crystal', async () => {
+    const end = await makeEnd()
+    for (const cz of [-1, 0]) Effect.runSync(end.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(cz))))
+    Effect.runSync(end.context.h5a.world.entities.spawn({
+      kind: EntityKind('zombie'),
+      feetPosition: position(PositionAxis(0.5), PositionAxis(70), PositionAxis(1.8)),
+      healthPoints: EntityHealthPoints(10),
+      behaviour: gameplay.hostileMobSnapshot(undefined),
+    }))
+    Effect.runSync(end.vehicleService.spawn('boat', 'end', position(PositionAxis(0.5), PositionAxis(71.3), PositionAxis(3)), AngleRadians(0)))
+
+    expect(Result.isSuccess(end.run({ attackTriggered: true, attackHeld: true }))).toBe(true)
+    expect(end.standing()).toBe(1)
+    expect(Effect.runSync(end.vehicleService.vehicles)).toHaveLength(0)
+    expect(Effect.runSync(Ref.get(end.context.h5a.gameplayState.pendingMeleeAttacks))).toHaveLength(0)
+  })
+
   it('breaks the crystal in reach with one swing', async () => {
     const end = await makeEnd()
 
