@@ -49,13 +49,7 @@ test('an advancement is announced once, for five seconds, and never again in tha
 
 test('a burst of four advancements is announced without losing the fourth', async ({ page }) => {
   await start(page, 'achievement-toast-burst')
-  await page.evaluate(async () => {
-    const qa = window.__NERIMA_GAMES_QA__
-    if (qa === undefined) throw new Error('missing QA transport')
-    const items = ['crafting_table', 'cobblestone', 'stone_pickaxe', 'diamond']
-    const results = await Promise.all(items.map((item) => qa.dispatch('world.debug', 'give', { item, count: 1 })))
-    for (const result of results) if (result._tag !== 'Success') throw new Error(`give: ${JSON.stringify(result.error)}`)
-  })
+  await Promise.all(['crafting_table', 'cobblestone', 'stone_pickaxe', 'diamond'].map((item) => give(page, item)))
   const first = ['最初の一歩', '石器時代', '道具を強化しよう']
   for (const title of first) await expect(page.getByRole('status', { name: `進捗を達成: ${title}` })).toBeVisible()
   const diamond = page.getByRole('status', { name: '進捗を達成: ダイヤモンド！' })
