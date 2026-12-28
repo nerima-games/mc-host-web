@@ -21,8 +21,9 @@ whether `follows` permits adoption for an existing or new world, including a
 save issued before the journal was written. It also models damaged and future
 journals, an already adopted revision, and keeping the journal without a lock.
 Deletion is the completed, lock-protected operation: it removes the journal
-before removing the live and checkpoint heads. Storage errors, partial deletion,
-record contents, and transactions competing during adoption are not modeled.
+before removing the live and checkpoint heads. Lock ownership remains fixed.
+Storage errors, partial deletion, record contents, and transactions competing
+during adoption are not modeled.
 The finite revision labels distinguish a save covered by `follows` from a
 newer unrelated save. The invariants check rollback, resurrection, retention
 after adoption, removal without a lock, and the adoption preconditions.
