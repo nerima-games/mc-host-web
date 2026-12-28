@@ -71,6 +71,8 @@ type HostFrameContext = {
   readonly fixedStep: FixedStepFrameLoop
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly ticksTotal: MutableState<number>
+  readonly processedFrames: MutableState<number>
+  readonly appliedMovement: MutableState<{ readonly x: number; readonly y: number }>
   readonly firstFrameSecs: number
   readonly clampDelta: (raw: number) => DeltaTimeSecs
   readonly markSessionDirty: (change?: 'continuous') => void
@@ -113,7 +115,11 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       clampDelta: context.clampDelta,
       // The tick's own look result is always false; orientation saves rely on this.
       look: (frameInput, frameDeltaSecs) => {
-        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty('continuous')
+        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs, (x, y) => {
+          const previous = context.appliedMovement.get()
+          context.appliedMovement.set({ x: previous.x + x, y: previous.y + y })
+        })) context.markSessionDirty('continuous')
+        context.processedFrames.set(context.processedFrames.get() + 1)
       },
       tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
         const ticksTotal = context.ticksTotal.get() + 1
@@ -231,6 +237,9 @@ export type HostFrameState = {
   readonly framesTotal: MutableState<number>
   readonly fpsCounter: MutableState<FpsCounter>
   readonly ticksTotal: MutableState<number>
+  readonly processedFrames: MutableState<number>
+  /** Mouse input accepted by view calculation, before sensitivity and other input sources. */
+  readonly appliedMovement: MutableState<{ readonly x: number; readonly y: number }>
 }
 
 export const createHostFrameState = (): HostFrameState => ({
@@ -241,4 +250,6 @@ export const createHostFrameState = (): HostFrameState => ({
   framesTotal: createMutableState(0),
   fpsCounter: createMutableState(emptyFpsCounter),
   ticksTotal: createMutableState(0),
+  processedFrames: createMutableState(0),
+  appliedMovement: createMutableState({ x: 0, y: 0 }),
 })

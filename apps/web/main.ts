@@ -2212,6 +2212,8 @@ const bootGame = async (
     lifecycle: {
       ...qaTeardown.lifecycle,
       getPointerState: pointer.get,
+      getProcessedFrames: hostFrame.processedFrames.get,
+      getAppliedMovement: hostFrame.appliedMovement.get,
       getStopBrowserPreview: () => stopBrowserPreview,
       ...qaBoundary,
     },
@@ -2628,6 +2630,8 @@ const bootGame = async (
       fixedStep,
       previousFrameSecs: hostFrame.previousFrameSecs,
       ticksTotal: hostFrame.ticksTotal,
+      processedFrames: hostFrame.processedFrames,
+      appliedMovement: hostFrame.appliedMovement,
       firstFrameSecs: FIRST_FRAME_SECS,
       clampDelta,
       markSessionDirty: (change) => markSessionDirty(change),

@@ -16,12 +16,15 @@ import { makeWorldCommitCoordinator, PlayerServiceSnapshotSchema } from '@nerima
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 
 import { runHostSessionFrame } from '../apps/web/entrypoints/host-frame'
-import { applyFrameLook, runTickFrameInput, readFrameTiming } from '../apps/web/tick/frame-input'
+import { applyFrameLook as applyFrameLookObserved, runTickFrameInput, readFrameTiming } from '../apps/web/tick/frame-input'
 import { type H5aFrameInputContext } from '../apps/web/tick/h5a-context'
 import { consumeNativeInput, EMPTY_NATIVE_INPUT_QUEUE, type NativeInputQueueState } from '../apps/web/native-input-queue'
 import { selectedHotbarAfterInput } from '../apps/web/player-experience'
 import { advanceTouchLook, consumeTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
+
+const applyFrameLook = (context: H5aFrameInputContext, input: InputSnapshot, delta: ReturnType<typeof DeltaTimeSecs>): boolean =>
+  applyFrameLookObserved(context, input, delta, () => {})
 
 type FrameInputFixtureOptions = {
   readonly travelling?: boolean
@@ -222,6 +225,16 @@ const makeOwnedLookFixture = (options: FrameInputFixtureOptions = {}) => Effect.
 })
 
 describe('frame look ownership', () => {
+  it('reports only mouse input accepted by the view', () => {
+    const applied: Array<readonly [number, number]> = []
+    const record = (x: number, y: number): void => { applied.push([x, y]) }
+    const active = makeFrameInputFixture({ gamepadAxes: { leftX: 0, leftY: 0, rightX: 0.5, rightY: -0.25 } })
+    applyFrameLookObserved(active.context, { ...active.frameInput, pointerDelta: { x: 12, y: -8 } }, DeltaTimeSecs(1 / 60), record)
+    const blocked = makeFrameInputFixture({ inventoryOpen: true })
+    applyFrameLookObserved(blocked.context, { ...blocked.frameInput, pointerDelta: { x: 3, y: 4 } }, DeltaTimeSecs(1 / 60), record)
+    expect(applied).toEqual([[12, -8]])
+  })
+
   it.effect('rotates the player view and owner once for one pointer reading', () => Effect.gen(function* () {
     const fixture = yield* makeOwnedLookFixture()
     const before = yield* fixture.coordinator.revision
@@ -672,6 +685,8 @@ describe('tick frame input branches', () => {
       },
       previousFrameSecs: createMutableState(MonotonicTimeSecs(9)),
       ticksTotal: createMutableState(0),
+      processedFrames: createMutableState(0),
+      appliedMovement: createMutableState({ x: 0, y: 0 }),
       firstFrameSecs: 0,
       clampDelta: DeltaTimeSecs,
       markSessionDirty: () => undefined,

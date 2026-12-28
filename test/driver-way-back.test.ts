@@ -37,6 +37,18 @@ vi.mock('@nerima-games/mx-gameplay', async (original) => ({
 const fakePage = (): Page => {
   const keys = new Set<string>()
   let mouse = { x: 640, y: 360 }
+  let frame = 0
+  let movementX = 0
+  let movementY = 0
+  let listener: ((event: { movementX: number; movementY: number }) => void) | undefined
+  vi.stubGlobal('document', {
+    addEventListener: (_name: string, callback: typeof listener) => { listener = callback },
+    removeEventListener: () => { listener = undefined },
+  })
+  vi.stubGlobal('window', { __NERIMA_GAMES_QA__: { dispatch: async () => ({
+    _tag: 'Success',
+    value: { pose: { yawRadians: world.yaw, pitchRadians: world.pitch }, processedFrames: ++frame, appliedMovementX: movementX, appliedMovementY: movementY },
+  }) } })
   const pass = (ms: number): void => {
     vi.setSystemTime(Date.now() + ms)
     if (!keys.has('KeyW')) return
@@ -50,6 +62,19 @@ const fakePage = (): Page => {
     if (world.mined && world.at.z < -1.5) world.picked = true
   }
   return {
+    evaluateHandle: async (fn: () => unknown) => {
+      const value = fn()
+      return { value, evaluate: async (read: (value: unknown) => unknown) => read(value), dispose: async () => {} }
+    },
+    waitForFunction: async (fn: (value: unknown) => unknown, arg: unknown) => {
+      for (let i = 0; i < 100; i += 1) {
+        const input = arg as { tracker?: { value: unknown } }
+        const result = fn(input.tracker === undefined ? (arg as { value: unknown }).value : { ...input, tracker: input.tracker.value })
+        if (result) return { jsonValue: async () => result, dispose: async () => {} }
+        await Promise.resolve()
+      }
+      throw new Error('mouse observation timed out')
+    },
     waitForTimeout: async (ms: number) => { pass(ms) },
     evaluate: async (_read: unknown, command?: string) => {
       if (command === undefined) return true
@@ -58,9 +83,18 @@ const fakePage = (): Page => {
     },
     keyboard: { down: async (key: string) => { keys.add(key) }, up: async (key: string) => { keys.delete(key) } },
     mouse: {
-      move: async (x: number, y: number) => {
-        world.yaw -= (x - mouse.x) * RADIANS_PER_PIXEL
-        world.pitch -= (y - mouse.y) * RADIANS_PER_PIXEL
+      move: async (x: number, y: number, options?: { steps: number }) => {
+        const dx = Math.round(x) - Math.round(mouse.x)
+        const dy = Math.round(y) - Math.round(mouse.y)
+        world.yaw -= dx * RADIANS_PER_PIXEL
+        world.pitch -= dy * RADIANS_PER_PIXEL
+        const steps = options?.steps ?? 1
+        for (let step = 0; step < steps; step += 1) {
+          const event = { movementX: Math.round(dx * (step + 1) / steps) - Math.round(dx * step / steps), movementY: Math.round(dy * (step + 1) / steps) - Math.round(dy * step / steps) }
+          movementX += event.movementX
+          movementY += event.movementY
+          listener?.(event)
+        }
         mouse = { x, y }
       },
       down: async () => { world.mined = true },
@@ -80,7 +114,7 @@ beforeEach(() => {
   decisions.made = 0
   Object.assign(world, { at: START, yaw: 0, pitch: 0, mined: false, picked: false, walled: false })
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 it('says that the player got back onto the spot', async () => {
   world.at = { ...START, z: START.z - 0.3 }
