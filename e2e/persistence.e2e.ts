@@ -819,6 +819,8 @@ test('debounces dirty gameplay into a durable save without an explicit flush', {
   const restored = await snapshot(page)
   expect(restored).toEqual({
     ...published,
+    // Frame totals are runtime telemetry and restart from zero on reload.
+    drawnFrames: expect.any(Number),
     // Autonomous entities resume immediately after boot, so compare their durable roster below.
     entities: restored.entities,
     renderedEntities: restored.renderedEntities,
@@ -1045,6 +1047,7 @@ test('keeps the world open with the storage message when Save and Quit cannot wr
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await waitForStoredRecord(page, sessionHeadKey(sessionId))
   await openPauseMenu(page)
+  await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
 
   // Armed and clicked in one evaluation, so no autosave fails in between. The
   // fault stays armed until this Save and Quit is seen failing, so an autosave
