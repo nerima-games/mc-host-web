@@ -5,6 +5,7 @@ import {
   type SaveSliceRegistration,
   type StageId,
   type StageRegistration,
+  type DeltaTimeSecs,
 } from '@nerima-games/mc-kernel'
 import {
   renderModule,
@@ -272,6 +273,15 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
       if (multiplayer === undefined && !isCreativeMode) return stages
       return stages.map((stage) => {
         if (stage.id === GAMEPLAY_STAGE_IDS.survivalHunger) return { ...stage, run: () => Effect.void }
+        // The stage hurts the player with the dragon's breath whatever the game mode.
+        if (stage.id === GAMEPLAY_STAGE_IDS.enderDragon && isCreativeMode) {
+          return {
+            ...stage,
+            run: (dt: DeltaTimeSecs) => isActiveDimension('end')
+              ? gameplayState.enderDragonEncounter.stage.run(dt)
+              : Effect.void,
+          }
+        }
         if (stage.id !== GAMEPLAY_STAGE_IDS.interactions || multiplayer === undefined) return stage
         return askServerForPortalTravel(stage, { state: gameplayState, player, store, sendPortalUse: sendPortalUseCommand })
       })

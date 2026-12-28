@@ -42,6 +42,7 @@ import {
 import {
   SPAWN_PLAYER_VITALS,
   emptyStatusEffectState,
+  endCrystalsForSeed,
   initialBehaviourOfKind,
   initialEnderDragonEncounter,
   maxHealthOfKind,
@@ -694,6 +695,7 @@ const SCENES: Readonly<Record<FixtureId, Scene>> = {
     pad: false,
     dimension: 'end',
     floorY: 64,
+    end: { ...EMPTY_END_STATE, destroyedCrystals: endCrystalsForSeed(NoiseSeed(WORLD_SEED)).map((crystal) => crystal.id) },
     build: endPlatform,
   },
   J16: {

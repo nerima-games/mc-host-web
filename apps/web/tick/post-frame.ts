@@ -2,13 +2,14 @@ import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, isEntityKind, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { addExperience as addVitalsExperience, CropSnapshotSchema, durabilityForItem, ExperienceDelta, PlayerStorageSnapshotSchema, type ItemStack } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, CropSnapshotSchema, durabilityForItem, ExperienceDelta, PlayerStorageSnapshotSchema, targetBlockFromPlayerPose, type ItemStack } from '@nerima-games/mc-sim'
 import { DEFAULT_MELEE_REACH, DroppedItemOwnerSnapshotSchema, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, shotTarget, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 import { advanceBowFeedback } from '../bow-use'
 
 import { playAudioEvent } from '../audio-runtime'
+import { endCrystalBounds, endCrystalOnRay, standingEndCrystals } from '../end-crystals'
 import { withDroppedItemComponents } from '../dropped-item-metadata'
 import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../enchanted-item-state'
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
@@ -725,6 +726,9 @@ export const runTickPostFrame = (
     } else if (!dimensionChanged && multiplayer === undefined) {
       const projectileEntities = Effect.runSync(world.entities.entities)
       const projectileSolidity = recordingSolidity()
+      const crystals = dimensionAfterFrame === 'end'
+        ? yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie)
+        : []
       const projectileWorld = {
         blockBounds: (
           start: Readonly<{ x: number; y: number; z: number }>,
@@ -772,6 +776,7 @@ export const runTickPostFrame = (
                 maxZ: PositionAxis(wither.state.feetPosition.z + 0.75),
               },
             })),
+          ...crystals.map((crystal) => ({ id: crystal.id, bounds: endCrystalBounds(crystal) })),
           {
             id: EntityId('player'),
             bounds: {
@@ -838,6 +843,11 @@ export const runTickPostFrame = (
             }]))
           }
           markSessionDirty()
+          continue
+        }
+        if (crystals.some(({ id }) => id === entityId)) {
+          const destroyed = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(entityId)
+          if (destroyed._tag === 'Applied') markSessionDirty()
           continue
         }
         const target = projectileEntities.find(({ id }) => String(id) === entityId)
@@ -1097,6 +1107,38 @@ export const runTickPostFrame = (
           yield* tireFromAttacks(1)
         }
         primaryAttackGestureConsumed = true
+      }
+    }
+
+    if (attackTriggered && dimensionAfterFrame === 'end' && !primaryAttackGestureConsumed) {
+      const horizontal = Math.cos(postFramePose.pitchRadians)
+      const aimed = endCrystalOnRay(
+        yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie),
+        { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET },
+        {
+          x: -Math.sin(postFramePose.yawRadians) * horizontal,
+          y: Math.sin(postFramePose.pitchRadians),
+          z: -Math.cos(postFramePose.yawRadians) * horizontal,
+        },
+        blockReachFor(isCreativeMode),
+      )
+      if (aimed !== undefined) {
+        const sightSolidity = recordingSolidity()
+        const wall = yield* Effect.fromResult(targetBlockFromPlayerPose(
+          postFramePose,
+          blockReachFor(isCreativeMode),
+          (x, y, z) => sightSolidity.isSolid({ x, y, z }),
+        ))
+        const sightFailure = sightSolidity.failure()
+        if (Option.isSome(sightFailure)) yield* Effect.fail(sightFailure.value)
+        if (Option.isNone(wall) || wall.value.distance >= aimed.distance) {
+          const destroyed = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(aimed.crystal.id)
+          if (destroyed._tag === 'Applied') {
+            yield* tireFromAttacks(1)
+            primaryAttackGestureConsumed = true
+            markSessionDirty()
+          }
+        }
       }
     }
 
