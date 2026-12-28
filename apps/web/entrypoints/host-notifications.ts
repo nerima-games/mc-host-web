@@ -44,7 +44,7 @@ export const createHostNotifications = (context: {
   /** This boot follows a rejoin. */
   readonly rejoined: boolean
 }): HostNotifications => {
-  let pushed: ReadonlyArray<{ readonly show: () => void; readonly at: number }> = []
+  let pushed: ReadonlyArray<{ readonly show: () => void; readonly at: number; readonly event: DomainEvent | undefined }> = []
   // Set while redrawing, so that a redrawn notification keeps the time it has left.
   let replayedAt: number | undefined
   let announceRejoin = context.rejoined
@@ -59,27 +59,33 @@ export const createHostNotifications = (context: {
     view.push({ kind, text: text(SCREEN_STRINGS[`toast.${kind}`][language]) })
   const relabel = (): void => {
     if (context.language() === language) return
+    const pending = view.pendingAchievements()
     view.dispose()
     context.parent.replaceChildren()
     language = context.language()
     view = createView(language)
     const now = context.now()
-    pushed = pushed.filter((notification) => now - notification.at < LIFETIME_MS)
+    pushed = pushed.filter((notification) => now - notification.at < LIFETIME_MS && !pending.some((event) => event === notification.event))
     for (const notification of pushed) {
       replayedAt = notification.at
       notification.show()
     }
     replayedAt = undefined
+    for (const event of pending) {
+      const show = (): void => view.event(event)
+      pushed = [...pushed, { show, at: now, event }]
+      show()
+    }
     view.update()
   }
-  const announce = (showNow: () => void): void => {
+  const announce = (showNow: () => void, event?: DomainEvent): void => {
     relabel()
     const now = context.now()
-    pushed = [...pushed.filter(({ at }) => now - at < LIFETIME_MS), { show: showNow, at: now }]
+    pushed = [...pushed.filter(({ at }) => now - at < LIFETIME_MS), { show: showNow, at: now, event }]
     showNow()
   }
   const announceEvent = (event: DomainEvent): void => {
-    if (event._tag === 'AchievementUnlocked' || event._tag === 'LevelUp') announce(() => view.event(event))
+    if (event._tag === 'AchievementUnlocked' || event._tag === 'LevelUp') announce(() => view.event(event), event)
   }
   const push = (kind: HostNotificationKind): void => {
     announce(() => show(kind))
