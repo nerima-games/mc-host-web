@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 
+import { sameSavedStorage } from '../../../apps/web/s16-storage-equivalence'
 import { test } from '../cases/measured'
 import { installMonitor, type Monitor, type MonitorWindow } from './frame-monitor'
 import { random } from './random'
@@ -139,15 +140,16 @@ const resume = async (page: Page): Promise<boolean> => {
  * slower than on land.
  */
 const gather = async (page: Page): Promise<boolean> => {
+  const deadline = Date.now() + 10 * 60_000
   const holding = async (): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  while (Date.now() < deadline) {
     if (await holding()) return true
     await resume(page)
     // Down by more than a right angle from any pitch: the view ends at the floor.
     await page.mouse.move(640, 0, { steps: 8 })
     await page.mouse.move(640, 720, { steps: 8 })
     await page.mouse.down()
-    for (let held = 0; held < 30 && !(await holding()); held += 1) await page.waitForTimeout(1_000)
+    for (let held = 0; held < 30 && Date.now() < deadline && !(await holding()); held += 1) await page.waitForTimeout(1_000)
     await page.mouse.up()
   }
   return holding()
@@ -306,7 +308,10 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     doing = 'save and reload'
     await resume(page)
     // Comparing two empty inventories would show nothing about saving.
-    if (canGather) await gather(page)
+    if (canGather && carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size === 0) {
+      canGather = await gather(page)
+      if (!canGather) throw new Error('could not gather an item before the shared 10-minute gathering deadline')
+    }
     await page.waitForTimeout(2_000)
     // Paused, so nothing moves on between the flush and the reading it is compared with.
     await page.keyboard.press('Escape')
@@ -354,13 +359,12 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     const height = (saved.fall.grounded ? restored : loaded).pose.feetPosition.y
     const fall = Math.abs(height - saved.pose.feetPosition.y)
     if (fall > 0.5) violations.push(`reload moved the player ${fall.toFixed(2)} blocks vertically (${since})`)
-    const state = ({ inventory, containerStorage }: Snapshot) => JSON.stringify([inventory.slots, inventory.equipment, containerStorage])
-    if (state(loaded) !== state(saved)) violations.push(`reload changed the initial inventory or containers: ${state(saved)} -> ${state(loaded)}`)
+    if (!sameSavedStorage(saved, loaded)) violations.push('reload changed the initial inventory or containers')
     if (restored.dead) {
       const totals = (snapshot: Snapshot) => JSON.stringify([...countItems([snapshot.inventory.slots, snapshot.inventory.equipment, snapshot.entities.map(({ item, count }) => ({ item, count }))], new Map())].sort(([a], [b]) => a.localeCompare(b)))
       if (JSON.stringify(restored.containerStorage) !== JSON.stringify(saved.containerStorage)) violations.push(`reload changed the containers: ${JSON.stringify(saved.containerStorage)} -> ${JSON.stringify(restored.containerStorage)} (${since})`)
       if (totals(restored) !== totals(saved)) violations.push(`reload changed the inventory or ground items: ${totals(saved)} -> ${totals(restored)} (${since})`)
-    } else if (state(restored) !== state(saved)) violations.push(`reload changed the inventory or containers: ${state(saved)} -> ${state(restored)} (${since})`)
+    } else if (!sameSavedStorage(saved, restored)) violations.push(`reload changed the inventory or containers (${since})`)
     return (await resume(page)) ? observe<Snapshot>(page, 'gameplay.snapshot') : restored
   }
 
@@ -420,8 +424,9 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
-  test.skip(!canGather, 'nothing could be gathered where the new world puts the player, so item invariants and edits were not exercised')
-  test.skip(heldReloads === 0 || emptyReloads > 0, `the inventory was empty at ${String(emptyReloads)} of ${String(heldReloads + emptyReloads)} reload comparisons`)
-  test.skip(uneditedReloads > 0, `the sampled terrain held no edit at ${String(uneditedReloads)} reload comparisons`)
-  test.skip(totalSamples < totalFrames * 0.9, `the invariants were checked on ${String(totalSamples)} of ${String(totalFrames)} frames`)
+  expect(canGather, 'the bounded gathering phase found no carried item').toBe(true)
+  expect(heldReloads, 'no reload comparison observed a carried item').toBeGreaterThan(0)
+  expect(emptyReloads, `the inventory was empty at ${String(emptyReloads)} of ${String(heldReloads + emptyReloads)} reload comparisons`).toBe(0)
+  expect(uneditedReloads, `the sampled terrain held no edit at ${String(uneditedReloads)} reload comparisons`).toBe(0)
+  expect(totalSamples, `the invariants were checked on ${String(totalSamples)} of ${String(totalFrames)} frames`).toBeGreaterThanOrEqual(totalFrames * 0.9)
 })
