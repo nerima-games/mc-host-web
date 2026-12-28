@@ -13,3 +13,27 @@ From the repository root, run
 with the TLA+ tools JAR to check the fenced model. `StaleSaveBroken.cfg` and
 `StaleSaveBrokenResurrection.cfg` set `Fence` to false and check rollback and
 resurrection separately.
+
+## Journal adoption model
+
+`formal/JournalAdoption.tla` models a single journal and live head. It checks
+whether `follows` permits adoption for an existing or new world, including a
+save issued before the journal was written. It also models damaged and future
+journals, an already adopted revision, and keeping the journal without a lock.
+Deletion is the completed, lock-protected operation: it removes the journal
+before removing the live and checkpoint heads. Storage errors, partial deletion,
+record contents, and transactions competing during adoption are not modeled.
+The finite revision labels distinguish a save covered by `follows` from a
+newer unrelated save. The invariants check rollback, resurrection, retention
+after adoption, removal without a lock, and the adoption preconditions.
+
+From the repository root, use the same TLA+ tools JAR:
+
+```sh
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoption.cfg formal/JournalAdoption.tla
+```
+
+The `formal/JournalAdoptionBrokenFollows.cfg`,
+`formal/JournalAdoptionBrokenDelete.cfg`, and
+`formal/JournalAdoptionBrokenLock.cfg` configurations disable one guard each.
+Each must produce the named invariant violation.
