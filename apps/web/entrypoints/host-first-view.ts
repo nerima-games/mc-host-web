@@ -25,14 +25,15 @@ export const createFirstView = (options: {
   readonly residentChunks: () => number
   readonly framesDrawn: () => number
   readonly chunksPerFrame: number
+  readonly initiallyMeshed?: boolean
 }): (() => number) => {
   const { dimension, residentChunks, framesDrawn, chunksPerFrame } = options
-  const viewFrom = (firstFrame: number) => ({
+  const viewFrom = (firstFrame: number, meshed = false) => ({
     dimension: dimension(),
     firstFrame,
-    framesNeeded: Math.ceil(residentChunks() / chunksPerFrame) + FRAMES_IN_FLIGHT,
+    framesNeeded: (meshed ? 1 : Math.ceil(residentChunks() / chunksPerFrame)) + FRAMES_IN_FLIGHT,
   })
-  let view = viewFrom(0)
+  let view = viewFrom(0, options.initiallyMeshed)
   return () => {
     if (view.dimension !== dimension()) view = viewFrom(framesDrawn())
     return Math.min(1, (framesDrawn() - view.firstFrame) / view.framesNeeded)

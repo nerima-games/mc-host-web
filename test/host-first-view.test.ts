@@ -22,6 +22,35 @@ import { createFirstView } from '../apps/web/entrypoints/host-first-view'
 const overworld = () => 'overworld' as const
 
 describe('first view', () => {
+  it.each([9, 25])('waits three drawn frames when all %i chunks were meshed before drawing', (residents) => {
+    let frames = 0
+    const firstView = createFirstView({ dimension: overworld, residentChunks: () => residents, framesDrawn: () => frames, chunksPerFrame: 4, initiallyMeshed: true })
+    expect(firstView()).toBe(0)
+    frames = 2
+    expect(firstView()).toBe(2 / 3)
+    frames = 3
+    expect(firstView()).toBe(1)
+  })
+
+  it('uses the original frame count when the initial mesh is incomplete', () => {
+    let frames = 3
+    const firstView = createFirstView({ dimension: overworld, residentChunks: () => 25, framesDrawn: () => frames, chunksPerFrame: 4 })
+    expect(firstView()).toBe(1 / 3)
+    frames = 9
+    expect(firstView()).toBe(1)
+  })
+
+  it('uses the original count after changing dimension from a premeshed view', () => {
+    let frames = 2
+    let dimension: 'nether' | 'overworld' = 'overworld'
+    const firstView = createFirstView({ dimension: () => dimension, residentChunks: () => 9, framesDrawn: () => frames, chunksPerFrame: 4, initiallyMeshed: true })
+    dimension = 'nether'
+    expect(firstView()).toBe(0)
+    frames += 3
+    expect(firstView()).toBe(3 / 5)
+    frames += 2
+    expect(firstView()).toBe(1)
+  })
   it('waits until every resident chunk is meshed and the frames in flight are drawn', () => {
     let frames = 0
     const firstView = createFirstView({ dimension: overworld, residentChunks: () => 9, framesDrawn: () => frames, chunksPerFrame: 4 })
@@ -106,6 +135,13 @@ describe('loading screen', () => {
     shown.models.length = 0
     focus.mockClear()
     vi.unstubAllGlobals()
+  })
+
+  it('shows render preparation progress before drawing begins', () => {
+    const loading = createHostLoading()
+    loading.startLoading({ metadata: undefined, multiplayer: false })
+    loading.reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.875 })
+    expect(shown.models.at(-1)).toMatchObject({ phase: 'loading', stage: 2, fraction: 0.5 })
   })
 
   it('offers start only once the first view is on screen', () => {

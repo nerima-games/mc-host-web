@@ -82,7 +82,7 @@
  * block edits and mc-render meshing all observe the same mc-worldgen store;
  * dirty chunk notifications are the only render synchronization path.
  */
-import { Context, Effect, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
+import { Cause, Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import { QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import {
   BlockAxis,
@@ -1072,6 +1072,21 @@ const bootGame = async (
   )) return
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('render-preparation-0.75')
+
+  const initialMeshContext = currentChunkContext
+  const initialMeshChunks = Effect.runSync(initialMeshContext.worldgenChunkStore.loadedCoords)
+  initialMeshContext.enqueueRenderUpdate({ changed: initialMeshChunks, removed: [] })
+  const initialMeshBatches = Math.ceil(initialMeshChunks.length / MAX_CHUNK_UPDATES_PER_FRAME)
+  for (let batch = 0; batch < initialMeshBatches; batch += 1) {
+    await Effect.runPromise(initialMeshContext.renderAttachment.update)
+    const faults = await Effect.runPromiseExit(drainChunkRenderFaults([initialMeshContext]))
+    if (Exit.isFailure(faults)) {
+      failBoot('initial chunk meshing failed', Cause.squash(faults.cause))
+      return
+    }
+    reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 + 0.25 * (batch + 1) / initialMeshBatches })
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+  }
 
   const uiFrameState = Effect.runSync(makeUiFrameState)
 
@@ -2092,6 +2107,7 @@ const bootGame = async (
     residentChunks: () => Effect.runSync(currentChunkContext.worldgenChunkStore.loadedCoords).length,
     framesDrawn: hostFrame.framesTotal.get,
     chunksPerFrame: MAX_CHUNK_UPDATES_PER_FRAME,
+    initiallyMeshed: currentChunkContext === initialMeshContext,
   })
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
   const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))
