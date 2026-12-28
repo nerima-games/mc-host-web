@@ -1,4 +1,4 @@
-import { Deferred, Effect, Semaphore, type Option } from 'effect'
+import { Deferred, Effect, Scheduler, Semaphore, type Option } from 'effect'
 
 /**
  * World writes from outside the frame fiber (DOM handlers, timers, QA hooks),
@@ -122,8 +122,8 @@ export const makeFrameBoundary = <E>(): Effect.Effect<FrameBoundary<E>> =>
       frame: (body) => Semaphore.withPermit(lock, Effect.andThen(drain, Effect.suspend(() => closed
         ? Effect.die(new Error('Frame boundary stopped'))
         : body))),
-      drainOutsideFrame: Semaphore.withPermit(lock, drain),
-      outsideFrame: (work) => Semaphore.withPermit(lock, work),
+      drainOutsideFrame: Semaphore.withPermit(lock, drain).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true)),
+      outsideFrame: (work) => Semaphore.withPermit(lock, work).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true)),
       outsideFrameIfIdle: (work) => lock.withPermitsIfAvailable(1)(work),
       atFrameBoundary,
       close,

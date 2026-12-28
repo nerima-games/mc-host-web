@@ -34,12 +34,32 @@ describe('host world visit', () => {
 
   it('writes the journal before releasing the world lock', () => {
     const { visit, emit, releaseWorld } = makeVisit([])
-    const journal = vi.fn()
+    const journal = vi.fn(() => expect(visit.superseded()).toBe(false))
+    releaseWorld.mockImplementation(() => expect(visit.superseded()).toBe(true))
     visit.beforeRelease(journal)
     emit('pagehide', false)
     expect(journal).toHaveBeenCalledOnce()
     expect(releaseWorld).toHaveBeenCalledOnce()
     expect(journal.mock.invocationCallOrder[0]).toBeLessThan(releaseWorld.mock.invocationCallOrder[0]!)
+  })
+
+  it('marks the world given up even when the journal callback throws', () => {
+    let pagehide: (() => void) | undefined
+    const releaseWorld = vi.fn()
+    const visit = createHostWorldVisit({
+      window: {
+        addEventListener: ((type: string, listener: () => void) => {
+          if (type === 'pagehide') pagehide = listener
+        }) as Window['addEventListener'],
+        location: { reload: () => {} } as unknown as Location,
+      },
+      sessionId: 'a',
+      releaseWorld: () => { expect(visit.superseded()).toBe(true); releaseWorld() },
+    })
+    visit.beforeRelease(() => { throw new Error('journal failed') })
+    expect(() => pagehide?.()).toThrow('journal failed')
+    expect(releaseWorld).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(true)
   })
 
   it('releases the lock on pagehide before a journal callback is installed', () => {
@@ -180,7 +200,7 @@ describe('host world visit', () => {
 
     emit('pagehide', true)
     expect(releaseWorld).toHaveBeenCalledOnce()
-    expect(visit.superseded()).toBe(false)
+    expect(visit.superseded()).toBe(true)
 
     emit('pageshow', true)
     expect(reload).toHaveBeenCalledOnce()

@@ -17,7 +17,7 @@ export type HostWorldVisit = {
   readonly saved: () => void
   /** Records that everything was saved. The world index never blocks leaving. */
   readonly finish: () => Promise<void>
-  /** True once the page came back after giving the world up: what it holds may be older than the save. */
+  /** True once the page gave the world up: what it holds may be older than the save. */
   readonly superseded: () => boolean
   readonly beforeRelease: (callback: () => void) => void
 }
@@ -37,10 +37,13 @@ export const createHostWorldVisit = (context: {
   const { sessionId, now = Date.now } = context
   // The title loads before a closed page's lock is reclaimed, so the page gives it up itself.
   let beforeRelease: (() => void) | undefined
-  context.window.addEventListener('pagehide', () => {
-    try { beforeRelease?.() } finally { context.releaseWorld() }
-  })
   let superseded = false
+  context.window.addEventListener('pagehide', () => {
+    try { beforeRelease?.() } finally {
+      superseded = true
+      context.releaseWorld()
+    }
+  })
   context.window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return
     superseded = true

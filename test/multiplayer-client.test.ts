@@ -266,7 +266,7 @@ const authoritativeSnapshot = (
 })
 
 describe('multiplayer client server-state rejection', () => {
-  it('keeps remote health from snapshots and deltas across movement', async () => {
+  it('keeps remote health from snapshots and deltas across movement and rejoin', async () => {
     const harness = await makeMultiplayerClientHarness()
     const remote = PlayerId.make('bob')
     const move = { _tag: 'PlayerMove' as const, player: remote, world: OVERWORLD, at: { x: 1, y: 64, z: 2 }, facing: { yawRadians: 0, pitchRadians: 0 } }
@@ -282,6 +282,10 @@ describe('multiplayer client server-state rejection', () => {
     harness.deliver({ _tag: 'PlayerLeave', player: remote })
     harness.deliver(move)
     expect(players.get(remote)?.health).toBeUndefined()
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 5, world: OVERWORLD, player: remote, state: { health: 0, hunger: 20, experience: 0 } })
+    expect(players.get(remote)?.health).toBe(0)
+    harness.deliver(move)
+    expect(players.get(remote)?.health).toBe(0)
   })
 
   afterEach(() => {

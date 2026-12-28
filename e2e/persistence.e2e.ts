@@ -427,12 +427,12 @@ for (const existing of [false, true]) {
 
     let next: Page
     if (browserName === 'webkit') {
-      await page.goto('/@vite/client')
+      await page.goto('/404.html')
       next = page
     } else {
       await page.close({ runBeforeUnload: true })
       next = await context.newPage()
-      await next.goto('/@vite/client')
+      await next.goto('/404.html')
       await autoStartSessions(next)
     }
     expect(await readStoredRecord(next, sessionHeadKey(sessionId))).toEqual(before)

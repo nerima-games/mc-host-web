@@ -491,6 +491,8 @@ type QaSurfaceDeps = {
     readonly registerQaTeardown: (dispose: () => void) => void
     readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
     readonly getPointerState: () => string
+    readonly getProcessedFrames: () => number
+    readonly getAppliedMovement: () => { readonly x: number; readonly y: number }
     /** State-changing commands an earlier transport already counted. */
     readonly initialStateChangingQaCommands?: number | undefined
     /** Runs queued `run` under the frame lock and settles with its result or what it threw. */
@@ -870,7 +872,10 @@ export const makeQaSurface = (
     {
       namespace: 'gameplay',
       observe: {
-        snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
+        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => view === null ? Effect.sync(gameplaySnapshot) : Effect.gen(function* () {
+          const movement = lifecycle.getAppliedMovement()
+          return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+        })),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           const dimension = yield* playerApi.dimension
           return yield* observeHostAutopilot({

@@ -134,7 +134,7 @@ export const createHostSessionSave = (context: {
       onFirstPublished?.()
       onFirstPublished = undefined
     },
-    onFailure: context.onFailure,
+    onFailure: (error) => { if (!context.superseded()) context.onFailure(error) },
   })
   const allowed = (): boolean => ready && !ended && !pageHidden && context.journalEnabled() && !context.superseded()
   const write = Effect.suspend(() => {
@@ -182,6 +182,9 @@ export const createHostSessionSave = (context: {
   }
   return {
     ...coordinator,
+    requestSave: () => context.superseded()
+      ? Promise.reject(new Error('the page gave the world up to other tabs'))
+      : coordinator.requestSave(),
     capture: async () => {
       const { state, chunks } = await coordinator.capture()
       return { state: state.state, chunks }
