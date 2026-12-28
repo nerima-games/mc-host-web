@@ -53,6 +53,7 @@ Adopt == /\ outcome = "pending" /\ journal # "absent"
 
 Next == InflightCommit \/ Advance \/ Delete \/ Adopt
 Spec == Init /\ [][Next]_vars
+NewWorldOnly == follows = {"absent", "inflight"}
 NoRollback == newerWritten /\ ~deleted => live = "new"
 NoResurrection == deleted => live = "absent"
 NoLoss == /\ attemptJournal = "valid" /\ ~deleted /\ ~newerWritten
