@@ -108,10 +108,11 @@ describe('unload journal', () => {
     expect(Effect.runSync(unloadJournalSessions(() => local))).toEqual([])
   })
 
-  it('does not recreate a deleted new world from its journal', async () => {
+  it.each([false, true])('does not recreate a deleted world from its journal (saved: %s)', async (saved) => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
-    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
+    if (saved) await Effect.runPromise(saveSession(snapshot('base', 1)).pipe(Effect.provideService(StoragePort, storage)))
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [saved ? 'base' : null]))
     expect(local.length).toBe(1)
     await createHostSavedWorlds(Context.make(StoragePort, storage), () => local).remove('world')
     expect(local.length).toBe(0)
