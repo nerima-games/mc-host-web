@@ -17,11 +17,21 @@ vi.mock('@nerima-games/mx-ui', async (importOriginal) => ({
 }))
 
 import { createHostLoading, startHostSessionDisplay } from '../apps/web/entrypoints/host-boot'
-import { createFirstView } from '../apps/web/entrypoints/host-first-view'
+import { createFirstView, prepareInitialMeshes } from '../apps/web/entrypoints/host-first-view'
 
 const overworld = () => 'overworld' as const
 
 describe('first view', () => {
+  it('stops preparation when a mesh update fails', async () => {
+    const update = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    const progress = vi.fn()
+    const yieldToBrowser = vi.fn().mockResolvedValue(undefined)
+    expect(await prepareInitialMeshes({ batches: 3, update, progress, yieldToBrowser })).toBe(false)
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(progress).toHaveBeenCalledTimes(1)
+    expect(yieldToBrowser).toHaveBeenCalledTimes(1)
+  })
+
   it.each([9, 25])('waits three drawn frames when all %i chunks were meshed before drawing', (residents) => {
     let frames = 0
     const firstView = createFirstView({ dimension: overworld, residentChunks: () => residents, framesDrawn: () => frames, chunksPerFrame: 4, initiallyMeshed: true })
@@ -115,6 +125,22 @@ describe('first view', () => {
     } while (firstView() < 1)
     expect(drawn.size).toBe(9)
   })
+
+  it('spends the shared budget on removals before resident changes', () => {
+    const chunks = Array.from({ length: 9 }, (_, cx) => chunkCoord(ChunkAxis(cx), ChunkAxis(0)))
+    const removed = Array.from({ length: 4 }, (_, cx) => chunkCoord(ChunkAxis(cx + 20), ChunkAxis(0)))
+    let first = true
+    const queue = Result.getOrThrow(makeBudgetedDirtySource({ drain: Effect.sync(() => {
+      const batch = { changed: [], removed: first ? removed : [] }
+      first = false
+      return batch
+    }) }, 4))
+    queue.enqueue({ changed: chunks, removed: [] })
+    const batches = Array.from({ length: 3 }, () => Effect.runSync(queue.drain))
+    expect(batches.flatMap((batch) => batch.removed)).toEqual(removed)
+    expect(batches.flatMap((batch) => batch.changed)).toHaveLength(8)
+    expect(Effect.runSync(queue.drain).changed).toEqual([chunks[8]])
+  })
 })
 
 describe('loading screen', () => {
@@ -142,6 +168,48 @@ describe('loading screen', () => {
     loading.startLoading({ metadata: undefined, multiplayer: false })
     loading.reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.875 })
     expect(shown.models.at(-1)).toMatchObject({ phase: 'loading', stage: 2, fraction: 0.5 })
+  })
+
+  it('does not start while resident chunks are still being prepared', async () => {
+    const chunks = Array.from({ length: 9 }, (_, cx) => chunkCoord(ChunkAxis(cx), ChunkAxis(0)))
+    const queue = Result.getOrThrow(makeBudgetedDirtySource({ drain: Effect.succeed({ changed: [], removed: [] }) }, 4))
+    queue.enqueue({ changed: chunks, removed: [] })
+    const loading = createHostLoading()
+    const start = vi.fn()
+    loading.startLoading({ metadata: undefined, multiplayer: false })
+    loading.onStart(start)
+    let meshed = 0
+    const releases: Array<() => void> = []
+    let preparationFinished = false
+    const preparation = prepareInitialMeshes({
+      batches: 3,
+      update: () => new Promise<boolean>((resolve) => {
+        releases.push(() => { meshed += Effect.runSync(queue.drain).changed.length; resolve(true) })
+      }),
+      progress: (completed, total) => loading.reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 + 0.25 * completed / total }),
+      yieldToBrowser: async () => {},
+    }).then((result) => { preparationFinished = true; return result })
+    for (let batch = 0; batch < 3; batch += 1) {
+      await vi.waitFor(() => expect(releases).toHaveLength(1))
+      shown.start()
+      expect(start).not.toHaveBeenCalled()
+      expect(preparationFinished).toBe(false)
+      expect(meshed).toBeLessThan(chunks.length)
+      releases.shift()?.()
+    }
+    expect(await preparation).toBe(true)
+    expect(meshed).toBe(chunks.length)
+    let frames = 0
+    const firstView = createFirstView({ dimension: overworld, residentChunks: () => chunks.length, framesDrawn: () => frames, chunksPerFrame: 4, initiallyMeshed: true })
+    loading.renderLoading(firstView)
+    for (frames = 1; frames < 3; frames += 1) {
+      loading.renderLoading(firstView)
+      shown.start()
+      expect(start).not.toHaveBeenCalled()
+    }
+    loading.renderLoading(firstView)
+    shown.start()
+    expect(start).toHaveBeenCalledTimes(1)
   })
 
   it('offers start only once the first view is on screen', () => {

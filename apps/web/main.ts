@@ -235,7 +235,7 @@ import { heldToolPresentation } from './held-tool-presentation'
 import { advanceHeldUse, type HeldUse } from './held-use'
 import { interactionTargetOf, type InteractionView } from './interaction-view'
 import { createHostScopeOwner, startHostPreview } from './entrypoints/host-preview'
-import { createFirstView } from './entrypoints/host-first-view'
+import { createFirstView, prepareInitialMeshes } from './entrypoints/host-first-view'
 import { makeGpuFrameTimer, makeStageTimings } from './entrypoints/host-frame-metrics'
 import { composeHostStages, createHostFrameBoundary, createHostFrameState, reportHostComposition, runHostSessionFrame, runHostStages } from './entrypoints/host-frame'
 import { createHostNetworkVehicles, portalUseOnFoot } from './entrypoints/host-network-vehicles'
@@ -1077,16 +1077,18 @@ const bootGame = async (
   const initialMeshChunks = Effect.runSync(initialMeshContext.worldgenChunkStore.loadedCoords)
   initialMeshContext.enqueueRenderUpdate({ changed: initialMeshChunks, removed: [] })
   const initialMeshBatches = Math.ceil(initialMeshChunks.length / MAX_CHUNK_UPDATES_PER_FRAME)
-  for (let batch = 0; batch < initialMeshBatches; batch += 1) {
-    await Effect.runPromise(initialMeshContext.renderAttachment.update)
-    const faults = await Effect.runPromiseExit(drainChunkRenderFaults([initialMeshContext]))
-    if (Exit.isFailure(faults)) {
+  if (!await prepareInitialMeshes({
+    batches: initialMeshBatches,
+    update: async () => {
+      await Effect.runPromise(initialMeshContext.renderAttachment.update)
+      const faults = await Effect.runPromiseExit(drainChunkRenderFaults([initialMeshContext]))
+      if (Exit.isSuccess(faults)) return true
       failBoot('initial chunk meshing failed', Cause.squash(faults.cause))
-      return
-    }
-    reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 + 0.25 * (batch + 1) / initialMeshBatches })
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-  }
+      return false
+    },
+    progress: (completed, total) => reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 + 0.25 * completed / total }),
+    yieldToBrowser: () => new Promise<void>((resolve) => window.setTimeout(resolve, 0)),
+  })) return
 
   const uiFrameState = Effect.runSync(makeUiFrameState)
 

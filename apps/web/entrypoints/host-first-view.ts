@@ -8,6 +8,20 @@ import type { Dimension } from '@nerima-games/mc-kernel'
  */
 const FRAMES_IN_FLIGHT = 2
 
+export const prepareInitialMeshes = async (options: {
+  readonly batches: number
+  readonly update: () => Promise<boolean>
+  readonly progress: (completed: number, total: number) => void
+  readonly yieldToBrowser: () => Promise<void>
+}): Promise<boolean> => {
+  for (let batch = 0; batch < options.batches; batch += 1) {
+    if (!await options.update()) return false
+    options.progress(batch + 1, options.batches)
+    await options.yieldToBrowser()
+  }
+  return true
+}
+
 /**
  * How much of the first view is on screen, from 0 to 1. It is 1 only when every
  * chunk resident when the view began has been meshed and drawn. A held frame
