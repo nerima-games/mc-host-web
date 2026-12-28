@@ -73,11 +73,13 @@ const specsOf = (suite: Suite): ReadonlyArray<Spec> => [...(suite.specs ?? []), 
 
 const firstLines = (text: string): string => stripVTControlCharacters(text).replace(/\s+/g, ' ').slice(0, 300)
 
-// A second set of servers runs beside the one this catalog run already has.
-const PORT_OFFSET = 20_000
+// A second set of servers runs beside the one this catalog run already has. Its ports lie below
+// the outer ones (20000 and up) and below those Linux gives to outgoing connections (32768 and up).
+const PORT_BASE = 10_000
+const PORT_COUNT = 10_000
 const childPorts = Object.fromEntries(Object.entries({
   E2E_PORT, E2E_DEV_PORT, E2E_MULTIPLAYER_PORT, E2E_DEBUG_PORT, E2E_PERF_DEBUG_PORT,
-}).map(([name, port]) => [name, String(port + PORT_OFFSET)]))
+}).map(([name, port]) => [name, String(PORT_BASE + (port % PORT_COUNT))]))
 
 const finished = (child: ChildProcess): Promise<number | null> => new Promise((resolve, reject) => {
   child.once('error', reject)
