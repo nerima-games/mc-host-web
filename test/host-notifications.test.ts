@@ -166,6 +166,21 @@ describe('announcing gameplay events', () => {
     expect(shown().slice(oldSlots).map((slot) => slot.attributes.get('aria-label')))
       .toContain('Advancement made: Diamonds!')
   })
+
+  it('does not duplicate a waiting advancement when the language changes twice', () => {
+    const { publish, shown, switchTo, advance } = observed()
+    for (const achievement of [
+      'minecraft:story/root', 'minecraft:story/mine_stone', 'minecraft:story/upgrade_tools', 'minecraft:story/mine_diamond',
+    ] as const) publish(unlocked(achievement))
+    switchTo('en')
+    switchTo('ja')
+    const oldSlots = shown().length - 3
+    advance(5_000)
+    expect(shown().slice(oldSlots).map((slot) => slot.attributes.get('aria-label')))
+      .toEqual(['進捗を達成: ダイヤモンド！'])
+    advance(5_000)
+    expect(shown().slice(oldSlots)).toHaveLength(0)
+  })
 })
 
 describe('the rejoin mark', () => {
