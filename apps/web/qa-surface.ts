@@ -359,8 +359,7 @@ type QaSurfaceDeps = {
   readonly gameplay: {
     /** Seconds from world ready until hostile spawns are first allowed. */
     readonly spawnAllowedAtSecs: number
-    readonly initialSpawnPose: QaPose
-    readonly initialSpawnDimension: Dimension
+    readonly restoreAtInitialSpawn: () => void
     readonly commit: NonNullable<Parameters<typeof gameplayStages>[8]>
     readonly targetingEntitiesOwnerId: NonNullable<Parameters<typeof requestTargetedBlockBreak>[2]['entitiesOwnerId']>
     readonly brewingService: BrewingServiceApi
@@ -1560,7 +1559,7 @@ export const makeQaSurface = (
   })
   function respawnAtInitialSpawn(): void {
     respawnPlayer()
-    Effect.runSync(restorePlayer(deps.gameplay.initialSpawnPose, deps.gameplay.initialSpawnDimension))
+    deps.gameplay.restoreAtInitialSpawn()
   }
 
   const targetingContext = {
