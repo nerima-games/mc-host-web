@@ -871,11 +871,10 @@ export const makeQaSurface = (
     {
       namespace: 'gameplay',
       observe: {
-        snapshot: frameOperation('snapshot', Schema.Null, () => gameplaySnapshot()),
-        lookSnapshot: frameOperation('lookSnapshot', Schema.Null, () => {
+        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => view === null ? Effect.sync(gameplaySnapshot) : Effect.gen(function* () {
           const movement = lifecycle.getAppliedMovement()
-          return { pose: Effect.runSync(playerApi.pose), processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
-        }),
+          return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+        })),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           const dimension = yield* playerApi.dimension
           return yield* observeHostAutopilot({

@@ -34,7 +34,7 @@ const settledPose = async (page: Page, tracker: JSHandle<MouseTracker>): Promise
         try {
           const transport = window.__NERIMA_GAMES_QA__
           if (transport === undefined) throw new Error('missing QA transport')
-          const observed = await transport.dispatch('gameplay', 'lookSnapshot', null)
+          const observed = await transport.dispatch('gameplay', 'snapshot', 'look')
           if (observed._tag === 'Failure') throw new Error(JSON.stringify(observed.error))
           const snapshot = observed.value as PoseSnapshot
           const baseline = state.baseline
@@ -68,7 +68,7 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
     await events.evaluate(async (tracker) => {
       const transport = window.__NERIMA_GAMES_QA__
       if (transport === undefined) throw new Error('missing QA transport')
-      const observed = await transport.dispatch('gameplay', 'lookSnapshot', null)
+      const observed = await transport.dispatch('gameplay', 'snapshot', 'look')
       if (observed._tag === 'Failure') throw new Error(JSON.stringify(observed.error))
       tracker.baseline = observed.value as PoseSnapshot
       tracker.startX = tracker.x
