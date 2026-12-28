@@ -2828,6 +2828,21 @@ describe('End crystals in a frame', () => {
     expect(Effect.runSync(Ref.get(end.context.h5a.gameplayState.pendingMeleeAttacks))).toHaveLength(0)
   })
 
+  it('keeps the existing mob priority over a boat when no crystal is present', async () => {
+    const end = await makeEnd({ standing: false })
+    for (const cz of [-1, 0]) Effect.runSync(end.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(cz))))
+    Effect.runSync(end.context.h5a.world.entities.spawn({
+      kind: EntityKind('zombie'),
+      feetPosition: position(PositionAxis(0.5), PositionAxis(70), PositionAxis(1.8)),
+      healthPoints: EntityHealthPoints(10),
+      behaviour: gameplay.hostileMobSnapshot(undefined),
+    }))
+    Effect.runSync(end.vehicleService.spawn('boat', 'end', position(PositionAxis(0.5), PositionAxis(71.3), PositionAxis(3)), AngleRadians(0)))
+    expect(Result.isSuccess(end.run({ attackTriggered: true, attackHeld: true }))).toBe(true)
+    expect(Effect.runSync(end.vehicleService.vehicles)).toHaveLength(1)
+    expect(Effect.runSync(Ref.get(end.context.h5a.gameplayState.pendingMeleeAttacks))).toHaveLength(1)
+  })
+
   it('breaks the crystal in reach with one swing', async () => {
     const end = await makeEnd()
 
@@ -2849,6 +2864,30 @@ describe('End crystals in a frame', () => {
     // The crystal's 10 alone: the dragon took no hit of its own.
     expect(end.health()).toBe(190)
     expect(end.attacks()).toEqual([{ _tag: 'attack', count: 1 }])
+  })
+
+  it('hits the dragon when it is in front of the crystal', async () => {
+    const end = await makeEnd()
+    expect(Result.isSuccess(end.run(swing, { endDragonPosition: () => ({ x: 0.5, y: 71.62, z: 2.5 }) }))).toBe(true)
+    expect(end.standing()).toBe(1)
+    expect(end.health()).toBeLessThan(200)
+  })
+
+  it.each([
+    ['in front of', 2.5, 1],
+    ['behind', 0, 0],
+  ] as const)('hits the nearer target with a wither %s the crystal', async (_name, z, crystalsLeft) => {
+    const end = await makeEnd()
+    const summoned = Result.getOrThrow(summonRuntimeWither(initialWitherRuntimeState(), 'end', position(PositionAxis(0.5), PositionAxis(70), PositionAxis(z))))
+    const airborne = { ...summoned, withers: summoned.withers.map((wither) => ({ ...wither, state: { ...wither.state, phase: 'airborne' as const } })) }
+    end.context.state.witherRuntimeState.set(airborne)
+    expect(Result.isSuccess(end.run(swing, {
+      advanceWitherRuntime: (state) => Result.succeed({ state, meleeDamage: 0, explosions: [] }),
+    }))).toBe(true)
+    expect(end.standing()).toBe(crystalsLeft)
+    const wither = end.context.state.witherRuntimeState.get().withers[0]
+    expect(wither).toBeDefined()
+    if (wither !== undefined) expect(wither.state.healthPoints < 300).toBe(crystalsLeft === 1)
   })
 
   it('has no crystal for a swing or an arrow to meet outside the End', async () => {

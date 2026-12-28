@@ -79,7 +79,7 @@ export const endCrystalBounds = ({ position }: Pick<EndCrystal, 'position'>): AA
   maxZ: PositionAxis(position.z + HALF_WIDTH),
 })
 
-const distanceToBounds = (origin: Point, direction: Point, bounds: AABB): number | undefined => {
+export const distanceToBounds = (origin: Point, direction: Point, bounds: AABB): number | undefined => {
   let entry = 0
   let exit = Number.POSITIVE_INFINITY
   const slabs = [
