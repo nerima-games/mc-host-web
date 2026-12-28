@@ -414,7 +414,7 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
 
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(hotbar.locator('[data-mx-ui="slot"]')).toHaveCount(9)
-  const spawn = await callQa<GameplaySnapshot>(page, 'gameplay.respawn')
+  const spawn = await snapshot(page)
 
   const { baselineIds, zombieId } = await seedZombieEncounter(page, 'seedLethalZombieEncounter')
   const isDeathDrop = (entity: EntitySnapshot) => entity.kind === 'dropped_item' && !baselineIds.has(entity.id)

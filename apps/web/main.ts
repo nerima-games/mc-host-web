@@ -2144,6 +2144,8 @@ const bootGame = async (
       portalLandingSearchBlocks: PORTAL_LANDING_SEARCH_BLOCKS,
       canvas,
       respawnPlayer,
+      initialSpawnPose,
+      initialSpawnDimension,
       resetSimState,
       alignActiveDimension,
       markSessionDirty: () => markSessionDirty(),

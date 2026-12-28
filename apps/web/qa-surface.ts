@@ -359,6 +359,8 @@ type QaSurfaceDeps = {
   readonly gameplay: {
     /** Seconds from world ready until hostile spawns are first allowed. */
     readonly spawnAllowedAtSecs: number
+    readonly initialSpawnPose: QaPose
+    readonly initialSpawnDimension: Dimension
     readonly commit: NonNullable<Parameters<typeof gameplayStages>[8]>
     readonly targetingEntitiesOwnerId: NonNullable<Parameters<typeof requestTargetedBlockBreak>[2]['entitiesOwnerId']>
     readonly brewingService: BrewingServiceApi
@@ -800,7 +802,7 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   })
   const seedShieldAttacker = (side: -1 | 1, heldItem?: 'iron_axe') => Effect.gen(function* () {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     yield* clearZombies
     const { x, z } = QA_IGNITION_FLOOR_BLOCK
     // A write to a chunk that is not loaded does nothing, and the spawn point can be far from the corridor.
@@ -1191,7 +1193,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedZombiePursuitEncounter: frameEffectOperation('seedZombiePursuitEncounter', Schema.NullOr(ShieldSceneSchema), (scene) => scene !== null ? seedShieldScene(scene) : Effect.gen(function* () {
-          respawnPlayer()
+          respawnAtInitialSpawn()
           Effect.runSync(currentChunkStore.setBlock(QA_IGNITION_FLOOR_BLOCK, blockIdOf('stone')))
           Effect.runSync(currentChunkStore.setBlock(blockPosition(8, 65, 10), blockIdOf('air')))
           Effect.runSync(currentChunkStore.setBlock(blockPosition(8, 66, 10), blockIdOf('air')))
@@ -1230,7 +1232,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         })),
         seedLethalZombieEncounter: frameEffectOperation('seedLethalZombieEncounter', Schema.Null, () => Effect.gen(function* () {
-          respawnPlayer()
+          respawnAtInitialSpawn()
           Effect.runSync(world.inventory.reset)
           Effect.runSync(world.inventory.add('stone_pickaxe', 1))
           Effect.runSync(world.inventory.add('potato', 2))
@@ -1267,7 +1269,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         })),
         seedFoodUseEncounter: frameOperation('seedFoodUseEncounter', Schema.Null, () => {
-          respawnPlayer()
+          respawnAtInitialSpawn()
           Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
           resetSimState(true)
           // See QA_IGNITION_FLOOR_BLOCK's other call sites in this file:
@@ -1305,7 +1307,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedMeleeDropEncounter: frameOperation('seedMeleeDropEncounter', Schema.Null, () => {
-          respawnPlayer()
+          respawnAtInitialSpawn()
           Effect.runSync(world.inventory.reset)
           Effect.runSync(world.inventory.add('wooden_sword', 1))
           inventoryInteraction.reset()
@@ -1556,6 +1558,10 @@ export const makeQaSurface = (
       pitchRadians: AngleRadians(pose.pitchRadians),
     }, dimension)
   })
+  function respawnAtInitialSpawn(): void {
+    respawnPlayer()
+    Effect.runSync(restorePlayer(deps.gameplay.initialSpawnPose, deps.gameplay.initialSpawnDimension))
+  }
 
   const targetingContext = {
     coordinator: commit.coordinator,
@@ -1723,7 +1729,7 @@ export const makeQaSurface = (
   }
 
   const seedIgnitionEncounter = (heldItem: IgnitionItemType) => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
     resetSimState(true)
     Effect.runSync(world.inventory.reset)
@@ -1758,7 +1764,7 @@ export const makeQaSurface = (
   }
 
   const seedStickyPistonEncounter = Effect.gen(function* () {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const dimension = yield* playerApi.dimension
     yield* restorePlayer(QA_IGNITION_POSE, dimension)
     resetSimState(true)
@@ -1820,7 +1826,7 @@ export const makeQaSurface = (
   }
 
   const seedRedstoneFixtures = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const dimension = Effect.runSync(playerApi.dimension)
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, dimension))
     resetSimState(true)
@@ -1910,7 +1916,7 @@ export const makeQaSurface = (
     simulationElapsedSecs: getSimulationElapsedSecs,
     setRedstoneDirty,
     enterStage: Effect.gen(function* () {
-      respawnPlayer()
+      respawnAtInitialSpawn()
       yield* restorePlayer(REDSTONE_ROW_POSE, yield* playerApi.dimension)
       resetSimState(true)
       yield* world.inventory.reset
@@ -1944,7 +1950,7 @@ export const makeQaSurface = (
   // position, so what the browser observes afterward is the real simulation
   // turning the corners, not a QA-only substitute for it.
   const seedRailTrackEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const dimension = Effect.runSync(playerApi.dimension)
     for (const vehicle of vehicleList()) {
       if (vehicle.type === 'minecart' && vehicle.dimension === dimension) {
@@ -2044,7 +2050,7 @@ export const makeQaSurface = (
   // targetedBlock()-raycast placement, boarding-distance check and
   // vehicleService/frame stage (gameplayStages) production play uses.
   const seedBoatWaterEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     for (const vehicle of vehicleList()) {
       if (vehicle.type === 'boat' && vehicle.dimension === 'overworld') {
         Effect.runSync(vehicleService.despawn(vehicle.id))
@@ -2087,7 +2093,7 @@ export const makeQaSurface = (
   }
 
   const seedWoodenPickaxeProgression = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
     resetSimState(true)
     Effect.runSync(world.inventory.reset)
@@ -2107,7 +2113,7 @@ export const makeQaSurface = (
   }
 
   const seedCraftingTableEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, Effect.runSync(playerApi.dimension)))
     resetSimState(true)
     Effect.runSync(world.inventory.reset)
@@ -2135,7 +2141,7 @@ export const makeQaSurface = (
   }
 
   const seedFarmingEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const dimension = Effect.runSync(playerApi.dimension)
     Effect.runSync(restorePlayer(QA_FARM_POSE, dimension))
     resetSimState(true)
@@ -2194,7 +2200,7 @@ export const makeQaSurface = (
   const seedEnvironmentalContactEncounter = (
     kind: 'cactus' | 'duplicateLava' | 'lethalMixed',
   ) => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const dimension = Effect.runSync(playerApi.dimension)
     const encounterPose =
       kind === 'cactus' ? QA_CACTUS_APPROACH_POSE : QA_ENVIRONMENT_OVERLAP_POSE
@@ -2241,7 +2247,7 @@ export const makeQaSurface = (
   }
 
   const seedFallEncounter = (kind: keyof typeof QA_FALL_START_Y) => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const dimension = Effect.runSync(playerApi.dimension)
     Effect.runSync(
       streamAround(getCurrentChunkContext(), QA_FALL_CENTER.x + 0.5, QA_FALL_CENTER.z + 0.5),
@@ -2273,7 +2279,7 @@ export const makeQaSurface = (
   }
 
   const seedPortalEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_PORTAL_POSE, 'overworld'))
     alignActiveDimension('overworld')
     resetSimState(true)
@@ -2330,7 +2336,7 @@ export const makeQaSurface = (
   // with open air below it, which mc-physics's resolver (component-tested
   // separately) does not push a body out of on its own.
   const seedPortalArrivalIntoSolidGround = () => Effect.gen(function* () {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_PORTAL_POSE, 'overworld'))
     alignActiveDimension('overworld')
     resetSimState(true)
@@ -2364,7 +2370,7 @@ export const makeQaSurface = (
   })
 
   const seedPortalIgnitionEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
     alignActiveDimension('overworld')
     resetSimState(true)
@@ -2450,7 +2456,7 @@ export const makeQaSurface = (
   }
 
   const seedBedExplosionEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'nether'))
     alignActiveDimension('nether')
     resetSimState(true)
@@ -2485,7 +2491,7 @@ export const makeQaSurface = (
   }
 
   const seedBowProjectileEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
     alignActiveDimension('overworld')
     resetSimState(true)
@@ -2590,7 +2596,7 @@ export const makeQaSurface = (
   })
 
   const seedBrewingEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
     alignActiveDimension('overworld')
     resetSimState(true)
@@ -2628,7 +2634,7 @@ export const makeQaSurface = (
   }
 
   const seedItemUpgradeEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
     alignActiveDimension('overworld')
     resetSimState(true)
@@ -2810,7 +2816,7 @@ export const makeQaSurface = (
   }
 
   const seedFishingEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const water = { x: QA_IGNITION_HIT_BLOCK.x, y: QA_IGNITION_HIT_BLOCK.y, z: QA_IGNITION_HIT_BLOCK.z }
     Effect.runSync(streamAround(getCurrentChunkContext(), water.x, water.z))
     restoreLookingAt(centreOfColumn(water), 3, 'overworld')
@@ -2836,7 +2842,7 @@ export const makeQaSurface = (
   }
 
   const seedSubmergedSwimmingEncounter = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const pool = {
       x: QA_IGNITION_HIT_BLOCK.x,
       y: QA_IGNITION_HIT_BLOCK.y,
@@ -2887,7 +2893,7 @@ export const makeQaSurface = (
   }
 
   const seedEndEyeCrafting = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     Effect.runSync(world.inventory.reset)
     Effect.runSync(world.inventory.add('ender_pearl', 1))
     Effect.runSync(world.inventory.add('blaze_powder', 1))
@@ -2900,7 +2906,7 @@ export const makeQaSurface = (
   }
 
   const seedEndPortalFinalFrame = () => {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     const currentPose = Effect.runSync(playerApi.pose)
     const site = nearestStrongholdSite(NoiseSeed(getActiveSeed()), BlockAxis(Math.floor(currentPose.feetPosition.x)), BlockAxis(Math.floor(currentPose.feetPosition.z)))
     if (Option.isNone(site)) throw new Error('no stronghold found near the QA player')
@@ -2965,7 +2971,7 @@ export const makeQaSurface = (
   }
 
   const spawnFullHealthHostile = (kind: typeof ENDERMAN_KIND | typeof BLAZE_KIND, healthPoints: number) => Effect.gen(function* () {
-    respawnPlayer()
+    respawnAtInitialSpawn()
     // The respawn point is natural terrain that can bury the target or block the attack ray.
     yield* restorePlayer(QA_IGNITION_POSE, 'overworld')
     alignActiveDimension('overworld')

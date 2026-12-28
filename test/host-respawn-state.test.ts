@@ -314,10 +314,23 @@ describe('host respawn state', () => {
   ] as const)('judges a bed in an unloaded chunk by its saved $block and leaves the chunk unloaded', async ({ block, valid }) => {
     const host = makeRespawn(Option.getOrThrow(blockIdOf(block)))
     const { world, store, coord } = await saveUnloadedBedChunk(host.bed.bedPosition, Option.getOrThrow(blockIdOf(block)))
-    createHostRespawn({ ...host.context, getDimension: () => ({ chunkStore: world.chunkStore }) } as unknown as Parameters<typeof createHostRespawn>[0])()
+    const spawn = { x: 28.5, y: 200, z: 31.5 }
+    const spawnFloor = blockPosition(BlockAxis(28), BlockAxis(199), BlockAxis(31))
+    const spawnCoord = chunkCoordOfBlock(spawnFloor)
+    await Effect.runPromise(world.chunkStore.load(spawnCoord))
+    await Effect.runPromise(world.chunkStore.setBlock(spawnFloor, blockId('stone')))
+    for (const y of [200, 201]) {
+      await Effect.runPromise(world.chunkStore.setBlock(blockPosition(BlockAxis(28), BlockAxis(y), BlockAxis(31)), blockId('air')))
+    }
+    createHostRespawn({
+      ...host.context,
+      initialSpawnPose: { ...host.context.initialSpawnPose, feetPosition: spawn },
+      random: () => 220 / 441,
+      getDimension: () => ({ chunkStore: world.chunkStore }),
+    } as unknown as Parameters<typeof createHostRespawn>[0])()
     expect(host.sleep.respawnLocation.get()).toEqual(valid ? host.bed : null)
     expect(host.restore).toHaveBeenCalledExactlyOnceWith(
-      { feetPosition: BED_CENTRE }, 'overworld',
+      { feetPosition: valid ? BED_CENTRE : spawn }, 'overworld',
     )
     expect(await Effect.runPromise(store.isLoaded(coord))).toBe(false)
   })
@@ -486,16 +499,26 @@ describe('host respawn state', () => {
     })
 
     multiplayer.deliver(message(host.bed.bedPosition) as NetworkMessage)
+    const spawn = { x: 28.5, y: 200, z: 31.5 }
+    const spawnFloor = blockPosition(BlockAxis(28), BlockAxis(199), BlockAxis(31))
+    await Effect.runPromise(world.chunkStore.load(chunkCoordOfBlock(spawnFloor)))
+    await Effect.runPromise(world.chunkStore.setBlock(spawnFloor, blockId('stone')))
+    for (const y of [200, 201]) {
+      await Effect.runPromise(world.chunkStore.setBlock(blockPosition(BlockAxis(28), BlockAxis(y), BlockAxis(31)), blockId('air')))
+    }
     createHostRespawn({
       ...host.context,
+      initialSpawnPose: { ...host.context.initialSpawnPose, feetPosition: spawn },
+      random: () => 220 / 441,
       getDimension: () => ({ chunkStore: world.chunkStore }),
       isMultiplayer: () => true,
       sendRespawn: () => {},
     } as unknown as Parameters<typeof createHostRespawn>[0])()
 
     expect(multiplayer.context.state.multiplayerRejection).toBe('')
+    expect(host.sleep.respawnLocation.get()).toEqual(kept ? host.bed : null)
     expect(host.restore).toHaveBeenCalledExactlyOnceWith(
-      { feetPosition: kept || edit === 'stone placement' ? BED_CENTRE : WORLD_SPAWN }, 'overworld',
+      { feetPosition: kept ? BED_CENTRE : spawn }, 'overworld',
     )
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
