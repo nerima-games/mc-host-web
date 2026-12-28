@@ -3,6 +3,7 @@ import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { decodeRenderEntities, resolveEntityModel } from '@nerima-games/mc-render'
 import { VehicleSchema } from '@nerima-games/mc-sim'
+import { hostileMobSnapshot, STEADY_ENDERMAN } from '@nerima-games/mx-gameplay'
 import { createHostHotDispose } from '../apps/web/entrypoints/host-boot'
 import { ItemDropEntityState, LivingEntityState, PlayerName, PrimedTntEntityState, WorldId } from '@nerima-games/mx-multiplayer'
 import {
@@ -138,11 +139,15 @@ describe('player session runtime', () => {
     }))
     Effect.runSync(runtime.syncRenderedEntities())
     expect(synced[0]).toMatchObject({ id: 'enderman:1', endermanState: { angry: true } })
+    expect(Result.isSuccess(decodeRenderEntities(synced))).toBe(true)
     expect(synced[1]).not.toHaveProperty('endermanState')
     expect(synced[2]).not.toHaveProperty('endermanState')
     stareTicks = 4
     Effect.runSync(runtime.syncRenderedEntities())
     expect(synced[0]).not.toHaveProperty('endermanState')
+    expect(Result.isSuccess(decodeRenderEntities(synced))).toBe(true)
+  })
+
   it('preserves entity projections and filters residents, peers, and vehicles by dimension', () => {
     const localPosition = point(1, 65, 2)
     const loadedPositions: Array<unknown> = []
