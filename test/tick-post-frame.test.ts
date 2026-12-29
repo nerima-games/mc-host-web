@@ -1218,7 +1218,7 @@ describe('tick post-frame processing', () => {
   it.each([['single player', false], ['multiplayer', true]] as const)('applies wither effects only in single player: %s', async (_mode, multiplayer) => {
     const harness = await makeContext(cell(false))
     const base = inOverworld(harness.context)
-    const explosion = { position: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)), power: 5, destroysResistantBlocks: false }
+    const explosion = { position: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)), blockCenter: position(PositionAxis(1), PositionAxis(64), PositionAxis(0)), power: 5, destroysResistantBlocks: false }
     const advance = vi.fn((state: ReturnType<typeof initialWitherRuntimeState>) => Result.succeed({ state, meleeDamage: 3, explosions: [explosion] }))
     const damage = vi.fn()
     const explode = vi.fn(() => Result.succeed(undefined))
@@ -1236,6 +1236,7 @@ describe('tick post-frame processing', () => {
     expect(advance).toHaveBeenCalledTimes(multiplayer ? 0 : 1)
     expect(damage).toHaveBeenCalledTimes(multiplayer ? 0 : 1)
     expect(explode).toHaveBeenCalledTimes(multiplayer ? 0 : 1)
+    if (!multiplayer) expect(explode).toHaveBeenCalledWith(explosion.position, explosion.power, expect.any(Number), false, explosion.blockCenter)
   })
 
   it('reports a wither explosion failure and stops later explosions', async () => {
