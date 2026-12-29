@@ -220,7 +220,7 @@ for (const profile of deviceProfiles) {
       }
       if (browser !== undefined) await browser.close()
       testInfo.annotations.push({ type: 'status-value', description: JSON.stringify(values) })
-      if (!testInfo.annotations.some((note) => note.type === 'qa-state-changes')) throw new Error('QA state change count unavailable')
     }
+    if (!testInfo.annotations.some((note) => note.type === 'qa-state-changes')) throw new Error('QA state change count unavailable')
   })
 }
