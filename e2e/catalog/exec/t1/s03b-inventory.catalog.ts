@@ -52,7 +52,10 @@ test('F-02 full stacks keep the 64, 16 and 1 item limits', { tag: ['@catalog:t1/
   ]) {
     const source = destination + 1
     await hotbar.nth(source).click()
+    await expect.poll(async () => (await slots(page))[source]).toBeNull()
     await hotbar.nth(destination).click()
+    await expect.poll(async () => (await slots(page))[destination]).toMatchObject({ item, count: limit })
+    await expect.poll(async () => (await slots(page))[source]).toBeNull()
     await hotbar.nth(source).click()
     await expect.poll(async () => (await slots(page))[destination]).toMatchObject({ item, count: limit })
     await expect.poll(async () => (await slots(page))[source]).toMatchObject({ item, count: 1 })
