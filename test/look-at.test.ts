@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { afterEach, expect, test, vi } from 'vitest'
 import { lookAt } from '../e2e/drivers/input'
 
-const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPitch = -1.5) => {
+const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPitch = 0) => {
   let pointerX = 640
   let pointerY = initialPitch === 0 ? 360 : 1041.8181818
   let actualYaw = 0
@@ -110,11 +110,11 @@ test('fails when only part of the mouse input is applied', async () => {
   await expect(lookAt(rig.page, 0, -0.15)).rejects.toThrow('frame timeout')
 })
 
-test('accepts a zero-distance mousemove when the view already matches', async () => {
+test('skips the zero-distance mousemove when the view already matches', async () => {
   const rig = harness(undefined, 0)
   await lookAt(rig.page, 0, 0)
-  expect(rig.moves).toBe(1)
-  expect(rig.arrivals).toBe(1)
+  expect(rig.moves).toBe(0)
+  expect(rig.arrivals).toBe(0)
   expect(rig.receivedY).toBe(0)
 })
 

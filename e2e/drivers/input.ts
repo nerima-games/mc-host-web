@@ -161,9 +161,20 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
     console.log('lookAt diagnostic', JSON.stringify(diagnostic))
   }
   try {
-    await move(x, y, 1)
+    let current = await events.evaluate(async (tracker) => {
+      const transport = window.__NERIMA_GAMES_QA__
+      if (transport === undefined) throw new Error('missing QA transport')
+      const observed = await transport.dispatch('gameplay', 'snapshot', 'look')
+      if (observed._tag === 'Failure') throw new Error(JSON.stringify(observed.error))
+      const snapshot = observed.value as PoseSnapshot
+      tracker.baseline = snapshot
+      tracker.startX = tracker.x
+      tracker.startY = tracker.y
+      tracker.nativeStartX = tracker.nativeX
+      tracker.nativeStartY = tracker.nativeY
+      return snapshot.pose
+    })
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      const current = await settledPose(page, events)
       const yawDelta = Math.atan2(Math.sin(yaw - current.yawRadians), Math.cos(yaw - current.yawRadians))
       const pitchDelta = pitch - current.pitchRadians
       if (Math.abs(yawDelta) < 0.02 && Math.abs(pitchDelta) < 0.02) return
@@ -181,6 +192,7 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
         throw error
       }
       await recordDiagnostic(attempt, requested)
+      if (attempt < 19) current = await settledPose(page, events)
     }
     throw new Error(`lookAt did not converge: ${JSON.stringify({ lock: lockDiagnostics.get(page), history })}`)
   } finally {
