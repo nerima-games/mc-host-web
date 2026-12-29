@@ -829,6 +829,7 @@ describe('tick post-frame gameplay processing', () => {
     await withHarness({}, (harness) => {
       harness.context.services.pendingItemUses.set('brewing-1', pending)
       harness.context.services.pendingItemUses.set('brewing-2', { kind: 'brewing', action: 'insert', item: 'sugar' })
+      Effect.runSync(gameplay.insertBrewingIngredient(harness.context.h5a.gameplayState, 'brewing-2', 'sugar'))
       Effect.runSync(Ref.set(harness.context.h5a.gameplayState.itemUseResults, [result]))
 
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
@@ -843,6 +844,7 @@ describe('tick post-frame gameplay processing', () => {
   it('ignores brewing results without a matching pending request', async () => {
     await withHarness({}, (harness) => {
       harness.context.services.pendingItemUses.set('brewing-1', { kind: 'brewing', action: 'insert', item: 'blaze_powder' })
+      Effect.runSync(gameplay.insertBrewingFuel(harness.context.h5a.gameplayState, 'brewing-1'))
       Effect.runSync(Ref.set(harness.context.h5a.gameplayState.itemUseResults, [
         { action: 'InsertBrewingFuel', requestId: 'unrelated', success: true, outcome: undefined },
       ]))
@@ -1315,6 +1317,55 @@ describe('tick post-frame gameplay processing', () => {
       })
 
       expect(harness.brewingOpenCalls).toEqual([{ open: true, standAt: { x: 4, y: 64, z: -6 } }])
+    })
+  })
+
+  it('opens another stand after a fuel insertion fails without a result', async () => {
+    const target = (x: number) => ({
+      position: position(PositionAxis(x), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(x), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    })
+    await withHarness({ useTriggered: true, selectedItem: 'blaze_powder' }, (harness) => {
+      const open = (x: number) => runTickPostFrameGameplay(
+        { ...harness.context, services: { ...harness.context.services, targetedBlock: () => Effect.succeed(target(x)) } },
+        { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) },
+      )
+      open(4)
+      const service = harness.context.services.brewingService
+      Effect.runSync(service.restore({
+        ...Result.getOrThrow(emptyBrewingState()),
+        fuel: Result.getOrThrow(itemStack('blaze_powder', StackCount(64))),
+      }).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      Effect.runSync(gameplay.insertBrewingFuel(harness.context.h5a.gameplayState, 'fuel-stuck'))
+      harness.context.services.pendingItemUses.set('fuel-stuck', { kind: 'brewing', action: 'insert', item: 'blaze_powder' })
+      Effect.runSync(harness.runInteractions())
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))).toEqual([])
+      runTickPostFrameGameplay(harness.context, { frame: { ...harness.frame, useTriggered: false }, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      open(5)
+      expect(harness.brewingOpenCalls.map((call) => call.standAt?.x)).toEqual([4, 5])
+      expect(harness.context.services.pendingItemUses.has('fuel-stuck')).toBe(false)
+    })
+  })
+
+  it('reports a failed brewing stand binding without opening it', async () => {
+    const target = {
+      position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(4), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    }
+    await withHarness({ useTriggered: true, targetedBlock: target }, (harness) => {
+      const failure = new Error('binding failed')
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      try {
+        const brewingStands = { ...harness.context.services.brewingStands, bind: () => Effect.fail(failure) }
+        const context = { ...harness.context, services: { ...harness.context.services, brewingStands } }
+        runTickPostFrameGameplay(context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+        expect(harness.brewingOpenCalls).toEqual([])
+        expect(warning).toHaveBeenCalledWith('Unable to open brewing stand', failure)
+      } finally {
+        warning.mockRestore()
+      }
     })
   })
 

@@ -561,6 +561,7 @@ export const runTickPostFrameGameplay = (
           const bound = yield* Effect.result(brewingStands.bind(currentChunkContext().dimension, brewingTarget.position, brewingService, targeting.coordinator))
           canOpen = Result.isSuccess(bound)
           if (canOpen) markSessionDirty()
+          if (Result.isFailure(bound)) console.warn('Unable to open brewing stand', bound.failure)
         }
       }
       if (canOpen) {
@@ -1356,11 +1357,9 @@ export const runTickPostFrameGameplay = (
 
   // gameplayStages omits brewing-advance; this is its sole local clock owner (I4).
   if (multiplayer === undefined) {
-    if (brewingStands.isBroken()) {
-      const queued = new Set((yield* Ref.get(gameplayState.pendingItemUses)).map((request) => request.requestId))
-      for (const [requestId, use] of pendingItemUses) {
-        if (use.kind === 'brewing' && use.action !== 'drink' && !queued.has(requestId)) pendingItemUses.delete(requestId)
-      }
+    const queued = new Set((yield* Ref.get(gameplayState.pendingItemUses)).map((request) => request.requestId))
+    for (const [requestId, use] of pendingItemUses) {
+      if (use.kind === 'brewing' && use.action !== 'drink' && !queued.has(requestId)) pendingItemUses.delete(requestId)
     }
     const pendingBrewing = [...pendingItemUses.values()].some((use) => use.kind === 'brewing' && use.action !== 'drink')
     const drained = yield* Effect.result(brewingStands.drainBroken(targeting.coordinator, yield* Ref.get(gameplayState.tickCount), pendingBrewing))
