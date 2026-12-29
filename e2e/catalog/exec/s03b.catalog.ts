@@ -302,7 +302,10 @@ const tryItem = async (
 for (const container of CONTAINERS) {
   for (const gesture of GESTURES) {
     for (let part = 0; part < PARTS; part += 1) {
-      test(`t3/X-04 ${gesture}, ${container.name}, part ${String(part + 1)} of ${String(PARTS)}`, { tag: '@catalog:t3/X-04' }, async ({ page }) => {
+      const tag = container.name === 'chest' && gesture === 'drop'
+        ? ['@catalog:t3/X-04', '@catalog:t2/G-02']
+        : ['@catalog:t3/X-04']
+      test(`t3/X-04 ${gesture}, ${container.name}, part ${String(part + 1)} of ${String(PARTS)}`, { tag }, async ({ page }) => {
         const items = ITEM_TYPES.filter((_, index) => index % PARTS === part)
         const slots = startSlots(container, gesture)
         const defects = new Map<string, ItemType[]>()
