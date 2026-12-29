@@ -24,11 +24,14 @@ test('G-01 four planks make a crafting table in the inventory grid', { tag: ['@c
 
 test('G-05 shift clicking the output crafts every available recipe', { tag: ['@catalog:t1/G-05'] }, async ({ page }) => {
   await openScene(page, 'F01', { slots: [{ item: 'oak_log', count: 3 }] })
+  await waitForWorld(page)
+  await ensurePointerLock(page)
   await page.keyboard.press('KeyE')
   const inventory = page.locator('#inventory-root')
   await expect(inventory).toBeVisible()
   await inventory.locator('[data-region="hotbar"] [data-slot-index="0"]').click()
   await inventory.locator('[data-region="crafting-grid"] [data-slot-index="0"]').click()
+  await expect(inventory.locator('[data-region="crafting-grid"] [data-slot-index="0"]')).toHaveAttribute('aria-label', /: オークの原木、3 個$/)
   const output = inventory.locator('[data-mx-ui="crafting-output"]')
   await expect(output).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
   await output.click({ modifiers: ['Shift'] })
