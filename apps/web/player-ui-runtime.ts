@@ -21,7 +21,6 @@ import {
   storedEnchantmentsComponent,
   position,
   PositionAxis,
-  propertyOfBlockId,
   RecipeGridDimension,
   type BlockPosition,
   type BlockRegistryResolutionFailure,
@@ -67,6 +66,7 @@ import {
   type PlayerStorageFailure,
   type Slot,
   type Vitals as PlayerVitals,
+  explosionBlockOf,
   planExplosion,
   equipmentDefinitionFor,
   HOTBAR_SIZE,
@@ -528,6 +528,7 @@ export type PlayerUiRuntime = {
     radius: number,
     seed: number,
     destroysResistantBlocks: boolean,
+    blockCenter?: Readonly<{ x: number; y: number; z: number }>,
   ) => Result.Result<void, WorldExplosionFailure>
   readonly requestFlush: () => Promise<void>
   readonly requestBackgroundFlush: () => void
@@ -1869,59 +1870,54 @@ export const createPlayerUiRuntime = (
       const reading = Effect.runSync(context.readBlockAt(yield* blockCellOf(cell)))
       if (reading._tag !== 'Block') return undefined
       const block = yield* BlockId.result(reading.block)
-      const type = yield* blockTypeOfId(block)
-      if (type === 'air') return { resistance: 0, destructible: false }
-      const blastResistance = yield* propertyOfBlockId(block, 'blastResistance')
-      // The planner requires a finite resistance; kernel uses Infinity for indestructible blocks.
-      return {
-        resistance: destroysResistantBlocks ? 0 : Math.min(blastResistance, Number.MAX_SAFE_INTEGER),
-        destructible: type !== 'bedrock',
-      }
+      return yield* explosionBlockOf(block, { blueSkull: destroysResistantBlocks })
     })
   const applyWorldExplosion = (
     center: Readonly<{ x: number; y: number; z: number }>,
     radius: number,
     seed: number,
     destroysResistantBlocks: boolean,
+    blockCenter?: Readonly<{ x: number; y: number; z: number }>,
   ): Result.Result<void, WorldExplosionFailure> => {
     // planExplosion's block reader is synchronous and has no failure channel, so the first
     // read failure is kept here and returned instead of applying a plan over unreadable cells.
     const readFailures: Array<WorldExplosionFailure> = []
+    const explosionCenter = blockCenter ?? center
     const planned = Result.gen(function* () {
-      const plan = yield* planExplosion({
-        center: position(
-          yield* PositionAxis.result(center.x),
-          yield* PositionAxis.result(center.y),
-          yield* PositionAxis.result(center.z),
-        ),
+      const planCenter = position(
+        yield* PositionAxis.result(explosionCenter.x),
+        yield* PositionAxis.result(explosionCenter.y),
+        yield* PositionAxis.result(explosionCenter.z),
+      )
+      const request = {
         radius,
         seed,
-        blocks: (cell) => {
+        blocks: (cell: ExplosionBlockPosition) => {
           if (readFailures.length > 0) return undefined
           const block = explosionBlockAt(cell, destroysResistantBlocks)
           if (Result.isSuccess(block)) return block.success
           readFailures.push(block.failure)
           return undefined
         },
-        entities: context.getEntitiesForExplosion(),
-      })
+      }
+      const plan = yield* planExplosion({ ...request, center: planCenter, entities: context.getEntitiesForExplosion() })
       const readFailure = readFailures[0]
       if (readFailure !== undefined) return yield* Result.fail(readFailure)
-      return { plan, destroyed: yield* Result.all(plan.destroyedBlocks.map(blockCellOf)) }
+      return { effects: plan.entityEffects, destroyed: yield* Result.all(plan.destroyedBlocks.map(blockCellOf)) }
     })
     const explosion = Effect.gen(function* () {
-      const { plan, destroyed } = yield* Effect.fromResult(planned)
+      const { effects, destroyed } = yield* Effect.fromResult(planned)
       const dimension = yield* context.getPlayerDimension()
       yield* writeCells(dimension, destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })))
       const settled = context.getMultiplayer()
         ? Result.succeed(undefined)
         : yield* Effect.result(context.settleNetherPortals(dimension, destroyed))
-      context.resolveExplosionEffects(plan.entityEffects)
+      context.resolveExplosionEffects(effects)
       const playerPosition = (yield* context.getPlayerPose()).feetPosition
       const playerDistance = Math.hypot(
-        playerPosition.x - center.x,
-        playerPosition.y + 0.9 - center.y,
-        playerPosition.z - center.z,
+        playerPosition.x - explosionCenter.x,
+        playerPosition.y + 0.9 - explosionCenter.y,
+        playerPosition.z - explosionCenter.z,
       )
       if (playerDistance < radius) {
         const exposure = 1 - playerDistance / radius
