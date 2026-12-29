@@ -1077,7 +1077,7 @@ const bootGame = async (
   const initialMeshChunks = Effect.runSync(initialMeshContext.worldgenChunkStore.loadedCoords)
   initialMeshContext.enqueueRenderUpdate({ changed: initialMeshChunks, removed: [] })
   const initialMeshBatches = Math.ceil(initialMeshChunks.length / MAX_CHUNK_UPDATES_PER_FRAME)
-  if (!await prepareInitialMeshes({
+  const initialMeshResult = await prepareInitialMeshes({
     batches: initialMeshBatches,
     update: async () => {
       await Effect.runPromise(initialMeshContext.renderAttachment.update)
@@ -1086,9 +1086,11 @@ const bootGame = async (
       failBoot('initial chunk meshing failed', Cause.squash(faults.cause))
       return false
     },
+    complete: () => initialMeshChunks.every((chunk) => Effect.runSync(initialMeshContext.renderAttachment.chunkStatistics(chunk)) !== undefined),
     progress: (completed, total) => reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 + 0.25 * completed / total }),
     yieldToBrowser: () => new Promise<void>((resolve) => window.setTimeout(resolve, 0)),
-  })) return
+  })
+  if (initialMeshResult === 'failed') return
 
   const uiFrameState = Effect.runSync(makeUiFrameState)
 
@@ -2109,7 +2111,7 @@ const bootGame = async (
     residentChunks: () => Effect.runSync(currentChunkContext.worldgenChunkStore.loadedCoords).length,
     framesDrawn: hostFrame.framesTotal.get,
     chunksPerFrame: MAX_CHUNK_UPDATES_PER_FRAME,
-    initiallyMeshed: currentChunkContext === initialMeshContext,
+    initiallyMeshed: initialMeshResult === 'complete' && currentChunkContext === initialMeshContext,
   })
   // Read before the first frame, while the restored clock still shows the moment the world is ready.
   const spawnAllowedAtSecs = secondsUntilHostileSpawns(Effect.runSync(time.timeOfDay), Effect.runSync(time.dayLengthSecs))

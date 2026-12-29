@@ -11,15 +11,19 @@ const FRAMES_IN_FLIGHT = 2
 export const prepareInitialMeshes = async (options: {
   readonly batches: number
   readonly update: () => Promise<boolean>
+  readonly complete: () => boolean
   readonly progress: (completed: number, total: number) => void
   readonly yieldToBrowser: () => Promise<void>
-}): Promise<boolean> => {
-  for (let batch = 0; batch < options.batches; batch += 1) {
-    if (!await options.update()) return false
-    options.progress(batch + 1, options.batches)
+}): Promise<'complete' | 'incomplete' | 'failed'> => {
+  if (options.complete()) return 'complete'
+  const limit = Math.max(1, options.batches * 2)
+  for (let batch = 0; batch < limit; batch += 1) {
+    if (!await options.update()) return 'failed'
+    options.progress(Math.min(batch + 1, options.batches), options.batches)
     await options.yieldToBrowser()
+    if (options.complete()) return 'complete'
   }
-  return true
+  return 'incomplete'
 }
 
 /**

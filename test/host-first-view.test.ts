@@ -22,14 +22,47 @@ import { createFirstView, prepareInitialMeshes } from '../apps/web/entrypoints/h
 const overworld = () => 'overworld' as const
 
 describe('first view', () => {
+  it('continues preparation until removals and all resident chunks are processed', async () => {
+    const chunks = Array.from({ length: 9 }, (_, cx) => chunkCoord(ChunkAxis(cx), ChunkAxis(0)))
+    const removed = Array.from({ length: 4 }, (_, cx) => chunkCoord(ChunkAxis(cx + 20), ChunkAxis(0)))
+    let first = true
+    const queue = Result.getOrThrow(makeBudgetedDirtySource({ drain: Effect.sync(() => {
+      const batch = { changed: [], removed: first ? removed : [] }
+      first = false
+      return batch
+    }) }, 4))
+    queue.enqueue({ changed: chunks, removed: [] })
+    const meshed = new Set<number>()
+    const update = vi.fn(async () => {
+      for (const chunk of Effect.runSync(queue.drain).changed) meshed.add(chunk.cx)
+      return true
+    })
+    const result = await prepareInitialMeshes({
+      batches: 3,
+      update,
+      complete: () => meshed.size === chunks.length,
+      progress: () => {},
+      yieldToBrowser: async () => {},
+    })
+    expect(result).toBe('complete')
+    expect(meshed.size).toBe(9)
+    expect(update).toHaveBeenCalledTimes(4)
+  })
+
   it('stops preparation when a mesh update fails', async () => {
     const update = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
     const progress = vi.fn()
     const yieldToBrowser = vi.fn().mockResolvedValue(undefined)
-    expect(await prepareInitialMeshes({ batches: 3, update, progress, yieldToBrowser })).toBe(false)
+    expect(await prepareInitialMeshes({ batches: 3, update, complete: () => false, progress, yieldToBrowser })).toBe('failed')
     expect(update).toHaveBeenCalledTimes(2)
     expect(progress).toHaveBeenCalledTimes(1)
     expect(yieldToBrowser).toHaveBeenCalledTimes(1)
+  })
+
+  it('continues without claiming completion when the update limit is reached', async () => {
+    const update = vi.fn().mockResolvedValue(true)
+    expect(await prepareInitialMeshes({ batches: 3, update, complete: () => false, progress: () => {}, yieldToBrowser: async () => {} })).toBe('incomplete')
+    expect(update).toHaveBeenCalledTimes(6)
   })
 
   it.each([9, 25])('waits three drawn frames when all %i chunks were meshed before drawing', (residents) => {
@@ -186,6 +219,7 @@ describe('loading screen', () => {
       update: () => new Promise<boolean>((resolve) => {
         releases.push(() => { meshed += Effect.runSync(queue.drain).changed.length; resolve(true) })
       }),
+      complete: () => meshed === chunks.length,
       progress: (completed, total) => loading.reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 + 0.25 * completed / total }),
       yieldToBrowser: async () => {},
     }).then((result) => { preparationFinished = true; return result })
@@ -197,7 +231,7 @@ describe('loading screen', () => {
       expect(meshed).toBeLessThan(chunks.length)
       releases.shift()?.()
     }
-    expect(await preparation).toBe(true)
+    expect(await preparation).toBe('complete')
     expect(meshed).toBe(chunks.length)
     let frames = 0
     const firstView = createFirstView({ dimension: overworld, residentChunks: () => chunks.length, framesDrawn: () => frames, chunksPerFrame: 4, initiallyMeshed: true })
