@@ -39,6 +39,22 @@ import { createSlotCommandSteps } from '../apps/web/slot-command-steps'
 import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
 
 describe('multiplayer client', () => {
+  it('sends crafting cells as item names without stack counts', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))
+    vi.spyOn(harness.context.callbacks, 'getInventoryInteraction').mockReturnValue({
+      state: () => ({ grid: { width: 2, height: 2, cells: [{ item: 'oak_planks' }, undefined, undefined, undefined] } }),
+      confirmCraftOnce: () => Effect.void,
+    })
+    const send = vi.spyOn(multiplayer.transport, 'sendCrafting')
+    harness.client.requestCrafting()
+    expect(send).toHaveBeenCalledOnce()
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      _tag: 'CraftingCommand',
+      grid: { width: 2, height: 2, cells: ['oak_planks', null, null, null] },
+    })
+  })
+
   it('does not apply later messages from the same batch after the player limit closes the connection', async () => {
     const harness = await makeMultiplayerClientHarness()
     const multiplayer = Option.getOrThrow(Option.fromNullishOr(harness.context.multiplayer))

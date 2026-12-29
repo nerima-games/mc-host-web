@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Result } from 'effect'
-import { EnchantmentLevel, itemStack, StackCount, WorldId } from '@nerima-games/mc-kernel'
-import { durabilityForItem, makeWorldCommitCoordinator, type ItemStack, type StorageLocation } from '@nerima-games/mc-sim'
+import { EnchantmentLevel, itemStack, position, PositionAxis, StackCount, WorldId } from '@nerima-games/mc-kernel'
+import { durabilityForItem, makeWorldCommitCoordinator, SPAWN_VITALS, type ItemStack, type StorageLocation } from '@nerima-games/mc-sim'
 import {
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
@@ -16,6 +16,7 @@ import { enchantmentsOf, withEnchantments } from '../apps/web/enchanted-item-sta
 import { createPlayerStorageUpdate } from '../apps/web/entrypoints/host-player-storage'
 import { createItemMetadataStore } from '../apps/web/item-metadata-store'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
+import { handleLocalPlayerDeath, type H4aDeathContext } from '../apps/web/player-ui-h4a'
 import { contentAt, withContentAt } from '../apps/web/slot-moves'
 import { createPlayerUiRuntimeHarness, FakeElement } from './helpers/player-ui-runtime-harness'
 
@@ -238,6 +239,37 @@ describe('right-click in crafting grids', () => {
     for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) restored.put({ _tag: 'Inventory', slotIndex }, 'stone', 64)
     expect(restored.harness.runtime.restoreWorkstationItems(saved)).toBe(true)
     expect(restored.harness.runtime.takeOverflow().map(({ stack, name }) => [stack.count, name])).toEqual([[1, 'Soil'], [1, 'Soil']])
+  })
+
+  it('returns crafting inputs before collecting death drops', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 4, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.right(screen.harness.makeSlot('crafting-grid', 0))
+    const spawnDroppedItems = vi.fn((_drops: Parameters<H4aDeathContext['spawnDroppedItems']>[0]) => [{ id: 'drop' }])
+    handleLocalPlayerDeath({
+      closeInventory: () => screen.harness.runtime.setInventoryOpen(false),
+      getPlayerPosition: () => position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
+      getStorageSnapshot: () => Effect.runSync(screen.inventory.storageSnapshot),
+      customNames: screen.names,
+      getGameplayTick: () => 0,
+      spawnDroppedItems,
+      getPlayerDimension: () => 'overworld',
+      droppedItemMetadataKey: (dimension, id) => `${dimension}:${id}`,
+      droppedItemMetadata: new Map(),
+      equipmentMetadataKey: (slot) => `equipment:${slot}`,
+      restoreEmptyStorage: vi.fn(),
+      getVitalsSnapshot: () => SPAWN_VITALS,
+      restoreVitals: vi.fn(),
+      setDeathDropDimension: vi.fn(),
+      markSessionDirty: vi.fn(),
+      recordDeathSite: vi.fn(),
+      getExperienceLevel: () => 0,
+      recordDeathSummary: vi.fn(),
+    })
+    expect(spawnDroppedItems).toHaveBeenCalledOnce()
+    expect(spawnDroppedItems.mock.calls[0]?.[0]).toMatchObject([{ item: 'dirt', count: 4, customName: 'Soil' }])
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
   })
 
   it('uses grid materials and leaves matching inventory materials untouched', async () => {

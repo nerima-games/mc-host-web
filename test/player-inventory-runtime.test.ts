@@ -98,7 +98,6 @@ describe('player inventory runtime', () => {
       click: () => Effect.succeed({ _tag: 'NoChange', carried: undefined }),
       snapshot: Effect.sync(() => emptyPlayerStorage().inventory),
       previewCraft: () => Effect.succeed({ _tag: 'NoMatch' }),
-      craft: () => Effect.succeed({ _tag: 'NoMatch' }),
     }
     const context: PlayerUiRuntimeContext = {
       // This test drives the listeners' logic; frame-boundary routing is covered elsewhere.
