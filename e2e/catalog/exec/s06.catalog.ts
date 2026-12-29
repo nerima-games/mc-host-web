@@ -238,13 +238,13 @@ test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11'
   expect(grouped.filter((kind) => !entityTypes.includes(kind))).toEqual([])
   await test.info().attach('entity-registry.json', {
     body: JSON.stringify({
-      kernelVersion: '0.22.0',
-      source: 'mc-kernel@0.22.0:dist/domain/entity/entity-type-data.js',
+      kernelVersion: '0.25.0',
+      source: 'mc-kernel@0.25.0:dist/domain/entity/entity-type-data.js',
       kinds: entityTypes.map((kind) => ({
         kind,
         status: 'unconfirmed',
         reason: 'no completed observation is recorded in this registry',
-        expectedSource: 'mc-kernel@0.22.0:dist/domain/entity/entity-type-data.js',
+        expectedSource: 'mc-kernel@0.25.0:dist/domain/entity/entity-type-data.js',
       })),
     }, null, 2),
     contentType: 'application/json',
@@ -280,7 +280,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const observed = await watchNewOwnerRecord(page, 'witherSkulls', '', before.skulls.map(({ id }) => id), undefined, undefined, sourceId)
     if (observed === undefined) throw new Error(`未確認: the wither did not reveal a new ${type}; wither=${JSON.stringify((await snapshot(page)).wither)}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: 'wither attacks', preparation: 'F01 with an active wither', owner: 'gameplay.snapshot.wither.skulls', route: 'mc-server@0.3.2:dist/apps/multiplayer-shared/wither-runtime.js:222-276', before: before.skulls, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: 'wither attacks', preparation: 'F01 with an active wither', owner: 'gameplay.snapshot.wither.skulls', route: 'mc-server@0.3.2:dist/apps/multiplayer-shared/wither-runtime.js:222-276', before: before.skulls, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -305,7 +305,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const observed = await watched
     if (observed === undefined) throw new Error(`未確認: completing the structure did not reveal a new ${type}; wither=${JSON.stringify((await snapshot(page)).wither)}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: 'place the final skull', preparation: 'F01 with soul sand and two skulls', owner: 'gameplay.snapshot.wither.withers', route: 'apps/web/tick/post-frame-gameplay.ts:978', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: 'place the final skull', preparation: 'F01 with soul sand and two skulls', owner: 'gameplay.snapshot.wither.withers', route: 'apps/web/tick/post-frame-gameplay.ts:978', before, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -325,7 +325,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     ])
     if (observed === undefined) throw new Error(`未確認: powering the dispenser did not reveal a new ${type}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: 'power TNT dispenser', preparation: 'F01 with TNT item, dispenser and lever', owner: 'gameplay.snapshot.ownerTnt', route: 'apps/web/redstone-container-runtime.ts:688-710,717-718,752-754; apps/web/redstone-dispense.ts:46-53,72-85', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: 'power TNT dispenser', preparation: 'F01 with TNT item, dispenser and lever', owner: 'gameplay.snapshot.ownerTnt', route: 'apps/web/redstone-container-runtime.ts:688-710,717-718,752-754; apps/web/redstone-dispense.ts:46-53,72-85', before, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -352,7 +352,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const observed = await watched
     if (observed === undefined) throw new Error(`未確認: placement did not reveal a new ${type}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: `place ${type}`, preparation: `F01 with ${type} item${type === 'minecart' ? ' and rail' : ''}`, owner: 'gameplay.snapshot.vehicles', route: 'apps/web/tick/post-frame-gameplay.ts:457-493', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: `place ${type}`, preparation: `F01 with ${type} item${type === 'minecart' ? ' and rail' : ''}`, owner: 'gameplay.snapshot.vehicles', route: 'apps/web/tick/post-frame-gameplay.ts:457-493', before, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -377,7 +377,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const observed = await watched
     if (observed === undefined) throw new Error(`未確認: the input did not reveal a new ${type}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: type === 'item' ? 'drop cobblestone' : 'throw eye of ender', preparation: 'F01 with selected item', owner: `gameplay.snapshot.${owner}`, route: type === 'item' ? 'apps/web/tick/post-frame.ts:530,541; apps/web/tick/basic-controls.ts:108' : 'apps/web/player-ui-runtime.ts:1142; apps/web/eye-of-ender-runtime.ts:32', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: type === 'item' ? 'drop cobblestone' : 'throw eye of ender', preparation: 'F01 with selected item', owner: `gameplay.snapshot.${owner}`, route: type === 'item' ? 'apps/web/tick/post-frame.ts:530,541; apps/web/tick/basic-controls.ts:108' : 'apps/web/player-ui-runtime.ts:1142; apps/web/eye-of-ender-runtime.ts:32', before, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -400,7 +400,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const observed = await watched
     if (observed === undefined) throw new Error(`未確認: drawing and releasing a bow did not reveal a new ${type}`)
     await test.info().attach('arrow-spawn.json', {
-      body: JSON.stringify({ kind: type, input: 'draw and release bow', preparation: 'F01 with bow and arrows', owner: 'gameplay.snapshot.projectiles', route: 'apps/web/tick/post-frame.ts:1012; apps/web/projectile-runtime.ts:55', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: 'draw and release bow', preparation: 'F01 with bow and arrows', owner: 'gameplay.snapshot.projectiles', route: 'apps/web/tick/post-frame.ts:1012; apps/web/projectile-runtime.ts:55', before, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -418,7 +418,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const observed = await watchNewOwnerRecord(page, 'ownerProjectiles', prefix, before.map(({ id }) => id))
     if (observed === undefined) throw new Error(`未確認: ${mobProjectile.shooter} did not reveal a new ${type}`)
     await test.info().attach(`${type}-spawn.json`, {
-      body: JSON.stringify({ kind: type, input: `${mobProjectile.shooter} attack`, preparation: `F01 with ${mobProjectile.shooter}`, owner: 'gameplay.snapshot.ownerProjectiles', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:648', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: `${mobProjectile.shooter} attack`, preparation: `F01 with ${mobProjectile.shooter}`, owner: 'gameplay.snapshot.ownerProjectiles', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:648', before, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -441,7 +441,7 @@ const observeEntityRoute = async (page: Page, type: string): Promise<void> => {
     const observed = await watched
     if (observed === undefined) throw new Error(`未確認: killing the cow did not reveal a new ${type}`)
     await test.info().attach('experience-orb-spawn.json', {
-      body: JSON.stringify({ kind: type, input: 'kill cow', preparation: 'F01 with cow and sword', owner: 'gameplay.snapshot.experienceOrbs', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:2577', before, after: observed, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: type, input: 'kill cow', preparation: 'F01 with cow and sword', owner: 'gameplay.snapshot.experienceOrbs', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:2577', before, after: observed, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
     return
@@ -471,7 +471,7 @@ const observeNaturalRoutes = async (page: Page, types: readonly string[]): Promi
   }, { types, ids: before.map(({ id }) => id) })
   for (const entity of observed) {
     await test.info().attach(`${entity.kind}-spawn.json`, {
-      body: JSON.stringify({ kind: entity.kind, input: 'natural spawning at night', preparation: 'F01 overworld at night', owner: 'gameplay.snapshot.entities', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:1839-1881', before, after: entity, kernelVersion: '0.22.0', gameplayVersion: '0.24.0' }, null, 2),
+      body: JSON.stringify({ kind: entity.kind, input: 'natural spawning at night', preparation: 'F01 overworld at night', owner: 'gameplay.snapshot.entities', route: 'mx-gameplay@0.24.0:dist/stages/entities-stage.js:1839-1881', before, after: entity, kernelVersion: '0.25.0', gameplayVersion: '0.30.0' }, null, 2),
       contentType: 'application/json',
     })
   }
