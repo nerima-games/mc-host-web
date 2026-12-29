@@ -45,4 +45,37 @@ describe('T1 observation history', () => {
     expect(snapshot.redstoneOverflow).toBe(true)
     expect(JSON.parse(storage.getItem(T1_SAVE_HISTORY_KEY) ?? 'null').saveOverflow).toBe(true)
   })
+
+  it('links a publication to an exit that joins an automatic save', () => {
+    const history = createT1History(memoryStorage())
+    const automatic = history.startSave('periodic')
+    const exit = history.startSave('exit')
+    const save = new Promise<void>(() => {})
+    history.linkSave(automatic, 'periodic', save)
+    history.linkSave(exit, 'exit', save)
+    history.published()
+    history.endSave(exit, 'exit', true)
+    expect(history.snapshot().saves).toContainEqual({ id: exit, trigger: 'exit', phase: 'published' })
+  })
+
+  it('does not claim publication when an exit save does nothing', async () => {
+    const history = createT1History(memoryStorage())
+    const exit = history.startSave('exit')
+    const save = Promise.resolve()
+    history.linkSave(exit, 'exit', save)
+    await save
+    history.endSave(exit, 'exit', true)
+    expect(history.snapshot().saves).not.toContainEqual({ id: exit, trigger: 'exit', phase: 'published' })
+  })
+
+  it('links an exit that joins after publication but before the shared save settles', () => {
+    const history = createT1History(memoryStorage())
+    const automatic = history.startSave('debounce')
+    const save = new Promise<void>(() => {})
+    history.linkSave(automatic, 'debounce', save)
+    history.published()
+    const exit = history.startSave('exit')
+    history.linkSave(exit, 'exit', save)
+    expect(history.snapshot().saves).toContainEqual({ id: exit, trigger: 'exit', phase: 'published' })
+  })
 })

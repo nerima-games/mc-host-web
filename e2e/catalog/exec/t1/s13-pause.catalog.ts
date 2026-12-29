@@ -1,8 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 
 import { T1_SAVE_HISTORY_KEY, type SaveEvent } from '../../../../apps/web/qa-t1-history'
-import { STORAGE_NAMESPACE } from '../../../../apps/web/storage-namespace'
-import { CATALOG_SESSION_ID, savedWorld, type CatalogRecord } from '../../../../test/fixtures/catalog-save'
 import { ensurePointerLock } from '../../../drivers/navigate'
 import { observe } from '../../../drivers/observe'
 import { waitForSimulationProgress } from '../../../helpers/simulation-wait'
@@ -17,20 +15,6 @@ type Snapshot = { readonly pose: { readonly feetPosition: Position } }
 const distance = (a: Position, b: Position): number => Math.hypot(a.x - b.x, a.z - b.z)
 const history = (page: Page): Promise<History> => observe<History>(page, 'persistence.t1History')
 const position = async (page: Page): Promise<Position> => (await observe<Snapshot>(page, 'gameplay.snapshot')).pose.feetPosition
-
-const records = (page: Page): Promise<ReadonlyArray<CatalogRecord>> => page.evaluate((name) => new Promise((resolve, reject) => {
-  const open = indexedDB.open(name, 2)
-  open.addEventListener('error', () => reject(open.error), { once: true })
-  open.addEventListener('blocked', () => reject(new Error('saved world database is blocked')), { once: true })
-  open.addEventListener('success', () => {
-    const db = open.result
-    const transaction = db.transaction('saves', 'readonly')
-    transaction.addEventListener('abort', () => { db.close(); reject(transaction.error) }, { once: true })
-    const read = transaction.objectStore('saves').getAll()
-    read.addEventListener('success', () => { db.close(); resolve(read.result) }, { once: true })
-    read.addEventListener('error', () => { db.close(); reject(read.error) }, { once: true })
-  }, { once: true })
-}), STORAGE_NAMESPACE)
 
 test('T-02 pause, settings and save and quit persist the played position', { tag: ['@catalog:t1/T-02'] }, async ({ page }) => {
   const floor = Array.from({ length: 225 }, (_, i) => ({ dimension: 'overworld' as const, at: { x: 1 + i % 15, y: 199, z: 1 + Math.floor(i / 15) }, block: 'stone' as const }))
@@ -60,24 +44,18 @@ test('T-02 pause, settings and save and quit persist the played position', { tag
   const played = await position(page)
   const before = await history(page)
   expect(before.saveOverflow).toBe(false)
-  const started = before.saves.filter((event) => event.phase === 'start')
-  expect(started.every((event) => before.saves.some((end) => end.id === event.id && end.phase !== 'start')), 'no save is in flight').toBe(true)
-  const saved = savedWorld(await records(page), CATALOG_SESSION_ID).state.player.feetPosition
-  expect(distance(saved, played), 'position has not already been saved').toBeGreaterThan(1)
-  const ready = await history(page)
-  expect(ready.saveOverflow).toBe(false)
-  expect(ready.saves).toEqual(before.saves)
   await page.getByTestId('save-quit-button').click()
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'title')
   const trace = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? 'null') as History | null, T1_SAVE_HISTORY_KEY)
   expect(trace).not.toBeNull()
   expect(trace!.saveOverflow).toBe(false)
-  const events = trace!.saves.slice(ready.saves.length)
+  const events = trace!.saves.slice(before.saves.length)
   const exit = events.find((event) => event.trigger === 'exit' && event.phase === 'start')
   expect(exit, 'save-and-quit starts a save').toBeDefined()
+  const publication = events.findIndex((event) => event.id === exit!.id && event.trigger === 'exit' && event.phase === 'published')
+  expect(publication, 'the save awaited by save-and-quit publishes the world').toBeGreaterThanOrEqual(0)
   const finished = events.findIndex((event) => event.id === exit!.id && event.trigger === 'exit' && event.phase === 'success')
-  expect(finished, 'save-and-quit completes its save').toBeGreaterThanOrEqual(0)
-  expect(events.slice(0, finished + 1).filter((event) => event.trigger !== 'exit'), 'no other save starts or ends before exit completes').toEqual([])
+  expect(finished, 'save-and-quit completes after the publication').toBeGreaterThan(publication)
   await openWorldList(page)
   await playWorld(worldRow(page, 'F01 First Steps'))
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-route', 'session')

@@ -470,7 +470,7 @@ export type PlayerUiRuntimeContext = {
   readonly scheduleDebounce: (callback: () => void, delayMs: number) => number
   readonly clearDebounce: (timer: number) => void
   readonly saveSession: () => Promise<void>
-  readonly saveHistory?: { readonly startSave: (trigger: import('./qa-t1-history').SaveTrigger) => number; readonly endSave: (id: number, trigger: import('./qa-t1-history').SaveTrigger, success: boolean) => void }
+  readonly saveHistory?: Pick<import('./qa-t1-history').T1History, 'startSave' | 'linkSave' | 'endSave'>
   readonly automaticSave: (flush: () => void) => void
   readonly saveDebounceMs: number
   readonly renderCrosshair: () => void
@@ -2845,7 +2845,9 @@ export const createPlayerUiRuntime = (
     try {
       const targetGeneration = context.getDirtyGeneration()
       do {
-        await context.saveSession()
+        const save = context.saveSession()
+        if (historyId !== undefined) context.saveHistory?.linkSave(historyId, trigger, save)
+        await save
       } while (context.getSavedGeneration() < targetGeneration)
       if (context.getSavedGeneration() >= lastChangeGeneration) {
         context.documentBody.setAttribute('data-session-persistence', 'saved')

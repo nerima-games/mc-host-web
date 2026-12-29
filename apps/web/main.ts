@@ -972,7 +972,7 @@ const bootGame = async (
     journalEnabled: () => storage.kind !== 'memory' && !savingSuspended && !startup.crashed(),
     finishFrame: () => finishBrowserFrame?.(),
     superseded: worldVisit.superseded,
-    onPublished: worldVisit.saved,
+    onPublished: () => { worldVisit.saved(); t1History?.published() },
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
     ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search)) } : {}),
