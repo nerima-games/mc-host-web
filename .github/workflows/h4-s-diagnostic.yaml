@@ -1,0 +1,57 @@
+name: H4-S diagnostic
+
+on:
+  push:
+    branches: [takeokunn-h4-s-rest-diagnostic]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [s15, s07, s17]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e87efe563dcab31c7c4d86760248877b4eefdfc8
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Configure GitHub Packages authentication
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Check Chromium dependencies
+        if: matrix.case == 's15'
+        run: |
+          executable="$(pnpm exec node -e 'process.stdout.write(require("@playwright/test").chromium.executablePath())')"
+          ldd "$executable"
+          if ldd "$executable" | grep -q 'not found'; then exit 1; fi
+      - name: Run selected catalog tests
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          case "$CASE" in
+            s15) pnpm exec playwright test --config playwright.catalog.config.ts e2e/catalog/exec/s15-existing-e2e.catalog.ts --grep 'G-22 the existing browser tests pass on a busy machine' ;;
+            s07) pnpm exec playwright test --config playwright.catalog.config.ts e2e/catalog/exec/s07-seeds-r01.catalog.ts --grep 'R-01 generation, spawn and light' ;;
+            s17) pnpm exec playwright test --config playwright.catalog.config.ts e2e/catalog/exec/s17-sensory.catalog.ts --grep 'sensory 02:|sensory 04:|extra 15:' ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: h4-s-diagnostic-${{ matrix.case }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
