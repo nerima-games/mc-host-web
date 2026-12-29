@@ -169,6 +169,30 @@ describe('chunk streaming', () => {
     }
   })
 
+  it('loads at least four columns and spends the frame budget on additional columns', async () => {
+    const context = chunkContext([])
+    let now = 0
+    const streaming = makeChunkStreaming({
+      streamRadiusChunks: () => 1,
+      activeSeed: 71,
+      loadChunk: (current, coord) => Effect.asVoid(current.chunkStore.load(coord).pipe(Effect.tap(() => Effect.sync(() => { now += 10 })))),
+      canvas: { setAttribute: () => {} },
+      coordinator: await Effect.runPromise(makeWorldCommitCoordinator({
+        world: WorldId('chunk-frame-budget'), owners: gameplayOwnerRegistrations(),
+      })),
+      villagerResidents: new Map(),
+      saveCoordinator: { retainChunk: () => {} },
+      getMarkSessionDirty: () => () => {}, markRedstoneDirty: () => {},
+      getChunksStreamedIn: () => 0, setChunksStreamedIn: () => {},
+      getChunksDropped: () => 0, setChunksDropped: () => {},
+    })
+    const budget = { minimum: 4, budgetMs: 25, now: () => now } as const
+    expect(await Effect.runPromise(streaming.streamAround(context, 0, 0, budget))).toEqual({ done: 7, total: 9 })
+    expect(await Effect.runPromise(streaming.streamAround(context, 0, 0, budget))).toEqual({ done: 9, total: 9 })
+    const noBudget = chunkContext([])
+    expect(await Effect.runPromise(streaming.streamAround(noBudget, 0, 0, { ...budget, budgetMs: 0 }))).toEqual({ done: 4, total: 9 })
+  })
+
   it('counts and notifies partial publication once when a later chunk fails and is retried', async () => {
     const owner = await Effect.runPromise(makeWorldCommitCoordinator({
       world: WorldId('chunk-streaming-partial-retry'),

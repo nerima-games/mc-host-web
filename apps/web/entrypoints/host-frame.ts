@@ -181,8 +181,13 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         yield* context.drainChunkRenderFaults()
         const { overlays, streamAround } = context.h5c.services
         const arrival = overlays.travel.pending()
+        const streamBudget = {
+          minimum: TRAVEL_CHUNKS_PER_FRAME,
+          budgetMs: Math.max(0, timing.raw * 250),
+          now: () => Number(context.readNow()) * 1000,
+        } as const
         if (arrival !== undefined && !overlays.ending.isOpen()) {
-          const load = streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, TRAVEL_CHUNKS_PER_FRAME)
+          const load = streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, streamBudget)
           const { departure } = arrival
           const loaded = departure === undefined
             ? Option.some(yield* load)
@@ -196,7 +201,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
           if (Option.isSome(loaded)) overlays.travel.progress(loaded.value.done, loaded.value.total)
         } else if (arrival === undefined && !overlays.ending.isOpen()) {
           const { feetPosition } = yield* context.h5a.playerApi.pose
-          yield* streamAround(context.h5a.currentChunkContext(), feetPosition.x, feetPosition.z, TRAVEL_CHUNKS_PER_FRAME)
+          yield* streamAround(context.h5a.currentChunkContext(), feetPosition.x, feetPosition.z, streamBudget)
         }
         yield* runFramePresentation(
           { ...context.h5c, updateDebugOverlay: context.updateDebugOverlay },

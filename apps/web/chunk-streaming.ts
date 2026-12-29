@@ -81,12 +81,18 @@ export type ChunkStreamingProgress = {
   readonly total: number
 }
 
+export type ChunkStreamingBudget = {
+  readonly minimum: 4
+  readonly budgetMs: number
+  readonly now: () => number
+}
+
 export type ChunkStreamingRuntime = {
   readonly streamAround: (
     context: ChunkStreamingContext,
     x: number,
     z: number,
-    loadLimit?: number,
+    loadLimit?: number | ChunkStreamingBudget,
     loadRadius?: number,
   ) => Effect.Effect<ChunkStreamingProgress, ChunkStreamingFailure>
   readonly retainDimensionResidents: (context: ChunkStreamingContext) => Effect.Effect<void>
@@ -126,12 +132,13 @@ export const makeChunkStreaming = (
     context: ChunkStreamingContext,
     x: number,
     z: number,
-    loadLimit = Number.POSITIVE_INFINITY,
+    loadLimit: number | ChunkStreamingBudget = Number.POSITIVE_INFINITY,
     loadRadius = Number.POSITIVE_INFINITY,
   ): Effect.Effect<ChunkStreamingProgress, ChunkStreamingFailure> =>
     Effect.suspend(() => {
       let streamed = 0
       let dropped = 0
+      let budgetStarted: number | undefined
       return Effect.gen(function* () {
         const radius = dependencies.streamRadiusChunks()
         const wanted = desiredChunksAround(radius, x, z)
@@ -147,7 +154,11 @@ export const makeChunkStreaming = (
             return chunkCoord(ChunkAxis(Number(cx)), ChunkAxis(Number(cz)))
           })
 
-        for (const chunk of loadable.slice(0, loadLimit)) {
+        const candidates = typeof loadLimit === 'number' ? loadable.slice(0, loadLimit) : loadable
+        for (const chunk of candidates) {
+          if (typeof loadLimit !== 'number' && budgetStarted !== undefined && loadLimit.now() - budgetStarted >= loadLimit.budgetMs) {
+            break
+          }
           yield* dependencies.loadChunk(context, chunkCoord(chunk.cx, chunk.cz))
           let discovered = false
           if (context.dimension === 'overworld') {
@@ -209,6 +220,7 @@ export const makeChunkStreaming = (
           context.streamLoaded.add(chunkKeyOf(chunk))
           streamed += 1
           if (discovered) dependencies.getMarkSessionDirty()()
+          if (typeof loadLimit !== 'number' && streamed === loadLimit.minimum) budgetStarted = loadLimit.now()
         }
         for (const chunk of removed) {
           const snapshot = yield* context.worldgenChunkStore.snapshot(chunkCoord(chunk.cx, chunk.cz))
