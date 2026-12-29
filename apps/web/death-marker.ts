@@ -11,6 +11,20 @@ export type DeathSite = {
   readonly dropIds: ReadonlySet<string>
 }
 
+export const followDeathDropMerges = (
+  site: DeathSite | undefined,
+  merges: ReadonlyArray<Readonly<{ sourceId: string; targetId: string; sourceRemaining: boolean }>>,
+): DeathSite | undefined => {
+  if (site === undefined || merges.length === 0) return site
+  const dropIds = new Set(site.dropIds)
+  for (const merge of merges) {
+    if (!dropIds.has(merge.sourceId)) continue
+    if (!merge.sourceRemaining) dropIds.delete(merge.sourceId)
+    dropIds.add(merge.targetId)
+  }
+  return { ...site, dropIds }
+}
+
 const decodeDistance = Schema.decodeUnknownSync(ScreenNumberSchema)
 
 /**
