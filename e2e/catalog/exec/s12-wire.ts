@@ -189,20 +189,30 @@ const stopServer = (child: ChildProcess): Promise<void> => {
 /** The part of a saved server world a test sets; the server fills in the rest. */
 export type ServerState = Readonly<Record<string, unknown>>
 
-/** Writes the save the server starts from. A player with saved state resumes only when registered. */
-const writeState = async (stateFile: string, state: ServerState, players: readonly string[]): Promise<void> => {
-  await writeFile(stateFile, JSON.stringify({ format: 3, worldId: WORLD, seed: 0, state: { revision: 0, blocks: [], ...state } }))
-  await writeFile(`${stateFile}.auth.json`, JSON.stringify({
+/** Writes the save the server starts from. */
+const writeState = (stateFile: string, state: ServerState): Promise<void> =>
+  writeFile(stateFile, JSON.stringify({ format: 3, worldId: WORLD, seed: 0, state: { revision: 0, blocks: [], ...state } }))
+
+/** Makes the players known to the server before it starts. */
+const register = (stateFile: string, players: readonly string[]): Promise<void> =>
+  writeFile(`${stateFile}.auth.json`, JSON.stringify({
     format: 2,
     players: Object.fromEntries(players.map((player) => [player, { current: '0'.repeat(64) }])),
   }))
-}
 
-/** Runs `run` against a fresh server, started from `state` when given, so that nothing sees the state another left. */
-export const withServer = async (run: (server: { readonly url: string }) => Promise<void>, state?: ServerState): Promise<void> => {
+/**
+ * Runs `run` against a fresh server, started from `state` when given, so that nothing sees the state another left.
+ * The server lets 30 unknown names in per minute, and a player with saved state only when registered.
+ */
+export const withServer = async (
+  run: (server: { readonly url: string }) => Promise<void>,
+  state?: ServerState,
+  registered: readonly string[] = state === undefined ? [] : ['alice', 'bob'],
+): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'mc-s12-'))
   const stateFile = join(directory, 'state.json')
-  if (state !== undefined) await writeState(stateFile, state, ['alice', 'bob'])
+  if (state !== undefined) await writeState(stateFile, state)
+  if (registered.length > 0) await register(stateFile, registered)
   const server = await startServer(stateFile)
   try {
     await run({ url: server.url })
@@ -216,7 +226,11 @@ export const withServer = async (run: (server: { readonly url: string }) => Prom
 }
 
 /** Two players on a server of their own. */
-export const onStage = (run: (stage: Stage) => Promise<void>, state?: ServerState): Promise<void> => withServer(async ({ url }) => {
+export const onStage = (
+  run: (stage: Stage) => Promise<void>,
+  state?: ServerState,
+  registered?: readonly string[],
+): Promise<void> => withServer(async ({ url }) => {
   const clients: Client[] = []
   try {
     const join = async (player: string): Promise<Client> => {
@@ -231,4 +245,4 @@ export const onStage = (run: (stage: Stage) => Promise<void>, state?: ServerStat
   } finally {
     for (const client of clients) client.close()
   }
-}, state)
+}, state, registered)
