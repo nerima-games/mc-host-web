@@ -56,6 +56,34 @@ for (const [name, expression] of [
 ]) {
   replaceOnce('apps/web/entrypoints/host-frame.ts', `yield* ${expression}`, `yield* probeStage('${name}', ${expression})`)
 }
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  '        const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)',
+  `        const probeInputStarted = performance.now()
+        const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
+        performance.measure('probe:tick-stage:frame-input', { start: probeInputStarted, end: performance.now() })`)
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  `yield* runCaveAmbience({
+          h5a: context.h5a,
+          audio: context.h5b.audio,
+          random: Math.random,
+          remainingSecs: context.caveAmbienceRemainingSecs,
+        }, frame.dead)`,
+  `yield* probeStage('cave-ambience', runCaveAmbience({
+          h5a: context.h5a,
+          audio: context.h5b.audio,
+          random: Math.random,
+          remainingSecs: context.caveAmbienceRemainingSecs,
+        }, frame.dead))`)
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  '        recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,',
+  `        const probePlateStarted = performance.now()
+        recordPressurePlateSample(context.h5c.services.pressurePlateObservation, Number(tick), postFrame.dimensionAfterFrame,`)
+replaceOnce('apps/web/entrypoints/host-frame.ts',
+  `          })
+        return 'continue' as const`,
+  `          })
+        performance.measure('probe:tick-stage:pressure-plate', { start: probePlateStarted, end: performance.now() })
+        return 'continue' as const`)
 replaceOnce('apps/web/entrypoints/host-render.ts',
   '  attachChunkStoreRenderer,',
   '  attachChunkStoreRenderer,\n  attachWorldRenderer,\n  blockNameFromKernel,\n  makeChunkStoreMesher,\n  quadTileForLookup,')
