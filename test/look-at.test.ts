@@ -165,7 +165,12 @@ test('logs requested and observed movement for each correction', async () => {
 
 test('the pointer-lock movement getter supplies a nonzero requested correction to an earlier listener', async () => {
   class SyntheticMouseEvent {
-    constructor(private readonly rawX: number, private readonly rawY: number) {}
+    private readonly rawX: number
+    private readonly rawY: number
+    constructor(rawX: number, rawY: number) {
+      this.rawX = rawX
+      this.rawY = rawY
+    }
     get rawMovementX(): number { return this.rawX }
     get movementX(): number { return this.rawX }
     get movementY(): number { return this.rawY }
