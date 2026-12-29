@@ -71,6 +71,8 @@ const settledPose = async (page: Page, tracker: JSHandle<MouseTracker>): Promise
 export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<void> => {
   let x = 640
   let y = 360
+  let pointerX = 640
+  let pointerY = 360
   const events = await page.evaluateHandle(() => {
     const movement = new WeakMap<MouseEvent, { x: number; y: number }>()
     const nativeX = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'movementX')!
@@ -119,7 +121,7 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
   let expected = 0
   const history: unknown[] = []
   const move = async (nextX: number, nextY: number, steps: number): Promise<void> => {
-    const movement = { x: nextX - x, y: nextY - y, steps, index: 0 }
+    const movement = { x: nextX - pointerX, y: nextY - pointerY, steps, index: 0 }
     await events.evaluate(async (tracker) => {
       const transport = window.__NERIMA_GAMES_QA__
       if (transport === undefined) throw new Error('missing QA transport')
@@ -137,6 +139,8 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
     await events.evaluate((tracker, plan) => { tracker.requestedMovement = plan }, movement)
     try {
       await page.mouse.move(nextX, nextY, { steps })
+      pointerX = nextX
+      pointerY = nextY
       expected += steps
       // Chromium emits mousemove for zero-distance moves; otherwise this wait fails closed.
       const arrived = await page.waitForFunction(({ tracker, count }) => {

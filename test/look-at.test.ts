@@ -157,8 +157,61 @@ test('logs requested and observed movement for each correction', async () => {
       value: { pose: { yawRadians: 0 } },
     })
     const look = correction.observed.look as { value: { pose: { pitchRadians: number } } }
-    expect(look.value.pose.pitchRadians).toBeCloseTo(0, 5)
+    expect(look.value.pose.pitchRadians).toBeCloseTo(-1.5, 5)
   } finally {
     log.mockRestore()
   }
+})
+
+test('the pointer-lock movement getter supplies a nonzero requested correction to an earlier listener', async () => {
+  class SyntheticMouseEvent {
+    constructor(private readonly rawX: number, private readonly rawY: number) {}
+    get rawMovementX(): number { return this.rawX }
+    get movementX(): number { return this.rawX }
+    get movementY(): number { return this.rawY }
+  }
+  const listeners = new Set<(event: SyntheticMouseEvent) => void>()
+  let applicationMovementX = 0
+  let nativeMovementX = 0
+  const fakeWindow = {
+    __NERIMA_GAMES_QA__: { dispatch: async () => ({ _tag: 'Success', value: { pose: { yawRadians: 0, pitchRadians: 0 }, processedFrames: 1, appliedMovementX: 0, appliedMovementY: 0 } }) },
+    addEventListener: (_name: string, listener: (event: SyntheticMouseEvent) => void) => { listeners.add(listener) },
+    removeEventListener: (_name: string, listener: (event: SyntheticMouseEvent) => void) => { listeners.delete(listener) },
+  }
+  listeners.add((event) => { applicationMovementX += event.movementX })
+  vi.stubGlobal('MouseEvent', SyntheticMouseEvent)
+  vi.stubGlobal('document', { pointerLockElement: { id: 'game-canvas' } })
+  vi.stubGlobal('window', fakeWindow)
+  let x = 640
+  let y = 360
+  const page = {
+    evaluateHandle: async (initialize: () => unknown) => {
+      const value = initialize() as { count: number }
+      return { value, evaluate: async (fn: (state: unknown, argument?: unknown) => unknown, argument?: unknown) => await fn(value, argument), dispose: async () => {} }
+    },
+    mouse: { move: async (nextX: number, nextY: number, options: { steps: number }) => {
+      const dx = nextX - x
+      const dy = nextY - y
+      for (let step = 0; step < options.steps; step += 1) {
+        const event = new SyntheticMouseEvent(0, 0)
+        nativeMovementX += event.rawMovementX
+        for (const listener of listeners) listener(event)
+      }
+      x = nextX
+      y = nextY
+      expect(dx).toBeLessThan(-600)
+      expect(dy).toBe(0)
+    } },
+    waitForFunction: async (predicate: (argument: never) => unknown, argument: unknown) => {
+      if (typeof argument === 'object' && argument !== null && 'tracker' in argument) {
+        const call = argument as { tracker: { value: unknown }; count: number }
+        expect(predicate({ ...call, tracker: call.tracker.value } as never)).toBe(true)
+        return { dispose: async () => {} }
+      }
+      throw new Error('stop after the pointer-lock getter probe')
+    },
+  } as unknown as Page
+  await expect(lookAt(page, Math.PI / 2, 0)).rejects.toThrow('stop after the pointer-lock getter probe')
+  expect(nativeMovementX).toBe(0)
+  expect(applicationMovementX).toBeLessThan(-600)
 })
