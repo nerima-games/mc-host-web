@@ -3,6 +3,7 @@ import { type MutableState } from './mutable-state'
 import { encodeAutopilotObservation } from './autopilot-observation-wire'
 import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
 import { beginPressurePlateObservation } from './pressure-plate-observation'
+import { experienceOrbs } from './experience-orbs'
 import { enchantedItemOf, withSlotEnchantments } from './enchanted-item-state'
 import { containerMetadataKey, equipmentMetadataKey } from './item-metadata-store'
 /**
@@ -100,6 +101,10 @@ import {
   ReplicatedPlayerPoseSchema,
   FoodSaturation,
   HungerPoints,
+  PROJECTILE_REPLICATED_OWNER_ID,
+  ProjectileServiceSnapshotSchema,
+  TNT_REPLICATED_OWNER_ID,
+  TntServiceSnapshotSchema,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -875,9 +880,15 @@ export const makeQaSurface = (
     {
       namespace: 'gameplay',
       observe: {
-        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => view === null ? Effect.sync(gameplaySnapshot) : Effect.gen(function* () {
-          const movement = lifecycle.getAppliedMovement()
-          return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => Effect.gen(function* () {
+          if (view === 'look') {
+            const movement = lifecycle.getAppliedMovement()
+            return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+          }
+          const ownerProjectiles = yield* commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema)
+          const ownerTnt = yield* commit.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema)
+          const orbs = yield* experienceOrbs(commit.coordinator)
+          return { ...gameplaySnapshot(), ownerProjectiles: ownerProjectiles.state.projectiles, ownerTnt: ownerTnt.state.tnts, experienceOrbs: orbs, vehicles: vehicleList() }
         })),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           const dimension = yield* playerApi.dimension
