@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test'
 
 import { ensurePointerLock, lookAtPoint } from '../../../drivers/navigate'
+import { observe } from '../../../drivers/observe'
 import { test } from '../../cases/measured'
 import { openScene } from '../save-fixture'
 import { waitForWorld } from '../sky-scene'
@@ -19,6 +20,23 @@ test('G-01 four planks make a crafting table in the inventory grid', { tag: ['@c
   await expect(output).toHaveAttribute('aria-label', /: 工作台、1 個$/)
   await output.click()
   await expect(inventory.locator('[data-mx-ui="inventory-status"]')).toContainText('Crafted 1 工作台')
+})
+
+test('G-05 shift clicking the output crafts every available recipe', { tag: ['@catalog:t1/G-05'] }, async ({ page }) => {
+  await openScene(page, 'F01', { slots: [{ item: 'oak_log', count: 3 }] })
+  await page.keyboard.press('KeyE')
+  const inventory = page.locator('#inventory-root')
+  await expect(inventory).toBeVisible()
+  await inventory.locator('[data-region="hotbar"] [data-slot-index="0"]').click()
+  await inventory.locator('[data-region="crafting-grid"] [data-slot-index="0"]').click()
+  const output = inventory.locator('[data-mx-ui="crafting-output"]')
+  await expect(output).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
+  await output.click({ modifiers: ['Shift'] })
+  await expect.poll(async () => {
+    const snapshot = await observe<{ readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> } }>(page, 'gameplay.snapshot')
+    return snapshot.inventory.slots.reduce((sum, slot) => sum + (slot?.item === 'oak_planks' ? slot.count : 0), 0)
+  }).toBe(12)
+  await expect(inventory.locator('[data-region="crafting-grid"] [data-slot-index="0"]')).toHaveAttribute('aria-label', /空き/)
 })
 
 test('G-02 a crafting table makes a wooden pickaxe in its 3x3 grid', { tag: ['@catalog:t1/G-02'] }, async ({ page }) => {
