@@ -26,7 +26,7 @@ const hotbar = (slotIndex: number): StorageLocation => ({ _tag: 'Inventory', slo
 const main = (index: number): StorageLocation => ({ _tag: 'Inventory', slotIndex: 9 + index })
 const worn = (slot: 'head' | 'chest' | 'legs' | 'feet' | 'offhand'): StorageLocation => ({ _tag: 'Equipment', slot })
 
-const openScreen = async (mode: 'player' | 'chest' | 'anvil' | 'enchanting', kind: 'chest' | 'shulker_box' = 'chest') => {
+const openScreen = async (mode: 'player' | 'craftingTable' | 'chest' | 'anvil' | 'enchanting', kind: 'chest' | 'shulker_box' = 'chest') => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
     world: WorldId('slot-controls-test'),
     owners: gameplayOwnerRegistrations(),
@@ -208,6 +208,155 @@ describe('workstation input ownership', () => {
     expect(screen.harness.runtime.snapshotWorkstationItems()).toMatchObject([{ name: 'Tool', stack: { item: 'iron_pickaxe' } }])
     expect(screen.carried()).toEqual(['iron_pickaxe', 1])
     expect(screen.harness.context.restoreVitalsAtExperience).toHaveBeenCalledOnce()
+  })
+})
+
+describe('right-click in crafting grids', () => {
+  it('returns the named input and carried stack on switching screens', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 4, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.right(screen.harness.makeSlot('crafting-grid', 0))
+    expect(screen.harness.runtime.snapshotWorkstationItems()?.map(({ stack, name }) => [stack.count, name])).toEqual([[1, 'Soil'], [3, 'Soil']])
+    screen.harness.runtime.setInventoryOpen(true, 'craftingTable')
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 4, 'Soil'])
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
+  })
+
+  it('saves the grid and hand and keeps both in overflow on a full inventory', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 2, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.right(screen.harness.makeSlot('crafting-grid', 0))
+    const saved = screen.harness.runtime.snapshotWorkstationItems()
+    expect(saved?.map(({ stack, name }) => [stack.count, name])).toEqual([[1, 'Soil'], [1, 'Soil']])
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) screen.put({ _tag: 'Inventory', slotIndex }, 'stone', 64)
+    screen.harness.runtime.setInventoryOpen(false)
+    expect(screen.harness.runtime.takeOverflow().map(({ stack, name }) => [stack.count, name])).toEqual([[1, 'Soil'], [1, 'Soil']])
+
+    const restored = await openScreen('player')
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) restored.put({ _tag: 'Inventory', slotIndex }, 'stone', 64)
+    expect(restored.harness.runtime.restoreWorkstationItems(saved)).toBe(true)
+    expect(restored.harness.runtime.takeOverflow().map(({ stack, name }) => [stack.count, name])).toEqual([[1, 'Soil'], [1, 'Soil']])
+  })
+
+  it('uses grid materials and leaves matching inventory materials untouched', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'oak_planks', 4)
+    screen.put(hotbar(1), 'oak_planks', 4)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.right(screen.harness.makeSlot('crafting-grid', 0))
+    screen.right(screen.harness.makeSlot('crafting-grid', 0))
+    screen.left(screen.harness.makeSlot('crafting-grid', 2))
+    screen.left(screen.harness.makeCraftingOutput())
+    expect(screen.at(hotbar(0))).toEqual(['stick', 4, undefined])
+    expect(screen.at(hotbar(1))).toEqual(['oak_planks', 4, undefined])
+    expect(screen.harness.runtime.inventoryInteraction.state().grid.cells[0]?.count).toBe(1)
+    expect(screen.harness.runtime.inventoryInteraction.state().grid.cells[2]?.count).toBe(1)
+    expect(screen.harness.runtime.inventoryInteraction.state().status?._tag).toBe('Crafted')
+  })
+
+  it('drags a crafting stack to another cell and returns leftovers to its source', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 4, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    const first = screen.harness.makeSlot('crafting-grid', 0)
+    screen.left(first)
+    screen.harness.runtime.dispatchInventoryAction({
+      kind: 'drag',
+      source: { kind: 'slot', region: 'crafting-grid', index: 0 },
+      target: { kind: 'slot', region: 'crafting-grid', index: 1 },
+    })
+    expect(screen.harness.runtime.inventoryInteraction.state().grid.cells[0]).toBeUndefined()
+    expect(screen.harness.runtime.inventoryInteraction.state().grid.cells[1]?.count).toBe(4)
+    screen.harness.runtime.setInventoryOpen(false)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 4, 'Soil'])
+  })
+
+  it('keeps the grid unchanged when the output cannot fit', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'oak_planks', 4)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.right(screen.harness.makeSlot('crafting-grid', 0))
+    screen.right(screen.harness.makeSlot('crafting-grid', 0))
+    screen.left(screen.harness.makeSlot('crafting-grid', 2))
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) screen.put({ _tag: 'Inventory', slotIndex }, 'dirt', 64)
+    const before = Effect.runSync(screen.inventory.storageSnapshot)
+    screen.left(screen.harness.makeCraftingOutput())
+    expect(Effect.runSync(screen.inventory.storageSnapshot)).toEqual(before)
+    expect(screen.harness.runtime.inventoryInteraction.state().grid.cells[0]?.count).toBe(2)
+    expect(screen.harness.runtime.inventoryInteraction.state().grid.cells[2]?.count).toBe(2)
+    expect(screen.harness.runtime.inventoryInteraction.state().status?._tag).toBe('NoRoom')
+  })
+
+  it('does not reserve the same multiplayer cell twice on right click', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'oak_planks', 4)
+    screen.harness.state.multiplayer = true
+    const before = Effect.runSync(screen.inventory.storageSnapshot)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    const cell = screen.harness.makeSlot('crafting-grid', 0)
+    screen.right(cell)
+    expect(screen.harness.state.multiplayerInventorySelection?.remaining).toBe(3)
+    screen.right(cell)
+    expect(screen.harness.state.multiplayerInventorySelection?.remaining).toBe(3)
+    expect(Effect.runSync(screen.inventory.storageSnapshot)).toEqual(before)
+  })
+
+  it('conserves named stacks across a deterministic sequence of clicks and screen changes', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 16, 'Soil')
+    screen.put(hotbar(1), 'iron_pickaxe', 1, 'Tool')
+    let seed = 917
+    for (let step = 0; step < 60; step += 1) {
+      seed = (seed * 16807) % 2147483647
+      const index = seed % 6
+      if (index === 5) screen.harness.runtime.setInventoryOpen(true, screen.harness.state.inventoryMode === 'player' ? 'craftingTable' : 'player')
+      else {
+        const slot = index < 2 ? screen.harness.makeSlot('hotbar', index) : screen.harness.makeSlot('crafting-grid', index - 2)
+        if (seed % 2 === 0) screen.left(slot)
+        else screen.right(slot)
+      }
+      const stored = Effect.runSync(screen.inventory.storageSnapshot).inventory.slots
+      const held = screen.harness.runtime.snapshotWorkstationItems() ?? []
+      expect(stored.filter((stack) => stack?.item === 'dirt').reduce((sum, stack) => sum + (stack?.count ?? 0), 0)
+        + held.filter(({ stack }) => stack.item === 'dirt').reduce((sum, { stack }) => sum + stack.count, 0)).toBe(16)
+      expect(stored.filter((stack) => stack?.item === 'iron_pickaxe').length
+        + held.filter(({ stack }) => stack.item === 'iron_pickaxe').length).toBe(1)
+    }
+    screen.harness.runtime.setInventoryOpen(false)
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
+    const slots = Effect.runSync(screen.inventory.storageSnapshot).inventory.slots
+    slots.forEach((stack, index) => {
+      if (stack?.item === 'dirt') expect(screen.names.get(String(index))).toBe('Soil')
+      if (stack?.item === 'iron_pickaxe') expect(screen.names.get(String(index))).toBe('Tool')
+    })
+  })
+
+  it.each(['player', 'craftingTable'] as const)('places one item at a time and picks up half with an empty hand in %s', async (mode) => {
+    const screen = await openScreen(mode)
+    screen.put(hotbar(0), 'oak_planks', 4)
+    const source = screen.harness.makeSlot('hotbar', 0)
+    const first = screen.harness.makeSlot('crafting-grid', 0)
+    const second = screen.harness.makeSlot('crafting-grid', 1)
+    const state = () => screen.harness.runtime.inventoryInteraction.state()
+
+    screen.left(source)
+    screen.right(first)
+    expect(state().grid.cells[0]).toMatchObject({ item: 'oak_planks', count: 1 })
+    expect(screen.carried()).toEqual(['oak_planks', 3])
+    screen.right(first)
+    expect(state().grid.cells[0]).toMatchObject({ item: 'oak_planks', count: 2 })
+    expect(screen.carried()).toEqual(['oak_planks', 2])
+    screen.right(second)
+    expect(state().grid.cells[1]).toMatchObject({ item: 'oak_planks', count: 1 })
+    expect(screen.carried()).toEqual(['oak_planks', 1])
+
+    screen.left(source)
+    expect(screen.carried()).toBeUndefined()
+    screen.right(first)
+    expect(state().grid.cells[0]).toMatchObject({ item: 'oak_planks', count: 1 })
+    expect(screen.carried()).toEqual(['oak_planks', 1])
   })
 })
 
