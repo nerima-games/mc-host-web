@@ -164,7 +164,7 @@ test('jumping, sprinting, and mining each spend hunger exhaustion', { tag: ['@le
 
 test('dying after sleeping in a bed respawns beside that bed', { tag: ['@ledger:survival/death-respawn'] }, async ({ page }) => {
   await startRunningGame(page, 'bed-respawn-e2e')
-  const initialSpawn = (await callQa<GameplaySnapshot>(page, 'gameplay.respawn')).pose.feetPosition
+  const initialSpawn = (await snapshot(page)).pose.feetPosition
 
   const bed = (await callQa<GameplaySnapshot>(page, 'gameplay.setPose', BED_BLOCK_ID)).target
   expect(bed.block).toBe(BED_BLOCK_ID)

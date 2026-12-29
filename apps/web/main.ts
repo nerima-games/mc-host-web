@@ -1667,6 +1667,7 @@ const bootGame = async (
     getPlayerDimension: () => playerApi.dimension,
     restorePlayerForDimension: (pose, dimension) => playerApi.restore(pose, dimension),
     respawnFeetPosition: () => respawnFeetPosition({
+      random: Math.random,
       respawnLocation: hostSleep.respawnLocation,
       getDimension: getOrCreateDimensionChunkContext,
       initialSpawnPose,
@@ -1919,6 +1920,7 @@ const bootGame = async (
   installInventoryListeners()
 
   const respawnPlayer = createHostRespawn({
+    random: Math.random,
     resetPrimaryAttackGesture,
     resetBowUse,
     projectile: hostProjectile.projectileRuntimeState,
@@ -2142,6 +2144,12 @@ const bootGame = async (
       portalLandingSearchBlocks: PORTAL_LANDING_SEARCH_BLOCKS,
       canvas,
       respawnPlayer,
+      restoreAtInitialSpawn: () => {
+        if (currentChunkContext.dimension === initialSpawnDimension) {
+          Effect.runSync(streamAround(currentChunkContext, initialSpawnPose.feetPosition.x, initialSpawnPose.feetPosition.z))
+        }
+        Effect.runSync(playerApi.restore(initialSpawnPose, initialSpawnDimension))
+      },
       resetSimState,
       alignActiveDimension,
       markSessionDirty: () => markSessionDirty(),

@@ -89,6 +89,7 @@ const makeRespawn = (bedBlock: BlockId) => {
     player: { restore },
     initialSpawnPose: { feetPosition: WORLD_SPAWN },
     initialSpawnDimension: 'overworld',
+    random: () => 0,
     getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }),
     playerId: () => 'local',
     isMultiplayer: () => false,
@@ -175,6 +176,67 @@ const bedInStone = async (rooms: ReadonlyArray<Room>, harmful: ReadonlyArray<rea
 }
 
 describe('host respawn state', () => {
+  it('chooses a dry surface within the world spawn square for both return paths', () => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.y === 63 ? 'stone' : 'air'),
+    })
+    const context = { ...host.context, random: () => 0, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -9.5 })
+    createHostRespawn(context)()
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith({ feetPosition: { x: -9.5, y: 64, z: -9.5 } }, 'overworld')
+  })
+
+  it.each(['water', 'hole', 'slab'] as const)('skips a column containing %s', (obstacle) => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.x === -10 && cell.z === -10
+        ? obstacle === 'water' && cell.y === 64 ? 'water' : obstacle === 'slab' && cell.y === 64 ? 'stone_slab' : obstacle === 'slab' && cell.y === 63 ? 'stone' : 'air'
+        : cell.y === 63 ? 'stone' : 'air'),
+    })
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
+  })
+
+  it('can select the opposite edge of the spawn square', () => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({ _tag: 'Block' as const, block: blockId(cell.y === 63 ? 'stone' : 'air') })
+    const context = { ...host.context, random: () => 440 / 441, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: 10.5, y: 64, z: 10.5 })
+  })
+
+  it('borrows each candidate chunk once and unloads it after searching', () => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const loaded = new Set<string>()
+    const key = ({ cx, cz }: { cx: number; cz: number }) => `${String(cx)},${String(cz)}`
+    const load = vi.fn((coord: { cx: number; cz: number }) => Effect.sync(() => { loaded.add(key(coord)) }))
+    const unload = vi.fn((coord: { cx: number; cz: number }) => Effect.sync(() => { loaded.delete(key(coord)) }))
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.x === -10 && cell.z === -10 && cell.y === 64 ? 'water' : cell.y === 63 ? 'stone' : 'air'),
+    })
+    const chunkStore = { getBlock, load, unload, isLoaded: (coord: { cx: number; cz: number }) => Effect.succeed(loaded.has(key(coord))) }
+    const context = { ...host.context, getDimension: () => ({ chunkStore }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
+    expect(load).toHaveBeenCalledOnce()
+    expect(unload).toHaveBeenCalledOnce()
+    expect(loaded.size).toBe(0)
+  })
+
+  it('falls back to the original world spawn when no column has a floor', () => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = () => Effect.succeed({ _tag: 'Block' as const, block: blockId('air') })
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual(WORLD_SPAWN)
+  })
+
   it.each([
     { name: 'a ceiling two blocks above the floor', rooms: [{ x: [3, 5], y: [64, 65], z: [7, 9] }], stands: { x: 5.5, y: 64, z: 8.5 } },
     { name: 'a floor one block below the bed', rooms: [{ x: [5, 5], y: [63, 64], z: [8, 8] }], stands: { x: 5.5, y: 63, z: 8.5 } },
@@ -197,29 +259,30 @@ describe('host respawn state', () => {
     name: string; rooms: ReadonlyArray<Room>; harmful?: Parameters<typeof bedInStone>[1]; stands: Cell | null
   }>>)('with $name, respawns and returns from the End clear of the stone around the bed', async ({ rooms, harmful, stands }) => {
     const host = await bedInStone(rooms, harmful)
-    const expected = stands ?? WORLD_SPAWN
+    const context = { ...host.context, random: () => 246 / 441 }
+    const expected = stands ?? { x: 1.5, y: 71, z: 5.5 }
 
-    expect(Result.getOrThrow(respawnFeetPosition(host.context))).toEqual(expected)
-    createHostRespawn(host.context)()
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual(expected)
+    createHostRespawn(context)()
 
     expect(host.restore).toHaveBeenCalledExactlyOnceWith({ feetPosition: expected }, 'overworld')
     expect(host.sleep.respawnLocation.get()).toEqual(stands === null ? null : host.bed)
-    if (stands !== null) expect(suffocationAt(host.chunkStore, stands)).toEqual([])
+    expect(suffocationAt(host.chunkStore, expected)).toEqual([])
   })
 
   it.each([
-    { name: 'open air', rooms: [], spawn: { x: 4.3, y: 71, z: 8.6 }, stands: { x: 4.3, y: 71, z: 8.6 } },
+    { name: 'open air', rooms: [], spawn: { x: 4.3, y: 71, z: 8.6 }, stands: { x: 4.5, y: 71, z: 8.5 } },
     { name: 'solid ground, below the surface', rooms: [], spawn: { x: 2.3, y: 67, z: 6.6 }, stands: { x: 2.5, y: 71, z: 6.5 } },
     { name: 'a gap one block high, above a room', rooms: [
       { x: [2, 2], y: [66, 66], z: [6, 6] }, { x: [2, 2], y: [62, 63], z: [6, 6] },
-    ], spawn: { x: 2.5, y: 66, z: 6.5 }, stands: { x: 2.5, y: 62, z: 6.5 } },
+    ], spawn: { x: 2.5, y: 66, z: 6.5 }, stands: { x: 2.5, y: 71, z: 6.5 } },
     {
       name: 'solid ground, above a room with lava on its floor', rooms: [{ x: [2, 2], y: [62, 64], z: [6, 6] }],
       harmful: [[2, 62, 6, 'lava']], spawn: { x: 2.5, y: 66, z: 6.5 }, stands: { x: 2.5, y: 71, z: 6.5 },
     },
     {
       name: 'solid ground, under lava one block wide', rooms: [],
-      harmful: [[2, 71, 6, 'lava']], spawn: { x: 2.3, y: 67, z: 6.6 }, stands: { x: 3.5, y: 71, z: 6.5 },
+      harmful: [[2, 71, 6, 'lava']], spawn: { x: 2.3, y: 67, z: 6.6 }, stands: { x: 2.5, y: 71, z: 7.5 },
     },
     {
       name: 'solid ground without caves, under lava on every side', rooms: [],
@@ -227,7 +290,7 @@ describe('host respawn state', () => {
         [x, 71, z, 'lava'] as const,
         ...Array.from({ length: 50 }, (_, y) => [x, y, z, 'stone'] as const),
       ])),
-      spawn: { x: 2.3, y: 67, z: 6.6 }, stands: { x: 2.5, y: 71, z: 6.5 },
+      spawn: { x: 2.3, y: 67, z: 6.6 }, stands: { x: 2.5, y: 71, z: 8.5 },
     },
   ] as ReadonlyArray<Readonly<{
     name: string; rooms: ReadonlyArray<Room>; harmful?: Parameters<typeof bedInStone>[1]; spawn: Cell; stands: Cell
@@ -235,7 +298,7 @@ describe('host respawn state', () => {
     const host = await bedInStone(rooms, harmful)
     host.sleep.respawnLocation.set(null)
     const context = {
-      ...host.context, initialSpawnPose: { feetPosition: spawn },
+      ...host.context, initialSpawnPose: { feetPosition: spawn }, random: () => 220 / 441,
     } as unknown as typeof host.context
 
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual(stands)
@@ -251,20 +314,35 @@ describe('host respawn state', () => {
   ] as const)('judges a bed in an unloaded chunk by its saved $block and leaves the chunk unloaded', async ({ block, valid }) => {
     const host = makeRespawn(Option.getOrThrow(blockIdOf(block)))
     const { world, store, coord } = await saveUnloadedBedChunk(host.bed.bedPosition, Option.getOrThrow(blockIdOf(block)))
-    createHostRespawn({ ...host.context, getDimension: () => ({ chunkStore: world.chunkStore }) } as unknown as Parameters<typeof createHostRespawn>[0])()
+    const spawn = { x: 28.5, y: 200, z: 31.5 }
+    const spawnFloor = blockPosition(BlockAxis(28), BlockAxis(199), BlockAxis(31))
+    const spawnCoord = chunkCoordOfBlock(spawnFloor)
+    await Effect.runPromise(world.chunkStore.load(spawnCoord))
+    await Effect.runPromise(world.chunkStore.setBlock(spawnFloor, blockId('stone')))
+    for (const y of [200, 201]) {
+      await Effect.runPromise(world.chunkStore.setBlock(blockPosition(BlockAxis(28), BlockAxis(y), BlockAxis(31)), blockId('air')))
+    }
+    createHostRespawn({
+      ...host.context,
+      initialSpawnPose: { ...host.context.initialSpawnPose, feetPosition: spawn },
+      random: () => 220 / 441,
+      getDimension: () => ({ chunkStore: world.chunkStore }),
+    } as unknown as Parameters<typeof createHostRespawn>[0])()
     expect(host.sleep.respawnLocation.get()).toEqual(valid ? host.bed : null)
     expect(host.restore).toHaveBeenCalledExactlyOnceWith(
-      { feetPosition: valid ? BED_CENTRE : WORLD_SPAWN }, 'overworld',
+      { feetPosition: valid ? BED_CENTRE : spawn }, 'overworld',
     )
     expect(await Effect.runPromise(store.isLoaded(coord))).toBe(false)
   })
   it.each(['overworld', 'nether', 'end'] as const)('respawns at the overworld spawn after reopening a save made in the %s', async (dimension) => {
     const reopened = await reopenHost(dimension)
     const originWorld = await Effect.runPromise(makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const originPose = await Effect.runPromise(originWorld.player.pose)
     const host = makeRespawn(Option.getOrThrow(blockIdOf('stone')))
     host.sleep.respawnLocation.set(null)
+    expect(reopened.initialSpawnPose).toEqual(originPose)
     createHostRespawn({ ...host.context, initialSpawnPose: reopened.initialSpawnPose, initialSpawnDimension: reopened.initialSpawnDimension })()
-    expect(host.restore).toHaveBeenCalledExactlyOnceWith(await Effect.runPromise(originWorld.player.pose), 'overworld')
+    expect(host.restore).toHaveBeenCalledExactlyOnceWith({ ...originPose, feetPosition: BED_CENTRE }, 'overworld')
   })
 
   it.each(['nether', 'end'] as const)('keeps the bed after reopening a save made in the %s', async (dimension) => {
@@ -364,10 +442,10 @@ describe('host respawn state', () => {
   })
 
   it.each([
-    { name: 'the bed', bedAt: { x: 4, y: 65, z: 8 }, unreadable: [0, 0], stands: { x: 40.3, y: 200, z: 40.6 } },
-    { name: 'the world spawn', bedAt: null, unreadable: [2, 2], stands: { x: 40.3, y: 200, z: 40.6 } },
+    { name: 'the bed', bedAt: { x: 4, y: 65, z: 8 }, unreadable: [0, 0], stands: { x: 30.5, y: 64, z: 33.5 } },
+    { name: 'the world spawn', bedAt: null, unreadable: [2, 2], stands: { x: 40.5, y: 65, z: 48.5 } },
     { name: 'the cells beside the bed', bedAt: { x: 0, y: 65, z: 8 }, unreadable: [-1, 0], stands: { x: 0.5, y: 65, z: 8.5 } },
-  ])('completes the respawn and the return from the End, and keeps the bed, when the chunk of $name cannot be loaded', async ({ bedAt, unreadable, stands }) => {
+  ])('completes the respawn and the return from the End, and keeps the bed, when the chunk of $name cannot be loaded', async ({ name, bedAt, unreadable, stands }) => {
     const host = makeRespawn(blockId('bed'))
     const bed = Result.getOrThrow(restoreHostRespawnLocation(bedAt === null ? null : { dimension: 'overworld', position: bedAt }))
     const { world } = await saveUnloadedBedChunk((bed ?? host.bed).bedPosition, blockId('bed'))
@@ -378,7 +456,7 @@ describe('host respawn state', () => {
     host.sleep.respawnLocation.set(bed)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const context = {
-      ...host.context, initialSpawnPose: { feetPosition: { x: 40.3, y: 200, z: 40.6 } },
+      ...host.context, initialSpawnPose: { feetPosition: { x: 40.3, y: 200, z: 40.6 } }, random: () => name === 'the world spawn' ? 220 / 441 : 0,
       getDimension: () => ({ chunkStore: { ...chunkStore, load } }),
     } as unknown as typeof host.context
 
@@ -423,16 +501,26 @@ describe('host respawn state', () => {
     })
 
     multiplayer.deliver(message(host.bed.bedPosition) as NetworkMessage)
+    const spawn = { x: 28.5, y: 200, z: 31.5 }
+    const spawnFloor = blockPosition(BlockAxis(28), BlockAxis(199), BlockAxis(31))
+    await Effect.runPromise(world.chunkStore.load(chunkCoordOfBlock(spawnFloor)))
+    await Effect.runPromise(world.chunkStore.setBlock(spawnFloor, blockId('stone')))
+    for (const y of [200, 201]) {
+      await Effect.runPromise(world.chunkStore.setBlock(blockPosition(BlockAxis(28), BlockAxis(y), BlockAxis(31)), blockId('air')))
+    }
     createHostRespawn({
       ...host.context,
+      initialSpawnPose: { ...host.context.initialSpawnPose, feetPosition: spawn },
+      random: () => 220 / 441,
       getDimension: () => ({ chunkStore: world.chunkStore }),
       isMultiplayer: () => true,
       sendRespawn: () => {},
     } as unknown as Parameters<typeof createHostRespawn>[0])()
 
     expect(multiplayer.context.state.multiplayerRejection).toBe('')
+    expect(host.sleep.respawnLocation.get()).toEqual(kept ? host.bed : null)
     expect(host.restore).toHaveBeenCalledExactlyOnceWith(
-      { feetPosition: kept ? BED_CENTRE : WORLD_SPAWN }, 'overworld',
+      { feetPosition: kept ? BED_CENTRE : spawn }, 'overworld',
     )
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -443,12 +531,21 @@ describe('host respawn state', () => {
     { block: 'stone', valid: false },
   ] as const)('resets shared states and restores the expected position when bed is $block', ({ block, valid }) => {
     const host = makeRespawn(Option.getOrThrow(blockIdOf(block)))
+    if (!valid) host.getBlock.mockImplementation((cell: Cell) => Effect.succeed({
+      _tag: 'Block',
+      block: cell.x === -10 && cell.y === 254 && cell.z === -10 ? blockId('stone')
+        : cell.x === host.bed.bedPosition.x && cell.y === host.bed.bedPosition.y && cell.z === host.bed.bedPosition.z ? blockId('stone') : blockId('air'),
+    }))
     createHostRespawn(host.context)()
-    const stood = valid ? BED_CENTRE : WORLD_SPAWN
-    expect(host.getBlock.mock.calls).toEqual([
+    const stood = valid ? BED_CENTRE : { x: -9.5, y: 255, z: -9.5 }
+    const expectedReads = valid ? [
       [host.bed.bedPosition],
       ...[stood.y, stood.y + 1, stood.y - 1, stood.y, stood.y + 1].map((y) => [cellAt(Math.floor(stood.x), y, Math.floor(stood.z))]),
-    ])
+    ] : [
+      [host.bed.bedPosition],
+      ...[255, 254, 254, 255, 254, 255, 256].map((y) => [cellAt(-10, y, -10)]),
+    ]
+    expect(host.getBlock.mock.calls).toEqual(expectedReads)
     expect(host.projectile.projectileRuntimeState.get()).toEqual(initialProjectileRuntimeState())
     expect(host.eye.eyeOfEnderRuntimeState.get()).toEqual(initialEyeOfEnderRuntimeState())
     expect(host.swimming.swimmingState.get()).toEqual(initialPlayerSwimmingRuntimeState())
@@ -460,7 +557,7 @@ describe('host respawn state', () => {
     expect(host.sleep.sleepRuntimeState.get().sleepers.map(({ playerId }) => playerId)).toEqual(['remote'])
     expect(host.sleep.respawnLocation.get()).toEqual(valid ? host.bed : null)
     expect(host.restore).toHaveBeenCalledExactlyOnceWith(
-      { feetPosition: valid ? BED_CENTRE : WORLD_SPAWN }, 'overworld',
+      { feetPosition: stood }, 'overworld',
     )
     expect(host.presentSwimmingState).toHaveBeenCalledOnce()
     expect(host.markSessionDirty).toHaveBeenCalledOnce()

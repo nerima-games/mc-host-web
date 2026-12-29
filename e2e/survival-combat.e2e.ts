@@ -414,7 +414,7 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
 
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(hotbar.locator('[data-mx-ui="slot"]')).toHaveCount(9)
-  const spawn = await callQa<GameplaySnapshot>(page, 'gameplay.respawn')
+  const spawn = await snapshot(page)
 
   const { baselineIds, zombieId } = await seedZombieEncounter(page, 'seedLethalZombieEncounter')
   const isDeathDrop = (entity: EntitySnapshot) => entity.kind === 'dropped_item' && !baselineIds.has(entity.id)
@@ -513,10 +513,6 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
     const current = await snapshot(page)
     return {
       pose: {
-        feetPosition: {
-          x: current.pose.feetPosition.x,
-          z: current.pose.feetPosition.z,
-        },
         yawRadians: current.pose.yawRadians,
         pitchRadians: current.pose.pitchRadians,
       },
@@ -545,10 +541,6 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
     }
   }).toEqual({
     pose: {
-      feetPosition: {
-        x: spawn.pose.feetPosition.x,
-        z: spawn.pose.feetPosition.z,
-      },
       yawRadians: spawn.pose.yawRadians,
       pitchRadians: spawn.pose.pitchRadians,
     },
@@ -564,6 +556,9 @@ test('renders a lethal zombie encounter and recovers through the Respawn control
     renderedDropCategories: ['item', 'item', 'item', 'item'],
   })
 
+  const respawned = await snapshot(page)
+  expect(Math.abs(respawned.pose.feetPosition.x - spawn.pose.feetPosition.x)).toBeLessThanOrEqual(10)
+  expect(Math.abs(respawned.pose.feetPosition.z - spawn.pose.feetPosition.z)).toBeLessThanOrEqual(10)
   await expect(deathOverlay).toBeHidden()
   await expect(respawn).toBeHidden()
   await expect.poll(() => framesDrawn(page)).toBeGreaterThan(framesAtDeath)
