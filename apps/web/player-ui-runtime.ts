@@ -1906,7 +1906,9 @@ export const createPlayerUiRuntime = (
       }
       const entities = context.getEntitiesForExplosion()
       const plan = yield* planExplosion({ ...request, center: destructionCenter, entities: blockCenter === undefined ? entities : [] })
-      const effects = blockCenter === undefined ? plan.entityEffects : (yield* planExplosion({ ...request, center: damageCenter, entities })).entityEffects
+      const effects = blockCenter === undefined || entities.length === 0
+        ? plan.entityEffects
+        : (yield* planExplosion({ ...request, center: damageCenter, entities })).entityEffects
       const readFailure = readFailures[0]
       if (readFailure !== undefined) return yield* Result.fail(readFailure)
       return { effects, destroyed: yield* Result.all(plan.destroyedBlocks.map(blockCellOf)) }
