@@ -1316,6 +1316,29 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('does not switch stands while a brewing insertion is pending', async () => {
+    const target = (x: number) => ({
+      position: position(PositionAxis(x), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(x), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    })
+    await withHarness({ useTriggered: true }, (harness) => {
+      const open = (x: number) => runTickPostFrameGameplay(
+        { ...harness.context, services: { ...harness.context.services, targetedBlock: () => Effect.succeed(target(x)) } },
+        { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) },
+      )
+      open(4)
+      harness.context.services.pendingItemUses.set('pending-bottle', { kind: 'brewing', action: 'insert', item: 'water_bottle' })
+      open(5)
+      expect(harness.brewingOpenCalls).toHaveLength(1)
+      Effect.runSync(harness.context.services.brewingService.setBottle(0, Result.getOrThrow(itemStack('water_bottle', StackCount(1)))).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      harness.context.services.pendingItemUses.delete('pending-bottle')
+      open(5)
+      open(4)
+      expect(Effect.runSync(harness.context.services.brewingService.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator))).bottles[0]?.item).toBe('water_bottle')
+    })
+  })
+
   it('casts a local fishing rod into water and records the fishing session', async () => {
     const target = {
       position: position(PositionAxis(2), PositionAxis(64), PositionAxis(-3)),

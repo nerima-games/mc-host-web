@@ -1,12 +1,13 @@
 import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, ITEM_TYPES, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
-import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, emptyBrewingState, itemStack, makeWorldCommitCoordinator, maxStackCountForItem } from '@nerima-games/mc-sim'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, emptyBrewingState, itemStack, makeBrewingService, makeWorldCommitCoordinator, maxStackCountForItem, setBrewingBottle, WorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, emptyStatusEffectState, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, isDroppedItemBehaviour, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, emptyStatusEffectState, GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, isDroppedItemBehaviour, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Layer, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
+import { makeBrewingStands } from '../apps/web/brewing-stands'
 import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { createItemMetadataStore } from '../apps/web/item-metadata-store'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
@@ -61,6 +62,48 @@ const setup = async (kind: 'chest' | 'shulker_box' | 'dispenser' | 'dropper' | '
 }
 
 describe('container destruction commits', () => {
+  it.each([true, false])('drops a brewing stand once when bound=%s', async (bound) => {
+    const fixture = await setup('chest', 27)
+    await Effect.runPromise(fixture.world.inventory.restoreContainerStorage({ version: CONTAINER_STORAGE_SNAPSHOT_VERSION, containers: [] }))
+    await Effect.runPromise(fixture.world.chunkStore.setBlock(fixture.at, Option.getOrThrow(blockIdOf('brewing_stand'))))
+    const plainBottle = Result.getOrThrow(itemStack('water_bottle', 1))
+    const bottle = { ...plainBottle, components: { ...plainBottle.components, customName: 'Named bottle' } }
+    const contents = Result.getOrThrow(setBrewingBottle(Result.getOrThrow(emptyBrewingState()), 0, bottle))
+    const stands = makeBrewingStands(bound ? { stands: [] } : { stands: [{ dimension: 'overworld', position: fixture.at, state: contents }] })
+    const service = Effect.runSync(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
+    if (bound) {
+      await Effect.runPromise(stands.bind('overworld', fixture.at, service, fixture.raw))
+      await Effect.runPromise(service.setBottle(0, bottle).pipe(Effect.provideService(WorldCommitCoordinator, fixture.raw)))
+    }
+    const coordinator = wrapContainerBreakCommit(fixture.raw, { inventory: fixture.world.inventory, metadata: fixture.metadata, getTick: () => 5, markDirty: () => undefined, brewing: stands })
+    const batch = await fixture.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: batch.expectedWorldRevision, expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [], blockWrite: batch }))
+    expect(fixture.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['water_bottle', 1]])
+    expect(fixture.drops()[0]?.behaviour.customName).toBe('Named bottle')
+    expect(Effect.runSync(stands.snapshot(service, fixture.raw))).toEqual({ stands: [] })
+    if (bound) expect(await Effect.runPromise(stands.drainBroken(fixture.raw, 6))).toBe(true)
+    const again = await fixture.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: again.expectedWorldRevision, expectedDimensions: [{ dimension: again.dimension, expectedRevision: again.expectedDimensionRevision }], changes: [], blockWrite: again }))
+    expect(fixture.drops().map((drop) => drop.behaviour.item)).toEqual(['water_bottle'])
+  })
+
+  it('drops a late insertion once after the broken stand has settled', async () => {
+    const fixture = await setup('chest', 27)
+    await Effect.runPromise(fixture.world.inventory.restoreContainerStorage({ version: CONTAINER_STORAGE_SNAPSHOT_VERSION, containers: [] }))
+    await Effect.runPromise(fixture.world.chunkStore.setBlock(fixture.at, Option.getOrThrow(blockIdOf('brewing_stand'))))
+    const stands = makeBrewingStands()
+    const service = Effect.runSync(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
+    await Effect.runPromise(stands.bind('overworld', fixture.at, service, fixture.raw))
+    const coordinator = wrapContainerBreakCommit(fixture.raw, { inventory: fixture.world.inventory, metadata: fixture.metadata, getTick: () => 5, markDirty: () => undefined, brewing: stands })
+    const batch = await fixture.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: batch.expectedWorldRevision, expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [], blockWrite: batch }))
+    await Effect.runPromise(service.setBottle(0, Result.getOrThrow(itemStack('water_bottle', 1))).pipe(Effect.provideService(WorldCommitCoordinator, fixture.raw)))
+    expect(await Effect.runPromise(stands.drainBroken(fixture.raw, 6))).toBe(true)
+    expect(await Effect.runPromise(stands.drainBroken(fixture.raw, 7))).toBe(false)
+    expect(fixture.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['water_bottle', 1]])
+    expect(Effect.runSync(stands.snapshot(service, fixture.raw))).toEqual({ stands: [] })
+  })
+
   it.each([
     ['chest', 27], ['shulker_box', 27], ['dispenser', 9], ['dropper', 9], ['hopper', 5],
   ] as const)('spills %s contents with the block write', async (kind, capacity) => {
@@ -342,7 +385,7 @@ describe('container destruction commits', () => {
       containerStorage: await Effect.runPromise(state.world.inventory.containerStorageSnapshot),
       time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear' as const, remainingSecs: 120 },
       redstone: { levers: [], outputs: [] }, furnaces: [], portals: [],
-      villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+      villagers: EMPTY_VILLAGER_STATE, brewing: { stands: [] },
       statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
     }
     const chunk = await Effect.runPromise(state.world.chunkStore.snapshot(chunkCoord(ChunkAxis(0), ChunkAxis(0))))

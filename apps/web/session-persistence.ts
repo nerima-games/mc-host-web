@@ -805,7 +805,7 @@ const PersistedBrewingStandSchema = Schema.Struct({
 })
 
 const PersistedBrewingStandsSchema = Schema.Struct({
-  stands: Schema.Array(PersistedBrewingStandSchema).check(invariant((stands) => {
+  stands: Schema.Array(PersistedBrewingStandSchema).check(invariant<ReadonlyArray<typeof PersistedBrewingStandSchema.Type>>((stands) => {
     const keys = new Set<string>()
     for (const stand of stands) {
       const key = JSON.stringify([stand.dimension, stand.position.x, stand.position.y, stand.position.z])

@@ -30,7 +30,6 @@ import {
   MapLedgerSchema,
   MapSnapshotSchema,
   itemStack,
-  emptyBrewingState,
   EntitySerial,
   makeWorldCommitCoordinator,
   NETHER_WART_MATURITY_SECS,
@@ -574,7 +573,7 @@ describe('owner-backed save state', () => {
       })),
       entities: EMPTY_ENTITY_ROSTERS,
       villagers: EMPTY_VILLAGER_STATE,
-      brewing: Result.getOrThrow(emptyBrewingState()),
+      brewing: { stands: [] },
       statusEffects: emptyStatusEffectState(),
       end: EMPTY_END_STATE,
     }
@@ -754,7 +753,7 @@ const generatedSessionState = async (): Promise<SessionState> => {
     crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
     entities: EMPTY_ENTITY_ROSTERS,
     villagers: EMPTY_VILLAGER_STATE,
-    brewing: Result.getOrThrow(emptyBrewingState()),
+    brewing: { stands: [] },
     statusEffects: emptyStatusEffectState(),
     end: EMPTY_END_STATE,
   }

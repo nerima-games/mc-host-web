@@ -5,6 +5,7 @@ import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_BREWI
 import { Effect, Result } from 'effect'
 
 import { withDroppedItemComponents } from './dropped-item-metadata'
+import { enchantmentsOf } from './enchanted-item-state'
 import type { SessionPosition } from './session-persistence'
 
 export type BrewingStand = Readonly<{ dimension: Dimension; position: SessionPosition; state: BrewingState }>
@@ -70,12 +71,9 @@ export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: []
     bound !== undefined && keyOf(bound.dimension, bound.position) === keyOf(dimension, position)
   const stored = (dimension: Dimension, position: SessionPosition): BrewingState | undefined =>
     stands.get(keyOf(dimension, position))?.state
-  const finishBreak = (dimension: Dimension, position: SessionPosition, pending: boolean) => {
+  const finishBreak = (dimension: Dimension, position: SessionPosition) => {
     stands.delete(keyOf(dimension, position))
-    if (isBound(dimension, position)) {
-      if (pending) broken = true
-      else bound = undefined
-    }
+    if (isBound(dimension, position)) broken = true
   }
   const drainBroken = (coordinator: WorldCommitCoordinatorApi, tick: number) => Effect.gen(function* () {
     if (!broken || bound === undefined) return false
@@ -103,5 +101,12 @@ export const brewingDrops = (dimension: Dimension, at: SessionPosition, state: B
   const positionAt = position(PositionAxis(at.x + 0.5), PositionAxis(at.y + 0.5), PositionAxis(at.z + 0.5))
   return [...state.bottles, state.ingredient, state.fuel]
     .filter((stack) => stack !== undefined)
-    .map((stack) => ({ ...withDroppedItemComponents(stack), at: positionAt, dimension, eligibleFromFrame: tick + 1 }))
+    .map((stack) => {
+      const enchantments = enchantmentsOf(stack)
+      return {
+        ...withDroppedItemComponents(stack), at: positionAt, dimension, eligibleFromFrame: tick + 1,
+        ...(stack.components.customName === undefined ? {} : { customName: stack.components.customName }),
+        ...(enchantments.length === 0 ? {} : { enchantments }),
+      }
+    })
 }

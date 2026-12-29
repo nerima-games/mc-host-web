@@ -4,7 +4,7 @@ import { blockIndex, generatedChunkSource, NoiseSeed, SEA_LEVEL, surfaceHeightAt
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { Context, Deferred, Effect, Option, Ref, Result, Schema } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, CropSnapshotSchema, EntitySerial, itemStack, WorldSpawnSnapshotSchema, emptyBrewingState, makeWorldSpawnService } from '@nerima-games/mc-sim'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, CropSnapshotSchema, EntitySerial, itemStack, WorldSpawnSnapshotSchema, makeWorldSpawnService } from '@nerima-games/mc-sim'
 import { DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { restoreWitherRuntime, snapshotWitherRuntime } from '@nerima-games/mc-server/shared'
 import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, type SessionHead, type SessionState } from '../apps/web/session-persistence'
@@ -57,7 +57,7 @@ const savedState = async (
   time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
   redstone: { levers: [], outputs: [] }, furnaces: [], portals: [],
   crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
-  entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+  entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: { stands: [] },
   statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
 })
 
@@ -249,7 +249,7 @@ describe('host save startup wiring', () => {
       crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
       entities: EMPTY_ENTITY_ROSTERS,
       villagers: EMPTY_VILLAGER_STATE,
-      brewing: Result.getOrThrow(emptyBrewingState()),
+      brewing: { stands: [] },
       statusEffects: emptyStatusEffectState(),
       end: EMPTY_END_STATE,
     }

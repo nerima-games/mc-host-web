@@ -715,12 +715,11 @@ const bootGame = async (
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   let getContainerDropTick = () => 0
-  let hasPendingBrewing = () => false
   const hostOwners = await initializeHostOwners({
     generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
     isMultiplayer: multiplayerConnection.multiplayer !== undefined,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
-    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty(), brewing: brewingStands, hasPendingBrewing: () => hasPendingBrewing() },
+    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty(), brewing: brewingStands },
   })
   if (hostOwners === undefined) return
   const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
@@ -1215,7 +1214,6 @@ const bootGame = async (
     | { readonly kind: 'brewing'; readonly action: 'insert'; readonly item: string }
     | { readonly kind: 'brewing'; readonly action: 'collect' | 'drink' }
   const pendingItemUses = new Map<string, PendingItemUse>()
-  hasPendingBrewing = () => [...pendingItemUses.values()].some((use) => use.kind === 'brewing' && use.action !== 'drink')
   let bowUseState: BowUseState = IDLE_BOW_USE
   let bowFeedbackActive = false
   const hostProjectile = createHostProjectileState()

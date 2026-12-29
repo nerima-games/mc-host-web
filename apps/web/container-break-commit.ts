@@ -14,14 +14,13 @@ type Context = {
   readonly getTick: () => number
   readonly markDirty: () => void
   readonly brewing?: ReturnType<typeof makeBrewingStands>
-  readonly hasPendingBrewing?: () => boolean
 }
 
 type Prepared = {
   readonly request: WorldCommitRequest
   readonly containers: ReadonlyArray<string>
   readonly metadata: ReadonlyArray<readonly [string, DroppedItemMetadata]>
-  readonly brewing: ReadonlyArray<{ dimension: import('@nerima-games/mc-worldgen').Dimension; position: { x: number; y: number; z: number }; pending: boolean }>
+  readonly brewing: ReadonlyArray<{ dimension: import('@nerima-games/mc-worldgen').Dimension; position: { x: number; y: number; z: number } }>
 }
 
 export const wrapContainerBreakCommit = (
@@ -54,7 +53,7 @@ export const wrapContainerBreakCommit = (
           const contents = state === undefined ? [] : brewingDrops(dimension, edit.position, state, context.getTick())
           drops.push(...contents)
           metadata.push(...contents.map(() => ({})))
-          brewing.push({ dimension, position: edit.position, pending: isBound && (context.hasPendingBrewing?.() ?? false) })
+          brewing.push({ dimension, position: edit.position })
         }
       }
       const id = containerIdAt(dimension, edit.position)
@@ -109,7 +108,7 @@ export const wrapContainerBreakCommit = (
       yield* context.inventory.drainContainer(id)
       context.metadata.deleteContainerMetadata(id)
     }
-    for (const stand of prepared.brewing) context.brewing?.finishBreak(stand.dimension, stand.position, stand.pending)
+    for (const stand of prepared.brewing) context.brewing?.finishBreak(stand.dimension, stand.position)
     if (prepared.containers.length > 0 || prepared.brewing.length > 0) context.markDirty()
   })
 

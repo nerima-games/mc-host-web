@@ -1,5 +1,5 @@
 import { BlockAxis, PositionAxis, StackCount, blockIdOf, blockPosition, position, chunkCoordOfBlock, defaultBlockState, encodeBlockState, itemStack, type BlockId, type BlockType } from '@nerima-games/mc-kernel'
-import { CropSnapshotSchema, EntitySerial, emptyBrewingState } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, EntitySerial } from '@nerima-games/mc-sim'
 import { castFishing, emptyStatusEffectState, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { NoiseSeed, generatedChunkSource } from '@nerima-games/mc-worldgen'
 import { PlayerId, WorldId, type NetworkMessage } from '@nerima-games/mx-multiplayer'
@@ -115,7 +115,7 @@ const reopenHost = async (dimension: SessionState['dimension']) => {
     time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear', remainingSecs: 120 },
     redstone: { levers: [], outputs: [] }, furnaces: [], portals: [],
     crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
-    entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+    entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE, brewing: { stands: [] },
     statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
   }
   const host = await initializeHostOwners({ generatedWorld, perfDebug: false, loadedSessionState, isMultiplayer: false, containerBreak: { metadata: createItemMetadataStore(), getTick: () => 0, markDirty: () => undefined },

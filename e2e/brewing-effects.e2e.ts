@@ -112,6 +112,7 @@ test.describe('brewing, effects, and experience', () => {
     await callQa(page, 'persistence.flush')
     await startGameSession(page, sessionId)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await openBrewingStand(page)
     const restoredBrewing = await snapshot(page)
     expect(restoredBrewing.brewing.bottles).toEqual(beforeReload.brewing.bottles)
     expect(restoredBrewing.brewing.ingredient).toEqual(beforeReload.brewing.ingredient)
