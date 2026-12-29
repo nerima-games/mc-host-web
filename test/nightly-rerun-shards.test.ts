@@ -5,7 +5,7 @@ import { expect, it } from 'vitest'
 const workflow = readFileSync(new URL('../.github/workflows/nightly.yaml', import.meta.url), 'utf8')
 
 it('requires a report for every rerun shard before publishing', () => {
-  const job = /  rerun:\n([\s\S]*?)(?=\n  [a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1] ?? ''
+  const job = / {2}rerun:\n([\s\S]*?)(?=\n {2}[a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1] ?? ''
   const indices = /shardIndex: \[([^\]]+)\]/.exec(job)?.[1]?.split(',').map(Number)
   const total = Number(/shardTotal: \[(\d+)\]/.exec(job)?.[1])
   const reports = /for shard in ([\d ]+); do\n\s+reports\+=\("reports\/nightly-report-rerun-\$\{shard\}-of-(\d+)\/e2e-browser\.json"\)/.exec(workflow)
