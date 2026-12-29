@@ -1,8 +1,16 @@
 import type { JSHandle, Page } from '@playwright/test'
 
+const lockDiagnostics = new WeakMap<Page, unknown[]>()
+const diagnosticState = async (page: Page): Promise<unknown> => page.evaluate(async () => ({
+  pointerLock: document.pointerLockElement?.id ?? null,
+  look: await window.__NERIMA_GAMES_QA__?.dispatch('gameplay', 'snapshot', 'look'),
+}))
+
 export const lockPointer = async (page: Page): Promise<void> => {
+  const before = await diagnosticState(page)
   await page.locator('#game-canvas').click()
   await page.waitForFunction(() => document.pointerLockElement === document.querySelector('#game-canvas'))
+  lockDiagnostics.set(page, [before, await diagnosticState(page)])
 }
 
 export const moveLook = async (page: Page, x: number, y: number): Promise<void> => {
@@ -64,6 +72,7 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
     return tracker
   })
   let expected = 0
+  const history: unknown[] = []
   const move = async (nextX: number, nextY: number, steps: number): Promise<void> => {
     await events.evaluate(async (tracker) => {
       const transport = window.__NERIMA_GAMES_QA__
@@ -86,6 +95,17 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
     }, { tracker: events, count: expected }, { timeout: 5_000 })
     await arrived.dispose()
   }
+  const recordDiagnostic = async (attempt: number, requested: { x: number; y: number }): Promise<void> => {
+    const observed = await events.evaluate(async (tracker) => ({
+      dom: { x: tracker.x - tracker.startX, y: tracker.y - tracker.startY },
+      baseline: tracker.baseline,
+      pointerLock: document.pointerLockElement?.id ?? null,
+      look: await window.__NERIMA_GAMES_QA__?.dispatch('gameplay', 'snapshot', 'look'),
+    }))
+    const diagnostic = { lock: lockDiagnostics.get(page), attempt: attempt + 1, requested, observed }
+    history.push(diagnostic)
+    console.log('lookAt diagnostic', JSON.stringify(diagnostic))
+  }
   try {
     await move(x, y, 1)
     for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -95,9 +115,16 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
       if (Math.abs(yawDelta) < 0.02 && Math.abs(pitchDelta) < 0.02) return
       x -= yawDelta / 0.0022
       y -= pitchDelta / 0.0022
-      await move(x, y, 10)
+      const requested = { x: -yawDelta / 0.0022, y: -pitchDelta / 0.0022 }
+      try {
+        await move(x, y, 10)
+      } catch (error) {
+        try { await recordDiagnostic(attempt, requested) } catch {}
+        throw error
+      }
+      await recordDiagnostic(attempt, requested)
     }
-    throw new Error('lookAt did not converge')
+    throw new Error('lookAt did not converge: ' + JSON.stringify({ lock: lockDiagnostics.get(page), history }))
   } finally {
     await events.evaluate((tracker) => tracker.stop())
     await events.dispose()

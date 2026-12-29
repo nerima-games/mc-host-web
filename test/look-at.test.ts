@@ -18,6 +18,7 @@ const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPit
   let stopped = false
   const tracker = { count: 0, x: 0, y: 0, baseline: null as unknown, arrivalFrame: null as number | null, startX: 0, startY: 0, pose: null as { yawRadians: number; pitchRadians: number } | null, error: null as string | null, pending: false, stop: () => { stopped = true } }
   const snapshot = () => ({ pose: { yawRadians: 0, pitchRadians: actualPitch }, processedFrames: frame, appliedMovementX: 0, appliedMovementY })
+  vi.stubGlobal('document', { pointerLockElement: null })
   vi.stubGlobal('window', { __NERIMA_GAMES_QA__: { dispatch: async () => {
     framePolls += 1
     if (failure !== 'frame' && framePolls % 3 === 0) {
@@ -95,4 +96,39 @@ test('accepts a zero-distance mousemove when the view already matches', async ()
   expect(rig.moves).toBe(1)
   expect(rig.arrivals).toBe(1)
   expect(rig.receivedY).toBe(0)
+})
+
+test('logs requested and observed movement for each correction', async () => {
+  const rig = harness()
+  vi.stubGlobal('document', { pointerLockElement: { id: 'game-canvas' } })
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    await lookAt(rig.page, 0, -1.5)
+    const records = log.mock.calls
+      .filter(([label]) => label === 'lookAt diagnostic')
+      .map(([, value]) => JSON.parse(String(value)) as {
+        attempt: number
+        requested: { x: number; y: number }
+        observed: {
+          dom: { x: number; y: number }
+          pointerLock: string | null
+          look: unknown
+        }
+      })
+    const correction = records.find(({ attempt }) => attempt === 1)
+    expect(correction).toBeDefined()
+    if (correction === undefined) throw new Error('missing correction diagnostic')
+    expect(correction.requested.x).toBeCloseTo(0, 6)
+    expect(correction.requested.y).toBeGreaterThan(0)
+    expect(correction.observed.dom.y).toBeCloseTo(correction.requested.y, 3)
+    expect(correction.observed.pointerLock).toBe('game-canvas')
+    expect(correction.observed.look).toMatchObject({
+      _tag: 'Success',
+      value: { pose: { yawRadians: 0 } },
+    })
+    const look = correction.observed.look as { value: { pose: { pitchRadians: number } } }
+    expect(look.value.pose.pitchRadians).toBeCloseTo(0, 5)
+  } finally {
+    log.mockRestore()
+  }
 })
