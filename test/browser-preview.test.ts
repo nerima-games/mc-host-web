@@ -60,6 +60,33 @@ const fakeScheduler = () => {
 }
 
 describe('browser preview', () => {
+  it.effect('finishes a yielded frame synchronously when requested', () =>
+    Effect.gen(function* () {
+      const dom = fakeDom()
+      const animation = fakeScheduler()
+      const changes: Array<string> = []
+      const preview = yield* makeBrowserPreview({
+        container: dom.container,
+        canvas: dom.canvas,
+        scheduler: animation.scheduler,
+        startRuntime: () => Effect.succeed({
+          frame: () => Effect.gen(function* () {
+            changes.push('started')
+            yield* Effect.yieldNow
+            changes.push('finished')
+          }),
+          stop: Effect.void,
+        }),
+      })
+      const handle = yield* preview.start
+      animation.runNext(100)
+      expect(changes).toEqual(['started'])
+      handle.finishFrame()
+      expect(changes).toEqual(['started', 'finished'])
+      yield* handle.stop
+    }),
+  )
+
   it.effect('owns one canvas/runtime and restarts as a fresh generation', () =>
     Effect.gen(function* () {
       const dom = fakeDom()
@@ -120,6 +147,8 @@ describe('browser preview', () => {
     Effect.gen(function* () {
       const dom = fakeDom()
       const animation = fakeScheduler()
+      const attributes = new Map<string, string>()
+      Object.assign(dom.container, { ownerDocument: { body: { setAttribute: (name: string, value: string) => { attributes.set(name, value) } } } })
       const firstFrame = yield* Deferred.make<void>()
       const frames: Array<MonotonicTimeSecs> = []
       const preview = yield* makeBrowserPreview({
@@ -136,6 +165,7 @@ describe('browser preview', () => {
       })
 
       yield* preview.start
+      expect(attributes.get('data-skipped-frames')).toBe('0')
       animation.runNext(100)
       yield* Effect.yieldNow
       // The first frame is still running, so the animation frames at 150 and
@@ -143,11 +173,13 @@ describe('browser preview', () => {
       animation.runNext(150)
       yield* Effect.yieldNow
       expect(frames).toStrictEqual([0.1])
+      expect(attributes.get('data-skipped-frames')).toBe('1')
       expect(animation.callbacks.size).toBe(1)
 
       animation.runNext(200)
       yield* Effect.yieldNow
       expect(frames).toStrictEqual([0.1])
+      expect(attributes.get('data-skipped-frames')).toBe('2')
       yield* Deferred.succeed(firstFrame, undefined)
       yield* Effect.yieldNow
       expect(animation.callbacks.size).toBe(1)

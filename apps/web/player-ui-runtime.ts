@@ -1,3 +1,4 @@
+import { blockReachFor, END_PORTAL_FRAME_SEARCH_DISTANCE } from './block-reach'
 import type { BlockReading } from './block-reading'
 import { endPortalClearance } from './end-portal-clearance'
 import { itemDisplayNameOptionsFor } from './item-icons'
@@ -5,7 +6,7 @@ import { type MutableState } from './mutable-state'
 import type { PlayerInventoryScreen } from './player-inventory-screen'
 import { recipeBookOf } from './recipe-book'
 import { recipeShortages } from './recipe-shortages'
-import { Brand, Effect, Option, Result } from 'effect'
+import { Brand, Effect, Option, Result, Schema } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
   BlockAxis,
@@ -17,6 +18,7 @@ import {
   blockTypeOfId,
   chunkCoordOfBlock,
   getDisplayName,
+  storedEnchantmentsComponent,
   position,
   PositionAxis,
   propertyOfBlockId,
@@ -25,6 +27,7 @@ import {
   type BlockRegistryResolutionFailure,
   type ChunkCoord,
   type CoordinateConversionFailure,
+  type ItemType,
   type Position,
   type RecipeTable,
   type WorldWriteBlockEdit,
@@ -66,25 +69,30 @@ import {
   type Vitals as PlayerVitals,
   planExplosion,
   equipmentDefinitionFor,
+  HOTBAR_SIZE,
+  INVENTORY_SLOT_COUNT,
+  type StorageLocation,
   totalExperienceAtLevel,
   targetBlockFromPlayerPose,
 } from '@nerima-games/mc-sim'
 import {
   applyEnchantmentOffer,
   fishingPhase,
-  DEFAULT_BLOCK_REACH,
   meleeDamageForItem,
   meleeDamageWithEnchantments,
   EYE_LEVEL_OFFSET,
   armorDamageWithEnchantments,
   armorPointsForEquipment,
+  armorToughnessForEquipment,
   armorDurabilityWearFromPreMitigationDamage,
   durabilityWearWithEnchantments,
   isBucketCollectTarget,
+  ValidatedStatusEffectStateSchema,
   type EnchantedItem,
   type FishingSession,
   type Damage as PlayerDamage,
   type drainEndPortalTravels,
+  type PortalSettlementFailure,
   type ValidatedStatusEffectState,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -124,11 +132,25 @@ import { TABLE_BOOKSHELVES, appliedEnchantmentsText, enchantingTableOffers, type
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
-import { planAnvilBook, withAnvilEnchantments, type AnvilBookOperation } from './anvil-book'
-import { inventoryScreenModel, withChestBooks } from './stored-enchantments'
-import { applyAnvilOperation, planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
+import { inventoryScreenModel, withChestBooks, withStoredEnchantments } from './stored-enchantments'
+import { planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
 import { announceInventoryTransition } from './audio-runtime'
-import { enchantedItemOf, projectEnchantedItem, sameEnchantments, withSlotEnchantments } from './enchanted-item-state'
+import {
+  clickSlot,
+  contentAt,
+  metadataKeyOf,
+  quickMoveSteps,
+  swapWithHotbar,
+  withContentAt,
+  withCount,
+  type HeldItem,
+  type SlotContent,
+} from './slot-moves'
+import { createSlotCommandSteps, type SlotCommandStep, type SlotCommandSteps } from './slot-command-steps'
+import { returnWorkstationItems } from './workstation-items'
+import { clickWorkstationSlot } from './workstation-clicks'
+import { anvilOutput, planWorkstationAnvil } from './workstation-anvil'
+import { enchantedItemOf, enchantmentsOf, projectEnchantedItem, sameEnchantments, withEnchantments } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
 import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
 import {
@@ -146,7 +168,7 @@ import type { HostNotifications } from './entrypoints/host-notifications'
 import { recoverTravel } from './entrypoints/host-travel-recovery'
 import { launchRuntimeEyeOfEnder, type EyeOfEnderRuntimeState } from './eye-of-ender-runtime'
 import type { DimensionChunkContext } from './chunk-streaming'
-import type { PersistedEndPortalFrameState, SessionPosition } from './session-persistence'
+import type { PersistedEndPortalFrameState, SessionPosition, SessionState } from './session-persistence'
 import {
   createInventoryInteraction,
   type InventoryInteractionController,
@@ -166,7 +188,7 @@ type FailureOf<R> = R extends Result.Result<unknown, infer E> ? E : never
 type BlockTargetFailure = FailureOf<ReturnType<typeof targetBlockFromPlayerPose>>
 type ChunkLoadFailure = Effect.Error<ReturnType<DimensionChunkContext['chunkStore']['load']>>
 type WorldWriteFailure = Effect.Error<ReturnType<WorldWritePort['Service']['applyBatch']>>
-export type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError
+export type EndArrivalFailure = ChunkLoadFailure | WorldWriteFailure | OwnerBackedPlayerWriteError | BlockRegistryResolutionFailure
 type BlockReadingFailure = Brand.BrandError | BlockRegistryResolutionFailure
 type TargetedBlockFailure = BlockTargetFailure | CoordinateConversionFailure | OwnerBackedPlayerSyncError
 type BucketTargetFailure = TargetedBlockFailure | BlockStateCodecFailure
@@ -184,6 +206,7 @@ type WorldExplosionFailure =
   | ExplosionValidationFailure
   | BlockRegistryResolutionFailure
   | WorldWriteFailure
+  | PortalSettlementFailure
   | OwnerBackedPlayerSyncError
 
 // The kernel vocabulary always registers 'air', so the registry lookup cannot be empty.
@@ -205,7 +228,6 @@ const blockCellOf = (
   )
 })
 
-const OVERWORLD_RETURN_POSITION = position(PositionAxis(0.5), PositionAxis(80), PositionAxis(0.5))
 // On the arrival platform, clear of the exit portal that fills its middle after the dragon dies.
 const BESIDE_EXIT_PORTAL_POSITION = position(PositionAxis(2.5), PositionAxis(65), PositionAxis(0.5))
 const isExitPortalCell = (cell: BlockPosition): boolean => Math.abs(cell.x) <= 1 && Math.abs(cell.z) <= 1
@@ -294,7 +316,8 @@ export type PlayerUiRuntimeContext = {
   readonly recipeTable: RecipeTable
   readonly worldInventory: Pick<
     OwnerBackedInventory,
-    'removeAt' | 'equipmentSnapshot' | 'damageAt' | 'equipFromInventory' | 'unequipToInventory' | 'restoreStorage'
+    | 'removeAt' | 'equipmentSnapshot' | 'damageAt' | 'equipFromInventory' | 'unequipToInventory' | 'restoreStorage'
+    | 'extractContainerItem' | 'containerStorageSnapshot' | 'restoreContainerStorage'
   >
   readonly inventoryStorageSnapshot: Effect.Effect<PlayerStorage, OwnerBackedInventorySyncError>
   readonly updatePlayerStorage: UpdatePlayerStorage
@@ -304,6 +327,7 @@ export type PlayerUiRuntimeContext = {
     pose: Parameters<typeof targetBlockFromPlayerPose>[0],
     dimension: Dimension,
   ) => Effect.Effect<void, OwnerBackedPlayerWriteError>
+  readonly respawnFeetPosition: () => Result.Result<Position, BlockRegistryResolutionFailure>
   readonly notify: HostNotifications['push']
   readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => DimensionChunkContext
   readonly readBlockAt: (position: BlockPosition) => Effect.Effect<BlockReading>
@@ -314,6 +338,14 @@ export type PlayerUiRuntimeContext = {
     dimension: Dimension,
     edits: ReadonlyArray<WorldWriteBlockEdit>,
   ) => Effect.Effect<void, WorldWriteFailure>
+  /**
+   * Extinguishes the nether portals that lost a block at `removed`. Runs after the write that removed them,
+   * and only in single player: a server's portal is one block without a frame, which this rule would put out.
+   */
+  readonly settleNetherPortals: (
+    dimension: Dimension,
+    removed: ReadonlyArray<BlockPosition>,
+  ) => Effect.Effect<void, PortalSettlementFailure>
   readonly resolveExplosionEffects: (effects: ExplosionPlan['entityEffects']) => void
   readonly getActiveSeed: () => number
   readonly endPortalFrames: Map<string, PersistedEndPortalFrameState>
@@ -335,6 +367,7 @@ export type PlayerUiRuntimeContext = {
   readonly queueEndAudio: (event: 'exitPortal' | 'portalActivate' | 'frameInsert' | 'eyeThrow', at: Position) => void
   readonly customNames: Map<string, string>
   readonly audio: Parameters<typeof announceInventoryTransition>[0]
+  readonly playEnchantCueAtPlayer: () => void
   readonly getMultiplayer: () => boolean
   readonly getPlayerHealthPoints: () => number
   /** Health as of the last vitals operation, read without the commit permit so a DOM handler can run it. */
@@ -408,9 +441,7 @@ export type PlayerUiRuntimeContext = {
   readonly getFurnaceStatus: () => string
   readonly getInventoryFocus: () => InventoryInteractionTarget
   readonly getActiveChestContainer: (containerId: string) => ContainerSnapshot | null
-  readonly transferContainerItem: (
-    request: ContainerTransferRequest,
-  ) => Effect.Effect<ContainerTransferResult, OwnerBackedInventoryWriteError>
+  readonly transferContainerItem: (request: ContainerTransferRequest) => ContainerTransferResult
   readonly containerMetadataKey: (containerId: string, slot: number) => string
   readonly sameItemMetadata: (left: string, right: string) => boolean
   readonly copyItemMetadata: (source: string, destination: string) => void
@@ -448,6 +479,8 @@ export type PlayerUiRuntimeContext = {
 }
 
 export type PlayerUiRuntime = {
+  readonly snapshotWorkstationItems: () => SessionState['workstationItems']
+  readonly restoreWorkstationItems: (items: SessionState['workstationItems']) => boolean
   readonly inventoryInteraction: InventoryInteractionController
   readonly setInventoryOpen: (open: boolean, mode?: InventoryMode) => void
   readonly projectedInventoryEnchantedItem: (slotIndex: number) => EnchantedItem | null
@@ -469,20 +502,27 @@ export type PlayerUiRuntime = {
   readonly furnaceTargetOf: (source: EventTarget | null) => FurnaceSlotId | undefined
   readonly chestTargetOf: (source: EventTarget | null) => ChestStorageSlotTarget | undefined
   readonly sameChestTarget: (left: ChestStorageSlotTarget, right: ChestStorageSlotTarget) => boolean
-  readonly activateChestSlot: (target: ChestStorageSlotTarget) => void
+  readonly activateChestSlot: (target: ChestStorageSlotTarget, button?: 'left' | 'right') => void
   readonly activateFurnaceSlot: (slot: FurnaceSlotId) => void
   readonly targetOf: (source: EventTarget | null) => InventoryInteractionTarget | undefined
   readonly focusRenderedTarget: () => void
   readonly activateInventoryTarget: (target: InventoryInteractionTarget, button?: 'left' | 'right') => void
   readonly dispatchInventoryAction: (action: InventoryAction) => void
   readonly installInventoryListeners: () => void
+  /** A number key pressed while the pointer is over a slot of the open screen. */
+  readonly swapHoveredWithHotbar: (hotbarIndex: number) => Effect.Effect<void>
+  /** Takes what the drop key throws from the slot under the pointer. In multiplayer the server drops it. */
+  readonly takeHoveredItem: (request: 'one' | 'stack') => Effect.Effect<HeldItem | undefined>
+  readonly slotCommandSettled: SlotCommandSteps['settled']
+  /** Takes the cursor stacks that found no room in the inventory when a screen closed. */
+  readonly takeOverflow: () => ReadonlyArray<HeldItem>
   readonly applyEndPortalTravels: () => Effect.Effect<void, EndArrivalFailure>
   readonly useEndFeature: () => Effect.Effect<boolean, EndFeatureFailure>
   readonly applyPlayerDamage: (
     damage: PlayerDamage,
     minimumHealthPoints?: EntityHealthPoints,
     mitigation?: PlayerDamageMitigation,
-  ) => void
+  ) => number | void
   readonly applyWorldExplosion: (
     center: Readonly<{ x: number; y: number; z: number }>,
     radius: number,
@@ -506,10 +546,28 @@ export type PlayerUiRuntime = {
  */
 export type PlayerDamageMitigation = 'unmitigated' | 'mitigated' | 'applied'
 
+/** Java's one wearable with `damage_on_hurt: false`; only gliding wears it. */
+const UNWORN_BY_HITS: ItemType = 'elytra'
+
+const HOTBAR_INDICES = Array.from({ length: HOTBAR_SIZE }, (_, index) => index)
+const MAIN_INDICES = Array.from({ length: INVENTORY_SLOT_COUNT - HOTBAR_SIZE }, (_, index) => HOTBAR_SIZE + index)
+
 export const createPlayerUiRuntime = (
   context: PlayerUiRuntimeContext,
 ): PlayerUiRuntime => {
   let carriedCustomName: string | undefined
+  let overflow: ReadonlyArray<HeldItem> = []
+  let workstationInputs: [HeldItem | undefined, HeldItem | undefined] = [undefined, undefined]
+  const setWorkstationInput = (index: 0 | 1, item: HeldItem | undefined, syncName = true): void => {
+    workstationInputs[index] = item
+    if (syncName && index === 0 && context.getInventoryMode() === 'anvil') context.setAnvilName(item?.name ?? '')
+  }
+  let hoveredTarget: InventoryActionTarget | undefined
+  let hoveredChestTarget: ChestStorageSlotTarget | undefined
+  let hoveredWorkstationSlot: 0 | 1 | undefined
+  let workstationDragSource: { kind: 'input'; index: 0 | 1 } | { kind: 'inventory'; index: number } | undefined
+  /** How much of the selected storage stack the next click moves. */
+  let chestSelectedCount = Number.POSITIVE_INFINITY
   const inventoryInteraction = createInventoryInteraction(context.inventoryService, {
     canInventoryClick: ({ slotIndex, slotBefore, carriedBefore }) =>
       carriedBefore === undefined || slotBefore === undefined || carriedBefore.item !== slotBefore.item
@@ -544,6 +602,31 @@ export const createPlayerUiRuntime = (
       }
     },
   })
+
+  const snapshotWorkstationItems = (): SessionState['workstationItems'] => {
+    const carried = inventoryInteraction.state().inventoryCarried
+    const stationOpen = context.inventoryOpen.get() && (context.getInventoryMode() === 'anvil' || context.getInventoryMode() === 'enchanting')
+    const items = [...workstationInputs, ...overflow, ...(stationOpen && carried !== undefined ? [{ stack: carried, name: carriedCustomName }] : [])]
+      .filter((item): item is HeldItem => item !== undefined)
+    return items.length === 0 ? undefined : items.map(({ stack, name }) => ({
+      stack: { ...stack, durability: stack.durability ?? null }, name: name ?? null,
+    }))
+  }
+  const returnHeld = (held: ReadonlyArray<HeldItem>): boolean => {
+    if (held.length === 0) return true
+    const returned = returnWorkstationItems(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, held)
+    const result = context.updatePlayerStorage(() => returned.storage)
+    if (Result.isFailure(result)) return false
+    context.customNames.clear()
+    for (const [key, value] of returned.names) context.customNames.set(key, value)
+    overflow = [...overflow, ...returned.overflow]
+    context.markSessionDirty()
+    return true
+  }
+  const restoreWorkstationItems = (items: SessionState['workstationItems']): boolean => returnHeld((items ?? []).map(({ stack, name }) => {
+    const { durability, ...item } = stack
+    return { stack: { ...item, ...(durability === null ? {} : { durability }) }, name: name ?? undefined }
+  }))
 
   const projectedInventoryEnchantedItem = (slotIndex: number): EnchantedItem | null => {
     const storage = Effect.runSync(context.inventoryStorageSnapshot)
@@ -680,6 +763,60 @@ export const createPlayerUiRuntime = (
         region.kind === 'slots' && region.id === 'hotbar' ? region.slots : []))
       return
     }
+    if (!context.getMultiplayer() && context.getInventoryMode() === 'anvil') {
+      const [left, right] = workstationInputs
+      const plan = planWorkstationAnvil(left, right, context.getAnvilName())?.plan
+      const levelCost = plan?.ok ? plan.levelCost : 0
+      const spent = plan?.ok ? spendExperienceLevels(context.getTotalExperience(), levelCost) : undefined
+      const slot = (item: HeldItem | undefined) => item === undefined ? undefined : { itemId: item.stack.item, count: item.stack.count }
+      const output = left !== undefined && plan?.ok && spent !== undefined && Result.isSuccess(spent) && spent.success !== undefined
+        ? anvilOutput(left, plan.output) : undefined
+      const model = anvilViewModel({
+        primaryInput: slot(left), secondaryInput: slot(right), output: slot(output),
+        name: context.getAnvilName(), levelCost, rejectionReason: plan !== undefined && !plan.ok ? plan.reason : undefined,
+      }, itemNames)
+      context.anvilView.render({
+        inventory: inventoryModel,
+        playerLevel: screenIndex(context.getExperienceLevel()),
+        invalidCombination: plan !== undefined && !plan.ok && plan.reason !== 'nothing-to-do',
+        anvil: { ...model, slots: model.slots.map((view) => {
+          const item = view.id === 'primary-input' ? left : view.id === 'secondary-input' ? right : output
+          if (item === undefined) return view
+          const withBook = withStoredEnchantments(view, item.stack)
+          const enchantments = enchantmentsOf(item.stack)
+          return enchantments.length === 0 ? withBook : { ...withBook, enchantments }
+        }) },
+      }, { focusedTarget: 'primary-input', status: context.getAnvilStatus() }, interaction)
+      context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
+      return
+    }
+    if (!context.getMultiplayer() && context.getInventoryMode() === 'enchanting') {
+      const [input, material] = workstationInputs
+      const lapis = material?.stack.count ?? 0
+      const item = projectEnchantedItem(input?.stack, input?.stack.durability)
+      const playerLevel = context.getExperienceLevel()
+      const screenOffers: EnchantingScreenOffer[] = []
+      const offerSnapshot = (offer: TableOffer | undefined, slot: 0 | 1 | 2) => {
+        if (offer === undefined) return undefined
+        const result = applyEnchantmentOffer({ seed: context.getEnchantmentSeed(), bookshelfCount: TABLE_BOOKSHELVES, playerLevel, lapis, item }, offer.rolled)
+        const rejectionReason = result.ok ? undefined : result.reason
+        screenOffers[slot] = enchantingScreenOffer(offer, rejectionReason)
+        return { enchantmentId: offer.enchantments[0].id, enchantmentLevel: offer.enchantments[0].level,
+          levelCost: offer.requiredPlayerLevel, lapisCost: offer.lapisCost, rejectionReason }
+      }
+      const offers = enchantingTableOffers({ seed: context.getEnchantmentSeed(), item, multiplayer: false })
+      const offerSnapshots: EnchantingTableSnapshot['offers'] = Result.isSuccess(offers)
+        ? [offerSnapshot(offers.success[0], 0), offerSnapshot(offers.success[1], 1), offerSnapshot(offers.success[2], 2)]
+        : [undefined, undefined, undefined]
+      context.enchantingView.render({ inventory: inventoryModel, playerLevel: screenIndex(playerLevel), offers: screenOffers,
+        enchanting: enchantingTableViewModel({
+          item: input === undefined ? undefined : { itemId: input.stack.item, count: input.stack.count },
+          lapis: material === undefined ? undefined : { itemId: material.stack.item, count: material.stack.count }, offers: offerSnapshots,
+        }, itemNames),
+      }, { focusedTarget: 'item', status: context.getEnchantingStatus() }, interaction)
+      context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
+      return
+    }
     if (context.getInventoryMode() === 'anvil') {
       const selectedDurability = storage.inventoryDurability[selectedHotbarIndex] ?? null
       const currentName = context.customNames.get(selectedSlotKey) ?? null
@@ -702,12 +839,9 @@ export const createPlayerUiRuntime = (
             ...(iron === undefined ? {} : { material: { item: iron.item, count: iron.count } }),
           })
       const anvilPlan = planned === undefined || Result.isFailure(planned) ? undefined : planned.success
-      const book = anvilPlan?.ok === true
-        ? undefined
-        : anvilBookOperation(storage, selectedHotbarIndex, anvilName)
-      const levelCost = anvilPlan?.ok === true ? anvilPlan.levelCost : book?.levelCost ?? 0
+      const levelCost = anvilPlan?.ok === true ? anvilPlan.levelCost : 0
       const materialCost = anvilPlan?.ok === true ? anvilPlan.materialCost : 0
-      const hasOperation = anvilPlan?.ok === true || book !== undefined
+      const hasOperation = anvilPlan?.ok === true
       const spent = hasOperation
         ? spendExperienceLevels(context.getTotalExperience(), levelCost)
         : undefined
@@ -715,12 +849,12 @@ export const createPlayerUiRuntime = (
       const needsIron = needsRepair && iron === undefined
       const invalidCombination = planned !== undefined && Result.isSuccess(planned) && !planned.success.ok
         && planned.success.reason !== 'nothing-to-do' && planned.success.reason !== 'too-expensive'
-        && !(planned.success.reason === 'incompatible-input' && needsIron) && book === undefined
+        && !(planned.success.reason === 'incompatible-input' && needsIron)
       const rejectionReason = planned === undefined
         ? 'Select an item in the hotbar'
         : Result.isFailure(planned)
           ? planned.failure.message
-          : !planned.success.ok && book === undefined
+          : !planned.success.ok
             ? planned.success.reason === 'incompatible-input' && needsIron
               ? 'Requires one iron ingot'
               : planned.success.reason === 'nothing-to-do'
@@ -737,9 +871,7 @@ export const createPlayerUiRuntime = (
         primaryInput: selectedSlot,
         secondaryInput: anvilPlan?.ok === true && materialCost > 0 && iron !== undefined
           ? { itemId: iron.item, count: materialCost }
-          : book === undefined
-            ? undefined
-            : { itemId: book.book.item, count: book.book.count },
+          : undefined,
         output: hasOperation && hasEnoughExperience
           ? selectedSlot
           : undefined,
@@ -751,7 +883,7 @@ export const createPlayerUiRuntime = (
         inventory: inventoryModel,
         playerLevel: screenIndex(context.getExperienceLevel()),
         invalidCombination,
-        anvil: withAnvilEnchantments(anvilModel, selectedStack, book),
+        anvil: { ...anvilModel, slots: anvilModel.slots.map((slot) => slot.empty ? slot : withStoredEnchantments(slot, slot.id === 'secondary-input' ? undefined : selectedStack)) },
       }, { focusedTarget: 'name', status: context.getAnvilStatus() })
       return
     }
@@ -833,7 +965,9 @@ export const createPlayerUiRuntime = (
       const snapshot = {
         chest: chestSlots,
         playerInventory: playerSlots,
-        cursor: selectedStack,
+        cursor: selectedStack === undefined
+          ? undefined
+          : { ...selectedStack, count: Math.min(selectedStack.count, chestSelectedCount) },
         selectedSlot: chestSelected,
       }
       const withBooks = (model: ChestStorageViewModel): ChestStorageViewModel =>
@@ -907,9 +1041,10 @@ export const createPlayerUiRuntime = (
     passesThrough: (cell: BlockPosition, block: number) => Effect.Effect<boolean, E> = () => Effect.succeed(false),
   ): Effect.Effect<TargetedCell | undefined, TargetedBlockFailure | E> => Effect.gen(function* () {
     const pose = yield* context.getPlayerPose()
+    const blockReach = blockReachFor(context.isCreativeMode)
     const candidates: BlockPosition[] = []
     const visited = new Set<string>()
-    yield* Effect.fromResult(targetBlockFromPlayerPose(pose, DEFAULT_BLOCK_REACH, (x, y, z) => {
+    yield* Effect.fromResult(targetBlockFromPlayerPose(pose, blockReach, (x, y, z) => {
       const key = `${String(x)},${String(y)},${String(z)}`
       if (!visited.has(key)) {
         visited.add(key)
@@ -927,7 +1062,7 @@ export const createPlayerUiRuntime = (
     }
     const target = yield* Effect.fromResult(targetBlockFromPlayerPose(
       pose,
-      DEFAULT_BLOCK_REACH,
+      blockReach,
       (x, y, z) => targetable.has(coordinateKey(x, y, z)),
     ))
     if (Option.isNone(target)) return undefined
@@ -993,9 +1128,10 @@ export const createPlayerUiRuntime = (
       'end',
     )
   })
-  const returnToOverworld = (): Effect.Effect<void, OwnerBackedPlayerWriteError> => Effect.gen(function* () {
+  const returnToOverworld = (): Effect.Effect<void, OwnerBackedPlayerWriteError | BlockRegistryResolutionFailure> => Effect.gen(function* () {
     const pose = yield* context.getPlayerPose()
-    yield* context.restorePlayerForDimension({ ...pose, feetPosition: OVERWORLD_RETURN_POSITION }, 'overworld')
+    const feetPosition = yield* Effect.fromResult(context.respawnFeetPosition())
+    yield* context.restorePlayerForDimension({ ...pose, feetPosition }, 'overworld')
   })
   const settleEndTravel = (dimension: Dimension): void => {
     context.alignActiveDimension(dimension)
@@ -1075,7 +1211,7 @@ export const createPlayerUiRuntime = (
       center.x - pose.feetPosition.x,
       center.y - pose.feetPosition.y,
       center.z - pose.feetPosition.z,
-    ) <= DEFAULT_BLOCK_REACH + 4
+    ) <= END_PORTAL_FRAME_SEARCH_DISTANCE
     const found = isNearPortal ? yield* targetedCell() : undefined
     if (isNearPortal) {
       for (const frameOffset of END_PORTAL_FRAME_OFFSETS) {
@@ -1209,6 +1345,21 @@ export const createPlayerUiRuntime = (
     )
     return intent?._tag === 'SlotClicked' ? intent.target : undefined
   }
+  const storedContentAt = (location: StorageLocation): SlotContent =>
+    contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, location)
+  const inventoryContentAt = (slotIndex: number): SlotContent => storedContentAt({ _tag: 'Inventory', slotIndex })
+  const setCustomName = (key: string, name: string | undefined): void => {
+    if (name === undefined) context.customNames.delete(key)
+    else context.customNames.set(key, name)
+  }
+  /** Replaces the given slots in one write. False leaves every slot unchanged. */
+  const writeContents = (changes: ReadonlyArray<readonly [StorageLocation, SlotContent]>): boolean => {
+    const written = context.updatePlayerStorage((storage) =>
+      changes.reduce((next, [location, content]) => withContentAt(next, location, content), storage))
+    if (Result.isFailure(written)) return false
+    for (const [location, content] of changes) setCustomName(metadataKeyOf(location), content?.name)
+    return true
+  }
   const sameChestTarget = (
     left: ChestStorageSlotTarget,
     right: ChestStorageSlotTarget,
@@ -1216,21 +1367,116 @@ export const createPlayerUiRuntime = (
   const updateActiveFurnace = (state: FurnaceState): void => {
     if (context.updateActiveFurnaceState(state)) context.markSessionDirty()
   }
-  const activateChestSlot = (target: ChestStorageSlotTarget): void => {
+  const chestMetadataKey = (containerId: string, { region, slot }: ChestStorageSlotTarget): string =>
+    region === 'chest' ? context.containerMetadataKey(containerId, slot) : String(slot)
+  const chestContentAt = (containerId: string, target: ChestStorageSlotTarget): SlotContent => {
+    if (target.region === 'player') return inventoryContentAt(target.slot)
+    const stored = context.getActiveChestContainer(containerId)?.slots[target.slot]
+    if (stored == null) return undefined
+    const { durability, ...stack } = stored
+    return {
+      stack: { ...stack, ...(durability == null ? {} : { durability }) },
+      name: context.customNames.get(chestMetadataKey(containerId, target)),
+    }
+  }
+  const slotCommands = createSlotCommandSteps()
+  const inventoryStep = (
+    commandOf: () => Parameters<PlayerUiRuntimeContext['sendInventoryCommand']>[0] | undefined,
+  ): SlotCommandStep => ({
+    channel: 'inventory',
+    send: () => {
+      const command = commandOf()
+      if (command === undefined) return 'stop'
+      return context.sendInventoryCommand(command) ? 'sent' : 'busy'
+    },
+  })
+  const containerStep = (
+    containerId: string,
+    source: ChestStorageSlotTarget,
+    target: ChestStorageSlotTarget,
+    count: number,
+  ): SlotCommandStep => {
+    const item = chestContentAt(containerId, source)?.stack.item
+    return {
+      channel: 'facility',
+      send: () => {
+        if (chestContentAt(containerId, source)?.stack.item !== item) return 'stop'
+        const action = source.region === 'player'
+          ? {
+              _tag: 'move-item' as const,
+              source: { _tag: 'player-slot' as const, slot: source.slot },
+              destination: { _tag: 'container-slot' as const, slot: target.slot },
+              count,
+            }
+          : {
+              _tag: 'move-item' as const,
+              source: { _tag: 'container-slot' as const, slot: source.slot },
+              destination: { _tag: 'player-slot' as const, slot: target.slot },
+              count,
+            }
+        return context.sendFacilityCommand({ _tag: 'ContainerCommand', containerId, action }) ? 'sent' : 'busy'
+      },
+    }
+  }
+  const startChestSteps = (steps: ReadonlyArray<SlotCommandStep>): boolean => {
+    const sent = slotCommands.start(steps)
+    context.setChestStatus(sent ? 'Move pending server approval' : 'Another facility action is pending')
+    return sent
+  }
+  /** Commands reach a filled slot only through an empty one, so an exchange needs one in the inventory. */
+  const emptyInventorySlot = (): number | undefined =>
+    [...HOTBAR_INDICES, ...MAIN_INDICES].find((slot) => inventoryContentAt(slot) === undefined)
+  const whileSlotHolds = <Command>(slot: number, { stack: { item } }: HeldItem, command: Command) => (): Command | undefined =>
+    inventoryContentAt(slot)?.stack.item === item ? command : undefined
+  /** Moves `count` items to a slot of the other inventory. False leaves both slots unchanged. */
+  const transferChestStack = (
+    containerId: string,
+    source: ChestStorageSlotTarget,
+    target: ChestStorageSlotTarget,
+    count: number,
+  ): boolean => {
+    if (context.getMultiplayer()) return startChestSteps([containerStep(containerId, source, target, count)])
+    const result = context.transferContainerItem({
+      direction: source.region === 'chest' ? 'ContainerToPlayer' : 'PlayerToContainer',
+      containerId,
+      playerSlot: source.region === 'player' ? source.slot : target.slot,
+      containerSlot: source.region === 'chest' ? source.slot : target.slot,
+      count,
+    })
+    if (result._tag === 'Transferred') {
+      const sourceMetadataKey = chestMetadataKey(containerId, source)
+      context.copyItemMetadata(sourceMetadataKey, chestMetadataKey(containerId, target))
+      if (chestContentAt(containerId, source) === undefined) context.deleteItemMetadata(sourceMetadataKey)
+      context.setChestStatus(`Moved ${String(result.count)} ${itemNameOf(result.item)}`)
+      context.markSessionDirty()
+      return true
+    }
+    if (result._tag === 'ContainerNotFound') {
+      context.setActiveChestId(undefined)
+      context.setChestSelected(undefined)
+      setInventoryOpen(false)
+      return false
+    }
+    context.setChestStatus(result._tag === 'DestinationFull'
+      ? 'Destination slot is full'
+      : result._tag === 'DestinationMismatch'
+        ? 'Destination contains another item'
+        : 'Transfer unavailable')
+    return false
+  }
+  const activateChestSlot = (target: ChestStorageSlotTarget, button: 'left' | 'right' = 'left'): void => {
     const activeChestId = context.getActiveChestId()
     if (playerIsDead() || context.getBowInteractionLocked() || activeChestId === undefined) return
     context.setChestFocus(target)
     const selected = context.getChestSelected()
     if (selected === undefined) {
-      const container = context.getActiveChestContainer(activeChestId)
-      const stack = target.region === 'chest'
-        ? container?.slots[target.slot]
-        : Effect.runSync(context.inventoryStorageSnapshot).inventory.slots[target.slot]
-      if (stack == null) {
+      const content = chestContentAt(activeChestId, target)
+      if (content === undefined) {
         context.setChestStatus('Slot is empty')
       } else {
+        chestSelectedCount = button === 'left' ? Number.POSITIVE_INFINITY : Math.ceil(content.stack.count / 2)
         context.setChestSelected(target)
-        context.setChestStatus(`Selected ${itemNameOf(stack.item)}`)
+        context.setChestStatus(`Selected ${itemNameOf(content.stack.item)}`)
       }
       renderPlayerUi()
       return
@@ -1246,89 +1492,127 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    const source = selected
-    const container = context.getActiveChestContainer(activeChestId)
-    const sourceStack = source.region === 'chest'
-      ? container?.slots[source.slot]
-      : Effect.runSync(context.inventoryStorageSnapshot).inventory.slots[source.slot]
-    if (sourceStack == null) {
+    const source = chestContentAt(activeChestId, selected)
+    if (source === undefined) {
       context.setChestSelected(undefined)
       context.setChestStatus('Source slot is empty')
       renderPlayerUi()
       return
     }
-    const destinationStack = target.region === 'chest'
-      ? container?.slots[target.slot]
-      : Effect.runSync(context.inventoryStorageSnapshot).inventory.slots[target.slot]
-    const sourceMetadataKey = source.region === 'chest'
-      ? context.containerMetadataKey(activeChestId, source.slot)
-      : String(source.slot)
-    const destinationMetadataKey = target.region === 'chest'
-      ? context.containerMetadataKey(activeChestId, target.slot)
-      : String(target.slot)
+    const destination = chestContentAt(activeChestId, target)
     if (
-      destinationStack?.item === sourceStack.item
-      && !(context.sameItemMetadata(sourceMetadataKey, destinationMetadataKey)
-        && sameEnchantments(sourceStack, destinationStack))
+      destination?.stack.item === source.stack.item
+      && !(context.sameItemMetadata(chestMetadataKey(activeChestId, selected), chestMetadataKey(activeChestId, target))
+        && sameEnchantments(source.stack, destination.stack))
     ) {
       context.setChestStatus('Destination contains different item metadata')
       renderPlayerUi()
       return
     }
-    if (context.getMultiplayer() && source.region !== target.region) {
-      const action = source.region === 'player'
-        ? {
-            _tag: 'move-item' as const,
-            source: { _tag: 'player-slot' as const, slot: source.slot },
-            destination: { _tag: 'container-slot' as const, slot: target.slot },
-            count: sourceStack.count,
-          }
-        : {
-            _tag: 'move-item' as const,
-            source: { _tag: 'container-slot' as const, slot: source.slot },
-            destination: { _tag: 'player-slot' as const, slot: target.slot },
-            count: sourceStack.count,
-          }
-      const sent = context.sendFacilityCommand({
-        _tag: 'ContainerCommand',
-        containerId: activeChestId,
-        action,
-      })
-      context.setChestStatus(sent ? 'Move pending server approval' : 'Another facility action is pending')
-      if (sent) context.setChestSelected(undefined)
-      renderPlayerUi()
-      return
-    }
-    const result = Effect.runSync(context.transferContainerItem({
-      direction: source.region === 'chest' ? 'ContainerToPlayer' : 'PlayerToContainer',
-      containerId: activeChestId,
-      playerSlot: source.region === 'player' ? source.slot : target.slot,
-      containerSlot: source.region === 'chest' ? source.slot : target.slot,
-      count: sourceStack.count,
-    }))
-    if (result._tag === 'Transferred') {
-      const remainingSource = source.region === 'chest'
-        ? context.getActiveChestContainer(activeChestId)?.slots[source.slot]
-        : Effect.runSync(context.inventoryStorageSnapshot).inventory.slots[source.slot]
-      context.copyItemMetadata(sourceMetadataKey, destinationMetadataKey)
-      if (remainingSource == null) context.deleteItemMetadata(sourceMetadataKey)
-      context.setChestSelected(undefined)
-      context.setChestStatus(`Moved ${String(result.count)} ${itemNameOf(result.item)}`)
-      context.markSessionDirty()
-    } else if (result._tag === 'ContainerNotFound') {
-      context.setActiveChestId(undefined)
-      context.setChestSelected(undefined)
-      setInventoryOpen(false)
-      return
-    } else {
-      context.setChestStatus(result._tag === 'DestinationFull'
-        ? 'Destination slot is full'
-        : result._tag === 'DestinationMismatch'
-          ? 'Destination contains another item'
-          : 'Transfer unavailable')
+    const held = Math.min(source.stack.count, chestSelectedCount)
+    const count = button === 'left' ? held : 1
+    if (transferChestStack(activeChestId, selected, target, count)) {
+      chestSelectedCount = held - count
+      if (chestSelectedCount === 0) context.setChestSelected(undefined)
     }
     renderPlayerUi()
   }
+  const quickMoveChestSlot = (target: ChestStorageSlotTarget): void => {
+    const activeChestId = context.getActiveChestId()
+    if (playerIsDead() || context.getBowInteractionLocked() || activeChestId === undefined) return
+    context.setChestFocus(target)
+    context.setChestSelected(undefined)
+    const moving = chestContentAt(activeChestId, target)
+    if (moving === undefined) {
+      context.setChestStatus('Slot is empty')
+      renderPlayerUi()
+      return
+    }
+    const slots = target.region === 'player'
+      ? (context.getActiveChestContainer(activeChestId)?.slots ?? []).map((_, slot) => ({ region: 'chest' as const, slot }))
+      : [...HOTBAR_INDICES.toReversed(), ...MAIN_INDICES.toReversed()].map((slot) => ({ region: 'player' as const, slot }))
+    const steps = quickMoveSteps(moving, slots.map((slot) => ({
+      target: slot,
+      content: chestContentAt(activeChestId, slot),
+    })))
+    if (steps.length === 0) context.setChestStatus('No room for the stack')
+    else if (context.getMultiplayer()) {
+      startChestSteps(steps.map((step) => containerStep(activeChestId, target, step.target, step.count)))
+    } else {
+      let moved = 0
+      for (const step of steps) {
+        if (!transferChestStack(activeChestId, target, step.target, step.count)) break
+        moved += step.count
+      }
+      if (moved > 0) context.setChestStatus(`Moved ${String(moved)} ${itemNameOf(moving.stack.item)}`)
+    }
+    renderPlayerUi()
+  }
+  const swapChestWithHotbar = (
+    target: ChestStorageSlotTarget,
+    hotbarIndex: number,
+  ): Effect.Effect<void> => Effect.gen(function* () {
+    const activeChestId = context.getActiveChestId()
+    if (activeChestId === undefined || context.getChestSelected() !== undefined) return
+    if (target.region === 'player') {
+      swapLocationWithHotbar({ _tag: 'Inventory', slotIndex: target.slot }, hotbarIndex)
+      return
+    }
+    const hotbarTarget = { region: 'player' as const, slot: hotbarIndex }
+    const stored = chestContentAt(activeChestId, target)
+    const hotbar = chestContentAt(activeChestId, hotbarTarget)
+    if (stored === undefined) {
+      if (hotbar === undefined) return
+      transferChestStack(activeChestId, hotbarTarget, target, hotbar.stack.count)
+    } else if (hotbar === undefined) {
+      transferChestStack(activeChestId, target, hotbarTarget, stored.stack.count)
+    } else if (context.getMultiplayer()) {
+      const free = emptyInventorySlot()
+      if (hotbar.name !== undefined || enchantmentsOf(hotbar.stack).length > 0) {
+        context.setChestStatus('The server keeps named and enchanted items out of chests')
+      } else if (free === undefined) context.setChestStatus('Inventory is full')
+      else startChestSteps([
+        containerStep(activeChestId, target, { region: 'player', slot: free }, stored.stack.count),
+        containerStep(activeChestId, hotbarTarget, target, hotbar.stack.count),
+        inventoryStep(whileSlotHolds(free, stored, { _tag: 'swap-items', source: free, destination: hotbarIndex })),
+      ])
+    } else {
+      yield* exchangeChestWithHotbar(activeChestId, target.slot, stored, hotbarIndex, hotbar)
+    }
+    renderPlayerUi()
+  })
+  const exchangeChestWithHotbar = (
+    containerId: string,
+    chestSlot: number,
+    stored: HeldItem,
+    hotbarIndex: number,
+    hotbar: HeldItem,
+  ): Effect.Effect<void> => Effect.gen(function* () {
+    const before = yield* context.worldInventory.containerStorageSnapshot
+    const { durability, ...stack } = hotbar.stack
+    const nested = hotbar.stack.item === 'shulker_box'
+      && before.containers.some(({ id, kind }) => id === containerId && kind === 'shulker_box')
+    const replaced = nested ? undefined : yield* Effect.result(context.worldInventory.restoreContainerStorage({
+      ...before,
+      containers: before.containers.map((container) => container.id !== containerId ? container : {
+        ...container,
+        slots: container.slots.map((slot, index) =>
+          index === chestSlot ? { ...stack, durability: durability ?? null } : slot),
+      }),
+    }))
+    if (replaced === undefined || Result.isFailure(replaced)) {
+      context.setChestStatus('Transfer unavailable')
+      return
+    }
+    if (!writeContents([[{ _tag: 'Inventory', slotIndex: hotbarIndex }, stored]])) {
+      yield* Effect.orDie(context.worldInventory.restoreContainerStorage(before))
+      context.setChestStatus('Transfer unavailable')
+      return
+    }
+    setCustomName(context.containerMetadataKey(containerId, chestSlot), hotbar.name)
+    context.setChestStatus(`Moved ${String(stored.stack.count)} ${itemNameOf(stored.stack.item)}`)
+    context.markSessionDirty()
+  })
   const activateFurnaceSlot = (slot: FurnaceSlotId): void => {
     const activeFurnaceKey = context.getActiveFurnaceKey()
     if (playerIsDead() || context.getBowInteractionLocked() || activeFurnaceKey === undefined) return
@@ -1460,7 +1744,6 @@ export const createPlayerUiRuntime = (
   }
   const focusRenderedTarget = (): void => {
     const inventoryMode = context.getInventoryMode()
-    // Their inventory slots take no action, so the focus must not land on one.
     if (inventoryMode === 'anvil' || inventoryMode === 'enchanting' || inventoryMode === 'creative') return
     const activeScreen = inventoryMode === 'furnace'
       ? 'furnace'
@@ -1496,7 +1779,7 @@ export const createPlayerUiRuntime = (
     damage: PlayerDamage,
     minimumHealthPoints: EntityHealthPoints = NO_MINIMUM_HEALTH,
     mitigation: PlayerDamageMitigation = 'unmitigated',
-  ): void => {
+  ): number | void => {
     if (context.isCreativeMode) return
     if (mitigation === 'applied') {
       presentStageAppliedPlayerDamage(damage, minimumHealthPoints)
@@ -1515,12 +1798,21 @@ export const createPlayerUiRuntime = (
           damage,
           armorPointsForEquipment(equipment),
           enchantedArmor,
+          armorToughnessForEquipment(equipment),
         )
     let reducedDamage = armoredDamage
-    if (!context.getMultiplayer() && isHostDealtDamage(damage.cause)) {
+    let absorptionDamage = 0
+    if (isHostDealtDamage(damage.cause)) {
       const statusEffects = context.getStatusEffects()
-      const absorbed = damageAfterStatusEffects(statusEffects, armoredDamage)
-      if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      const multiplayer = context.getMultiplayer()
+      const effectiveState = multiplayer
+        ? Schema.decodeUnknownSync(ValidatedStatusEffectStateSchema)({ ...statusEffects, absorptionHealthPoints: 0 })
+        : statusEffects
+      const absorbed = damageAfterStatusEffects(effectiveState, armoredDamage)
+      if (!multiplayer) {
+        absorptionDamage = (statusEffects.absorptionHealthPoints ?? 0) - (absorbed.state.absorptionHealthPoints ?? 0)
+        if (absorbed.state !== statusEffects) context.setStatusEffects(absorbed.state)
+      }
       reducedDamage = { ...armoredDamage, amount: absorbed.damage }
     }
     if (context.getMultiplayer()) {
@@ -1531,7 +1823,7 @@ export const createPlayerUiRuntime = (
     }
     if (reducedDamage.amount <= 0) {
       settleAfterPlayerDamage()
-      return
+      return absorptionDamage
     }
     const healthBefore = context.getPlayerHealthPoints()
     context.applyVitalsDamage(reducedDamage)
@@ -1544,9 +1836,10 @@ export const createPlayerUiRuntime = (
       const wear = mitigation === 'mitigated' ? 0 : armorDurabilityWearFromPreMitigationDamage(damage)
       if (wear > 0) {
         for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
-          if (equipment.slots[slot] !== null) {
+          const wornItem = equipment.slots[slot]?.item
+          if (wornItem !== undefined && wornItem !== UNWORN_BY_HITS) {
             const enchantedItem = enchantedArmor.find(
-              (item) => item.item === equipment.slots[slot]?.item,
+              (item) => item.item === wornItem,
             )
             const appliedWear = enchantedItem === undefined
               ? wear
@@ -1569,6 +1862,7 @@ export const createPlayerUiRuntime = (
       context.handleLocalPlayerDeath()
     }
     settleAfterPlayerDamage()
+    return absorptionDamage + Math.max(0, healthBefore - healthAfter)
   }
   const explosionBlockAt = (cell: ExplosionBlockPosition, destroysResistantBlocks: boolean) =>
     Result.gen(function* () {
@@ -1617,10 +1911,11 @@ export const createPlayerUiRuntime = (
     })
     const explosion = Effect.gen(function* () {
       const { plan, destroyed } = yield* Effect.fromResult(planned)
-      yield* writeCells(
-        yield* context.getPlayerDimension(),
-        destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })),
-      )
+      const dimension = yield* context.getPlayerDimension()
+      yield* writeCells(dimension, destroyed.map((cell) => ({ position: cell, block: AIR_BLOCK })))
+      const settled = context.getMultiplayer()
+        ? Result.succeed(undefined)
+        : yield* Effect.result(context.settleNetherPortals(dimension, destroyed))
       context.resolveExplosionEffects(plan.entityEffects)
       const playerPosition = (yield* context.getPlayerPose()).feetPosition
       const playerDistance = Math.hypot(
@@ -1636,6 +1931,7 @@ export const createPlayerUiRuntime = (
         })
       }
       context.markSessionDirty()
+      yield* Effect.fromResult(settled)
     })
     return Effect.runSync(Effect.result(explosion))
   }
@@ -1722,7 +2018,8 @@ export const createPlayerUiRuntime = (
     }
     const result = Effect.runSync(context.worldInventory.equipFromInventory(inventorySlot, equipmentSlot))
     if (result._tag === 'Equipped') {
-      context.moveItemMetadata(String(inventorySlot), context.equipmentMetadataKey(equipmentSlot))
+      context.copyItemMetadata(String(inventorySlot), context.equipmentMetadataKey(equipmentSlot))
+      if (inventoryContentAt(inventorySlot) === undefined) context.deleteItemMetadata(String(inventorySlot))
       completeInventoryAction()
     }
     else rejectInventoryAction(action, result._tag === 'Empty'
@@ -1732,6 +2029,20 @@ export const createPlayerUiRuntime = (
         : result._tag === 'Incompatible'
           ? `Item cannot be equipped in ${equipmentSlot}`
           : 'Invalid equipment action')
+  }
+  const sendInventoryMove = (
+    action: InventoryAction,
+    command: Parameters<PlayerUiRuntimeContext['sendInventoryCommand']>[0],
+  ): boolean => startInventorySteps(action, [inventoryStep(() => command)])
+  const startInventorySteps = (action: InventoryAction, steps: ReadonlyArray<SlotCommandStep>): boolean => {
+    if (!slotCommands.start(steps)) {
+      rejectInventoryAction(action, 'Inventory update is pending')
+      return false
+    }
+    context.setEquipmentActionStatus('')
+    context.documentBody.setAttribute('data-equipment-action', 'pending')
+    renderPlayerUi()
+    return true
   }
   const moveInventoryItem = (
     action: InventoryAction,
@@ -1774,14 +2085,7 @@ export const createPlayerUiRuntime = (
         rejectInventoryAction(action, 'Destination stack is full')
         return false
       }
-      if (!context.sendInventoryCommand(command)) {
-        rejectInventoryAction(action, 'Inventory update is pending')
-        return false
-      }
-      context.setEquipmentActionStatus('')
-      context.documentBody.setAttribute('data-equipment-action', 'pending')
-      renderPlayerUi()
-      return true
+      return sendInventoryMove(action, command)
     }
     if (inventoryInteraction.state().inventoryCarried !== undefined) {
       rejectInventoryAction(action, 'Place the carried stack first')
@@ -1799,6 +2103,245 @@ export const createPlayerUiRuntime = (
     }
     completeInventoryAction()
     return true
+  }
+  const clickEquipmentSlot = (slot: EquipmentSlotId, button: 'left' | 'right'): void => {
+    const action: InventoryAction = { kind: 'click', target: { kind: 'equipment-slot', slot } }
+    const selection = context.getMultiplayer() ? context.getMultiplayerInventorySelection() : null
+    if (selection !== null) {
+      context.setMultiplayerInventorySelection(null)
+      equip(action, selection.source, slot)
+      return
+    }
+    const carried = inventoryInteraction.state().inventoryCarried
+    if (context.getMultiplayer() || (carried === undefined && button === 'left')) {
+      unequip(action, slot)
+      return
+    }
+    const location = { _tag: 'Equipment', slot } as const
+    const worn = storedContentAt(location)
+    const next = clickSlot(
+      location,
+      worn,
+      carried === undefined ? undefined : { stack: carried, name: carriedCustomName },
+      button,
+    )
+    if (next === undefined) {
+      rejectInventoryAction(action, carried === undefined
+        ? 'Equipment slot is empty'
+        : `Item cannot be equipped in ${slot}`)
+      return
+    }
+    if (!writeContents([[location, next.slot]])) {
+      rejectInventoryAction(action, 'Invalid equipment action')
+      return
+    }
+    carriedCustomName = next.hand?.name
+    inventoryInteraction.holdInventoryStack(next.hand?.stack)
+    completeInventoryAction()
+  }
+  const quickMoveInventorySlot = (action: InventoryAction, inventorySlot: number, moving: HeldItem): void => {
+    const slots = inventorySlot < HOTBAR_SIZE ? MAIN_INDICES : HOTBAR_INDICES
+    const steps = quickMoveSteps(moving, slots.map((target) => ({ target, content: inventoryContentAt(target) })))
+    if (steps.length === 0) {
+      rejectInventoryAction(action, 'No room for the stack')
+      return
+    }
+    if (context.getMultiplayer()) {
+      startInventorySteps(action, steps.map(({ target, count }) => inventoryStep(whileSlotHolds(
+        inventorySlot,
+        moving,
+        { _tag: 'move-item', source: inventorySlot, destination: target, count },
+      ))))
+      return
+    }
+    const moved = steps.reduce((total, { count }) => total + count, 0)
+    if (writeContents([
+      [{ _tag: 'Inventory', slotIndex: inventorySlot }, withCount(moving, moving.stack.count - moved)],
+      ...steps.map(({ target, result }) => [{ _tag: 'Inventory' as const, slotIndex: target }, result] as const),
+    ])) completeInventoryAction()
+    else rejectInventoryAction(action, 'Inventory update failed')
+  }
+  const shiftClickInventorySlot = (action: InventoryAction, inventorySlot: number): void => {
+    const moving = inventoryContentAt(inventorySlot)
+    if (moving === undefined) {
+      rejectInventoryAction(action, 'Slot is empty')
+      return
+    }
+    const { item } = moving.stack
+    const equipmentSlot = equipmentDefinitionFor(item)?.slot
+    if (
+      equipmentSlot !== undefined && (equipmentSlot !== 'offhand' || item === 'shield')
+      && storedContentAt({ _tag: 'Equipment', slot: equipmentSlot }) === undefined
+    ) equip(action, inventorySlot, equipmentSlot)
+    else quickMoveInventorySlot(action, inventorySlot, moving)
+  }
+  const swapWornWithHotbar = (
+    action: InventoryAction,
+    location: Extract<StorageLocation, { readonly _tag: 'Equipment' }>,
+    worn: HeldItem,
+    hotbarIndex: number,
+    hotbar: HeldItem,
+  ): void => {
+    const free = emptyInventorySlot()
+    if (swapWithHotbar(location, worn, hotbar) === undefined) {
+      rejectInventoryAction(action, `Item cannot be equipped in ${location.slot}`)
+    } else if (free === undefined) rejectInventoryAction(action, 'Inventory is full')
+    else startInventorySteps(action, [
+      inventoryStep(() => ({ _tag: 'unequip-item', equipmentSlot: location.slot, destination: free })),
+      inventoryStep(whileSlotHolds(hotbarIndex, hotbar, { _tag: 'equip-item', source: hotbarIndex, equipmentSlot: location.slot })),
+      inventoryStep(whileSlotHolds(free, worn, { _tag: 'swap-items', source: free, destination: hotbarIndex })),
+    ])
+  }
+  const swapLocationWithHotbar = (location: StorageLocation, hotbarIndex: number): void => {
+    if (location._tag === 'Inventory' && location.slotIndex === hotbarIndex) return
+    const action: InventoryAction = {
+      kind: 'click',
+      target: { kind: 'slot', region: 'hotbar', index: hotbarIndex },
+    }
+    const slot = storedContentAt(location)
+    const hotbar = inventoryContentAt(hotbarIndex)
+    if (slot === undefined && hotbar === undefined) return
+    if (context.getMultiplayer()) {
+      if (location._tag === 'Inventory') {
+        if (slot === undefined) moveInventoryItem(action, hotbarIndex, location.slotIndex)
+        else if (hotbar === undefined) moveInventoryItem(action, location.slotIndex, hotbarIndex)
+        else sendInventoryMove(action, { _tag: 'swap-items', source: location.slotIndex, destination: hotbarIndex })
+      } else if (hotbar === undefined) unequip(action, location.slot, hotbarIndex)
+      else if (slot === undefined) equip(action, hotbarIndex, location.slot)
+      else swapWornWithHotbar(action, location, slot, hotbarIndex, hotbar)
+      return
+    }
+    const next = swapWithHotbar(location, slot, hotbar)
+    if (next !== undefined && writeContents([
+      [location, next.slot],
+      [{ _tag: 'Inventory', slotIndex: hotbarIndex }, next.hotbar],
+    ])) completeInventoryAction()
+    else rejectInventoryAction(action, location._tag === 'Equipment'
+      ? `Item cannot be equipped in ${location.slot}`
+      : 'Inventory update failed')
+  }
+  const locationOf = (target: InventoryActionTarget): StorageLocation | undefined => {
+    if (target.kind === 'equipment-slot') return { _tag: 'Equipment', slot: target.slot }
+    const slotIndex = inventorySlotOf(target)
+    return slotIndex === undefined ? undefined : { _tag: 'Inventory', slotIndex }
+  }
+  const slotKeysBlocked = (): boolean =>
+    !context.inventoryOpen.get() || playerIsDead() || context.getBowInteractionLocked()
+    || inventoryInteraction.state().inventoryCarried !== undefined
+    || context.getMultiplayerInventorySelection() !== null
+  const swapHoveredWithHotbar = (hotbarIndex: number): Effect.Effect<void> => Effect.gen(function* () {
+    if (slotKeysBlocked()) return
+    const mode = stationMode()
+    if (mode !== undefined && hoveredWorkstationSlot !== undefined) {
+      const index = hoveredWorkstationSlot
+      const hotbar = inventoryContentAt(hotbarIndex)
+      const current = workstationInputs[index]
+      const placed = hotbar === undefined ? undefined : clickWorkstationSlot(mode, index, undefined, hotbar, 'left')
+      if (hotbar !== undefined && placed === undefined) return
+      if (current !== undefined && placed?.hand !== undefined) return
+      if (!writeContents([[{ _tag: 'Inventory', slotIndex: hotbarIndex }, current ?? placed?.hand]])) return
+      setWorkstationInput(index, placed?.slot)
+      completeInventoryAction()
+      return
+    }
+    if (hoveredChestTarget !== undefined) {
+      yield* swapChestWithHotbar(hoveredChestTarget, hotbarIndex)
+      return
+    }
+    const location = hoveredTarget === undefined ? undefined : locationOf(hoveredTarget)
+    if (location !== undefined) swapLocationWithHotbar(location, hotbarIndex)
+  })
+  const dropHoveredThroughServer = (request: 'one' | 'stack'): void => {
+    const countOf = ({ stack }: HeldItem): number => request === 'stack' ? stack.count : 1
+    const dropFrom = (source: number, content: HeldItem): SlotCommandStep => inventoryStep(whileSlotHolds(
+      source,
+      content,
+      { _tag: 'drop-item', source, destination: 'world', count: countOf(content) },
+    ))
+    if (hoveredChestTarget !== undefined) {
+      const containerId = context.getActiveChestId()
+      if (containerId === undefined || context.getChestSelected() !== undefined) return
+      const content = chestContentAt(containerId, hoveredChestTarget)
+      if (content === undefined) return
+      const free = emptyInventorySlot()
+      if (hoveredChestTarget.region === 'player') startChestSteps([dropFrom(hoveredChestTarget.slot, content)])
+      else if (free === undefined) context.setChestStatus('Inventory is full')
+      else startChestSteps([
+        containerStep(containerId, hoveredChestTarget, { region: 'player', slot: free }, countOf(content)),
+        dropFrom(free, content),
+      ])
+      renderPlayerUi()
+      return
+    }
+    const location = hoveredTarget === undefined ? undefined : locationOf(hoveredTarget)
+    const content = location === undefined ? undefined : storedContentAt(location)
+    if (hoveredTarget === undefined || location === undefined || content === undefined) return
+    const action: InventoryAction = { kind: 'click', target: hoveredTarget }
+    if (location._tag === 'Inventory') {
+      startInventorySteps(action, [dropFrom(location.slotIndex, content)])
+      return
+    }
+    const free = emptyInventorySlot()
+    if (free === undefined) rejectInventoryAction(action, 'Inventory is full')
+    else startInventorySteps(action, [
+      inventoryStep(() => ({ _tag: 'unequip-item', equipmentSlot: location.slot, destination: free })),
+      dropFrom(free, content),
+    ])
+  }
+  const takeHoveredItem = (
+    request: 'one' | 'stack',
+  ): Effect.Effect<HeldItem | undefined> => Effect.gen(function* () {
+    if (slotKeysBlocked()) return undefined
+    if (context.getMultiplayer()) {
+      dropHoveredThroughServer(request)
+      return undefined
+    }
+    if (stationMode() !== undefined && hoveredWorkstationSlot !== undefined) {
+      const index = hoveredWorkstationSlot
+      const content = workstationInputs[index]
+      if (content === undefined) return undefined
+      const count = request === 'stack' ? content.stack.count : 1
+      setWorkstationInput(index, withCount(content, content.stack.count - count), count === content.stack.count)
+      context.markSessionDirty()
+      renderPlayerUi()
+      return withCount(content, count)
+    }
+    const taken = (content: HeldItem): HeldItem | undefined =>
+      withCount(content, request === 'stack' ? content.stack.count : 1)
+    if (hoveredChestTarget?.region === 'chest') {
+      const containerId = context.getActiveChestId()
+      const target = hoveredChestTarget
+      if (containerId === undefined || context.getChestSelected() !== undefined) return undefined
+      const content = chestContentAt(containerId, target)
+      const thrown = content === undefined ? undefined : taken(content)
+      if (thrown === undefined) return undefined
+      const extracted = yield* context.worldInventory.extractContainerItem({
+        containerId,
+        containerSlot: target.slot,
+        count: thrown.stack.count,
+      })
+      if (extracted._tag !== 'Extracted') return undefined
+      if (chestContentAt(containerId, target) === undefined) {
+        setCustomName(context.containerMetadataKey(containerId, target.slot), undefined)
+      }
+      return thrown
+    }
+    if (hoveredChestTarget !== undefined && context.getChestSelected() !== undefined) return undefined
+    const location: StorageLocation | undefined = hoveredChestTarget !== undefined
+      ? { _tag: 'Inventory', slotIndex: hoveredChestTarget.slot }
+      : hoveredTarget === undefined ? undefined : locationOf(hoveredTarget)
+    if (location === undefined) return undefined
+    const content = storedContentAt(location)
+    const thrown = content === undefined ? undefined : taken(content)
+    if (content === undefined || thrown === undefined) return undefined
+    return writeContents([[location, withCount(content, content.stack.count - thrown.stack.count)]])
+      ? thrown
+      : undefined
+  })
+  const takeOverflow = (): ReadonlyArray<HeldItem> => {
+    const taken = overflow
+    overflow = []
+    return taken
   }
   const dispatchInventoryAction = (action: InventoryAction): void => {
     if (action.kind === 'drag') {
@@ -1849,20 +2392,14 @@ export const createPlayerUiRuntime = (
       return
     }
     if (action.target.kind === 'equipment-slot') {
-      unequip(action, action.target.slot)
+      if (action.kind === 'shift-click') unequip(action, action.target.slot)
+      else clickEquipmentSlot(action.target.slot, 'left')
       return
     }
     if (action.kind === 'shift-click') {
       const inventorySlot = inventorySlotOf(action.target)
-      const stack = inventorySlot === undefined
-        ? undefined
-        : Effect.runSync(context.getInventorySnapshot()).slots[inventorySlot]
-      const equipmentSlot = stack === undefined ? undefined : equipmentDefinitionFor(stack.item)?.slot
-      if (inventorySlot === undefined || equipmentSlot === undefined) {
-        rejectInventoryAction(action, 'Item cannot be equipped')
-      } else {
-        equip(action, inventorySlot, equipmentSlot)
-      }
+      if (inventorySlot === undefined) rejectInventoryAction(action, 'Item cannot be equipped')
+      else shiftClickInventorySlot(action, inventorySlot)
       return
     }
     context.setEquipmentActionStatus('')
@@ -1951,36 +2488,7 @@ export const createPlayerUiRuntime = (
     }
     renderPlayerUi()
   }
-  const removeInventoryItem = (
-    item: ItemStack['item'],
-    count: number,
-  ): Result.Result<boolean, ItemStackFailure | PlayerStorageFailure | OwnerBackedInventoryWriteError> => {
-    if (!Number.isSafeInteger(count) || count < 0) return Result.succeed(false)
-    if (count === 0) return Result.succeed(true)
-    const slots = Effect.runSync(context.getInventorySnapshot()).slots
-    const available = slots.reduce(
-      (total, stack) => total + (stack?.item === item ? stack.count : 0),
-      0,
-    )
-    if (available < count) return Result.succeed(false)
-    let remaining = count
-    for (let index = 0; index < slots.length && remaining > 0; index += 1) {
-      const stack = slots[index]
-      if (stack?.item !== item) continue
-      const removed = Math.min(stack.count, remaining)
-      const removal = Effect.runSync(Effect.result(context.worldInventory.removeAt(index, item, removed)))
-      if (Result.isFailure(removal)) return Result.fail(removal.failure)
-      remaining -= removed
-    }
-    return Result.succeed(remaining === 0)
-  }
-  const anvilBookOperation = (storage: PlayerStorage, slotIndex: number, name: string): AnvilBookOperation | undefined => {
-    const customName = context.customNames.get(String(slotIndex)) ?? null
-    return context.getMultiplayer() || name.trim() !== (customName ?? '')
-      ? undefined
-      : planAnvilBook(storage, slotIndex, customName)
-  }
-  const activateAnvilOutput = (): void => {
+  const activateAnvilOutput = (shift = false): void => {
     if (context.getMultiplayer()) {
       context.setAnvilStatus(context.requestAnvil()
         ? 'Applying anvil operation...'
@@ -1988,69 +2496,37 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    const storage = Effect.runSync(context.inventoryStorageSnapshot)
-    const selectedHotbarIndex = context.getSelectedHotbarIndex()
-    const selected = storage.inventory.slots[selectedHotbarIndex]
-    const vitals = context.getVitalsSnapshot()
-    const normalizedName = context.getAnvilName().trim()
-    const itemKey = String(selectedHotbarIndex)
-    const currentName = context.customNames.get(itemKey) ?? null
-    const existingEnchantment = enchantedItemOf(selected, storage.inventoryDurability[selectedHotbarIndex])
-    const anvilOutcome = selected == null
-      ? undefined
-      : applyAnvilOperation(storage, selectedHotbarIndex, {
-          name: normalizedName,
-          currentName,
-          ...(existingEnchantment === undefined ? {} : { enchantedItem: existingEnchantment }),
-        })
-    if (anvilOutcome !== undefined && Result.isFailure(anvilOutcome)) {
-      context.setAnvilStatus(anvilOutcome.failure._tag)
-      renderPlayerUi()
-      return
-    }
-    const book = anvilOutcome?.success === undefined
-      ? anvilBookOperation(storage, selectedHotbarIndex, normalizedName)
-      : undefined
-    const anvilResult = anvilOutcome?.success ?? book
-    const spent = anvilResult === undefined
-      ? undefined
-      : spendExperienceLevels(vitals.totalExperience, anvilResult.levelCost)
-    if (spent !== undefined && Result.isFailure(spent)) {
-      context.setAnvilStatus(spent.failure._tag)
-      renderPlayerUi()
-      return
-    }
-    const remainingExperience = spent?.success
-    if (anvilResult === undefined || remainingExperience === undefined) {
-      context.setAnvilStatus('Repair or rename requirements are not met')
-      renderPlayerUi()
-      return
-    }
-    const outputName = anvilResult.output.customName === null
-      ? null
-      : String(anvilResult.output.customName)
-    const restored = Effect.runSync(Effect.result(context.worldInventory.restoreStorage(anvilResult.storage)))
+    const left = workstationInputs[0]
+    const right = workstationInputs[1]
+    const plan = planWorkstationAnvil(left, right, context.getAnvilName())?.plan
+    if (left === undefined || plan === undefined || !plan.ok || inventoryInteraction.state().inventoryCarried !== undefined) return
+    const output = anvilOutput(left, plan.output)
+    const experience = context.getTotalExperience()
+    const spent = spendExperienceLevels(experience, plan.levelCost)
+    if (output === undefined || Result.isFailure(spent) || spent.success === undefined) return
+    const steps = shift ? quickMoveSteps(output, [...MAIN_INDICES, ...HOTBAR_INDICES].map((slotIndex) => ({ target: slotIndex, content: inventoryContentAt(slotIndex) }))) : []
+    if (shift && steps.reduce((sum, step) => sum + step.count, 0) !== output.stack.count) return
+    const restored = context.restoreVitalsAtExperience(spent.success)
     if (Result.isFailure(restored)) {
       context.setAnvilStatus(restored.failure._tag)
       renderPlayerUi()
       return
     }
-    const experienceRestored = context.restoreVitalsAtExperience(remainingExperience)
-    if (Result.isFailure(experienceRestored)) {
-      context.setAnvilStatus(experienceRestored.failure._tag)
-      renderPlayerUi()
+    if (shift && !writeContents(steps.map(({ target, result }) => [{ _tag: 'Inventory', slotIndex: target }, result] as const))) {
+      context.restoreVitalsAtExperience(experience)
       return
     }
-    if (book !== undefined) context.deleteItemMetadata(String(book.bookSlot))
-    if (outputName === null) context.customNames.delete(itemKey)
-    else context.customNames.set(itemKey, outputName)
-    const status = book !== undefined
-      ? 'Item enchanted'
-      : outputName === null ? 'Item repaired' : `Renamed to ${outputName}`
+    setWorkstationInput(0, withCount(left, left.stack.count - output.stack.count))
+    workstationInputs[1] = right === undefined ? undefined : withCount(right, right.stack.count - plan.materialCost)
+    if (!shift) {
+      carriedCustomName = output.name
+      inventoryInteraction.holdInventoryStack(output.stack)
+    }
+    const status = right?.stack.item === 'enchanted_book' ? 'Item enchanted'
+      : output.name === undefined ? 'Item repaired' : `Renamed to ${output.name}`
     context.setAnvilStatus(status)
     context.documentBody.setAttribute('data-anvil-result', status)
-    context.markSessionDirty()
-    renderPlayerUi()
+    completeInventoryAction()
   }
   const activateEnchantingOffer = (slot: 0 | 1 | 2): void => {
     if (context.getMultiplayer()) {
@@ -2060,17 +2536,13 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    const storage = Effect.runSync(context.inventoryStorageSnapshot)
-    const selectedHotbarIndex = context.getSelectedHotbarIndex()
-    const selected = storage.inventory.slots[selectedHotbarIndex]
+    const selected = workstationInputs[0]
+    const material = workstationInputs[1]
     if (selected === undefined) return
-    const lapis = storage.inventory.slots.reduce(
-      (count, stack) => count + (stack?.item === 'lapis_lazuli' ? stack.count : 0),
-      0,
-    )
+    const lapis = material?.stack.count ?? 0
     const playerLevel = context.getExperienceLevel()
     const seed = context.getEnchantmentSeed()
-    const item = projectEnchantedItem(selected, storage.inventoryDurability[selectedHotbarIndex])
+    const item = projectEnchantedItem(selected.stack, selected.stack.durability)
     const offers = enchantingTableOffers({ seed, item, multiplayer: false })
     if (Result.isFailure(offers)) {
       context.setEnchantingStatus(offers.failure._tag)
@@ -2097,33 +2569,91 @@ export const createPlayerUiRuntime = (
       renderPlayerUi()
       return
     }
-    const consumed = removeInventoryItem('lapis_lazuli', lapis - result.state.lapis)
-    if (Result.isFailure(consumed) || !consumed.success) {
-      context.setEnchantingStatus(Result.isFailure(consumed)
-        ? consumed.failure._tag
-        : 'Lapis cost could not be consumed')
-      renderPlayerUi()
-      return
-    }
     const { enchantments } = result.state.item
-    const enchanted = context.updatePlayerStorage((paid) => withSlotEnchantments(paid, selectedHotbarIndex, enchantments))
-    if (Result.isFailure(enchanted)) {
-      context.setEnchantingStatus(enchanted.failure._tag)
-      renderPlayerUi()
-      return
+    let enchantedStack = withEnchantments(selected.stack, enchantments)
+    if (selected.stack.item === 'book') {
+      const book = itemStack('enchanted_book', 1)
+      const stored = storedEnchantmentsComponent(Object.fromEntries(enchantments.map(({ id, level }) => [`minecraft:${id}`, level])))
+      if (Result.isFailure(book) || Result.isFailure(stored)) return
+      enchantedStack = { ...book.success, components: { ...book.success.components, storedEnchantments: stored.success } }
     }
-    context.setEnchantmentSeed(result.state.seed)
     const experienceRestored = context.restoreVitalsAtExperience(totalExperienceAtLevel(nextLevel.success))
     if (Result.isFailure(experienceRestored)) {
       context.setEnchantingStatus(experienceRestored.failure._tag)
       renderPlayerUi()
       return
     }
+    workstationInputs[0] = { ...selected, stack: enchantedStack }
+    workstationInputs[1] = material === undefined ? undefined : withCount(material, result.state.lapis)
+    context.setEnchantmentSeed(result.state.seed)
+    context.playEnchantCueAtPlayer()
     const status = appliedEnchantmentsText(offer)
     context.setEnchantingStatus(status)
     context.documentBody.setAttribute('data-enchanting-result', status)
     context.markSessionDirty()
     renderPlayerUi()
+  }
+  const stationMode = (): 'anvil' | 'enchanting' | undefined => {
+    const mode = context.getInventoryMode()
+    return !context.getMultiplayer() && (mode === 'anvil' || mode === 'enchanting') ? mode : undefined
+  }
+  const stationSlotOf = (source: EventTarget | null): 0 | 1 | undefined => {
+    if (!(source instanceof Element)) return undefined
+    const mode = stationMode()
+    const id = source.closest('[data-operation-target]')?.getAttribute('data-operation-target')
+    if (mode === 'anvil') return id === 'primary-input' ? 0 : id === 'secondary-input' ? 1 : undefined
+    if (mode === 'enchanting') return id === 'item' ? 0 : id === 'lapis' ? 1 : undefined
+    return undefined
+  }
+  const stationInventorySlotOf = (source: EventTarget | null): number | undefined => {
+    const target = targetOf(source)
+    const action = target === undefined ? null : inventoryActionTarget(target)
+    return action === null ? undefined : inventorySlotOf(action)
+  }
+  const clickStationSlot = (index: 0 | 1, button: 'left' | 'right' = 'left'): void => {
+    const mode = stationMode()
+    if (mode === undefined) return
+    const carried = inventoryInteraction.state().inventoryCarried
+    const hand = carried === undefined ? undefined : { stack: carried, name: carriedCustomName }
+    const next = clickWorkstationSlot(mode, index, workstationInputs[index], hand, button)
+    if (next === undefined) return
+    setWorkstationInput(index, next.slot)
+    carriedCustomName = next.hand?.name
+    inventoryInteraction.holdInventoryStack(next.hand?.stack)
+    completeInventoryAction()
+  }
+  const quickMoveStationInput = (index: 0 | 1): void => {
+    const item = workstationInputs[index]
+    if (item === undefined) return
+    const targets = [...MAIN_INDICES, ...HOTBAR_INDICES].map((slotIndex) => ({ target: slotIndex, content: inventoryContentAt(slotIndex) }))
+    const steps = quickMoveSteps(item, targets)
+    if (steps.length === 0) return
+    if (!writeContents(steps.map(({ target, result }) => [{ _tag: 'Inventory', slotIndex: target }, result] as const))) return
+    const remaining = withCount(item, item.stack.count - steps.reduce((sum, step) => sum + step.count, 0))
+    setWorkstationInput(index, remaining, remaining === undefined)
+    completeInventoryAction()
+  }
+  const quickMoveToStation = (slotIndex: number): void => {
+    const mode = stationMode()
+    const item = inventoryContentAt(slotIndex)
+    if (mode === undefined || item === undefined) return
+    const index: 0 | 1 = mode === 'enchanting'
+      ? item.stack.item === 'lapis_lazuli' ? 1 : 0
+      : workstationInputs[0] === undefined ? 0 : 1
+    if (mode === 'anvil' && workstationInputs[index] !== undefined) return
+    if (mode === 'enchanting' && index === 0 && workstationInputs[0] !== undefined) return
+    if (mode === 'enchanting' && index === 1 && workstationInputs[1] !== undefined) {
+      const step = quickMoveSteps(item, [{ target: 1, content: workstationInputs[1] }])[0]
+      if (step === undefined || !writeContents([[{ _tag: 'Inventory', slotIndex }, withCount(item, item.stack.count - step.count)]])) return
+      workstationInputs[1] = step.result
+      completeInventoryAction()
+      return
+    }
+    const next = clickWorkstationSlot(mode, index, workstationInputs[index], item, 'left')
+    if (next === undefined || (next.hand !== undefined && next.hand.stack.item !== item.stack.item)) return
+    if (!writeContents([[{ _tag: 'Inventory', slotIndex }, next.hand]])) return
+    setWorkstationInput(index, next.slot)
+    completeInventoryAction()
   }
   // Each listener resolves its DOM target and calls the event's synchronous
   // methods at once, then defers the rest. The frame can close or switch the
@@ -2140,6 +2670,11 @@ export const createPlayerUiRuntime = (
       if (!playerIsDead()) work()
     })
   }
+  const clearHoveredSlot = (): void => {
+    hoveredTarget = undefined
+    hoveredChestTarget = undefined
+    hoveredWorkstationSlot = undefined
+  }
   const installInventoryListeners = (): void => {
     context.inventoryParent.addEventListener('input', (event) => {
       if (context.getInventoryMode() !== 'anvil' || !(event.target instanceof HTMLInputElement)) return
@@ -2154,6 +2689,26 @@ export const createPlayerUiRuntime = (
     context.inventoryParent.addEventListener('click', (event) => {
       const mode = context.getInventoryMode()
       if (mode === 'creative') return
+      if (stationMode() !== undefined) {
+        const input = stationSlotOf(event.target)
+        const slot = stationInventorySlotOf(event.target)
+        const target = targetOf(event.target)
+        if (input !== undefined) deferUnlessDead(mode, () => event.shiftKey ? quickMoveStationInput(input) : clickStationSlot(input))
+        else if (slot !== undefined) deferUnlessDead(mode, () => {
+          if (event.shiftKey) quickMoveToStation(slot)
+          else {
+            if (target !== undefined) activateInventoryTarget(target)
+          }
+        })
+        else if (mode === 'anvil' && event.target instanceof Element && event.target.closest('[data-operation-target="output"]') !== null) {
+          deferUnlessDead(mode, () => activateAnvilOutput(event.shiftKey))
+        } else if (mode === 'enchanting' && event.target instanceof Element) {
+          const id = event.target.closest('[data-operation-target]')?.getAttribute('data-operation-target')
+          const offer = id === 'offer-1' ? 0 : id === 'offer-2' ? 1 : id === 'offer-3' ? 2 : undefined
+          if (offer !== undefined) deferUnlessDead(mode, () => activateEnchantingOffer(offer))
+        }
+        return
+      }
       if (mode === 'anvil') {
         const target = event.target instanceof Element
           ? event.target.closest('[data-operation-target]')?.getAttribute('data-operation-target')
@@ -2179,7 +2734,8 @@ export const createPlayerUiRuntime = (
           return
         }
         const chestTarget = chestTargetOf(event.target)
-        if (chestTarget !== undefined) deferUnlessDead(mode, () => activateChestSlot(chestTarget))
+        const move = event.shiftKey ? quickMoveChestSlot : activateChestSlot
+        if (chestTarget !== undefined) deferUnlessDead(mode, () => move(chestTarget))
         return
       }
       if (mode === 'furnace') {
@@ -2196,7 +2752,25 @@ export const createPlayerUiRuntime = (
     })
     context.inventoryParent.addEventListener('contextmenu', (event) => {
       const mode = context.getInventoryMode()
-      if (['creative', 'furnace', 'chest', 'anvil', 'enchanting'].includes(mode)) return
+      if (stationMode() !== undefined) {
+        const input = stationSlotOf(event.target)
+        const target = targetOf(event.target)
+        if (input === undefined && stationInventorySlotOf(event.target) === undefined) return
+        event.preventDefault()
+        deferUnlessDead(mode, () => {
+          if (input !== undefined) clickStationSlot(input, 'right')
+          else if (target !== undefined) activateInventoryTarget(target, 'right')
+        })
+        return
+      }
+      if (mode === 'chest') {
+        const chestTarget = chestTargetOf(event.target)
+        if (chestTarget === undefined) return
+        event.preventDefault()
+        deferUnlessDead(mode, () => activateChestSlot(chestTarget, 'right'))
+        return
+      }
+      if (['creative', 'furnace', 'anvil', 'enchanting'].includes(mode)) return
       const target = targetOf(event.target)
       if (target === undefined) return
       event.preventDefault()
@@ -2204,13 +2778,29 @@ export const createPlayerUiRuntime = (
       deferUnlessDead(mode, () => {
         if (target.region === 'armour' || target.region === 'offhand') {
           const actionTarget = inventoryActionTarget(target)
-          if (actionTarget !== null) dispatchInventoryAction({ kind: 'click', target: actionTarget })
+          if (actionTarget?.kind === 'equipment-slot') clickEquipmentSlot(actionTarget.slot, 'right')
         } else {
           activateInventoryTarget(target, 'right')
         }
       })
     })
+    context.inventoryParent.addEventListener('pointerover', (event) => {
+      const mode = context.getInventoryMode()
+      hoveredWorkstationSlot = stationSlotOf(event.target)
+      hoveredChestTarget = mode === 'chest' ? chestTargetOf(event.target) : undefined
+      const target = mode === 'player' || mode === 'craftingTable' || stationMode() !== undefined ? targetOf(event.target) : undefined
+      hoveredTarget = target === undefined ? undefined : inventoryActionTarget(target) ?? undefined
+    })
+    context.inventoryParent.addEventListener('pointerleave', clearHoveredSlot)
     context.inventoryParent.addEventListener('dragstart', (event) => {
+      if (stationMode() !== undefined) {
+        const input = stationSlotOf(event.target)
+        const inventory = stationInventorySlotOf(event.target)
+        workstationDragSource = input !== undefined ? { kind: 'input', index: input }
+          : inventory !== undefined ? { kind: 'inventory', index: inventory } : undefined
+        if (workstationDragSource !== undefined) event.dataTransfer?.setData('text/plain', 'workstation-item')
+        return
+      }
       if (context.getInventoryMode() !== 'player' && context.getInventoryMode() !== 'craftingTable') return
       const target = targetOf(event.target)
       const actionTarget = target === undefined ? null : inventoryActionTarget(target)
@@ -2220,6 +2810,10 @@ export const createPlayerUiRuntime = (
       if (event.dataTransfer !== null) event.dataTransfer.effectAllowed = 'move'
     })
     context.inventoryParent.addEventListener('dragover', (event) => {
+      if (stationMode() !== undefined && workstationDragSource !== undefined) {
+        if (stationSlotOf(event.target) !== undefined || stationInventorySlotOf(event.target) !== undefined) event.preventDefault()
+        return
+      }
       if (context.getInventoryDragSource() === undefined) return
       const target = targetOf(event.target)
       const actionTarget = target === undefined ? null : inventoryActionTarget(target)
@@ -2228,6 +2822,30 @@ export const createPlayerUiRuntime = (
       if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move'
     })
     context.inventoryParent.addEventListener('drop', (event) => {
+      if (stationMode() !== undefined && workstationDragSource !== undefined) {
+        const source = workstationDragSource
+        workstationDragSource = undefined
+        const input = stationSlotOf(event.target)
+        const inventory = stationInventorySlotOf(event.target)
+        if (input === undefined && inventory === undefined) return
+        event.preventDefault()
+        const mode = context.getInventoryMode()
+        const inventoryTarget = (index: number): InventoryInteractionTarget => index < HOTBAR_SIZE
+          ? { kind: 'slot', region: 'hotbar', index }
+          : { kind: 'slot', region: 'main', index: index - HOTBAR_SIZE }
+        deferUnlessDead(mode, () => {
+          if (inventoryInteraction.state().inventoryCarried !== undefined) return
+          if (source.kind === 'input') clickStationSlot(source.index)
+          else activateInventoryTarget(inventoryTarget(source.index))
+          if (input !== undefined) clickStationSlot(input)
+          else if (inventory !== undefined) activateInventoryTarget(inventoryTarget(inventory))
+          if (inventoryInteraction.state().inventoryCarried !== undefined) {
+            if (source.kind === 'input') clickStationSlot(source.index)
+            else activateInventoryTarget(inventoryTarget(source.index))
+          }
+        })
+        return
+      }
       const source = context.getInventoryDragSource()
       context.setInventoryDragSource(undefined)
       const target = targetOf(event.target)
@@ -2238,6 +2856,7 @@ export const createPlayerUiRuntime = (
         dispatchInventoryAction({ kind: 'drag', source, target: actionTarget }))
     })
     context.inventoryParent.addEventListener('dragend', () => {
+      workstationDragSource = undefined
       context.setInventoryDragSource(undefined)
     })
     context.inventoryParent.addEventListener('keydown', (event) => {
@@ -2331,8 +2950,26 @@ export const createPlayerUiRuntime = (
         renderPlayerUi()
         return
       }
+      const left = inventoryInteraction.state().inventoryCarried
+      if (left !== undefined && !context.getMultiplayer()) {
+        overflow = [...overflow, { stack: left, name: carriedCustomName }]
+        carriedCustomName = undefined
+        inventoryInteraction.holdInventoryStack(undefined)
+      }
+    }
+    if (previousOpen && !context.getMultiplayer()
+      && (context.getInventoryMode() === 'anvil' || context.getInventoryMode() === 'enchanting')
+      && (!open || switchingMode)) {
+      const carried = inventoryInteraction.state().inventoryCarried
+      const held = [...workstationInputs, ...(carried === undefined ? [] : [{ stack: carried, name: carriedCustomName }])]
+        .filter((item): item is HeldItem => item !== undefined)
+      if (!returnHeld(held)) return
+      workstationInputs = [undefined, undefined]
+      carriedCustomName = undefined
+      inventoryInteraction.holdInventoryStack(undefined)
     }
 
+    clearHoveredSlot()
     context.inventoryOpen.set(open)
     if (previousOpen !== open) announceInventoryTransition(context.audio, previousOpen, open)
     context.inventoryParent.hidden = !open
@@ -2359,7 +2996,7 @@ export const createPlayerUiRuntime = (
         const openedId = context.getActiveChestId()
         if (openedId !== undefined) context.containerMachineStatus.forgetDispensed(openedId)
       } else if (mode === 'anvil') {
-        context.setAnvilName(context.customNames.get(String(context.getSelectedHotbarIndex())) ?? '')
+        context.setAnvilName(context.getMultiplayer() ? context.customNames.get(String(context.getSelectedHotbarIndex())) ?? '' : '')
         context.setAnvilStatus('')
       } else if (mode === 'enchanting') {
         context.setEnchantingStatus('')
@@ -2410,6 +3047,8 @@ export const createPlayerUiRuntime = (
   }
 
   return {
+    snapshotWorkstationItems,
+    restoreWorkstationItems,
     inventoryInteraction,
     setInventoryOpen,
     projectedInventoryEnchantedItem,
@@ -2435,6 +3074,10 @@ export const createPlayerUiRuntime = (
     activateInventoryTarget,
     dispatchInventoryAction,
     installInventoryListeners,
+    swapHoveredWithHotbar,
+    takeHoveredItem,
+    slotCommandSettled: slotCommands.settled,
+    takeOverflow,
     applyEndPortalTravels,
     useEndFeature,
     applyPlayerDamage,

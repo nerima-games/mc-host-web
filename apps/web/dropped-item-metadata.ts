@@ -1,5 +1,7 @@
 import {
   isDroppedItemBehaviour,
+  type DroppedItemBehaviour,
+  type DroppedItemOwnerSnapshot,
   type DroppedItemSpawn,
   type EnchantedItem,
 } from '@nerima-games/mx-gameplay'
@@ -13,6 +15,20 @@ export type DroppedItemMetadata = {
   readonly customName?: string
   readonly enchantedItem?: EnchantedItem
 }
+
+type DroppedItemFields = Omit<DroppedItemOwnerSnapshot['items'][number]['behaviour'], 'count'> & Readonly<{ count: number }>
+
+/** The dropped item's own fields: optional ones are absent rather than undefined, and nothing else is carried. */
+export const droppedItemBehaviourOf = (behaviour: DroppedItemFields): DroppedItemBehaviour => ({
+  _tag: 'DroppedItem',
+  item: behaviour.item,
+  count: behaviour.count,
+  durability: behaviour.durability,
+  ...(behaviour.eligibleFromFrame === undefined ? {} : { eligibleFromFrame: behaviour.eligibleFromFrame }),
+  ...(behaviour.customName === undefined ? {} : { customName: behaviour.customName }),
+  ...(behaviour.itemComponents === undefined ? {} : { itemComponents: behaviour.itemComponents }),
+  ...(behaviour.enchantments === undefined ? {} : { enchantments: behaviour.enchantments }),
+})
 
 type ComponentStack = Pick<ItemStack, 'item' | 'components'>
 

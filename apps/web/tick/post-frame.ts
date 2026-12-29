@@ -1,21 +1,23 @@
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
-import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
-import { BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { addExperience as addVitalsExperience, changed, CropSnapshotSchema, durabilityForItem, ExperienceDelta, type ItemStack, UNCHANGED } from '@nerima-games/mc-sim'
-import { DEFAULT_BLOCK_REACH, DEFAULT_MELEE_REACH, GAMEPLAY_CROPS_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, MeleeFallDistanceSchema, resolveEnvironmentalContactDamage, resolveVoidDamage, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, isEntityKind, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
+import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
+import { addExperience as addVitalsExperience, CropSnapshotSchema, durabilityForItem, ExperienceDelta, PlayerStorageSnapshotSchema, targetBlockFromPlayerPose, type ItemStack } from '@nerima-games/mc-sim'
+import { DEFAULT_MELEE_REACH, DroppedItemOwnerSnapshotSchema, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, shotTarget, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
+import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
+import { advanceBowFeedback } from '../bow-use'
 
 import { playAudioEvent } from '../audio-runtime'
+import { distanceToBounds, endCrystalBounds, endCrystalOnRay, standingEndCrystals } from '../end-crystals'
 import { withDroppedItemComponents } from '../dropped-item-metadata'
 import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../enchanted-item-state'
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
-import { aimedNetworkMob } from '../network-melee'
-import { inventoryGained, type CountedSlots } from '../mining-completion'
 import { aimedVehicle, cellsAlong, VEHICLE_ITEM } from '../vehicle-attack'
-import { cellSolidity, throwSelectedItem } from './basic-controls'
+import { isDropInDimension, launchDroppedItem } from '../dropped-item-owner'
+import { throwHeldItem, throwSelectedItem, type ThrowSpawnContext } from './basic-controls'
 import type { H5bPostFrameContext, H5bPostFrameInput, H5bPostFrameResult } from './h5b-context'
 import { blockBrokenEvent, damageDirection, projectileImpactedEvent, projectileLaunchedEvent } from './hit-feedback'
 import { miningWearOf } from './mining-tool-wear'
@@ -41,14 +43,11 @@ export const runTickPostFrame = (
   const state = context.state
   const {
     multiplayerEntities,
-    thrownDrops,
+    pickupRetryTicks,
     dimensionContexts,
     pendingBlockBreakConfirmations,
     pendingMiningToolDamage,
     customNames,
-    containerMetadataKey,
-    deleteContainerMetadata,
-    containerIdAt,
     furnaceKeyOf,
     isDroppedItemPickupEligible,
     droppedItemMetadataFromBehaviour,
@@ -75,10 +74,13 @@ export const runTickPostFrame = (
     isStandingOnCell,
     pressurePlateOccupancy,
     environmentalContactsForPose,
+    eyeBlocksForPose,
     isGameplayBlockSolid,
     applyWorldExplosion,
     resetBowUse: resetBowUseAction,
     projectedInventoryEnchantedItem,
+    takeHoveredItem,
+    takeOverflow,
     durabilityWearWithEnchantments,
     endDragonPosition,
     inventoryMeleeDamage,
@@ -147,6 +149,7 @@ export const runTickPostFrame = (
   let blockBreakCounters = state.blockBreakCounters.get()
   let environmentalContactDamageState = state.environmentalContactDamageState.get()
   let voidDamageState = state.voidDamageState.get()
+  let suffocationDamageState = state.suffocationDamageState.get()
   let witherRuntimeState = state.witherRuntimeState.get()
   let projectileRuntimeState = state.projectileRuntimeState.get()
   let eyeOfEnderRuntimeState = state.eyeOfEnderRuntimeState.get()
@@ -186,6 +189,7 @@ export const runTickPostFrame = (
     } finally {
       environmentalContactDamageState = state.environmentalContactDamageState.get()
       voidDamageState = state.voidDamageState.get()
+      suffocationDamageState = state.suffocationDamageState.get()
       bowUseState = state.bowUseState.get()
     }
   }
@@ -230,9 +234,7 @@ export const runTickPostFrame = (
     // Missing ids are a dependency invariant violation, not an air fallback.
     const playerPosition = Effect.runSync(playerApi.pose).feetPosition
     const playerDimension = Effect.runSync(playerApi.dimension)
-    const slotsAfterGameplay: CountedSlots = pendingBlockBreakConfirmations.length === 0
-      ? []
-      : (yield* world.inventory.snapshot).slots
+    const gameplayTick = yield* Ref.get(gameplayState.tickCount)
     if (multiplayer !== undefined) {
       for (const entity of multiplayerEntities.values()) {
         if (entity._tag !== 'item-drop') continue
@@ -240,13 +242,13 @@ export const runTickPostFrame = (
         const dy = entity.at.y - playerPosition.y
         const dz = entity.at.z - playerPosition.z
         if (dx * dx + dy * dy + dz * dz > 1.5 * 1.5) continue
-        if (!isDroppedItemPickupEligible(ticksTotal, thrownDrops.get(entity.entityId))) continue
+        if (!isDroppedItemPickupEligible(ticksTotal, pickupRetryTicks.get(entity.entityId))) continue
         sendEntityCommand({ _tag: 'EntityPickupCommand', entityId: entity.entityId })
       }
     } else for (const entity of Effect.runSync(world.entities.entities)) {
       if (deadAfterFrame) break
       if (!isDroppedItemBehaviour(entity.behaviour)) continue
-      if (!isDroppedItemPickupEligible(ticksTotal, entity.behaviour.eligibleFromFrame)) continue
+      if (!isDroppedItemPickupEligible(gameplayTick, entity.behaviour.eligibleFromFrame)) continue
       const metadataKey = droppedItemMetadataKey(playerDimension, String(entity.id))
       const metadata = droppedItemMetadata.get(metadataKey)
         ?? droppedItemMetadataFromBehaviour(entity.behaviour)
@@ -255,7 +257,8 @@ export const runTickPostFrame = (
       const dz = entity.feetPosition.z - playerPosition.z
       if (dx * dx + dy * dy + dz * dz > 1.5 * 1.5) continue
 
-      const storage = Effect.runSync(world.inventory.storageSnapshot)
+      const storageOwner = yield* targeting.coordinator.snapshot(GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema).pipe(Effect.orDie)
+      const storage = storageOwner.state
       const slots = [...storage.inventory.slots]
       const durability = [...storage.inventoryDurability]
       const destinations: number[] = []
@@ -304,30 +307,29 @@ export const runTickPostFrame = (
       }
       if (remaining === entity.behaviour.count) continue
 
-      Effect.runSync(world.inventory.restoreStorage({
-        ...storage,
-        inventory: { slots },
-        inventoryDurability: durability,
-      }))
+      const dropsOwner = yield* targeting.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema).pipe(Effect.orDie)
+      const drop = dropsOwner.state.items.find((item) => item.id === entity.id && isDropInDimension(item, playerDimension))
+      if (drop === undefined || drop.behaviour.count !== behaviour.count) continue
+      const items = remaining === 0
+        ? dropsOwner.state.items.filter((item) => item.id !== entity.id)
+        : dropsOwner.state.items.map((item) => item.id === entity.id
+          ? { ...item, behaviour: { ...item.behaviour, count: StackCount(remaining) } }
+          : item)
+      yield* targeting.coordinator.commit({
+        expectedRevision: storageOwner.revision,
+        expectedDimensions: [],
+        changes: [
+          { ownerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, state: { ...storage, inventory: { slots }, inventoryDurability: durability } },
+          { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { ...dropsOwner.state, items } },
+        ],
+      }).pipe(Effect.orDie)
       for (const slot of destinations) {
         const key = String(slot)
         if (metadata.customName === undefined) customNames.delete(key)
         else customNames.set(key, metadata.customName)
       }
       if (remaining === 0) {
-        Effect.runSync(world.entities.despawn(entity.id))
         droppedItemMetadata.delete(metadataKey)
-      } else {
-        Effect.runSync(world.entities.sweep((candidate) => ({
-          transition: candidate.id === entity.id && isDroppedItemBehaviour(candidate.behaviour)
-            ? changed({
-                feetPosition: candidate.feetPosition,
-                healthPoints: candidate.healthPoints,
-                behaviour: { ...candidate.behaviour, count: StackCount(remaining) },
-              })
-            : UNCHANGED,
-          emit: undefined,
-        })))
       }
       playAudioEvent(audio, { kind: 'pickup' })
       markSessionDirty()
@@ -357,6 +359,13 @@ export const runTickPostFrame = (
       () => notify('travelFailed'),
     )
 
+    if (multiplayer === undefined && activeChestId !== undefined && h5aState.inventoryOpen.get()
+      && readInventoryMode() === 'chest' && (yield* world.inventory.containerSnapshot(activeChestId)) === null) {
+      activeChestId = undefined
+      state.activeChestId.set(activeChestId)
+      setInventoryOpen(false)
+    }
+
     const retryingHarvestPositions = new Set(
       (yield* Ref.get(gameplayState.pendingItemUses))
         .filter((request) => 'action' in request && request.action === 'HarvestPotato')
@@ -374,7 +383,7 @@ export const runTickPostFrame = (
       if (nextBlockBreakCounters === blockBreakCounters) {
         // A conflicted harvest stays queued until its atomic commit succeeds.
         if (retryingHarvestPositions.has(blockPositionKeyOf(blockPosition(pending.position.x, pending.position.y, pending.position.z)))) {
-          pendingBlockBreakConfirmations.push({ ...pending, slotsBefore: (yield* world.inventory.snapshot).slots })
+          pendingBlockBreakConfirmations.push(pending)
         }
         continue
       }
@@ -392,70 +401,6 @@ export const runTickPostFrame = (
           ),
         },
       )
-      // Gameplay puts mining loot straight into the inventory, so no dropped item announces it.
-      if (inventoryGained(pending.slotsBefore, slotsAfterGameplay)) playAudioEvent(audio, { kind: 'pickup' })
-      if (
-        pending.blockId === Option.getOrThrow(blockIdOf('chest')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('shulker_box')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('dispenser')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('dropper')) ||
-        pending.blockId === Option.getOrThrow(blockIdOf('hopper'))
-      ) {
-        const id = containerIdAt(pending.dimension, pending.position)
-        const container = Effect.runSync(world.inventory.containerStorageSnapshot).containers
-          .find((candidate) => candidate.id === id)
-        const slotMetadata = container?.slots.flatMap((stack, slot) => stack === null
-          ? []
-          : [{
-              customName: customNames.get(containerMetadataKey(id, slot)),
-              enchantedItem: enchantedItemOf(stack, stack.durability),
-            }]) ?? []
-        const drainage = Effect.runSync(world.inventory.drainContainer(id))
-        const drained = drainage._tag === 'Drained'
-          ? { ...drainage, items: drainage.items.map(withDroppedItemComponents) }
-          : drainage
-        if (drained._tag === 'Drained') {
-          const at = position(
-            PositionAxis(pending.position.x + 0.5),
-            PositionAxis(pending.position.y + 0.5),
-            PositionAxis(pending.position.z + 0.5),
-          )
-          if (drained.items.length > 0) {
-            const dropped = Effect.runSync(spawnDroppedItems(
-              entityManager,
-              drained.items.map((stack, index) => ({
-                ...stack,
-                at,
-                ...(slotMetadata[index]?.customName === undefined
-                    && slotMetadata[index]?.enchantedItem === undefined
-                  ? {}
-                  : { eligibleFromFrame: ticksTotal + 1 }),
-              })),
-            ))
-            dropped.forEach((entity, index) => {
-              const metadata = slotMetadata[index]
-              if (metadata?.customName === undefined && metadata?.enchantedItem === undefined) return
-              droppedItemMetadata.set(
-                droppedItemMetadataKey(pending.dimension, String(entity.id)),
-                {
-                  ...(metadata.customName === undefined ? {} : { customName: metadata.customName }),
-                  ...(metadata.enchantedItem === undefined
-                    ? {}
-                    : { enchantedItem: metadata.enchantedItem }),
-                },
-              )
-            })
-          }
-          deleteContainerMetadata(id)
-          markSessionDirty()
-        }
-        if (activeChestId === id && h5aState.inventoryOpen.get() && readInventoryMode() === 'chest') {
-          activeChestId = undefined
-          state.activeChestId.set(activeChestId)
-          setInventoryOpen(false)
-        }
-        continue
-      }
       if (pending.blockId !== 104) continue
       const key = furnaceKeyOf(pending)
       const furnace = furnaceStates.get(key)
@@ -470,7 +415,7 @@ export const runTickPostFrame = (
           .map((stack) => ({
             ...withDroppedItemComponents(stack),
             at,
-            ...(enchantmentsOf(stack).length === 0 ? {} : { eligibleFromFrame: ticksTotal + 1 }),
+            ...(enchantmentsOf(stack).length === 0 ? {} : { eligibleFromFrame: gameplayTick + 1 }),
           }))
         if (contents.length > 0) {
           const dropped = Effect.runSync(spawnDroppedItems(entityManager, contents))
@@ -532,21 +477,31 @@ export const runTickPostFrame = (
     // After the pending mining wear, so a tool is worn before it leaves the inventory.
     if (frame.dropRequest !== undefined && multiplayer !== undefined) {
       sendItemThrow(h5aState.selectedHotbarIndex.get(), frame.dropRequest)
-    } else if (frame.dropRequest !== undefined) {
-      const thrown = yield* throwSelectedItem({
+    }
+    const localDropRequest = multiplayer === undefined ? frame.dropRequest : undefined
+    const overflow = takeOverflow()
+    if (localDropRequest !== undefined || frame.hoveredDropRequest !== undefined || overflow.length > 0) {
+      const dimension = yield* playerApi.dimension
+      const spawnContext: ThrowSpawnContext = {
+        pose: yield* playerApi.pose,
+        dimension,
+        currentTick: gameplayTick,
+        droppedItemMetadata,
+        droppedItemMetadataKey,
+        spawnDroppedItem: (drop, velocity) =>
+          launchDroppedItem(h5a.targeting.coordinator, { ...drop, dimension }, velocity).pipe(Effect.orDie),
+      }
+      const hovered = frame.hoveredDropRequest === undefined ? undefined : yield* takeHoveredItem(frame.hoveredDropRequest)
+      const held = hovered === undefined ? overflow : [...overflow, hovered]
+      for (const item of held) yield* throwHeldItem(spawnContext, item)
+      const thrown = localDropRequest !== undefined && (yield* throwSelectedItem({
+        ...spawnContext,
         slotIndex: h5aState.selectedHotbarIndex.get(),
         storage: yield* world.inventory.storageSnapshot,
         restoreStorage: (storage) => world.inventory.restoreStorage(storage).pipe(Effect.orDie),
-        pose: yield* playerApi.pose,
-        dimension: yield* playerApi.dimension,
-        currentTick: ticksTotal,
-        isSolid: cellSolidity(isGameplayBlockSolid),
         customNames,
-        droppedItemMetadata,
-        droppedItemMetadataKey,
-        spawnDroppedItem: (drop) => spawnDroppedItems(entityManager, [drop]).pipe(Effect.map((spawned) => spawned[0]!), Effect.orDie),
-      }, frame.dropRequest)
-      if (thrown) {
+      }, localDropRequest))
+      if (thrown || held.length > 0) {
         markSessionDirty()
         renderPlayerUi()
       }
@@ -557,7 +512,7 @@ export const runTickPostFrame = (
     // go through the host's own armour rules.
     for (const event of playerDamages) {
       if ((event._tag === 'HostileContact' || event._tag === 'Explosion') && event.damage.amount > 0) {
-        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at))
+        hitFeedback.playerHurt(damageDirection(yield* playerApi.pose, event.at), event.at)
       }
       if (event._tag === 'HostileContact' && event.damage.amount > 0 && multiplayer === undefined && !dead) {
         state.lastDamageDetail.set({ deathMob: event.kind })
@@ -637,8 +592,12 @@ export const runTickPostFrame = (
       // Landing impacts contain validated finite fall distances.
       const fallDamage = Result.getOrThrow(resolveFallDamage(landingImpact.value.fallDistance))
       if (fallDamage !== undefined) {
+        const previousDamageDetail = state.lastDamageDetail.get()
         if (multiplayer === undefined) state.lastDamageDetail.set({ deathFallBlocks: landingImpact.value.fallDistance })
-        applyPlayerDamage(fallDamage)
+        else if (!isCreativeMode) hitFeedback.playerFell(fallDamage.amount)
+        const appliedDamage = applyPlayerDamage(fallDamage)
+        if (multiplayer === undefined && appliedDamage !== undefined && appliedDamage > 0) hitFeedback.playerFell(Math.round(appliedDamage * 10) / 10)
+        else if (multiplayer === undefined) state.lastDamageDetail.set(previousDamageDetail)
         markSessionDirty()
         if (playerIsDead()) {
           setInventoryOpen(false)
@@ -679,16 +638,20 @@ export const runTickPostFrame = (
         h5aState.simulationElapsedSecs.get(),
       ))
       environmentalContactDamageState = environmentalDamage.state
+      const gameMode = isCreativeMode ? 'creative' : 'survival'
       const voidDamage = Result.getOrThrow(resolveVoidDamage(
         voidDamageState,
-        {
-          feetY: PositionAxis(postFramePose.feetPosition.y),
-          gameMode: isCreativeMode ? 'creative' : 'survival',
-        },
+        { feetY: PositionAxis(postFramePose.feetPosition.y), gameMode },
         VoidDamageElapsedSecs(h5aState.simulationElapsedSecs.get()),
       ))
       voidDamageState = voidDamage.state
-      const damages = [...environmentalDamage.damages, ...voidDamage.damages]
+      const suffocationDamage = Result.getOrThrow(resolveSuffocationDamage(
+        suffocationDamageState,
+        { eyeBlocks: eyeBlocksForPose(postFramePose), gameMode },
+        SuffocationDamageElapsedSecs(h5aState.simulationElapsedSecs.get()),
+      ))
+      suffocationDamageState = suffocationDamage.state
+      const damages = [...environmentalDamage.damages, ...voidDamage.damages, ...suffocationDamage.damages]
       for (const damage of damages) applyPlayerDamage(damage)
       if (damages.length > 0) {
         markSessionDirty()
@@ -700,6 +663,7 @@ export const runTickPostFrame = (
     } else if (deadAfterFrame) {
       environmentalContactDamageState = INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE
       voidDamageState = INITIAL_VOID_DAMAGE_STATE
+      suffocationDamageState = INITIAL_SUFFOCATION_DAMAGE_STATE
     }
     deadAfterFrame = playerIsDead()
     syncTouchControls()
@@ -723,7 +687,7 @@ export const runTickPostFrame = (
       }
     }
 
-    if (!deadAfterFrame && !dimensionChanged) {
+    if (!deadAfterFrame && !dimensionChanged && multiplayer === undefined) {
       const witherSolidity = recordingSolidity()
       const advancedWitherResult = advanceWitherRuntime(
         witherRuntimeState,
@@ -762,6 +726,9 @@ export const runTickPostFrame = (
     } else if (!dimensionChanged && multiplayer === undefined) {
       const projectileEntities = Effect.runSync(world.entities.entities)
       const projectileSolidity = recordingSolidity()
+      const crystals = dimensionAfterFrame === 'end'
+        ? yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie)
+        : []
       const projectileWorld = {
         blockBounds: (
           start: Readonly<{ x: number; y: number; z: number }>,
@@ -782,17 +749,20 @@ export const runTickPostFrame = (
         entities: [
           ...projectileEntities
             .filter(({ kind }) => kind !== 'dropped_item')
-            .map((entity) => ({
-              id: entity.id,
-              bounds: {
-                minX: PositionAxis(entity.feetPosition.x - 0.3),
-                minY: PositionAxis(entity.feetPosition.y),
-                minZ: PositionAxis(entity.feetPosition.z - 0.3),
-                maxX: PositionAxis(entity.feetPosition.x + 0.3),
-                maxY: PositionAxis(entity.feetPosition.y + 1.8),
-                maxZ: PositionAxis(entity.feetPosition.z + 0.3),
-              },
-            })),
+            .map((entity) => {
+              const { width, height } = entityHitboxDimensionsOf(entity.kind, entity.behaviour)
+              return {
+                id: entity.id,
+                bounds: {
+                  minX: PositionAxis(entity.feetPosition.x - width / 2),
+                  minY: PositionAxis(entity.feetPosition.y),
+                  minZ: PositionAxis(entity.feetPosition.z - width / 2),
+                  maxX: PositionAxis(entity.feetPosition.x + width / 2),
+                  maxY: PositionAxis(entity.feetPosition.y + height),
+                  maxZ: PositionAxis(entity.feetPosition.z + width / 2),
+                },
+              }
+            }),
           ...witherRuntimeState.withers
             .filter((wither) => wither.dimension === dimensionAfterFrame)
             .map((wither) => ({
@@ -806,6 +776,7 @@ export const runTickPostFrame = (
                 maxZ: PositionAxis(wither.state.feetPosition.z + 0.75),
               },
             })),
+          ...crystals.map((crystal) => ({ id: crystal.id, bounds: endCrystalBounds(crystal) })),
           {
             id: EntityId('player'),
             bounds: {
@@ -848,10 +819,11 @@ export const runTickPostFrame = (
         if (impact.hit.kind === 'entity' && impact.hit.entityId === 'player') {
           if (impact.shooterId === 'player' || isCreativeMode) continue
           const { feetPosition, yawRadians } = postFramePose
-          hitFeedback.playerHurt(damageDirection({ feetPosition, yawRadians }, {
+          const source = {
             x: feetPosition.x - impact.velocity.x,
             z: feetPosition.z - impact.velocity.z,
-          }))
+          }
+          hitFeedback.playerHurt(damageDirection({ feetPosition, yawRadians }, source), source)
           applyPlayerDamage({ amount: impact.damage, cause: 'projectile' })
           markSessionDirty()
           continue
@@ -873,25 +845,21 @@ export const runTickPostFrame = (
           markSessionDirty()
           continue
         }
+        if (crystals.some(({ id }) => id === entityId)) {
+          const destroyed = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(entityId)
+          if (destroyed._tag === 'Applied') markSessionDirty()
+          continue
+        }
         const target = projectileEntities.find(({ id }) => String(id) === entityId)
         if (target === undefined) continue
         Effect.runSync(resolveBowHits(entityManager, [{ id: target.id, damage: impact.damage }]))
         const horizontalSpeed = Math.hypot(impact.velocity.x, impact.velocity.z)
         if (horizontalSpeed > 0 && impact.knockback > 0) {
-          Effect.runSync(world.entities.sweep((entity) => ({
-            transition: entity.id === target.id
-              ? changed({
-                feetPosition: position(
-                  PositionAxis(entity.feetPosition.x + impact.velocity.x / horizontalSpeed * impact.knockback),
-                  entity.feetPosition.y,
-                  PositionAxis(entity.feetPosition.z + impact.velocity.z / horizontalSpeed * impact.knockback),
-                ),
-                healthPoints: entity.healthPoints,
-                behaviour: entity.behaviour,
-              })
-              : UNCHANGED,
-            emit: undefined,
-          })))
+          yield* requestMobKnockback(gameplayState, {
+            id: target.id,
+            direction: { _tag: 'Away', x: impact.velocity.x / horizontalSpeed, z: impact.velocity.z / horizontalSpeed },
+            distance: BlockLength(impact.knockback),
+          })
         }
         markSessionDirty()
       }
@@ -937,7 +905,7 @@ export const runTickPostFrame = (
     // Do not fold this back into `deltaSecs` to "simplify" it.
     // Aimed at a workstation, the press opens it and the bow does not draw.
     const useOpensBlock = useTriggered && selectedBowItem === 'bow'
-      && (yield* Effect.orDie(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose)))
+      && (yield* Effect.orDie(targetsInteractiveBlock(currentChunkStore, h5a.targeting, postFramePose, blockReachFor(isCreativeMode))))
     const bowAdvance = advanceBowUse({
       state: bowUseState,
       useTriggered: useTriggered && !useOpensBlock,
@@ -953,6 +921,11 @@ export const runTickPostFrame = (
     })
     const previousBowUseState = bowUseState
     bowUseState = bowAdvance.state
+    state.bowFeedbackActive.set(advanceBowFeedback(
+      state.bowFeedbackActive.get(), useHeld,
+      selectedBowItem === 'bow' && !deadAfterFrame && !dimensionChanged && !h5aState.inventoryOpen.get(),
+      bowAdvance.capturedUse,
+    ))
     if (multiplayer !== undefined) {
       if (previousBowUseState._tag === 'Idle' && (bowUseState._tag === 'Drawing' || bowAdvance.release !== null)) {
         sendEntityCommand({ _tag: 'BowUseCommand', action: 'start' })
@@ -1076,6 +1049,28 @@ export const runTickPostFrame = (
     else if (looked || moved) markSessionDirty('continuous')
     Effect.runSync(Ref.set(gameplayState.targetPosition, postFramePose.feetPosition))
 
+    const crystalEye = { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET }
+    const crystalHorizontal = Math.cos(postFramePose.pitchRadians)
+    const crystalDirection = {
+      x: -Math.sin(postFramePose.yawRadians) * crystalHorizontal,
+      y: Math.sin(postFramePose.pitchRadians),
+      z: -Math.cos(postFramePose.yawRadians) * crystalHorizontal,
+    }
+    let visibleCrystal: ReturnType<typeof endCrystalOnRay>
+    if (attackTriggered && dimensionAfterFrame === 'end' && !primaryAttackGestureConsumed) {
+      const aimed = endCrystalOnRay(
+        yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie), crystalEye, crystalDirection, DEFAULT_MELEE_REACH,
+      )
+      if (aimed !== undefined) {
+        const sightSolidity = recordingSolidity()
+        const wall = yield* Effect.fromResult(targetBlockFromPlayerPose(postFramePose, blockReachFor(isCreativeMode),
+          (x, y, z) => sightSolidity.isSolid({ x, y, z })))
+        const sightFailure = sightSolidity.failure()
+        if (Option.isSome(sightFailure)) yield* Effect.fail(sightFailure.value)
+        if (Option.isNone(wall) || wall.value.distance >= aimed.distance) visibleCrystal = aimed
+      }
+    }
+
     if (attackTriggered && !primaryAttackGestureConsumed) {
       const eye = { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET }
       const horizontal = Math.cos(postFramePose.pitchRadians)
@@ -1095,9 +1090,18 @@ export const runTickPostFrame = (
           const alignment = distance === 0 ? 1 : (dx * forward.x + dy * forward.y + dz * forward.z) / distance
           return { wither, distance, alignment }
         })
-        .filter(({ distance, alignment }) => distance <= DEFAULT_BLOCK_REACH && alignment >= 0.8)
+        .filter(({ distance, alignment }) => distance <= WITHER_MELEE_REACH && alignment >= 0.8)
         .sort((left, right) => left.distance - right.distance)[0]
-      if (target !== undefined) {
+      let crystalBeforeWither = false
+      if (target !== undefined && visibleCrystal !== undefined) {
+        const at = target.wither.state.feetPosition
+        const witherDistance = distanceToBounds(eye, forward, {
+          minX: PositionAxis(at.x - 0.75), minY: PositionAxis(at.y), minZ: PositionAxis(at.z - 0.75),
+          maxX: PositionAxis(at.x + 0.75), maxY: PositionAxis(at.y + 3.5), maxZ: PositionAxis(at.z + 0.75),
+        })
+        crystalBeforeWither = witherDistance === undefined || visibleCrystal.distance < witherDistance
+      }
+      if (target !== undefined && !crystalBeforeWither) {
         if (multiplayer === undefined) {
           const result = yield* Effect.fromResult(damageRuntimeWither(
             witherRuntimeState,
@@ -1137,6 +1141,55 @@ export const runTickPostFrame = (
       }
     }
 
+    let nearestOtherAttackDistance = Number.POSITIVE_INFINITY
+    let crystalInSight = false
+    if (attackTriggered && dimensionAfterFrame === 'end' && !primaryAttackGestureConsumed) {
+      const horizontal = Math.cos(postFramePose.pitchRadians)
+      const aimed = visibleCrystal
+      if (aimed !== undefined) {
+        const selectedSlotIndex = h5aState.selectedHotbarIndex.get()
+        const resolution = yield* resolveTargetedPrimaryAttack(currentChunkStore, targeting, {
+          meleeDamage: inventoryMeleeDamage(selectedSlotIndex),
+          blockReach: blockReachFor(isCreativeMode),
+        })
+        const vehicle = multiplayer === undefined
+          ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
+              && String(candidate.id) !== h5a.mountedVehicleId()), {
+              origin: { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET },
+              direction: {
+                x: -Math.sin(postFramePose.yawRadians) * horizontal,
+                y: Math.sin(postFramePose.pitchRadians),
+                z: -Math.cos(postFramePose.yawRadians) * horizontal,
+              },
+              reach: DEFAULT_MELEE_REACH,
+            })
+          : undefined
+        crystalInSight = true
+        nearestOtherAttackDistance = Math.min(
+          resolution._tag === 'Melee' ? resolution.target.distance : Number.POSITIVE_INFINITY,
+          vehicle?.distance ?? Number.POSITIVE_INFINITY,
+        )
+        const dragonPosition = endDragonPosition()
+        const dx = dragonPosition.x - postFramePose.feetPosition.x
+        const dy = dragonPosition.y - (postFramePose.feetPosition.y + EYE_LEVEL_OFFSET)
+        const dz = dragonPosition.z - postFramePose.feetPosition.z
+        const dragonDistance = Math.hypot(dx, dy, dz)
+        const alignment = dragonDistance === 0 ? 1 : (dx * -Math.sin(postFramePose.yawRadians) * horizontal
+          + dy * Math.sin(postFramePose.pitchRadians) + dz * -Math.cos(postFramePose.yawRadians) * horizontal) / dragonDistance
+        const dragonBeforeCrystal = dragonDistance <= ENDER_DRAGON_MELEE_REACH && alignment >= 0.8 && dragonDistance < aimed.distance
+        if ((resolution._tag !== 'Melee' || resolution.target.distance >= aimed.distance)
+          && (vehicle === undefined || vehicle.distance >= aimed.distance)
+          && !dragonBeforeCrystal) {
+          const destroyed = yield* gameplayState.enderDragonEncounter.destroyEndCrystal(aimed.crystal.id)
+          if (destroyed._tag === 'Applied') {
+            yield* tireFromAttacks(1)
+            primaryAttackGestureConsumed = true
+            markSessionDirty()
+          }
+        }
+      }
+    }
+
     if (
       attackTriggered
       && dimensionAfterFrame === 'end'
@@ -1154,7 +1207,7 @@ export const runTickPostFrame = (
         z: -Math.cos(postFramePose.yawRadians) * horizontal,
       }
       const alignment = distance === 0 ? 1 : (dx * forward.x + dy * forward.y + dz * forward.z) / distance
-      if (distance <= DEFAULT_BLOCK_REACH + 3 && alignment >= 0.8) {
+      if (distance <= ENDER_DRAGON_MELEE_REACH && distance <= nearestOtherAttackDistance && alignment >= 0.8) {
         const damage = inventoryMeleeDamage(h5aState.selectedHotbarIndex.get())
         if (multiplayer === undefined) {
           const outcome = Effect.runSync(gameplayState.enderDragonEncounter.damageByPlayer(Math.max(1, damage)))
@@ -1174,37 +1227,9 @@ export const runTickPostFrame = (
       }
     }
 
-    if (
-      multiplayer !== undefined
-      && attackTriggered
-      && !primaryAttackGestureConsumed
-      && !deadAfterFrame
-      && !dimensionChanged
-    ) {
-      const horizontal = Math.cos(postFramePose.pitchRadians)
-      const sight = {
-        origin: { ...postFramePose.feetPosition, y: postFramePose.feetPosition.y + EYE_LEVEL_OFFSET },
-        direction: {
-          x: -Math.sin(postFramePose.yawRadians) * horizontal,
-          y: Math.sin(postFramePose.pitchRadians),
-          z: -Math.cos(postFramePose.yawRadians) * horizontal,
-        },
-      }
-      const aimed = aimedNetworkMob(multiplayerEntities.values(), sight)
-      let mob = aimed?.entity
-      for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
-        if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) mob = undefined
-      }
-      if (mob !== undefined) {
-        yield* tireFromAttacks(1)
-        sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: mob.entityId, heldSlot: h5aState.selectedHotbarIndex.get() })
-        primaryAttackGestureConsumed = true
-      }
-    }
-
     // Resolve click rays from the authoritative post-simulation pose. Requests
     // enter gameplay's inbox and are consumed by the next frame.
-    if (!deadAfterFrame && !dimensionChanged && attackHeld) {
+    if (!deadAfterFrame && !dimensionChanged && (attackHeld || (multiplayer !== undefined && attackTriggered))) {
       if (primaryAttackGestureConsumed) {
         miningProgress = null
       } else {
@@ -1221,6 +1246,7 @@ export const runTickPostFrame = (
             targeting,
             {
               meleeDamage: inventoryMeleeDamage(selectedSlotIndex),
+              blockReach: blockReachFor(isCreativeMode),
             },
           )
         const horizontal = Math.cos(postFramePose.pitchRadians)
@@ -1237,15 +1263,53 @@ export const runTickPostFrame = (
           },
           reach: DEFAULT_MELEE_REACH,
         }
-        const aimed = multiplayer === undefined && resolution._tag !== 'Melee'
+        const origin = position(PositionAxis(sight.origin.x), PositionAxis(sight.origin.y), PositionAxis(sight.origin.z))
+        const candidates = (entries: ReadonlyArray<{ readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly kind: string }>) =>
+          entries.flatMap(({ at, kind }, index) => isEntityKind(kind) && Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z)
+            ? [{ id: EntityId(String(index)), kind, feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)) }]
+            : [])
+        const players = [...(multiplayer?.players.entries() ?? [])].filter(([, player]) => player.world === dimensionAfterFrame && (player.health === undefined || player.health > 0))
+        const living = multiplayer === undefined ? [] : [...multiplayerEntities.values()].filter((entity) => entity._tag === 'living')
+        const aimedPlayer = shotTarget(candidates(players.map(([, player]) => ({ at: player.at, kind: 'player' }))), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const aimedMob = shotTarget(candidates(living.map((entity) => ({ at: entity.at, kind: entity.entityType }))), origin, sight.direction.x, sight.direction.y, sight.direction.z, sight.reach)
+        const networkTarget = aimedMob !== undefined && (aimedPlayer === undefined || aimedMob.distance <= aimedPlayer.distance)
+          ? { kind: 'mob' as const, hit: aimedMob }
+          : aimedPlayer === undefined ? undefined : { kind: 'player' as const, hit: aimedPlayer }
+        let networkVisible = networkTarget !== undefined && (resolution._tag !== 'Melee' || networkTarget.hit.distance < resolution.target.distance)
+        for (const cell of networkVisible && networkTarget !== undefined ? cellsAlong(sight, networkTarget.hit.distance) : []) {
+          if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) networkVisible = false
+        }
+        const aimed = multiplayer === undefined && (resolution._tag !== 'Melee' || crystalInSight)
           ? aimedVehicle(vehicleList().filter((candidate) => candidate.dimension === dimensionAfterFrame
               && String(candidate.id) !== h5a.mountedVehicleId()), sight)
           : undefined
-        let vehicle = aimed?.vehicle
+        let vehicle = aimed !== undefined && (resolution._tag !== 'Melee' || aimed.distance < resolution.target.distance)
+          ? aimed.vehicle
+          : undefined
         for (const cell of aimed === undefined ? [] : cellsAlong(sight, aimed.distance)) {
           if (yield* Effect.fromResult(isGameplayBlockSolid(cell))) vehicle = undefined
         }
-        if (vehicle !== undefined) {
+        if (networkVisible && networkTarget !== undefined) {
+          miningProgress = null
+          if (attackTriggered) {
+            if (networkTarget.kind === 'player') {
+              const player = players[Number(networkTarget.hit.id)]
+              if (player !== undefined) {
+                yield* tireFromAttacks(1)
+                sendEntityCommand({ _tag: 'PlayerAttackCommand', target: player[0], heldSlot: selectedSlotIndex })
+              }
+            } else {
+              const entity = living[Number(networkTarget.hit.id)]
+              if (entity !== undefined) {
+                yield* tireFromAttacks(1)
+                sendEntityCommand({ _tag: 'EntityAttackCommand', entityId: entity.entityId, heldSlot: selectedSlotIndex })
+              }
+            }
+            primaryAttackGestureConsumed = true
+          }
+        } else if (!attackHeld) {
+          miningProgress = null
+        } else if (vehicle !== undefined) {
           miningProgress = null
           if (attackTriggered) {
             yield* vehicleService.despawn(vehicle.id)
@@ -1332,7 +1396,6 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
-                slotsBefore: (yield* world.inventory.snapshot).slots,
               })
               pendingItemUses.set(requestId, {
                 kind: 'harvest',
@@ -1346,6 +1409,8 @@ export const runTickPostFrame = (
                   target.position,
                   {
                     ...miningLootContextForItem(miningItem),
+                    silkTouch: enchantedMiningItem !== null
+                      && enchantmentLevel(enchantedMiningItem, 'silk_touch') > EnchantmentLevel(0),
                     fortuneLevel: enchantedMiningItem === null
                       ? EnchantmentLevel(0)
                       : enchantmentLevel(enchantedMiningItem, 'fortune'),
@@ -1356,7 +1421,6 @@ export const runTickPostFrame = (
                 dimension,
                 position: target.position,
                 blockId: target.blockId,
-                slotsBefore: (yield* world.inventory.snapshot).slots,
               })
               const wear = isCreativeMode || selectedItem === null ? 0 : miningWearOf(selectedItem, target.blockId)
               if (selectedItem !== null && wear > 0) {
@@ -1397,6 +1461,7 @@ export const runTickPostFrame = (
     state.blockBreakCounters.set(blockBreakCounters)
     state.environmentalContactDamageState.set(environmentalContactDamageState)
     state.voidDamageState.set(voidDamageState)
+    state.suffocationDamageState.set(suffocationDamageState)
     state.witherRuntimeState.set(witherRuntimeState)
     state.projectileRuntimeState.set(projectileRuntimeState)
     state.eyeOfEnderRuntimeState.set(eyeOfEnderRuntimeState)

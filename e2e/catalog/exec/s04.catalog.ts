@@ -348,8 +348,30 @@ const offerOf = (id: string, items: ReadonlyArray<ItemType>): FoundOffer | undef
   return undefined
 }
 
+const OUT_OF_SCOPE_ENCHANTMENT_IDS = new Set<string>([
+  'breach',
+  'channeling',
+  'density',
+  'impaling',
+  'loyalty',
+  'lunge',
+  'multishot',
+  'piercing',
+  'quick_charge',
+  'riptide',
+  'wind_burst',
+])
+
+for (const id of OUT_OF_SCOPE_ENCHANTMENT_IDS) {
+  const rule = SUPPORTED_VANILLA_ENCHANTMENT_RULES.find((candidate) => String(candidate.id) === id)
+  expect(rule, `the game has an enchantment rule for ${id}`).toBeDefined()
+  expect(rule?.applicableItems, `the out-of-scope enchantment ${id} has no applicable items`).toStrictEqual([])
+}
+
 for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
   const id = String(rule.id)
+  if (OUT_OF_SCOPE_ENCHANTMENT_IDS.has(id)) continue
+
   test(`t2/G-07 enchants with ${id} at the table`, { tag: '@catalog:t2/G-07' }, async ({ page }) => {
     expect(rule.applicableItems[0], `the game has no item ${id} goes on`).toBeDefined()
     const found = offerOf(id, rule.applicableItems)
@@ -373,10 +395,17 @@ for (const rule of SUPPORTED_VANILLA_ENCHANTMENT_RULES) {
     await page.mouse.up({ button: 'right' })
     const table = page.locator('[data-mx-ui="enchanting-table"]')
     await expect(table).toBeVisible()
+    const station = page.locator('[data-screen="S21"]')
+    await station.locator('[data-region="hotbar"] [data-slot-index="0"]').click({ modifiers: ['Shift'] })
+    await station.locator('[data-region="hotbar"] [data-slot-index="1"]').click({ modifiers: ['Shift'] })
     const offer = page.locator(`[data-mx-ui="enchanting-screen-offer"][data-operation-target="offer-${String(found!.slot + 1)}"]`)
     await expect(offer).toBeEnabled()
     await offer.click()
     await expect(page.locator('body')).toHaveAttribute('data-enchanting-result', found!.applied)
+    await table.locator('[data-operation-target="item"]').click()
+    await station.locator('[data-region="hotbar"] [data-slot-index="0"]').click()
+    await table.locator('[data-operation-target="lapis"]').click()
+    await station.locator('[data-region="hotbar"] [data-slot-index="1"]').click()
     // The result line is written from the computed item, so it shows even if the item was never stored.
     await expect.poll(async () => {
       const { itemMetadata } = await callQa<Snapshot>(page, 'gameplay.snapshot')

@@ -6,6 +6,7 @@ const LOCK_PREFIX = namespacedKey('world:')
 export const WORLD_IN_USE_LOAD_ERROR = 'world-in-use'
 
 export type WorldLocks = Pick<LockManager, 'request' | 'query'>
+export type HeldWorldLock = (() => void) & { readonly held: () => boolean }
 
 /** Browsers expose `navigator.locks` only in a secure context. */
 export const worldLocksOf = (navigator: { readonly locks?: LockManager }): WorldLocks | undefined => navigator.locks
@@ -21,13 +22,16 @@ const LOCK_HANDOVER_MS = 3_000
 export const holdWorldLock = (
   locks: WorldLocks | undefined,
   sessionId: string,
-): Promise<(() => void) | undefined> => {
-  if (locks === undefined) return Promise.resolve(() => {})
-  let release = (): void => {}
-  const released = new Promise<void>((resolve) => { release = resolve })
+): Promise<HeldWorldLock | undefined> => {
+  if (locks === undefined) return Promise.resolve(Object.assign(() => {}, { held: () => false }))
+  let finish = (): void => {}
+  let held = false
+  const released = new Promise<void>((resolve) => { finish = resolve })
+  const release = Object.assign(() => { held = false; finish() }, { held: () => held })
   const signal = AbortSignal.timeout(LOCK_HANDOVER_MS)
   return new Promise((resolve) => {
-    locks.request(`${LOCK_PREFIX}${sessionId}`, { signal }, () => {
+    locks.request(`${LOCK_PREFIX}${sessionId}`, { signal }, (lock) => {
+      held = lock !== null
       resolve(release)
       return released
     }).catch((error: unknown) => {
@@ -57,15 +61,15 @@ export const readWorldsOpenElsewhere = async (locks: WorldLocks | undefined): Pr
 export const withClosedWorld = async (
   locks: WorldLocks | undefined,
   sessionId: string,
-  task: () => Promise<void>,
+  task: (worldLockHeld: boolean) => Promise<void>,
 ): Promise<boolean> => {
   if (locks === undefined) {
-    await task()
+    await task(false)
     return true
   }
   return locks.request(`${LOCK_PREFIX}${sessionId}`, { ifAvailable: true }, async (lock) => {
     if (lock === null) return false
-    await task()
+    await task(true)
     return true
   })
 }

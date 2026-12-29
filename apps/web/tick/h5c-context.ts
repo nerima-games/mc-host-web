@@ -37,6 +37,7 @@ type FishingEnvironmentFailure =
   | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
 type EndFeatureFailure =
   | import('effect').Brand.BrandError
+  | import('@nerima-games/mc-kernel').BlockRegistryResolutionFailure
   | TargetedBlockFailure
   | Effect.Error<ReturnType<import('../chunk-streaming').DimensionChunkContext['chunkStore']['load']>>
   | Effect.Error<ReturnType<import('@nerima-games/mc-kernel').WorldWritePort['Service']['applyBatch']>>
@@ -87,6 +88,8 @@ export type H5cTickContext = {
     readonly mobDeathMemory: MutableState<import('../experience-orbs').MobDeathMemory>
     readonly lastObservedItemUse: MutableState<ObservedItemUse | undefined>
     readonly eating: MutableState<import('./eating').Eating | undefined>
+    /** Whether this tick's click was used up, so holding the button must not raise a shield. */
+    readonly useSpent: MutableState<boolean>
   }
   readonly services: {
     readonly nearestVillagerForTrade: (position: SessionPosition, dimension: Dimension) => PersistedVillager | undefined
@@ -116,7 +119,7 @@ export type H5cTickContext = {
     readonly replaceVehicle: (vehicle: Vehicle) => void
     readonly multiplayerClient: Pick<
       MultiplayerClientApi,
-      'sendVitalsCommand' | 'sendPortalUseCommand' | 'sendToggleLeverCommand' | 'sendEntityCommand' | 'sendFacilityCommand'
+      'sendVitalsCommand' | 'sendPortalUseCommand' | 'sendToggleLeverCommand' | 'sendEntityCommand' | 'sendFacilityCommand' | 'requestBrewing'
     >
     readonly endPortalComplete: () => boolean
     readonly useEndFeature: () => Effect.Effect<boolean, EndFeatureFailure>

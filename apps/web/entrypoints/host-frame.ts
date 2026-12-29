@@ -26,6 +26,7 @@ import { applyWeatherEvents, submitWeatherInput, type LightningStrike } from '..
 import { updateHostMusic, type HostMusicFrameContext } from './host-audio'
 import { recordPressurePlateSample } from '../pressure-plate-observation'
 import type { MusicFrameResult } from '../music-runtime'
+import type { MultiplayerConnectionResult } from '../multiplayer-client'
 
 export const createHostFrameBoundary = (): {
   readonly frameBoundary: FrameBoundary<never>
@@ -70,11 +71,14 @@ type HostFrameContext = {
   readonly fixedStep: FixedStepFrameLoop
   readonly previousFrameSecs: MutableState<MonotonicTimeSecs | undefined>
   readonly ticksTotal: MutableState<number>
+  readonly processedFrames: MutableState<number>
+  readonly appliedMovement: MutableState<{ readonly x: number; readonly y: number }>
   readonly firstFrameSecs: number
   readonly clampDelta: (raw: number) => DeltaTimeSecs
   readonly markSessionDirty: (change?: 'continuous') => void
   readonly paused: () => boolean
   readonly h5a: H5aTickContext
+  readonly multiplayerInboundStage: Extract<MultiplayerConnectionResult, { readonly status: 'started' }>['multiplayerInboundStage']
   readonly h5b: H5bPostFrameContext
   readonly h5c: H5cTickContext
   readonly showLightning: (strike: LightningStrike) => void
@@ -111,15 +115,29 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       clampDelta: context.clampDelta,
       // The tick's own look result is always false; orientation saves rely on this.
       look: (frameInput, frameDeltaSecs) => {
-        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs)) context.markSessionDirty('continuous')
+        if (applyFrameLook(context.h5a, frameInput, frameDeltaSecs, (x, y) => {
+          const previous = context.appliedMovement.get()
+          context.appliedMovement.set({ x: previous.x + x, y: previous.y + y })
+        })) context.markSessionDirty('continuous')
+        context.processedFrames.set(context.processedFrames.get() + 1)
       },
       tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
-        // Counted per tick: dropped-item pickup eligibility is in ticks.
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
         const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
+        if (frame?.hoveredHotbarIndex !== undefined) yield* context.h5a.swapHoveredWithHotbar(frame.hoveredHotbarIndex)
         yield* context.updateHeldToolInput(frame)
-        if (frame === undefined) return 'continue' as const
+        if (frame === undefined) {
+          if (context.multiplayerInboundStage !== undefined) {
+            yield* context.multiplayerInboundStage.run(DeltaTimeSecs(0)).pipe(Effect.provide(BrowserClockLayer))
+            yield* context.h5a.drainMultiplayerInbound()
+            context.h5a.drainCraftingInbound()
+            context.h5a.drainAnvilInbound()
+            context.h5a.drainEnchantingInbound()
+            context.h5a.drainPlayerDamageInbound()
+          }
+          return 'continue' as const
+        }
         const weatherContext = {
           h5a: context.h5a,
           applyPlayerDamage: context.h5b.applyPlayerDamage,
@@ -222,6 +240,9 @@ export type HostFrameState = {
   readonly framesTotal: MutableState<number>
   readonly fpsCounter: MutableState<FpsCounter>
   readonly ticksTotal: MutableState<number>
+  readonly processedFrames: MutableState<number>
+  /** Mouse input accepted by view calculation, before sensitivity and other input sources. */
+  readonly appliedMovement: MutableState<{ readonly x: number; readonly y: number }>
 }
 
 export const createHostFrameState = (): HostFrameState => ({
@@ -232,4 +253,6 @@ export const createHostFrameState = (): HostFrameState => ({
   framesTotal: createMutableState(0),
   fpsCounter: createMutableState(emptyFpsCounter),
   ticksTotal: createMutableState(0),
+  processedFrames: createMutableState(0),
+  appliedMovement: createMutableState({ x: 0, y: 0 }),
 })

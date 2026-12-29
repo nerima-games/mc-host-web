@@ -17,6 +17,7 @@ import {
   makeWorldCommitCoordinator,
   PlayerServiceSnapshotSchema,
   type InventoryServiceApi,
+  type StorageLocation,
 } from '@nerima-games/mc-sim'
 import { advanceTouchLook, TOUCH_LOOK_CONTROLLER_IDLE } from '../apps/web/touch-input'
 import {
@@ -389,25 +390,30 @@ describe('H4b player UI runtime input paths', () => {
   it('reports a failed anvil experience spend and leaves the item name unchanged', () => {
     const rejected = Result.getFailure(PositionAxis.result(Number.NaN))
     if (Option.isNone(rejected)) throw new Error('PositionAxis accepted NaN')
-    const restoreStorage = vi.fn(() => Effect.void)
+    const restoreExperience = vi.fn(() => Result.fail(rejected.value))
     const harness = createPlayerUiRuntimeHarness({
-      worldInventory: { restoreStorage } as unknown as InventoryServiceApi,
-      getVitalsSnapshot: () => ({ totalExperience: 1000 }),
+      getTotalExperience: () => 1000,
       getAnvilName: () => 'Fixture Sword',
-      restoreVitalsAtExperience: () => Result.fail(rejected.value),
+      restoreVitalsAtExperience: restoreExperience,
     })
     harness.state.multiplayer = false
     harness.addPlayerStack(0, 'iron_sword', 1)
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'anvil')
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0), { shiftKey: true })
+    const before = harness.runtime.snapshotWorkstationItems()
+    expect(before).toMatchObject([{ name: null, stack: { item: 'iron_sword', count: 1 } }])
+    vi.mocked(harness.context.markSessionDirty).mockClear()
     const output = new FakeElement()
     output.setAttribute('data-operation-target', 'output')
     harness.elements.inventoryParent.append(output)
 
     harness.elements.inventoryParent.dispatch('click', output)
 
-    expect(restoreStorage).toHaveBeenCalledTimes(1)
+    expect(restoreExperience).toHaveBeenCalledOnce()
     expect(harness.context.setAnvilStatus).toHaveBeenLastCalledWith('BrandError')
+    expect(harness.runtime.snapshotWorkstationItems()).toEqual(before)
+    expect(harness.runtime.inventoryInteraction.state().inventoryCarried).toBeUndefined()
     expect(harness.context.customNames.has('0')).toBe(false)
     expect(harness.context.markSessionDirty).not.toHaveBeenCalled()
   })
@@ -479,6 +485,7 @@ const fillStoneAroundExplosion = (blocks: Map<string, number>): void => {
 describe('player UI runtime world writes', () => {
   it('submits the cells an explosion destroys as one batch of unique air edits', () => {
     const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = false
     fillStoneAroundExplosion(harness.state.blocks)
 
     const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
@@ -492,6 +499,36 @@ describe('player UI runtime world writes', () => {
     expect(edits.every(({ position, block }) =>
       block === AIR && harness.state.blocks.get(cellKey(position)) === STONE)).toBe(true)
     expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+    expect(harness.calls.settleNetherPortals).toHaveBeenCalledExactlyOnceWith('overworld', edits.map(({ position }) => position))
+    expect(harness.calls.settleNetherPortals).toHaveBeenCalledAfter(harness.calls.writeBlocks)
+  })
+
+  it('leaves the portals of a server alone when a blast runs in multiplayer', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = true
+    fillStoneAroundExplosion(harness.state.blocks)
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
+
+    expect(Result.isSuccess(result)).toBe(true)
+    expect(harness.calls.writeBlocks).toHaveBeenCalledOnce()
+    expect(harness.calls.settleNetherPortals).not.toHaveBeenCalled()
+    expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+    expect(harness.context.markSessionDirty).toHaveBeenCalledOnce()
+  })
+
+  it('finishes an explosion whose blocks are gone before it returns a portal failure', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    harness.state.multiplayer = false
+    fillStoneAroundExplosion(harness.state.blocks)
+    const failure = { _tag: 'PortalSettlementIncomplete' } as const
+    harness.calls.settleNetherPortals.mockReturnValueOnce(Effect.fail(failure))
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
+
+    expect(Result.isFailure(result) ? result.failure : undefined).toBe(failure)
+    expect(harness.context.resolveExplosionEffects).toHaveBeenCalledOnce()
+    expect(harness.context.markSessionDirty).toHaveBeenCalledOnce()
   })
 
   it('keeps bedrock and the stone behind it intact during a normal explosion', () => {
@@ -542,6 +579,7 @@ describe('player UI runtime world writes', () => {
     const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 2, 1, true)
 
     expect(Result.isFailure(result) ? result.failure : undefined).toBe(conflict)
+    expect(harness.calls.settleNetherPortals).not.toHaveBeenCalled()
     expect(harness.context.resolveExplosionEffects).not.toHaveBeenCalled()
     expect(harness.context.markSessionDirty).not.toHaveBeenCalled()
   })
@@ -560,18 +598,30 @@ describe('player damage armour mitigation', () => {
     feet: Result.getOrThrow(itemStack('iron_boots', 1)),
     offhand: null,
   }
+  const DIAMOND_ARMOUR = {
+    head: Result.getOrThrow(itemStack('diamond_helmet', 1)),
+    chest: Result.getOrThrow(itemStack('diamond_chestplate', 1)),
+    legs: Result.getOrThrow(itemStack('diamond_leggings', 1)),
+    feet: Result.getOrThrow(itemStack('diamond_boots', 1)),
+    offhand: null,
+  }
+  const ELYTRA = {
+    ...DIAMOND_ARMOUR,
+    chest: Result.getOrThrow(itemStack('elytra', 1)),
+  }
   const NO_ARMOUR = { head: null, chest: null, legs: null, feet: null, offhand: null }
 
   const makeDamageHarness = (
     initialEffects: ValidatedStatusEffectState = emptyStatusEffectState(),
-    slots: typeof IRON_ARMOUR | typeof NO_ARMOUR = IRON_ARMOUR,
+    slots: typeof IRON_ARMOUR | typeof DIAMOND_ARMOUR | typeof ELYTRA | typeof NO_ARMOUR = IRON_ARMOUR,
+    multiplayer = false,
   ) => {
     const vitals = Effect.runSync(makeInMemoryVitals())
     const health = () => Effect.runSync(vitals.view).healthPoints
     let statusEffects = initialEffects
-    const damageAt = vi.fn(() => Effect.succeed({ _tag: 'Damaged' }))
+    const damageAt = vi.fn((_location: StorageLocation) => Effect.succeed({ _tag: 'Damaged' }))
     const harness = createPlayerUiRuntimeHarness({
-      getMultiplayer: () => false,
+      getMultiplayer: () => multiplayer,
       getPlayerHealthPoints: health,
       getVitalsDamageSnapshot: () => Effect.runSync(vitals.snapshot),
       applyVitalsDamage: vi.fn<PlayerUiRuntimeContext['applyVitalsDamage']>((damage) => { Effect.runSync(vitals.damage(damage)) }),
@@ -644,6 +694,43 @@ describe('player damage armour mitigation', () => {
     expect(20 - resistant.health()).toBeCloseTo((20 - unprotected.health()) * 0.8, 10)
   })
 
+  it.each(['fall', 'drowning'] as const)('applies resistance once to multiplayer %s without consuming client absorption', (cause) => {
+    const effects = Result.getOrThrow(applyStatusEffect(withAbsorptionLeft(4), { type: 'resistance', amplifier: 0, durationSecs: 60 })).state
+    const { harness, absorptionLeft } = makeDamageHarness(effects, NO_ARMOUR, true)
+
+    harness.runtime.applyPlayerDamage({ amount: 5, cause })
+
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBe(4)
+  })
+
+  it('applies resistance once to multiplayer fall damage without absorption', () => {
+    const { harness, absorptionLeft } = makeDamageHarness(withEffect('resistance'), NO_ARMOUR, true)
+    harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBeUndefined()
+  })
+
+  it('does not reapply multiplayer effects to stage-applied damage', () => {
+    const effects = Result.getOrThrow(applyStatusEffect(withAbsorptionLeft(4), { type: 'resistance', amplifier: 0, durationSecs: 60 })).state
+    const { harness, absorptionLeft } = makeDamageHarness(effects, NO_ARMOUR, true)
+
+    harness.runtime.applyPlayerDamage({ amount: 4, cause: 'fall' }, undefined, 'applied')
+
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBe(4)
+  })
+
+  it('reports the applied fall damage after immunity and absorption', () => {
+    const immune = makeDamageHarness(withEffect('slow_falling'), NO_ARMOUR)
+    expect(immune.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })).toBe(0)
+    const absorbed = makeDamageHarness(withAbsorptionLeft(2), NO_ARMOUR)
+    expect(absorbed.harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })).toBe(5)
+  })
+
   it('takes void damage in full through resistance and armour', () => {
     const { harness, health } = makeDamageHarness(withEffect('resistance', 4))
     harness.runtime.applyPlayerDamage({ amount: 4, cause: 'void' })
@@ -668,6 +755,38 @@ describe('player damage armour mitigation', () => {
     expect(20 - health()).toBeCloseTo(ONE_HIT_AFTER_ARMOUR, 10)
     expect(damageAt).toHaveBeenCalledTimes(4)
     expect(harness.context.audio.play).toHaveBeenCalledTimes(1)
+  })
+
+  // 20 armour points and 8 toughness: 12 * (1 - (20 - 4 * 12 / (8 + 8)) / 25) = 3.84.
+  // Without the toughness the same hit takes 5.28.
+  it('counts the toughness of diamond armour', () => {
+    const { harness, health } = makeDamageHarness(emptyStatusEffectState(), DIAMOND_ARMOUR)
+
+    harness.runtime.applyPlayerDamage({ amount: 12, cause: 'mob' })
+
+    expect(20 - health()).toBeCloseTo(3.84, 10)
+  })
+
+  it('wears the armour around an elytra but not the elytra', () => {
+    const { harness, damageAt } = makeDamageHarness(emptyStatusEffectState(), ELYTRA)
+
+    harness.runtime.applyPlayerDamage({ amount: 12, cause: 'mob' })
+
+    expect(damageAt.mock.calls.map(([location]) => location)).toEqual([
+      { _tag: 'Equipment', slot: 'head' },
+      { _tag: 'Equipment', slot: 'legs' },
+      { _tag: 'Equipment', slot: 'feet' },
+    ])
+  })
+
+  // Diamond armour is 20 armour points with 8 toughness: 10 damage becomes
+  // 10 * (1 - (20 - 4 * 10 / 16) / 25) = 3, and would be 4 without the toughness.
+  it('counts the toughness of diamond armour against a heavy hit', () => {
+    const { harness, health } = makeDamageHarness(emptyStatusEffectState(), DIAMOND_ARMOUR)
+
+    harness.runtime.applyPlayerDamage({ amount: 10, cause: 'projectile' })
+
+    expect(20 - health()).toBeCloseTo(3, 10)
   })
 
   it('subtracts already armour-mitigated damage without reducing or wearing it again', () => {

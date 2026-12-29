@@ -35,8 +35,7 @@ test('the F3 screen follows the player to another chunk and biome, and closes ag
     await expect(overlay).toContainText(new RegExp(`(?:Coordinates|座標): ${x + 0.5}, [-.\\d]+, ${z + 0.5}\n`))
   }
   expect(biomes.size, 'the two places have different biomes').toBe(2)
-  const quality = await page.locator('#game-canvas').getAttribute('data-render-quality')
-  expect(quality).toBe('low')
+  await expect(page.locator('#game-canvas')).toHaveAttribute('data-render-quality', 'low')
   await expect(overlay).toContainText(/(?:Quality|画質): (?:Low|低)/)
 
   await page.keyboard.press('F3')

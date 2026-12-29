@@ -4,8 +4,8 @@ type QaResult =
   | { readonly _tag: 'Success'; readonly value: unknown }
   | { readonly _tag: 'Failure'; readonly error: unknown }
 
-/** Operation input as the transport accepts it: nothing, a count, or a block position. */
-type QaInput = null | number | Readonly<{ x: number; y: number; z: number }>
+/** Operation input as the transport accepts it: nothing, a count, a named scene, or a block position. */
+type QaInput = null | number | string | Readonly<{ x: number; y: number; z: number }>
 
 declare global {
   interface Window {

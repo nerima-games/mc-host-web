@@ -31,6 +31,7 @@ describe('death screen fields', () => {
 
   it('reaches the HUD only while the player is dead', () => {
     const present = (healthPoints: number) => hostHudPresentation({
+      dimension: 'overworld',
       time: { ticks: 0, dayLengthTicks: 24_000 },
       feetPosition: { x: 0, y: 64, z: 0 },
       effects: [],

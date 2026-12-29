@@ -41,6 +41,10 @@ const openWith = (stacks: Readonly<Record<number, ItemStack>>, seed = 0, multipl
 const shownOffers = (item: ItemType, seed: number, multiplayer = false) => {
   const { harness } = openWith({ 0: stackOf(item), 5: stackOf('lapis_lazuli', 64) }, seed, multiplayer)
   harness.runtime.setInventoryOpen(true, 'enchanting')
+  if (!multiplayer) {
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0), { shiftKey: true })
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 5), { shiftKey: true })
+  }
   const model = vi.mocked(harness.views.enchantingView.render).mock.lastCall?.[0]
   if (model === undefined) throw new Error('the enchanting table was not drawn')
   return model.offers
@@ -84,13 +88,27 @@ describe('an enchantment from the table', () => {
     expect(enchantments).not.toEqual([])
     const { harness, slots } = openWith({ 0: stackOf('diamond_sword'), 5: stackOf('lapis_lazuli', 3) }, seed)
     harness.runtime.setInventoryOpen(true, 'enchanting')
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0), { shiftKey: true })
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 5), { shiftKey: true })
     const offer = new FakeElement()
     offer.setAttribute('data-operation-target', 'offer-1')
     harness.elements.inventoryParent.append(offer)
+    const playerPosition = Effect.runSync(harness.context.getPlayerPose()).feetPosition
 
     harness.elements.inventoryParent.dispatch('click', offer)
 
     expect(harness.context.setEnchantingStatus).toHaveBeenLastCalledWith(`Applied ${enchantments.map(({ id }) => id).join(', ')}`)
+    expect(harness.context.audio.play).toHaveBeenCalledWith('enchant', { position: playerPosition })
+    const item = new FakeElement()
+    item.setAttribute('data-operation-target', 'item')
+    harness.elements.inventoryParent.append(item)
+    const lapis = new FakeElement()
+    lapis.setAttribute('data-operation-target', 'lapis')
+    harness.elements.inventoryParent.append(lapis)
+    harness.elements.inventoryParent.dispatch('click', item)
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0))
+    harness.elements.inventoryParent.dispatch('click', lapis)
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 5))
     expect(slots()[0]?.components.enchantments).toEqual(
       Object.fromEntries(enchantments.map(({ id, level }) => [`minecraft:${id}`, level])),
     )
@@ -103,6 +121,21 @@ describe('an enchantment from the table', () => {
     expect(slots()[0]).toBeUndefined()
     expect(slots()[8]).toMatchObject({ item: 'diamond_sword' })
     expect(enchantmentsOf(slots()[8])).toHaveLength(enchantments.length)
+  })
+
+  it('does not play the enchant cue when an offer cannot be paid', () => {
+    const { harness } = openWith({ 0: stackOf('diamond_sword') }, 0)
+    harness.runtime.setInventoryOpen(true, 'enchanting')
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0), { shiftKey: true })
+    vi.mocked(harness.context.audio.play).mockClear()
+    const offer = new FakeElement()
+    offer.setAttribute('data-operation-target', 'offer-1')
+    harness.elements.inventoryParent.append(offer)
+
+    harness.elements.inventoryParent.dispatch('click', offer)
+
+    expect(harness.context.setEnchantingStatus).toHaveBeenLastCalledWith('insufficient_lapis')
+    expect(harness.context.audio.play).not.toHaveBeenCalled()
   })
 })
 

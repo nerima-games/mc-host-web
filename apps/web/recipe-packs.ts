@@ -100,13 +100,16 @@ const footprintOf = (recipe: Recipe): RecipeFootprint => {
 /** Whether some filled grid matches both recipes, so that only one of them could be crafted from it. */
 const recipesOverlap = (left: RecipeFootprint, right: RecipeFootprint): boolean => {
   if (left.shape === undefined || right.shape === undefined) return canPairUp(left.items, right.items)
+  const shape = left.shape
   const others = right.shape.cells
-  return left.shape.width === right.shape.width
-    && left.shape.cells.length === others.length
-    && left.shape.cells.every((items, index) => {
-      const other = others[index]
+  const width = right.shape.width
+  return shape.width === width
+    && shape.cells.length === others.length
+    && [false, true].some((mirrored) => shape.cells.every((items, index) => {
+      const column = index % width
+      const other = others[mirrored ? index - column + width - column - 1 : index]
       return items === undefined || other === undefined ? items === other : shareAnItem(items, other)
-    })
+    }))
 }
 
 const acceptPack = (document: unknown): Result.Result<AcceptedPack, RecipePackRejected> =>

@@ -301,6 +301,12 @@ test('H-03 a full player eats nothing but the foods that are always eaten', { ta
   }
 })
 
+test('S33 shows absorption after eating a golden apple', async ({ page }) => {
+  await open(page, { blocks: FIELD, slots: [{ item: 'golden_apple' }], pitch: 0.5 })
+  expect(countOf(await consume(page, 'golden_apple'), 'golden_apple')).toBe(0)
+  await expect(page.locator('[data-screen="S33"][data-screen-state="absorption"]')).toBeVisible()
+})
+
 /** A lane one block wide with a wall behind the player, so that a zombie comes from the front. */
 const LANE = [
   ...NEAR_FIELD,

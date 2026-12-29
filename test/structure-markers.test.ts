@@ -7,7 +7,8 @@ import { Effect, Option, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { createChunkArchive } from '../apps/web/chunk-archive'
-import { makeSessionChunkSource, openSession, saveSession } from '../apps/web/session-persistence'
+import { makeSessionChunkSource, openSession, saveSession, sealSessionJournal } from '../apps/web/session-persistence'
+import { adoptUnloadJournal, writeUnloadJournal } from '../apps/web/unload-journal'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
 import { decodeMarkedChunk, fillNewContainer, makeStructureChunkLoader } from '../apps/web/structure-markers'
 import { coordOf, sessionState } from './fixtures/session-state'
@@ -112,6 +113,30 @@ describe('stronghold chests', () => {
     await world.load()
 
     expect(await world.chest()).toBeNull()
+  })
+
+  it('restores a looted stronghold chest from the unload journal without refilling it', async () => {
+    const world = await chestWorld()
+    await world.load()
+    const filled = await world.chest()
+    if (filled === null) throw new Error('the chest was not filled')
+    const slot = filled.slots.findIndex((item) => item !== null)
+    expect(slot).toBeGreaterThanOrEqual(0)
+    await Effect.runPromise(world.inventory.extractOneContainerItemAt('overworld', CHEST, slot))
+    const containers = await Effect.runPromise(world.inventory.containerStorageSnapshot)
+    expect((await world.chest())?.slots).not.toEqual(filled.slots)
+    const input = { sessionId: 'markers', revision: 'journal', metadata: { name: 'Markers', mode: 'survival', difficulty: 'normal' } as const, state: { ...sessionState(SEED), containerStorage: containers }, chunks: [] }
+    const values = new Map<string, string>()
+    const local = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) }, removeItem: (key: string) => { values.delete(key) } } as Storage
+    const sealed = Effect.runSync(sealSessionJournal(input))
+    expect(writeUnloadJournal(() => local, 'markers', { version: 1, revision: 'journal', follows: [null], ...sealed })).toBe(true)
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'markers', () => true).pipe(Effect.provideService(StoragePort, storage)))
+    const opened = Option.getOrThrow(await Effect.runPromise(openSession('markers').pipe(Effect.provideService(StoragePort, storage))))
+    const reopened = await chestWorld()
+    await Effect.runPromise(reopened.inventory.restoreContainerStorage(opened.head.state.containerStorage))
+    await reopened.load()
+    expect((await reopened.chest())?.slots).toEqual((await world.chest())?.slots)
   })
 
   it('keep the contents a container already has', async () => {

@@ -25,6 +25,7 @@ export type CatalogScene = {
   readonly statusEffects?: SessionState['statusEffects']
   readonly equipment?: Scene['equipment']
   readonly difficulty?: Scene['difficulty']
+  readonly mode?: Scene['mode']
   /** Everything alive in the overworld when the world opens. */
   readonly mobs?: ReadonlyArray<SceneMob>
 }
@@ -52,6 +53,7 @@ const sceneOf = (slots: ReadonlyArray<SlotSpec | undefined>, sky: CatalogScene |
     slots,
     ...(sky.equipment === undefined ? {} : { equipment: sky.equipment }),
     ...(sky.difficulty === undefined ? {} : { difficulty: sky.difficulty }),
+    ...(sky.mode === undefined ? {} : { mode: sky.mode }),
     blocks: sky.blocks.map(([x, y, z, id]) => ({ dimension: 'overworld', at: { x, y, z }, block: blockOf(id) })),
     state: {
       workstations,

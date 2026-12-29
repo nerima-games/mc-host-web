@@ -54,6 +54,17 @@ describe('catalog save', () => {
     expect(() => read('F01', { equipment: {} })).toThrow('equipment needs slots')
   })
 
+  it('writes the game mode and difficulty of a scene over the fixture', () => {
+    const metadataOf = (scene: Scene) => Option.getOrThrow(Effect.runSync(
+      loadSession(CATALOG_SESSION_ID).pipe(Effect.provideService(StoragePort, storageOf(catalogRecords(fixture('F01'), scene).records))),
+    )).metadata
+
+    const kept = metadataOf({})
+    expect(kept).toMatchObject({ mode: 'survival', difficulty: 'normal' })
+    expect(metadataOf({ mode: 'creative' })).toEqual({ ...kept, mode: 'creative' })
+    expect(metadataOf({ difficulty: 'hard' })).toEqual({ ...kept, difficulty: 'hard' })
+  })
+
   it('refuses a save whose live revision only opens from the checkpoint', () => {
     const { records } = catalogRecords(fixture('F01'), {})
     const storage = storageOf(records)

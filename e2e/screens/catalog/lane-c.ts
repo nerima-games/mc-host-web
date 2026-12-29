@@ -5,7 +5,7 @@ import { Option } from 'effect'
 import { callQa } from '../../helpers/qa'
 import { startGameSession } from '../../helpers/session'
 import { startWorld as startCreativeWorld } from '../../helpers/world'
-import { dismissOnboarding, freezeScreen, lockOnCanvas, startWorld, useTargetedBlock } from '../../helpers/screens'
+import { completeOnboardingBeforeStart, freezeScreen, lockOnCanvas, startWorld, useTargetedBlock } from '../../helpers/screens'
 import type { ScreenEntry } from '../catalog'
 
 const setBlock = async (page: Page, block: BlockType, x: number, y: number, z: number): Promise<void> => {
@@ -74,9 +74,9 @@ export const LANE_C: readonly ScreenEntry[] = [{
   how: 'Start a survival session and open the inventory.',
   world: 'hidden',
   arrange: async (page) => {
+    await completeOnboardingBeforeStart(page)
     await startGameSession(page)
     await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-    await dismissOnboarding(page)
     await page.keyboard.press('e')
     await expect(page.locator('body')).toHaveAttribute('data-inventory-open', 'true')
     await freezeScreen(page)
@@ -144,6 +144,8 @@ containerEntry('shulker', 'shulker_box'),
     await lockOnCanvas(page)
     await useTargetedBlock(page)
     await expect(page.locator('[data-screen="S21"]')).toBeVisible()
+    await page.locator('[data-screen="S21"] [data-region="hotbar"] [data-slot-index="0"]').click({ modifiers: ['Shift'] })
+    await page.locator('[data-screen="S21"] [data-region="hotbar"] [data-slot-index="1"]').click({ modifiers: ['Shift'] })
     await freezeScreen(page)
   },
 }, {
@@ -161,6 +163,8 @@ containerEntry('shulker', 'shulker_box'),
     await lockOnCanvas(page)
     await useTargetedBlock(page)
     await expect(page.locator('[data-screen="S22"]')).toBeVisible()
+    await page.locator('[data-screen="S22"] [data-region="hotbar"] [data-slot-index="0"]').click({ modifiers: ['Shift'] })
+    await page.locator('[data-screen="S22"] [data-region="hotbar"] [data-slot-index="2"]').click({ modifiers: ['Shift'] })
     await freezeScreen(page)
   },
 },
@@ -173,8 +177,8 @@ containerEntry('shulker', 'shulker_box'),
   how: 'Start a creative session and open the inventory.',
   world: 'hidden',
   arrange: async (page) => {
+    await completeOnboardingBeforeStart(page)
     await startCreativeWorld(page, 'screens-s27')
-    await dismissOnboarding(page)
     await expect(page.locator('#loading-root [data-mx-ui="S04"]')).toBeHidden()
     await page.keyboard.press('e')
     await expect(page.locator('[data-screen="S27"]')).toBeVisible()

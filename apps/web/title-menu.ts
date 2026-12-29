@@ -34,6 +34,7 @@ import { worldExportFailureMessage } from './world-export'
 import { readWorldsOpenElsewhere, withClosedWorld, WORLD_IN_USE_LOAD_ERROR, worldLocksOf } from './world-lock'
 import { worldListItems } from './world-record'
 import { multiplayerPlayerId, MULTIPLAYER_PLAYER_KEY, remember } from './entrypoints/host-join'
+import { adoptAvailableJournals } from './entrypoints/host-journal-adoption'
 import { checkMultiplayerServer } from './entrypoints/host-net-overlay'
 import { createHostRecipePack } from './entrypoints/host-recipe-pack'
 import { createHostSavedWorlds } from './entrypoints/host-saved-worlds'
@@ -80,6 +81,7 @@ export const installPlayerOnboarding = (context: {
   readonly getQuickControls: () => ReadonlyArray<QuickControlHint>
   readonly getAllControls: () => ReadonlyArray<QuickControlHint>
   readonly onFailure: (failure: OnboardingPersistenceFailure) => void
+  readonly startHidden?: boolean
 }): Result.Result<{ readonly showControls: () => void; readonly render: () => void }, OnboardingPersistenceFailure> => {
   const loaded = Result.try({
     try: () => {
@@ -93,7 +95,7 @@ export const installPlayerOnboarding = (context: {
   if (stored !== null && stored !== 'true') {
     return Result.fail({ _tag: 'OnboardingPersistenceFailure', operation: 'read', cause: stored })
   }
-  let dismissed = stored === 'true'
+  let dismissed = context.startHidden === true || stored === 'true'
   let expanded = false
   const render = (): void => view.render(onboardingViewModel({
     firstRun: true,
@@ -208,6 +210,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
       scope,
     ),
   )
+  const locks = worldLocksOf(window.navigator)
+  if (storage.kind !== 'memory') await adoptAvailableJournals(() => window.localStorage, storageContext, locks)
   // A world that cannot be opened is not listed. One message says why, unless a
   // redirect message is already shown. A failed listing shows no worlds and its
   // own message, and the title screen still boots.
@@ -279,9 +283,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     console.error('[mc-compose] saved session has an invalid world id', failure)
   }
   let sessions: ReadonlyArray<SessionHead> = openable
-  const savedWorlds = createHostSavedWorlds(storageContext)
+  const savedWorlds = createHostSavedWorlds(storageContext, storage.kind === 'memory' ? undefined : () => window.localStorage)
   const records = await savedWorlds.records()
-  const locks = worldLocksOf(window.navigator)
   let openElsewhere = await readWorldsOpenElsewhere(locks)
   const listJoinableWorlds = (): void => {
     multiplayerWorld.replaceChildren(...sessions.map(({ sessionId, metadata }) => {
