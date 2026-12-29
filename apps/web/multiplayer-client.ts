@@ -770,7 +770,7 @@ export type MultiplayerClientApi = Readonly<{
   drainPlayerDamageInbound: () => void
   requestCrafting: () => void
   drainCraftingInbound: () => void
-  requestBrewing: (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number } | { readonly _tag: 'close' }) => Effect.Effect<boolean>
+  requestBrewing: (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number }) => Effect.Effect<boolean>
   requestAnvil: () => boolean
   drainAnvilInbound: () => void
   requestEnchanting: (offer: 0 | 1 | 2) => boolean
@@ -1649,7 +1649,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   const finishDrink = (status: string): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       pendingDrinkCommand = null
-      if (status !== '') deferredBrewingInsert = null
       showBrewingStatus(status)
       yield* pumpBrewing()
     })
@@ -1679,13 +1678,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       yield* multiplayer.host.enqueueOutbound(command.success)
     })
 
-  const requestBrewing = (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number } | { readonly _tag: 'close' }): Effect.Effect<boolean> =>
+  const requestBrewing = (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number }): Effect.Effect<boolean> =>
     Effect.gen(function* () {
-      if (action._tag === 'close') {
-        deferredBrewingOpen = null
-        deferredBrewingInsert = null
-        return true
-      }
       if (action._tag === 'drink') {
         const multiplayer = clientContext.multiplayer
         if (multiplayer === undefined) return false
@@ -2370,7 +2364,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               ? (awaitingBrewingStand ? BREWING_LOADING_STATUS : '')
               : `Cannot use brewing stand: ${message.reason}`)
           }
-          if (message._tag === 'BrewingCommandRejected') deferredBrewingInsert = null
+          if (message._tag === 'BrewingCommandRejected' && deferredBrewingInsert !== null
+            && brewingStandKey(pending.world, pending.at) === brewingStandKey(deferredBrewingInsert.world, deferredBrewingInsert.at)) {
+            deferredBrewingInsert = null
+          }
           yield* pumpBrewing()
           return
         }

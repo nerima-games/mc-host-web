@@ -379,7 +379,6 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     if (open && state.inventoryOpen.get()) context.setInventoryOpen(false)
     state.brewingOpen.set(open)
     if (!open) {
-      if (context.isMultiplayer()) Effect.runSync(context.requestBrewing({ _tag: 'close' }))
       state.activeBrewingStandAt = undefined
     }
     state.brewingStatus = ''
