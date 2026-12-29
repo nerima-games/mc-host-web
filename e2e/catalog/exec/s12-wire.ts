@@ -13,6 +13,7 @@ const { decodeFrame: decode, encodeFrame } = await tsImport('@nerima-games/mx-mu
 export const decodeFrame: Protocol['decodeFrame'] = decode
 
 export const WORLD = 'overworld'
+export type World = 'overworld' | 'end'
 const REPLY_TIMEOUT_MS = 5_000
 
 export type Message = { readonly _tag: string; readonly [key: string]: unknown }
@@ -39,15 +40,18 @@ export class Client {
   private readonly inbox: Message[] = []
   private readonly socket: WebSocket
   private waiter: (() => void) | undefined
+  private latestDragon: Message | undefined
   closeCode: number | undefined
   /** Where the server put this player at join. */
   spawn: Point = { x: 0, y: 0, z: 0 }
 
-  private constructor(socket: WebSocket) {
+  private constructor(socket: WebSocket, private readonly world: World) {
     this.socket = socket
     socket.on('message', (data: Buffer) => {
       const frame = JSON.parse(data.toString()) as Message & { readonly message?: Message }
-      this.inbox.push(frame.message ?? frame)
+      const message = frame.message ?? frame
+      if (message._tag === 'EnderDragonSnapshot') this.latestDragon = message
+      this.inbox.push(message)
       this.waiter?.()
     })
     socket.on('close', (code) => {
@@ -57,24 +61,24 @@ export class Client {
     socket.on('error', () => this.waiter?.())
   }
 
-  static async open(url: string): Promise<Client> {
+  static async open(url: string, world: World = WORLD): Promise<Client> {
     const socket = new WebSocket(url)
     await new Promise<void>((resolve, reject) => {
       socket.once('open', resolve)
       socket.once('error', reject)
     })
-    return new Client(socket)
+    return new Client(socket, world)
   }
 
-  static async joined(url: string, player: string): Promise<Client> {
-    const client = await Client.open(url)
+  static async joined(url: string, player: string, world: World = WORLD): Promise<Client> {
+    const client = await Client.open(url, world)
     client.send(resume(player))
     await client.until((message) => message._tag === 'PlayerResumeAccepted')
     client.send(join_(player))
     const received = await client.barrier()
     expect(received.map((message) => message._tag), `${player} joins`).toContain('AuthoritativeSnapshot')
-    const world = received.find((message) => message._tag === 'WorldSnapshot')
-    const at = world === undefined ? undefined : positionOf(world, player)
+    const snapshot = received.find((message) => message._tag === 'WorldSnapshot')
+    const at = snapshot === undefined ? undefined : positionOf(snapshot, player)
     if (at === undefined) throw new Error(`the server reported no position for ${player}`)
     client.spawn = at
     return client
@@ -124,7 +128,7 @@ export class Client {
   }
 
   async authoritative(): Promise<Message> {
-    this.send(wire({ _tag: 'AuthoritativeResyncRequest', world: WORLD }))
+    this.send(wire({ _tag: 'AuthoritativeResyncRequest', world: this.world }))
     const snapshot = (await this.barrier()).find((message) => message._tag === 'AuthoritativeSnapshot')
     if (snapshot === undefined) throw new Error('resync returned no AuthoritativeSnapshot')
     return snapshot
@@ -132,6 +136,12 @@ export class Client {
 
   async revision(): Promise<number> {
     return Number((await this.authoritative())['revision'])
+  }
+
+  async dragon(): Promise<Message> {
+    await this.barrier()
+    if (this.latestDragon === undefined) throw new Error('the server reported no dragon snapshot')
+    return this.latestDragon
   }
 
   close(): void {
@@ -149,10 +159,10 @@ export type Stage = {
   readonly bob: Client
 }
 
-const startServer = (stateFile: string): Promise<{ child: ChildProcess; url: string }> =>
+const startServer = (stateFile: string, world: World): Promise<{ child: ChildProcess; url: string }> =>
   new Promise((resolve, reject) => {
     const child = spawn(join(process.cwd(), 'node_modules/.bin/mc-server'), [
-      '--host', '127.0.0.1', '--port', '0', '--world', WORLD, '--seed', '0', '--state-file', stateFile,
+      '--host', '127.0.0.1', '--port', '0', '--world', world, '--seed', '0', '--state-file', stateFile,
     ], { stdio: ['ignore', 'pipe', 'pipe'] })
     let stderr = ''
     const timeout = setTimeout(() => {
@@ -190,8 +200,8 @@ const stopServer = (child: ChildProcess): Promise<void> => {
 export type ServerState = Readonly<Record<string, unknown>>
 
 /** Writes the save the server starts from. */
-const writeState = (stateFile: string, state: ServerState): Promise<void> =>
-  writeFile(stateFile, JSON.stringify({ format: 3, worldId: WORLD, seed: 0, state: { revision: 0, blocks: [], ...state } }))
+const writeState = (stateFile: string, state: ServerState, world: World): Promise<void> =>
+  writeFile(stateFile, JSON.stringify({ format: 3, worldId: world, seed: 0, state: { revision: 0, blocks: [], ...state } }))
 
 /** Makes the players known to the server before it starts. */
 const register = (stateFile: string, players: readonly string[]): Promise<void> =>
@@ -208,15 +218,16 @@ export const withServer = async (
   run: (server: { readonly url: string }) => Promise<void>,
   state?: ServerState,
   registered: readonly string[] = state === undefined ? [] : ['alice', 'bob'],
+  world: World = WORLD,
 ): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'mc-s12-'))
   const stateFile = join(directory, 'state.json')
-  if (state !== undefined) await writeState(stateFile, state)
+  if (state !== undefined) await writeState(stateFile, state, world)
   if (registered.length > 0) await register(stateFile, registered)
-  const server = await startServer(stateFile)
+  const server = await startServer(stateFile, world)
   try {
     await run({ url: server.url })
-    const probe = await Client.joined(server.url, 'probe')
+    const probe = await Client.joined(server.url, 'probe', world)
     probe.close()
     expect(server.child.exitCode, 'the server is still running').toBeNull()
   } finally {
@@ -230,11 +241,12 @@ export const onStage = (
   run: (stage: Stage) => Promise<void>,
   state?: ServerState,
   registered?: readonly string[],
+  world: World = WORLD,
 ): Promise<void> => withServer(async ({ url }) => {
   const clients: Client[] = []
   try {
     const join = async (player: string): Promise<Client> => {
-      const client = await Client.joined(url, player)
+      const client = await Client.joined(url, player, world)
       clients.push(client)
       return client
     }
@@ -245,4 +257,4 @@ export const onStage = (
   } finally {
     for (const client of clients) client.close()
   }
-}, state, registered)
+}, state, registered, world)

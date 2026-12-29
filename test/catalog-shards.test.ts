@@ -31,6 +31,24 @@ describe('nightly catalog shards', () => {
     expect(workflow).toContain('range($first; $first + 10)')
   })
 
+  it('rejects missing or repeated seeds in a save and reload report', () => {
+    const expression = /if ! jq -e --argjson first "\$first" '([\s\S]*?)' "\$report"/.exec(workflow)?.[1]
+    expect(expression).toBeDefined()
+    const accepted = (seeds: readonly number[]): boolean => {
+      const input = JSON.stringify({ suites: seeds.map((seed) => ({ title: `R-01 save and reload, seed ${String(seed)}` })) })
+      try {
+        execFileSync('jq', ['-e', '--argjson', 'first', '11', expression!], { input })
+        return true
+      } catch {
+        return false
+      }
+    }
+    const seeds = Array.from({ length: 10 }, (_, index) => index + 11)
+    expect(accepted(seeds)).toBe(true)
+    expect(accepted(seeds.slice(1))).toBe(false)
+    expect(accepted([...seeds.slice(1), seeds[1]!])).toBe(false)
+  })
+
   it('requires the two-hour random play report before publishing', () => {
     const job = /  s16-two-hours:\n([\s\S]*?)(?=\n  [a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1]
     expect(job).toContain('S16_DURATION_MS: "7200000"')
