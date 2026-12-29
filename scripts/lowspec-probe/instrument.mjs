@@ -32,9 +32,17 @@ replaceOnce('apps/web/entrypoints/host-frame.ts',
 replaceOnce('apps/web/entrypoints/host-frame.ts',
   '  }))\n\nexport const runHostStages',
   "    }).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:frame', { start: probeFrameStarted, end: performance.now() }))))\n  }))\n\nexport const runHostStages")
+const timedTick = readFileSync(join(root, 'apps/web/entrypoints/host-frame.ts'), 'utf8')
+  .includes("      tick: ({ input, tick }, nativeInputQueue) => context.timings.timed('host:tick', Effect.gen(function* () {")
+const tickStart = timedTick
+  ? "      tick: ({ input, tick }, nativeInputQueue) => context.timings.timed('host:tick', Effect.gen(function* () {"
+  : '      tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {'
+const instrumentedTickStart = timedTick
+  ? "      tick: ({ input, tick }, nativeInputQueue) => context.timings.timed('host:tick', Effect.suspend(() => {"
+  : '      tick: ({ input, tick }, nativeInputQueue) => Effect.suspend(() => {'
 replaceOnce('apps/web/entrypoints/host-frame.ts',
-  '      tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {',
-  `      tick: ({ input, tick }, nativeInputQueue) => Effect.suspend(() => {
+  tickStart,
+  `${instrumentedTickStart}
         const probeTickStarted = performance.now()
         const probeStage = <A, E, R>(name: string, work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
           Effect.suspend(() => {
@@ -42,9 +50,9 @@ replaceOnce('apps/web/entrypoints/host-frame.ts',
             return work.pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:tick-stage:' + name, { start: started, end: performance.now() }))))
           })
         return Effect.gen(function* () {`)
-replaceOnce('apps/web/entrypoints/host-frame.ts',
-  '      }),\n      presents: () => !context.paused(),',
-  "        }).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:tick', { start: probeTickStarted, end: performance.now() }))))\n      }),\n      presents: () => !context.paused(),")
+const tickEnd = timedTick ? '      })),\n      presents: () => !context.paused(),' : '      }),\n      presents: () => !context.paused(),'
+replaceOnce('apps/web/entrypoints/host-frame.ts', tickEnd,
+  "        }).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:tick', { start: probeTickStarted, end: performance.now() }))))\n" + tickEnd)
 for (const [name, expression] of [
   ['held', 'context.updateHeldToolInput(frame)'],
   ['weather-input', 'submitWeatherInput(weatherContext, frame.dead)'],
