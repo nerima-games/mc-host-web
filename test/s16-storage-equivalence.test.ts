@@ -24,7 +24,7 @@ describe('s16StorageViolations', () => {
     const violations = s16StorageViolations(snapshot(4), snapshot(3), snapshot(4), 'after first read')
 
     expect(violations).toEqual([
-      'reload changed the initial inventory or containers: ' + storageValue(4) + ' -> ' + storageValue(3),
+      `reload changed the initial inventory or containers: ${storageValue(4)} -> ${storageValue(3)}`,
     ])
   })
 
@@ -32,7 +32,7 @@ describe('s16StorageViolations', () => {
     const violations = s16StorageViolations(snapshot(4), snapshot(4), snapshot(3), 'after first read')
 
     expect(violations).toEqual([
-      'reload changed the inventory or containers: ' + storageValue(4) + ' -> ' + storageValue(3) + ' (after first read)',
+      `reload changed the inventory or containers: ${storageValue(4)} -> ${storageValue(3)} (after first read)`,
     ])
   })
 
@@ -45,11 +45,7 @@ describe('s16StorageViolations', () => {
     )
 
     expect(violations).toEqual([
-      'reload changed the inventory or ground items: ' +
-        JSON.stringify([['sand', 4]]) +
-        ' -> ' +
-        JSON.stringify([['sand', 3]]) +
-        ' (after death)',
+      `reload changed the inventory or ground items: ${JSON.stringify([['sand', 4]])} -> ${JSON.stringify([['sand', 3]])} (after death)`,
     ])
   })
 })
