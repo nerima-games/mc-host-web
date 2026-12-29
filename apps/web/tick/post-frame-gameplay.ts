@@ -1049,7 +1049,7 @@ export const runTickPostFrameGameplay = (
         block: transition.lit ? Option.getOrThrow(blockIdOf('redstone_lamp_lit')) : Option.getOrThrow(blockIdOf('redstone_lamp')),
       }])
       const confirmedRead = Effect.runSync(context.chunkStore.getBlock(lampPosition))
-      services.recordT1Redstone?.({ tick: Math.round(h5aState.simulationElapsedSecs.get() / 0.05), dimension: transition.dimension, position: transition.position, lit: transition.lit })
+      if (input.simulationTick !== undefined) services.recordT1Redstone?.({ tick: input.simulationTick, dimension: transition.dimension, position: transition.position, lit: transition.lit })
       const transitionKey = leverKeyOf({ dimension: transition.dimension as Dimension, position: transition.position })
       logRedstoneTransition(transitionKey, transition.lit, confirmedRead._tag === 'Block' ? confirmedRead.block : null)
       markSessionDirty()

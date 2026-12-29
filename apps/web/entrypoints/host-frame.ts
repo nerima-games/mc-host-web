@@ -150,7 +150,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         if (movement === undefined) return 'halt' as const
         yield* context.h5c.services.pickBlock.follow
         const postFrame = yield* runTickPostFrame(context.h5b, { frame, movement, ticksTotal })
-        yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })
+        yield* runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs, simulationTick: tick })
         yield* applyWeatherEvents(weatherContext, nowSecs, postFrame.dimensionChanged)
         yield* runCaveAmbience({
           h5a: context.h5a,

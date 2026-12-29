@@ -61,6 +61,7 @@ export type H5cPostFrameInput = Readonly<{
   movement: H5aMovementResult
   postFrame: H5bPostFrameResult
   nowSecs: MonotonicTimeSecs
+  simulationTick?: SimulationTick
 }>
 
 export type H5cTickContext = {
