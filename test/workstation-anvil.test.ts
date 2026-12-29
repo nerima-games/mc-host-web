@@ -34,12 +34,12 @@ describe('anvil inputs', () => {
   })
   it('rejects a right tool with an effect that does not work, even with a rename', () => {
     const right = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'silk_touch', level: EnchantmentLevel(1) }]) }
-    expect(planWorkstationAnvil(tool, right, 'Miner')).toBeUndefined()
+    expect(planWorkstationAnvil(tool, right, 'Miner')?.plan).toMatchObject({ ok: false, reason: 'incompatible-input' })
   })
   it('does not let a book that changes no enchantment pay for a rename', () => {
     const left = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'efficiency', level: EnchantmentLevel(3) }]) }
     const book: HeldItem = { stack: enchantedBook({ 'minecraft:efficiency': 2 }), name: undefined }
-    expect(planWorkstationAnvil(left, book, 'Miner')).toBeUndefined()
+    expect(planWorkstationAnvil(left, book, 'Miner')?.plan).toMatchObject({ ok: false, reason: 'incompatible-input' })
   })
   it('retains an existing unsupported effect through rename and material repair', () => {
     const left = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'silk_touch', level: EnchantmentLevel(1) }]) }
@@ -55,5 +55,31 @@ describe('anvil inputs', () => {
     const plan = planWorkstationAnvil(enchanted, right, '')
     expect(plan?.plan.ok).toBe(true)
     if (plan?.plan.ok) expect(plan.plan.output.durability?.current).toBeGreaterThan(100)
+  })
+  it.each([
+    ['diamond_pickaxe', 1561, 'silk_touch'],
+    ['diamond_axe', 1561, 'unbreaking'],
+    ['diamond_shovel', 1561, 'unbreaking'],
+  ] as const)('repairs %s with maximum durability %i when both tools have %s', (item, max, enchantment) => {
+    const stack = { ...Result.getOrThrow(itemStack(item, StackCount(1))), durability: { current: 100, max } }
+    const enchanted: HeldItem = { stack: withEnchantments(stack, [{ id: enchantment, level: EnchantmentLevel(1) }]), name: undefined }
+    const plan = planWorkstationAnvil(enchanted, enchanted, '')
+    expect(plan?.plan.ok).toBe(true)
+    if (plan?.plan.ok) expect(plan.plan.output.durability?.current).toBeGreaterThan(100)
+  })
+  it('accepts a book with an existing silk touch and a working added enchantment', () => {
+    const stack = { ...Result.getOrThrow(itemStack('diamond_pickaxe', StackCount(1))), durability: { current: 100, max: 1561 } }
+    const left: HeldItem = { stack: withEnchantments(stack, [{ id: 'silk_touch', level: EnchantmentLevel(1) }]), name: undefined }
+    const book: HeldItem = { stack: enchantedBook({ 'minecraft:silk_touch': 1, 'minecraft:efficiency': 2 }), name: undefined }
+    const plan = planWorkstationAnvil(left, book, '')
+    expect(plan?.plan.ok).toBe(true)
+    if (plan?.plan.ok) expect(plan.plan.output.enchantments).toEqual(expect.arrayContaining([{ id: 'silk_touch', level: 1 }, { id: 'efficiency', level: 2 }]))
+  })
+  it('rejects only raising an unsupported existing enchantment', () => {
+    const stack = { ...Result.getOrThrow(itemStack('diamond_axe', StackCount(1))), durability: { current: 1561, max: 1561 } }
+    const left: HeldItem = { stack: withEnchantments(stack, [{ id: 'unbreaking', level: EnchantmentLevel(1) }]), name: undefined }
+    const book: HeldItem = { stack: enchantedBook({ 'minecraft:unbreaking': 1 }), name: undefined }
+    expect(planWorkstationAnvil(left, book, '')?.plan).toMatchObject({ ok: false, reason: 'incompatible-input' })
+    expect(planWorkstationAnvil(left, book, 'Miner')?.plan.ok).toBe(true)
   })
 })

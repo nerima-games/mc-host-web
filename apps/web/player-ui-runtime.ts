@@ -1744,7 +1744,6 @@ export const createPlayerUiRuntime = (
   }
   const focusRenderedTarget = (): void => {
     const inventoryMode = context.getInventoryMode()
-    // Their inventory slots take no action, so the focus must not land on one.
     if (inventoryMode === 'anvil' || inventoryMode === 'enchanting' || inventoryMode === 'creative') return
     const activeScreen = inventoryMode === 'furnace'
       ? 'furnace'

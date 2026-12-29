@@ -26,6 +26,8 @@ const allWorkOn = (enchantments: AnvilItemPayload['enchantments'], item: ItemTyp
   enchantments.every(({ id }) => enchantmentAppliesTo(id, item) && WORKING_ENCHANTMENTS.get(id)?.(item) === true)
 const enchantmentsKey = (enchantments: AnvilItemPayload['enchantments']): string =>
   JSON.stringify(enchantments.map(({ id, level }) => `${id}=${String(level)}`).sort())
+const incompatible = (): { plan: Extract<ReturnType<typeof planVanillaAnvil>, { ok: false }> } =>
+  ({ plan: { ok: false, reason: 'incompatible-input', issues: [] } })
 
 const payload = (item: HeldItem): AnvilItemPayload | undefined => {
   const enchantments = item.stack.item === 'enchanted_book' ? storedEnchantmentsOf(item.stack) : enchantmentsOf(item.stack)
@@ -42,11 +44,22 @@ export const planWorkstationAnvil = (left: HeldItem | undefined, right: HeldItem
   const secondary = right === undefined ? undefined : payload(right)
   const rename = name.trim() === '' ? Result.succeed(null) : AnvilCustomName(name.trim())
   if (primary === undefined || (right !== undefined && secondary === undefined) || Result.isFailure(rename)) return undefined
-  if (secondary !== undefined && primary.item !== 'enchanted_book' && !allWorkOn(secondary.enchantments, primary.item)) return undefined
+  if (secondary !== undefined && primary.item !== 'enchanted_book') {
+    const added = secondary.enchantments.filter(({ id }) => !primary.enchantments.some((existing) => existing.id === id))
+    if (!allWorkOn(added, primary.item)) return incompatible()
+  }
   const plan = planVanillaAnvil({ left: primary, right: right === undefined || secondary === undefined ? null : { payload: secondary, count: right.stack.count }, rename: rename.success, experienceLevels: 0 })
+  if (plan.ok && secondary !== undefined && primary.item !== 'enchanted_book') {
+    const changed = plan.output.enchantments.filter(({ id, level }) =>
+      primary.enchantments.find((existing) => existing.id === id)?.level !== level)
+    const unsupportedChanged = changed.some((enchantment) => !allWorkOn([enchantment], primary.item))
+    const workingChanged = changed.some((enchantment) => allWorkOn([enchantment], primary.item))
+    const repaired = (plan.output.durability?.current ?? 0) > (primary.durability?.current ?? 0)
+    if (unsupportedChanged && !workingChanged && !repaired && plan.output.customName === primary.customName) return incompatible()
+  }
   if (plan.ok && secondary?.item === 'enchanted_book') {
-    if (enchantmentsKey(primary.enchantments) === enchantmentsKey(plan.output.enchantments)) return undefined
-    if (primary.item === 'enchanted_book' && !ITEM_TYPES.some((item) => allWorkOn(plan.output.enchantments, item))) return undefined
+    if (enchantmentsKey(primary.enchantments) === enchantmentsKey(plan.output.enchantments)) return incompatible()
+    if (primary.item === 'enchanted_book' && !ITEM_TYPES.some((item) => allWorkOn(plan.output.enchantments, item))) return incompatible()
   }
   return { plan }
 }

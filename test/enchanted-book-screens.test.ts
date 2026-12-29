@@ -199,6 +199,7 @@ describe('a book on the anvil', () => {
     const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack('torch', 1)), 5: book }, useInputs: true })
 
     expect(anvil.shown.map(({ itemId }) => itemId)).toEqual(['torch', 'enchanted_book', undefined])
+    expect(vi.mocked(anvil.harness.views.anvilView.render).mock.lastCall?.[0].invalidCombination).toBe(true)
     anvil.tryApply()
 
     expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
@@ -208,6 +209,19 @@ describe('a book on the anvil', () => {
     expect(anvil.slots()).toContainEqual(Result.getOrThrow(itemStack('torch', 1)))
   })
 
+  it('shows an invalid combination when only an unsupported effect would increase', () => {
+    const axe = withEnchantments(Result.getOrThrow(itemStack('diamond_axe', 1)), [{ id: 'unbreaking', level: EnchantmentLevel(1) }])
+    const book = enchantedBook({ 'minecraft:unbreaking': 1 })
+    const anvil = openAnvil({ stacks: { 0: axe, 5: book }, useInputs: true })
+
+    expect(anvil.shown.map(({ itemId }) => itemId)).toEqual(['diamond_axe', 'enchanted_book', undefined])
+    expect(vi.mocked(anvil.harness.views.anvilView.render).mock.lastCall?.[0].invalidCombination).toBe(true)
+    anvil.tryApply()
+    expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
+    anvil.harness.runtime.setInventoryOpen(false)
+    expect(anvil.slots()).toContainEqual(book)
+  })
+
   it.each([
     ['the tool already has more of its effect', enchantedPickaxe()],
     ['the item takes no enchantment', Result.getOrThrow(itemStack('torch', 1))],
@@ -215,6 +229,7 @@ describe('a book on the anvil', () => {
     const anvil = openAnvil({ stacks: { 0: item, 5: efficiencyBook() }, useInputs: true })
 
     expect(anvil.shown.map(({ itemId }) => itemId)).toEqual([item.item, 'enchanted_book', undefined])
+    expect(vi.mocked(anvil.harness.views.anvilView.render).mock.lastCall?.[0].invalidCombination).toBe(true)
     anvil.tryApply()
     expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
     anvil.harness.runtime.setInventoryOpen(false)
@@ -225,6 +240,7 @@ describe('a book on the anvil', () => {
     const anvil = openAnvil({ stacks: { 0: pickaxe(), 5: efficiencyBook() }, name: mode === 'name' ? 'Digger' : '', multiplayer: mode === 'multiplayer' })
 
     if (mode === 'name') anvil.harness.elements.inventoryParent.dispatch('click', anvil.harness.makeSlot('hotbar', 0), { shiftKey: true })
+    expect(anvil.shown.map(({ itemId }) => itemId)).not.toContain('enchanted_book')
     anvil.tryApply()
     expect(anvil.slots()[5]).toEqual(efficiencyBook())
   })
@@ -239,6 +255,7 @@ describe('a book on the anvil', () => {
     const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack(item, 1)), 5: book }, useInputs: true })
 
     expect(anvil.shown.map(({ itemId }) => itemId)).toEqual([item, 'enchanted_book', undefined])
+    expect(vi.mocked(anvil.harness.views.anvilView.render).mock.lastCall?.[0].invalidCombination).toBe(true)
     anvil.tryApply()
 
     expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
@@ -254,6 +271,7 @@ describe('a book on the anvil', () => {
     const anvil = openAnvil({ stacks: { 0: enchantedBook(levels), 5: efficiencyBook() }, useInputs: true })
 
     expect(anvil.shown.map(({ itemId }) => itemId)).toEqual(['enchanted_book', 'enchanted_book', undefined])
+    expect(vi.mocked(anvil.harness.views.anvilView.render).mock.lastCall?.[0].invalidCombination).toBe(true)
     anvil.tryApply()
 
     expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
