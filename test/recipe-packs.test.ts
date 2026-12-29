@@ -65,6 +65,14 @@ describe('recipe pack', () => {
     ['the shape of a built-in recipe', packOf([DIRT_DIAMOND, { id: 'demo:stick', value: shaped(['P', 'P'], { P: 'minecraft:oak_planks' }, 'minecraft:diamond') }]), /^demo:stick and minecraft:stick can be made from the same ingredients\.$/],
     ['an alternative that makes a built-in recipe', packOf([DIRT_DIAMOND, { id: 'demo:any', value: shaped(['A', 'A'], { A: ['minecraft:dirt', 'minecraft:oak_planks'] }, 'minecraft:diamond') }]), /^demo:any and minecraft:stick can be made from the same ingredients\.$/],
     ['a shapeless recipe that fills a built-in shape', packOf([DIRT_DIAMOND, { id: 'demo:four', value: shapeless(Array.from({ length: 4 }, () => 'minecraft:oak_planks'), 'minecraft:diamond') }]), /^demo:four and minecraft:crafting-table can be made from the same ingredients\.$/],
+    ['a mirrored shape that makes another recipe', packOf([
+      { id: 'demo:c', value: shaped(['ED'], { D: 'minecraft:diamond', E: 'minecraft:emerald' }, 'minecraft:stick') },
+      { id: 'demo:d', value: shaped(['DE'], { D: 'minecraft:diamond', E: 'minecraft:emerald' }, 'minecraft:diamond') },
+    ]), /^demo:c and demo:d can be made from the same ingredients\.$/],
+    ['a mirrored shape with empty cells', packOf([
+      { id: 'demo:c', value: shaped(['E ', ' D'], { D: 'minecraft:diamond', E: 'minecraft:emerald' }, 'minecraft:stick') },
+      { id: 'demo:d', value: shaped([' E', 'D '], { D: 'minecraft:diamond', E: 'minecraft:emerald' }, 'minecraft:diamond') },
+    ]), /^demo:c and demo:d can be made from the same ingredients\.$/],
     ['two of its own recipes that share a filled grid', packOf([
       { id: 'demo:a', value: shapeless([['minecraft:dirt', 'minecraft:sand'], 'minecraft:diamond'], 'minecraft:stick') },
       { id: 'demo:b', value: shapeless([['minecraft:diamond', 'minecraft:emerald'], 'minecraft:sand'], 'minecraft:stick') },
@@ -79,12 +87,12 @@ describe('recipe pack', () => {
       { id: 'demo:a', value: shapeless([['minecraft:dirt', 'minecraft:sand'], ['minecraft:dirt', 'minecraft:sand']], 'minecraft:stick') },
       { id: 'demo:b', value: shapeless(['minecraft:dirt', 'minecraft:emerald'], 'minecraft:diamond') },
       { id: 'demo:c', value: shaped(['ED'], { D: 'minecraft:diamond', E: 'minecraft:emerald' }, 'minecraft:stick') },
-      { id: 'demo:d', value: shaped(['DE'], { D: 'minecraft:diamond', E: 'minecraft:emerald' }, 'minecraft:diamond') },
+      { id: 'demo:d', value: shaped(['DD'], { D: 'minecraft:diamond' }, 'minecraft:diamond') },
     ])
     expect(rejectionOf(document)).toBeUndefined()
     expect(craftedFrom(document, 'dirt', 'emerald')).toBe('diamond')
     expect(craftedFrom(document, 'emerald', 'diamond')).toBe('stick')
-    expect(craftedFrom(document, 'diamond', 'emerald')).toBe('diamond')
+    expect(craftedFrom(document, 'diamond', 'diamond')).toBe('diamond')
   })
 })
 

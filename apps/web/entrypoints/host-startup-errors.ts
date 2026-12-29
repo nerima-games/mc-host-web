@@ -19,6 +19,7 @@ const worldSeed = Brand.nominal<Extract<StartupErrorModel, { readonly kind: 'cra
 export type HostSessionHooks = {
   readonly save: () => Promise<void>
   readonly stop: () => void
+  readonly discardJournal: () => void
   readonly lastSavedAtMillis: () => number | undefined
   readonly worldName: () => string
   /** Fails with the message to show the player. */
@@ -39,6 +40,7 @@ export type HostStartup = {
   /** Resolves with the storage to use. It stays pending while the page cannot start at all. */
   readonly check: () => Promise<HostStorage>
   readonly crash: (cause: 'unexpected' | 'context-lost') => void
+  readonly crashed: () => boolean
   readonly attachSession: (hooks: HostSessionHooks) => void
   /** True when quitting would discard the world; the failed save with its export is then shown. */
   readonly refuseUnsavedQuit: () => boolean
@@ -123,7 +125,7 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
   const saveFailure = createQuitView(document, parent, {
     retry: () => { void saveThenReload() },
     exportThenQuit: () => { void exportThenStay() },
-    quitWithoutSaving: () => leave(),
+    quitWithoutSaving: () => { session?.discardJournal(); leave() },
     // These belong to the cleanup and done phases, which this view never renders.
     reload: () => {},
     toTitle: () => {},
@@ -367,5 +369,5 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (crashed) hooks.stop()
   }
 
-  return { check, crash, attachSession, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
+  return { check, crash, crashed: () => crashed, attachSession, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
 }

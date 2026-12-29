@@ -46,6 +46,9 @@ import {
   type Dimension,
 } from '@nerima-games/mc-worldgen'
 import {
+  DroppedItemOwnerSnapshotSchema,
+  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+  spawnDroppedItems,
   GAMEPLAY_CROPS_OWNER_ID,
   GAMEPLAY_MAPS_OWNER_ID,
   GAMEPLAY_ENTITIES_OWNER_ID,
@@ -618,7 +621,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(23)
+    expect(SESSION_FORMAT_VERSION).toBe(24)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -696,6 +699,9 @@ describe('owner-backed save state', () => {
       healthPoints: EntityHealthPoints(20),
       behaviour: hostileMobSnapshot(undefined),
     }))
+    const [dropped] = await Effect.runPromise(spawnDroppedItems(host.entityManager, [{ item: 'dirt', count: 2, at: destination }]))
+    expect((await Effect.runPromise(coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))).state.items)
+      .toMatchObject([{ id: dropped?.id }])
 
     const published: Array<SessionSavePublication<OwnedSessionState>> = []
     const saves = createSessionSaveCoordinator<OwnedSessionState>({
@@ -718,13 +724,13 @@ describe('owner-backed save state', () => {
     expect(state?.storage.inventory.slots.find((slot) => slot?.item === 'stone')?.count).toBe(5)
     expect(state?.vitals.healthPoints).toBe(9)
     const idsOf = (dimension: Dimension) => state?.entities[dimension].entities.map(({ id }) => id)
-    expect(idsOf('overworld')).toEqual([zombieAt(0, 'overworld').id, spawned.id])
+    expect(idsOf('overworld')).toEqual([zombieAt(0, 'overworld').id, spawned.id, dropped?.id])
     expect(idsOf('nether')).toEqual([zombieAt(1, 'nether').id])
     expect(idsOf('end')).toEqual([])
     expect(spawned.id).toBe(mintEntityId(EntityKind('zombie'), 2))
     const dimensions: ReadonlyArray<Dimension> = ['overworld', 'nether', 'end']
     for (const dimension of dimensions) {
-      expect(state?.entities[dimension].nextSerial).toBe(3)
+      expect(state?.entities[dimension].nextSerial).toBe(4)
     }
   })
 })
@@ -853,7 +859,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(24),
+      version: SaveFormatVersion(25),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
@@ -867,7 +873,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 24, currentVersion: 23 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 25, currentVersion: 24 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )

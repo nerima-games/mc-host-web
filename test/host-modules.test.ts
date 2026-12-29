@@ -738,6 +738,49 @@ describe('walking into a portal in multiplayer', () => {
       yield* stand(3)
       expect(attempts).toBe(0)
     }))
+
+  it.effect('does not ask to go back while the player stays in a portal on the other side', () =>
+    Effect.gen(function* () {
+      let attempts = 0
+      const { stand, writeFeet, player } = yield* standInPortal('nether_portal', () => {
+        attempts += 1
+        return true
+      })
+
+      yield* stand(4.5)
+      expect(attempts).toBe(1)
+      yield* player.restore(yield* player.pose, 'nether')
+      yield* stand(30)
+      expect(attempts).toBe(1)
+
+      yield* writeFeet('air')
+      yield* stand(FIXED_TICK_SECS)
+      yield* writeFeet('nether_portal')
+      yield* stand(7.5)
+      expect(attempts).toBe(1)
+      yield* stand(1)
+      expect(attempts).toBe(2)
+    }))
+
+  it.effect('does not count terrain that is still loading as stepping out of the portal', () =>
+    Effect.gen(function* () {
+      let attempts = 0
+      const { stand, player } = yield* standInPortal('nether_portal', () => {
+        attempts += 1
+        return true
+      })
+      const inPortal = yield* player.pose
+
+      yield* stand(4.5)
+      yield* player.restore({
+        ...inPortal,
+        feetPosition: position(PositionAxis(1000.5), PositionAxis(100), PositionAxis(1000.5)),
+      }, 'nether')
+      yield* stand(5)
+      yield* player.restore(inPortal, 'nether')
+      yield* stand(30)
+      expect(attempts).toBe(1)
+    }))
 })
 
 describe('splitStages', () => {
@@ -808,5 +851,44 @@ describe('the registered survival-hunger stage', () => {
       const { before, after } = yield* runRegisteredHungerStage('creative')
 
       expect(after).toStrictEqual(before)
+    }))
+
+  it.effect.each([
+    ['survival', 'end', 17, 1.5],
+    ['creative', 'end', 20, 1.5],
+    ['creative', 'overworld', 20, 1],
+  ] as const)('runs the dragon in %s in the %s and leaves the player at %d health', ([mode, dimension, health, phaseTimerSecs]) =>
+    Effect.gen(function* () {
+      const at = { x: 4, y: 68, z: 0 }
+      const host = yield* makeHostWithInitial({
+        playerPose: {
+          feetPosition: position(PositionAxis(at.x), PositionAxis(at.y), PositionAxis(at.z)),
+          yawRadians: 0,
+          pitchRadians: 0,
+        },
+        dimension,
+      })
+      const deps = yield* makeDeps(host)
+      const encounter = deps.gameplayState.enderDragonEncounter
+      yield* encounter.restore({ phase: 'perching', phaseTimerSecs: 1, health: 200, rewardEmitted: false })
+      yield* encounter.setDragonPosition({ dimension: 'end', ...at })
+      const modules = yield* registerHostModules({
+        ...deps,
+        isActiveDimension: (active) => active === dimension,
+        isCreativeMode: mode === 'creative',
+      })
+      const dragon = modules
+        .find((module) => module.name === '@nerima-games/mx-gameplay')
+        ?.frameStages.find((stage) => stage.id === GAMEPLAY_STAGE_IDS.enderDragon)
+      assert.isDefined(dragon)
+
+      yield* Effect.provide(
+        dragon.run(DeltaTimeSecs(0.5)),
+        FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(0), wallClockEpochMillis: EpochMillis(0) }),
+      )
+
+      const { state } = yield* host.coordinator.snapshot(GAMEPLAY_VITALS_OWNER_ID, ExperienceOrbVitalsOwnerSnapshotSchema)
+      expect(state.vitals.healthPoints).toBe(health)
+      expect((yield* encounter.snapshot).phaseTimerSecs).toBe(phaseTimerSecs)
     }))
 })

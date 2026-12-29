@@ -1,4 +1,4 @@
-import { BlockAxis, blockPosition } from '@nerima-games/mc-kernel'
+import { BlockAxis, PositionAxis, blockPosition, position } from '@nerima-games/mc-kernel'
 import { EYE_LEVEL_OFFSET } from '@nerima-games/mx-gameplay'
 import { Effect } from 'effect'
 
@@ -11,9 +11,14 @@ import type { H5aTickContext } from './h5a-context'
 const LIT_BLOCK_LIGHT = 8
 const MIN_INTERVAL_SECS = 120
 const MAX_INTERVAL_SECS = 300
+/** Java looks for a dark block to sound from this many blocks around the eye, on each axis. */
+const SOURCE_REACH_BLOCKS = 8
 
 export const caveAmbienceInterval = (random: () => number): number =>
   MIN_INTERVAL_SECS + random() * (MAX_INTERVAL_SECS - MIN_INTERVAL_SECS)
+
+const sourceAxis = (eye: number, random: () => number): PositionAxis =>
+  PositionAxis(eye + (random() * 2 - 1) * SOURCE_REACH_BLOCKS)
 
 type CaveChunks = Pick<H5aTickContext['currentChunkStore'], 'getLight'>
 type CavePlayer = Pick<H5aTickContext['playerApi'], 'dimension' | 'pose'>
@@ -35,9 +40,10 @@ export const runCaveAmbience = (
 > => Effect.gen(function* () {
   if (dead || (yield* h5a.playerApi.dimension) !== 'overworld') return
   const feet = (yield* h5a.playerApi.pose).feetPosition
+  const eyeY = feet.y + EYE_LEVEL_OFFSET
   const light = yield* h5a.currentChunkStore.getLight(blockPosition(
     BlockAxis(Math.floor(feet.x)),
-    BlockAxis(Math.floor(feet.y + EYE_LEVEL_OFFSET)),
+    BlockAxis(Math.floor(eyeY)),
     BlockAxis(Math.floor(feet.z)),
   ))
   if (light._tag !== 'Light' || light.sky !== 0 || light.block >= LIT_BLOCK_LIGHT) return
@@ -46,6 +52,8 @@ export const runCaveAmbience = (
     remainingSecs.set(remaining)
     return
   }
-  playAudioEvent(audio, { kind: 'ambient', layer: 'cave' })
+  playAudioEvent(audio, { kind: 'ambient', layer: 'cave' }, {
+    position: position(sourceAxis(feet.x, random), sourceAxis(eyeY, random), sourceAxis(feet.z, random)),
+  })
   remainingSecs.set(caveAmbienceInterval(random))
 })

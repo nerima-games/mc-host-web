@@ -1,3 +1,4 @@
+import { makeEnchantCueAtPlayer } from '../../apps/web/audio-runtime'
 import { createMutableState, mutableState } from '../../apps/web/mutable-state'
 import { Effect, Result } from 'effect'
 import { vi, type Mock } from 'vitest'
@@ -90,9 +91,10 @@ export type PlayerUiRuntimeHarness = {
     readonly sendInventoryCommand: Mock
     readonly requestCrafting: Mock
     readonly writeBlocks: Mock<HarnessContext['writeBlocks']>
+    readonly settleNetherPortals: Mock<HarnessContext['settleNetherPortals']>
   }
   readonly addPlayerStack: (slot: number, item: Parameters<typeof itemStack>[0], count: number) => void
-  readonly makeSlot: (region: 'hotbar' | 'main' | 'crafting-grid', index: number) => FakeElement
+  readonly makeSlot: (region: 'hotbar' | 'main' | 'crafting-grid' | 'armour' | 'offhand', index: number) => FakeElement
   readonly makeChestSlot: (region: 'chest' | 'player', slot: number) => FakeElement
   readonly makeFurnaceSlot: (slot: 'input' | 'fuel' | 'output') => FakeElement
   readonly makeCraftingOutput: () => FakeElement
@@ -264,6 +266,13 @@ export const createPlayerUiRuntimeHarness = (
   const requestCrafting = vi.fn()
   const writeBlocks = vi.fn<HarnessContext['writeBlocks']>(() =>
     state.worldWriteFailure === undefined ? Effect.void : Effect.fail(state.worldWriteFailure))
+  const settleNetherPortals = vi.fn<HarnessContext['settleNetherPortals']>(() => Effect.void)
+  const audio: HarnessContext['audio'] = { play: vi.fn() }
+  const playerPose = {
+    feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
+    yawRadians: 0,
+    pitchRadians: 0,
+  }
   const inventoryService: InventoryInteractionInventory = {
     click: () => state.inventoryClickFailure === undefined
       ? Effect.succeed({ _tag: 'NoChange', carried: undefined })
@@ -315,13 +324,10 @@ export const createPlayerUiRuntimeHarness = (
     },
     getPlayerDimension: () => Effect.succeed('overworld'),
     restorePlayerForDimension: () => Effect.succeed(undefined),
+    respawnFeetPosition: () => Result.succeed(position(PositionAxis(0), PositionAxis(64), PositionAxis(0))),
     notify: () => {},
     getOrCreateDimensionChunkContext: (() => ({})) as unknown as HarnessContext['getOrCreateDimensionChunkContext'],
-    getPlayerPose: () => Effect.succeed({
-      feetPosition: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
-      yawRadians: 0,
-      pitchRadians: 0,
-    }),
+    getPlayerPose: () => Effect.succeed(playerPose),
     readBlockWithStateAt: () => Effect.die('the UI harness has no block states'),
     readBlockAt: (cell) => Effect.sync(() => {
       const block = state.blocks.get(`${String(cell.x)},${String(cell.y)},${String(cell.z)}`)
@@ -330,6 +336,7 @@ export const createPlayerUiRuntimeHarness = (
     getEntitiesForExplosion: () => [],
     setBlockEffect: () => Effect.succeed(undefined),
     writeBlocks,
+    settleNetherPortals,
     resolveExplosionEffects: vi.fn(),
     getActiveSeed: () => 0,
     endPortalFrames: new Map(),
@@ -346,7 +353,8 @@ export const createPlayerUiRuntimeHarness = (
     alignActiveDimension: vi.fn(),
     queueEndAudio: vi.fn(),
     customNames: new Map(),
-    audio: { play: vi.fn() },
+    audio,
+    playEnchantCueAtPlayer: makeEnchantCueAtPlayer(audio, () => playerPose.feetPosition),
     getMultiplayer: () => state.multiplayer,
     getPlayerHealthPoints: () => 20,
     getSyncedPlayerHealthPoints: () => 20,
@@ -414,7 +422,7 @@ export const createPlayerUiRuntimeHarness = (
     getFurnaceStatus: () => state.furnaceStatus,
     getInventoryFocus: () => ({ kind: 'slot', region: 'hotbar', index: 0 }),
     getActiveChestContainer: () => state.activeChestContainer,
-    transferContainerItem: () => Effect.succeed({ _tag: 'ContainerNotFound' }),
+    transferContainerItem: () => ({ _tag: 'ContainerNotFound' }),
     containerMetadataKey: (containerId, slot) => `${containerId}:${String(slot)}`,
     sameItemMetadata: () => true,
     copyItemMetadata: vi.fn(),
@@ -458,7 +466,7 @@ export const createPlayerUiRuntimeHarness = (
     inventory[slot] = Result.getOrThrow(itemStack(item, count))
     state.storage = { ...state.storage, inventory: { ...state.storage.inventory, slots: inventory } }
   }
-  const makeSlot = (region: 'hotbar' | 'main' | 'crafting-grid', index: number): FakeElement => {
+  const makeSlot = (region: 'hotbar' | 'main' | 'crafting-grid' | 'armour' | 'offhand', index: number): FakeElement => {
     const group = new FakeElement()
     group.setAttribute('data-region', region)
     inventoryParent.append(group)
@@ -498,7 +506,7 @@ export const createPlayerUiRuntimeHarness = (
     runtime,
     elements: { body, document, inventoryParent, touchControlsParent, swimmingHud, canvas, requestedFrames },
     views: { inventoryView, creativeView, craftingTableView, furnaceView, mountScreen, chestView, machineView, anvilView, enchantingView, renderHud },
-    calls: { sendFacilityCommand, sendInventoryCommand, requestCrafting, writeBlocks },
+    calls: { sendFacilityCommand, sendInventoryCommand, requestCrafting, writeBlocks, settleNetherPortals },
     addPlayerStack,
     makeSlot,
     makeChestSlot,

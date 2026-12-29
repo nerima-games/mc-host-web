@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Effect, Exit } from 'effect'
-import { MonotonicTimeSecs } from '@nerima-games/mc-kernel'
-import { runHostSessionFrame } from '../apps/web/entrypoints/host-frame'
+import { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
+import { createHostFrameState, runHostSessionFrame } from '../apps/web/entrypoints/host-frame'
+import { createHostInputState } from '../apps/web/entrypoints/host-input'
+import { makeInputService } from '@nerima-games/mc-render'
+import { makeFixedStepFrameLoop } from '../apps/web/tick/fixed-step-frame'
+import { consumeTouchLook } from '../apps/web/touch-input'
 
 // Only the fields the freeze guard and the first reads touch are real; a frame that
 // gets past the guard runs into the missing ones, which these tests do not look at.
@@ -24,4 +28,47 @@ describe('runHostSessionFrame while frozen', () => {
     await Effect.runPromiseExit(frameWith(isFrozen, readNow))
     expect(readNow).toHaveBeenCalledOnce()
   })
+})
+
+it('drains incoming multiplayer messages during paused frames', async () => {
+  const input = await Effect.runPromise(makeInputService())
+  const fixedStep = await Effect.runPromise(makeFixedStepFrameLoop())
+  const state = createHostFrameState()
+  const hostInput = createHostInputState()
+  let now = 0
+  let incoming = 0
+  const received: number[] = []
+  const drains = {
+    multiplayer: vi.fn(() => Effect.void),
+    crafting: vi.fn(),
+    anvil: vi.fn(),
+    enchanting: vi.fn(),
+    playerDamage: vi.fn(),
+  }
+  const frame = () => runHostSessionFrame({
+    frameBoundary: { frame: (body: Effect.Effect<unknown>) => body },
+    readNow: () => MonotonicTimeSecs(now),
+    beginStageTimings: () => {}, renderLoading: () => {}, renderSaveIndicator: () => {}, renderNetwork: () => {},
+    pollGamepad: Effect.void, input, fixedStep, previousFrameSecs: state.previousFrameSecs,
+    ticksTotal: state.ticksTotal, processedFrames: state.processedFrames, appliedMovement: state.appliedMovement, firstFrameSecs: 0.05, clampDelta: (raw: number) => DeltaTimeSecs(raw),
+    markSessionDirty: () => {}, paused: () => true, updateHeldToolInput: () => Effect.void,
+    multiplayerInboundStage: { run: () => Effect.sync(() => { received.push(incoming); incoming = 0 }) },
+    h5a: {
+      state: { ...hostInput, touchLookState: hostInput.touchLook, previousSecs: state.previousSecs },
+      touchLook: { consume: consumeTouchLook }, paused: () => true, travelling: () => false,
+      playerIsDead: () => false, overlayOpen: () => false, renderCrosshair: () => {},
+      drainMultiplayerInbound: drains.multiplayer, drainCraftingInbound: drains.crafting, drainAnvilInbound: drains.anvil,
+      drainEnchantingInbound: drains.enchanting, drainPlayerDamageInbound: drains.playerDamage,
+    },
+  } as never)
+  for (let tick = 0; tick < 1100; tick++) {
+    incoming += 1
+    now += 0.05
+    await Effect.runPromise(frame())
+  }
+  now += 0.1
+  await Effect.runPromise(frame())
+  expect(received.reduce((sum, count) => sum + count, 0)).toBe(1100)
+  expect(incoming).toBe(0)
+  for (const drain of Object.values(drains)) expect(drain).toHaveBeenCalledTimes(received.length)
 })

@@ -16,7 +16,7 @@ import {
   MobAnimationInputSchema,
   type RenderEntity,
 } from '@nerima-games/mc-render'
-import { isDroppedItemBehaviour } from '@nerima-games/mx-gameplay'
+import { isDroppedItemBehaviour, isHostileMobSnapshot } from '@nerima-games/mx-gameplay'
 import type { AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { lightEntities } from './entity-lighting'
 import type { RemotePlayer } from './multiplayer-client'
@@ -105,6 +105,7 @@ export type PlayerSessionRuntimeContext = {
   readonly getExperienceOrbEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getEyeOfEnderEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getWitherEntities: () => ReadonlyArray<RenderEntityDescriptor>
+  readonly getEndCrystalEntities: () => ReadonlyArray<RenderEntityDescriptor>
   readonly getRemotePlayers: () => ReadonlyArray<readonly [string, RemotePlayer]>
   readonly getVillagerResidents: () => ReadonlyArray<PersistedVillager>
   readonly isCurrentChunkLoaded: (position: Position) => Result.Result<boolean, CoordinateConversionFailure>
@@ -121,6 +122,8 @@ export type PlayerLifecycleContext = {
   readonly autosaveIntervalMs: number
   readonly requestBackgroundFlush: () => void
   readonly requestAutomaticFlush: () => void
+  readonly writeJournal: () => 'written' | 'failed' | 'reserved' | 'ignored'
+  readonly hasUnsavedChanges: () => boolean
   readonly disposeSaveIndicator: () => void
   readonly resetTouchInput: (reason: TouchLookResetReason) => void
   readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
@@ -178,6 +181,9 @@ export const createPlayerSessionRuntime = (
           kind: catalogRenderKind(entity.kind),
           feetPosition: entity.feetPosition,
           category: entity.kind === 'dropped_item' ? 'item' : 'hostile',
+          ...(entity.kind === 'enderman' && isHostileMobSnapshot(entity.behaviour) && entity.behaviour.endermanAnger?.stareTicks === 5
+            ? { endermanState: { angry: true } }
+            : {}),
           ...(entity.kind === 'dropped_item' && isDroppedItemBehaviour(entity.behaviour)
             ? renderedItem(entity.behaviour.item)
             : {}),
@@ -201,6 +207,7 @@ export const createPlayerSessionRuntime = (
         ...context.getExperienceOrbEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getEyeOfEnderEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getWitherEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
+        ...context.getEndCrystalEntities().map((entity) => ({ ...entity, id: renderEntityId(entity.id) } satisfies RenderEntity)),
         ...context.getRemotePlayers()
           .filter(([, player]) => player.world === context.getCurrentDimension())
           .map(([playerId, player]) => ({
@@ -299,6 +306,9 @@ export const installPlayerQaSurface = (
 
 export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerLifecycleRuntime => {
   context.window.setInterval(context.requestAutomaticFlush, context.autosaveIntervalMs)
+  context.window.addEventListener('beforeunload', (event) => {
+    if (context.writeJournal() === 'failed' && context.hasUnsavedChanges()) event.preventDefault()
+  })
   let multiplayerDisposeStarted = false
   const disposeMultiplayer = (): void => {
     if (!context.hasMultiplayer() || multiplayerDisposeStarted) return
@@ -323,6 +333,7 @@ export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerL
   }
   context.document.addEventListener('visibilitychange', () => {
     if (context.document.visibilityState === 'hidden') {
+      context.writeJournal()
       context.resetTouchInput('visibility-hidden')
       context.requestBackgroundFlush()
     }

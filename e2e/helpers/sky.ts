@@ -55,7 +55,7 @@ export const standAboveClouds = async (page: Page): Promise<(look: { yawRadians:
 
 /** Pixels brighter in red than the sky behind them, leaving out the crosshair. */
 export const litPixels = async (page: Page, minimumRed: number, clip: Clip = VIEW): Promise<number> => {
-  const { data, width, height } = PNG.sync.read(await page.screenshot({ clip }))
+  const { data, width, height } = PNG.sync.read(await page.screenshot({ clip, scale: 'css' }))
   let lit = 0
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {

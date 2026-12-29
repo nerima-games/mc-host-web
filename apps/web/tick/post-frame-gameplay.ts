@@ -1,6 +1,6 @@
 import { AngleRadians, BlockId, BlockPositionKey, blockOfPlaceableItem, chunkCoordOfBlock, DimensionIdSchema, EntityId, InterpolationFraction, blockIdOf, encodeBlockState, MonotonicTimeSecs as KernelMonotonicTimeSecs, position, PositionAxis, SimulationTick, VehicleVelocityComponent, type WorldWriteBatch } from '@nerima-games/mc-kernel'
 import { chunkKeyOf } from '@nerima-games/mc-render'
-import { addExperience as addVitalsExperience, ExperienceDelta, changed, emptyFurnaceState, UNCHANGED, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, containerIdAt, ExperienceDelta, emptyFurnaceState, WorldCommitCoordinator, type WeatherState } from '@nerima-games/mc-sim'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import {
   boardVehicle,
@@ -8,13 +8,10 @@ import {
   drainBlockPlacementResults,
   drainBlockStateRuleResults,
   drainBlockUseResults,
-  drainBowKnockbacks,
   CROP_OF_SEED,
   drainItemUseResults,
   GAMEPLAY_CROPS_OWNER_ID,
-  GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
-  DroppedItemOwnerSnapshotSchema,
   drainMobDrops,
   drainExperienceOrbAbsorptionExecutions,
   isBucketItem,
@@ -30,7 +27,6 @@ import {
   requestTargetedSoilTill,
   reelFishing,
   resolveTargetedBlock,
-  DEFAULT_BLOCK_REACH,
   resolveBedSleep,
   targetedRightClickRoute,
   useBrewingPotion,
@@ -41,14 +37,18 @@ import {
 import { advanceFpsCounter, captionLines } from '@nerima-games/mx-ui'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { endPortalClearance } from '../end-portal-clearance'
+import { enderPearlFlight } from '../ender-pearl-landing'
+import { standingEndCrystals } from '../end-crystals'
 import { experienceOrbs, observeMobDeaths } from '../experience-orbs'
 import { WorldId } from '@nerima-games/mx-multiplayer'
 import { hostHeldSlotIndex } from '../held-tool-inventory'
+import { awaitsPortalExit } from '../multiplayer-portal-walk'
 import { useAimedBlock } from './block-use'
 import { advanceEating, isDrinkableItem, isFoodItem, startEating } from './eating'
 
 import { excludeReservedPlacementConsumptions } from '../placement-consumption'
 import { advanceFurnaceRuntime } from '../furnace-runtime'
+import { blockReachFor } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
 import { requestPlacementFromSelectedSlot } from '../player-experience'
 import {
@@ -164,7 +164,7 @@ export const runTickPostFrameGameplay = (
     pendingFurnaceAdvances,
     deferredFurnaceAdvanceSecs,
   } = h5a
-  const EYE_LEVEL_OFFSET = h5a.eyeLevelOffset
+  const blockReach = blockReachFor(isCreativeMode)
   // Targeted blocks and store readings come from the kernel registry.
   const typeOfBlock = (id: number) => Result.getOrThrow(h5a.blockTypeOfId(BlockId(id)))
   const {
@@ -172,7 +172,6 @@ export const runTickPostFrameGameplay = (
     applyWorldExplosion,
     endDragonPosition,
     spawnDroppedItems,
-    containerIdAt,
     furnaceKeyOf,
     isLegacyGameplayItemType,
     inventoryMode,
@@ -193,6 +192,7 @@ export const runTickPostFrameGameplay = (
     networkFishingPhase,
     vehicleService,
     vehicleList,
+    networkVehicles,
     touchAvailable,
     localVehicleOccupant,
     replaceVehicle,
@@ -267,6 +267,11 @@ export const runTickPostFrameGameplay = (
   }
   const sneakHeld = frame.held('sneak') > 0
   if (sneakHeld && !deadAfterFrame) dismountVehicle()
+  if (sneakHeld || deadAfterFrame) networkVehicles.leave()
+  networkVehicles.settle(deadAfterFrame)
+  if (!sneakHeld && !deadAfterFrame && !dimensionChanged) {
+    networkVehicles.drive(frame.held('moveForward') - frame.held('moveBackward'), nowSecs)
+  }
 
   let nearbyVillager: PersistedVillager | undefined
   try {
@@ -276,6 +281,7 @@ export const runTickPostFrameGameplay = (
   } catch (error) {
     console.warn('Unable to resolve nearby villager for interaction', error)
   }
+  let useSpent = nearbyVillager !== undefined || bowAdvance.capturedUse
   if (nearbyVillager !== undefined && !bowAdvance.capturedUse) {
     setTradeOpen(true, nearbyVillager.id)
   }
@@ -290,11 +296,25 @@ export const runTickPostFrameGameplay = (
     const fishingStorage = Effect.runSync(world.inventory.storageSnapshot)
     const fishingHeld = fishingStorage.inventory.slots[h5aState.selectedHotbarIndex.get()]
     const fishingDurability = fishingStorage.inventoryDurability[h5aState.selectedHotbarIndex.get()]
+    const specialInventory = Effect.runSync(world.inventory.snapshot)
+    const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
+    const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
     let currentFishingSession: FishingSession | undefined
     // A line already out still reels in; only a new cast gives way to a workstation.
     const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
       && h5aState.fishingSession.get() === undefined
-      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose))
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach))
+    const holdingVehicle = !sneakHeld && (specialSelected?.item === 'oak_boat' || specialSelected?.item === 'minecart')
+    const vehicleTarget = holdingVehicle
+      ? yield* targetedBlock()
+      : undefined
+    const vehicleTargetType = vehicleTarget === undefined ? undefined : typeOfBlock(vehicleTarget.block)
+    const vehicleYieldsToBlock = holdingVehicle
+      && (vehicleTargetType === 'lever'
+        || (multiplayer === undefined && (vehicleTargetType === 'stone_button'
+          || vehicleTargetType === 'repeater' || vehicleTargetType === 'comparator'))
+        || ((multiplayer === undefined || (vehicleTargetType !== 'door' && vehicleTargetType !== 'door_open'))
+          && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach))))
     if (
       multiplayer !== undefined
       && h5aState.multiplayerHandshakeComplete.get()
@@ -353,10 +373,12 @@ export const runTickPostFrameGameplay = (
       }
       usedSpecialItem = true
     }
-    if (!usedSpecialItem && touchAvailable && state.mountedVehicleId.get() !== undefined) {
+    const riding = state.mountedVehicleId.get() !== undefined || networkVehicles.ridden() !== undefined
+    if (!usedSpecialItem && touchAvailable && riding) {
       dismountVehicle()
+      networkVehicles.leave()
       usedSpecialItem = true
-    } else if (!usedSpecialItem && !sneakHeld && state.mountedVehicleId.get() === undefined) {
+    } else if (!usedSpecialItem && !sneakHeld && !riding) {
       const pose = Effect.runSync(playerApi.pose)
       const nearbyVehicle = vehicleList()
         .filter((vehicle) => vehicle.dimension === currentChunkContext().dimension && vehicle.occupant === undefined)
@@ -372,34 +394,26 @@ export const runTickPostFrameGameplay = (
         if (boarded.occupant !== undefined) Effect.runSync(vehicleService.mount(boarded.id, localVehicleOccupant))
         state.mountedVehicleId.set(String(boarded.id))
         usedSpecialItem = true
+      } else {
+        usedSpecialItem = networkVehicles.board(pose.feetPosition)
       }
     }
-    const specialInventory = Effect.runSync(world.inventory.snapshot)
-    const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
-    const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
     if (!usedSpecialItem && multiplayer === undefined && heldSlotIndex !== undefined) {
       usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
     }
     if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
       dismountVehicle()
       if (multiplayer !== undefined) {
-        sendEntityCommand({ _tag: 'EnderPearlCommand' })
+        const throwPearl = (): void => sendEntityCommand({ _tag: 'EnderPearlCommand' })
+        if (!networkVehicles.leave(throwPearl)) throwPearl()
       } else {
         const pose = Effect.runSync(playerApi.pose)
         const horizontal = Math.cos(pose.pitchRadians)
-        const origin = {
-          x: pose.feetPosition.x,
-          y: pose.feetPosition.y + EYE_LEVEL_OFFSET,
-          z: pose.feetPosition.z,
-        }
-        const target = yield* targetedBlock()
-        const hitDistance = target === undefined
-          ? undefined
-          : Math.hypot(
-              target.position.x + 0.5 - origin.x,
-              target.position.y + 0.5 - origin.y,
-              target.position.z + 0.5 - origin.z,
-            )
+        const flight = yield* enderPearlFlight(currentChunkStore, pose.feetPosition, {
+          x: -Math.sin(pose.yawRadians) * horizontal,
+          y: Math.sin(pose.pitchRadians),
+          z: -Math.cos(pose.yawRadians) * horizontal,
+        })
         increment(h5aState.nextItemUseRequestId)
         yield* requestEnderPearlThrow(gameplayState, {
           requestId: `item-use-${String(h5aState.nextItemUseRequestId.get())}`,
@@ -407,10 +421,10 @@ export const runTickPostFrameGameplay = (
             mode: isCreativeMode ? 'creative' : 'survival',
             slotIndex: h5aState.selectedHotbarIndex.get(),
           },
-          dirX: -Math.sin(pose.yawRadians) * horizontal,
-          dirY: Math.sin(pose.pitchRadians),
-          dirZ: -Math.cos(pose.yawRadians) * horizontal,
-          ...(hitDistance === undefined ? {} : { hitDistance }),
+          dirX: flight.direction.x,
+          dirY: flight.direction.y,
+          dirZ: flight.direction.z,
+          hitDistance: flight.distance,
         })
         markSessionDirty()
         renderPlayerUi()
@@ -453,7 +467,7 @@ export const runTickPostFrameGameplay = (
         }
       }
     }
-    if (!usedSpecialItem && specialSelected !== undefined
+    if (!usedSpecialItem && !vehicleYieldsToBlock && specialSelected !== undefined
       && (specialSelected.item === 'oak_boat' || specialSelected.item === 'minecart')) {
       if (multiplayer !== undefined && h5aState.multiplayerHandshakeComplete.get()) {
         sendEntityCommand({ _tag: 'VehicleUseCommand' })
@@ -508,6 +522,7 @@ export const runTickPostFrameGameplay = (
     const portalBlock = portalTarget === undefined ? undefined : typeOfBlock(portalTarget.block)
     const usedMultiplayerPortal = portalTarget !== undefined
       && (portalBlock === 'end_portal' || portalBlock === 'nether_portal')
+      && !awaitsPortalExit(yield* Ref.get(gameplayState.portalDwell))
       && sendPortalUseCommand(
         portalTarget.position,
         portalBlock === 'end_portal' ? 'EndPortalUseCommand' : 'NetherPortalUseCommand',
@@ -531,8 +546,9 @@ export const runTickPostFrameGameplay = (
     const opensBrewing = brewingTarget !== undefined && typeOfBlock(brewingTarget.block) === 'brewing_stand'
     const routeResult = usedEndFeature || usedMultiplayerLever || opensBrewing
       ? undefined
-      : yield* targetedRightClickRoute(currentChunkStore, postFramePose, DEFAULT_BLOCK_REACH)
+      : yield* targetedRightClickRoute(currentChunkStore, postFramePose, blockReach)
     const route = routeResult !== undefined && 'kind' in routeResult ? routeResult : undefined
+    useSpent = true
     if (usedEndFeature || usedMultiplayerLever) {
       renderPlayerUi()
     } else if (opensBrewing) {
@@ -540,6 +556,7 @@ export const runTickPostFrameGameplay = (
       if (brewingTarget !== undefined) state.activeBrewingStandAt.set({ ...brewingTarget.position })
       setBrewingOpen(true)
     } else if (routeResult !== undefined && '_tag' in routeResult) {
+      useSpent = false
       console.warn('Unable to route use to an unavailable block', routeResult)
     } else if (route?.kind === 'craftingTable') {
       setInventoryOpen(true, 'craftingTable')
@@ -683,6 +700,7 @@ export const runTickPostFrameGameplay = (
       gameplayState,
       chunkStore: currentChunkStore,
       targeting,
+      reach: blockReach,
       dimension: currentChunkContext().dimension,
       nextRequestId: () => {
         increment(state.nextBlockUseRequestId)
@@ -695,6 +713,7 @@ export const runTickPostFrameGameplay = (
     }))) {
       markSessionDirty()
     } else {
+      useSpent = false
       const inventoryBeforeUse = Effect.runSync(world.inventory.snapshot)
       const selected = inventoryBeforeUse.slots[h5aState.selectedHotbarIndex.get()]
       let shouldAttemptPlacement = selected !== undefined
@@ -707,11 +726,12 @@ export const runTickPostFrameGameplay = (
       if (selected?.item === 'map' && multiplayer === undefined && heldSlotIndex !== undefined) {
         increment(h5aState.nextItemUseRequestId)
         yield* requestUseEmptyMap(gameplayState, `item-use-${String(h5aState.nextItemUseRequestId.get())}`, heldSlotIndex)
+        useSpent = true
         shouldAttemptPlacement = false
       } else if (selected?.item === 'bone_meal' && multiplayer === undefined) {
-        yield* context.services.heldItemUse.useBoneMeal
+        useSpent = yield* context.services.heldItemUse.useBoneMeal
         shouldAttemptPlacement = false
-      } else if (selected !== undefined && multiplayer === undefined && isDrinkableItem(selected.item)) {
+      } else if (selected !== undefined && isDrinkableItem(selected.item)) {
         if (route?.kind !== 'door') state.eating.set(startEating(h5aState.selectedHotbarIndex.get(), selected.item))
         shouldAttemptPlacement = false
       } else if (selected !== undefined && (isFood || isPlantable)) {
@@ -723,10 +743,12 @@ export const runTickPostFrameGameplay = (
               { ...targeting, cropOwnerId: GAMEPLAY_CROPS_OWNER_ID },
               requestId,
               selected.item,
+              blockReach,
             )
           : Option.none()
         if (Option.isSome(soil)) {
           increment(h5aState.nextItemUseRequestId)
+          useSpent = true
           pendingItemUses.set(requestId, {
             kind: 'plant',
             slotIndex: h5aState.selectedHotbarIndex.get(),
@@ -749,8 +771,10 @@ export const runTickPostFrameGameplay = (
             targeting,
             requestId,
             selected.item,
+            blockReach,
           )
           if (Option.isSome(target)) {
+            useSpent = true
             pendingItemUses.set(requestId, {
               kind: 'till',
               slotIndex: h5aState.selectedHotbarIndex.get(),
@@ -761,7 +785,7 @@ export const runTickPostFrameGameplay = (
           isLegacyGameplayItemType(selected.item) &&
           isGameplayIgnitionItem(selected.item)
         ) {
-          const blockTarget = yield* resolveTargetedBlock(currentChunkStore, targeting)
+          const blockTarget = yield* resolveTargetedBlock(currentChunkStore, targeting, blockReach)
           const blockReading = Option.isSome(blockTarget)
             ? Effect.runSync(currentChunkStore.getBlock(blockPosition(blockTarget.value.position.x, blockTarget.value.position.y, blockTarget.value.position.z)))
             : undefined
@@ -771,6 +795,7 @@ export const runTickPostFrameGameplay = (
             blockReading?._tag === 'Block' &&
             typeOfBlock(blockReading.block) === 'tnt'
           ) {
+            useSpent = true
             sendEntityCommand({ _tag: 'IgniteTntCommand', at: blockTarget.value.position })
           } else {
             const target = yield* requestTargetedItemUse(
@@ -779,8 +804,10 @@ export const runTickPostFrameGameplay = (
               targeting,
               requestId,
               selected.item,
+              blockReach,
             )
             if (Option.isSome(target)) {
+              useSpent = true
               pendingItemUses.set(requestId, {
                 kind: 'ignition',
                 slotIndex: h5aState.selectedHotbarIndex.get(),
@@ -810,9 +837,11 @@ export const runTickPostFrameGameplay = (
               currentChunkStore,
               targeting,
               heldItem,
+              blockReach,
             )
             Effect.runSync(Ref.set(gameplayState.pendingPlacements, []))
             if (Option.isSome(target)) {
+              useSpent = true
               Effect.runSync(multiplayer.host.enqueueOutbound({
                 _tag: 'BlockPlace',
                 player: multiplayer.query.player,
@@ -835,8 +864,10 @@ export const runTickPostFrameGameplay = (
             targeting,
             requestId,
             heldItem,
+            blockReach,
           )
           if (Option.isSome(target)) {
+            useSpent = true
             const [requested] = yield* Ref.getAndSet(gameplayState.pendingPlacements, [])
             increment(state.nextBlockPlacementRequestId)
             const placementRequestId = `block-placement-${String(state.nextBlockPlacementRequestId.get())}`
@@ -873,16 +904,21 @@ export const runTickPostFrameGameplay = (
     deltaSecs,
   })
   state.eating.set(meal.eating)
+  state.useSpent.set(useSpent || meal.eating !== undefined)
   if (meal.consumed !== undefined && isDrinkableItem(meal.consumed)) {
-    increment(h5aState.nextItemUseRequestId)
-    const requestId = `brewing-${String(h5aState.nextItemUseRequestId.get())}`
-    yield* useBrewingPotion(gameplayState, {
-      requestId,
-      actor: PLAYER_AVATAR_ID,
-      tick: SimulationTick(yield* Ref.get(gameplayState.tickCount)),
-      slotIndex: eatingSlot,
-    })
-    pendingItemUses.set(requestId, { kind: 'brewing', action: 'drink' })
+    if (multiplayer !== undefined) {
+      yield* multiplayerClient.requestBrewing({ _tag: 'drink', slot: eatingSlot })
+    } else {
+      increment(h5aState.nextItemUseRequestId)
+      const requestId = `brewing-${String(h5aState.nextItemUseRequestId.get())}`
+      yield* useBrewingPotion(gameplayState, {
+        requestId,
+        actor: PLAYER_AVATAR_ID,
+        tick: SimulationTick(yield* Ref.get(gameplayState.tickCount)),
+        slotIndex: eatingSlot,
+      })
+      pendingItemUses.set(requestId, { kind: 'brewing', action: 'drink' })
+    }
   } else if (meal.consumed !== undefined) {
     increment(h5aState.nextItemUseRequestId)
     const requestId = `item-use-${String(h5aState.nextItemUseRequestId.get())}`
@@ -894,34 +930,6 @@ export const runTickPostFrameGameplay = (
   if (multiplayer === undefined) {
     const pearlOutcomes = yield* Ref.getAndSet(gameplayState.enderPearlOutcomes, [])
     if (pearlOutcomes.length > 0) markSessionDirty()
-    for (const knockback of Effect.runSync(drainBowKnockbacks(gameplayState))) {
-      let applied = false
-      Effect.runSync(world.entities.sweep((entity) => {
-        if (entity.id !== knockback.id || entity.healthPoints <= 0) {
-          return { transition: UNCHANGED, emit: undefined }
-        }
-        applied = true
-        return {
-          transition: changed({
-            feetPosition: knockback.direction._tag === 'Away'
-              ? position(
-                PositionAxis(entity.feetPosition.x + knockback.direction.x * 0.35),
-                entity.feetPosition.y,
-                PositionAxis(entity.feetPosition.z + knockback.direction.z * 0.35),
-              )
-              : position(
-                entity.feetPosition.x,
-                PositionAxis(entity.feetPosition.y + 0.35),
-                entity.feetPosition.z,
-              ),
-            healthPoints: entity.healthPoints,
-            behaviour: entity.behaviour,
-          }),
-          emit: undefined,
-        }
-      }))
-      if (applied) markSessionDirty()
-    }
   }
   const confirmedPlacementItems: GameplayItemType[] = []
   const reservedPlacementItems: GameplayItemType[] = []
@@ -1200,7 +1208,7 @@ export const runTickPostFrameGameplay = (
     sleeping: sleepers.has(localSleepPlayerId),
     asleep: sleepers.size,
     required: requiredSleepers,
-    awake: [...(multiplayer?.players ?? [])].flatMap(([id, player]) => sleepers.has(String(id)) ? [] : [player.name]),
+    awake: [...(multiplayer?.players ?? [])].flatMap(([id, player]) => sleepers.has(String(id)) ? [] : [String(player.name).slice(0, 64)]),
     deltaSecs,
   })
   // The public drain clears every kind. Remove only correlated brewing
@@ -1353,32 +1361,6 @@ export const runTickPostFrameGameplay = (
   const mobDrops = multiplayer === undefined
     ? Effect.runSync(drainMobDrops(gameplayState))
     : []
-  // Gameplay appends every drop to this owner, including the mob loot it also
-  // publishes above, so items enter the world from the owner alone.
-  if (multiplayer === undefined) {
-    const dropped = yield* targeting.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema).pipe(Effect.orDie)
-    if (dropped.state.items.length > 0) {
-      // Clear first: every spawn commits the entities owner and moves the world revision.
-      yield* targeting.coordinator.commit({
-        expectedRevision: dropped.revision,
-        expectedDimensions: [],
-        changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: { items: [] } }],
-      }).pipe(Effect.orDie)
-      yield* spawnDroppedItems(entityManager, dropped.state.items.map(
-        ({ feetPosition, dimension, behaviour: { item, count, durability, customName, itemComponents, enchantments } }) => ({
-          item,
-          count,
-          durability,
-          ...(customName === undefined ? {} : { customName }),
-          ...(itemComponents === undefined ? {} : { itemComponents }),
-          ...(enchantments === undefined ? {} : { enchantments }),
-          at: feetPosition,
-          ...(dimension === undefined ? {} : { dimension }),
-        }),
-      )).pipe(Effect.orDie)
-      markSessionDirty()
-    }
-  }
   for (const drop of mobDrops) {
     increment(state.nextMobDropId)
     observedMobDrops.push({ ...drop, renderId: `mob-drop-${state.nextMobDropId.get()}` })
@@ -1396,9 +1378,12 @@ export const runTickPostFrameGameplay = (
     playMobDeaths(adapters.audio, observed.deaths)
     const absorbed = (yield* drainExperienceOrbAbsorptionExecutions(gameplayState))
       .some(({ outcome }) => outcome._tag === 'Completed')
-    if (absorbed || playerHeals.length > 0) markSessionDirty()
+    if (mobDrops.length > 0 || absorbed || playerHeals.length > 0) markSessionDirty()
   }
 
+  if (multiplayer === undefined && dimensionAfterFrame === 'end') {
+    yield* gameplayState.enderDragonEncounter.setDragonPosition({ dimension: 'end', ...endDragonPosition() })
+  }
   const dragonEvents = multiplayer === undefined
     ? Effect.runSync(gameplayState.enderDragonEncounter.drainEvents)
     : []
@@ -1457,6 +1442,7 @@ export const runTickPostFrameGameplay = (
         }
         break
       case 'DragonDamagedByPlayer':
+      case 'DragonDamagedByCrystal':
         queueEndAudio('dragonHurt', endDragonWorldPosition())
         playAudioEvent(adapters.audio, { kind: 'attack' }, { position: endDragonWorldPosition() })
         break
@@ -1466,6 +1452,10 @@ export const runTickPostFrameGameplay = (
   const dragonSnapshot = endDragonSnapshot()
   canvas.setAttribute('data-end-dragon-phase', dragonSnapshot.phase)
   canvas.setAttribute('data-end-dragon-health', String(dragonSnapshot.health))
+  canvas.setAttribute(
+    'data-end-crystals-remaining',
+    String((yield* standingEndCrystals(targeting.coordinator).pipe(Effect.orDie)).length),
+  )
   endAudio.update({
     dimension: dimensionAfterFrame,
     phase: dragonSnapshot.phase === 'dead' ? 'defeated' : 'active',

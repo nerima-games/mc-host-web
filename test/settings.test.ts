@@ -57,9 +57,11 @@ const DISPLAY_DEFAULTS = {
 }
 const GRAPHICS_DEFAULTS = { adaptiveQuality: true }
 const CAMERA_DEFAULTS = { fovDegrees: 75 }
+const VIEW_DEFAULTS = { viewBobbing: true }
 const STORED_V3 = { ...STORED_V2, ...DISPLAY_DEFAULTS }
 const STORED_V4 = { ...STORED_V3, ...GRAPHICS_DEFAULTS }
-const MIGRATED_V2 = { ...STORED_V4, ...CAMERA_DEFAULTS }
+const STORED_V5 = { ...STORED_V4, ...CAMERA_DEFAULTS }
+const MIGRATED_V2 = { ...STORED_V5, ...VIEW_DEFAULTS }
 
 // Writes a payload under the player settings format name and the given
 // version without the strict schema, the way an older or corrupted build could.
@@ -103,7 +105,7 @@ describe('player settings v2 storage', () => {
   it.effect('migrates v4 with the field of view it was played at', () =>
     Effect.gen(function* () {
       yield* storeRaw(4, { ...STORED_V4, graphicsQuality: 'low', renderDistance: 8 })
-      expect(yield* loadPlayerSettings()).toEqual({ ...STORED_V4, graphicsQuality: 'low', renderDistance: 8, fovDegrees: 75 })
+      expect(yield* loadPlayerSettings()).toEqual({ ...STORED_V4, graphicsQuality: 'low', renderDistance: 8, fovDegrees: 75, viewBobbing: true })
       yield* storeRaw(4, { ...STORED_V4, fovDegrees: 90 })
       expect(yield* loadFailureTag).toBe('SaveDecodeError')
     }).pipe(Effect.provide(InMemoryStorageLayer)))
@@ -117,9 +119,19 @@ describe('player settings v2 storage', () => {
       expect(Result.isFailure(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, { fovDegrees: Number.NaN }))).toBe(true)
       for (const fovDegrees of [29, 111]) {
         expect(Result.isFailure(updatePlayerSettings(DEFAULT_PLAYER_SETTINGS, { fovDegrees }))).toBe(true)
-        yield* storeRaw(5, { ...MIGRATED_V2, fovDegrees })
+        yield* storeRaw(6, { ...MIGRATED_V2, fovDegrees })
         expect(yield* loadFailureTag).toBe('SaveDecodeError')
       }
+    }).pipe(Effect.provide(InMemoryStorageLayer)))
+
+  it.effect('migrates v5 with view bobbing on and keeps the choice to turn it off', () =>
+    Effect.gen(function* () {
+      yield* storeRaw(5, { ...STORED_V5, fovDegrees: 90 })
+      expect(yield* loadPlayerSettings()).toEqual({ ...MIGRATED_V2, fovDegrees: 90 })
+      yield* savePlayerSettings(settingsWith({ viewBobbing: false }))
+      expect((yield* loadPlayerSettings()).viewBobbing).toBe(false)
+      yield* storeRaw(5, { ...STORED_V5, viewBobbing: false })
+      expect(yield* loadFailureTag).toBe('SaveDecodeError')
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
   it.effect('rejects a corrupted v3 setting', () =>
@@ -150,6 +162,7 @@ describe('player settings v2 storage', () => {
         ...DISPLAY_DEFAULTS,
         ...GRAPHICS_DEFAULTS,
         ...CAMERA_DEFAULTS,
+        ...VIEW_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -354,6 +367,7 @@ describe('player settings v1 migration', () => {
         ...DISPLAY_DEFAULTS,
         ...GRAPHICS_DEFAULTS,
         ...CAMERA_DEFAULTS,
+        ...VIEW_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -370,6 +384,7 @@ describe('player settings v1 migration', () => {
         ...DISPLAY_DEFAULTS,
         ...GRAPHICS_DEFAULTS,
         ...CAMERA_DEFAULTS,
+        ...VIEW_DEFAULTS,
       })
     }).pipe(Effect.provide(InMemoryStorageLayer)))
 
@@ -457,6 +472,7 @@ describe('updatePlayerSettings', () => {
       ...DISPLAY_DEFAULTS,
       ...GRAPHICS_DEFAULTS,
       ...CAMERA_DEFAULTS,
+      ...VIEW_DEFAULTS,
     }))
   })
 

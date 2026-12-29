@@ -51,16 +51,11 @@ const settle = async (page: Page): Promise<void> => {
   }, (frames) => frames >= before + SETTLE_FRAMES, { description: 'the stage to be drawn' })
 }
 
-/** Floors `length` blocks toward -Z from the given cell, stands on the first and looks at a point ahead. */
-export const standOnStage = async (
-  page: Page,
-  cell: { readonly x: number; readonly z: number },
-  length: number,
-  target: { readonly distance: number; readonly height: number },
-): Promise<void> => {
-  for (let step = 0; step < length; step += 1) {
-    await setBlock(page, { block: 'stone', x: cell.x, y: STAGE_Y, z: cell.z - step })
-  }
+type StageCell = { readonly x: number; readonly z: number }
+type StageTarget = { readonly distance: number; readonly height: number }
+
+/** Stands on a cell that `standOnStage` has floored and looks at a point ahead. */
+export const lookOnStage = async (page: Page, cell: StageCell, target: StageTarget): Promise<void> => {
   await travel(page, {
     x: cell.x,
     z: cell.z,
@@ -73,9 +68,17 @@ export const standOnStage = async (
   await settle(page)
 }
 
+/** Floors `length` blocks toward -Z from the given cell, stands on the first and looks at a point ahead. */
+export const standOnStage = async (page: Page, cell: StageCell, length: number, target: StageTarget): Promise<void> => {
+  for (let step = 0; step < length; step += 1) {
+    await setBlock(page, { block: 'stone', x: cell.x, y: STAGE_Y, z: cell.z - step })
+  }
+  await lookOnStage(page, cell, target)
+}
+
 /** The RGBA bytes of one rectangle of the page. */
 export const readPixels = async (page: Page, clip: Clip): Promise<ReadonlyArray<number>> => {
-  const image = (await page.screenshot({ clip })).toString('base64')
+  const image = (await page.screenshot({ clip, scale: 'css' })).toString('base64')
   return page.evaluate(async (base64) => {
     const picture = new Image()
     picture.src = `data:image/png;base64,${base64}`

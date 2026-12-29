@@ -63,6 +63,7 @@ const emptySavedHunger = async (page: Page, sessionId: string): Promise<void> =>
     body: '<!doctype html><title>Empty hunger</title>',
   }), { times: 1 })
   await page.goto(resetDocument)
+  await page.evaluate((id) => localStorage.removeItem(`tsumiki-lands:unload-journal:${id}`), sessionId)
 
   const key = `mc-compose/session/${encodeURIComponent(sessionId)}/head`
   const record = await page.evaluate((recordKey) => new Promise<unknown>((resolve, reject) => {
@@ -163,7 +164,7 @@ test('jumping, sprinting, and mining each spend hunger exhaustion', { tag: ['@le
 
 test('dying after sleeping in a bed respawns beside that bed', { tag: ['@ledger:survival/death-respawn'] }, async ({ page }) => {
   await startRunningGame(page, 'bed-respawn-e2e')
-  const initialSpawn = (await callQa<GameplaySnapshot>(page, 'gameplay.respawn')).pose.feetPosition
+  const initialSpawn = (await snapshot(page)).pose.feetPosition
 
   const bed = (await callQa<GameplaySnapshot>(page, 'gameplay.setPose', BED_BLOCK_ID)).target
   expect(bed.block).toBe(BED_BLOCK_ID)

@@ -141,6 +141,18 @@
         background: #0c100d;
       }
 
+      .title-credits {
+        margin: 0;
+      }
+
+      .title-credits a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin-right: 1em;
+        color: #c9cdd4;
+      }
+
       /* mx-ui sizes and scrolls each screen by itself; here one scroller holds
          the screen and the controls guide below it. */
       #main-menu-root > [data-screen] {
@@ -1316,11 +1328,12 @@
         position: fixed;
         top: 2px;
         left: 10px;
+        box-sizing: border-box;
         max-width: calc(100vw - 140px);
         overflow-wrap: anywhere;
         z-index: 37;
         padding: 1px 6px;
-        font-size: 11px;
+        font-size: 12px;
         background: rgba(0, 0, 0, 0.7);
         pointer-events: none;
       }
@@ -1446,7 +1459,7 @@
       .touch-menu-actions .touch-control {
         width: auto;
         min-width: 68px;
-        min-height: 42px;
+        min-height: 44px;
         padding: 0 12px;
       }
 
@@ -1459,7 +1472,7 @@
         z-index: 10;
       }
 
-      #hud-root [data-mx-ui="respawn"] {
+      #hud-root [data-mx-ui="death"] button {
         pointer-events: auto;
       }
 
@@ -1642,14 +1655,29 @@
 
       @media (max-width: 699px), (max-height: 499px) {
         #hud-root [data-mx-ui="goal-tracker"] {
-          padding: 6px !important;
-          font-size: 10px;
-          line-height: 1.2;
+          display: grid;
+          grid-template-columns: 1fr auto;
+          padding: 4px 6px !important;
+          font-size: 12px;
+          line-height: 1.15;
+        }
+
+        /* The count shares the heading's line, which leaves room for the buttons below. */
+        #hud-root [data-mx-ui="goal-tracker"] > * {
+          grid-column: 1 / -1;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] > h2 {
+          grid-area: 1 / 1;
+        }
+
+        #hud-root [data-mx-ui="goal-tracker"] > h2 + div + div {
+          grid-area: 1 / 2;
         }
 
         #hud-root [data-mx-ui="goal-tracker"] h2 {
           margin: 0;
-          font-size: 11px;
+          font-size: 12px;
         }
 
         #hud-root [data-mx-ui="goal-tracker"] ol {
@@ -1658,10 +1686,10 @@
         }
       }
 
-      /* On a short landscape touch screen the panel drops to the crosshair's height,
+      /* On a short landscape screen the panel drops to the crosshair's height,
          so it stops short of the centre. */
       @media (max-height: 499px) {
-        body:has(#touch-controls:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+        #hud-root [data-mx-ui="goal-tracker"] {
           box-sizing: border-box;
           width: min(300px, calc(50vw - 40px)) !important;
         }
@@ -1694,7 +1722,8 @@
       /* Too narrow to show the control guide and the goal panel side by side; the panel
          returns once the guide is dismissed. */
       @media (max-width: 719px) {
-        body:has(#session-onboarding [data-mx-ui="onboarding"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+        body:has(#session-onboarding [data-mx-ui="onboarding"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"],
+        body:has(#session-onboarding [data-mx-ui="S05"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
           display: none;
         }
       }
@@ -1882,7 +1911,7 @@
         border: 1px solid rgba(238, 223, 174, 0.55);
         background: rgba(28, 24, 16, 0.78);
         color: #f2dfae;
-        font-size: 11px;
+        font-size: 12px;
         text-align: center;
         text-transform: capitalize;
       }
@@ -2000,6 +2029,162 @@
 
       #session-onboarding > * {
         pointer-events: auto;
+      }
+
+      #session-onboarding[hidden] {
+        display: none;
+      }
+
+      #session-onboarding > p:empty {
+        display: none;
+      }
+
+      #session-onboarding > [data-session-action="show-controls"] {
+        min-width: 44px;
+        min-height: 44px;
+      }
+
+      #session-onboarding [data-mx-ui="S05"] {
+        position: fixed;
+        top: 0;
+        left: 0;
+        pointer-events: none;
+      }
+
+      /* Small screens: the guide starts under the reopen button and the multiplayer status,
+         and stays short enough to end above the notices over the HUD. */
+      @media (max-width: 599px), (max-height: 499px) {
+        #session-onboarding:has([data-mx-ui="S05"]:not([hidden])) {
+          top: 18px;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] {
+          top: 72px;
+          left: 8px;
+          width: calc(100vw - 16px) !important;
+          max-width: none !important;
+          max-height: calc(100vh - 72px) !important;
+          margin: 0 !important;
+          padding: 4px 8px !important;
+          line-height: 1.25;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] h2 {
+          font-size: 14px !important;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="group"] {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 2px 8px;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] {
+          display: grid !important;
+          grid-template-columns: 14px minmax(0, 1fr) minmax(0, auto);
+          align-content: start;
+          align-items: start !important;
+          gap: 1px 4px !important;
+          min-height: 0 !important;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > span:first-child {
+          width: 14px !important;
+          height: 14px !important;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > div {
+          display: contents;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] strong,
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > div > span,
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > kbd {
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] strong {
+          grid-column: 2;
+          grid-row: 1;
+          font-size: 12px !important;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > div > span {
+          grid-column: 1 / -1;
+          grid-row: 2;
+          font-size: 12px !important;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > kbd {
+          grid-column: 3;
+          grid-row: 1;
+          margin-left: 0 !important;
+          font-size: 12px;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] > p {
+          margin: 2px 0 0 !important;
+          font-size: 12px !important;
+        }
+      }
+
+      /* Short landscape screens: one column per action, the footer beside the heading. */
+      @media (min-width: 500px) and (max-height: 499px) {
+        #session-onboarding [data-mx-ui="S05"]:not([hidden]) {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          align-content: start;
+          gap: 2px 12px;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] > div:first-child {
+          grid-column: 1;
+          grid-row: 1;
+          gap: 8px;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="group"] {
+          grid-column: 1 / -1;
+          grid-row: 2;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 2px 6px;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] {
+          grid-template-columns: 14px minmax(0, 1fr);
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > kbd {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] [role="checkbox"] > div > span {
+          grid-row: 3;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] > p:not(:last-child) {
+          grid-column: 1 / -1;
+          grid-row: 3;
+        }
+
+        #session-onboarding [data-mx-ui="S05"] > p:last-child {
+          grid-column: 2;
+          grid-row: 1;
+          margin: 0 !important;
+        }
+
+        body:has(#session-onboarding [data-mx-ui="S05"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+          display: none;
+        }
+      }
+
+      body:has(#session-onboarding [data-mx-ui="S05"]:not([hidden])) #hud-root [data-mx-ui="goal-tracker"] {
+        /* Below the collapsed sunset warning. */
+        top: 156px !important;
+        left: auto !important;
+        right: 24px;
       }
 
       /* The touch look surface covers the right of the screen, and the menu buttons
@@ -2152,6 +2337,13 @@
         margin-top: 24px;
       }
 
+      /* On a phone held sideways the bottom edge falls between two rows of controls. */
+      @media (max-height: 499px) {
+        .settings-grid {
+          margin-top: 18px;
+        }
+      }
+
       .settings-grid fieldset {
         min-width: 0;
         padding: 18px;
@@ -2165,7 +2357,7 @@
       }
 
       .settings-dialog button {
-        min-height: 38px;
+        min-height: 44px;
         padding: 7px 13px;
         border: 1px solid #9bab83;
         background: #27321f;
@@ -2180,9 +2372,22 @@
         outline-offset: 2px;
       }
 
-      .settings-range,
-      .settings-toggle {
-        margin: 12px 0;
+      .settings-grid label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        margin: 4px 0;
+      }
+
+      /* A long choice drops below its name instead of leaving the narrow column. */
+      .settings-grid label:has(select) {
+        flex-wrap: wrap;
+      }
+
+      .settings-grid :is(select, input[type="range"]) {
+        min-height: 44px;
+        max-width: 100%;
       }
 
       .settings-range input {
@@ -2198,7 +2403,7 @@
       .binding-row {
         flex-wrap: wrap;
         min-width: 0;
-        min-height: 42px;
+        min-height: 44px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       }
 
@@ -2280,6 +2485,10 @@
       #startup-root[hidden],
       #startup-fallback[hidden] {
         display: none;
+      }
+
+      body[data-hud-hidden] :is(#hud-root, #session-onboarding, #sound-captions, #fps-counter, #multiplayer-status, #multiplayer-chat) {
+        display: none !important;
       }
 
       #startup-fallback {

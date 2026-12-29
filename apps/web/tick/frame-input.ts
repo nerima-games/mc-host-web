@@ -3,6 +3,7 @@ import type { DeltaTimeSecs, MonotonicTimeSecs } from '@nerima-games/mc-kernel'
 import { Effect, Result } from 'effect'
 
 import { gamepadLookDelta } from '../gamepad-input'
+import { HOTBAR_ACTIONS } from '../player-experience'
 import { dropRequestFromInput } from './basic-controls'
 import type { H5aFrameInputContext, H5aFrameInputResult } from './h5a-context'
 
@@ -27,6 +28,7 @@ export const applyFrameLook = (
   context: H5aFrameInputContext,
   frameInput: InputSnapshot,
   frameDeltaSecs: DeltaTimeSecs,
+  recordAppliedMouse: (x: number, y: number) => void,
 ): boolean => {
   const { state } = context
   const consumedTouchLook = context.touchLook.consume(state.touchLookState.get())
@@ -50,6 +52,7 @@ export const applyFrameLook = (
     -lookDelta.x * context.lookSensitivity * sensitivity,
     -lookDelta.y * context.lookSensitivity * sensitivity,
   ))
+  recordAppliedMouse(frameInput.pointerDelta.x, frameInput.pointerDelta.y)
   return looked
 }
 
@@ -117,11 +120,13 @@ export const runTickFrameInput = (
     )
   }
 
+  const justTriggered = (action: InputAction): boolean =>
+    Effect.runSync(inputApi.wasActionJustTriggered(action, frameInput))
   if (!dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get()) {
     const nextHotbarIndex = context.selectedHotbarAfterInput(
       state.selectedHotbarIndex.get(),
       walk.wheelSteps,
-      (action) => Effect.runSync(inputApi.wasActionJustTriggered(action, frameInput)),
+      justTriggered,
       // Selection and wheel steps come from validated local input; nine slots is fixed.
       (current, steps, size) => Result.getOrThrow(context.wrapHotbarSelection(current, steps, size)),
     )
@@ -138,6 +143,9 @@ export const runTickFrameInput = (
       if (context.multiplayer !== undefined) context.sendInventorySelection(nextHotbarIndex)
     }
   }
+
+  const slotKeysReachScreen = !dead && !overlayOpen && state.inventoryOpen.get()
+  const triggeredHotbarIndex = slotKeysReachScreen ? HOTBAR_ACTIONS.findIndex(justTriggered) : -1
 
   const held = (action: InputAction): number =>
     !dead && !overlayOpen && !state.inventoryOpen.get() && !state.tradeOpen.get() && !state.brewingOpen.get()
@@ -167,7 +175,12 @@ export const runTickFrameInput = (
   const useHeld = held('use') > 0
   const dropRequest = dropRequestFromInput(
     frameInput,
-    canUse && context.multiplayer === undefined && !context.bowInteractionLocked(),
+    canUse && !context.bowInteractionLocked(),
+  )
+
+  const hoveredDropRequest = dropRequestFromInput(
+    frameInput,
+    slotKeysReachScreen && !context.bowInteractionLocked(),
   )
 
   const canPick = canUse && context.multiplayer === undefined && !context.bowInteractionLocked()
@@ -184,6 +197,8 @@ export const runTickFrameInput = (
     useTriggered,
     useHeld,
     dropRequest,
+    hoveredHotbarIndex: triggeredHotbarIndex < 0 ? undefined : triggeredHotbarIndex,
+    hoveredDropRequest,
     canPick,
     looked: false,
   }

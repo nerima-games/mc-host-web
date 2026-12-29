@@ -2,6 +2,7 @@ import { WorldId } from '@nerima-games/mc-kernel'
 import { loadWorldIndexEntry, makeInMemoryStorage, StoragePort, type StorageService } from '@nerima-games/mc-save'
 import { Context, Effect, Option } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 
 import { createHostWorldVisit } from '../apps/web/entrypoints/host-world-visit'
 
@@ -26,6 +27,47 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
 }
 
 describe('host world visit', () => {
+  it('registers the save coordinator pagehide callback in the host entrypoint', () => {
+    const main = readFileSync(new URL('../apps/web/main.ts', import.meta.url), 'utf8')
+    expect(main).toContain('worldVisit.beforeRelease(saveCoordinator.pagehide)')
+  })
+
+  it('writes the journal before releasing the world lock', () => {
+    const { visit, emit, releaseWorld } = makeVisit([])
+    const journal = vi.fn(() => expect(visit.superseded()).toBe(false))
+    releaseWorld.mockImplementation(() => expect(visit.superseded()).toBe(true))
+    visit.beforeRelease(journal)
+    emit('pagehide', false)
+    expect(journal).toHaveBeenCalledOnce()
+    expect(releaseWorld).toHaveBeenCalledOnce()
+    expect(journal.mock.invocationCallOrder[0]).toBeLessThan(releaseWorld.mock.invocationCallOrder[0]!)
+  })
+
+  it('marks the world given up even when the journal callback throws', () => {
+    let pagehide: (() => void) | undefined
+    const releaseWorld = vi.fn()
+    const visit = createHostWorldVisit({
+      window: {
+        addEventListener: ((type: string, listener: () => void) => {
+          if (type === 'pagehide') pagehide = listener
+        }) as Window['addEventListener'],
+        location: { reload: () => {} } as unknown as Location,
+      },
+      sessionId: 'a',
+      releaseWorld: () => { expect(visit.superseded()).toBe(true); releaseWorld() },
+    })
+    visit.beforeRelease(() => { throw new Error('journal failed') })
+    expect(() => pagehide?.()).toThrow('journal failed')
+    expect(releaseWorld).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(true)
+  })
+
+  it('releases the lock on pagehide before a journal callback is installed', () => {
+    const { emit, releaseWorld } = makeVisit([])
+    emit('pagehide', false)
+    expect(releaseWorld).toHaveBeenCalledOnce()
+  })
+
   it('leaves a started visit unfinished until everything is saved', async () => {
     const { visit, storage, read } = makeVisit([1_000, 4_000])
     visit.begin({ metadata, savedBefore: false, storage })
@@ -158,7 +200,7 @@ describe('host world visit', () => {
 
     emit('pagehide', true)
     expect(releaseWorld).toHaveBeenCalledOnce()
-    expect(visit.superseded()).toBe(false)
+    expect(visit.superseded()).toBe(true)
 
     emit('pageshow', true)
     expect(reload).toHaveBeenCalledOnce()

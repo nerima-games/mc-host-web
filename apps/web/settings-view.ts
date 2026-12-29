@@ -1,12 +1,13 @@
 import { AudioVolume } from '@nerima-games/mc-audio'
 import { MAX_FOV_DEGREES, MAX_RENDER_DISTANCE, MIN_FOV_DEGREES, MIN_RENDER_DISTANCE } from '@nerima-games/mc-kernel'
-import type { InputAction, QualityPreset } from '@nerima-games/mc-render'
+import type { InputAction } from '@nerima-games/mc-render'
 import { applyUiLanguage, applyUiScale, createColorVisionFilterController } from '@nerima-games/mx-ui'
-import { Result } from 'effect'
+import { Result, Schema } from 'effect'
 
 import {
   DEFAULT_PLAYER_SETTINGS,
   PLAYER_BINDING_ACTIONS,
+  PLAYER_SETTINGS_FORMAT,
   rebindPlayerSettings,
   resetPlayerBinding,
   updatePlayerSettings,
@@ -140,6 +141,7 @@ export const createSettingsView = (
           <label class="settings-range">Field of view <output data-fov-output></output>
             <input data-fov type="range" min="${MIN_FOV_DEGREES}" max="${MAX_FOV_DEGREES}" step="1" />
           </label>
+          <label><input data-view-bobbing type="checkbox" /> View bobbing</label>
           <label>Language <select data-language><option value="ja">日本語</option><option value="en">English</option></select></label>
           <label>UI scale <select data-ui-scale><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
           <label>Color vision <select data-color-vision><option value="off">Off</option><option value="protanopia">Protanopia</option><option value="deuteranopia">Deuteranopia</option><option value="tritanopia">Tritanopia</option></select></label>
@@ -149,14 +151,14 @@ export const createSettingsView = (
           <label><input data-adjust-graphics type="checkbox" /> Adjust graphics automatically</label>
         </fieldset>
         <fieldset><legend>Audio &amp; captions</legend>
-          <label class="settings-toggle"><input data-audio-enabled type="checkbox" /> Audio enabled</label>
+          <label><input data-audio-enabled type="checkbox" /> Audio enabled</label>
           <label class="settings-range">Master volume <output data-master-output></output>
             <input data-master type="range" min="0" max="100" step="1" />
           </label>
           <label class="settings-range">SFX volume <output data-sfx-output></output>
             <input data-sfx type="range" min="0" max="100" step="1" />
           </label>
-          <label class="settings-toggle"><input data-captions-enabled type="checkbox" /> Sound captions</label>
+          <label><input data-captions-enabled type="checkbox" /> Sound captions</label>
         </fieldset>
       </div>
       <p class="settings-status" data-settings-status role="status" aria-live="polite"></p>
@@ -175,6 +177,7 @@ export const createSettingsView = (
   const sensitivityOutput = required<HTMLOutputElement>('[data-sensitivity-output]')
   const fov = required<HTMLInputElement>('[data-fov]')
   const fovOutput = required<HTMLOutputElement>('[data-fov-output]')
+  const viewBobbing = required<HTMLInputElement>('[data-view-bobbing]')
   const master = required<HTMLInputElement>('[data-master]')
   const masterOutput = required<HTMLOutputElement>('[data-master-output]')
   const sfx = required<HTMLInputElement>('[data-sfx]')
@@ -225,6 +228,11 @@ export const createSettingsView = (
     ))
   }
 
+  const publishSelection = (patch: Record<string, unknown>): void => {
+    const decoded = Schema.decodeUnknownResult(PLAYER_SETTINGS_FORMAT.schema)({ ...current, ...patch })
+    if (Result.isSuccess(decoded)) publish(decoded.success)
+  }
+
   const renderBindings = (): void => {
     bindingList.replaceChildren(...PLAYER_BINDING_ACTIONS.map((action) => {
       const row = document.createElement('div')
@@ -259,6 +267,7 @@ export const createSettingsView = (
     sensitivityOutput.value = `${Math.round(current.sensitivity * 100)}%`
     fov.value = String(current.fovDegrees)
     fovOutput.value = `${Math.round(current.fovDegrees)}°`
+    viewBobbing.checked = current.viewBobbing
     master.value = String(Math.round(current.masterVolume * 100))
     masterOutput.value = `${Math.round(current.masterVolume * 100)}%`
     sfx.value = String(Math.round(current.sfxVolume * 100))
@@ -314,16 +323,17 @@ export const createSettingsView = (
   renderDistance.addEventListener('input', () => publishControl({ renderDistance: Number(renderDistance.value) }))
   sensitivity.addEventListener('input', () => publishControl({ sensitivity: Number(sensitivity.value) / 100 }))
   fov.addEventListener('input', () => publishControl({ fovDegrees: Number(fov.value) }))
+  viewBobbing.addEventListener('change', () => publishControl({ viewBobbing: viewBobbing.checked }))
   master.addEventListener('input', () => publishControl({ masterVolume: sliderVolume(master) }))
   sfx.addEventListener('input', () => publishControl({ sfxVolume: sliderVolume(sfx) }))
   audioEnabled.addEventListener('change', () => publishControl({ audioEnabled: audioEnabled.checked }))
   captionsEnabled.addEventListener('change', () => publishControl({ captionsEnabled: captionsEnabled.checked }))
-  language.addEventListener('change', () => publishControl({ language: language.value as PlayerSettingsV1['language'] }))
-  uiScale.addEventListener('change', () => publishControl({ uiScale: Number(uiScale.value) as PlayerSettingsV1['uiScale'] }))
-  colorVision.addEventListener('change', () => publishControl({ colorVisionCorrection: colorVision.value as PlayerSettingsV1['colorVisionCorrection'] }))
-  reducedMotion.addEventListener('change', () => publishControl({ reducedMotion: reducedMotion.value as PlayerSettingsV1['reducedMotion'] }))
+  language.addEventListener('change', () => publishSelection({ language: language.value }))
+  uiScale.addEventListener('change', () => publishSelection({ uiScale: Number(uiScale.value) }))
+  colorVision.addEventListener('change', () => publishSelection({ colorVisionCorrection: colorVision.value }))
+  reducedMotion.addEventListener('change', () => publishSelection({ reducedMotion: reducedMotion.value }))
   showFps.addEventListener('change', () => publishControl({ showFps: showFps.checked }))
-  graphicsQuality.addEventListener('change', () => publishControl({ graphicsQuality: graphicsQuality.value as QualityPreset }))
+  graphicsQuality.addEventListener('change', () => publishSelection({ graphicsQuality: graphicsQuality.value }))
   adaptiveQuality.addEventListener('change', () => publishControl({ adaptiveQuality: adaptiveQuality.checked }))
   required('[data-reset-bindings]').addEventListener('click', () => {
     capturing = undefined

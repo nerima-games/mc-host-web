@@ -15,6 +15,7 @@ import {
   SaveEnvelopeSchema,
   SaveKey,
   sealSaveEnvelope,
+  StorageError,
   StoragePort,
   defineFormat,
   SaveFormatVersion,
@@ -23,7 +24,6 @@ import {
   type SaveEnvelope,
   type SaveFormat,
   type SaveFormatMigration,
-  type StorageError,
   type StorageService,
 } from '@nerima-games/mc-save'
 import {
@@ -98,9 +98,10 @@ import {
   reconcileTerrainMigrationState,
   restoreDimensionTerrain,
 } from './session-restoration'
+import { migrateStackedShields } from './stacked-shield-migration'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 23
+export const SESSION_FORMAT_VERSION = 24
 // The first version whose Nether and End terrain comes from their own generators.
 const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
@@ -134,8 +135,8 @@ const WitherRuntimeSnapshotSchema = Schema.declare(isValidWitherRuntimeSnapshot,
 // on encode and back on decode is unambiguous here because these three fields
 // never use `null` for anything else.
 const restoreBrewingUndefined = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return {
     ...record,
     bottle: record['bottle'] === null ? undefined : record['bottle'],
@@ -147,8 +148,8 @@ const restoreBrewingUndefined = (value: unknown): unknown => {
 // Untyped because `makeBoundaryCodec` swaps on the raw field value before the
 // target schema has validated it.
 const encodeBrewingUndefined = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return {
     ...record,
     bottle: record['bottle'] ?? null,
@@ -441,6 +442,7 @@ export type PersistedEndState = {
   readonly dragon: EnderDragonEncounterSnapshot
   readonly exitPortalMaterialized: boolean
   readonly dragonEggRewarded: boolean
+  readonly destroyedCrystals?: ReadonlyArray<string>
 }
 
 export const EMPTY_END_STATE: PersistedEndState = {
@@ -530,8 +532,8 @@ const FiniteNumberSchema = Schema.Finite
 // stays untouched; only the `lastDamageCause` value is swapped at the
 // boundary, same as the other three fixes above.
 const restoreVitalsLastDamageCause = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return {
     ...record,
     lastDamageCause: record['lastDamageCause'] === null ? undefined : record['lastDamageCause'],
@@ -539,8 +541,8 @@ const restoreVitalsLastDamageCause = (value: unknown): unknown => {
 }
 
 const encodeVitalsLastDamageCause = (value: unknown): unknown => {
-  if (value === null || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
+  const record = value
   return { ...record, lastDamageCause: record['lastDamageCause'] ?? null }
 }
 
@@ -633,22 +635,22 @@ const encodeDroppedItemComponents = (behaviour: unknown): unknown => {
 }
 
 const encodePersistedEntityRosters = (rosters: unknown): unknown => {
-  if (rosters === null || typeof rosters !== 'object') return rosters
+  if (!isRecord(rosters)) return rosters
   const encodeRoster = (roster: unknown): unknown => {
-    if (roster === null || typeof roster !== 'object') return roster
-    const record = roster as Record<string, unknown>
+    if (!isRecord(roster)) return roster
+    const record = roster
     const entities = record['entities']
     if (!Array.isArray(entities)) return roster
     return {
       ...record,
       entities: entities.map((entity: unknown) => {
-        if (entity === null || typeof entity !== 'object') return entity
-        const entityRecord = entity as Record<string, unknown>
+        if (!isRecord(entity)) return entity
+        const entityRecord = entity
         return { ...entityRecord, behaviour: encodeHostileMobBehaviour(encodeDroppedItemComponents(entityRecord['behaviour'])) ?? null }
       }),
     }
   }
-  const record = rosters as Record<string, unknown>
+  const record = rosters
   return {
     overworld: encodeRoster(record['overworld']),
     nether: encodeRoster(record['nether']),
@@ -851,6 +853,7 @@ const PersistedEndStateSchema = Schema.Struct({
   dragon: EnderDragonSnapshotSchema,
   exitPortalMaterialized: Schema.Boolean,
   dragonEggRewarded: Schema.Boolean,
+  destroyedCrystals: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 // Every optional field below uses `Schema.optionalKey`: mc-save's integrity
@@ -1003,10 +1006,11 @@ const SessionHeadSchema = Schema.Struct({
   chunks: Schema.Array(ChunkManifestEntrySchema),
 })
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null
-    ? value as Record<string, unknown>
-    : undefined
+  isRecord(value) ? value : undefined
 
 // v17 is the last format written against mc-sim 0.4 (Effect 3). Only the
 // fields whose shape changed are described here; every other key is carried
@@ -1251,13 +1255,18 @@ const SESSION_V22_MIGRATION: SaveFormatMigration = {
   ),
 }
 
+const SESSION_V23_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(23),
+  migrate: migrateStackedShields,
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION, SESSION_V23_MIGRATION],
 }))
 
 type SessionManifestErrorFields = {
@@ -1367,10 +1376,10 @@ const sessionCheckpointChunkKey = (
 
 const sessionIdFromHeadKey = (key: SaveKey): string | undefined => {
   const match = SESSION_HEAD_KEY_PATTERN.exec(key)
-  if (match === null) return undefined
+  if (match === null || match[1] === undefined) return undefined
 
   try {
-    const sessionId = decodeURIComponent(match[1]!)
+    const sessionId = decodeURIComponent(match[1])
     return sessionHeadKey(sessionId) === key ? sessionId : undefined
   } catch {
     return undefined
@@ -2113,7 +2122,8 @@ const replaceRevision = (
  */
 const extendRevision = (
   storage: StorageService,
-  input: SaveSessionChangesInput,
+  input: Omit<SaveSessionChangesInput, 'unchanged'> & { readonly unchanged: ReadonlyArray<Pick<DeferredDimensionChunk, 'dimension' | 'coord'>> },
+  forceRevision = false,
 ): Effect.Effect<Option.Option<SessionHead>, StorageError | SaveDecodeError | SessionIncompatibleError> =>
   Effect.gen(function* () {
     const live = yield* readReplaceableHead(storage, input.sessionId)
@@ -2129,7 +2139,7 @@ const extendRevision = (
       kept.push(entry)
     }
     // Coordinates are unique, so equal counts mean the same chunks.
-    if (input.changed.length === 0 && kept.length === base.head.chunks.length) {
+    if (!forceRevision && input.changed.length === 0 && kept.length === base.head.chunks.length) {
       const repeated = yield* sealedRecord(SESSION_FORMAT, {
         ...sessionHeadOf(input, base.head.chunks),
         revision: base.head.revision,
@@ -2161,6 +2171,83 @@ const extendRevision = (
     }
     return Option.none()
   })
+
+export type SealedSessionJournal = {
+  readonly head: SaveEnvelope
+  readonly chunks: ReadonlyArray<{ readonly dimension: Dimension; readonly envelope: SaveEnvelope }>
+}
+
+export const sealSessionJournal = (input: SaveSessionInput): Effect.Effect<SealedSessionJournal, SaveDecodeError> =>
+  Effect.gen(function* () {
+    const head = yield* sealedRecord(SESSION_FORMAT, sessionHeadOf(input, []))
+    const chunks = yield* Effect.forEach(input.chunks, ({ dimension, chunk }) =>
+      Effect.map(sealedRecord(CHUNK_FORMAT, chunk), (envelope) => ({ dimension, envelope })))
+    return { head, chunks }
+  })
+
+export const decodeSessionJournal = (
+  sessionId: string,
+  revision: string,
+  journal: SealedSessionJournal,
+): Effect.Effect<SaveSessionInput, SaveDecodeError | SessionIncompatibleError | SessionManifestError> =>
+  Effect.gen(function* () {
+    const key = sessionHeadKey(sessionId)
+    const headVersion = recordIncompatibility(SESSION_FORMAT, key, journal.head)
+    if (Option.isSome(headVersion)) return yield* Effect.fail(headVersion.value)
+    const { head } = yield* decodeSessionHead(sessionId, journal.head)
+    if (head.revision !== revision || head.chunks.length !== 0) {
+      return yield* Effect.fail(sessionHeadDecodeError('the journal head does not match its revision'))
+    }
+    const chunks = yield* Effect.forEach(journal.chunks, ({ dimension, envelope }) => Effect.gen(function* () {
+      const incompatible = recordIncompatibility(CHUNK_FORMAT, key, envelope)
+      if (Option.isSome(incompatible)) return yield* Effect.fail(incompatible.value)
+      const chunk = chunkSnapshotOf(yield* decodeStoredRecord(CHUNK_FORMAT, envelope))
+      return { dimension, chunk }
+    }))
+    const input = { sessionId, revision, metadata: head.metadata, state: head.state, chunks }
+    yield* rejectDuplicateCoordinates(sessionHeadOf(input, chunks.map(({ dimension, chunk }) =>
+      chunkManifestEntry(input, { dimension, coord: chunk.coord, restore: () => chunk }))))
+    return input
+  })
+
+export type JournalAdoption = 'adopted' | 'already-adopted' | 'discarded' | 'damaged'
+
+export const adoptSessionChanges = (
+  input: SaveSessionInput,
+  follows: ReadonlyArray<string | null>,
+): Effect.Effect<JournalAdoption, SessionPersistenceError, StoragePort> => Effect.gen(function* () {
+  const storage = yield* StoragePort
+  const changed = input.chunks.map(({ dimension, chunk }): DeferredDimensionChunk =>
+    ({ dimension, coord: chunk.coord, restore: () => chunk }))
+  const changedKeys = new Set(changed.map(({ dimension, coord }) => coordId(dimension, coord)))
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const live = yield* readReplaceableHead(storage, input.sessionId)
+    const checkpoint = yield* readStoredHead(storage, input.sessionId, sessionCheckpointHeadKey(input.sessionId))
+    if (Option.isSome(live.record) && Option.isNone(live.decoded)) return 'damaged'
+    if (Option.isNone(live.record)) {
+      if (Option.isSome(checkpoint.record) || !follows.includes(null)) return 'discarded'
+      const replaced = yield* Effect.result(replaceRevision(storage, input, changed))
+      if (Result.isSuccess(replaced)) return 'adopted'
+      if (!(replaced.failure instanceof StorageError)) return yield* Effect.fail(replaced.failure)
+      const after = yield* readReplaceableHead(storage, input.sessionId)
+      if (Option.isNone(after.record)) return yield* Effect.fail(replaced.failure)
+      continue
+    }
+    if (Option.isNone(live.decoded)) return 'damaged'
+    const base = live.decoded.value
+    if (base.head.revision === input.revision) return 'already-adopted'
+    if (!follows.includes(base.head.revision)) return 'discarded'
+    const intact = yield* copyLiveRecords(storage, base.keys, Effect.void)
+    if (Option.isNone(intact)) return 'damaged'
+    const unchanged = base.head.chunks.filter(({ dimension, coord }) => !changedKeys.has(coordId(dimension, coord)))
+    const extended = yield* extendRevision(storage, { ...input, baseRevision: base.head.revision, changed, unchanged }, true)
+    if (Option.isSome(extended)) return 'adopted'
+    const after = yield* readReplaceableHead(storage, input.sessionId)
+    if (Option.isNone(after.record)) continue
+    if (Option.isNone(after.decoded) || after.decoded.value.head.revision === base.head.revision) return 'damaged'
+  }
+  return yield* Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'journal adoption exceeded the retry limit' }))
+})
 
 /**
  * Replace the stored session with `chunks` in one batch, keeping the previous

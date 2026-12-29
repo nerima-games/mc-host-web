@@ -87,6 +87,7 @@ test('the spyglass shows the sun in its circle and nothing on its mask', { tag: 
   try {
     await expect(canvas).toHaveAttribute('data-fov-scale', String(SPYGLASS_SCALE))
     await expect(page.locator('#hud-root')).toBeHidden()
+    await expect(page.locator('#session-onboarding')).toBeHidden()
     await expect.poll(async () => {
       await setTime(page, MORNING)
       return await litPixels(page, 200, IN_LENS) / (IN_LENS.width * IN_LENS.height)
@@ -97,6 +98,8 @@ test('the spyglass shows the sun in its circle and nothing on its mask', { tag: 
   } finally {
     await page.mouse.up({ button: 'right' })
   }
+
+  await expect(page.locator('#session-onboarding')).toBeVisible()
 
   recordStateChanges(testInfo, await stateChangesOf(page))
 })

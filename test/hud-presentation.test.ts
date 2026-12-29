@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { hostHudPresentation } from '../apps/web/hud-presentation'
 
 const base = {
+  dimension: 'overworld',
   time: { ticks: 6000, dayLengthTicks: 24000 },
   feetPosition: { x: 1.5, y: 64, z: -3.25 },
   effects: [],
@@ -11,6 +12,15 @@ const base = {
 } satisfies Parameters<typeof hostHudPresentation>[0]
 
 describe('hostHudPresentation', () => {
+  it('omits the day phase in the End', () => {
+    const input = { ...base, dimension: 'end' as const }
+    expect(hostHudPresentation(input).time).toBeUndefined()
+  })
+
+  it('keeps the clock in the Nether', () => {
+    expect(hostHudPresentation({ ...base, dimension: 'nether' }).time).toEqual({ ticks: 1200, dayLengthTicks: 24000 })
+  })
+
   it('carries the shifted clock and the feet position', () => {
     expect(hostHudPresentation(base)).toMatchObject({
       time: { ticks: 1200, dayLengthTicks: 24000 },

@@ -15,7 +15,10 @@ import {
   generateNetherChunk,
   naturalStructurePlansForChunk,
   netherStructureTerrainAt,
+  ravineDepthAt,
+  ravineDistanceAt,
   surfaceHeightAt,
+  terrainColumnAt,
   type BiomeType,
   type NaturalStructureChunk,
   type NaturalStructureKind,
@@ -109,8 +112,13 @@ const GROUND: Readonly<Record<BiomeType, ReadonlySet<BlockType>>> = {
   SNOW: new Set<BlockType>(['snow', 'grass_block']),
 }
 const UNDERWATER = new Set<BlockType>(['sand', 'gravel', 'dirt'])
-/** Caves, ravines, lakes and structures open a few columns. */
+/** Caves, lakes and structures open a few columns. */
 const GROUND_SHARE = 0.9
+/** A sample that is mostly ravine says nothing about the ground. */
+const RAVINE_SHARE = 0.5
+/** Whether the generator's own ravine cuts this column. It cuts no ocean, and no column under water. */
+const ravineCuts = (biome: BiomeType, wet: boolean, x: number, z: number): boolean =>
+  biome !== 'OCEAN' && !wet && ravineDepthAt(ravineDistanceAt(SEED, x, z)) > 0
 
 const LOGS = new Set<BlockType>(['oak_log'])
 const WOODED = new Set<BiomeType>(['FOREST', 'FLOWER_FOREST', 'JUNGLE', 'TAIGA', 'SAVANNA', 'SWAMP'])
@@ -210,7 +218,7 @@ const siteOf = (biome: BiomeType): Site => {
     tried += 1
     const name = String(biomeAt(chunkAt('overworld', cx, cz), LocalAxis(8), LocalAxis(8)))
     seen.add(name)
-    const groundY = Math.max(surfaceHeightAt(SEED, BlockAxis(x), BlockAxis(z)), DEFAULT_TERRAIN_LEVELS.seaLevel)
+    const groundY = Math.max(terrainColumnAt(SEED, BlockAxis(x), BlockAxis(z), DEFAULT_TERRAIN_LEVELS).surfaceY, DEFAULT_TERRAIN_LEVELS.seaLevel)
     const climate = climates.find(({ names }) => names.includes(name))
     if (climate === undefined || precipitationAt(climate, groundY) === undefined) continue
     const site = { x, z, groundY, climate }
@@ -273,21 +281,28 @@ for (const biome of BIOMES) {
     const seen = new Map<string, number>()
     let right = 0
     let columns = 0
+    let ravine = 0
     for (const { cx, cz, chunk } of chunksOfBiome(biome)) {
       for (let x = 0; x < CHUNK; x += 1) {
         for (let z = 0; z < CHUNK; z += 1) {
           if (biomeOf(cx * CHUNK + x, cz * CHUNK + z) !== biome) continue
-          const y = surfaceHeightAt(SEED, BlockAxis(cx * CHUNK + x), BlockAxis(cz * CHUNK + z))
+          const y = terrainColumnAt(SEED, BlockAxis(cx * CHUNK + x), BlockAxis(cz * CHUNK + z), DEFAULT_TERRAIN_LEVELS).surfaceY
           const top = nameOf(chunk.blocks[blockIndex(x, y, z)]!)
           const wet = ['water', 'ice', 'kelp', 'seagrass'].includes(nameOf(chunk.blocks[blockIndex(x, y + 1, z)]!))
           columns += 1
+          if (top === 'air' && ravineCuts(biome, wet, cx * CHUNK + x, cz * CHUNK + z)) {
+            ravine += 1
+            continue
+          }
           if ((wet ? UNDERWATER : GROUND[biome]).has(top)) right += 1
           else seen.set(`${top}${wet ? ' under water' : ''}`, (seen.get(`${top}${wet ? ' under water' : ''}`) ?? 0) + 1)
         }
       }
     }
+    test.info().annotations.push({ type: 'ravine-columns', description: `${biome}: ${String(ravine)} of ${String(columns)} columns left out` })
     expect(columns).toBeGreaterThan(0)
-    expect(right / columns, JSON.stringify([...seen])).toBeGreaterThanOrEqual(GROUND_SHARE)
+    expect(ravine / columns, 'share of columns a ravine cuts').toBeLessThanOrEqual(RAVINE_SHARE)
+    expect(right / (columns - ravine), JSON.stringify([...seen])).toBeGreaterThanOrEqual(GROUND_SHARE)
   })
 
   test(`t2/G-12 ${biome} ${WOODED.has(biome) ? 'grows trees' : 'has no forest'}`, tag, () => {
@@ -348,8 +363,8 @@ const DIMENSION_OF: Partial<Record<NaturalStructureKind, Dimension>> = {
 }
 const samplers = {
   overworld: (x: BlockAxis, z: BlockAxis) => {
-    const surfaceY = surfaceHeightAt(SEED, x, z)
-    return { biome: biomeFor(SEED, x, z, surfaceY, DEFAULT_TERRAIN_LEVELS), surfaceY, seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel) }
+    const { biome, surfaceY } = terrainColumnAt(SEED, x, z, DEFAULT_TERRAIN_LEVELS)
+    return { biome, surfaceY, seaLevel: BlockAxis(DEFAULT_TERRAIN_LEVELS.seaLevel) }
   },
   nether: (x: BlockAxis, z: BlockAxis) => netherStructureTerrainAt(SEED, x, z),
 }

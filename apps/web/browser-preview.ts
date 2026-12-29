@@ -56,6 +56,7 @@ export type BrowserPreviewHandle = {
   readonly canvas: HTMLCanvasElement
   readonly signal: AbortSignal
   readonly isRunning: Effect.Effect<boolean>
+  readonly finishFrame: () => void
   readonly stop: Effect.Effect<void, BrowserPreviewStopError>
 }
 
@@ -117,6 +118,8 @@ export const makeBrowserPreview = (
       // `frameRunning` is cleared by the frame itself, which may finish inside
       // `runFork` before its fiber could be stored.
       let frameRunning = false
+      let skippedFrames = 0
+      options.container.ownerDocument?.body?.setAttribute('data-skipped-frames', '0')
       let activeFrame: Fiber.Fiber<void> | undefined
       let requestId: number | undefined
       let stopped = false
@@ -198,6 +201,9 @@ export const makeBrowserPreview = (
             frameRunning = true
             const fiber = Effect.runFork(runFrame(MonotonicTimeSecs(timestamp / 1_000)))
             if (frameRunning) activeFrame = fiber
+          } else {
+            skippedFrames += 1
+            options.container.ownerDocument?.body?.setAttribute('data-skipped-frames', String(skippedFrames))
           }
           requestId = requestNextFrameIfActive(stopped, scheduler, tick)
         }
@@ -209,6 +215,7 @@ export const makeBrowserPreview = (
         canvas,
         signal: controller.signal,
         isRunning: Effect.sync(() => !stopped),
+        finishFrame: () => { activeFrame?.currentDispatcher.flush() },
         stop: mutex.withPermits(1)(Effect.gen(function* () {
           const active = yield* Ref.get(current)
           if (Option.isSome(active) && active.value.handle === handle) {

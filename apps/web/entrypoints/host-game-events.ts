@@ -7,6 +7,7 @@ import {
   blockPositionKeyOf,
   chunkCoordOfBlock,
   isEmpty,
+  position,
   PositionAxis,
   propertyOfBlockId,
   type BlockId,
@@ -17,11 +18,12 @@ import {
 import { EntityId as SimEntityId } from '@nerima-games/mc-sim'
 import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
 import { chunkKeyOf } from '@nerima-games/mc-render'
-import { BLOCK } from '@nerima-games/mc-worldgen'
-import { drainPortalTravels, resolveBowHits, setPortalCandidates, type GameplayFrameState } from '@nerima-games/mx-gameplay'
+import { BLOCK, resolveNetherTravel } from '@nerima-games/mc-worldgen'
+import { drainPortalTravels, enderDragonPositionAt, resolveBowHits, setPortalCandidates, type GameplayFrameState, type PortalTravelEvent } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Ref } from 'effect'
 
 import type { DimensionChunkContext } from '../chunk-streaming'
+import { nearestFloor } from '../standing-place'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
@@ -96,19 +98,15 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
     markSessionDirty,
   } = deps
   const portalDimensions = ['overworld', 'nether', 'end'] as const satisfies ReadonlyArray<Dimension>
+  const portalCellOf = (position: PersistedPortalState['position']): BlockPosition =>
+    // Portal positions are block cells: integers by BlockCoordinateSchema or kernel BlockPosition.
+    blockPosition(BlockAxis(position.x), BlockAxis(position.y), BlockAxis(position.z))
+  const portalCellsIn = (dimension: Dimension): ReadonlyArray<BlockPosition> =>
+    [...portalStates.values()]
+      .filter((portal) => portal.dimension === dimension)
+      .map((portal) => portalCellOf(portal.position))
   const syncPortalCandidatesFor = (dimension: Dimension): Effect.Effect<void> =>
-    setPortalCandidates(
-      gameplayState,
-      dimension,
-      [...portalStates.values()]
-        .filter((portal) => portal.dimension === dimension)
-        // Portal positions are block cells: integers by BlockCoordinateSchema or kernel BlockPosition.
-        .map((portal) => blockPosition(
-          BlockAxis(portal.position.x),
-          BlockAxis(portal.position.y),
-          BlockAxis(portal.position.z),
-        )),
-    )
+    setPortalCandidates(gameplayState, dimension, portalCellsIn(dimension))
   const syncPortalCandidateSnapshots = (): Effect.Effect<void> =>
     Effect.asVoid(Effect.all(portalDimensions.map(syncPortalCandidatesFor)))
   const registerPortal = (portal: PersistedPortalState): boolean => {
@@ -119,9 +117,6 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
     markSessionDirty()
     return true
   }
-  const portalCellOf = (position: PersistedPortalState['position']): BlockPosition =>
-    // Portal positions are block cells: integers by BlockCoordinateSchema or kernel BlockPosition.
-    blockPosition(BlockAxis(position.x), BlockAxis(position.y), BlockAxis(position.z))
   const cellInColumn = (column: BlockPosition, y: number): BlockPosition =>
     blockPosition(column.x, BlockAxis(y), column.z)
   const planBlockEdit = (edits: PlannedBlockEdits, position: BlockPosition, block: BlockId): void => {
@@ -178,14 +173,8 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
   // destination, the one axis vanilla itself searches — for the nearest
   // existing open pocket with solid footing, checked nearest-Y-first so a
   // correction never drifts further than it has to from where the portal
-  // math actually pointed. ONLY the one column, not every column the
-  // player's half-width footprint might straddle: a live round-trip test
-  // caught the wider check reading a portal's own frame as "the body isn't
-  // clear here", because a frame stands immediately adjacent to its
-  // interior by construction and a footprint sized for open terrain
-  // reaches straight into it. The player is TELEPORTED into that partial
-  // overlap the same as every arrival here, so it is the same harmless
-  // coexistence the header above describes, not a defect to correct.
+  // math actually pointed. ONLY the one column: the player arrives at the
+  // centre of its cell, so the body reaches no other column.
   //
   // If the destination cell and the one above it are already clear,
   // nothing was overlapping in the first place and ordinary physics —
@@ -234,18 +223,26 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
 
       if ((yield* clearAt(destination.y)) && (yield* clearAt(destination.y + 1))) return undefined
 
-      for (let offset = 0; offset <= PORTAL_LANDING_SEARCH_BLOCKS; offset += 1) {
-        const candidates =
-          offset === 0
-            ? [destination.y - 1]
-            : [destination.y - 1 + offset, destination.y - 1 - offset]
-        for (const candidate of candidates) {
-          if ((yield* isObstructed(candidate)) && (yield* clearAt(candidate + 1)) && (yield* clearAt(candidate + 2))) {
-            return { floorY: candidate, carved: false }
-          }
-        }
+      const floorY = yield* nearestFloor((y) => Effect.gen(function* () {
+        return (yield* isObstructed(y)) && (yield* clearAt(y + 1)) && (yield* clearAt(y + 2))
+      }), destination.y, PORTAL_LANDING_SEARCH_BLOCKS)
+      return floorY === undefined ? { floorY: destination.y - 1, carved: true } : { floorY, carved: false }
+    })
+  // Each pass takes a portal that has gone out off the ledger, so the search ends.
+  const planArrival = ({ plan: planned, sourceDimension, sourcePosition }: PortalTravelEvent) =>
+    Effect.gen(function* () {
+      let plan = planned
+      while (Option.isNone(plan.portalToCreate)) {
+        const { toDimension, destination } = plan
+        const context = getOrCreateDimensionChunkContext(toDimension)
+        yield* loadChunksFor(context, [destination])
+        const reading = yield* context.chunkStore.getBlock(destination)
+        if (reading._tag !== 'Block' || reading.block === NETHER_PORTAL_BLOCK_ID) return plan
+        if (!portalStates.delete(portalKeyOf({ dimension: toDimension, position: destination }))) return plan
+        markSessionDirty()
+        plan = resolveNetherTravel(sourceDimension, sourcePosition, portalCellsIn(toDimension))
       }
-      return { floorY: destination.y - 1, carved: true }
+      return plan
     })
   // The stage commits the destination before this drain. Commit its world
   // edits before updating the ledger and finalizing the player's destination
@@ -255,7 +252,7 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
     Effect.gen(function* () {
       const travels = yield* drainPortalTravels(gameplayState)
       for (const travel of travels) {
-        const { toDimension, destination, portalToCreate } = travel.plan
+        const { toDimension, destination, portalToCreate } = yield* planArrival(travel)
         const destinationPortal = { dimension: toDimension, position: destination }
         const portalLayout = Option.isSome(portalToCreate) && !portalStates.has(portalKeyOf(destinationPortal))
           ? portalToCreate.value
@@ -280,9 +277,9 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
         yield* playerApi.restore({
           ...pose,
           feetPosition: {
-            x: PositionAxis(destination.x),
+            x: PositionAxis(destinationCell.x + 0.5),
             y: PositionAxis(landing === undefined ? destination.y : landing.floorY + 1),
-            z: PositionAxis(destination.z),
+            z: PositionAxis(destinationCell.z + 0.5),
           },
         }, toDimension)
       }
@@ -301,15 +298,7 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
 export const endPortalFrameKey = (position: SessionPosition): string =>
   `${String(position.x)},${String(position.y)},${String(position.z)}`
 
-export const endDragonPositionOf = (dragon: Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>): SessionPosition => {
-  const angle = dragon.phaseTimerSecs * (dragon.phase === 'charging' ? 1.4 : 0.35)
-  const radius = dragon.phase === 'perching' ? 4 : dragon.phase === 'charging' ? 8 : 20
-  return {
-    x: Math.cos(angle) * radius,
-    y: dragon.phase === 'perching' ? 68 : 76,
-    z: Math.sin(angle) * radius,
-  }
-}
+const END_FIGHT_ORIGIN = position(PositionAxis(0), PositionAxis(64), PositionAxis(0))
 
 export const resolveHostExplosionEffects = (
   entityManager: Parameters<typeof resolveBowHits>[0],
@@ -401,17 +390,19 @@ export const createHostDragonState = (
     revision: createMutableState(0),
     nextCommand: createMutableState(0),
     snapshot: readSnapshot,
-    position: () => endDragonPositionOf(readSnapshot()),
+    position: () => enderDragonPositionAt(readSnapshot(), END_FIGHT_ORIGIN),
   }
 }
 
 export const snapshotHostEndState = (
   state: ReturnType<typeof createHostEndPortalState>,
   dragon: Effect.Success<GameplayFrameState['enderDragonEncounter']['snapshot']>,
+  destroyedCrystals: ReadonlyArray<string>,
 ): SessionState['end'] => ({
   frames: [...state.frames.values()],
   portalComplete: state.complete.get(),
   dragon,
   exitPortalMaterialized: state.exitPortalMaterialized.get(),
   dragonEggRewarded: state.dragonEggRewarded.get(),
+  ...(destroyedCrystals.length === 0 ? {} : { destroyedCrystals }),
 })

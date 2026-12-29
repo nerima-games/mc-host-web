@@ -58,6 +58,7 @@ const stockSavedHotbar = async (
     body: '<!doctype html><title>Stock hotbar</title>',
   }), { times: 1 })
   await page.goto(resetDocument)
+  await page.evaluate((id) => localStorage.removeItem(`tsumiki-lands:unload-journal:${id}`), sessionId)
 
   const key = `mc-compose/session/${encodeURIComponent(sessionId)}/head`
   const record = await page.evaluate((recordKey) => new Promise<unknown>((resolve, reject) => {

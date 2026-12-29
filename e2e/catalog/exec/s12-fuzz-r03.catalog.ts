@@ -9,6 +9,8 @@ import { Client, decodeFrame, onStage, stable, wire, WORLD, type Message } from 
 const SEED = Number(process.env['R03_SEED'] ?? 1)
 const FRAMES = Number(process.env['R03_FRAMES'] ?? 200)
 const SEQUENCES = 10
+/** Each refused frame costs a connection, so a sequence needs at most one sender per frame. */
+const SENDERS = Array.from({ length: FRAMES }, (_, index) => `mallory-${String(index + 1)}`)
 
 type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }
 
@@ -37,7 +39,8 @@ const MESSAGES: ReadonlyArray<(player: string) => Record<string, unknown>> = [
   (player) => command('BucketUseCommand', player, {}),
   (player) => command('FishingCommand', player, { action: 'cast' }),
   (player) => command('VehicleCommand', player, { action: 'mount', entityId: 'boat' }),
-  (player) => command('BrewingCommand', player, { action: { _tag: 'drink', slot: 0 }, at }),
+  (player) => command('BrewingCommand', player, { action: { _tag: 'insert-bottle', slot: 0, bottleIndex: 0 }, at }),
+  (player) => command('DrinkPotionCommand', player, { slot: 0 }),
 ]
 
 const JUNK: ReadonlyArray<Json> = [
@@ -128,7 +131,7 @@ for (let sequence = 0; sequence < SEQUENCES; sequence += 1) {
       const after = await alice.authoritative()
       expect.soft(stateOf(after, 'alice'), 'alice keeps what she had').toEqual(before)
       expect.soft(finite(after), 'no number in the world is broken').toBe(true)
-    })
+    }, undefined, SENDERS)
     expect(refused, 'the sequence held malformed frames').toBeGreaterThan(0)
     testInfo.annotations.push({ type: 'qa-state-changes', description: '0' })
     await testInfo.attach('r03', { contentType: 'application/json', body: JSON.stringify({ seed: SEED, sequence, frames: FRAMES, refused, stillValid }) })

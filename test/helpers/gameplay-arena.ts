@@ -24,6 +24,7 @@ import {
   makeSimFrameState,
   makeTimeService,
   makeVehicleService,
+  type InventoryServiceApi,
   type WorldCommitCoordinatorApi,
 } from '@nerima-games/mc-sim'
 import { blockIndex, CHUNK_HEIGHT, CHUNK_SIZE_XZ, ChunkCapacity, makeChunkStore, type ChunkSource, type ChunkStoreRegistryApi } from '@nerima-games/mc-worldgen'
@@ -51,7 +52,7 @@ import { makeHostServiceContext, registerHostModules, splitStages } from '../../
 import { makeMapSurface } from '../../apps/web/map-surface'
 import { makeOwnerBackedHost, type OwnerBackedHost } from '../../apps/web/owner-backed-services'
 import { FIXED_TICK_SECS } from '../../apps/web/tick/fixed-step-frame'
-import { makeHostWorldWrite } from '../../apps/web/world-write-port'
+import { makeHostWorldWrite, makeWorldWritePortFromCoordinator } from '../../apps/web/world-write-port'
 
 // Nothing but the arena floor exists, so only the floor can stop a shot.
 export const FLOOR_Y = 180
@@ -74,6 +75,7 @@ export type GameplayArena = Readonly<{
   health: Effect.Effect<number, unknown>
   coordinator: WorldCommitCoordinatorApi
   gameplayState: GameplayFrameState
+  chunkStore: Effect.Success<ReturnType<typeof makeChunkStore>>
 }>
 
 /** One mob and the player on a bare floor, ticked by the stages and commit services main.ts runs with. */
@@ -81,6 +83,7 @@ export const makeArena = (
   kind: string,
   distance: number,
   isCreativeMode = false,
+  wrapCoordinator?: (coordinator: WorldCommitCoordinatorApi, inventory: InventoryServiceApi) => WorldCommitCoordinatorApi,
 ): Effect.Effect<GameplayArena, unknown, Scope.Scope> => Effect.gen(function* () {
   const stone = yield* Effect.fromOption(blockIdOf('stone'))
   const chunkStore = yield* makeChunkStore(arenaChunkSource(stone), ChunkCapacity(64))
@@ -98,10 +101,11 @@ export const makeArena = (
     })),
     chunkStores,
   })
-  const { coordinator } = hostWorldWrite
+  const generated = yield* makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 8.5, spawnZ: PLAYER_Z })
+  const coordinator = wrapCoordinator?.(hostWorldWrite.coordinator, generated.inventory) ?? hostWorldWrite.coordinator
   const owned = yield* makeOwnerBackedHost({
     coordinator,
-    world: yield* makeGeneratedWorld<MobBehaviour>({ dimension: 'overworld', spawnX: 8.5, spawnZ: PLAYER_Z }),
+    world: generated,
     ownerIds: {
       player: GAMEPLAY_PLAYER_OWNER_ID,
       playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
@@ -129,7 +133,7 @@ export const makeArena = (
       vehicles: yield* makeVehicleService(),
       entities: owned.entityManager,
       chunkStore,
-      worldWrite: hostWorldWrite.port,
+      worldWrite: makeWorldWritePortFromCoordinator(coordinator),
       inputContext: yield* Layer.build(InputServiceLayer()),
       redstoneContext: yield* Layer.build(RedstoneWorldRuntimeLayer),
     }),
@@ -169,5 +173,6 @@ export const makeArena = (
     ),
     coordinator,
     gameplayState,
+    chunkStore,
   }
 })

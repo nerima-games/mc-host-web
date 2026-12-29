@@ -29,9 +29,22 @@ export const ensurePointerLock = async (page: Page): Promise<void> => {
   if (!locked) await lockPointer(page)
 }
 
+const AIM_ERROR_RADIANS = 0.05
+const MAX_AIMS = 5
+
+/**
+ * Looks at `target` from where the player comes to rest. A walk or a jump carries on for some
+ * frames after its key is up, so an aim taken from the first position read can miss the target.
+ */
 export const lookAtPoint = async (page: Page, target: Point): Promise<void> => {
-  const { yaw, pitch } = anglesTo(await feet(page), target)
-  await lookAt(page, yaw, pitch)
+  let aim = anglesTo(await feet(page), target)
+  for (let taken = 1; taken <= MAX_AIMS; taken += 1) {
+    await lookAt(page, aim.yaw, aim.pitch)
+    const { yaw, pitch } = anglesTo(await feet(page), target)
+    const turned = Math.atan2(Math.sin(yaw - aim.yaw), Math.cos(yaw - aim.yaw))
+    if (Math.abs(turned) < AIM_ERROR_RADIANS && Math.abs(pitch - aim.pitch) < AIM_ERROR_RADIANS) return
+    aim = { yaw, pitch }
+  }
 }
 
 export type WalkOptions = Readonly<{
@@ -46,6 +59,19 @@ const STRIDE_MS = 200
 const WALK_METRES_PER_SECOND = 4.317
 const STALLED_METRES = 0.05
 const HOLD_KEY_BEYOND_METRES = 4
+const JUMP_MS = 1_000
+
+/** A jump clears a block only around its top, so both keys stay down until the step is taken or the jump is over. */
+const jumpForward = async (page: Page, from: Point, deadline: number): Promise<void> => {
+  const landing = Math.min(Date.now() + JUMP_MS, deadline)
+  await page.keyboard.down('Space')
+  try {
+    let moved = 0
+    while (moved < STALLED_METRES && Date.now() < landing) moved = horizontalDistance(from, await feet(page))
+  } finally {
+    await page.keyboard.up('Space')
+  }
+}
 
 /**
  * Walks in a straight line, turning before each stride and jumping when a stride
@@ -72,7 +98,10 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
       if (distance <= HOLD_KEY_BEYOND_METRES) await page.keyboard.up('KeyW')
       await lookAt(page, anglesTo(here, destination).yaw, 0)
       await page.keyboard.down('KeyW')
-      if (stalled) await page.keyboard.press('Space', { delay: 100 })
+      if (stalled) {
+        await jumpForward(page, here, deadline)
+        continue
+      }
       if (distance > HOLD_KEY_BEYOND_METRES) continue
       await page.waitForTimeout(Math.min(STRIDE_MS, (distance / WALK_METRES_PER_SECOND) * 1000))
       await page.keyboard.up('KeyW')
@@ -80,5 +109,34 @@ export const walkTo = async (page: Page, destination: Point, options: WalkOption
     return false
   } finally {
     await page.keyboard.up('KeyW')
+  }
+}
+
+const SNEAK_METRES_PER_SECOND = 1.295
+export const SETTLED_METRES = 0.1
+const SETTLE_STEPS = 10
+const REST_MS = 100
+
+/**
+ * Sneaks the last part of a way back onto `spot`: `walkTo` stops up to 0.35 short, and a step at
+ * walking speed is too long to correct that. Returns whether the player stands on it in the end.
+ */
+export const settleAt = async (page: Page, spot: Point): Promise<boolean> => {
+  for (let step = 0; ; step += 1) {
+    // The last stride carries on for some frames after its key is up.
+    await page.waitForTimeout(REST_MS)
+    const here = await feet(page)
+    const distance = horizontalDistance(here, spot)
+    if (distance <= SETTLED_METRES) return true
+    if (step === SETTLE_STEPS) return false
+    await lookAt(page, anglesTo(here, spot).yaw, 0)
+    await page.keyboard.down('ShiftLeft')
+    await page.keyboard.down('KeyW')
+    try {
+      await page.waitForTimeout(Math.min(STRIDE_MS, (distance / SNEAK_METRES_PER_SECOND) * 1000))
+    } finally {
+      await page.keyboard.up('KeyW')
+      await page.keyboard.up('ShiftLeft')
+    }
   }
 }

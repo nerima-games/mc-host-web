@@ -3,6 +3,7 @@ import { Effect, Result, Schema } from 'effect'
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
 import { decodeRenderEntities, resolveEntityModel } from '@nerima-games/mc-render'
 import { VehicleSchema } from '@nerima-games/mc-sim'
+import { hostileMobSnapshot, STEADY_ENDERMAN } from '@nerima-games/mx-gameplay'
 import { createHostHotDispose } from '../apps/web/entrypoints/host-boot'
 import { ItemDropEntityState, LivingEntityState, PlayerName, PrimedTntEntityState, WorldId } from '@nerima-games/mx-multiplayer'
 import {
@@ -24,6 +25,7 @@ const sessionContext = (overrides: Partial<PlayerSessionRuntimeContext> = {}): P
   getExperienceOrbEntities: () => [],
   getEyeOfEnderEntities: () => [],
   getWitherEntities: () => [],
+  getEndCrystalEntities: () => [],
   getRemotePlayers: () => [],
   getVillagerResidents: () => [],
   isCurrentChunkLoaded: () => Result.succeed(true),
@@ -61,6 +63,8 @@ const lifecycleContext = () => {
     autosaveIntervalMs: 1000,
     requestBackgroundFlush: vi.fn(),
     requestAutomaticFlush: vi.fn(),
+    writeJournal: vi.fn<PlayerLifecycleContext['writeJournal']>(() => 'ignored'),
+    hasUnsavedChanges: () => false,
     disposeSaveIndicator: vi.fn(),
     resetTouchInput: vi.fn(),
     getStopBrowserPreview: () => undefined,
@@ -90,6 +94,60 @@ const lifecycleContext = () => {
 }
 
 describe('player session runtime', () => {
+  it.each([
+    ['written', true, false],
+    ['failed', true, true],
+    ['failed', false, false],
+    ['reserved', true, false],
+    ['ignored', true, false],
+  ] as const)('asks before unloading only when %s cannot preserve dirty changes', (result, dirty, expected) => {
+    const harness = lifecycleContext()
+    vi.mocked(harness.context.writeJournal).mockReturnValue(result)
+    installPlayerLifecycle({ ...harness.context, hasUnsavedChanges: () => dirty })
+    const event = new Event('beforeunload', { cancelable: true })
+    harness.windowEvents.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(expected)
+    expect(harness.context.writeJournal).toHaveBeenCalledOnce()
+  })
+
+  it('writes a journal before flushing when the document becomes hidden', () => {
+    const harness = lifecycleContext()
+    const order: Array<string> = []
+    installPlayerLifecycle({ ...harness.context,
+      writeJournal: () => { order.push('journal'); return 'written' },
+      requestBackgroundFlush: () => { order.push('flush') },
+    })
+    harness.hideDocument()
+    harness.documentEvents.dispatchEvent(new Event('visibilitychange'))
+    expect(order).toEqual(['journal', 'flush'])
+  })
+
+  it('projects acquired enderman anger to the renderer and clears it for pending anger', () => {
+    const behaviour = hostileMobSnapshot(STEADY_ENDERMAN)
+    let stareTicks = 5
+    let synced: ReadonlyArray<unknown> = []
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getLocalEntities: () => [
+        {
+          id: 'enderman:1', kind: 'enderman', feetPosition: point(1, 65, 2),
+          behaviour: { ...behaviour, endermanAnger: { target: 'test:player', stareTicks, ...(stareTicks === 5 ? { expiresAt: 100 } : {}) } },
+        },
+        { id: 'enderman:calm', kind: 'enderman', feetPosition: point(2, 65, 2), behaviour },
+        { id: 'enderman:unknown', kind: 'enderman', feetPosition: point(3, 65, 2) },
+      ],
+      syncEntities: (entities) => Effect.sync(() => { synced = entities }),
+    }))
+    Effect.runSync(runtime.syncRenderedEntities())
+    expect(synced[0]).toMatchObject({ id: 'enderman:1', endermanState: { angry: true } })
+    expect(Result.isSuccess(decodeRenderEntities(synced))).toBe(true)
+    expect(synced[1]).not.toHaveProperty('endermanState')
+    expect(synced[2]).not.toHaveProperty('endermanState')
+    stareTicks = 4
+    Effect.runSync(runtime.syncRenderedEntities())
+    expect(synced[0]).not.toHaveProperty('endermanState')
+    expect(Result.isSuccess(decodeRenderEntities(synced))).toBe(true)
+  })
+
   it('preserves entity projections and filters residents, peers, and vehicles by dimension', () => {
     const localPosition = point(1, 65, 2)
     const loadedPositions: Array<unknown> = []
@@ -312,6 +370,16 @@ describe('player session runtime', () => {
 
     expect(Effect.runSync(Effect.result(runtime.syncRenderedEntities()))).toEqual(Result.fail(failure))
     expect(synced).toEqual([])
+  })
+
+  it('draws the End crystals it is given', () => {
+    const crystal = { id: 'end-crystal:42:0', kind: 'end_crystal', category: 'hostile' as const, feetPosition: { x: 42.5, y: 78, z: 0.5 } }
+    const runtime = createPlayerSessionRuntime(sessionContext({
+      getCurrentDimension: () => 'end',
+      getEndCrystalEntities: () => [crystal],
+    }))
+
+    expect(runtime.entityRenderProjection()).toEqual(Result.succeed([crystal]))
   })
 
   it('retains the live end dragon projection and nearest-villager tie breaking', () => {
