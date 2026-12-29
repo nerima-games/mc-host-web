@@ -1,6 +1,7 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
-import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, NonNegativeTickCount, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
+import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, defaultBlockState, DeltaTimeSecs, encodeBlockState, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, NonNegativeTickCount, position, PositionAxis, WorldId, WorldRevisionSchema, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
   makeChunkStoreLightColor,
@@ -1967,6 +1968,74 @@ describe('tick post-frame processing', () => {
       inventoryMode: () => 'furnace',
       h5a: { ...harness.context.h5a, setInventoryOpen: close, state: { ...harness.context.h5a.state, inventoryOpen: open.state } },
     }, { frame: harness.input, movement: harness.movement, ticksTotal: 1 })
+    expect(active.get()).toBeUndefined()
+    expect(close).toHaveBeenCalledWith(false)
+  })
+
+  it('closes the open furnace after a multiplayer block delta removes it', async () => {
+    const harness = await makeContext(cell(false))
+    const client = await makeMultiplayerClientHarness()
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(2))
+    const key = JSON.stringify(['overworld', 1, 64, 2])
+    const other = JSON.stringify(['overworld', 2, 64, 2])
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    const air = Option.getOrThrow(blockIdOf('air'))
+    const stoneState = Result.getOrThrow(encodeBlockState(stone, Result.getOrThrow(defaultBlockState(stone))))
+    const airState = Result.getOrThrow(encodeBlockState(air, Result.getOrThrow(defaultBlockState(air))))
+    const revision = Schema.decodeUnknownSync(WorldRevisionSchema)
+    const world = NetworkWorldId.make('overworld')
+    client.deliver({ _tag: 'ReplicatedWorldSnapshot', world, revision: revision(1), owners: [],
+      blocks: [{ dimension: 'overworld', position: at, reading: { _tag: 'Block', block: stone }, state: stoneState }] })
+    const furnace = Result.getOrThrow(emptyFurnaceState())
+    client.context.state.furnaceStates.set(key, { dimension: 'overworld', position: at, state: furnace })
+    client.context.state.furnaceStates.set(other, { dimension: 'overworld', position: { x: 2, y: 64, z: 2 }, state: furnace })
+    const active = cell<string | undefined>(key)
+    const close = vi.fn()
+    client.deliver({ _tag: 'ReplicatedWorldDelta', world, revision: revision(2), changes: [],
+      blockChanges: [{ dimension: 'overworld', position: at, before: stone, beforeState: stoneState, after: air, afterState: airState }] })
+    const context = { ...harness.context, inventoryMode: () => 'furnace',
+      state: { ...harness.context.state, activeFurnaceKey: active.state },
+      h5a: { ...harness.context.h5a, furnaceStates: client.context.state.furnaceStates, setInventoryOpen: close,
+        multiplayer: {} as NonNullable<H5bPostFrameContext['h5a']['multiplayer']>,
+        state: { ...harness.context.h5a.state, inventoryOpen: cell(true).state } } }
+    runTickPostFrame(context, { frame: harness.input, movement: harness.movement, ticksTotal: 1 })
+    expect(active.get()).toBeUndefined()
+    expect(close).toHaveBeenCalledWith(false)
+    expect([...client.context.state.furnaceStates.keys()]).toEqual([other])
+    expect(droppedItems(harness)).toEqual([])
+  })
+
+  it('settles a furnace removed by a wither explosion and closes it on the next frame', async () => {
+    const harness = await makeContext(cell(false), [], true)
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+    const key = JSON.stringify(['overworld', 1, 64, 1])
+    const active = cell<string | undefined>(key)
+    const close = vi.fn()
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('furnace'))))
+    harness.context.h5a.furnaceStates.set(key, { dimension: 'overworld', position: at,
+      state: { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('iron_ore', 2)) } })
+    const explosion = { position: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)), power: 5, destroysResistantBlocks: false }
+    let exploded = false
+    const base = inOverworld(harness.context)
+    const context: H5bPostFrameContext = { ...base, inventoryMode: () => 'furnace',
+      state: { ...base.state, activeFurnaceKey: active.state },
+      h5a: { ...base.h5a, setInventoryOpen: close, state: { ...base.h5a.state, inventoryOpen: cell(true).state } },
+      advanceWitherRuntime: (state) => Result.succeed({ state, meleeDamage: 0, explosions: exploded ? [] : [explosion] }),
+      applyWorldExplosion: () => {
+        exploded = true
+        const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({ world: harness.coordinator.worldId,
+          expectedWorldRevision: Effect.runSync(harness.coordinator.revision), dimension: 'overworld',
+          expectedDimensionRevision: Effect.runSync(harness.coordinator.dimensionRevision('overworld')),
+          edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }] })
+        Effect.runSync(makeWorldWritePortFromCoordinator(harness.coordinator).applyBatch(batch))
+        return Result.succeed(undefined)
+      },
+    }
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 1 })
+    expect(harness.context.h5a.furnaceStates.has(key)).toBe(false)
+    expect(droppedItems(harness).filter((drop) => drop.behaviour.item === 'iron_ore').map((drop) => drop.behaviour.count)).toEqual([2])
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 2 })
     expect(active.get()).toBeUndefined()
     expect(close).toHaveBeenCalledWith(false)
   })
