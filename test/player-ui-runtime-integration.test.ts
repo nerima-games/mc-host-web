@@ -508,6 +508,7 @@ describe('player UI runtime world writes', () => {
 
     expect(Result.isSuccess(result)).toBe(true)
     const edits = harness.calls.writeBlocks.mock.calls.flatMap(([, batch]) => batch)
+    expect(edits.some(({ position }) => cellKey(position) === '101,64,100')).toBe(true)
     expect(edits.some(({ position }) => cellKey(position) === '102,64,100')).toBe(false)
   })
 
