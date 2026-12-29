@@ -34,6 +34,7 @@ export type H5bPostFrameResult = Readonly<{
 }>
 
 export type H5bPostFrameContext = {
+  readonly pendingFurnaceExperience: Array<NonNullable<import('@nerima-games/mc-sim').FurnaceState['output']>>
   readonly h5a: Omit<Pick<
     H5aTickContext,
     | 'world'

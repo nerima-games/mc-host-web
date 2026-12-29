@@ -1924,6 +1924,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const context = clientContext.services.getOrCreateDimensionChunkContext(edit.dimension)
       yield* appliedAs('block', context.chunkStore.setBlock(edit.cell, edit.id))
+      const blockType = Result.getOrThrow(blockTypeOfId(edit.id))
+      if (blockType !== 'furnace' && blockType !== 'smoker' && blockType !== 'blast_furnace') {
+        clientContext.state.furnaceStates.delete(JSON.stringify([edit.dimension, edit.cell.x, edit.cell.y, edit.cell.z]))
+      }
       yield* appliedAs('block', Effect.fromResult(
         clientContext.services.rememberServerBlock(edit.dimension, edit.cell, edit.id),
       ))
