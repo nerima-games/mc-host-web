@@ -1274,6 +1274,28 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('keeps bottles in the stand where they were placed', async () => {
+    const target = (x: number) => ({
+      position: position(PositionAxis(x), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(x), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    })
+    await withHarness({ useTriggered: true }, (harness) => {
+      const open = (x: number) => {
+        const context = { ...harness.context, services: { ...harness.context.services, targetedBlock: () => Effect.succeed(target(x)) } }
+        runTickPostFrameGameplay(context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      }
+      const snapshot = () => Effect.runSync(harness.context.services.brewingService.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      open(4)
+      Effect.runSync(harness.context.services.brewingService.setBottle(0, Result.getOrThrow(itemStack('water_bottle', StackCount(1)))).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      open(5)
+      expect(harness.brewingOpenCalls.at(-1)?.standAt?.x).toBe(5)
+      expect(snapshot().bottles[0]).toBeUndefined()
+      open(4)
+      expect(snapshot().bottles[0]?.item).toBe('water_bottle')
+    })
+  })
+
   it('records the targeted brewing stand before opening it', async () => {
     const target = {
       position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),
