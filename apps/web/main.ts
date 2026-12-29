@@ -1828,7 +1828,7 @@ const bootGame = async (
     failBoot('workstation items could not be restored')
     return
   }
-  snapshotWorkstationItems = inventoryRuntime.snapshotWorkstationItems
+  if (multiplayer === undefined) snapshotWorkstationItems = inventoryRuntime.snapshotWorkstationItems
   const {
     inventoryInteraction,
     setInventoryOpen,

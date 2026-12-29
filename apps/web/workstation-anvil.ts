@@ -28,7 +28,7 @@ export const anvilOutput = (left: HeldItem, output: Extract<ReturnType<typeof pl
   const raw = enchantedItemFromAnvilOutput(output)
   const enchantments = raw === undefined ? undefined : enchantedItemWithLevels(raw)
   const cost = RepairCost.result(output.repairCost)
-  const single = withCount(left, 1)
+  const single = withCount(left, left.stack.count)
   if (single === undefined || (output.enchantments.length > 0 && (enchantments === undefined || Result.isFailure(enchantments))) || Result.isFailure(cost)) return undefined
   const levels = enchantments !== undefined && Result.isSuccess(enchantments) ? enchantments.success.enchantments : []
   let stack = { ...single.stack, components: { ...single.stack.components, repairCost: cost.success },

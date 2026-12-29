@@ -1358,7 +1358,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedBrewingEncounter: frameOperation('seedBrewingEncounter', Schema.Null, () => seedBrewingEncounter()),
-        seedItemUpgradeEncounter: frameOperation('seedItemUpgradeEncounter', Schema.Null, () => seedItemUpgradeEncounter()),
+        seedItemUpgradeEncounter: frameEffectOperation('seedItemUpgradeEncounter', Schema.Null, () => seedItemUpgradeEncounter()),
         switchItemUpgradeStationToAnvil: frameOperation('switchItemUpgradeStationToAnvil', Schema.Null, () => switchItemUpgradeStationToAnvil()),
         seedEndEyeCrafting: frameOperation('seedEndEyeCrafting', Schema.Null, () => seedEndEyeCrafting()),
         forceNextEyeOfEnderDrop: frameOperation('forceNextEyeOfEnderDrop', Schema.Null, () => {
@@ -2632,7 +2632,7 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const seedItemUpgradeEncounter = () => {
+  const seedItemUpgradeEncounter = () => Effect.gen(function* () {
     respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
     alignActiveDimension('overworld')
@@ -2657,7 +2657,7 @@ export const makeQaSurface = (
     Effect.runSync(world.inventory.reset)
     Effect.runSync(world.inventory.add('diamond_pickaxe', 1))
     Effect.runSync(world.inventory.add('lapis_lazuli', 3))
-    Effect.runSync(world.inventory.add('diamond', 1))
+    yield* world.inventory.add('diamond', 1)
     const storage = Effect.runSync(world.inventory.storageSnapshot)
     const durability = [...storage.inventoryDurability]
     const pickaxeDurability = durability[0]
@@ -2682,7 +2682,7 @@ export const makeQaSurface = (
     markSessionDirty()
     renderPlayerUi()
     return gameplaySnapshot()
-  }
+  })
 
   const switchItemUpgradeStationToAnvil = () => {
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))

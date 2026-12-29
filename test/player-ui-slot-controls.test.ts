@@ -115,6 +115,14 @@ describe('workstation input ownership', () => {
     screen.harness.elements.inventoryParent.append(node)
     return node
   }
+  it.each(['anvil', 'enchanting'] as const)('passes inventory interaction to the %s screen', async (mode) => {
+    const screen = await openScreen(mode)
+    const view = mode === 'anvil' ? screen.harness.views.anvilView : screen.harness.views.enchantingView
+    expect(view.render).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
+      focused: expect.anything(),
+      status: expect.any(String),
+    }))
+  })
   it.each(['anvil', 'enchanting'] as const)('moves an item into %s and returns it on close', async (mode) => {
     const screen = await openScreen(mode)
     screen.put(hotbar(0), 'iron_pickaxe', 1, 'Tool')
@@ -158,6 +166,33 @@ describe('workstation input ownership', () => {
     screen.hover(input(screen, 'primary-input'))
     expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))?.stack.count).toBe(1)
     expect(screen.harness.runtime.snapshotWorkstationItems()?.[0]?.stack.count).toBe(1)
+  })
+  it('updates the anvil name when the left input changes by number key, shift-click, or drop', async () => {
+    const screen = await openScreen('anvil')
+    const slot = input(screen, 'primary-input')
+    screen.put(hotbar(0), 'iron_pickaxe', 1, 'Tool')
+    screen.hover(slot)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('Tool')
+    screen.left(slot, true)
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('')
+    screen.left(screen.harness.makeSlot('main', 0), true)
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('Tool')
+    screen.hover(slot)
+    Effect.runSync(screen.harness.runtime.takeHoveredItem('stack'))
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('')
+  })
+  it('renames the entire input stack when the anvil output is taken', async () => {
+    const screen = await openScreen('anvil')
+    vi.spyOn(screen.harness.context, 'getTotalExperience').mockReturnValue(100)
+    vi.spyOn(screen.harness.context, 'getAnvilName').mockReturnValue('Soil')
+    screen.put(hotbar(0), 'dirt', 4)
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    screen.left(input(screen, 'output'))
+    expect(screen.carried()).toEqual(['dirt', 4])
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toMatchObject([{ name: 'Soil', stack: { item: 'dirt', count: 4 } }])
+    screen.harness.runtime.setInventoryOpen(false)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 4, 'Soil'])
   })
   it('consumes the anvil inputs only when the output is taken', async () => {
     const screen = await openScreen('anvil')

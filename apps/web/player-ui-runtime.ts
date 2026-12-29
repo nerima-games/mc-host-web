@@ -132,8 +132,7 @@ import { TABLE_BOOKSHELVES, appliedEnchantmentsText, enchantingTableOffers, type
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
-import { planAnvilBook, withAnvilEnchantments, type AnvilBookOperation } from './anvil-book'
-import { inventoryScreenModel, withChestBooks } from './stored-enchantments'
+import { inventoryScreenModel, withChestBooks, withStoredEnchantments } from './stored-enchantments'
 import { planAnvilOperation, spendExperienceLevels } from '@nerima-games/mc-server/shared'
 import { announceInventoryTransition } from './audio-runtime'
 import {
@@ -151,7 +150,6 @@ import { createSlotCommandSteps, type SlotCommandStep, type SlotCommandSteps } f
 import { returnWorkstationItems } from './workstation-items'
 import { clickWorkstationSlot } from './workstation-clicks'
 import { anvilOutput, planWorkstationAnvil } from './workstation-anvil'
-import type { SessionState } from './session-persistence'
 import { enchantedItemOf, enchantmentsOf, projectEnchantedItem, sameEnchantments, withEnchantments } from './enchanted-item-state'
 import { furnaceExperience } from './furnace-runtime'
 import { damageAfterStatusEffects, isHostDealtDamage } from './damage-status-effects'
@@ -170,7 +168,7 @@ import type { HostNotifications } from './entrypoints/host-notifications'
 import { recoverTravel } from './entrypoints/host-travel-recovery'
 import { launchRuntimeEyeOfEnder, type EyeOfEnderRuntimeState } from './eye-of-ender-runtime'
 import type { DimensionChunkContext } from './chunk-streaming'
-import type { PersistedEndPortalFrameState, SessionPosition } from './session-persistence'
+import type { PersistedEndPortalFrameState, SessionPosition, SessionState } from './session-persistence'
 import {
   createInventoryInteraction,
   type InventoryInteractionController,
@@ -560,6 +558,10 @@ export const createPlayerUiRuntime = (
   let carriedCustomName: string | undefined
   let overflow: ReadonlyArray<HeldItem> = []
   let workstationInputs: [HeldItem | undefined, HeldItem | undefined] = [undefined, undefined]
+  const setWorkstationInput = (index: 0 | 1, item: HeldItem | undefined, syncName = true): void => {
+    workstationInputs[index] = item
+    if (syncName && index === 0 && context.getInventoryMode() === 'anvil') context.setAnvilName(item?.name ?? '')
+  }
   let hoveredTarget: InventoryActionTarget | undefined
   let hoveredChestTarget: ChestStorageSlotTarget | undefined
   let hoveredWorkstationSlot: 0 | 1 | undefined
@@ -776,7 +778,7 @@ export const createPlayerUiRuntime = (
           output: plan?.ok && spent !== undefined && Result.isSuccess(spent) && spent.success !== undefined ? slot(left) : undefined,
           name: context.getAnvilName(), levelCost, rejectionReason: plan !== undefined && !plan.ok ? plan.reason : undefined,
         }, itemNames),
-      }, { focusedTarget: 'primary-input', status: context.getAnvilStatus() })
+      }, { focusedTarget: 'primary-input', status: context.getAnvilStatus() }, interaction)
       context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
       return
     }
@@ -803,7 +805,7 @@ export const createPlayerUiRuntime = (
           item: input === undefined ? undefined : { itemId: input.stack.item, count: input.stack.count },
           lapis: material === undefined ? undefined : { itemId: material.stack.item, count: material.stack.count }, offers: offerSnapshots,
         }, itemNames),
-      }, { focusedTarget: 'item', status: context.getEnchantingStatus() })
+      }, { focusedTarget: 'item', status: context.getEnchantingStatus() }, interaction)
       context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
       return
     }
@@ -829,12 +831,9 @@ export const createPlayerUiRuntime = (
             ...(iron === undefined ? {} : { material: { item: iron.item, count: iron.count } }),
           })
       const anvilPlan = planned === undefined || Result.isFailure(planned) ? undefined : planned.success
-      const book = anvilPlan?.ok === true
-        ? undefined
-        : anvilBookOperation(storage, selectedHotbarIndex, anvilName)
-      const levelCost = anvilPlan?.ok === true ? anvilPlan.levelCost : book?.levelCost ?? 0
+      const levelCost = anvilPlan?.ok === true ? anvilPlan.levelCost : 0
       const materialCost = anvilPlan?.ok === true ? anvilPlan.materialCost : 0
-      const hasOperation = anvilPlan?.ok === true || book !== undefined
+      const hasOperation = anvilPlan?.ok === true
       const spent = hasOperation
         ? spendExperienceLevels(context.getTotalExperience(), levelCost)
         : undefined
@@ -842,12 +841,12 @@ export const createPlayerUiRuntime = (
       const needsIron = needsRepair && iron === undefined
       const invalidCombination = planned !== undefined && Result.isSuccess(planned) && !planned.success.ok
         && planned.success.reason !== 'nothing-to-do' && planned.success.reason !== 'too-expensive'
-        && !(planned.success.reason === 'incompatible-input' && needsIron) && book === undefined
+        && !(planned.success.reason === 'incompatible-input' && needsIron)
       const rejectionReason = planned === undefined
         ? 'Select an item in the hotbar'
         : Result.isFailure(planned)
           ? planned.failure.message
-          : !planned.success.ok && book === undefined
+          : !planned.success.ok
             ? planned.success.reason === 'incompatible-input' && needsIron
               ? 'Requires one iron ingot'
               : planned.success.reason === 'nothing-to-do'
@@ -864,9 +863,7 @@ export const createPlayerUiRuntime = (
         primaryInput: selectedSlot,
         secondaryInput: anvilPlan?.ok === true && materialCost > 0 && iron !== undefined
           ? { itemId: iron.item, count: materialCost }
-          : book === undefined
-            ? undefined
-            : { itemId: book.book.item, count: book.book.count },
+          : undefined,
         output: hasOperation && hasEnoughExperience
           ? selectedSlot
           : undefined,
@@ -878,7 +875,7 @@ export const createPlayerUiRuntime = (
         inventory: inventoryModel,
         playerLevel: screenIndex(context.getExperienceLevel()),
         invalidCombination,
-        anvil: withAnvilEnchantments(anvilModel, selectedStack, book),
+        anvil: { ...anvilModel, slots: anvilModel.slots.map((slot) => slot.empty ? slot : withStoredEnchantments(slot, slot.id === 'secondary-input' ? undefined : selectedStack)) },
       }, { focusedTarget: 'name', status: context.getAnvilStatus() })
       return
     }
@@ -2236,7 +2233,7 @@ export const createPlayerUiRuntime = (
       if (hotbar !== undefined && placed === undefined) return
       if (current !== undefined && placed?.hand !== undefined) return
       if (!writeContents([[{ _tag: 'Inventory', slotIndex: hotbarIndex }, current ?? placed?.hand]])) return
-      workstationInputs[index] = placed?.slot
+      setWorkstationInput(index, placed?.slot)
       completeInventoryAction()
       return
     }
@@ -2297,7 +2294,7 @@ export const createPlayerUiRuntime = (
       const content = workstationInputs[index]
       if (content === undefined) return undefined
       const count = request === 'stack' ? content.stack.count : 1
-      workstationInputs[index] = withCount(content, content.stack.count - count)
+      setWorkstationInput(index, withCount(content, content.stack.count - count), count === content.stack.count)
       context.markSessionDirty()
       renderPlayerUi()
       return withCount(content, count)
@@ -2484,12 +2481,6 @@ export const createPlayerUiRuntime = (
     }
     renderPlayerUi()
   }
-  const anvilBookOperation = (storage: PlayerStorage, slotIndex: number, name: string): AnvilBookOperation | undefined => {
-    const customName = context.customNames.get(String(slotIndex)) ?? null
-    return context.getMultiplayer() || name.trim() !== (customName ?? '')
-      ? undefined
-      : planAnvilBook(storage, slotIndex, customName)
-  }
   const activateAnvilOutput = (shift = false): void => {
     if (context.getMultiplayer()) {
       context.setAnvilStatus(context.requestAnvil()
@@ -2513,7 +2504,7 @@ export const createPlayerUiRuntime = (
       context.restoreVitalsAtExperience(experience)
       return
     }
-    workstationInputs[0] = withCount(left, left.stack.count - 1)
+    setWorkstationInput(0, withCount(left, left.stack.count - output.stack.count))
     workstationInputs[1] = right === undefined ? undefined : withCount(right, right.stack.count - plan.materialCost)
     if (!shift) {
       carriedCustomName = output.name
@@ -2613,10 +2604,9 @@ export const createPlayerUiRuntime = (
     const hand = carried === undefined ? undefined : { stack: carried, name: carriedCustomName }
     const next = clickWorkstationSlot(mode, index, workstationInputs[index], hand, button)
     if (next === undefined) return
-    workstationInputs[index] = next.slot
+    setWorkstationInput(index, next.slot)
     carriedCustomName = next.hand?.name
     inventoryInteraction.holdInventoryStack(next.hand?.stack)
-    if (mode === 'anvil' && index === 0) context.setAnvilName(next.slot?.name ?? '')
     completeInventoryAction()
   }
   const quickMoveStationInput = (index: 0 | 1): void => {
@@ -2626,7 +2616,8 @@ export const createPlayerUiRuntime = (
     const steps = quickMoveSteps(item, targets)
     if (steps.length === 0) return
     if (!writeContents(steps.map(({ target, result }) => [{ _tag: 'Inventory', slotIndex: target }, result] as const))) return
-    workstationInputs[index] = withCount(item, item.stack.count - steps.reduce((sum, step) => sum + step.count, 0))
+    const remaining = withCount(item, item.stack.count - steps.reduce((sum, step) => sum + step.count, 0))
+    setWorkstationInput(index, remaining, remaining === undefined)
     completeInventoryAction()
   }
   const quickMoveToStation = (slotIndex: number): void => {
@@ -2648,8 +2639,7 @@ export const createPlayerUiRuntime = (
     const next = clickWorkstationSlot(mode, index, workstationInputs[index], item, 'left')
     if (next === undefined || (next.hand !== undefined && next.hand.stack.item !== item.stack.item)) return
     if (!writeContents([[{ _tag: 'Inventory', slotIndex }, next.hand]])) return
-    workstationInputs[index] = next.slot
-    if (mode === 'anvil' && index === 0) context.setAnvilName(next.slot?.name ?? '')
+    setWorkstationInput(index, next.slot)
     completeInventoryAction()
   }
   // Each listener resolves its DOM target and calls the event's synchronous
