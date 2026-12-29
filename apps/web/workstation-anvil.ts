@@ -15,7 +15,7 @@ const payload = (item: HeldItem): AnvilItemPayload | undefined => {
     customName: name.success, repairCost: item.stack.components.repairCost ?? 0 }
 }
 
-export const planWorkstationAnvil = (left: HeldItem | undefined, right: HeldItem | undefined, name: string) => {
+export const planWorkstationAnvil = (left: HeldItem | undefined, right: HeldItem | undefined, name: string): { plan: ReturnType<typeof planVanillaAnvil> } | undefined => {
   if (left === undefined) return undefined
   const primary = payload(left)
   const secondary = right === undefined ? undefined : payload(right)
