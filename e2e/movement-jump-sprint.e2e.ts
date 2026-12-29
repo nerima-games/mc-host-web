@@ -263,6 +263,15 @@ for (const gait of ['walk', 'sprint', 'sneak'] as const) {
 }
 
 test('holding the bound Sneak key slows the player and keeps them on a ledge', { tag: CATALOG_TAGS.concat('@ledger:survival/movement') }, async ({ page }) => {
+  page.on('console', (message) => { if (message.text().startsWith('H1PROBE ')) console.log(message.text()) })
+  await page.addInitScript(() => {
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (entry.duration >= 250) console.log(`H1PROBE ${JSON.stringify({ name: entry.name, duration: entry.duration, startTime: entry.startTime, frames: document.body?.getAttribute('data-frames') })}`)
+      }
+    })
+    observer.observe({ entryTypes: ['measure', 'longtask'] })
+  })
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await page.locator('#game-canvas').click()
