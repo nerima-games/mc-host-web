@@ -122,7 +122,7 @@ for (const { fluid, bucket, reach, unjudged } of [
   }
 
   test(`t3/X-14 ${fluid} beside blocks with no expectation`, { tag: '@catalog:t3/X-14' }, () => {
-    test.skip(true, `not checked: what ${fluid} should do to ${[...FLUIDS, ...unjudged].join(', ')} is not settled here (other fluids, water plants, blocks that burn or melt, odd shapes)`)
+    test.skip(true, `not checked: what ${fluid} should do to ${[...FLUIDS, ...unjudged].join(', ')} is not settled here (some fluid interactions, water plants, blocks that burn or melt, odd shapes)`)
   })
 }
 

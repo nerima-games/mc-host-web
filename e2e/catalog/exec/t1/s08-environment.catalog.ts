@@ -217,7 +217,7 @@ for (const { liquid, reach, secs } of [{ liquid: 'water', reach: 7, secs: 15 }, 
   })
 }
 
-test('L-05 water turns a lava source into obsidian', { tag: ['@catalog:t1/L-05'] }, async ({ page }) => {
+test('L-05 water turns a lava source into obsidian', { tag: ['@catalog:t1/L-05', '@catalog:t3/X-14'] }, async ({ page }) => {
   const lava = cell(8, 6, Y - 1)
   await openPlatform(page, {
     player: { x: 8.5, z: 10.5 },
@@ -230,7 +230,7 @@ test('L-05 water turns a lava source into obsidian', { tag: ['@catalog:t1/L-05']
   expect((await readSave(page)).blockAt('overworld', lava)).toMatchObject({ block: 'obsidian' })
 })
 
-test('L-05 water turns flowing lava into cobblestone', { tag: ['@catalog:t1/L-05'] }, async ({ page }) => {
+test('L-05 water turns flowing lava into cobblestone', { tag: ['@catalog:t1/L-05', '@catalog:t3/X-14'] }, async ({ page }) => {
   // A trench one block wide: the lava stops at its third block, one short of where the water arrives.
   const row = 8
   await openPlatform(page, {
