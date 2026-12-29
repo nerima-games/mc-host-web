@@ -119,12 +119,16 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
       try {
         await move(x, y, 10)
       } catch (error) {
-        try { await recordDiagnostic(attempt, requested) } catch {}
+        try {
+          await recordDiagnostic(attempt, requested)
+        } catch (diagnosticError) {
+          console.error('lookAt diagnostic recording failed', diagnosticError)
+        }
         throw error
       }
       await recordDiagnostic(attempt, requested)
     }
-    throw new Error('lookAt did not converge: ' + JSON.stringify({ lock: lockDiagnostics.get(page), history }))
+    throw new Error(`lookAt did not converge: ${JSON.stringify({ lock: lockDiagnostics.get(page), history })}`)
   } finally {
     await events.evaluate((tracker) => tracker.stop())
     await events.dispose()
