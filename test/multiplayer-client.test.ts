@@ -293,6 +293,91 @@ describe('multiplayer client server-state rejection', () => {
     vi.restoreAllMocks()
   })
 
+  it('applies queued enchantments after an unrelated newer delta', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const player = harness.localPlayer
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 1, world: OVERWORLD, player, state: inventoryWith({ item: 'diamond_sword', count: 1 }) })
+    harness.receiveFrames(JSON.stringify({
+      _tag: 'PlayerEnchantmentsDelta', revision: 2, world: OVERWORLD, player, seed: 9,
+      items: [{ slot: 0, item: { item: 'diamond_sword', durability: durabilityForItem('diamond_sword'), enchantments: [{ id: 'sharpness', level: 3 }] } }],
+    }))
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 3, world: OVERWORLD, player, state: { health: 20, hunger: 20, experience: 0 } })
+    harness.client.drainEnchantingInbound()
+    expect(Effect.runSync(harness.world.inventory.storageSnapshot).inventory.slots[0]).toMatchObject({
+      item: 'diamond_sword', components: { enchantments: { 'minecraft:sharpness': 3 } },
+    })
+    expect(harness.context.state.enchantmentSeed).toBe(9)
+  })
+
+  it('applies queued names after an unrelated newer delta', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const player = harness.localPlayer
+    harness.receiveFrames(JSON.stringify({ _tag: 'PlayerAnvilNamesDelta', revision: 2, world: OVERWORLD, player, names: [{ slot: 0, name: 'Named' }] }))
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 3, world: OVERWORLD, player, state: { health: 20, hunger: 20, experience: 0 } })
+    harness.client.drainAnvilInbound()
+    expect(harness.context.state.customNames.get('0')).toBe('Named')
+  })
+
+  it('keeps each metadata revision ordered within a world and accepts a lower revision in another world', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const player = harness.localPlayer
+    const sendMetadata = (world: WorldId, revision: number, name: string, seed: number) => {
+      harness.receiveFrames(
+        JSON.stringify({ _tag: 'PlayerAnvilNamesDelta', revision, world, player, names: [{ slot: 0, name }] }),
+        JSON.stringify({ _tag: 'PlayerEnchantmentsDelta', revision, world, player, seed, items: [] }),
+      )
+      harness.client.drainAnvilInbound()
+      harness.client.drainEnchantingInbound()
+    }
+    sendMetadata(OVERWORLD, 4, 'Newest', 4)
+    sendMetadata(OVERWORLD, 3, 'Older', 3)
+    expect(harness.context.state.customNames.get('0')).toBe('Newest')
+    expect(harness.context.state.enchantmentSeed).toBe(4)
+
+    Effect.runSync(harness.world.player.setDimension('nether'))
+    sendMetadata(NETHER, 2, 'Nether', 2)
+    expect(harness.context.state.customNames.get('0')).toBe('Nether')
+    expect(harness.context.state.enchantmentSeed).toBe(2)
+  })
+
+  it('keeps the command revision after applying older queued metadata', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const player = harness.localPlayer
+    const sendAnvil = vi.spyOn(runtimeOf(harness).transport, 'sendAnvil')
+    const sendEnchanting = vi.spyOn(runtimeOf(harness).transport, 'sendEnchanting')
+    harness.receiveFrames(
+      JSON.stringify({ _tag: 'PlayerAnvilNamesDelta', revision: 2, world: OVERWORLD, player, names: [{ slot: 0, name: 'Named' }] }),
+      JSON.stringify({ _tag: 'PlayerEnchantmentsDelta', revision: 2, world: OVERWORLD, player, seed: 9, items: [] }),
+    )
+    harness.deliver({ _tag: 'PlayerVitalsDelta', revision: 3, world: OVERWORLD, player, state: { health: 20, hunger: 20, experience: 0 } })
+    harness.client.drainAnvilInbound()
+    harness.client.drainEnchantingInbound()
+    expect(harness.context.state.customNames.get('0')).toBe('Named')
+    expect(harness.context.state.enchantmentSeed).toBe(9)
+    expect(harness.client.requestAnvil()).toBe(true)
+    expect(harness.client.requestEnchanting(0)).toBe(true)
+    expect(sendAnvil).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 3 }))
+    expect(sendEnchanting).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 3 }))
+  })
+
+  it('does not advance the enchantment revision when the storage update fails', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const failure = Schema.decodeUnknownResult(Schema.String)(42)
+    if (Result.isSuccess(failure)) throw new Error('expected invalid string')
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(harness.context.services, 'updatePlayerStorage').mockReturnValueOnce(Result.fail(failure.failure))
+    const send = (revision: number, seed: number) => {
+      harness.receiveFrames(JSON.stringify({
+        _tag: 'PlayerEnchantmentsDelta', revision, world: OVERWORLD, player: harness.localPlayer, seed, items: [],
+      }))
+      harness.client.drainEnchantingInbound()
+    }
+    send(4, 4)
+    expect(harness.context.state.enchantmentSeed).toBe(0)
+    send(3, 3)
+    expect(harness.context.state.enchantmentSeed).toBe(3)
+  })
+
   it.each([
     ['before', ['enchantments', 'inventory']],
     ['after', ['inventory', 'enchantments']],
