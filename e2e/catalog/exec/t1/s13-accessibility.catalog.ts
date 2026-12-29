@@ -43,7 +43,7 @@ test('X-02 color correction and reduced motion apply in play', { tag: ['@catalog
   await ensurePointerLock(page)
   for (const correction of ['protanopia', 'deuteranopia', 'tritanopia'] as const) {
     await settings(page)
-    await page.locator('[data-color-vision]').selectOption(correction)
+    await page.locator('select[data-color-vision]').selectOption(correction)
     await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
     await resume(page)
     await expect(canvas).toHaveAttribute('data-color-vision', correction)
@@ -73,7 +73,7 @@ test('X-02 color correction and reduced motion apply in play', { tag: ['@catalog
   }
   await settings(page)
   await page.locator('[data-reduced-motion]').selectOption('full')
-  await page.locator('[data-view-bobbing]').check()
+  await page.locator('input[data-view-bobbing]').check()
   await resume(page)
   expect(await walk('KeyW'), 'walking sways the view').toBeGreaterThan(0.02)
   await settings(page)
