@@ -184,6 +184,7 @@ export type H5bPostFrameContext = {
     radius: number,
     seed: number,
     destroysResistantBlocks: boolean,
+    blockCenter?: Readonly<{ readonly x: number; readonly y: number; readonly z: number }>,
   ) => Result.Result<void, WorldExplosionFailure>
   readonly resetBowUse: () => void
   readonly projectileHud: Pick<HTMLElement, 'textContent' | 'hidden'>
