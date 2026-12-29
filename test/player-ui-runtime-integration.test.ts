@@ -568,13 +568,14 @@ describe('player UI runtime world writes', () => {
   it('uses the kernel stone blast resistance when planning a normal explosion', () => {
     const harness = createPlayerUiRuntimeHarness()
     fillStoneAroundExplosion(harness.state.blocks)
-    expect(Result.getOrThrow(propertyOfBlockId(STONE, 'blastResistance'))).toBe(0)
+    expect(Result.getOrThrow(propertyOfBlockId(STONE, 'blastResistance'))).toBe(6)
 
     const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 3, 1, false)
 
     expect(Result.isSuccess(result)).toBe(true)
     const edits = harness.calls.writeBlocks.mock.calls.flatMap(([, batch]) => batch)
-    expect(edits.map(({ position }) => cellKey(position))).toContain('101,64,100')
+    expect(edits.map(({ position }) => cellKey(position))).toContain('100,64,100')
+    expect(edits.map(({ position }) => cellKey(position))).not.toContain('101,64,100')
   })
 
   it('submits no batch when an explosion destroys no block', () => {
