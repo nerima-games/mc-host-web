@@ -1,0 +1,278 @@
+[
+  {
+    "count": 1,
+    "file": "apps/render-preview/preview.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "(await (await fetch(fixtureUrl)).json()) as TerrainFixture"
+  },
+  {
+    "count": 1,
+    "file": "apps/render-preview/preview.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "({ position: { x: pose.x, y: pose.y, z: pose.z }, rotation: { x: pose.pitch, y: pose.yaw, z: 0, order: 'YXZ' }, sourceCapturedAtSecs: 0, }) as unknown"
+  },
+  {
+    "count": 1,
+    "file": "apps/render-preview/preview.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "({ position: { x: pose.x, y: pose.y, z: pose.z }, rotation: { x: pose.pitch, y: pose.yaw, z: 0, order: 'YXZ' }, sourceCapturedAtSecs: 0, }) as unknown as MirroredCameraState"
+  },
+  {
+    "count": 1,
+    "file": "apps/render-preview/preview.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "quad as FixtureQuad"
+  },
+  {
+    "count": 1,
+    "file": "apps/shader-probe/probe.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "system.mesh as unknown"
+  },
+  {
+    "count": 1,
+    "file": "apps/shader-probe/probe.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "system.mesh as unknown as THREE.Object3D"
+  },
+  {
+    "count": 1,
+    "file": "apps/shader-probe/probe.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "{ position: { x: 0, y: 8, z: 8 }, rotation: { x: 0, y: 0, z: 0, order: 'YXZ' }, sourceCapturedAtSecs: 0, } as unknown"
+  },
+  {
+    "count": 1,
+    "file": "apps/shader-probe/probe.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "{ position: { x: 0, y: 8, z: 8 }, rotation: { x: 0, y: 0, z: 0, order: 'YXZ' }, sourceCapturedAtSecs: 0, } as unknown as MirroredCameraState"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-achievements.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "stage as GoalStageId"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-debug-target.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "{ blockId: observation.block, blockPosition: observation.position, elapsedSecs: 0, requiredSecs: durationSecs, completed: false, } as unknown"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-debug-target.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "{ blockId: observation.block, blockPosition: observation.position, elapsedSecs: 0, requiredSecs: durationSecs, completed: false, } as unknown as Parameters<typeof miningView>[0]"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-input.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "Object.fromEntries(TOUCH_CONTROL_ACTIONS.map((action) => { const target = gameShell.querySelector<HTMLElement>(`[data-touch-action=\"${action}\"]`) if (target === null) throw new Error(`Missing touch control: ${action}`) return [action, target] })) as Record<TouchControlAction, HTMLElement>"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-title-screens.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "event.target as Node | null"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-workstations.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "event.target as Node"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-workstations.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "slot as EquipmentSlotId"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-world.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "roster as Parameters<typeof targetWorld.entities.restore>[0]"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/inspect-saved-session.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "envelope as SaveEnvelope"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/goal-panel.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "(message(goal.textKey, language) ?? goal.textKey) as UiMessageText"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/goal-panel.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "SCREEN_STRINGS as Record<string, Readonly<Record<UiLanguage, string>> | undefined>"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/goal-panel.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "hint as UiMessageText"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/goal-panel.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "text as UiMessageText"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/main.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/main.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "event as KeyboardEvent"
+  },
+  {
+    "count": 2,
+    "file": "apps/web/main.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "import.meta as ImportMeta & { readonly hot?: { readonly dispose: (handler: () => void) => void } }"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/main.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "performance as Performance & { readonly memory?: { readonly usedJSHeapSize: number } }"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/qa-read-only.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "READ_ONLY_QA as readonly string[]"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/stacked-shield-migration.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "value as Stored"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/tick/hit-feedback.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "renderer.particlePool as ParticlePool"
+  },
+  {
+    "count": 4,
+    "file": "apps/web/tick/post-frame-gameplay.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "event.dimension as Dimension"
+  },
+  {
+    "count": 4,
+    "file": "apps/web/tick/post-frame-gameplay.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "transition.dimension as Dimension"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/title-menu.ts",
+    "ruleId": "type-safety-as-assertion-ts",
+    "text": "import.meta as ImportMeta & { readonly env: { readonly DEV: boolean } }"
+  },
+  {
+    "count": 1,
+    "file": "apps/shader-probe/probe.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "geometry.attributes['position']!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[a + ALPHA]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[a + channel]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[a + channel]! * alphaA + data[b + channel]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[a + channel]! * alphaA + data[b + channel]! * alphaB + data[c + channel]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[a + channel]! * alphaA + data[b + channel]! * alphaB + data[c + channel]! * alphaC + data[d + channel]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[b + ALPHA]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[c + ALPHA]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "data[d + ALPHA]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/atlas-mipmaps.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "levels.at(-1)!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/entrypoints/host-graphics-quality.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "nowSecs - recentSecs[0]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/hopper-intake.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "incoming(1)!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/inventory-interaction.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "candidates[candidateIndex]!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/qa-world-observation.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "Result.getOrThrow(blockTypeOfId(BlockId(id)))!"
+  },
+  {
+    "count": 1,
+    "file": "apps/web/qa-world-observation.ts",
+    "ruleId": "type-safety-non-null-ts",
+    "text": "chunk.blocks[blockIndex(lx, y, lz)]!"
+  }
+]

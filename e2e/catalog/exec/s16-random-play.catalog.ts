@@ -1,6 +1,8 @@
 import { expect, type Page } from '@playwright/test'
 
+import { countItems, s16StorageViolations } from './s16-storage-equivalence'
 import { test } from '../cases/measured'
+import { installMonitor, type Monitor, type MonitorWindow } from './frame-monitor'
 import { random } from './random'
 import { observe } from '../../drivers/observe'
 import { callQa } from '../../helpers/qa'
@@ -13,9 +15,8 @@ import { waitForWorld } from './sky-scene'
  * after every operation (no item appears that was not mined, crafted or dropped
  * by a mob, and no carried item vanishes without an operation that can consume
  * it), plus a save and reload comparison of a non-empty inventory at a fixed
- * interval. The vitals are read before the loaded game moves on, since a mob can
- * hit the player at once; everything else once the world is on screen, so a
- * change shortly after loading is seen too. The comparison covers pose, vitals,
+ * interval. Vitals and items are read before the loaded game moves on, since a mob can
+ * hit the player at once; items are also read once the world is on screen. The comparison covers pose, vitals,
  * carried and stored items, and the top block of the few columns `world.terrain`
  * reads; no QA operation reads other blocks, so a lost edit elsewhere is not
  * detected. The seed of the operation sequence is `S16_SEED`, so a failing run
@@ -25,6 +26,7 @@ import { waitForWorld } from './sky-scene'
 const DURATION_MS = Number(process.env['S16_DURATION_MS'] ?? String(3 * 60_000))
 const SEED = Number(process.env['S16_SEED'] ?? '1')
 const RELOAD_EVERY_MS = Math.min(DURATION_MS / 2, 10 * 60_000)
+const GATHER_BUDGET_MS = 3 * 60_000
 
 if (!Number.isInteger(DURATION_MS) || DURATION_MS <= 0 || !Number.isInteger(SEED)) {
   throw new Error('S16_DURATION_MS must be a positive integer and S16_SEED an integer')
@@ -54,27 +56,6 @@ const columnsOf = async (page: Page): Promise<string[]> =>
 
 /** A column in an unloaded chunk reads as empty and says nothing about what was saved. */
 const unloaded = (column: string): boolean => column.endsWith(':-1:0')
-
-type Monitor = {
-  frames: number
-  samples: number
-  violations: string[]
-  /** The first reading of the loaded game, and how many frames the game had run before it. */
-  first?: { readonly gameFrames: number; readonly snapshot: unknown }
-}
-type MonitorWindow = Window & { __s16?: Monitor }
-
-/** Item totals over every `{ item, count }` record reachable from `value`. */
-const countItems = (value: unknown, totals: Map<string, number>): Map<string, number> => {
-  if (typeof value !== 'object' || value === null) return totals
-  const record = value as { item?: unknown; count?: unknown }
-  if (typeof record.item === 'string' && typeof record.count === 'number') {
-    totals.set(record.item, (totals.get(record.item) ?? 0) + record.count)
-    return totals
-  }
-  for (const child of Object.values(value)) countItems(child, totals)
-  return totals
-}
 
 const held = (snapshot: Snapshot): Map<string, number> =>
   countItems([snapshot.inventory.slots, snapshot.inventory.equipment, snapshot.containerStorage, snapshot.entities.map(
@@ -117,40 +98,6 @@ const whereabouts = ({ pose, entities }: Snapshot): string => {
   return `player at ${at(pose.feetPosition)}; on the ground: ${lying.join('; ') || 'nothing'}`
 }
 
-/** Samples the read-only snapshot once per animation frame, one read in flight at a time. */
-const installMonitor = (): void => {
-  const monitor: Monitor = { frames: 0, samples: 0, violations: [] }
-  ;(window as MonitorWindow).__s16 = monitor
-  let reading = false
-  const tick = (): void => {
-    monitor.frames += 1
-    const transport = window.__NERIMA_GAMES_QA__
-    if (transport !== undefined && !reading) {
-      reading = true
-      const gameFrames = Number(document.body.dataset['frames'] ?? 0)
-      transport.dispatch('gameplay', 'snapshot', null).then((result) => {
-        if (result._tag === 'Failure') {
-          monitor.violations.push(`snapshot failed: ${JSON.stringify(result.error)}`)
-          return
-        }
-        monitor.samples += 1
-        monitor.first ??= { gameFrames, snapshot: result.value }
-        const { pose } = result.value as { pose: { feetPosition: Record<string, number>; yawRadians: number; pitchRadians: number } }
-        const values = [pose.feetPosition['x'], pose.feetPosition['y'], pose.feetPosition['z'], pose.yawRadians, pose.pitchRadians]
-        if (!values.every((value) => Number.isFinite(value)) && monitor.violations.length < 20) {
-          monitor.violations.push(`non-finite pose: ${String(values)}`)
-        }
-      }).catch((error: unknown) => {
-        monitor.violations.push(`snapshot threw: ${String(error)}`)
-      }).finally(() => {
-        reading = false
-      })
-    }
-    requestAnimationFrame(tick)
-  }
-  requestAnimationFrame(tick)
-}
-
 /**
  * Returns the page to a state that accepts game input: alive, no screen, pointer
  * locked. Reports whether the player had to respawn.
@@ -181,19 +128,36 @@ const resume = async (page: Page): Promise<boolean> => {
  * held for as long as that takes: digging by hand under water is several times
  * slower than on land.
  */
-const gather = async (page: Page): Promise<boolean> => {
-  const holding = async (): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (await holding()) return true
-    await resume(page)
-    // Down by more than a right angle from any pitch: the view ends at the floor.
-    await page.mouse.move(640, 0, { steps: 8 })
-    await page.mouse.move(640, 720, { steps: 8 })
-    await page.mouse.down()
-    for (let held = 0; held < 30 && !(await holding()); held += 1) await page.waitForTimeout(1_000)
-    await page.mouse.up()
+type GatherBudget = { remainingMs: number }
+
+const gather = async (page: Page, budget: GatherBudget): Promise<boolean> => {
+  const startedAt = Date.now()
+  const deadline = startedAt + budget.remainingMs
+  try {
+    const holding = async (): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
+    while (Date.now() < deadline) {
+      const hasItem = await holding()
+      if (Date.now() >= deadline) return false
+      if (hasItem) return true
+      await resume(page)
+      if (Date.now() >= deadline) return false
+      // Down by more than a right angle from any pitch: the view ends at the floor.
+      await page.mouse.move(640, 0, { steps: 8 })
+      if (Date.now() >= deadline) return false
+      await page.mouse.move(640, 720, { steps: 8 })
+      if (Date.now() >= deadline) return false
+      await page.mouse.down()
+      for (let held = 0; held < 30 && Date.now() < deadline; held += 1) {
+        const hasItemWhileDigging = await holding()
+        if (Date.now() >= deadline || hasItemWhileDigging) break
+        await page.waitForTimeout(1_000)
+      }
+      await page.mouse.up()
+    }
+    return false
+  } finally {
+    budget.remainingMs = Math.max(0, budget.remainingMs - (Date.now() - startedAt))
   }
-  return holding()
 }
 
 type Operation = { readonly name: string; readonly mines: boolean; readonly consumes: number; readonly run: (page: Page, next: () => number) => Promise<void> }
@@ -294,6 +258,7 @@ const OPERATIONS: ReadonlyArray<Operation> = [
 
 test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalog:t4/R-02' }, async ({ page }, testInfo) => {
   test.setTimeout(DURATION_MS + 5 * 60_000)
+  const gatherBudget: GatherBudget = { remainingMs: GATHER_BUDGET_MS }
   const violations: string[] = []
   const operationsRun: Record<string, number> = {}
   // Names what was being done, so a failure can be traced to an operation.
@@ -307,21 +272,40 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
 
   let frames = 0
   let samples = 0
+  let drawnFrames = 0
+  let skippedFrames = 0
+  let pausedFrames = 0
+  let pending = 0
+  let failed = 0
+  let missed: Monitor['missed'] = { booting: 0, reading: 0, repeated: 0 }
   const collect = async (): Promise<void> => {
     const monitor = await page.evaluate(() => {
       const current = (window as MonitorWindow).__s16
       if (current === undefined) throw new Error('the frame monitor is not installed')
-      return { frames: current.frames, samples: current.samples, violations: current.violations.splice(0) }
+      return { frames: current.frames, samples: current.samples, missed: current.missed, drawnFrames: current.drawnFrames, skippedFrames: current.skippedFrames, pausedFrames: current.pausedFrames, pending: current.pending, failed: current.failed, violations: current.violations.splice(0) }
     })
     violations.push(...monitor.violations)
     frames = monitor.frames
     samples = monitor.samples
+    missed = monitor.missed
+    drawnFrames = monitor.drawnFrames
+    skippedFrames = monitor.skippedFrames
+    pausedFrames = monitor.pausedFrames
+    pending = monitor.pending
+    failed = monitor.failed
   }
   let totalFrames = 0
   let totalSamples = 0
+  let totalDrawnFrames = 0
+  let totalSkippedFrames = 0
+  let totalPausedFrames = 0
+  let totalPending = 0
+  let totalFailed = 0
+  const totalMissed = { booting: 0, reading: 0, repeated: 0 }
   let heldReloads = 0
   let emptyReloads = 0
   let uneditedReloads = 0
+  const initialInventories: unknown[] = []
   let generated: string[] = []
   let canGather = false
 
@@ -330,7 +314,9 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     doing = 'save and reload'
     await resume(page)
     // Comparing two empty inventories would show nothing about saving.
-    if (canGather) await gather(page)
+    if (canGather && carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size === 0) {
+      canGather = await gather(page, gatherBudget)
+    }
     await page.waitForTimeout(2_000)
     // Paused, so nothing moves on between the flush and the reading it is compared with.
     await page.keyboard.press('Escape')
@@ -346,11 +332,20 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     await collect()
     totalFrames += frames
     totalSamples += samples
+    totalDrawnFrames += drawnFrames
+    totalSkippedFrames += skippedFrames
+    totalPausedFrames += pausedFrames
+    totalPending += pending
+    totalFailed += failed
+    totalMissed.booting += missed.booting
+    totalMissed.reading += missed.reading
+    totalMissed.repeated += missed.repeated
     await page.reload()
     await waitForWorld(page)
     const first = await page.evaluate(() => (window as MonitorWindow).__s16?.first)
     if (first === undefined) throw new Error('the frame monitor took no sample of the loaded game')
     const loaded = first.snapshot as Snapshot
+    initialInventories.push({ inventory: loaded.inventory, containerStorage: loaded.containerStorage })
     const restored = await observe<Snapshot>(page, 'gameplay.snapshot')
     const restoredColumns = await columnsOf(page)
     if (savedColumns.some((column, index) => !unloaded(column) && restoredColumns[index] !== column)) {
@@ -369,9 +364,8 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     const height = (saved.fall.grounded ? restored : loaded).pose.feetPosition.y
     const fall = Math.abs(height - saved.pose.feetPosition.y)
     if (fall > 0.5) violations.push(`reload moved the player ${fall.toFixed(2)} blocks vertically (${since})`)
-    const state = ({ inventory, containerStorage }: Snapshot) => JSON.stringify([inventory.slots, inventory.equipment, containerStorage])
-    if (state(restored) !== state(saved)) violations.push(`reload changed the inventory or containers: ${state(saved)} -> ${state(restored)} (${since})`)
-    return (await resume(page)) ? observe<Snapshot>(page, 'gameplay.snapshot') : restored
+    violations.push(...s16StorageViolations(saved, loaded, restored, since))
+    return (await resume(page)) ? observe<Snapshot>(page, "gameplay.snapshot") : restored
   }
 
   const next = random(SEED)
@@ -380,7 +374,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   generated = await columnsOf(page)
   // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
   doing = 'gathering'
-  canGather = await gather(page)
+  canGather = await gather(page, gatherBudget)
   const endsAt = Date.now() + DURATION_MS
   let reloadAt = Date.now() + RELOAD_EVERY_MS
   let step = 0
@@ -426,7 +420,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
 
   await testInfo.attach('s16-run', {
     contentType: 'application/json',
-    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, violations }),
+    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, drawnFrames: totalDrawnFrames, skippedFrames: totalSkippedFrames, pausedFrames: totalPausedFrames, pending: totalPending, failed: totalFailed, missed: totalMissed, initialInventories, violations }),
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)

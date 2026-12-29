@@ -251,16 +251,16 @@ test('holding the bound Sprint key increases movement speed over walking alone',
   expect(ratio).toBeLessThan(1.34)
 })
 
-test('walks, sprints and sneaks at the reference speeds', { tag: CATALOG_TAGS }, async ({ page }) => {
-  await startGameSession(page)
-  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
-  await page.locator('#game-canvas').click()
+for (const gait of ['walk', 'sprint', 'sneak'] as const) {
+  test(`${gait} at the reference speed`, { tag: CATALOG_TAGS }, async ({ page }) => {
+    await startGameSession(page)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await page.locator('#game-canvas').click()
 
-  for (const gait of ['walk', 'sprint', 'sneak'] as const) {
     const { speed } = await holdForwardForSimulatedSpan(page, gait)
     expect(Math.abs(speed - REFERENCE_SPEEDS[gait]), `${gait} speed ${String(speed)}`).toBeLessThanOrEqual(SPEED_TOLERANCE)
-  }
-})
+  })
+}
 
 test('holding the bound Sneak key slows the player and keeps them on a ledge', { tag: CATALOG_TAGS.concat('@ledger:survival/movement') }, async ({ page }) => {
   await startGameSession(page)

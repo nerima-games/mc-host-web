@@ -1,10 +1,12 @@
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
 import { WorldId } from '@nerima-games/mx-multiplayer'
+import { canSprintAtHungerPoints } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Option, Ref, Result } from 'effect'
 
 import type { InputAction } from '@nerima-games/mc-render'
 import type { Vitals } from '@nerima-games/mc-sim'
 import type { H5aMovementContext, H5aMovementFrameInput, H5aMovementResult } from './h5a-context'
+import type { DroppedStack } from '../dropped-item-lifetime'
 import { hasJoinedAtBoot } from '../entrypoints/host-multiplayer'
 import { applyMovementAbilities } from './basic-controls'
 import { moveSwimmer } from '../swimming-collision'
@@ -106,8 +108,11 @@ export const runTickPlayerMovement = (
   // Vanilla only sprints moving forward — not backward, not strafe-only —
   // which is the same gate mc-physics's own (unused-by-mc-sim)
   // applyMovementInput encodes for `input.sprint && forward > 0`.
-  const sprinting = mountedVehicle === undefined && !context.state.swimmingState.get().active
-    && movementForward > 0 && frame.held('sprint') > 0 && !abilities.sneaking
+  const hasSprintHunger = context.isCreativeMode || Result.getOrThrow(canSprintAtHungerPoints((yield* context.world.vitals.snapshot.pipe(Effect.orDie)).hungerPoints))
+  const wantsSprint = mountedVehicle === undefined && !context.state.swimmingState.get().active
+    && movementForward > 0 && frame.held('sprint') > 0 && !abilities.sneaking && !dead
+  context.observeSprintDenied(wantsSprint && !hasSprintHunger)
+  const sprinting = wantsSprint && hasSprintHunger
   Effect.runSync(
     Ref.set(context.simState.physicsConfig, dead || mountedVehicle !== undefined || context.state.swimmingState.get().active
       ? Option.none()
@@ -117,6 +122,11 @@ export const runTickPlayerMovement = (
             * Effect.runSync(context.getPlayerMovementSpeedMultiplier(context.gameplayState)),
         })),
   )
+  // The interaction stage adds a pearl's flight to where physics leaves the player, and the flight was
+  // measured from here. A step in between would end inside the wall or floor the pearl hit.
+  if ((yield* Ref.get(context.gameplayState.pendingPearlThrows)).length > 0) {
+    yield* Ref.set(context.simState.physicsConfig, Option.none())
+  }
   const timeOfDay = yield* context.time.timeOfDay
   yield* Ref.set(context.gameplayState.timeOfDay, timeOfDay)
   const weatherBeforeFrame = Effect.runSync(context.weather.snapshot)
@@ -197,7 +207,7 @@ export const runTickPlayerMovement = (
     Effect.runSync(multiplayer.host.transitionConnection({ _tag: 'PeerClosed' }))
     context.state.multiplayerClosed.set(true)
     context.canvas.setAttribute('data-multiplayer-connection', 'closed')
-    context.multiplayerStatus.textContent = 'Multiplayer connection closed.'
+    context.multiplayerStatus.textContent = multiplayer.transport.limitReason() ?? 'Multiplayer connection closed.'
     context.multiplayerStatus.hidden = false
   }
 
@@ -268,8 +278,8 @@ export const runTickPlayerMovement = (
   // render:chunk-sync cannot fail the frame, so mc-render queues meshing
   // faults on the attachment; they leave the tick here as a typed failure.
   yield* context.drainChunkRenderFaults()
-  // Inside `runFrame` only stages change the vitals owner: the survival-hunger stage and the
-  // entities stage (hostile contact, explosions). A death there has no other handler.
+  // Inside `runFrame` the survival-hunger, entities, and ender-dragon stages can change vitals.
+  // A death there has no other handler.
   if (multiplayer === undefined) {
     if (vitalsBeforeFrame.healthPoints > 0 && vitalsAfterFrame.healthPoints <= 0) context.handleLocalPlayerDeath()
     if (vitalsChangedByHunger(vitalsBeforeFrame, vitalsAfterFrame)) {
@@ -278,16 +288,21 @@ export const runTickPlayerMovement = (
   }
 
   const activeEntities = Effect.runSync(context.world.entities.entities)
-  const droppedEntitiesById = new Map(
-    activeEntities
-      .filter((entity) => context.isDroppedItemBehaviour(entity.behaviour))
-      .map((entity) => [String(entity.id), entity]),
-  )
+  const droppedEntitiesById = new Map<string, typeof activeEntities[number]>()
+  const droppedStacks: Array<DroppedStack> = []
+  for (const entity of activeEntities) {
+    if (!context.isDroppedItemBehaviour(entity.behaviour)) continue
+    const entityId = String(entity.id)
+    droppedEntitiesById.set(entityId, entity)
+    droppedStacks.push({ entityId, item: entity.behaviour.item, count: entity.behaviour.count })
+  }
   if (multiplayer === undefined) {
+    const hasNewItem = [...droppedEntitiesById.keys()].some((entityId) =>
+      context.droppedItemLifetime.elapsed(context.currentChunkContext().dimension, entityId) === 0)
     const expiredDroppedItemIds = context.droppedItemLifetime.advance(
       context.currentChunkContext().dimension,
       deltaSecs,
-      [...droppedEntitiesById.keys()],
+      droppedStacks,
     )
     for (const entityId of expiredDroppedItemIds) {
       const entity = droppedEntitiesById.get(entityId)
@@ -295,7 +310,7 @@ export const runTickPlayerMovement = (
       Effect.runSync(context.world.entities.despawn(entity.id))
       context.droppedItemMetadata.delete(context.droppedItemMetadataKey(context.currentChunkContext().dimension, entityId))
     }
-    if (expiredDroppedItemIds.length > 0) context.markSessionDirty()
+    if (hasNewItem || expiredDroppedItemIds.length > 0) context.markSessionDirty()
   }
 
   return {

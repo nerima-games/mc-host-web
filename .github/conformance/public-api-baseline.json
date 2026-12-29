@@ -207,13 +207,13 @@
     "count": 2,
     "file": "apps/web/multiplayer-client.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(clientContext.multiplayer.host.enqueueOutbound({ ...command, commandId, player: clientContext.multiplayer.query.player, world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)), expectedRevision: multiplayerRevision, } as NetworkMessage))"
+    "text": "Effect.runSync(clientContext.multiplayer.host.enqueueOutbound({ ...command, commandId, player: clientContext.multiplayer.query.player, world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)), expectedRevision: multiplayerRevision, }))"
   },
   {
     "count": 1,
     "file": "apps/web/multiplayer-client.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(clientContext.multiplayer.host.enqueueOutbound({ ...command, commandId: commandIdFor('entity', nextEntityCommand), player: clientContext.multiplayer.query.player, world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)), expectedRevision: multiplayerRevision, } as NetworkMessage))"
+    "text": "Effect.runSync(clientContext.multiplayer.host.enqueueOutbound({ ...command, commandId: commandIdFor('entity', nextEntityCommand), player: clientContext.multiplayer.query.player, world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)), expectedRevision: multiplayerRevision, }))"
   },
   {
     "count": 3,
@@ -375,12 +375,6 @@
     "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runPromise(effect)"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Scope.make())"
   },
   {
@@ -420,7 +414,7 @@
     "text": "Effect.runSync(Effect.result(context.addInventoryItem(output.item, output.count)))"
   },
   {
-    "count": 4,
+    "count": 3,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.getInventorySnapshot())"
@@ -438,7 +432,7 @@
     "text": "Effect.runSync(context.inventoryService.snapshot)"
   },
   {
-    "count": 9,
+    "count": 6,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.inventoryStorageSnapshot)"
@@ -454,12 +448,6 @@
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Effect.result( context.removeInventoryAt(context.getSelectedHotbarIndex(), selected.item, 1), ))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(context.transferContainerItem({ direction: source.region === 'chest' ? 'ContainerToPlayer' : 'PlayerToContainer', containerId: activeChestId, playerSlot: source.region === 'player' ? source.slot : target.slot, containerSlot: source.region === 'chest' ? source.slot : target.slot, count: sourceStack.count, }))"
   },
   {
     "count": 1,
@@ -1887,12 +1875,6 @@
     "count": 1,
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(drainBowKnockbacks(gameplayState))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(drainItemUseResults(gameplayState))"
   },
   {
@@ -2001,12 +1983,6 @@
     "count": 1,
     "file": "apps/web/tick/post-frame-gameplay.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.entities.sweep((entity) => { if (entity.id !== knockback.id || entity.healthPoints <= 0) { return { transition: UNCHANGED, emit: undefined } } applied = true return { transition: changed({ feetPosition: knockback.direction._tag === 'Away' ? position( PositionAxis(entity.feetPosition.x + knockback.direction.x * 0.35), entity.feetPosition.y, PositionAxis(entity.feetPosition.z + knockback.direction.z * 0.35), ) : position( entity.feetPosition.x, PositionAxis(entity.feetPosition.y + 0.35), entity.feetPosition.z, ), healthPoints: entity.healthPoints, behaviour: entity.behaviour, }), emit: undefined, } }))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame-gameplay.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.add(item, 1))"
   },
   {
@@ -2079,7 +2055,7 @@
     "count": 1,
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync( requestBlockBreak( gameplayState, target.position, { ...miningLootContextForItem(miningItem), fortuneLevel: enchantedMiningItem === null ? EnchantmentLevel(0) : enchantmentLevel(enchantedMiningItem, 'fortune'), }, ), )"
+    "text": "Effect.runSync( requestBlockBreak( gameplayState, target.position, { ...miningLootContextForItem(miningItem), silkTouch: enchantedMiningItem !== null && enchantmentLevel(enchantedMiningItem, 'silk_touch') > EnchantmentLevel(0), fortuneLevel: enchantedMiningItem === null ? EnchantmentLevel(0) : enchantmentLevel(enchantedMiningItem, 'fortune'), }, ), )"
   },
   {
     "count": 1,
@@ -2184,28 +2160,10 @@
     "text": "Effect.runSync(playerApi.restore(poseBeforeFrame, dimensionBeforeFrame))"
   },
   {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.entities.despawn(entity.id))"
-  },
-  {
     "count": 2,
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.entities.entities)"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.entities.sweep((candidate) => ({ transition: candidate.id === entity.id && isDroppedItemBehaviour(candidate.behaviour) ? changed({ feetPosition: candidate.feetPosition, healthPoints: candidate.healthPoints, behaviour: { ...candidate.behaviour, count: StackCount(remaining) }, }) : UNCHANGED, emit: undefined, })))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.entities.sweep((entity) => ({ transition: entity.id === target.id ? changed({ feetPosition: position( PositionAxis(entity.feetPosition.x + impact.velocity.x / horizontalSpeed * impact.knockback), entity.feetPosition.y, PositionAxis(entity.feetPosition.z + impact.velocity.z / horizontalSpeed * impact.knockback), ), healthPoints: entity.healthPoints, behaviour: entity.behaviour, }) : UNCHANGED, emit: undefined, })))"
   },
   {
     "count": 1,
@@ -2223,25 +2181,7 @@
     "count": 1,
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.inventory.containerStorageSnapshot)"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.inventory.drainContainer(id))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.removeAt(arrowSlotIndex, 'arrow', 1))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.inventory.restoreStorage({ ...storage, inventory: { slots }, inventoryDurability: durability, }))"
   },
   {
     "count": 2,
@@ -2250,7 +2190,7 @@
     "text": "Effect.runSync(world.inventory.snapshot)"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.storageSnapshot)"
@@ -2260,12 +2200,6 @@
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(resolveBowHits(entityManager, [{ id: target.id, damage: impact.damage }]))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(spawnDroppedItems( entityManager, drained.items.map((stack, index) => ({ ...stack, at, ...(slotMetadata[index]?.customName === undefined && slotMetadata[index]?.enchantedItem === undefined ? {} : { eligibleFromFrame: ticksTotal + 1 }), })), ))"
   },
   {
     "count": 1,

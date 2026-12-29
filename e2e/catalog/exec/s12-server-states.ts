@@ -105,6 +105,7 @@ export const SERVER_STATES: Readonly<Record<string, ServerState>> = {
     blocks: [block('brewing_stand')],
     brewingStands: [{ at: NEAR, state: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: 0, brewProgressSecs: 0 } }],
   },
+  DrinkPotionCommand: alice([['water_bottle']]),
   CraftingCommand: alice([['oak_log']]),
   AnvilCommand: alice([['stone']]),
   EnchantingCommand: alice([['iron_boots'], ['lapis_lazuli', 3]]),

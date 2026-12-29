@@ -45,7 +45,7 @@ import { lightningSequenceAt } from '../tick/weather-input'
 
 type TimeService = Effect.Success<ReturnType<typeof makeTimeService>>
 
-const MAX_CHUNK_UPDATES_PER_FRAME = 4
+export const MAX_CHUNK_UPDATES_PER_FRAME = 4
 
 export type HostLevelOfDetail = {
   /** The player's chosen distance, or `undefined` when it is automatic. */
@@ -120,6 +120,17 @@ export const downloadBlob = (blob: Blob, filename: string): void => {
     // Revoking in the click's own task can cancel the download it started.
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
   }
+}
+
+/** F1 hides and restores the HUD; the stylesheet decides what counts as HUD. */
+export const installHostHudToggle = (canvas: HTMLCanvasElement): (() => void) => {
+  const handleHudKey = (event: KeyboardEvent): void => {
+    if (event.code !== 'F1' || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    event.preventDefault()
+    document.body.toggleAttribute('data-hud-hidden')
+  }
+  canvas.addEventListener('keydown', handleHudKey)
+  return () => canvas.removeEventListener('keydown', handleHudKey)
 }
 
 export const installHostScreenshots = (canvas: HTMLCanvasElement): HostScreenshots => {

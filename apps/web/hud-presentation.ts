@@ -3,8 +3,10 @@ import { STATUS_EFFECT_DEFINITIONS, type StatusEffectName } from '@nerima-games/
 import { Result, Schema } from 'effect'
 
 import type { DeathScreenFields } from './death-summary'
+import type { SessionState } from './session-persistence'
 
 type HostHudPresentationInput = {
+  readonly dimension: SessionState['dimension']
   readonly time: { readonly ticks: number; readonly dayLengthTicks: number }
   readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
   readonly effects: ReadonlyArray<{ readonly type: StatusEffectName; readonly remainingSecs: number }>
@@ -35,7 +37,7 @@ export const hostHudPresentation = (input: HostHudPresentationInput): HudPresent
   const dead = input.vitals.healthPoints <= 0
   const snapshot = (deathCause: string | undefined): unknown => ({
     ...(dead ? input.death : {}),
-    time: { ticks: mxUiTicks(input.time), dayLengthTicks: input.time.dayLengthTicks },
+    ...(input.dimension === 'end' ? {} : { time: { ticks: mxUiTicks(input.time), dayLengthTicks: input.time.dayLengthTicks } }),
     position: { xCoordinate: input.feetPosition.x, yCoordinate: input.feetPosition.y, zCoordinate: input.feetPosition.z },
     statusEffects: input.effects
       .filter((effect) => effect.remainingSecs > 0)

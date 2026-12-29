@@ -9,9 +9,12 @@ import { callQa, callQaWithFrames } from './helpers/qa'
 import { clearDatabase, DATABASE_NAME } from './helpers/database'
 import { SESSION_SAVE_INCOMPATIBLE_MESSAGE, SESSION_SAVE_STORAGE_FAILURE_MESSAGE } from '../apps/web/session-save-coordinator'
 import { SESSION_CHECKPOINT_OPENED_MESSAGE, SESSION_FUTURE_VERSION_MESSAGE } from '../apps/web/session-restoration'
-import { withoutNaturalMobs } from './helpers/entities'
+import { untilStill, withoutNaturalMobs } from './helpers/entities'
 import { autoStartSessions, startGameSession } from './helpers/session'
+import { walkTo } from './drivers/navigate'
+import { lockPointer } from './drivers/input'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
+import { askToDeleteWorld, openWorldList, playWorld, worldRow } from './helpers/title'
 
 const CATALOG_TAGS = catalogTags('persistence')
 
@@ -27,6 +30,7 @@ type Pose = {
   readonly yawRadians: number
   readonly pitchRadians: number
 }
+
 type InventorySlot = null | {
   readonly item?: string
   readonly itemId?: string
@@ -162,7 +166,7 @@ const testMadeEntities = (
 
 const SAVE_STORE_NAME = 'saves'
 // One above the session format this build writes (SESSION_FORMAT_VERSION).
-const NEWER_SESSION_FORMAT_VERSION = 24
+const NEWER_SESSION_FORMAT_VERSION = 25
 
 const sessionHeadKey = (sessionId: string): string =>
   `mc-compose/session/${encodeURIComponent(sessionId)}/head`
@@ -262,9 +266,13 @@ const leaveGame = async (page: Page): Promise<void> => {
 // Every readwrite transaction throws while armed. The fault stays armed until
 // the test disarms it, so an autosave that takes the fault first does not let
 // the Save and Quit under test through.
-const installStorageWriteFault = async (page: Page): Promise<void> => {
-  await page.addInitScript(() => {
-    const faultState = { armed: false }
+const installStorageWriteFault = async (page: Page, armedOnFirstLoad: boolean | 'until-recovered' = false): Promise<void> => {
+  await page.addInitScript((armFirst) => {
+    const first = armFirst === 'until-recovered'
+      ? sessionStorage.getItem('journal-url-test-recovered') !== 'yes'
+      : armFirst && sessionStorage.getItem('journal-fault-installed') === null
+    if (first && armFirst === true) sessionStorage.setItem('journal-fault-installed', 'true')
+    const faultState = { armed: first }
     const originalTransaction = IDBDatabase.prototype.transaction
     const transactionWithFault = function (
       this: IDBDatabase,
@@ -279,7 +287,7 @@ const installStorageWriteFault = async (page: Page): Promise<void> => {
     ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault = (armed) => {
       faultState.armed = armed
     }
-  })
+  }, armedOnFirstLoad)
 }
 
 const setStorageWriteFault = (page: Page, armed: boolean): Promise<void> =>
@@ -293,28 +301,148 @@ const openPauseMenu = async (page: Page): Promise<void> => {
   await expect(page.getByTestId('save-quit-button')).toBeVisible()
 }
 
+test('lists a journal-only world and does not restore it after deletion', { tag: CATALOG_TAGS }, async ({ page }) => {
+  const sessionId = 'journal-only'
+  const key = `tsumiki-lands:unload-journal:${sessionId}`
+  await clearDatabase(page)
+  await installStorageWriteFault(page, true)
+  await startGameSession(page, sessionId)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await callQa(page, 'gameplay.seedCraftingLog')
+  expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toBeUndefined()
+  await page.goto('/@vite/client')
+  const journal = await page.evaluate((keyName) => localStorage.getItem(keyName), key)
+  expect(journal).not.toBeNull()
+
+  await page.goto('/')
+  await openWorldList(page)
+  const row = worldRow(page, sessionId)
+  await expect(row).toHaveCount(1)
+  await playWorld(row)
+  await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect.poll(async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  await page.goto('/')
+  await openWorldList(page)
+  await page.evaluate(({ keyName, value }) => { if (value !== null) localStorage.setItem(keyName, value) }, { keyName: key, value: journal })
+  await askToDeleteWorld(worldRow(page, sessionId))
+  await page.getByTestId('input-S03-confirm-name').fill(sessionId)
+  await page.getByTestId('btn-S03-confirm-delete').click()
+  await expect(worldRow(page, sessionId)).toHaveCount(0)
+  expect(await page.evaluate((keyName) => localStorage.getItem(keyName), key)).toBeNull()
+  await page.reload()
+  await openWorldList(page)
+  await expect(worldRow(page, sessionId)).toHaveCount(0)
+})
+
 test('keeps the creation URL until the first save of a new world succeeds', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
   const creationUrl = '/?session=unsaved-e2e&create=1&name=Unsaved&mode=survival&difficulty=normal&bonusChest=true'
   await clearDatabase(page)
-  await installStorageWriteFault(page)
-  await page.addInitScript(() => {
-    ;(globalThis as unknown as { setStorageWriteFault: (armed: boolean) => void }).setStorageWriteFault(true)
-  })
+  await installStorageWriteFault(page, 'until-recovered')
   await autoStartSessions(page)
   const body = page.locator('body')
 
   await page.goto(creationUrl)
   await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
-  await page.reload()
-  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
   await expect(page).toHaveURL(creationUrl)
+  await callQa(page, 'gameplay.seedCraftingLog')
+  expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  await page.reload()
+  await expect(page).toHaveURL('/?loadError=session-storage-failure')
+  await expect(body).toHaveAttribute('data-mc-compose-route', 'title')
+  expect(await page.evaluate(() => localStorage.getItem('tsumiki-lands:unload-journal:unsaved-e2e'))).not.toBeNull()
 
-  await setStorageWriteFault(page, false)
+  await page.evaluate(() => sessionStorage.setItem('journal-url-test-recovered', 'yes'))
+  await page.goto(creationUrl)
+  await expect(body).toHaveAttribute('data-mc-compose-boot', 'running')
+  await expect.poll(async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+
   await callQa(page, 'persistence.flush')
   await expect(page).toHaveURL('/?session=unsaved-e2e')
   expect(faults.pageErrors).toEqual([])
 })
+
+for (const existing of [false, true]) {
+  test(`recovers inventory after navigating away from ${existing ? 'a saved' : 'a new'} world with writes blocked`, { tag: CATALOG_TAGS }, async ({ page }) => {
+    const sessionId = existing ? 'journal-navigation-saved' : 'journal-navigation-new'
+    await clearDatabase(page)
+    await installStorageWriteFault(page, !existing)
+    await startGameSession(page, sessionId)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    if (existing) {
+      await callQa(page, 'persistence.flush')
+      await setStorageWriteFault(page, true)
+    }
+    const before = await readStoredRecord(page, sessionHeadKey(sessionId))
+    if (existing) expect(before).toBeDefined()
+    else expect(before).toBeUndefined()
+    await callQa(page, 'gameplay.seedCraftingLog')
+    expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+    expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
+    const route = new URL(page.url()).pathname + new URL(page.url()).search
+    await page.goto('/@vite/client')
+    expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
+    await page.goto(route)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await expect.poll(async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  })
+
+  test(`recovers inventory after reload with storage writes blocked in ${existing ? 'a saved' : 'a new'} world`, { tag: CATALOG_TAGS }, async ({ page }) => {
+    const sessionId = existing ? 'journal-saved' : 'journal-new'
+    await clearDatabase(page)
+    await installStorageWriteFault(page, !existing)
+    await startGameSession(page, sessionId)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    if (existing) {
+      await callQa(page, 'persistence.flush')
+      await setStorageWriteFault(page, true)
+    }
+    const before = await readStoredRecord(page, sessionHeadKey(sessionId))
+    if (existing) expect(before).toBeDefined()
+    else expect(before).toBeUndefined()
+    await callQa(page, 'gameplay.seedCraftingLog')
+    expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+    expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
+
+    await page.reload()
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await expect.poll(async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  })
+
+  test(`recovers inventory after leaving ${existing ? 'a saved' : 'a new'} world with writes blocked`, { tag: CATALOG_TAGS }, async ({ page, context, browserName }) => {
+    const sessionId = existing ? 'journal-close-saved' : 'journal-close-new'
+    await clearDatabase(page)
+    await installStorageWriteFault(page, !existing)
+    await startGameSession(page, sessionId)
+    await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    if (existing) {
+      await callQa(page, 'persistence.flush')
+      await setStorageWriteFault(page, true)
+    }
+    const before = await readStoredRecord(page, sessionHeadKey(sessionId))
+    if (existing) expect(before).toBeDefined()
+    else expect(before).toBeUndefined()
+    await callQa(page, 'gameplay.seedCraftingLog')
+    expect((await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+    expect(await readStoredRecord(page, sessionHeadKey(sessionId))).toEqual(before)
+    const route = new URL(page.url()).pathname + new URL(page.url()).search
+
+    let next: Page
+    if (browserName === 'webkit') {
+      await page.goto('/404.html')
+      next = page
+    } else {
+      await page.close({ runBeforeUnload: true })
+      next = await context.newPage()
+      await next.goto('/404.html')
+      await autoStartSessions(next)
+    }
+    expect(await readStoredRecord(next, sessionHeadKey(sessionId))).toEqual(before)
+    await next.goto(route)
+    await expect(next.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
+    await expect.poll(async () => (await snapshot(next)).inventory.slots.some((slot) => slot?.item === 'oak_log')).toBe(true)
+  })
+}
 
 test('restores a dynamic entity with stable identity and state', { tag: CATALOG_TAGS }, async ({ page }) => {
   const faults = watchForFaults(page)
@@ -379,6 +507,13 @@ test('retains death-drop custom name and enchantments through reload and pickup'
   expect(reloaded.entities.filter(({ kind }) => kind === 'dropped_item')).toHaveLength(1)
 
   await callQa(page, 'gameplay.respawn')
+  await lockPointer(page)
+  const dropped = reloaded.entities.find(({ kind }) => kind === 'dropped_item')!
+  expect(await walkTo(page, dropped.feetPosition, {
+    within: DROPPED_ITEM_PICKUP_RADIUS,
+    timeoutMs: 30_000,
+    until: async () => (await snapshot(page)).inventory.slots.some((slot) => slot?.item === 'diamond_pickaxe'),
+  })).toBe(true)
   await expect.poll(async () => {
     const current = await snapshot(page)
     return current.inventory.slots.findIndex((slot) => slot?.item === 'diamond_pickaxe')
@@ -450,6 +585,7 @@ test('isolates and restores entity rosters across dimensions and reload', { tag:
       retainedExistingIds: true,
       uniqueIds: true,
     })
+    await untilStill(page, async () => testMadeEntities(await snapshot(page)))
     const current = await snapshot(page)
     const newDrop = testMadeEntities(current).find(({ id }) => !existingEntityIds.includes(id))
     expect(newDrop?.kind).toBe('dropped_item')
@@ -692,6 +828,8 @@ test('debounces dirty gameplay into a durable save without an explicit flush', {
   const restored = await snapshot(page)
   expect(restored).toEqual({
     ...published,
+    // Frame totals are runtime telemetry and restart from zero on reload.
+    drawnFrames: expect.any(Number),
     // Autonomous entities resume immediately after boot, so compare their durable roster below.
     entities: restored.entities,
     renderedEntities: restored.renderedEntities,
@@ -733,7 +871,7 @@ test('isolates and restores edits while travelling overworld to nether and back'
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
-  await callQa(page, 'gameplay.setPose')
+  await callQa(page, 'gameplay.setPose', STONE_BLOCK_ID)
   expect(await callQa<unknown>(page, 'gameplay.breakTarget')).not.toBeNull()
   await expect.poll(async () => (await snapshot(page)).target.block).toBe(AIR_BLOCK_ID)
 
@@ -918,6 +1056,7 @@ test('keeps the world open with the storage message when Save and Quit cannot wr
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
   await waitForStoredRecord(page, sessionHeadKey(sessionId))
   await openPauseMenu(page)
+  await expect(page.locator('body')).toHaveAttribute('data-session-persistence', 'saved')
 
   // Armed and clicked in one evaluation, so no autosave fails in between. The
   // fault stays armed until this Save and Quit is seen failing, so an autosave

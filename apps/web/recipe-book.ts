@@ -24,5 +24,6 @@ export const recipeBookOf = (
     const list = (yield* recipeCraftableInInventory(recipe, inventory)) ? craftable : uncraftable
     list.push({ gridWidths, recipe })
   }
-  return { craftable, uncraftable }
+  const craftableItems = new Set(craftable.map(({ recipe }) => recipe.output.item))
+  return { craftable, uncraftable: uncraftable.filter(({ recipe }) => !craftableItems.has(recipe.output.item)) }
 })

@@ -1,5 +1,6 @@
 import { playAudioEvent, type AudioRuntime } from './audio-runtime'
 import { type MutableState } from './mutable-state'
+import type { SlotCommandChannel } from './slot-command-steps'
 import { browserClock } from './clock'
 import { Data, Effect, Option, Queue, Result, Schema, type Brand } from 'effect'
 import type { YieldableError } from 'effect/Cause'
@@ -51,6 +52,7 @@ import {
 } from '@nerima-games/mc-sim'
 import {
   BrewingCommand,
+  DrinkPotionCommand,
   brewingStateFromWire,
   CommandId,
   EntityId,
@@ -85,7 +87,7 @@ import {
   type MobBehaviour,
   type WeatherState,
 } from '@nerima-games/mx-gameplay'
-import { THROW_PICKUP_DELAY_TICKS } from './dropped-item-pickup'
+import { PICKUP_RETRY_TICKS } from './dropped-item-pickup'
 import { enchantedItemWithLevels, withEnchantments } from './enchanted-item-state'
 import type { GameplayCommitServices } from './host-modules'
 import { validateMultiplayerUrl } from './multiplayer-url'
@@ -139,6 +141,7 @@ export type RemotePlayer = {
   readonly world: WorldId
   readonly at: { readonly x: number; readonly y: number; readonly z: number }
   readonly facing: { readonly yawRadians: number; readonly pitchRadians: number }
+  readonly health?: number
 }
 
 export type MultiplayerRuntime = {
@@ -290,8 +293,8 @@ export type MultiplayerClientContext = {
     furnaceStatus: string
     authoritativeLightning: Readonly<{ sequence: number; at: Vec3; expiresAtSecs: number }> | undefined
     readonly multiplayerEntities: Map<string, AuthoritativeEntityState>
-    /** The drops the local player threw, with the first tick at which each may be picked up again. */
-    readonly thrownDrops: Map<string, number>
+    /** The drops whose pickup the server refused, with the first tick at which each may be asked for again. */
+    readonly pickupRetryTicks: Map<string, number>
     multiplayerInventorySelection: MultiplayerInventorySelection | null
     queuedPlayerDamages: QueuedPlayerDamage[]
     pendingCrafting: { readonly commandId: string; readonly acceptedRevision: number | null } | null
@@ -316,8 +319,8 @@ export type MultiplayerClientContext = {
     readonly ticksTotal: () => number
     readonly world: Pick<OwnerBackedWorld, 'inventory' | 'vitals'>
     readonly updatePlayerStorage: UpdatePlayerStorage
-    /** How many items the player's inventory slot holds, 0 when it is empty. */
-    readonly playerSlotCount: (slot: number) => number
+    /** The stack in the player's inventory slot, undefined when it is empty. */
+    readonly playerSlotStack: (slot: number) => Readonly<{ item: string; count: number }> | undefined
     readonly gameplayState: GameplayFrameState
     /** The gameplay owners' commit services; server deltas for owner state are committed through them. */
     readonly gameplayCommit: GameplayCommitServices
@@ -336,11 +339,14 @@ export type MultiplayerClientContext = {
     readonly resetSimState: (reset: boolean) => void
     readonly presentWeather: (state: WeatherState) => void
     readonly queueEndAudio: (cue: 'eyeThrow' | 'dragonHurt', position: Vec3) => void
+    readonly playEnchantCueAtPlayer: () => void
     readonly audio: Pick<AudioRuntime, 'play'>
     readonly endDragonPosition: () => MultiplayerPosition
     readonly craftingStaleRetryLimit: number
   }
   readonly callbacks: {
+    /** Runs when the pending inventory or facility command is accepted and applied, or rejected for good. */
+    readonly slotCommandSettled: (channel: SlotCommandChannel, accepted: boolean) => void
     readonly getInventoryInteraction: () => {
       readonly state: () => {
         readonly grid: {
@@ -562,12 +568,28 @@ const decodeNetworkVitals = (state: NetworkVitalsState) =>
     }
   }), invalidServerState('vitals'))
 
+const OLD_SHIELD_STACK_SIZE = 64
+
+/**
+ * A server on a kernel older than 0.23 stacks shields. Showing one per slot keeps
+ * the rest of its state usable; the server still holds the others.
+ */
+const unstackShield = <Stack extends Readonly<{ item: string; count: number }>>(stack: Stack): Stack =>
+  stack.item === 'shield' && Number.isInteger(stack.count) && stack.count > 1 && stack.count <= OLD_SHIELD_STACK_SIZE
+    ? { ...stack, count: 1 }
+    : stack
+
+const networkItemStack = (stack: Readonly<{ item: string; count: number }>) => {
+  const { item, count } = unstackShield(stack)
+  return itemStackFromUnknown(item, count)
+}
+
 /** The server's inventory over the local storage, validated as `restoreStorage` validates it. */
 const decodeNetworkInventory = (state: NetworkInventoryState, storage: PlayerStorage) =>
   Result.mapError(Result.gen(function* () {
     const slots: Array<ItemStack | undefined> = []
     for (const stack of state.slots) {
-      slots.push(stack === null ? undefined : yield* itemStackFromUnknown(stack.item, stack.count))
+      slots.push(stack === null ? undefined : yield* networkItemStack(stack))
     }
     const equipmentSlots = { ...storage.equipment.slots }
     if (state.equipment !== undefined) {
@@ -584,7 +606,7 @@ const decodeNetworkInventory = (state: NetworkInventoryState, storage: PlayerSto
     const validated = validatePlayerStorageSnapshot({
       inventory: { slots },
       inventoryDurability: slots.map((stack, index) => {
-        const durability = state.slots[index]?.durability ?? state.durability?.[index]
+        const durability = state.slots[index]?.durability ?? state.durability?.[index] ?? undefined
         if (durability !== undefined) return durability
         const previous = storage.inventory.slots[index]
         return previous?.item === stack?.item
@@ -643,9 +665,12 @@ const decodeNetworkContainer = (state: NetworkContainerState) =>
   Result.mapError(Result.gen(function* () {
     const slots: Array<ContainerSlot> = []
     for (const stack of state.slots) {
-      slots.push(stack === null
-        ? null
-        : { ...(yield* itemStackFromUnknown(stack.item, stack.count)), durability: stack.durability ?? null })
+      if (stack === null) {
+        slots.push(null)
+        continue
+      }
+      const held = yield* networkItemStack(stack)
+      slots.push({ ...held, durability: stack.durability ?? durabilityForItem(held.item) })
     }
     return { id: state.containerId, kind: state.kind, slots }
   }), invalidServerState('container'))
@@ -700,7 +725,12 @@ const decodeNetworkFurnace = (state: NetworkFurnaceState, known: FurnaceLocation
     const furnace: PersistedFurnaceState = {
       dimension: location.dimension,
       position: location.position,
-      state: yield* furnaceStateFromWire(state),
+      state: yield* furnaceStateFromWire({
+        ...state,
+        input: state.input === null ? null : unstackShield(state.input),
+        fuel: state.fuel === null ? null : unstackShield(state.fuel),
+        output: state.output === null ? null : unstackShield(state.output),
+      }),
     }
     return { furnaceId: state.furnaceId, furnace }
   }), invalidServerState('furnace'))
@@ -730,7 +760,7 @@ export type MultiplayerClientApi = Readonly<{
   sendVillagerTradeCommand: (villagerId: string, offerId: string) => boolean
   sendEntityCommand: (
     command: WithoutAuthority<Extract<NetworkMessage, {
-      readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand'
+      readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand'
     }>>,
   ) => void
   sendFacilityCommand: (
@@ -740,7 +770,7 @@ export type MultiplayerClientApi = Readonly<{
   drainPlayerDamageInbound: () => void
   requestCrafting: () => void
   drainCraftingInbound: () => void
-  requestBrewing: (action: BrewingAction) => Effect.Effect<boolean>
+  requestBrewing: (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number }) => Effect.Effect<boolean>
   requestAnvil: () => boolean
   drainAnvilInbound: () => void
   requestEnchanting: (offer: 0 | 1 | 2) => boolean
@@ -874,6 +904,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   let nextPlayerDamageCommand = 0
   let nextCraftingCommand = 0
   let nextBrewingCommand = 0
+  let pendingDrinkCommand: {
+    readonly commandId: CommandId
+    readonly slot: number
+    readonly item: string | undefined
+    readonly world: WorldId
+    readonly retries: number
+    readonly resyncRevision: number | null
+  } | null = null
   type BrewingTarget = {
     readonly world: WorldId
     readonly at: { readonly x: number; readonly y: number; readonly z: number }
@@ -885,6 +923,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }) | null = null
   // A stand opened while another command was in flight; its open is sent once that one settles.
   let deferredBrewingOpen: BrewingTarget | null = null
+  let deferredBrewingInsert: (BrewingTarget & { readonly action: Extract<BrewingAction, { readonly _tag: 'insert-bottle' | 'insert-fuel' | 'insert-ingredient' }>; readonly item: string | undefined }) | null = null
   // Set when a stand opened before the server described it; its first delta clears the loading status.
   let awaitingBrewingStand = false
   let reportedVersionMismatches = 0
@@ -901,17 +940,18 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     acceptedRevision: number | null
   } | null = null
   type RetryableEntityCommand = WithoutAuthority<Extract<NetworkMessage, {
-    readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'VehicleCommand'
+    readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'VehicleCommand'
   }>>
   let pendingEntityCommand: { readonly commandId: CommandId; readonly command: RetryableEntityCommand } | null = null
   let queuedEntityCommands: ReadonlyArray<RetryableEntityCommand> = []
   let pendingInventoryRetry: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action'] | null = null
   let pendingVillagerTradeCommand: CommandId | null = null
   let queuedHotbarSelection: number | null = null
-  type ItemThrow = { readonly slot: number; readonly request: DropRequest }
+  /** `item` is what the slot held when the player asked for the throw. */
+  type ItemThrow = { readonly slot: number; readonly item: string; readonly request: DropRequest }
   let queuedItemThrows: ReadonlyArray<ItemThrow> = []
+  /** The throw behind the latest inventory command, or null when that command was not a queued throw. */
   let sentItemThrow: ItemThrow | null = null
-  let acceptedThrowRevision: number | null = null
   let pendingPlayerDamage: {
     readonly commandId: string
     readonly acceptedRevision: number | null
@@ -1036,6 +1076,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     }
     const multiplayer = clientContext.multiplayer
     return Effect.flatMap(multiplayer.host.drainInbound, (messages) => Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })).pipe(
+      Effect.andThen(Effect.suspend(() => pumpBrewing()).pipe(Effect.catch((failure) => Effect.sync(() => reportServerStateFailure(failure))))),
       Effect.andThen(multiplayer.host.countersSnapshot),
       Effect.map(({ versionMismatched }) => {
         if (versionMismatched > reportedVersionMismatches) {
@@ -1151,13 +1192,16 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     return true
   }
 
+  const inventoryCommandUnsettled = (): boolean => pendingInventoryCommand !== null || pendingInventoryRetry !== null
+
   const sendInventoryCommand = (
     action: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action'],
   ): boolean => {
-    if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete || pendingInventoryCommand !== null) return false
+    if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete || inventoryCommandUnsettled()) return false
     nextInventoryCommand += 1
     const commandId = commandIdFor('inventory', nextInventoryCommand)
     pendingInventoryCommand = { commandId, action, acceptedRevision: null }
+    sentItemThrow = null
     Effect.runSync(clientContext.multiplayer.host.enqueueOutbound({
       _tag: 'PlayerInventoryCommand',
       commandId,
@@ -1171,7 +1215,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   const sendInventorySelection = (slot: number): boolean => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return false
-    if (pendingInventoryCommand !== null) {
+    if (inventoryCommandUnsettled()) {
       queuedHotbarSelection = slot
       return true
     }
@@ -1197,30 +1241,25 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const flushQueuedHotbarSelection = (): void => {
-    if (pendingInventoryCommand !== null || queuedHotbarSelection === null) return
+    if (inventoryCommandUnsettled() || queuedHotbarSelection === null) return
     const slot = queuedHotbarSelection
     queuedHotbarSelection = null
     sendInventorySelection(slot)
   }
 
   const flushQueuedItemThrows = (): void => {
-    while (
-      clientContext.state.multiplayerHandshakeComplete
-      && pendingInventoryCommand === null
-      && pendingInventoryRetry === null
-    ) {
+    while (clientContext.state.multiplayerHandshakeComplete && !inventoryCommandUnsettled()) {
       const [next, ...remaining] = queuedItemThrows
       if (next === undefined) return
       queuedItemThrows = remaining
-      const held = clientContext.services.playerSlotCount(next.slot)
-      if (held === 0) continue
-      sentItemThrow = next
-      sendInventoryCommand({
+      const held = clientContext.services.playerSlotStack(next.slot)
+      if (held?.item !== next.item) continue
+      if (sendInventoryCommand({
         _tag: 'drop-item',
-        count: next.request === 'stack' ? held : 1,
+        count: next.request === 'stack' ? held.count : 1,
         destination: 'world',
         source: next.slot,
-      })
+      })) sentItemThrow = next
     }
   }
 
@@ -1235,19 +1274,31 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       || !clientContext.state.multiplayerHandshakeComplete
       || clientContext.state.multiplayerClosed
     ) return
-    queuedItemThrows = [...queuedItemThrows, { slot, request }]
+    const item = clientContext.services.playerSlotStack(slot)?.item
+    if (item === undefined) return
+    queuedItemThrows = [...queuedItemThrows, { slot, item, request }]
     flushQueuedItemThrows()
+  }
+
+  /** Drops the waiting throws whose item an applied command took out of its slot. */
+  const forgetThrowsOfMovedItems = (action: Extract<NetworkMessage, { readonly _tag: 'PlayerInventoryCommand' }>['action']): void => {
+    if (action._tag !== 'swap-items' && action._tag !== 'equip-item') return
+    const moved = action._tag === 'swap-items' ? [action.source, action.destination] : [action.source]
+    queuedItemThrows = queuedItemThrows.filter(({ slot }) => !moved.includes(slot))
   }
 
   const replayPendingInventoryCommand = (): void => {
     if (pendingInventoryRetry === null || pendingInventoryCommand !== null) return
     const action = pendingInventoryRetry
     pendingInventoryRetry = null
-    if (action._tag === 'drop-item' && sentItemThrow !== null) queuedItemThrows = [sentItemThrow, ...queuedItemThrows]
+    if (sentItemThrow !== null) queuedItemThrows = [sentItemThrow, ...queuedItemThrows]
     else sendInventoryCommand(action)
   }
 
   const repeatsEntityCommand = (earlier: RetryableEntityCommand, next: RetryableEntityCommand): boolean => {
+    if (earlier._tag === 'PlayerAttackCommand' || next._tag === 'PlayerAttackCommand') {
+      return earlier._tag === 'PlayerAttackCommand' && next._tag === 'PlayerAttackCommand' && earlier.target === next.target
+    }
     if (earlier.entityId !== next.entityId) return false
     if (next._tag !== 'VehicleCommand') return earlier._tag === next._tag
     return earlier._tag === 'VehicleCommand'
@@ -1255,13 +1306,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const sendEntityCommand = (
-    command: WithoutAuthority<Extract<NetworkMessage, { readonly _tag: 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand' }>>,
+    command: WithoutAuthority<Extract<NetworkMessage, { readonly _tag: 'PlayerAttackCommand' | 'EntityAttackCommand' | 'EntityPickupCommand' | 'BowUseCommand' | 'IgniteTntCommand' | 'EnderPearlCommand' | 'BucketUseCommand' | 'VehicleUseCommand' | 'FishingCommand' | 'VehicleCommand' }>>,
   ): void => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete) return
-    if (command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
+    if (command._tag === 'PlayerAttackCommand' || command._tag === 'EntityAttackCommand' || command._tag === 'EntityPickupCommand' || command._tag === 'VehicleCommand') {
       if (
         (pendingEntityCommand !== null
           && command._tag !== 'EntityAttackCommand'
+          && command._tag !== 'PlayerAttackCommand'
           && repeatsEntityCommand(pendingEntityCommand.command, command))
         || queuedEntityCommands.some((queued) => repeatsEntityCommand(queued, command))
       ) return
@@ -1278,7 +1330,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         player: clientContext.multiplayer.query.player,
         world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
         expectedRevision: multiplayerRevision,
-      } as NetworkMessage))
+      }))
       return
     }
     nextEntityCommand += 1
@@ -1288,7 +1340,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       player: clientContext.multiplayer.query.player,
       world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
       expectedRevision: multiplayerRevision,
-    } as NetworkMessage))
+    }))
   }
 
   const pumpEntityCommands = (): void => {
@@ -1300,8 +1352,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   const resumeCommandsAfterResync = (): void => {
+    const retrying = pendingInventoryRetry !== null
     replayPendingInventoryCommand()
     flushQueuedInventoryCommands()
+    if (retrying && !inventoryCommandUnsettled()) clientContext.callbacks.slotCommandSettled('inventory', false)
     pumpEntityCommands()
   }
 
@@ -1326,7 +1380,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       player: clientContext.multiplayer.query.player,
       world: WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension)),
       expectedRevision: multiplayerRevision,
-    } as NetworkMessage))
+    }))
     return true
   }
 
@@ -1336,9 +1390,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   // instead of leaving the dialog open until the player notices and
   // presses again. `setInventoryOpen(false)` is itself a safe no-op if
   // the inventory already closed some other way in the meantime.
-  const clearPendingFacilityCommand = (): void => {
+  const clearPendingFacilityCommand = (accepted: boolean): void => {
     pendingFacilityCommand = null
-    if (clientContext.state.closeChestOnFacilityIdle) {
+    clientContext.callbacks.slotCommandSettled('facility', accepted)
+    if (pendingFacilityCommand === null && clientContext.state.closeChestOnFacilityIdle) {
       clientContext.state.closeChestOnFacilityIdle = false
       clientContext.callbacks.setInventoryOpen(false)
     }
@@ -1357,15 +1412,15 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     nextPlayerDamageCommand += 1
     const commandId = requestIdFor('damage', nextPlayerDamageCommand)
     pendingPlayerDamage = { commandId, acceptedRevision: null }
-    const command = {
-      _tag: 'PlayerDamageCommand' as const,
+    const command: PlayerDamageCommand = {
+      _tag: 'PlayerDamageCommand',
       commandId,
       player: String(clientContext.multiplayer.query.player),
       world: String(WorldId.make(Effect.runSync(clientContext.services.playerApi.dimension))),
       expectedRevision: multiplayerRevision,
       amount: next.amount,
-      minimumHealthPoints: next.minimumHealthPoints,
-    } as PlayerDamageCommand & Readonly<{ minimumHealthPoints: number }>
+      ...(next.minimumHealthPoints === undefined ? {} : { minimumHealthPoints: next.minimumHealthPoints }),
+    }
     Effect.runSync(clientContext.multiplayer.transport.sendPlayerDamage(command))
   }
 
@@ -1522,7 +1577,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const multiplayer = clientContext.multiplayer
       if (multiplayer === undefined) return false
-      if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null) {
+      if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null) {
         if (action._tag === 'open') deferredBrewingOpen = target
         showBrewingStatus(BREWING_WAITING_STATUS)
         return false
@@ -1550,18 +1605,124 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       return true
     })
 
-  const requestBrewing = (action: BrewingAction): Effect.Effect<boolean> =>
+  const pumpBrewing = (): Effect.Effect<void, ServerStateNotApplied> => Effect.gen(function* () {
+    if (clientContext.state.multiplayerClosed) {
+      deferredBrewingOpen = null
+      deferredBrewingInsert = null
+      return
+    }
+    if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null) return
+    if (deferredBrewingOpen === null && deferredBrewingInsert === null) return
+    const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
+    const active = activeBrewingStandKey(world)
+    const open = deferredBrewingOpen
+    deferredBrewingOpen = null
+    if (open !== null && active === brewingStandKey(open.world, open.at)) {
+      yield* sendBrewingCommand({ _tag: 'open' }, open, 0)
+      return
+    }
+    const insert = deferredBrewingInsert
+    deferredBrewingInsert = null
+    if (insert !== null && active === brewingStandKey(insert.world, insert.at)) {
+      if (clientContext.services.playerSlotStack(insert.action.slot)?.item !== insert.item) {
+        showBrewingStatus('Cannot insert item: inventory changed')
+        return
+      }
+      const stand = brewingStands.get(brewingStandKey(insert.world, insert.at))
+      const bottleIndex = insert.action._tag === 'insert-bottle' && stand !== undefined
+        ? stand.bottles.findIndex((bottle) => bottle === undefined)
+        : undefined
+      if (bottleIndex === -1) {
+        showBrewingStatus('Cannot insert item: Occupied')
+        return
+      }
+      const action = insert.action._tag === 'insert-bottle' && bottleIndex !== undefined
+        ? { ...insert.action, bottleIndex }
+        : insert.action
+      yield* sendBrewingCommand(action, insert, 0)
+    }
+  }).pipe(Effect.tapError(() => Effect.sync(() => {
+    deferredBrewingOpen = null
+    deferredBrewingInsert = null
+  })))
+
+  const finishDrink = (status: string): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
+      pendingDrinkCommand = null
+      showBrewingStatus(status)
+      yield* pumpBrewing()
+    })
+
+  const retryDrinkAfterSnapshot = (decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
+    Effect.gen(function* () {
+      const pending = pendingDrinkCommand
+      if (pending === null || pending.resyncRevision === null) return
+      const multiplayer = clientContext.multiplayer
+      if (multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete
+        || decoded.message.world !== pending.world || decoded.message.revision < pending.resyncRevision
+        || decoded.inventory === undefined || pending.item === undefined
+        || clientContext.services.playerSlotStack(pending.slot)?.item !== pending.item) {
+        yield* finishDrink('Cannot drink potion: stale-revision')
+        return
+      }
+      const command = Schema.decodeUnknownResult(DrinkPotionCommand)({
+        _tag: 'DrinkPotionCommand', commandId: commandIdFor('brewing', nextBrewingCommand + 1),
+        player: multiplayer.query.player, world: pending.world, expectedRevision: decoded.message.revision, slot: pending.slot,
+      })
+      if (Result.isFailure(command)) {
+        yield* finishDrink('Cannot drink potion: invalid-command')
+        return
+      }
+      nextBrewingCommand += 1
+      pendingDrinkCommand = { ...pending, commandId: command.success.commandId, retries: pending.retries + 1, resyncRevision: null }
+      yield* multiplayer.host.enqueueOutbound(command.success)
+    })
+
+  const requestBrewing = (action: BrewingAction | { readonly _tag: 'drink'; readonly slot: number }): Effect.Effect<boolean> =>
+    Effect.gen(function* () {
+      if (action._tag === 'drink') {
+        const multiplayer = clientContext.multiplayer
+        if (multiplayer === undefined) return false
+        if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null) {
+          showBrewingStatus(BREWING_WAITING_STATUS)
+          return false
+        }
+        const world = WorldId.make(yield* appliedAs('potion', clientContext.services.playerApi.dimension))
+        const command = Schema.decodeUnknownResult(DrinkPotionCommand)({
+          _tag: 'DrinkPotionCommand', commandId: commandIdFor('brewing', nextBrewingCommand + 1),
+          player: multiplayer.query.player, world, expectedRevision: multiplayerRevision, slot: action.slot,
+        })
+        if (Result.isFailure(command)) {
+          console.error('[mc-compose] multiplayer potion command is invalid', command.failure)
+          showBrewingStatus('Cannot drink potion: invalid-command')
+          return false
+        }
+        nextBrewingCommand += 1
+        pendingDrinkCommand = { commandId: command.success.commandId, slot: action.slot, item: clientContext.services.playerSlotStack(action.slot)?.item, world, retries: 0, resyncRevision: null }
+        yield* multiplayer.host.enqueueOutbound(command.success)
+        return true
+      }
       const at = clientContext.state.activeBrewingStandAt
-      if (clientContext.multiplayer === undefined || !clientContext.state.brewingOpen.get() || at === undefined) return false
+      if (clientContext.multiplayer === undefined || clientContext.state.multiplayerClosed || !clientContext.state.brewingOpen.get() || at === undefined) return false
       const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
       if (action._tag === 'open') {
+        deferredBrewingInsert = null
         const known = brewingStands.get(brewingStandKey(world, at))
         // An undescribed stand shows as empty, never as the previously open one.
         yield* applyBrewingStand(known ?? (yield* appliedAs('brewing stand', Effect.fromResult(emptyBrewingState()))))
         awaitingBrewingStand = known === undefined
         if (awaitingBrewingStand) showBrewingStatus(BREWING_LOADING_STATUS)
         else clientContext.callbacks.renderBrewingUi()
+      }
+      if ((action._tag === 'insert-bottle' || action._tag === 'insert-fuel' || action._tag === 'insert-ingredient')
+        && (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null)) {
+        if (deferredBrewingInsert !== null) {
+          showBrewingStatus('Cannot insert item: another insert is waiting')
+          return false
+        }
+        deferredBrewingInsert = { action, world, at: { x: at.x, y: at.y, z: at.z }, item: clientContext.services.playerSlotStack(action.slot)?.item }
+        showBrewingStatus(BREWING_WAITING_STATUS)
+        return true
       }
       return yield* sendBrewingCommand(action, { world, at: { x: at.x, y: at.y, z: at.z } }, 0)
     }).pipe(Effect.catch((failure) => Effect.sync(() => {
@@ -1649,7 +1810,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     if (clientContext.multiplayer === undefined || pendingEnchantingCommand?.commandId !== message.commandId) return
     multiplayerRevision = Math.max(multiplayerRevision, message.revision)
     pendingEnchantingCommand = null
-    if (message.accepted) return
+    if (message.accepted) {
+      clientContext.services.playEnchantCueAtPlayer()
+      return
+    }
     clientContext.state.enchantingStatus = `Cannot enchant: ${message.reason}`
     resyncAnvil()
     clientContext.callbacks.renderPlayerUi()
@@ -1689,8 +1853,14 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }
 
   document.addEventListener('mc-entity-command', (event) => {
-    const detail = (event as CustomEvent<{ readonly entityId: string; readonly action: 'attack' | 'pickup' | 'mount' | 'dismount' | 'move'; readonly direction?: 'forward' | 'backward' }>).detail
-    if (detail === undefined) return
+    if (!(event instanceof CustomEvent)) return
+    const decoded = Schema.decodeUnknownResult(Schema.Struct({
+      entityId: Schema.String,
+      action: Schema.Literals(['attack', 'pickup', 'mount', 'dismount', 'move']),
+      direction: Schema.optionalKey(Schema.Literals(['forward', 'backward'])),
+    }))(event.detail)
+    if (Result.isFailure(decoded)) return
+    const detail = decoded.success
     const entityId = EntityId.make(detail.entityId)
     // A command names the player's dimension, which is read from the world.
     clientContext.services.deferToFrameBoundary(() => {
@@ -1729,6 +1899,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       return {
         message,
         vitals: vitals === undefined ? undefined : yield* Effect.fromResult(decodeNetworkVitals(vitals.state)),
+        remoteVitals: yield* Effect.fromResult(Result.all(message.vitals.filter(({ player }) => player !== localPlayer).map(({ player, state }) =>
+          Result.map(decodeNetworkVitals(state), (decoded) => ({ player, health: decoded.healthPoints }))))),
         inventory: inventory === undefined ? undefined : yield* decodeLocalInventory(inventory.state),
         villagerTrades: yield* Effect.fromResult(Result.all(message.villagerTrades.map(decodeNetworkVillagerTrade))),
         timeWeather: yield* Effect.fromResult(decodeNetworkTimeWeather(message.timeWeather)),
@@ -1776,9 +1948,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       for (const edit of blocks) yield* applyNetworkBlockEdit(edit)
       multiplayerRevision = message.revision
+      const previousPlayers = new Map(multiplayer.players)
       multiplayer.players.clear()
       for (const player of message.players) {
-        if (player.player !== multiplayer.query.player) multiplayer.players.set(player.player, player)
+        if (player.player !== multiplayer.query.player) multiplayer.players.set(player.player, { ...previousPlayers.get(player.player), ...player })
       }
       const dimension = dimensionFromWorld(message.world)
       if (dimension !== undefined) {
@@ -1809,6 +1982,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const current = yield* appliedAs('vitals', clientContext.services.world.vitals.snapshot)
       yield* appliedAs('vitals', clientContext.services.world.vitals.restore({ ...current, ...vitals }))
+      if (current.healthPoints > 0 && vitals.healthPoints <= 0) {
+        clientContext.callbacks.setInventoryOpen(false)
+        if (document.pointerLockElement === clientContext.ui.canvas) document.exitPointerLock()
+      }
       serverVitalsApplied = true
       clientContext.callbacks.renderPlayerUi()
     })
@@ -1858,7 +2035,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       clientContext.services.presentWeather(timeWeather.weather)
     })
 
-  const applyAuthoritativeSnapshot = (decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
+  const applyAuthoritativeSnapshot = (multiplayer: MultiplayerRuntime, decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       const { message } = decoded
       if (decoded.vitals !== undefined) yield* applyNetworkVitals(decoded.vitals)
@@ -1867,6 +2044,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       yield* applyNetworkTimeWeather(decoded.timeWeather)
       yield* appliedAs('container', clientContext.services.world.inventory.restoreContainerStorage(decoded.containers))
       multiplayerRevision = message.revision
+      const remoteHealth = new Map(decoded.remoteVitals.map(({ player, health }) => [player, health]))
+      for (const [id, player] of multiplayer.players) {
+        const health = remoteHealth.get(id)
+        multiplayer.players.set(id, health === undefined
+          ? { name: player.name, world: player.world, at: player.at, facing: player.facing }
+          : { ...player, health })
+      }
       if (decoded.vitals !== undefined) settlePlayerDamageAfterVitals(message.revision)
       clientContext.state.networkFishingState = { phase: 'idle', result: 'idle' }
       clientContext.state.furnaceStates.clear()
@@ -1891,8 +2075,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
       clientContext.state.multiplayerEntities.clear()
       for (const entity of message.entities ?? []) clientContext.state.multiplayerEntities.set(entity.entityId, entity)
-      for (const id of clientContext.state.thrownDrops.keys()) {
-        if (!clientContext.state.multiplayerEntities.has(id)) clientContext.state.thrownDrops.delete(id)
+      for (const id of clientContext.state.pickupRetryTicks.keys()) {
+        if (!clientContext.state.multiplayerEntities.has(id)) clientContext.state.pickupRetryTicks.delete(id)
       }
       for (const vehicle of decoded.vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
       if (playerDamageResyncPending) {
@@ -1900,8 +2084,18 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         pendingPlayerDamage = null
         pumpPlayerDamage()
       }
+      yield* retryDrinkAfterSnapshot(decoded)
       resumeCommandsAfterResync()
       pendingVillagerTradeCommand = null
+    })
+
+  let rejectedExcessPlayers = false
+  const rejectExcessPlayers = (multiplayer: MultiplayerRuntime): Effect.Effect<void> =>
+    Effect.sync(() => {
+      rejectedExcessPlayers = true
+      clientContext.ui.multiplayerStatus.textContent = 'Too many multiplayer players.'
+      clientContext.ui.multiplayerStatus.hidden = false
+      multiplayer.transport.rejectLimit('Too many multiplayer players.')
     })
 
   const handleNetworkMessage = (
@@ -1909,7 +2103,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     message: NetworkMessage,
   ): Effect.Effect<void, ServerStateFailure> =>
     Effect.gen(function* () {
+      if (rejectedExcessPlayers) return
       const localPlayer = multiplayer.query.player
+      const snapshot = message._tag === 'WorldSnapshot' ? message : message._tag === 'RealmTransferSnapshot' && message.player === localPlayer ? message.worldSnapshot : undefined
+      if (snapshot !== undefined && new Set(snapshot.players.filter((player) => player.player !== localPlayer).map((player) => player.player)).size > 256) {
+        yield* rejectExcessPlayers(multiplayer)
+        return
+      }
       switch (message._tag) {
         case 'WorldSnapshot': {
           if (message.revision < multiplayerRevision) return
@@ -1919,11 +2119,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         }
         case 'AuthoritativeSnapshot': {
           if (message.revision < multiplayerRevision) {
+            if (pendingDrinkCommand !== null && pendingDrinkCommand.resyncRevision !== null) yield* finishDrink('Cannot drink potion: stale-revision')
             resumeCommandsAfterResync()
             return
           }
           const decoded = yield* decodeAuthoritativeSnapshot(message, localPlayer)
-          yield* applyAuthoritativeSnapshot(decoded)
+          yield* applyAuthoritativeSnapshot(multiplayer, decoded)
           return
         }
         case 'RealmTransferSnapshot': {
@@ -1939,7 +2140,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           // world snapshot is adopted whatever the current revision.
           yield* applyWorldSnapshot(multiplayer, worldSnapshot)
           if (authoritativeSnapshot.message.revision < multiplayerRevision) resumeCommandsAfterResync()
-          else yield* applyAuthoritativeSnapshot(authoritativeSnapshot)
+          else yield* applyAuthoritativeSnapshot(multiplayer, authoritativeSnapshot)
           yield* appliedAs('realm transfer position', clientContext.services.playerApi.restore({
             feetPosition: feet,
             yawRadians: message.facing.yawRadians,
@@ -1982,11 +2183,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const vehicles = yield* Effect.fromResult(decodeNetworkVehicles([message.entity]))
           multiplayerRevision = message.revision
           clientContext.state.multiplayerEntities.set(message.entity.entityId, message.entity)
-          if (
-            message._tag === 'EntitySpawnDelta'
-            && message.entity._tag === 'item-drop'
-            && message.revision === acceptedThrowRevision
-          ) clientContext.state.thrownDrops.set(message.entity.entityId, clientContext.services.ticksTotal() + THROW_PICKUP_DELAY_TICKS)
           for (const vehicle of vehicles) clientContext.services.applyAuthoritativeVehicle(vehicle)
           return
         }
@@ -1994,7 +2190,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.revision < multiplayerRevision) return
           multiplayerRevision = message.revision
           clientContext.state.multiplayerEntities.delete(message.entityId)
-          clientContext.state.thrownDrops.delete(message.entityId)
+          clientContext.state.pickupRetryTicks.delete(message.entityId)
           const existingVehicle = clientContext.services.vehicleById(String(message.entityId))
           if (existingVehicle !== undefined) Effect.runSync(clientContext.services.vehicleService.despawn(existingVehicle.id))
           return
@@ -2016,14 +2212,16 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               && pendingFacilityCommand.facilityDeltaRevision !== null
               && message.revision >= pendingFacilityCommand.acceptedRevision
               && pendingFacilityCommand.facilityDeltaRevision >= pendingFacilityCommand.acceptedRevision
-            ) clearPendingFacilityCommand()
+            ) clearPendingFacilityCommand(true)
           }
           if (
             pendingInventoryCommand !== null
             && pendingInventoryCommand.acceptedRevision !== null
             && message.revision >= pendingInventoryCommand.acceptedRevision
           ) {
+            forgetThrowsOfMovedItems(pendingInventoryCommand.action)
             pendingInventoryCommand = null
+            clientContext.callbacks.slotCommandSettled('inventory', true)
             flushQueuedInventoryCommands()
           }
           return
@@ -2031,6 +2229,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         case 'PlayerVitalsDelta': {
           if (message.revision < multiplayerRevision) return
           if (message.player !== localPlayer) {
+            const player = multiplayer.players.get(message.player)
+            if (player !== undefined) {
+              const vitals = yield* Effect.fromResult(decodeNetworkVitals(message.state))
+              multiplayer.players.set(message.player, { ...player, health: vitals.healthPoints })
+            }
             multiplayerRevision = message.revision
             return
           }
@@ -2161,11 +2364,25 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               ? (awaitingBrewingStand ? BREWING_LOADING_STATUS : '')
               : `Cannot use brewing stand: ${message.reason}`)
           }
-          const deferred = deferredBrewingOpen
-          deferredBrewingOpen = null
-          if (deferred !== null && openKey === brewingStandKey(deferred.world, deferred.at)) {
-            yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
+          if (message._tag === 'BrewingCommandRejected' && deferredBrewingInsert !== null
+            && brewingStandKey(pending.world, pending.at) === brewingStandKey(deferredBrewingInsert.world, deferredBrewingInsert.at)) {
+            deferredBrewingInsert = null
           }
+          yield* pumpBrewing()
+          return
+        }
+        case 'DrinkPotionCommandAccepted':
+        case 'DrinkPotionCommandRejected': {
+          multiplayerRevision = Math.max(multiplayerRevision, message.revision)
+          const pending = pendingDrinkCommand
+          if (message.commandId !== pending?.commandId || pending.resyncRevision !== null) return
+          if (message._tag === 'DrinkPotionCommandRejected' && message.reason === 'stale-revision' && pending.retries < 3 && pending.item !== undefined) {
+            pendingDrinkCommand = { ...pending, resyncRevision: message.revision }
+            showBrewingStatus(BREWING_WAITING_STATUS)
+            yield* multiplayer.host.enqueueOutbound({ _tag: 'AuthoritativeResyncRequest', world: pending.world, lastKnownRevision: message.revision })
+            return
+          }
+          yield* finishDrink(message._tag === 'DrinkPotionCommandAccepted' ? '' : `Cannot drink potion: ${message.reason}`)
           return
         }
         case 'VillagerTradeDelta': {
@@ -2185,7 +2402,6 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.commandId === pendingPortalCommand) pendingPortalCommand = null
           if (message.commandId === pendingInventoryCommand?.commandId) {
             pendingInventoryCommand.acceptedRevision = message.revision
-            if (pendingInventoryCommand.action._tag === 'drop-item') acceptedThrowRevision = message.revision
           }
           if (message.commandId === pendingEntityCommand?.commandId) {
             if (pendingEntityCommand.command._tag === 'EntityPickupCommand') {
@@ -2195,13 +2411,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             pumpEntityCommands()
           }
           if (message.commandId === pendingFacilityCommand?.commandId) {
-            if (!pendingFacilityCommand.expectsDelta) clearPendingFacilityCommand()
+            if (!pendingFacilityCommand.expectsDelta) clearPendingFacilityCommand(true)
             else if (
               pendingFacilityCommand.facilityDeltaRevision !== null
               && pendingFacilityCommand.inventoryDeltaRevision !== null
               && pendingFacilityCommand.facilityDeltaRevision >= message.revision
               && pendingFacilityCommand.inventoryDeltaRevision >= message.revision
-            ) clearPendingFacilityCommand()
+            ) clearPendingFacilityCommand(true)
             else pendingFacilityCommand.acceptedRevision = message.revision
           }
           if (message.commandId === pendingVillagerTradeCommand) {
@@ -2219,18 +2435,25 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           if (message.commandId === pendingInventoryCommand?.commandId) {
             if (message.resyncRequired) pendingInventoryRetry = pendingInventoryCommand.action
             pendingInventoryCommand = null
-            if (!message.resyncRequired) flushQueuedInventoryCommands()
+            if (!message.resyncRequired) {
+              clientContext.callbacks.slotCommandSettled('inventory', false)
+              flushQueuedInventoryCommands()
+            }
           }
           if (message.commandId === pendingEntityCommand?.commandId) {
             const command = pendingEntityCommand.command
             pendingEntityCommand = null
             if (message.resyncRequired) {
-              queuedEntityCommands = [command, ...queuedEntityCommands]
+              queuedEntityCommands = [command, ...queuedEntityCommands.filter((queued) => !repeatsEntityCommand(queued, command))]
+            } else {
+              if (command._tag === 'EntityPickupCommand' && clientContext.state.multiplayerEntities.has(command.entityId)) {
+                clientContext.state.pickupRetryTicks.set(command.entityId, clientContext.services.ticksTotal() + PICKUP_RETRY_TICKS)
+              }
+              pumpEntityCommands()
             }
-            else pumpEntityCommands()
           }
           if (message.commandId === pendingFacilityCommand?.commandId) {
-            clearPendingFacilityCommand()
+            clearPendingFacilityCommand(false)
             clientContext.state.chestStatus = message.reason
             clientContext.state.furnaceStatus = message.reason
             if (clientContext.state.inventoryOpen.get()) clientContext.callbacks.renderPlayerUi()
@@ -2239,7 +2462,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           return
         case 'PlayerJoin':
           if (message.player !== localPlayer) {
+            if (!multiplayer.players.has(message.player) && multiplayer.players.size >= 256) {
+              yield* rejectExcessPlayers(multiplayer)
+              return
+            }
             multiplayer.players.set(message.player, {
+              ...multiplayer.players.get(message.player),
               name: message.name,
               world: WorldId.make(clientContext.services.currentChunkContext().dimension),
               at: message.at,
@@ -2267,7 +2495,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             return
           }
           const previous = multiplayer.players.get(message.player)
+          if (previous === undefined && multiplayer.players.size >= 256) {
+            yield* rejectExcessPlayers(multiplayer)
+            return
+          }
           multiplayer.players.set(message.player, {
+            ...previous,
             name: previous?.name ?? PlayerName.make(String(message.player)),
             world: message.world ?? previous?.world ?? WorldId.make(clientContext.services.currentChunkContext().dimension),
             at: message.at,
@@ -2322,9 +2555,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           const sender = message.player === localPlayer
             ? multiplayer.query.name
             : multiplayer.players.get(message.player)?.name ?? message.player
-          row.textContent = `<${String(sender)}> ${message.text}`
+          row.textContent = `<${String(sender).slice(0, 64)}> ${message.text}`
           clientContext.ui.multiplayerChatLog.append(row)
-          clientContext.ui.recordChat(String(sender), message.text)
+          clientContext.ui.recordChat(String(sender).slice(0, 64), message.text)
           while (clientContext.ui.multiplayerChatLog.childElementCount > 50) {
             clientContext.ui.multiplayerChatLog.firstElementChild?.remove()
           }

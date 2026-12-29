@@ -213,7 +213,8 @@ const authoritativeCommands: ReadonlyArray<readonly [string, Payload, KindOption
   ['VehicleUseCommand', {}],
   ['FishingCommand', { action: 'cast' }],
   ['VehicleCommand', { action: 'mount', entityId: 'boat' }],
-  ['BrewingCommand', { action: { _tag: 'drink', slot: 0 }, at: NEAR }],
+  ['BrewingCommand', { action: { _tag: 'insert-bottle', slot: 0, bottleIndex: 0 }, at: NEAR }],
+  ['DrinkPotionCommand', { slot: 0 }],
 ]
 
 const stateFor = (tag: string): Pick<CommandKind, 'state'> => {

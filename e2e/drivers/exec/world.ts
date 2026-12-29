@@ -1,7 +1,10 @@
 import type { Page } from '@playwright/test'
+import { blockTypeOfId, position, PositionAxis, type Position } from '@nerima-games/mc-kernel'
+import { BlockLength, voxelRaycast, type VoxelHit } from '@nerima-games/mc-physics'
 import type { AutopilotIntent, AutopilotObservation, AutopilotOutcome } from '@nerima-games/mx-gameplay'
+import { Option, Result } from 'effect'
 
-import { EYE_HEIGHT, ensurePointerLock, feet, horizontalDistance, lookAtPoint, walkTo, type Point } from '../navigate'
+import { EYE_HEIGHT, SETTLED_METRES, ensurePointerLock, feet, horizontalDistance, lookAtPoint, settleAt, walkTo, type Point } from '../navigate'
 import { autopilotObservation, totalItems } from './observation'
 import { centreOf } from './screen'
 
@@ -13,9 +16,39 @@ const BREAK_TIMEOUT_MS = 30_000
 const EFFECT_TIMEOUT_MS = 10_000
 const PICKUP_TIMEOUT_MS = 5_000
 
-const blockAt = async (page: Page, position: Point): Promise<boolean> =>
-  (await autopilotObservation(page)).blocks.some(({ position: seen }) =>
-    seen.x === position.x && seen.y === position.y && seen.z === position.z)
+const shows = ({ blocks }: AutopilotObservation, position: Point): boolean =>
+  blocks.some(({ position: seen }) => seen.x === position.x && seen.y === position.y && seen.z === position.z)
+
+const blockAt = async (page: Page, position: Point): Promise<boolean> => shows(await autopilotObservation(page), position)
+
+const SIGHT = 6
+
+const cellKey = ({ x, y, z }: Point): string =>
+  `${String(Math.floor(x))},${String(Math.floor(y))},${String(Math.floor(z))}`
+
+/** The first of `cells` on the line from `eye`, found as the game finds its target: cell by cell, however short the way through each is. */
+const firstOnLine = (eye: Position, direction: Position, length: number, cells: ReadonlySet<string>): Option.Option<VoxelHit> =>
+  Result.getOrThrow(voxelRaycast(eye, direction, BlockLength(length), (x, y, z) => cells.has(cellKey({ x, y, z }))))
+
+const isFluid = ({ block }: AutopilotObservation['blocks'][number]): boolean => {
+  const type = Result.getOrThrow(blockTypeOfId(block))
+  return type === 'water' || type === 'lava'
+}
+
+/** The block under the crosshair, which is the one a held button digs. */
+export const targeted = (
+  { blocks, pose: { feetPosition: from, yawRadians, pitchRadians } }: Pick<AutopilotObservation, 'blocks' | 'pose'>,
+): string | undefined => {
+  const solid = new Set(blocks.filter((block) => !isFluid(block)).map(({ position }) => cellKey(position)))
+  const level = Math.cos(pitchRadians)
+  const hit = firstOnLine(
+    position(from.x, PositionAxis(from.y + EYE_HEIGHT), from.z),
+    position(PositionAxis(-Math.sin(yawRadians) * level), PositionAxis(Math.sin(pitchRadians)), PositionAxis(-Math.cos(yawRadians) * level)),
+    SIGHT,
+    solid,
+  )
+  return Option.getOrUndefined(Option.map(hit, ({ bx, by, bz }) => cellKey({ x: bx, y: by, z: bz })))
+}
 
 const approach = async (page: Page, target: Point, reach: number): Promise<boolean> =>
   horizontalDistance(await feet(page), target) <= reach || walkTo(page, target, { within: reach - 0.5 })
@@ -54,63 +87,91 @@ export const look = async (page: Page, intent: Intent<'Look'>): Promise<Autopilo
   return { _tag: 'Completed' }
 }
 
-export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<AutopilotOutcome> => {
+/** Digs whatever is under the crosshair until `done`. One press breaks one block, so each block takes a press of its own. */
+const dig = async (page: Page, done: (seen: AutopilotObservation) => boolean): Promise<boolean> => {
+  let digging = targeted(await autopilotObservation(page))
+  await page.mouse.down()
+  const finished = await eventually(page, async () => {
+    const seen = await autopilotObservation(page)
+    if (done(seen)) return true
+    const next = targeted(seen)
+    if (next !== digging) {
+      await page.mouse.up()
+      await page.mouse.down()
+      digging = next
+    }
+    return false
+  }, BREAK_TIMEOUT_MS)
+  await page.mouse.up()
+  return finished
+}
+
+const stances = new WeakMap<Page, Point>()
+
+/** Where the player digs from. The spot of the last dig counts while the player is back on it, so that small errors do not add up. */
+const stanceOf = async (page: Page): Promise<Point> => {
+  const here = await feet(page)
+  const last = stances.get(page)
+  if (last !== undefined && horizontalDistance(here, last) <= 2 * SETTLED_METRES) return last
+  stances.set(page, here)
+  return here
+}
+
+export const breakBlock = async (page: Page, intent: Intent<'Break'>): Promise<Acted> => {
   const centre = centreOf(intent.target)
   await ensurePointerLock(page)
-  if (!(await approach(page, centre, BLOCK_REACH))) return { _tag: 'Failed', reason: 'OutOfReach' }
+  if (!(await approach(page, centre, BLOCK_REACH))) return { outcome: { _tag: 'Failed', reason: 'OutOfReach' } }
   await lookAtPoint(page, centre)
+  // Turning towards the target can put a nearer block in front of it that was out of view before.
+  const facing = await autopilotObservation(page)
+  const inFront = shows(facing, intent.target) ? undefined : targeted(facing)
+  if (inFront !== undefined) await dig(page, (seen) => shows(seen, intent.target) || targeted(seen) !== inFront)
   // "Gone" is judged by sight, so the block has to be in sight before the button goes down.
   if (!(await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS))) {
-    return { _tag: 'Failed', reason: 'Blocked' }
+    return { outcome: { _tag: 'Failed', reason: 'Blocked' } }
   }
   const held = totalItems(await autopilotObservation(page))
-  await page.mouse.down()
-  const broken = await eventually(page, async () => !(await blockAt(page, intent.target)), BREAK_TIMEOUT_MS)
-  await page.mouse.up()
-  if (!broken) return { _tag: 'TimedOut' }
+  const stance = await stanceOf(page)
+  if (!(await dig(page, (seen) => !shows(seen, intent.target)))) return { outcome: { _tag: 'TimedOut' } }
   await collect(page, centre, held)
-  return { _tag: 'Completed' }
+  // What the autopilot uses next can be out of its sight from where the drop lay, or even 0.2 blocks off its stance.
+  if (await walkTo(page, stance) && await settleAt(page, stance)) return { outcome: { _tag: 'Completed' } }
+  // The block is gone all the same, so the autopilot goes on and the run's record says where from.
+  const off = horizontalDistance(await feet(page), stance)
+  return { outcome: { _tag: 'Completed' }, note: `ended ${off.toFixed(2)} from its stance` }
 }
 
 /** The six neighbours a block can be placed against, the one below first. */
 const NEIGHBOURS = [[0, -1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0], [0, 1, 0]] as const
-const RAY_STEP = 0.02
-
-const cellKey = ({ x, y, z }: Point): string =>
-  `${String(Math.floor(x))},${String(Math.floor(y))},${String(Math.floor(z))}`
 
 /**
  * A point to right click so that the block lands in `target`: just inside a neighbour whose face
  * the eye reaches through `target`. The top face of the block below when no face qualifies.
  */
-const placementAim = async (page: Page, target: Point): Promise<Point> => {
-  const from = await feet(page)
-  const eye = { x: from.x, y: from.y + EYE_HEIGHT, z: from.z }
-  const solid = new Set((await autopilotObservation(page)).blocks.map(({ position }) => cellKey(position)))
+export const placementAim = (
+  { blocks, pose: { feetPosition: from } }: Pick<AutopilotObservation, 'blocks' | 'pose'>,
+  target: Point,
+): Point => {
+  const solid = new Set(blocks.map(({ position }) => cellKey(position)))
   const aimAt = ([dx, dy, dz]: (typeof NEIGHBOURS)[number]): Point =>
     ({ x: target.x + 0.5 + dx * 0.51, y: target.y + 0.5 + dy * 0.51, z: target.z + 0.5 + dz * 0.51 })
   const face = NEIGHBOURS.find((offset) => {
     const [dx, dy, dz] = offset
     const neighbour = cellKey({ x: target.x + dx, y: target.y + dy, z: target.z + dz })
-    if (!solid.has(neighbour)) return false
-    const point = aimAt(offset)
-    const delta = { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z }
-    const steps = Math.ceil(Math.hypot(delta.x, delta.y, delta.z) / RAY_STEP)
-    let previous = cellKey(eye)
-    for (let step = 1; step <= steps; step += 1) {
-      const t = step / steps
-      const cell = cellKey({ x: eye.x + delta.x * t, y: eye.y + delta.y * t, z: eye.z + delta.z * t })
-      if (solid.has(cell)) return cell === neighbour && previous === cellKey(target)
-      previous = cell
-    }
-    return false
+    const eye = position(from.x, PositionAxis(from.y + EYE_HEIGHT), from.z)
+    const aim = aimAt(offset)
+    const line = position(PositionAxis(aim.x - eye.x), PositionAxis(aim.y - eye.y), PositionAxis(aim.z - eye.z))
+    const hit = firstOnLine(eye, line, Math.hypot(line.x, line.y, line.z), solid)
+    return Option.exists(hit, ({ bx, by, bz, normal }) =>
+      cellKey({ x: bx, y: by, z: bz }) === neighbour
+        && cellKey({ x: bx + normal.x, y: by + normal.y, z: bz + normal.z }) === cellKey(target))
   })
   return aimAt(face ?? NEIGHBOURS[0])
 }
 
 export const place = async (page: Page, intent: Intent<'Place'>): Promise<AutopilotOutcome> => {
   await ensurePointerLock(page)
-  await lookAtPoint(page, await placementAim(page, intent.target))
+  await lookAtPoint(page, placementAim(await autopilotObservation(page), intent.target))
   await rightClick(page)
   return await eventually(page, () => blockAt(page, intent.target), EFFECT_TIMEOUT_MS)
     ? { _tag: 'Completed' }
@@ -124,7 +185,8 @@ export const useBlock = async (page: Page, intent: Intent<'UseBlock'>): Promise<
   return { _tag: 'Completed' }
 }
 
-export type Acted = Readonly<{ outcome: AutopilotOutcome; seen?: AutopilotObservation }>
+/** `note` goes into the list of intents that a failed run shows. */
+export type Acted = Readonly<{ outcome: AutopilotOutcome; seen?: AutopilotObservation; note?: string }>
 
 /** The autopilot takes a thrown eye's bearing from a position it has left the thrower by. */
 const showsThrownEye = ({ entities, pose }: AutopilotObservation): boolean =>

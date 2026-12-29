@@ -15,7 +15,30 @@ import {
 import type { DeltaTimeSecs } from '@nerima-games/mc-kernel'
 import { Effect, Result } from 'effect'
 
+/**
+ * Each action keeps one source in the adapter. The input service tracks held
+ * keyboard codes as a set, not a count, so a release from one source would
+ * cancel another that is still held. The dpad and the left stick drive the same
+ * move actions; the triggers alone carry attack and use, so X and Y are unbound.
+ */
+const HOST_GAMEPAD_BINDINGS: typeof DEFAULT_GAMEPAD_BINDINGS = {
+  ...DEFAULT_GAMEPAD_BINDINGS,
+  x: undefined,
+  y: undefined,
+  rightTrigger: 'attack',
+  leftTrigger: 'use',
+  dpadUp: undefined,
+  dpadDown: undefined,
+  dpadLeft: undefined,
+  dpadRight: undefined,
+}
+
+export const hostGamepadButton = (action: InputAction): (typeof GAMEPAD_BUTTONS)[number] | undefined =>
+  GAMEPAD_BUTTONS.find((button) => HOST_GAMEPAD_BINDINGS[button] === action)
+
 export type HostGamepadInput = {
+  /** Whether the last poll found a connected gamepad. */
+  readonly connected: () => boolean
   readonly poll: Effect.Effect<void, GamepadAxesInputError>
   readonly reset: Effect.Effect<void>
   // The input service dropped every held action (InputServiceApi.clearHeld).
@@ -68,22 +91,7 @@ export const makeHostGamepadInput = (
   source: GamepadSource,
 ): HostGamepadInput => {
   let frame: ReadonlyArray<GamepadSnapshot | null> = []
-  // Each action keeps one source in the adapter. The input service tracks held
-  // keyboard codes as a set, not a count, so a release from one source would
-  // cancel another that is still held. The dpad and the left stick drive the
-  // same move actions; the triggers alone carry attack and use, so X and Y are
-  // unbound.
-  const adapter = makeGamepadInputAdapter(input, () => frame, {
-    ...DEFAULT_GAMEPAD_BINDINGS,
-    x: undefined,
-    y: undefined,
-    rightTrigger: 'attack',
-    leftTrigger: 'use',
-    dpadUp: undefined,
-    dpadDown: undefined,
-    dpadLeft: undefined,
-    dpadRight: undefined,
-  })
+  const adapter = makeGamepadInputAdapter(input, () => frame, HOST_GAMEPAD_BINDINGS)
   const heldMoves = new Set<InputAction>()
 
   const setMoveHeld = (action: InputAction, held: boolean): Effect.Effect<void> => {
@@ -119,7 +127,9 @@ export const makeHostGamepadInput = (
 
   const inputCleared = Effect.sync(() => heldMoves.clear())
 
-  return { poll, reset, inputCleared }
+  const connected = (): boolean => frame.some((candidate) => candidate !== null && candidate.connected)
+
+  return { connected, poll, reset, inputCleared }
 }
 
 // DeltaTimeSecs is a validated brand (finite, non-negative), so no re-check.

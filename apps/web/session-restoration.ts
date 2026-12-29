@@ -19,6 +19,7 @@ import { containerIdAt, PlayerServiceSnapshotSchema, type PlayerPose, type Playe
 import type { GameplayOwnerInitialState, MobRoster, PlayerVitals } from '@nerima-games/mx-gameplay'
 
 import type { ChunkArchive } from './chunk-archive'
+import { ownersOfRoster } from './dropped-item-owner'
 import { endPortalClearance } from './end-portal-clearance'
 import { poseOfPlayerOwner } from './owner-backed-services'
 import type { DimensionChunk, OpenedSession, SessionOpenError, SessionState } from './session-persistence'
@@ -53,8 +54,7 @@ export const gameplayOwnerInitialState = (
       dimension: generated.dimension,
       playerStorage: generated.storage,
       vitals: generated.vitals,
-      entities,
-      droppedItems: { items: [] },
+      ...ownersOfRoster(entities),
     })
   }
   return Result.map(
@@ -70,8 +70,7 @@ export const gameplayOwnerInitialState = (
       dimension: player.pose.feetPosition.dimension,
       playerStorage: loaded.storage,
       vitals: loaded.vitals,
-      entities,
-      droppedItems: { items: [] },
+      ...ownersOfRoster(entities),
       villagerTrades: loaded.villagers.trades,
       brewing: loaded.brewing,
       statusEffects: loaded.statusEffects,
@@ -153,7 +152,9 @@ const positionKey = (dimension: string, at: { readonly x: number; readonly z: nu
 const containerLocationOf = (id: string) => {
   const match = /^(overworld|nether|end):(-?\d+),(-?\d+),(-?\d+)$/u.exec(id)
   if (match === null) return Option.none()
-  const dimension = match[1] as Dimension
+  const matchedDimension = match[1]
+  if (matchedDimension !== 'overworld' && matchedDimension !== 'nether' && matchedDimension !== 'end') return Option.none()
+  const dimension: Dimension = matchedDimension
   const at = { x: Number(match[2]), y: Number(match[3]), z: Number(match[4]) }
   return Object.values(at).every(Number.isSafeInteger) && containerIdAt(dimension, at) === id
     ? Option.some({ dimension, at })
