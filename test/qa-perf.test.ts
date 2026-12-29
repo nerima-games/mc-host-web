@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as THREE from 'three'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, chunkCoordOfBlock, type BlockPosition } from '@nerima-games/mc-kernel'
+import { BlockId, ChunkAxis, QaNamespaceNameSchema, QaOperationNameSchema, WorldId, blockIdOf, chunkCoord, chunkCoordOfBlock, type BlockPosition } from '@nerima-games/mc-kernel'
 import { blockIndex } from '@nerima-games/mc-worldgen'
 import { makeWorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, makeInMemoryWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
-import { RenderedChunkCountSchema, type ChunkMeshStatistics, type FrameStatistics } from '@nerima-games/mc-render'
+import { buildChunkGeometry, chunkKeyOf, makeProductionWorldRenderer, mirroredCameraState, RenderedChunkCountSchema, type ChunkMeshStatistics, type FrameStatistics, type MeshQuad } from '@nerima-games/mc-render'
 import { composeGame, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { makePerfDebugNamespace, makePerfNamespace } from '../apps/web/qa-perf'
@@ -27,12 +28,12 @@ const GRAPHICS = {
 const chunkCount = Schema.decodeUnknownSync(RenderedChunkCountSchema)
 const MESH = { lod: 1, remesh: { kind: 'full' }, quads: { opaque: 3, water: 2 } } as unknown as ChunkMeshStatistics
 
-const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: boolean, chunkDeps: ChunkDeps = noChunks, frames: FrameStatistics | undefined = undefined) => {
+const fixture = async (memory: { usedJSHeapSize: number } | undefined, debug: boolean, chunkDeps: ChunkDeps = noChunks, frames: FrameStatistics | undefined = undefined, frameSource: Effect.Effect<FrameStatistics | undefined> = Effect.sync(() => frames)) => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({ world: WorldId('perf-qa-test'), owners: gameplayOwnerRegistrations() }))
   const base = await Effect.runPromise(makeInMemoryWorld<MobBehaviour>())
   const world = await Effect.runPromise(makeOwnerBackedWorld({ coordinator, world: base, ownerIds: { player: GAMEPLAY_PLAYER_OWNER_ID, playerStorage: GAMEPLAY_PLAYER_STORAGE_OWNER_ID, vitals: GAMEPLAY_VITALS_OWNER_ID, entities: GAMEPLAY_ENTITIES_OWNER_ID } }))
   const source = {
-    frameStatistics: Effect.sync(() => frames),
+    frameStatistics: frameSource,
     pose: world.player.pose,
     distance: () => 1,
     attachment: () => ({ observeChunk: (chunk: { cx: number; cz: number }) => Effect.succeed({ state: chunk.cx === 0 ? 'meshed' as const : 'uploaded' as const, visible: true }), chunkStatistics: (chunk: { cx: number; cz: number }) => Effect.succeed(chunk.cx === 0 ? undefined : MESH) }),
@@ -84,6 +85,32 @@ describe('performance QA', () => {
     const f = await fixture(undefined, false, noChunks, counts === undefined ? undefined : { totalChunks: chunkCount(counts[0]), visibleChunks: chunkCount(counts[1]) })
     expect(await f.dispatch('perf', 'chunks', null)).toMatchObject({ _tag: 'Success', value: expected })
     expect(f.transport.stateChangingQaCommands).toBe(0)
+  })
+  it('reports culling for geometry placed in front of and outside the view', async () => {
+    await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      class GpuSurface {
+        render = vi.fn<() => void>()
+        setSize = vi.fn<() => void>()
+        setClearColor = vi.fn<() => void>()
+        dispose = vi.fn<() => void>()
+      }
+      const renderer = yield* makeProductionWorldRenderer<
+        object, THREE.BufferGeometry<THREE.NormalBufferAttributes>, THREE.MeshBasicMaterial,
+        THREE.InstancedBufferGeometry, THREE.ShaderMaterial
+      >({ ...THREE, WebGLRenderer: GpuSurface }, {}, { width: 100, height: 100 }, new THREE.Texture())
+      yield* Effect.addFinalizer(() => renderer.dispose)
+      const quad: MeshQuad = { blockId: BlockId(1), direction: 'yPos', role: 'top', lx: 0, y: 0, lz: 0, width: 4, height: 3, ao: 0 }
+      for (const [index, lx, lz] of [[0, 0, -10], [1, 0, 10], [2, 20, -10]] as const) {
+        yield* renderer.setChunk(chunkKeyOf(chunkCoord(ChunkAxis(index), ChunkAxis(0))), buildChunkGeometry([{ ...quad, lx, lz }]))
+      }
+      const f = yield* Effect.promise(() => fixture(undefined, false, noChunks, undefined, renderer.frameStatistics))
+      expect(yield* Effect.promise(() => f.dispatch('perf', 'chunks', null))).toMatchObject({ _tag: 'Success', value: null })
+      yield* renderer.draw(mirroredCameraState(undefined))
+      expect(yield* Effect.promise(() => f.dispatch('perf', 'chunks', null))).toMatchObject({
+        _tag: 'Success', value: { meshed: 3, visible: 1, culled: 2, cullRatio: 2 / 3 },
+      })
+      expect(f.transport.stateChangingQaCommands).toBe(0)
+    })))
   })
   it('reports the mesh statistics of the columns that have geometry', async () => {
     const f = await fixture(undefined, false)
