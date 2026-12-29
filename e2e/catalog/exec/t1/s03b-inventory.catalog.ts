@@ -21,6 +21,7 @@ test('F-02 inventory moves, splits and shift-clicks stacks across 36 slots', { t
   await hotbar.nth(0).dragTo(main.nth(0))
   await expect.poll(async () => (await slots(page))[9]).toMatchObject({ item: 'oak_planks', count: 8 })
   await main.nth(0).click({ button: 'right' })
+  await expect.poll(async () => (await slots(page))[9]).toMatchObject({ item: 'oak_planks', count: 4 })
   await hotbar.nth(1).click({ button: 'right' })
   await main.nth(0).click()
   await expect.poll(async () => (await slots(page))[9]).toMatchObject({ item: 'oak_planks', count: 7 })
