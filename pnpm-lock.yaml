@@ -171,7 +171,7 @@ overrides:
   '@nerima-games/mc-worldgen': 0.17.0
   '@nerima-games/mc-sim': 0.23.0
   '@nerima-games/mc-kernel': 0.25.0
-  '@nerima-games/mc-render': 0.23.0
+  '@nerima-games/mc-render': 0.23.1
   '@nerima-games/mc-audio': 0.10.1
   '@nerima-games/mc-meshing': 0.8.0
   '@nerima-games/mx-gameplay': 0.30.0
@@ -197,8 +197,8 @@ importers:
         specifier: 0.7.0
         version: 0.7.0
       '@nerima-games/mc-render':
-        specifier: 0.23.0
-        version: 0.23.0
+        specifier: 0.23.1
+        version: 0.23.1
       '@nerima-games/mc-save':
         specifier: 0.9.1
         version: 0.9.1
@@ -613,8 +613,8 @@ packages:
     resolution: {integrity: sha512-YqRDtjgsn/GVel2aPDGCfXEsAh/g8KVkbthjfvCTZrdZNad6o6Ep3fgJvyMx+7Z7SMOVGSOZZkNP88cStDw9LQ==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-physics/0.7.0/c55bee7aafa3067e2e83d89e10231ee794514ecc}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
-  '@nerima-games/mc-render@0.23.0':
-    resolution: {integrity: sha512-odD0+Yo3PwiAFwaWegKJGMdlrc5oSR/XT2FHXxXYnnhgzYEJu1wbnc2M3x2wsTFKh2TkcTlLGkdDlpZisa+adg==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-render/0.23.0/2926e330346a887745f7616ff66cdcfa7da8de36}
+  '@nerima-games/mc-render@0.23.1':
+    resolution: {integrity: sha512-pcnAfFhbNq16LonafbQdHA6YTYV0S/P3awMFcXh8IPKpNG/R3nUrPpVrOh4ZLypOZ7bnCYanaFhd4yiZv9qUeg==, tarball: https://npm.pkg.github.com/download/@nerima-games/mc-render/0.23.1/2b4fbac71ddeb1cc2fa9264e1021b9c5c89c524e}
     engines: {node: '>=24.0.0', pnpm: '>=11.24.0'}
 
   '@nerima-games/mc-save@0.8.0':
@@ -1625,7 +1625,7 @@ snapshots:
   '@nerima-games/mc-compose@0.4.0':
     dependencies:
       '@nerima-games/mc-kernel': 0.25.0
-      '@nerima-games/mc-render': 0.23.0
+      '@nerima-games/mc-render': 0.23.1
       '@nerima-games/mc-save': 0.8.0
       '@nerima-games/mc-sim': 0.23.0
       '@nerima-games/mc-worldgen': 0.17.0
@@ -1654,7 +1654,7 @@ snapshots:
       '@nerima-games/mc-kernel': 0.25.0
       effect: 4.0.5
 
-  '@nerima-games/mc-render@0.23.0':
+  '@nerima-games/mc-render@0.23.1':
     dependencies:
       '@nerima-games/mc-kernel': 0.25.0
       '@nerima-games/mc-meshing': 0.8.0
@@ -1743,7 +1743,7 @@ snapshots:
     dependencies:
       '@nerima-games/mc-audio': 0.10.1
       '@nerima-games/mc-kernel': 0.25.0
-      '@nerima-games/mc-render': 0.23.0
+      '@nerima-games/mc-render': 0.23.1
       '@nerima-games/mc-sim': 0.23.0
       effect: 4.0.5
 
@@ -1751,7 +1751,7 @@ snapshots:
     dependencies:
       '@nerima-games/mc-audio': 0.10.1
       '@nerima-games/mc-kernel': 0.25.0
-      '@nerima-games/mc-render': 0.23.0
+      '@nerima-games/mc-render': 0.23.1
       '@nerima-games/mc-sim': 0.23.0
       effect: 4.0.5
 
