@@ -25,7 +25,7 @@ For a three-night plan, run up to two soaks early on the first night, then the f
 
 For the first save after an update, run the save command with `--case first-save-after-update --world-from <older-checkout>`. For the full-save case, use `--case full-save`. Give each its own output directory. Record these separately from the normal case and check the unresolved scope decision before applying the three-second criterion.
 
-After each command, record its exit code and `uptime`. Inspect the run's load evidence and `pmset -g log` evidence, including missing or incomplete coverage. Keep invalid runs and their reasons in the raw archive. A run with confirmed out-of-range conditions is excluded; missing evidence cannot establish a passing result and does not erase a failure. Save the five valid soak directories, then merge them with the frame directory:
+After each command, record its exit code and `uptime`. Inspect the run's load evidence and `pmset -g log` evidence, including missing or incomplete coverage. Keep invalid runs and their reasons in the raw archive. A run with confirmed out-of-range conditions is excluded; missing evidence cannot establish a passing result and does not erase a failure. Include a failed soak in the merge so that R6 retains the failure; if the merge rejects more than five eligible soaks, retain and report the failed result separately. Save the soak directories, then merge them with the frame directory:
 
 ```sh
 pnpm exec tsx scripts/perf/merge.ts --frames "$frames" --soak "$soak1" --soak "$soak2" --soak "$soak3" --soak "$soak4" --soak "$soak5" --out "$merged"

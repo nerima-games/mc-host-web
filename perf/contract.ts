@@ -68,6 +68,7 @@ export const classifyRun = (run: Run): 'invalid' | 'reference' | 'eligible' => {
 export const countsTowardsVerdict = (run: Run): boolean => {
   const classification = classifyRun(run)
   if (classification === 'eligible') { return true }
+  if (classification === 'invalid' && run.id !== 'R6') { return false }
   if (loadExceeded(run.load) || (typeof run.power === 'object' && run.power !== null && 'overlap' in run.power && run.power.overlap === true)) { return false }
   return (run.observedFailures ?? ZERO) > ZERO && run.environment.backend === 'metal' && run.gpu === 'verified' && run.servedBuildVerified
 }
