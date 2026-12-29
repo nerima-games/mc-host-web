@@ -5,9 +5,11 @@ import { observe } from '../../../drivers/observe'
 import { test } from '../../cases/measured'
 import { openScene } from '../save-fixture'
 import { waitForWorld } from '../sky-scene'
+import { prepareInventoryInput } from './inventory-input'
 
 test('G-01 four planks make a crafting table in the inventory grid', { tag: ['@catalog:t1/G-01'] }, async ({ page }) => {
   await openScene(page, 'F01', { slots: [{ item: 'oak_planks', count: 4 }] })
+  await prepareInventoryInput(page)
   await page.keyboard.press('KeyE')
   const inventory = page.locator('#inventory-root')
   await expect(inventory).toBeVisible()
@@ -44,6 +46,7 @@ test('G-05 shift clicking the output crafts every available recipe', { tag: ['@c
 
 test('G-04 the recipe book marks available recipes and fills the grid', { tag: ['@catalog:t1/G-04'] }, async ({ page }) => {
   await openScene(page, 'F01', { slots: [{ item: 'oak_log' }] })
+  await prepareInventoryInput(page)
   await page.keyboard.press('KeyE')
   const screen = page.locator('[data-screen="S08"]')
   await expect(screen).toBeVisible()
