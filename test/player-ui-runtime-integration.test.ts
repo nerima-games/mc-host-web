@@ -390,25 +390,30 @@ describe('H4b player UI runtime input paths', () => {
   it('reports a failed anvil experience spend and leaves the item name unchanged', () => {
     const rejected = Result.getFailure(PositionAxis.result(Number.NaN))
     if (Option.isNone(rejected)) throw new Error('PositionAxis accepted NaN')
-    const restoreStorage = vi.fn(() => Effect.void)
+    const restoreExperience = vi.fn(() => Result.fail(rejected.value))
     const harness = createPlayerUiRuntimeHarness({
-      worldInventory: { restoreStorage } as unknown as InventoryServiceApi,
-      getVitalsSnapshot: () => ({ totalExperience: 1000 }),
+      getTotalExperience: () => 1000,
       getAnvilName: () => 'Fixture Sword',
-      restoreVitalsAtExperience: () => Result.fail(rejected.value),
+      restoreVitalsAtExperience: restoreExperience,
     })
     harness.state.multiplayer = false
     harness.addPlayerStack(0, 'iron_sword', 1)
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'anvil')
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0), { shiftKey: true })
+    const before = harness.runtime.snapshotWorkstationItems()
+    expect(before).toMatchObject([{ name: null, stack: { item: 'iron_sword', count: 1 } }])
+    vi.mocked(harness.context.markSessionDirty).mockClear()
     const output = new FakeElement()
     output.setAttribute('data-operation-target', 'output')
     harness.elements.inventoryParent.append(output)
 
     harness.elements.inventoryParent.dispatch('click', output)
 
-    expect(restoreStorage).toHaveBeenCalledTimes(1)
+    expect(restoreExperience).toHaveBeenCalledOnce()
     expect(harness.context.setAnvilStatus).toHaveBeenLastCalledWith('BrandError')
+    expect(harness.runtime.snapshotWorkstationItems()).toEqual(before)
+    expect(harness.runtime.inventoryInteraction.state().inventoryCarried).toBeUndefined()
     expect(harness.context.customNames.has('0')).toBe(false)
     expect(harness.context.markSessionDirty).not.toHaveBeenCalled()
   })
