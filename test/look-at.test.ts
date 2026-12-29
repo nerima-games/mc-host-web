@@ -3,13 +3,20 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { lookAt } from '../e2e/drivers/input'
 
 const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPitch = -1.5) => {
+  let pointerX = 640
   let pointerY = initialPitch === 0 ? 360 : 1041.8181818
+  let actualYaw = 0
+  let pendingYaw = actualYaw
+  let arrivedYaw = actualYaw
   let actualPitch = initialPitch
   let pendingPitch = actualPitch
   let arrivedPitch = actualPitch
   let frame = 0
+  let receivedX = 0
   let receivedY = 0
+  let appliedMovementX = 0
   let appliedMovementY = 0
+  let pendingMovementX = 0
   let pendingMovementY = 0
   let moves = 0
   let arrivals = 0
@@ -17,14 +24,16 @@ const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPit
   let framePolls = 0
   let stopped = false
   const tracker = { count: 0, x: 0, y: 0, nativeX: 0, nativeY: 0, nativeStartX: 0, nativeStartY: 0, requestedMovement: null as { x: number; y: number; steps: number; index: number } | null, baseline: null as unknown, arrivalFrame: null as number | null, startX: 0, startY: 0, pose: null as { yawRadians: number; pitchRadians: number } | null, error: null as string | null, pending: false, stop: () => { stopped = true } }
-  const snapshot = () => ({ pose: { yawRadians: 0, pitchRadians: actualPitch }, processedFrames: frame, appliedMovementX: 0, appliedMovementY })
+  const snapshot = () => ({ pose: { yawRadians: actualYaw, pitchRadians: actualPitch }, processedFrames: frame, appliedMovementX, appliedMovementY })
   vi.stubGlobal('document', { pointerLockElement: null })
   vi.stubGlobal('window', { __NERIMA_GAMES_QA__: { dispatch: async () => {
     framePolls += 1
     if (failure !== 'frame' && framePolls % 3 === 0) {
       frame += 1
       if (failure !== 'apply') {
+        actualYaw = failure === 'partial' ? actualYaw + (arrivedYaw - actualYaw) * 0.9 : arrivedYaw
         actualPitch = failure === 'partial' ? actualPitch + (arrivedPitch - actualPitch) * 0.9 : arrivedPitch
+        appliedMovementX = failure === 'partial' ? receivedX * 0.9 : receivedX
         appliedMovementY = failure === 'partial' ? receivedY * 0.9 : receivedY
       }
     }
@@ -33,14 +42,17 @@ const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPit
   } } })
   const page = {
     mouse: {
-      move: async (_x: number, y: number) => {
+      move: async (x: number, y: number) => {
         moves += 1
-        const nativeMovement = document.pointerLockElement === null ? y - pointerY : 0
-        const movementY = document.pointerLockElement !== null
-          ? tracker.requestedMovement?.y ?? nativeMovement
-          : nativeMovement
+        const nativeMovementX = document.pointerLockElement === null ? x - pointerX : 0
+        const nativeMovementY = document.pointerLockElement === null ? y - pointerY : 0
+        const movementX = document.pointerLockElement !== null ? tracker.requestedMovement?.x ?? nativeMovementX : nativeMovementX
+        const movementY = document.pointerLockElement !== null ? tracker.requestedMovement?.y ?? nativeMovementY : nativeMovementY
+        pendingMovementX += movementX
         pendingMovementY += movementY
+        pendingYaw -= movementX * 0.0022
         pendingPitch = Math.max(-1.5, Math.min(1.5, pendingPitch - movementY * 0.0022))
+        pointerX = x
         pointerY = y
       },
     },
@@ -52,9 +64,13 @@ const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPit
           const { count } = argument as { count: number }
           arrivals += count - tracker.count
           tracker.count = count
+          tracker.x += pendingMovementX
           tracker.y += pendingMovementY
+          receivedX += pendingMovementX
           receivedY += pendingMovementY
+          pendingMovementX = 0
           pendingMovementY = 0
+          arrivedYaw = pendingYaw
           arrivedPitch = pendingPitch
         }
         const value = predicate((isFrame ? tracker : { ...(argument as object), tracker }) as never)
@@ -64,7 +80,7 @@ const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPit
       throw new Error(`${isFrame ? 'frame' : 'arrival'} timeout`)
     },
   } as unknown as Page
-  return { page, get actualPitch() { return actualPitch }, get arrivals() { return arrivals }, get receivedY() { return receivedY }, get staleReads() { return staleReads }, get stopped() { return stopped }, get moves() { return moves } }
+  return { page, get actualYaw() { return actualYaw }, get actualPitch() { return actualPitch }, get arrivals() { return arrivals }, get receivedX() { return receivedX }, get receivedY() { return receivedY }, get staleReads() { return staleReads }, get stopped() { return stopped }, get moves() { return moves } }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -105,8 +121,10 @@ test('accepts a zero-distance mousemove when the view already matches', async ()
 test('uses the requested delta when pointer lock reports zero native movement', async () => {
   const rig = harness(undefined, 0)
   vi.stubGlobal('document', { pointerLockElement: { id: 'game-canvas' } })
-  await lookAt(rig.page, 0, -1.5)
+  await lookAt(rig.page, Math.PI / 2, -1.5)
+  expect(rig.actualYaw).toBeCloseTo(Math.PI / 2, 2)
   expect(rig.actualPitch).toBeCloseTo(-1.5, 2)
+  expect(rig.receivedX).toBeLessThan(-600)
   expect(rig.receivedY).toBeGreaterThan(600)
 })
 

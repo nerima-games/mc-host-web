@@ -84,20 +84,27 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
         Object.defineProperty(MouseEvent.prototype, 'movementY', nativeY)
       },
     }
-    Object.defineProperty(MouseEvent.prototype, 'movementX', { ...nativeX, get(this: MouseEvent): number { return movement.get(this)?.x ?? nativeX.get!.call(this) } })
-    Object.defineProperty(MouseEvent.prototype, 'movementY', { ...nativeY, get(this: MouseEvent): number { return movement.get(this)?.y ?? nativeY.get!.call(this) } })
-    const onMove = (event: MouseEvent): void => {
+    const effectiveMovement = (event: MouseEvent): { x: number; y: number } => {
+      const existing = movement.get(event)
+      if (existing !== undefined) return existing
       const reportedX = nativeX.get!.call(event) as number
       const reportedY = nativeY.get!.call(event) as number
       const plan = tracker.requestedMovement
-      if (plan !== null) {
-        const index = plan.index
-        const x = Math.round(plan.x * (index + 1) / plan.steps) - Math.round(plan.x * index / plan.steps)
-        const y = Math.round(plan.y * (index + 1) / plan.steps) - Math.round(plan.y * index / plan.steps)
-        if (document.pointerLockElement !== null && (reportedX === 0 || reportedY === 0)) movement.set(event, { x: reportedX === 0 ? x : reportedX, y: reportedY === 0 ? y : reportedY })
-        plan.index += 1
-        if (plan.index >= plan.steps) tracker.requestedMovement = null
-      }
+      if (plan === null || document.pointerLockElement === null || (reportedX !== 0 && reportedY !== 0)) return { x: reportedX, y: reportedY }
+      const index = plan.index
+      const x = Math.round(plan.x * (index + 1) / plan.steps) - Math.round(plan.x * index / plan.steps)
+      const y = Math.round(plan.y * (index + 1) / plan.steps) - Math.round(plan.y * index / plan.steps)
+      const effective = { x: reportedX === 0 ? x : reportedX, y: reportedY === 0 ? y : reportedY }
+      movement.set(event, effective)
+      plan.index += 1
+      if (plan.index >= plan.steps) tracker.requestedMovement = null
+      return effective
+    }
+    Object.defineProperty(MouseEvent.prototype, 'movementX', { ...nativeX, get(this: MouseEvent): number { return effectiveMovement(this).x } })
+    Object.defineProperty(MouseEvent.prototype, 'movementY', { ...nativeY, get(this: MouseEvent): number { return effectiveMovement(this).y } })
+    const onMove = (event: MouseEvent): void => {
+      const reportedX = nativeX.get!.call(event) as number
+      const reportedY = nativeY.get!.call(event) as number
       tracker.count += 1
       tracker.nativeX += reportedX
       tracker.nativeY += reportedY
@@ -105,6 +112,7 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
       tracker.y += event.movementY
     }
     // Playwright sends viewport coordinates; some Chromium pointer-lock events report zero movement for those synthetic moves.
+    // The getter applies the plan on first access, before any already-registered page listener reads the event.
     window.addEventListener('mousemove', onMove, true)
     return tracker
   })
