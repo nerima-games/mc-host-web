@@ -1052,6 +1052,94 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(harness.context.state.multiplayerRejection).toBe('invalid status effects')
   })
 
+  it('sends a brewing insert requested while the open command is pending', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))).toBe(true)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-bottle', slot: 4, bottleIndex: 0 }))
+    expect(sent).toHaveBeenCalledTimes(1)
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1 })
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({
+      _tag: 'BrewingCommand', action: { _tag: 'insert-bottle', slot: 4, bottleIndex: 0 }, at: OPEN_STAND, expectedRevision: 1,
+    }))
+    expect(sent).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['close', 'rejected', 'disconnected'] as const)('discards a waiting brewing insert when %s', async (reason) => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-fuel', slot: 4 }))
+    if (reason === 'close') Effect.runSync(harness.client.requestBrewing({ _tag: 'close' }))
+    if (reason === 'disconnected') harness.context.state.multiplayerClosed = true
+    harness.deliver(reason === 'rejected'
+      ? { _tag: 'BrewingCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1, reason: 'no-room' }
+      : { _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1 })
+    expect(sent).toHaveBeenCalledTimes(1)
+  })
+
+  it('bounds waiting brewing inserts to one', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    openStand(harness)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-fuel', slot: 4 }))).toBe(true)
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-ingredient', slot: 5 }))).toBe(false)
+  })
+
+  it('opens the stand before sending an insert queued before the handshake', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    harness.context.state.multiplayerHandshakeComplete = false
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-fuel', slot: 4 }))).toBe(true)
+    expect(sent).not.toHaveBeenCalled()
+    harness.context.state.multiplayerHandshakeComplete = true
+    Effect.runSync(harness.client.drainMultiplayerInbound())
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ action: { _tag: 'open' } }))
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1 })
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ action: { _tag: 'insert-fuel', slot: 4 } }))
+  })
+
+  it('discards a waiting insert when the pending drink is rejected', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 0 }))
+    openStand(harness)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-fuel', slot: 4 }))
+    harness.deliver({ _tag: 'DrinkPotionCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1, reason: 'no-room' })
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ action: { _tag: 'open' } }))
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 2), revision: 1 })
+    expect(sent).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops a waiting insert if its inventory slot changes', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 1, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith({ item: 'blaze_powder', count: 1 }) })
+    openStand(harness)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-fuel', slot: 0 }))
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 2, world: OVERWORLD, player: harness.localPlayer, state: inventoryWith({ item: 'sugar', count: 1 }) })
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 2 })
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(harness.context.state.brewingStatus).toBe('Cannot insert item: inventory changed')
+  })
+
+  it('chooses an empty bottle slot from the server state received while opening', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-bottle', slot: 4, bottleIndex: 0 }))
+    harness.deliver(brewingStandDelta(0, OPEN_STAND, brewingStand()))
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 0 })
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ action: { _tag: 'insert-bottle', slot: 4, bottleIndex: 1 } }))
+  })
+
   it('sends one brewing command at a time and settles it on its own result', async () => {
     const harness = await makeMultiplayerClientHarness()
     const enqueueOutbound = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
