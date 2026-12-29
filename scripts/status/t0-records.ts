@@ -26,7 +26,7 @@
  *              meet the 3 s limit
  */
 import { MAX_AGE, type Run, classifyRun, heapRatio, summarize } from '../../perf/contract.ts'
-import { validLoad } from '../../perf/load.ts'
+import { loadExceeded, validLoad } from '../../perf/load.ts'
 import { validPower } from '../../perf/power.ts'
 
 export type T0Input = { readonly commit: string; readonly now: string; readonly records: unknown }
@@ -148,9 +148,7 @@ const loadsOf = (run: Fields): (number | undefined)[] => {
 const spoiled = (run: Fields, commit: string): string[] => {
   const why: string[] = []
   if (typeof run['commit'] === 'string' && /^[0-9a-f]{40}$/.test(run['commit']) && run['commit'] !== commit) why.push('集計する commit と違う')
-  if (!validLoad(run['load'])) why.push('測定区間の負荷が欠落または基準外')
-  else if (!validPower(run['power'], run['load'])) why.push('測定区間の電源ログが欠落または無効')
-  if (loadsOf(run).some((value) => value === undefined)) why.push('負荷の 1 分平均が無い')
+  if (loadExceeded(run['load'])) why.push('測定区間の負荷が基準外')
   if (loadsOf(run).some((value) => value !== undefined && value > MAX_LOAD)) why.push(`負荷の 1 分平均が ${String(MAX_LOAD)} 超`)
   if (isFields(run['power']) && run['power']['overlap'] === true) why.push('測定中にスリープした')
   return why
@@ -193,6 +191,8 @@ const conditionDefects = (run: Fields, commit: string): string[] => {
   if (!CHROME_FLAGS.every((flag) => flags.includes(flag))) defects.push('垂直同期を外す起動フラグが無い')
   if (viewport['width'] !== 1280 || viewport['height'] !== 720) defects.push('画面が 1280×720 でない')
   if (loadsOf(run).some((value) => value === undefined)) defects.push('負荷の 1 分平均が無い')
+  if (!validLoad(run['load'])) defects.push('測定区間の負荷が欠落または無効')
+  else if (!validPower(run['power'], run['load'])) defects.push('測定区間の電源ログが欠落または無効')
   if (!isFields(run['power']) || run['power']['overlap'] !== false) defects.push('スリープの有無を確かめられない')
   return defects
 }

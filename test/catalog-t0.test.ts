@@ -127,16 +127,16 @@ describe('T0 records', () => {
     expect(verdictOf([...five(scenario), { ...run(scenario, 99), failure: 'did not finish', metrics }], id)).toBe('fail')
   })
 
-  it('replaces a run that slept or whose sleep cannot be ruled out', () => {
+  it('replaces a run that slept but not one whose sleep cannot be ruled out', () => {
     const sixth = run('P10', 9)
     expect(verdictOf([...five('P10'), { ...sixth, power: { overlap: true } }], 't1/W-04')).toBe('pass')
-    expect(verdictOf([...five('P10'), { ...sixth, power: { overlap: null } }], 't1/W-04')).toBe('pass')
+    expect(verdictOf([...five('P10'), { ...sixth, power: { overlap: null } }], 't1/W-04')).toBe('unmeasurable')
   })
 
   it.each([
-    ['crashed', { failure: 'crash at 95 min' }, 'pass'],
-    ['ended at ten times the heap', { metrics: { ...good['P10'], endHeapBytes: Array(60).fill(1000) } }, 'pass'],
-  ])('excludes a sixth run that %s with the sleep unchecked', (_, change, verdict) => {
+    ['crashed', { failure: 'crash at 95 min' }, 'fail'],
+    ['ended at ten times the heap', { metrics: { ...good['P10'], endHeapBytes: Array(60).fill(1000) } }, 'unmeasurable'],
+  ])('does not ignore a sixth run that %s with the sleep unchecked', (_, change, verdict) => {
     for (const power of [{ overlap: null }, {}, undefined]) {
       expect(verdictOf([...five('P10'), { ...run('P10', 9), ...change, power }], 't1/W-04')).toBe(verdict)
     }

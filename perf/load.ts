@@ -33,6 +33,13 @@ export const validLoad = (value: unknown): value is LoadEvidence => {
   return validSamples(evidence.samples, evidence.start!, evidence.end!)
 }
 
+export const loadExceeded = (value: unknown): boolean => {
+  if (typeof value !== 'object' || value === null || !('samples' in value) || !Array.isArray(value.samples)) { return false }
+  return value.samples.some((sample: unknown) => typeof sample === 'object' && sample !== null
+    && (('one' in sample && typeof sample.one === 'number' && Number.isFinite(sample.one) && sample.one > MAX_ONE)
+      || ('five' in sample && typeof sample.five === 'number' && Number.isFinite(sample.five) && sample.five >= MAX_FIVE)))
+}
+
 export const observeLoad = (): { readonly finish: () => LoadEvidence } => {
   const samples: LoadSample[] = []
   const sample = () => {

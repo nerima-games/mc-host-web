@@ -124,6 +124,16 @@ describe('soak metrics', () => {
     expect(resultOf('R6', five('R6', [1]).map((entry) => ({ ...entry, scenario: 'unverified' as const })))?.verdict).toBe('unmeasurable')
   })
 
+  it('retains R6 failures and blocks a pass when evidence is missing', () => {
+    const good = five('R6', [0, 0, 0, 0, 0])
+    const extra = { ...run, runId: 'extra', valid: false }
+    expect(resultOf('R6', [...good, { ...extra, power: undefined, value: 1, observedFailures: 1 }])?.verdict).toBe('fail')
+    expect(resultOf('R6', [...good, { ...extra, load: undefined, value: 1, observedFailures: 1 }])?.verdict).toBe('fail')
+    expect(resultOf('R6', [...good, { ...extra, power: undefined }])?.verdict).toBe('unmeasurable')
+    expect(resultOf('R6', [...good, { ...extra, power: { ...power, overlap: true }, value: 1, observedFailures: 1 }])?.verdict).toBe('pass')
+    expect(resultOf('R6', [...good, { ...extra, load: { ...load, samples: [{ at: 1, one: 1, five: 32 }] }, value: 1, observedFailures: 1 }])?.verdict).toBe('pass')
+  })
+
   it('holds R5 to the median and the worst run', () => {
     expect(resultOf('R5', five('R5', [1.5, 1.5, 1.5, 1.5, 1.65]))).toMatchObject({ value: 1.5, verdict: 'pass' })
     expect(resultOf('R5', five('R5', [1.5, 1.5, 1.5, 1.5, 1.66]))?.verdict).toBe('fail')

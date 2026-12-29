@@ -12,6 +12,8 @@ it('checks pmset event types and the measured window', () => {
     expect(parsePowerLog(older + event(kind), start, end)).toBe(true)
   }
   expect(parsePowerLog(older + event('Wake Requests'), start, end)).toBe(false)
+  expect(parsePowerLog(`${older}2026-12-13 04:36:01 +0900 : Showing all currently held IOKit power assertions\n`, start, end)).toBe(false)
+  expect(parsePowerLog(`${older}2026-12-13 04:36:01 +0900 : Showing all currently held IOKit power assertion\n`, start, end)).toBeUndefined()
   expect(parsePowerLog(older + event('Sleep', '04:36:01'), start, end)).toBe(false)
   expect(parsePowerLog(older + event('Sleep', '04:35:00'), start + 500, end)).toBe(true)
   expect(parsePowerLog(older + event('Sleep', '04:34:00'), start, end)).toBe(true)

@@ -11,11 +11,12 @@ const MILLISECONDS = 1_000
 const ZERO = 0
 const ONE = 1
 const entryPattern = /^(?<time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (?<offset>[+-]\d{4})\s+(?<kind>[^\t]+)\t/
+const assertionsFooter = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4} : Showing all currently held IOKit power assertions$/
 
 type Entry = { at: number; kind: string }
 
 const entryOf = (line: string): Entry | null | undefined => {
-  if (!/^\d{4}-/.test(line)) { return null }
+  if (!/^\d{4}-/.test(line) || assertionsFooter.test(line)) { return null }
   const match = entryPattern.exec(line)
   if (!match?.groups) { return }
   const at = Date.parse(`${match.groups['time']!.replace(' ', 'T')}${match.groups['offset']}`)
