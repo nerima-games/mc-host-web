@@ -687,7 +687,7 @@ export const runTickPostFrame = (
       }
     }
 
-    if (!deadAfterFrame && !dimensionChanged) {
+    if (!deadAfterFrame && !dimensionChanged && multiplayer === undefined) {
       const witherSolidity = recordingSolidity()
       const advancedWitherResult = advanceWitherRuntime(
         witherRuntimeState,

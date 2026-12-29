@@ -1215,6 +1215,29 @@ describe('tick post-frame processing', () => {
     ])
   })
 
+  it.each([['single player', false], ['multiplayer', true]] as const)('applies wither effects only in single player: %s', async (_mode, multiplayer) => {
+    const harness = await makeContext(cell(false))
+    const base = inOverworld(harness.context)
+    const explosion = { position: position(PositionAxis(0), PositionAxis(64), PositionAxis(0)), power: 5, destroysResistantBlocks: false }
+    const advance = vi.fn((state: ReturnType<typeof initialWitherRuntimeState>) => Result.succeed({ state, meleeDamage: 3, explosions: [explosion] }))
+    const damage = vi.fn()
+    const explode = vi.fn(() => Result.succeed(undefined))
+    const context: H5bPostFrameContext = {
+      ...base,
+      h5a: { ...base.h5a, multiplayer: multiplayer ? {} as NonNullable<typeof base.h5a.multiplayer> : undefined },
+      advanceWitherRuntime: advance,
+      applyPlayerDamage: damage,
+      applyWorldExplosion: explode,
+    }
+    const result = Effect.runSync(Effect.result(runTickPostFrameEffect(context, {
+      frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 5,
+    })))
+    expect(Result.isSuccess(result)).toBe(true)
+    expect(advance).toHaveBeenCalledTimes(multiplayer ? 0 : 1)
+    expect(damage).toHaveBeenCalledTimes(multiplayer ? 0 : 1)
+    expect(explode).toHaveBeenCalledTimes(multiplayer ? 0 : 1)
+  })
+
   it('reports a wither explosion failure and stops later explosions', async () => {
     const harness = await makeContext(cell(false))
     const failure = { _tag: 'ExplosionValidationFailure', path: 'power', reason: 'fixture rejection' } as const

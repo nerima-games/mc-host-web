@@ -700,6 +700,14 @@ describe('player damage armour mitigation', () => {
     expect(absorptionLeft()).toBe(4)
   })
 
+  it('applies resistance once to multiplayer fall damage without absorption', () => {
+    const { harness, absorptionLeft } = makeDamageHarness(withEffect('resistance'), NO_ARMOUR, true)
+    harness.runtime.applyPlayerDamage({ amount: 5, cause: 'fall' })
+    expect(harness.context.queuePlayerDamage).toHaveBeenCalledExactlyOnceWith(4, 0)
+    expect(harness.context.setStatusEffects).not.toHaveBeenCalled()
+    expect(absorptionLeft()).toBeUndefined()
+  })
+
   it('does not reapply multiplayer effects to stage-applied damage', () => {
     const effects = Result.getOrThrow(applyStatusEffect(withAbsorptionLeft(4), { type: 'resistance', amplifier: 0, durationSecs: 60 })).state
     const { harness, absorptionLeft } = makeDamageHarness(effects, NO_ARMOUR, true)
