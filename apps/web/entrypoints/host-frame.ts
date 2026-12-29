@@ -64,6 +64,7 @@ type HostFrameContext = {
   readonly renderNetwork: (nowSecs: number) => void
   readonly isFrozen?: (() => boolean) | undefined
   readonly beginStageTimings: () => void
+  readonly timings: Pick<StageTimings, 'timed'>
   readonly renderLoading: (now: MonotonicTimeSecs) => void
   readonly renderSaveIndicator: (now: MonotonicTimeSecs) => void
   readonly pollGamepad: Effect.Effect<unknown, unknown>
@@ -121,7 +122,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         })) context.markSessionDirty('continuous')
         context.processedFrames.set(context.processedFrames.get() + 1)
       },
-      tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {
+      tick: ({ input, tick }, nativeInputQueue) => context.timings.timed('host:tick', Effect.gen(function* () {
         const ticksTotal = context.ticksTotal.get() + 1
         context.ticksTotal.set(ticksTotal)
         const frame = runTickFrameInput({ ...context.h5a, state: { ...context.h5a.state, nativeInputQueue } }, nowSecs, input)
@@ -169,7 +170,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
             return { occupied, block: reading?._tag === 'Block' ? reading.block : null }
           })
         return 'continue' as const
-      }),
+      })),
       presents: () => !context.paused(),
       present: ({ partialTick, simulationTick, timing }) => Effect.gen(function* () {
         const presentationStages = yield* Effect.exit(context.runFrameStages(timing.deltaSecs))

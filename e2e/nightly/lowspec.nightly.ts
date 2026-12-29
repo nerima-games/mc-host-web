@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { chromium, test, type Browser, type Page } from '@playwright/test'
+import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
 import config, { E2E_BASE_URL } from '../../playwright.config'
-import { deviceProfiles, profileLaunchArgs, readFrameCount } from '../helpers/device-profile'
+import { deviceProfiles, profileLaunchArgs, profileStatusTag, readFrameCount, renderedColumnsComplete, summarizeTimings } from '../helpers/device-profile'
+import { callQa } from '../helpers/qa'
+import { annotateQaStateChanges, watchQaStateChanges } from '../catalog/cases/measured'
 import { startGameSession } from '../helpers/session'
 import { titleSettingsButton } from '../helpers/title'
 
@@ -78,7 +80,7 @@ const cpuProbe = (page: Page): Promise<{ main: number; worker: number }> => page
 })
 
 for (const profile of deviceProfiles) {
-  test(`low specification measurements ${profile.name}`, async ({ browserName }, testInfo) => {
+  test(`low specification measurements ${profile.name}`, { tag: [profileStatusTag(profile)] }, async ({ browserName }, testInfo) => {
     test.setTimeout(durationMs + 8 * 60_000)
     const values: Record<string, unknown> = {
       profile: profile.name,
@@ -89,6 +91,7 @@ for (const profile of deviceProfiles) {
       cpuThrottlingOtherProcesses: unavailable,
     }
     let browser: Browser | undefined
+    let context: BrowserContext | undefined
     try {
       const args = profileLaunchArgs(config.use?.launchOptions?.args ?? [], profile)
       browser = await chromium.launch({ channel: 'chromium', args })
@@ -97,7 +100,8 @@ for (const profile of deviceProfiles) {
         values['cpuAffinity'] = affinity
         if (affinity === unavailable) throw new Error('two-core affinity unavailable')
       }
-      const context = await browser.newContext({ baseURL: E2E_BASE_URL, viewport: { width: 1280, height: 720 } })
+      context = await browser.newContext({ baseURL: E2E_BASE_URL, viewport: { width: 1280, height: 720 } })
+      await watchQaStateChanges(context)
       const page = await context.newPage()
       const cdp = await context.newCDPSession(page)
       if ('cores' in profile) await cdp.send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: profile.cores })
@@ -121,6 +125,7 @@ for (const profile of deviceProfiles) {
       }
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
+      page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
       await page.addInitScript(() => {
         const changes: number[] = []
         Object.assign(window, { __lowspecProgress: changes })
@@ -140,15 +145,29 @@ for (const profile of deviceProfiles) {
       const started = Date.now()
       await startGameSession(page, `lowspec-${profile.name}`, 'peaceful')
       await page.locator('body[data-mc-compose-boot="running"]').waitFor({ timeout: 180_000 })
-      values['sessionStartMs'] = Date.now() - started
+      values['bootMs'] = Date.now() - started
       const progress = await page.evaluate(() => (window as unknown as { __lowspecProgress: number[] }).__lowspecProgress)
       if (progress.length > 1) values['progressStallMs'] = Math.max(...progress.slice(1).map((time, index) => time - progress[index]!))
       if ('distance' in profile) {
-        await page.locator('#game-canvas[data-chunks-meshed="1089"]').waitFor({ timeout: 180_000 })
-        values['columnsLoadedMs'] = Date.now() - started
+        try {
+          await expect.poll(async () => {
+            const result = await callQa<{ columns: Record<string, string> }>(page, 'perf.columns')
+            if (Object.values(result.columns).includes('unobservable')) throw new Error('renderer upload observation unavailable')
+            return renderedColumnsComplete(result.columns, 1089)
+          }, { timeout: 180_000 }).toBe(true)
+          values['columnsCompleteMs'] = Date.now() - started
+        } catch (error) {
+          values['columnsMeasurementError'] = String(error)
+        }
       }
       await page.evaluate(() => {
         const samples: number[] = []
+        const ticks: number[] = []
+        const before = document.body.getAttribute('data-frames')
+        const observer = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) if (entry.name === 'host:tick') ticks.push(entry.duration)
+        })
+        observer.observe({ entryTypes: ['measure'] })
         let previousCount: number | undefined
         let previousTime: number | undefined
         const frame = (now: number) => {
@@ -161,7 +180,7 @@ for (const profile of deviceProfiles) {
           }
           requestAnimationFrame(frame)
         }
-        Object.assign(window, { __lowspecFrames: samples })
+        Object.assign(window, { __lowspecFrames: samples, __lowspecTicks: ticks, __lowspecObserver: observer, __lowspecFramesBefore: before })
         requestAnimationFrame(frame)
       })
       const rssBefore = await rendererRss(browser)
@@ -171,22 +190,33 @@ for (const profile of deviceProfiles) {
       await page.waitForTimeout(durationMs)
       await page.keyboard.up('KeyW')
       const sample = await page.evaluate(() => {
-        const frames = (window as unknown as { __lowspecFrames: number[] }).__lowspecFrames.toSorted((a, b) => a - b)
+        const state = window as unknown as { __lowspecFrames: number[]; __lowspecTicks: number[]; __lowspecObserver: PerformanceObserver; __lowspecFramesBefore: string | null }
+        for (const entry of state.__lowspecObserver.takeRecords()) if (entry.name === 'host:tick') state.__lowspecTicks.push(entry.duration)
+        state.__lowspecObserver.disconnect()
+        const frames = state.__lowspecFrames.toSorted((a, b) => a - b)
         const memory = (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize
-        return { median: frames[Math.floor(frames.length / 2)], p99: frames[Math.floor(frames.length * 0.99)], memory, count: document.body.getAttribute('data-frames') }
+        return { median: frames[Math.floor(frames.length / 2)], p99: frames[Math.floor(frames.length * 0.99)], memory, count: document.body.getAttribute('data-frames'), before: state.__lowspecFramesBefore, ticks: state.__lowspecTicks }
       })
+      const before = readFrameCount(sample.before)
+      const after = readFrameCount(sample.count)
+      const frameCount = before === undefined || after === undefined ? undefined : after - before
+      const timings = summarizeTimings(sample.ticks, frameCount !== undefined && frameCount > 0 ? [sample.ticks.length / frameCount] : [])
+      values['tickMedianMs'] = timings.median ?? unavailable
+      values['tickP95Ms'] = timings.p95 ?? unavailable
+      values['ticksPerFrame'] = timings.ticksPerFrame ?? unavailable
       values['frameMedianMs'] = sample.median ?? unavailable
       values['frameP99Ms'] = sample.p99 ?? unavailable
       values['heapBytes'] = { start: heapBefore ?? unavailable, end: sample.memory ?? unavailable }
       values['rendererRssBytes'] = { start: rssBefore ?? unavailable, end: await rendererRss(browser) ?? unavailable }
       values['frames'] = readFrameCount(sample.count) ?? unavailable
       values['errors'] = errors.length
-      await context.close()
     } catch (error) {
       values['measurementError'] = String(error)
     } finally {
+      if (context !== undefined) await annotateQaStateChanges(context.pages(), testInfo.annotations)
       if (browser !== undefined) await browser.close()
       testInfo.annotations.push({ type: 'status-value', description: JSON.stringify(values) })
+      if (!testInfo.annotations.some((note) => note.type === 'qa-state-changes')) throw new Error('QA state change count unavailable')
     }
   })
 }

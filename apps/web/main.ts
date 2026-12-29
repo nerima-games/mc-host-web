@@ -2659,6 +2659,7 @@ const bootGame = async (
       readNow,
       isFrozen: captureFreeze.isFrozen,
       beginStageTimings: stageTimings.beginFrame,
+      timings: stageTimings,
       renderLoading: () => renderLoading(firstView),
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)
