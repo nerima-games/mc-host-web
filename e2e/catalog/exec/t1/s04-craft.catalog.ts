@@ -39,6 +39,24 @@ test('G-05 shift clicking the output crafts every available recipe', { tag: ['@c
   await expect(inventory.locator('[data-region="crafting-grid"] [data-slot-index="0"]')).toHaveAttribute('aria-label', /空き/)
 })
 
+test('G-04 the recipe book marks available recipes and fills the grid', { tag: ['@catalog:t1/G-04'] }, async ({ page }) => {
+  await openScene(page, 'F01', { slots: [{ item: 'oak_log' }] })
+  await page.keyboard.press('KeyE')
+  const screen = page.locator('[data-screen="S08"]')
+  await expect(screen).toBeVisible()
+  const entries = (state: 'craftable' | 'uncraftable', output: RegExp) =>
+    screen.locator(`[data-mx-ui="recipe-book-${state}"] [data-mx-ui="recipe-book-entry"]:visible`)
+      .filter({ has: page.locator('[data-mx-ui="recipe-book-output"]', { hasText: output }) })
+  const planks = entries('craftable', /^オークの板材 ×/)
+  await expect(planks).not.toHaveCount(0)
+  await expect(entries('uncraftable', /^オークの板材 ×/)).toHaveCount(0)
+  await expect(entries('uncraftable', /^ダイヤモンドのつるはし ×/)).toHaveCount(1)
+  await expect(entries('craftable', /^ダイヤモンドのつるはし ×/)).toHaveCount(0)
+  await planks.first().click()
+  await expect(screen.locator('[data-region="crafting-grid"] [data-mx-ui="slot"][aria-label$=": オークの原木、1 個"]')).toHaveCount(1)
+  await expect(screen.locator('[data-mx-ui="crafting-output"]')).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
+})
+
 test('G-02 a crafting table makes a wooden pickaxe in its 3x3 grid', { tag: ['@catalog:t1/G-02'] }, async ({ page }) => {
   const floor = Array.from({ length: 15 }, (_, x) => Array.from({ length: 15 }, (_, z) => ({
     dimension: 'overworld' as const, at: { x: x + 1, y: 199, z: z + 1 }, block: 'stone' as const,
