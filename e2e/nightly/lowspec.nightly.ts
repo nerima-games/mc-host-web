@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
 import config, { E2E_BASE_URL } from '../../playwright.config'
-import { deviceProfiles, profileLaunchArgs, profileStatusTag, readFrameCount, renderedColumnsComplete, summarizeTimings } from '../helpers/device-profile'
+import { deviceProfiles, profileLaunchArgs, readFrameCount, renderedColumnsComplete, summarizeTimings } from '../helpers/device-profile'
 import { callQa } from '../helpers/qa'
 import { annotateQaStateChanges, watchQaStateChanges } from '../catalog/cases/measured'
 import { startGameSession } from '../helpers/session'
@@ -80,7 +80,7 @@ const cpuProbe = (page: Page): Promise<{ main: number; worker: number }> => page
 })
 
 for (const profile of deviceProfiles) {
-  test(`low specification measurements ${profile.name}`, { tag: [profileStatusTag(profile)] }, async ({ browserName }, testInfo) => {
+  test(`low specification measurements ${profile.name}`, async ({ browserName }, testInfo) => {
     test.setTimeout(durationMs + 8 * 60_000)
     const values: Record<string, unknown> = {
       profile: profile.name,

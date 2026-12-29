@@ -8,8 +8,6 @@ export const deviceProfiles = [
 
 export type DeviceProfile = (typeof deviceProfiles)[number]
 
-export const profileStatusTag = (profile: DeviceProfile): string => `@ledger:perf/lowspec/${profile.name}`
-
 export const summarizeTimings = (ticks: readonly number[], frames: readonly number[]): {
   median: number | undefined; p95: number | undefined; ticksPerFrame: number | undefined
 } => {
