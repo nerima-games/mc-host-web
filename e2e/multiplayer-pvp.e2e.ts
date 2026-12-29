@@ -1,6 +1,8 @@
 import { test } from '@playwright/test'
 import { mobInFrontOfPlayer, playerBehindBlock, playerCombat } from './catalog/exec/t1/s12-pvp'
 
+test.use({ channel: 'chromium' })
+
 test('multiplayer PvP applies damage and supports respawn', async ({ browser }) => {
   await playerCombat(browser)
 })
