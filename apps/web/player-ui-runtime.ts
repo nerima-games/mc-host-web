@@ -2499,7 +2499,12 @@ export const createPlayerUiRuntime = (
     if (output === undefined || Result.isFailure(spent) || spent.success === undefined) return
     const steps = shift ? quickMoveSteps(output, [...MAIN_INDICES, ...HOTBAR_INDICES].map((slotIndex) => ({ target: slotIndex, content: inventoryContentAt(slotIndex) }))) : []
     if (shift && steps.reduce((sum, step) => sum + step.count, 0) !== output.stack.count) return
-    if (Result.isFailure(context.restoreVitalsAtExperience(spent.success))) return
+    const restored = context.restoreVitalsAtExperience(spent.success)
+    if (Result.isFailure(restored)) {
+      context.setAnvilStatus(restored.failure._tag)
+      renderPlayerUi()
+      return
+    }
     if (shift && !writeContents(steps.map(({ target, result }) => [{ _tag: 'Inventory', slotIndex: target }, result] as const))) {
       context.restoreVitalsAtExperience(experience)
       return
