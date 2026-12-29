@@ -118,6 +118,8 @@ export const makeBrowserPreview = (
       // `frameRunning` is cleared by the frame itself, which may finish inside
       // `runFork` before its fiber could be stored.
       let frameRunning = false
+      let skippedFrames = 0
+      options.container.ownerDocument?.body?.setAttribute('data-skipped-frames', '0')
       let activeFrame: Fiber.Fiber<void> | undefined
       let requestId: number | undefined
       let stopped = false
@@ -199,6 +201,9 @@ export const makeBrowserPreview = (
             frameRunning = true
             const fiber = Effect.runFork(runFrame(MonotonicTimeSecs(timestamp / 1_000)))
             if (frameRunning) activeFrame = fiber
+          } else {
+            skippedFrames += 1
+            options.container.ownerDocument?.body?.setAttribute('data-skipped-frames', String(skippedFrames))
           }
           requestId = requestNextFrameIfActive(stopped, scheduler, tick)
         }

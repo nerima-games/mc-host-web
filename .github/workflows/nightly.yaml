@@ -124,16 +124,76 @@ jobs:
             options: "--fully-parallel --shard=2/2"
           - shard: s03b-1
             specs: "catalog/exec/s03b"
-            options: "--fully-parallel --shard=1/4"
+            options: "--fully-parallel --shard=1/24"
           - shard: s03b-2
             specs: "catalog/exec/s03b"
-            options: "--fully-parallel --shard=2/4"
+            options: "--fully-parallel --shard=2/24"
           - shard: s03b-3
             specs: "catalog/exec/s03b"
-            options: "--fully-parallel --shard=3/4"
+            options: "--fully-parallel --shard=3/24"
           - shard: s03b-4
             specs: "catalog/exec/s03b"
-            options: "--fully-parallel --shard=4/4"
+            options: "--fully-parallel --shard=4/24"
+          - shard: s03b-5
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=5/24"
+          - shard: s03b-6
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=6/24"
+          - shard: s03b-7
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=7/24"
+          - shard: s03b-8
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=8/24"
+          - shard: s03b-9
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=9/24"
+          - shard: s03b-10
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=10/24"
+          - shard: s03b-11
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=11/24"
+          - shard: s03b-12
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=12/24"
+          - shard: s03b-13
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=13/24"
+          - shard: s03b-14
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=14/24"
+          - shard: s03b-15
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=15/24"
+          - shard: s03b-16
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=16/24"
+          - shard: s03b-17
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=17/24"
+          - shard: s03b-18
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=18/24"
+          - shard: s03b-19
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=19/24"
+          - shard: s03b-20
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=20/24"
+          - shard: s03b-21
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=21/24"
+          - shard: s03b-22
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=22/24"
+          - shard: s03b-23
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=23/24"
+          - shard: s03b-24
+            specs: "catalog/exec/s03b"
+            options: "--fully-parallel --shard=24/24"
           - shard: s04-1
             specs: "catalog/exec/s04"
             options: "--fully-parallel --shard=1/2"
@@ -407,7 +467,7 @@ jobs:
           reports=(
             reports/nightly-report-nightly/nightly.json
           )
-          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s02b-1 s02b-2 s02c-1 s02c-2 s02d s03a-1 s03a-2 s03b-1 s03b-2 s03b-3 s03b-4 s04-1 s04-2 s05a-1 s05a-2 s05b-1 s05b-2 s05b-3 s05b-4 s05b-5 s05b-6 s01-s08 s09-s11 s12-m04-1 s12-m04-2 s12-s17 s15-e2e-1 s15-e2e-2 s15-e2e-3 s15-e2e-4 t1-1 t1-2 t1-3 t1-4 other; do
+          for shard in s02a-1 s02a-2 s02a-3 s02a-4 s02a-5 s02a-6 s02b-1 s02b-2 s02c-1 s02c-2 s02d s03a-1 s03a-2 s03b-1 s03b-2 s03b-3 s03b-4 s03b-5 s03b-6 s03b-7 s03b-8 s03b-9 s03b-10 s03b-11 s03b-12 s03b-13 s03b-14 s03b-15 s03b-16 s03b-17 s03b-18 s03b-19 s03b-20 s03b-21 s03b-22 s03b-23 s03b-24 s04-1 s04-2 s05a-1 s05a-2 s05b-1 s05b-2 s05b-3 s05b-4 s05b-5 s05b-6 s01-s08 s09-s11 s12-m04-1 s12-m04-2 s12-s17 s15-e2e-1 s15-e2e-2 s15-e2e-3 s15-e2e-4 t1-1 t1-2 t1-3 t1-4 other; do
             reports+=("reports/nightly-report-catalog-${shard}/catalog.json")
           done
           for shard in 1 2 3 4; do
