@@ -716,7 +716,7 @@ describe('session persistence', () => {
       storedStateWith(state, { maps: { version: 1, nextId: 0, maps: [] } }),
       storedStateWith(state, { worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: { x: 'bad', y: 0, z: 0 } } }),
       storedStateWith(state, {
-        brewing: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: -1, brewProgressSecs: 0 },
+        brewing: { stands: [], unplaced: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: -1, brewProgressSecs: 0 } },
       }),
       storedStateWith(state, {
         statusEffects: {
@@ -2159,7 +2159,7 @@ describe('session persistence', () => {
             { type: 'hunger', remainingSecs: 15, pulseClockSecs: 0, amplifier: 2 },
           ],
         })
-        expect(loaded.state.brewing).toEqual(Result.getOrThrow(emptyBrewingState()))
+        expect(loaded.state.brewing).toEqual({ stands: [] })
         expect(loaded.state.storage.inventory.slots.every((slot) => slot === undefined)).toBe(true)
         expect(loaded.state.vitals).toMatchObject({ healthPoints: 13, hungerPoints: 17, lastDamageCause: 'fall' })
         expect(loaded.state.mountedVehicleId).toBe('v:7')
@@ -2268,7 +2268,7 @@ describe('session persistence', () => {
         })
         const loaded = Option.getOrThrow(yield* loadSession('v17-brewing-in-progress'))
 
-        expect(loaded.state.brewing).toEqual({
+        expect(loaded.state.brewing.unplaced).toEqual({
           bottles: [brewingStack('awkward_potion', 1), undefined, undefined],
           ingredient: undefined,
           fuel: undefined,
@@ -2284,7 +2284,7 @@ describe('session persistence', () => {
       return Effect.gen(function* () {
         const loaded = Option.getOrThrow(yield* loadSession('v17-brewing-fuel-5'))
 
-        expect(loaded.state.brewing).toEqual({
+        expect(loaded.state.brewing.unplaced).toEqual({
           bottles: [brewingStack('awkward_potion', 1), undefined, undefined],
           ingredient: brewingStack('sugar', 1),
           fuel: undefined,
@@ -2300,7 +2300,7 @@ describe('session persistence', () => {
       return Effect.gen(function* () {
         const loaded = Option.getOrThrow(yield* loadSession('v17-brewing-fuel-45'))
 
-        expect(loaded.state.brewing).toEqual({
+        expect(loaded.state.brewing.unplaced).toEqual({
           bottles: [undefined, undefined, undefined],
           ingredient: undefined,
           fuel: brewingStack('blaze_powder', 2),

@@ -99,9 +99,10 @@ import {
   restoreDimensionTerrain,
 } from './session-restoration'
 import { migrateStackedShields } from './stacked-shield-migration'
+import { brewingStateIsEmpty, type PersistedBrewingStands } from './brewing-stands'
 
 export const SESSION_FORMAT_NAME = '@nerima-games/mc-compose/session'
-export const SESSION_FORMAT_VERSION = 24
+export const SESSION_FORMAT_VERSION = 25
 // The first version whose Nether and End terrain comes from their own generators.
 const DIMENSION_TERRAIN_FORMAT_VERSION = 20
 
@@ -500,7 +501,7 @@ export type SessionState = {
   readonly crops: CropSnapshot
   readonly entities: PersistedEntityRosters
   readonly villagers: PersistedVillagerState
-  readonly brewing: BrewingState
+  readonly brewing: PersistedBrewingStands
   readonly statusEffects: StatusEffectState
   readonly end: PersistedEndState
   readonly workstations?: {
@@ -797,6 +798,25 @@ const BrewingStateSchema = Schema.Struct({
   expected: 'Brewing state that satisfies simulation invariants',
 }))
 
+const PersistedBrewingStandSchema = Schema.Struct({
+  dimension: DimensionSchema,
+  position: BlockPositionSchema,
+  state: BrewingStateSchema,
+})
+
+const PersistedBrewingStandsSchema = Schema.Struct({
+  stands: Schema.Array(PersistedBrewingStandSchema).check(invariant((stands) => {
+    const keys = new Set<string>()
+    for (const stand of stands) {
+      const key = JSON.stringify([stand.dimension, stand.position.x, stand.position.y, stand.position.z])
+      if (keys.has(key)) return 'Brewing stand positions must be unique within each dimension'
+      keys.add(key)
+    }
+    return undefined
+  })),
+  unplaced: Schema.optionalKey(BrewingStateSchema),
+})
+
 const PersistedFurnaceSchema = Schema.Struct({
   dimension: DimensionSchema,
   position: BlockPositionSchema,
@@ -914,7 +934,7 @@ const SessionStateSchema = Schema.Struct({
   crops: CropSnapshotSchema,
   entities: PersistedEntityRostersSchema,
   villagers: PersistedVillagerStateSchema,
-  brewing: BrewingStateSchema,
+  brewing: PersistedBrewingStandsSchema,
   statusEffects: StatusEffectStateSchema,
   end: PersistedEndStateSchema,
   workstations: Schema.optionalKey(Schema.Struct({
@@ -1262,13 +1282,28 @@ const SESSION_V23_MIGRATION: SaveFormatMigration = {
   migrate: migrateStackedShields,
 }
 
+const V24BrewingHeadSchema = Schema.StructWithRest(Schema.Struct({
+  state: Schema.StructWithRest(Schema.Struct({ brewing: Schema.Unknown }), V17Rest),
+}), V17Rest)
+
+const SESSION_V24_MIGRATION: SaveFormatMigration = {
+  fromVersion: SaveFormatVersion(24),
+  migrate: (payload) => Result.flatMap(Schema.decodeUnknownResult(V24BrewingHeadSchema)(payload), (head) =>
+    Result.map(Schema.decodeUnknownResult(BrewingStateSchema)(head.state.brewing), (brewing) => ({
+      ...head,
+      state: { ...head.state, brewing: brewingStateIsEmpty(brewing)
+        ? { stands: [] }
+        : { stands: [], unplaced: head.state.brewing } },
+    }))),
+}
+
 // `defineFormat` only rejects a malformed name, version, or migration chain;
 // all three are the constants above, so a failure here is a programming error.
 export const SESSION_FORMAT: SaveFormat<SessionHead, unknown> = Result.getOrThrow(defineFormat({
   name: SESSION_FORMAT_NAME,
   version: SESSION_FORMAT_VERSION,
   schema: SessionHeadSchema,
-  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION, SESSION_V23_MIGRATION],
+  migrations: [SESSION_V17_MIGRATION, SESSION_V18_MIGRATION, SESSION_V19_MIGRATION, SESSION_V20_MIGRATION, SESSION_V21_MIGRATION, SESSION_V22_MIGRATION, SESSION_V23_MIGRATION, SESSION_V24_MIGRATION],
 }))
 
 type SessionManifestErrorFields = {

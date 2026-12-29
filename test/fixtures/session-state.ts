@@ -9,7 +9,6 @@ import {
   FoodSaturation,
   HungerPoints,
   TotalExperience,
-  emptyBrewingState,
   itemStack,
   storageFromInventory,
   validateCropSnapshot,
@@ -108,7 +107,7 @@ export const sessionState = (seed: number): SessionState => ({
   }),
   entities: EMPTY_ENTITY_ROSTERS,
   villagers: EMPTY_VILLAGER_STATE,
-  brewing: Result.getOrThrow(emptyBrewingState()),
+  brewing: { stands: [] },
   statusEffects: emptyStatusEffectState(),
   end: EMPTY_END_STATE,
   wither: {

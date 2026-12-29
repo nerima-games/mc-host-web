@@ -1,4 +1,5 @@
 import { mutableState } from '../apps/web/mutable-state'
+import { makeBrewingStands } from '../apps/web/brewing-stands'
 import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, FixedClockLayer, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, StageId, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
 import { INITIAL_MOB_DEATH_MEMORY } from '../apps/web/experience-orbs'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
@@ -446,6 +447,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     },
     renderBrewingUi: () => undefined,
     brewingService,
+    brewingStands: makeBrewingStands(),
     time,
     weather,
     redstoneContainerRuntime: {

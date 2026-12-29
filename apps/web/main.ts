@@ -227,6 +227,7 @@ import { clearHostHeldInput, createHostMouseDown, createHostInputState, createHo
 import { alignHostDimension, createActiveChunkStore, createDimensionChunkContextResolver, createHostLevelOfDetail, createInitialHostDimension, decodeHostDimensionIds, incrementHostChunkCount, isHostChunkLoaded, readHostBlockAt, streamInitialHostChunks } from './entrypoints/host-dimension'
 import { createHostDirtyMarker, createHostFishingSnapshot, createHostSaveState, createHostSessionSave, clearOnSaveStateChange, createHostWorldExport, createWorldExportNotice } from './entrypoints/host-save-snapshot'
 import { createHostBlockWriter, initializeHostOwners, initializeHostWorld, restoreHostEndCrystals, restoreHostInitialWorld, restoreHostWorldServices } from './entrypoints/host-world'
+import { makeBrewingStands } from './brewing-stands'
 import { createHostDifficulty } from './entrypoints/host-difficulty'
 import { initializeBonusChest } from './bonus-chest'
 import { makeStructureChunkLoader } from './structure-markers'
@@ -710,14 +711,16 @@ const bootGame = async (
     snapshotEntityRosters,
     loadedSessionState,
   } = sessionWorld
+  const brewingStands = makeBrewingStands(loadedSessionState?.brewing)
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
   let getContainerDropTick = () => 0
+  let hasPendingBrewing = () => false
   const hostOwners = await initializeHostOwners({
     generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
     isMultiplayer: multiplayerConnection.multiplayer !== undefined,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
-    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty() },
+    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty(), brewing: brewingStands, hasPendingBrewing: () => hasPendingBrewing() },
   })
   if (hostOwners === undefined) return
   const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
@@ -946,7 +949,7 @@ const bootGame = async (
       portals: () => [...portalStates.values()],
       villagers: () => [...villagerResidents.values()],
       trades: snapshotGameplayVillagerTrades,
-      brewing: snapshotGameplayBrewing,
+      brewing: brewingStands.snapshot(gameplayBrewingService, gameplayCommit.coordinator),
       statusEffects: () => snapshotStatusEffects(gameplayState, gameplayCommit),
       wither: () => snapshotWitherRuntime(hostWither.runtime.get()),
       fishing: snapshotFishing,
@@ -1212,6 +1215,7 @@ const bootGame = async (
     | { readonly kind: 'brewing'; readonly action: 'insert'; readonly item: string }
     | { readonly kind: 'brewing'; readonly action: 'collect' | 'drink' }
   const pendingItemUses = new Map<string, PendingItemUse>()
+  hasPendingBrewing = () => [...pendingItemUses.values()].some((use) => use.kind === 'brewing' && use.action !== 'drink')
   let bowUseState: BowUseState = IDLE_BOW_USE
   let bowFeedbackActive = false
   const hostProjectile = createHostProjectileState()
@@ -2593,6 +2597,7 @@ const bootGame = async (
         useEndFeature,
         renderBrewingUi,
         brewingService: gameplayBrewingService,
+        brewingStands,
         time,
         weather,
         redstoneContainerRuntime: {
