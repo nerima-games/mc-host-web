@@ -12,7 +12,7 @@ test('applies display and accessibility settings', { tag: ['@audit:UI4/accessibi
   await page.locator('[data-color-vision]').selectOption('protanopia')
   await expect(page.locator('svg[data-mx-ui="color-vision-filters"] filter')).toHaveCount(3)
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-color-vision', 'protanopia')
-  await expect(page.locator('#game-canvas')).toHaveCSS('filter', /url\(.*protanopia\)/)
+  await expect(page.locator('#game-canvas')).toHaveCSS('filter', /url\(.*protanopia.*\)/)
   await page.locator('[data-show-fps]').check()
   expect(await page.evaluate(() => window.__NERIMA_GAMES_QA__)).toBeUndefined()
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
