@@ -3,6 +3,7 @@ import { type MutableState } from './mutable-state'
 import { encodeAutopilotObservation } from './autopilot-observation-wire'
 import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
 import { beginPressurePlateObservation } from './pressure-plate-observation'
+import { experienceOrbs } from './experience-orbs'
 import { enchantedItemOf, withSlotEnchantments } from './enchanted-item-state'
 import { containerMetadataKey, equipmentMetadataKey } from './item-metadata-store'
 /**
@@ -100,6 +101,10 @@ import {
   ReplicatedPlayerPoseSchema,
   FoodSaturation,
   HungerPoints,
+  PROJECTILE_REPLICATED_OWNER_ID,
+  ProjectileServiceSnapshotSchema,
+  TNT_REPLICATED_OWNER_ID,
+  TntServiceSnapshotSchema,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -875,9 +880,15 @@ export const makeQaSurface = (
     {
       namespace: 'gameplay',
       observe: {
-        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => view === null ? Effect.sync(gameplaySnapshot) : Effect.gen(function* () {
-          const movement = lifecycle.getAppliedMovement()
-          return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => Effect.gen(function* () {
+          if (view === 'look') {
+            const movement = lifecycle.getAppliedMovement()
+            return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+          }
+          const ownerProjectiles = yield* commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema)
+          const ownerTnt = yield* commit.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema)
+          const orbs = yield* experienceOrbs(commit.coordinator)
+          return { ...gameplaySnapshot(), ownerProjectiles: ownerProjectiles.state.projectiles, ownerTnt: ownerTnt.state.tnts, experienceOrbs: orbs, vehicles: vehicleList() }
         })),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           const dimension = yield* playerApi.dimension
@@ -1358,7 +1369,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedBrewingEncounter: frameOperation('seedBrewingEncounter', Schema.Null, () => seedBrewingEncounter()),
-        seedItemUpgradeEncounter: frameOperation('seedItemUpgradeEncounter', Schema.Null, () => seedItemUpgradeEncounter()),
+        seedItemUpgradeEncounter: frameEffectOperation('seedItemUpgradeEncounter', Schema.Null, () => seedItemUpgradeEncounter()),
         switchItemUpgradeStationToAnvil: frameOperation('switchItemUpgradeStationToAnvil', Schema.Null, () => switchItemUpgradeStationToAnvil()),
         seedEndEyeCrafting: frameOperation('seedEndEyeCrafting', Schema.Null, () => seedEndEyeCrafting()),
         forceNextEyeOfEnderDrop: frameOperation('forceNextEyeOfEnderDrop', Schema.Null, () => {
@@ -2632,7 +2643,7 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const seedItemUpgradeEncounter = () => {
+  const seedItemUpgradeEncounter = () => Effect.gen(function* () {
     respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
     alignActiveDimension('overworld')
@@ -2657,14 +2668,14 @@ export const makeQaSurface = (
     Effect.runSync(world.inventory.reset)
     Effect.runSync(world.inventory.add('diamond_pickaxe', 1))
     Effect.runSync(world.inventory.add('lapis_lazuli', 3))
-    Effect.runSync(world.inventory.add('iron_ingot', 1))
+    yield* world.inventory.add('diamond', 1)
     const storage = Effect.runSync(world.inventory.storageSnapshot)
     const durability = [...storage.inventoryDurability]
     const pickaxeDurability = durability[0]
     if (pickaxeDurability === null || pickaxeDurability === undefined) {
       throw new Error('seeded diamond pickaxe has no durability')
     }
-    durability[0] = { current: Math.floor(pickaxeDurability.max / 2), max: pickaxeDurability.max }
+    durability[0] = { current: pickaxeDurability.max - Math.floor(pickaxeDurability.max / 4), max: pickaxeDurability.max }
     Effect.runSync(world.inventory.restoreStorage({ ...storage, inventoryDurability: durability }))
     for (const key of [...customNames.keys()]) {
       if (/^\d+$/.test(key)) deleteItemMetadata(key)
@@ -2682,7 +2693,7 @@ export const makeQaSurface = (
     markSessionDirty()
     renderPlayerUi()
     return gameplaySnapshot()
-  }
+  })
 
   const switchItemUpgradeStationToAnvil = () => {
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))

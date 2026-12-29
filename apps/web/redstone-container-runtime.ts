@@ -48,7 +48,7 @@ import {
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import { type ChestStorageSlotCount } from '@nerima-games/mx-ui'
-import { snapshotResidentChunks, type PersistedLeverState, type PersistedRedstoneOutput } from './session-persistence'
+import { peekResidentChunks, type PersistedLeverState, type PersistedRedstoneOutput } from './session-persistence'
 import { droppedItemMetadataFromBehaviour, withDroppedItemComponents, type DroppedItemMetadata } from './dropped-item-metadata'
 import type { ContainerMachineStatus } from './container-machine-status'
 import { enchantedItemOf } from './enchanted-item-state'
@@ -60,6 +60,30 @@ import { containerSlotsOf, observedBlockAt, rereadParts, type SyncedPart, type W
 
 // These built-in blocks must exist in the kernel registry used by this host.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
+const REDSTONE_BLOCK_KINDS = [
+  ['redstone_wire', 'wire'],
+  ['redstone_torch', 'torch'],
+  ['redstone_wall_torch', 'wall-torch'],
+  ['lever', 'lever'],
+  ['stone_button', 'button'],
+  ['repeater', 'repeater'],
+  ['redstone_lamp', 'lamp'],
+  ['redstone_lamp_lit', 'lamp'],
+  ['observer', 'observer'],
+  ['comparator', 'comparator'],
+  ['dispenser', 'dispenser'],
+  ['dropper', 'dropper'],
+  ['hopper', 'hopper'],
+  ['pressure_plate', 'pressure-plate'],
+  ['piston', 'piston'],
+  ['sticky_piston', 'piston'],
+  ['powered_rail', 'powered-rail'],
+  ['door', 'door'],
+  ['door_open', 'door'],
+] as const satisfies ReadonlyArray<readonly [BlockType, string]>
+const REDSTONE_KIND_BY_BLOCK = new Map<number, (typeof REDSTONE_BLOCK_KINDS)[number][1]>(
+  REDSTONE_BLOCK_KINDS.map(([block, kind]) => [blockIdOf(block), kind] as const),
+)
 const pistonHeadOffset = Schema.decodeUnknownSync(PistonBlockOffsetSchema)(1)
 const WallTorchFacingSchema = Schema.Literals(['north', 'south', 'west', 'east'])
 const OPPOSITE_FACING = { north: 'south', south: 'north', west: 'east', east: 'west', up: 'down', down: 'up' } as const
@@ -163,7 +187,7 @@ export type RedstoneContainerRuntimeContext = {
 
 type InstallFailure = Effect.Error<ReturnType<RedstoneWorldRuntimeService['syncSnapshot']>>
 type ObserveFailure = Effect.Error<ReturnType<typeof observeSignalLevel>>
-export type RedstoneSyncFailure = WatchFailure | InstallFailure | ObserveFailure | Effect.Error<ReturnType<typeof snapshotResidentChunks>>
+export type RedstoneSyncFailure = WatchFailure | InstallFailure | ObserveFailure | Effect.Error<ReturnType<typeof peekResidentChunks>>
 
 export type RedstoneContainerRuntime = {
   readonly syncRedstoneSnapshot: (context: RedstoneDimensionChunkContext) => Effect.Effect<void, RedstoneSyncFailure>
@@ -375,7 +399,7 @@ export const makeRedstoneContainerRuntime = (
 
   const syncRedstoneSnapshot: RedstoneContainerRuntime['syncRedstoneSnapshot'] = (context) => Effect.gen(function* () {
     yield* recordOutputs(context.dimension)
-    const residents = yield* snapshotResidentChunks(context.worldgenChunkStore)
+    const residents = yield* peekResidentChunks(context.worldgenChunkStore)
     const parts: Array<SyncedPart> = []
     const addPart = (component: RedstoneComponentSnapshot): void => { parts.push({ component }) }
     const observedLevers = new Set<string>()
@@ -400,39 +424,7 @@ export const makeRedstoneContainerRuntime = (
           for (let y = 0; y < 256; y += 1) {
             const index = y + lz * 256 + lx * 4096
             const block = chunk.blocks[index]
-            const kind = block === blockIdOf('redstone_wire')
-              ? 'wire'
-              : block === blockIdOf('redstone_torch')
-                ? 'torch'
-              : block === blockIdOf('redstone_wall_torch')
-                ? 'wall-torch'
-              : block === blockIdOf('lever')
-                ? 'lever'
-                : block === blockIdOf('stone_button')
-                  ? 'button'
-                  : block === blockIdOf('repeater')
-                    ? 'repeater'
-                : block === blockIdOf('redstone_lamp') || block === blockIdOf('redstone_lamp_lit')
-                  ? 'lamp'
-                  : block === blockIdOf('observer')
-                    ? 'observer'
-                    : block === blockIdOf('comparator')
-                      ? 'comparator'
-                      : block === blockIdOf('dispenser')
-                        ? 'dispenser'
-                        : block === blockIdOf('dropper')
-                          ? 'dropper'
-                        : block === blockIdOf('hopper')
-                          ? 'hopper'
-                          : block === blockIdOf('pressure_plate')
-                            ? 'pressure-plate'
-                  : block === blockIdOf('piston') || block === blockIdOf('sticky_piston')
-                    ? 'piston'
-                    : block === blockIdOf('powered_rail')
-                      ? 'powered-rail'
-                      : block === blockIdOf('door') || block === blockIdOf('door_open')
-                        ? 'door'
-                  : undefined
+            const kind = block === undefined ? undefined : REDSTONE_KIND_BY_BLOCK.get(block)
             if (kind === undefined) continue
             const position = asBlockPosition({ x: chunk.coord.cx * 16 + lx, y, z: chunk.coord.cz * 16 + lz })
             if (kind === 'lever') {

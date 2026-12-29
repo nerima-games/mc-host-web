@@ -41,6 +41,7 @@ type SnapshotContext = {
   readonly endingSeen: () => boolean
   readonly enchantmentSeed: () => number
   readonly customNames: ReadonlyMap<string, string>
+  readonly workstationItems?: () => SessionState['workstationItems']
   readonly deathDropDimension: () => Workstations['deathDropDimension']
   readonly respawn: () => Workstations['respawn']
 }
@@ -201,9 +202,11 @@ export const createHostSessionSave = (context: {
 
 export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<SessionState & { readonly fishing: ReturnType<SnapshotContext['fishing']> }, unknown> => Effect.gen(function* () {
   const deathDropDimension = context.deathDropDimension
+  const workstationItems = context.workstationItems?.()
   return {
     seed: context.seed,
     ...yield* context.owned(),
+    ...(workstationItems === undefined ? {} : { workstationItems }),
     containerStorage: yield* context.containerStorage,
     time: yield* context.time,
     worldSpawn: yield* context.worldSpawn,

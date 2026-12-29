@@ -6,17 +6,17 @@
     "@nerima-games/mc-host-web": "0.2.1",
     "@nerima-games/mc-audio": "0.10.1",
     "@nerima-games/mc-compose": "0.4.0",
-    "@nerima-games/mc-kernel": "0.25.0",
+    "@nerima-games/mc-kernel": "0.26.0",
     "@nerima-games/mc-physics": "0.7.0",
     "@nerima-games/mc-render": "0.23.1",
     "@nerima-games/mc-save": "0.9.1",
-    "@nerima-games/mc-server": "0.5.1",
-    "@nerima-games/mc-sim": "0.23.0",
+    "@nerima-games/mc-server": "0.6.0",
+    "@nerima-games/mc-sim": "0.24.0",
     "@nerima-games/mc-worldgen": "0.17.0",
-    "@nerima-games/mx-gameplay": "0.30.0",
+    "@nerima-games/mx-gameplay": "0.31.0",
     "@nerima-games/mx-multiplayer": "0.21.0",
     "@nerima-games/mx-redstone": "0.9.0",
-    "@nerima-games/mx-ui": "0.21.1"
+    "@nerima-games/mx-ui": "0.21.2"
   },
   "fixtures": {
     "F01": {

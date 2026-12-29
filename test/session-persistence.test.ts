@@ -585,6 +585,10 @@ describe('session persistence', () => {
     return Effect.gen(function* () {
       const state = {
         ...sessionState(42),
+        workstationItems: [
+          { stack: { ...mendingBook(), durability: null }, name: 'Book' },
+          { stack: { ...Result.getOrThrow(itemStack('iron_pickaxe', 1)), durability: { current: 3, max: 250 } }, name: 'Tool' },
+        ],
         entities: {
           ...EMPTY_ENTITY_ROSTERS,
           overworld: {
@@ -634,6 +638,7 @@ describe('session persistence', () => {
       const loaded = yield* loadSession('primary world')
 
       expect(Option.getOrThrow(loaded)).toEqual(saved)
+      expect(Option.getOrThrow(loaded).state.workstationItems).toEqual(state.workstationItems)
       expect(saved.metadata).toEqual({ name: 'Primary / 世界', mode: 'creative', difficulty: 'normal' })
       expect(saved.state.vitals).toEqual(sessionState(42).vitals)
       expect(saved.state.time).toEqual(sessionState(42).time)

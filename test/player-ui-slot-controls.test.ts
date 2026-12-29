@@ -17,7 +17,7 @@ import { createPlayerStorageUpdate } from '../apps/web/entrypoints/host-player-s
 import { createItemMetadataStore } from '../apps/web/item-metadata-store'
 import { makeOwnerBackedWorld } from '../apps/web/owner-backed-services'
 import { contentAt, withContentAt } from '../apps/web/slot-moves'
-import { createPlayerUiRuntimeHarness, type FakeElement } from './helpers/player-ui-runtime-harness'
+import { createPlayerUiRuntimeHarness, FakeElement } from './helpers/player-ui-runtime-harness'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -26,7 +26,7 @@ const hotbar = (slotIndex: number): StorageLocation => ({ _tag: 'Inventory', slo
 const main = (index: number): StorageLocation => ({ _tag: 'Inventory', slotIndex: 9 + index })
 const worn = (slot: 'head' | 'chest' | 'legs' | 'feet' | 'offhand'): StorageLocation => ({ _tag: 'Equipment', slot })
 
-const openScreen = async (mode: 'player' | 'chest', kind: 'chest' | 'shulker_box' = 'chest') => {
+const openScreen = async (mode: 'player' | 'chest' | 'anvil' | 'enchanting', kind: 'chest' | 'shulker_box' = 'chest') => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
     world: WorldId('slot-controls-test'),
     owners: gameplayOwnerRegistrations(),
@@ -108,7 +108,145 @@ const openScreen = async (mode: 'player' | 'chest', kind: 'chest' | 'shulker_box
   }
 }
 
+describe('workstation input ownership', () => {
+  const input = (screen: Awaited<ReturnType<typeof openScreen>>, id: string): FakeElement => {
+    const node = new FakeElement()
+    node.setAttribute('data-operation-target', id)
+    screen.harness.elements.inventoryParent.append(node)
+    return node
+  }
+  it.each(['anvil', 'enchanting'] as const)('passes inventory interaction to the %s screen', async (mode) => {
+    const screen = await openScreen(mode)
+    const view = mode === 'anvil' ? screen.harness.views.anvilView : screen.harness.views.enchantingView
+    expect(view.render).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
+      focused: expect.anything(),
+      status: expect.any(String),
+    }))
+  })
+  it.each(['anvil', 'enchanting'] as const)('moves an item into %s and returns it on close', async (mode) => {
+    const screen = await openScreen(mode)
+    screen.put(hotbar(0), 'iron_pickaxe', 1, 'Tool')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.left(input(screen, mode === 'anvil' ? 'primary-input' : 'item'))
+    expect(screen.at(hotbar(0))).toBeUndefined()
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toMatchObject([{ name: 'Tool', stack: { item: 'iron_pickaxe' } }])
+    screen.harness.runtime.setInventoryOpen(false)
+    expect(screen.at(hotbar(0))).toEqual(['iron_pickaxe', 1, 'Tool'])
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
+  })
+  it('puts one item into the enchanting item slot and keeps the rest on the cursor', async () => {
+    const screen = await openScreen('enchanting')
+    screen.put(hotbar(0), 'dirt', 2)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.left(input(screen, 'item'))
+    expect(screen.carried()).toEqual(['dirt', 1])
+    expect(screen.harness.runtime.snapshotWorkstationItems()?.map(({ stack }) => stack.count)).toEqual([1, 1])
+    screen.harness.runtime.setInventoryOpen(false)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 2, undefined])
+  })
+  it('routes shift-clicked lapis to its own slot and swaps the item with a number key', async () => {
+    const screen = await openScreen('enchanting')
+    screen.put(hotbar(0), 'dirt', 2)
+    screen.put(hotbar(1), 'lapis_lazuli', 3)
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    screen.left(screen.harness.makeSlot('hotbar', 1), true)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 1, undefined])
+    expect(screen.at(hotbar(1))).toBeUndefined()
+    expect(screen.harness.runtime.snapshotWorkstationItems()?.map(({ stack }) => [stack.item, stack.count])).toEqual([['dirt', 1], ['lapis_lazuli', 3]])
+    const slot = input(screen, 'item')
+    screen.hover(slot)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(1))
+    expect(screen.at(hotbar(1))).toEqual(['dirt', 1, undefined])
+    expect(screen.harness.runtime.snapshotWorkstationItems()?.map(({ stack }) => stack.item)).toEqual(['lapis_lazuli'])
+  })
+  it('drops one from the hovered input without changing other items', async () => {
+    const screen = await openScreen('anvil')
+    screen.put(hotbar(0), 'dirt', 2)
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    screen.hover(input(screen, 'primary-input'))
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))?.stack.count).toBe(1)
+    expect(screen.harness.runtime.snapshotWorkstationItems()?.[0]?.stack.count).toBe(1)
+  })
+  it('updates the anvil name when the left input changes by number key, shift-click, or drop', async () => {
+    const screen = await openScreen('anvil')
+    const slot = input(screen, 'primary-input')
+    screen.put(hotbar(0), 'iron_pickaxe', 1, 'Tool')
+    screen.hover(slot)
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(0))
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('Tool')
+    screen.left(slot, true)
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('')
+    screen.left(screen.harness.makeSlot('main', 0), true)
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('Tool')
+    screen.hover(slot)
+    Effect.runSync(screen.harness.runtime.takeHoveredItem('stack'))
+    expect(screen.harness.context.setAnvilName).toHaveBeenLastCalledWith('')
+  })
+  it('renames the entire input stack when the anvil output is taken', async () => {
+    const screen = await openScreen('anvil')
+    vi.spyOn(screen.harness.context, 'getTotalExperience').mockReturnValue(100)
+    vi.spyOn(screen.harness.context, 'getAnvilName').mockReturnValue('Soil')
+    screen.put(hotbar(0), 'dirt', 4)
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    screen.left(input(screen, 'output'))
+    expect(screen.carried()).toEqual(['dirt', 4])
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toMatchObject([{ name: 'Soil', stack: { item: 'dirt', count: 4 } }])
+    screen.harness.runtime.setInventoryOpen(false)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 4, 'Soil'])
+  })
+  it('consumes the anvil inputs only when the output is taken', async () => {
+    const screen = await openScreen('anvil')
+    vi.spyOn(screen.harness.context, 'getTotalExperience').mockReturnValue(100)
+    vi.spyOn(screen.harness.context, 'getAnvilName').mockReturnValue('Tool')
+    screen.put(hotbar(0), 'iron_pickaxe')
+    Effect.runSync(screen.inventory.damageAt(hotbar(0), 10))
+    screen.put(hotbar(1), 'iron_ingot', 1)
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    screen.left(screen.harness.makeSlot('hotbar', 1), true)
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toHaveLength(2)
+    screen.left(input(screen, 'output'))
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toMatchObject([{ name: 'Tool', stack: { item: 'iron_pickaxe' } }])
+    expect(screen.carried()).toEqual(['iron_pickaxe', 1])
+    expect(screen.harness.context.restoreVitalsAtExperience).toHaveBeenCalledOnce()
+  })
+})
+
 describe('equipment slots of the inventory screen', () => {
+  it('restores saved workstation items once, including metadata', async () => {
+    const screen = await openScreen('player')
+    const stack = withEnchantments(Result.getOrThrow(itemStack('iron_sword', StackCount(1))), [{ id: 'sharpness', level: EnchantmentLevel(1) }])
+    const item = { stack: { ...stack, durability: { current: 50, max: 250 } }, name: 'Sword' }
+    expect(screen.harness.runtime.restoreWorkstationItems([item])).toBe(true)
+    expect(screen.at(hotbar(0))).toEqual(['iron_sword', 1, 'Sword'])
+    expect(Effect.runSync(screen.inventory.storageSnapshot).inventoryDurability[0]).toEqual(item.stack.durability)
+    expect(enchantmentsOf(Effect.runSync(screen.inventory.storageSnapshot).inventory.slots[0])).toEqual(enchantmentsOf(stack))
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
+    expect(screen.harness.runtime.takeOverflow()).toEqual([])
+  })
+
+  it('keeps saved workstation items in overflow when all slots are full', async () => {
+    const screen = await openScreen('player')
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) screen.put({ _tag: 'Inventory', slotIndex }, 'dirt', 64)
+    const stack = { ...Result.getOrThrow(itemStack('iron_sword', StackCount(1))), durability: { current: 50, max: 250 } }
+    expect(screen.harness.runtime.restoreWorkstationItems([{ stack, name: 'Sword' }])).toBe(true)
+    expect(screen.harness.runtime.snapshotWorkstationItems()).toEqual([{ stack, name: 'Sword' }])
+    expect(screen.harness.runtime.takeOverflow()).toEqual([{ stack, name: 'Sword' }])
+    expect(screen.harness.runtime.takeOverflow()).toEqual([])
+  })
+  it('reloads a full inventory with an input only in overflow', async () => {
+    const before = await openScreen('anvil')
+    before.put(hotbar(0), 'iron_pickaxe', 1, 'Tool')
+    before.left(before.harness.makeSlot('hotbar', 0), true)
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) before.put({ _tag: 'Inventory', slotIndex }, 'dirt', 64)
+    const saved = before.harness.runtime.snapshotWorkstationItems()
+    expect(saved).toHaveLength(1)
+    const after = await openScreen('player')
+    for (let slotIndex = 0; slotIndex < 36; slotIndex += 1) after.put({ _tag: 'Inventory', slotIndex }, 'dirt', 64)
+    expect(after.harness.runtime.restoreWorkstationItems(saved)).toBe(true)
+    expect(Effect.runSync(after.inventory.storageSnapshot).inventory.slots.every((stack) => stack?.item === 'dirt')).toBe(true)
+    expect(after.harness.runtime.takeOverflow()).toMatchObject([{ name: 'Tool', stack: { item: 'iron_pickaxe', count: 1 } }])
+    expect(after.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
+  })
   it.each(['left', 'right'] as const)('puts on the carried armour with a %s click', async (button) => {
     const screen = await openScreen('player')
     screen.put(hotbar(0), 'iron_helmet', 1, 'Lid')

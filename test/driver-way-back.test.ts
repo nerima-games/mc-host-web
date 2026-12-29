@@ -14,6 +14,19 @@ const WALK_METRES_PER_MS = 0.0043
 const SNEAK_METRES_PER_MS = 0.0013
 const RADIANS_PER_PIXEL = 0.0022
 
+class FakeMouseEvent {
+  private readonly rawX: number
+  private readonly rawY: number
+
+  constructor(rawX: number, rawY: number) {
+    this.rawX = rawX
+    this.rawY = rawY
+  }
+
+  get movementX(): number { return this.rawX }
+  get movementY(): number { return this.rawY }
+}
+
 /** A player on flat ground, moved by the same keys and mouse as the real one. Walls stop only walks to the south. */
 const world = { at: START, yaw: 0, pitch: 0, mined: false, picked: false, walled: false }
 
@@ -40,15 +53,21 @@ const fakePage = (): Page => {
   let frame = 0
   let movementX = 0
   let movementY = 0
-  let listener: ((event: { movementX: number; movementY: number }) => void) | undefined
+  let listener: ((event: FakeMouseEvent) => void) | undefined
   vi.stubGlobal('document', {
+    pointerLockElement: null,
     addEventListener: (_name: string, callback: typeof listener) => { listener = callback },
     removeEventListener: () => { listener = undefined },
   })
-  vi.stubGlobal('window', { __NERIMA_GAMES_QA__: { dispatch: async () => ({
-    _tag: 'Success',
-    value: { pose: { yawRadians: world.yaw, pitchRadians: world.pitch }, processedFrames: ++frame, appliedMovementX: movementX, appliedMovementY: movementY },
-  }) } })
+  vi.stubGlobal('MouseEvent', FakeMouseEvent)
+  vi.stubGlobal('window', {
+    __NERIMA_GAMES_QA__: { dispatch: async () => ({
+      _tag: 'Success',
+      value: { pose: { yawRadians: world.yaw, pitchRadians: world.pitch }, processedFrames: ++frame, appliedMovementX: movementX, appliedMovementY: movementY },
+    }) },
+    addEventListener: (_name: string, callback: (event: FakeMouseEvent) => void) => { listener = callback },
+    removeEventListener: () => { listener = undefined },
+  })
   const pass = (ms: number): void => {
     vi.setSystemTime(Date.now() + ms)
     if (!keys.has('KeyW')) return
@@ -90,7 +109,10 @@ const fakePage = (): Page => {
         world.pitch -= dy * RADIANS_PER_PIXEL
         const steps = options?.steps ?? 1
         for (let step = 0; step < steps; step += 1) {
-          const event = { movementX: Math.round(dx * (step + 1) / steps) - Math.round(dx * step / steps), movementY: Math.round(dy * (step + 1) / steps) - Math.round(dy * step / steps) }
+          const event = new FakeMouseEvent(
+            Math.round(dx * (step + 1) / steps) - Math.round(dx * step / steps),
+            Math.round(dy * (step + 1) / steps) - Math.round(dy * step / steps),
+          )
           movementX += event.movementX
           movementY += event.movementY
           listener?.(event)

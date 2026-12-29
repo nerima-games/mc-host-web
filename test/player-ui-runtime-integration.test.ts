@@ -390,25 +390,30 @@ describe('H4b player UI runtime input paths', () => {
   it('reports a failed anvil experience spend and leaves the item name unchanged', () => {
     const rejected = Result.getFailure(PositionAxis.result(Number.NaN))
     if (Option.isNone(rejected)) throw new Error('PositionAxis accepted NaN')
-    const restoreStorage = vi.fn(() => Effect.void)
+    const restoreExperience = vi.fn(() => Result.fail(rejected.value))
     const harness = createPlayerUiRuntimeHarness({
-      worldInventory: { restoreStorage } as unknown as InventoryServiceApi,
-      getVitalsSnapshot: () => ({ totalExperience: 1000 }),
+      getTotalExperience: () => 1000,
       getAnvilName: () => 'Fixture Sword',
-      restoreVitalsAtExperience: () => Result.fail(rejected.value),
+      restoreVitalsAtExperience: restoreExperience,
     })
     harness.state.multiplayer = false
     harness.addPlayerStack(0, 'iron_sword', 1)
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'anvil')
+    harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0), { shiftKey: true })
+    const before = harness.runtime.snapshotWorkstationItems()
+    expect(before).toMatchObject([{ name: null, stack: { item: 'iron_sword', count: 1 } }])
+    vi.mocked(harness.context.markSessionDirty).mockClear()
     const output = new FakeElement()
     output.setAttribute('data-operation-target', 'output')
     harness.elements.inventoryParent.append(output)
 
     harness.elements.inventoryParent.dispatch('click', output)
 
-    expect(restoreStorage).toHaveBeenCalledTimes(1)
+    expect(restoreExperience).toHaveBeenCalledOnce()
     expect(harness.context.setAnvilStatus).toHaveBeenLastCalledWith('BrandError')
+    expect(harness.runtime.snapshotWorkstationItems()).toEqual(before)
+    expect(harness.runtime.inventoryInteraction.state().inventoryCarried).toBeUndefined()
     expect(harness.context.customNames.has('0')).toBe(false)
     expect(harness.context.markSessionDirty).not.toHaveBeenCalled()
   })
@@ -465,6 +470,8 @@ describe('H4b player UI runtime input paths', () => {
 const AIR = Option.getOrThrow(blockIdOf('air'))
 const STONE = Option.getOrThrow(blockIdOf('stone'))
 const BEDROCK = Option.getOrThrow(blockIdOf('bedrock'))
+const END_PORTAL_FRAME = Option.getOrThrow(blockIdOf('end_portal_frame'))
+const OBSIDIAN = Option.getOrThrow(blockIdOf('obsidian'))
 const EXPLOSION_CENTER = { x: 100.5, y: 64.5, z: 100.5 }
 const cellKey = (cell: { readonly x: number; readonly y: number; readonly z: number }): string =>
   `${String(cell.x)},${String(cell.y)},${String(cell.z)}`
@@ -478,6 +485,33 @@ const fillStoneAroundExplosion = (blocks: Map<string, number>): void => {
 }
 
 describe('player UI runtime world writes', () => {
+  it.each([
+    ['end portal frame', END_PORTAL_FRAME, false],
+    ['obsidian', OBSIDIAN, true],
+  ])('handles %s during a blue skull explosion', (_name, block, destroyed) => {
+    const harness = createPlayerUiRuntimeHarness()
+    harness.state.blocks.set('100,64,100', block)
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 1, 1, true)
+
+    expect(Result.isSuccess(result)).toBe(true)
+    const edits = harness.calls.writeBlocks.mock.calls.flatMap(([, batch]) => batch)
+    expect(edits.some(({ position }) => cellKey(position) === '100,64,100')).toBe(destroyed)
+  })
+
+  it('leaves the second stone layer intact in a bed explosion', () => {
+    const harness = createPlayerUiRuntimeHarness()
+    fillStoneAroundExplosion(harness.state.blocks)
+    harness.state.blocks.set('100,64,100', AIR)
+
+    const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 5, 1, false)
+
+    expect(Result.isSuccess(result)).toBe(true)
+    const edits = harness.calls.writeBlocks.mock.calls.flatMap(([, batch]) => batch)
+    expect(edits.some(({ position }) => cellKey(position) === '101,64,100')).toBe(true)
+    expect(edits.some(({ position }) => cellKey(position) === '102,64,100')).toBe(false)
+  })
+
   it('submits the cells an explosion destroys as one batch of unique air edits', () => {
     const harness = createPlayerUiRuntimeHarness()
     harness.state.multiplayer = false
@@ -540,13 +574,14 @@ describe('player UI runtime world writes', () => {
   it('uses the kernel stone blast resistance when planning a normal explosion', () => {
     const harness = createPlayerUiRuntimeHarness()
     fillStoneAroundExplosion(harness.state.blocks)
-    expect(Result.getOrThrow(propertyOfBlockId(STONE, 'blastResistance'))).toBe(0)
+    expect(Result.getOrThrow(propertyOfBlockId(STONE, 'blastResistance'))).toBe(6)
 
     const result = harness.runtime.applyWorldExplosion(EXPLOSION_CENTER, 3, 1, false)
 
     expect(Result.isSuccess(result)).toBe(true)
     const edits = harness.calls.writeBlocks.mock.calls.flatMap(([, batch]) => batch)
-    expect(edits.map(({ position }) => cellKey(position))).toContain('101,64,100')
+    expect(edits.map(({ position }) => cellKey(position))).toContain('100,64,100')
+    expect(edits.map(({ position }) => cellKey(position))).not.toContain('101,64,100')
   })
 
   it('submits no batch when an explosion destroys no block', () => {

@@ -59,7 +59,7 @@ import { InMemoryStorageLayer } from '@nerima-games/mc-save'
 import { composeGame } from '@nerima-games/mc-compose'
 import { InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET } from '@nerima-games/mc-render'
 import { makeUiFrameState } from '@nerima-games/mx-ui'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
 import {
   chestStorageSlotCount,
@@ -89,6 +89,18 @@ import { initializeSessionWorld } from '../apps/web/session-world'
 import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { gameplayOwnerInitialState } from '../apps/web/session-restoration'
+
+const blockLookup = vi.hoisted(() => ({ enabled: false, calls: 0 }))
+vi.mock('@nerima-games/mc-kernel', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@nerima-games/mc-kernel')>()
+  return {
+    ...original,
+    blockIdOf: (...args: Parameters<typeof original.blockIdOf>) => {
+      if (blockLookup.enabled) blockLookup.calls += 1
+      return original.blockIdOf(...args)
+    },
+  }
+})
 
 // Fixtures use registered built-ins and valid stack/coordinate inputs.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
@@ -273,6 +285,32 @@ const pistonCases = pistonFacings.flatMap((facing) => (['normal', 'sticky'] as c
 ]))
 
 describe('redstone container runtime', () => {
+  it('scans resident chunks without copying their snapshots', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const store = harness.dimensionContext.worldgenChunkStore
+      const snapshot = vi.fn(store.snapshot)
+      const dimensionContext = { ...harness.dimensionContext, worldgenChunkStore: { ...store, snapshot } }
+      Effect.runSync(harness.runtime.syncRedstoneSnapshot(dimensionContext))
+      expect(snapshot).not.toHaveBeenCalled()
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('does not look up block IDs for every cell of an empty resident chunk', async () => {
+    const harness = await makeRuntimeHarness()
+    blockLookup.calls = 0
+    blockLookup.enabled = true
+    try {
+      Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
+      expect(blockLookup.calls).toBeLessThan(1_000)
+    } finally {
+      blockLookup.enabled = false
+      await harness.close()
+    }
+  })
+
   it.each(pistonCases)('piston batch equals sequential writes: $facing $kind retract=$retract length=$length pulled=$pulled', async ({ facing, kind, length, retract, pulled }) => {
     const harness = await makeRuntimeHarness()
     try {
