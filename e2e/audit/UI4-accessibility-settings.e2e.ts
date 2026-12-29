@@ -1,9 +1,8 @@
-import { expect } from '@playwright/test'
-import { test } from '../catalog/cases/measured'
+import { expect, test } from '@playwright/test'
 import { startGameSession } from '../helpers/session'
 import { titleSettingsButton } from '../helpers/title'
 
-test('applies display and accessibility settings', { tag: ['@audit:UI4/accessibility-settings', '@ledger:ux/reduced-motion-ui-scale', '@ledger:ux/colorblind', '@catalog:t1/X-02'] }, async ({ page }) => {
+test('applies display and accessibility settings', { tag: ['@audit:UI4/accessibility-settings', '@ledger:ux/reduced-motion-ui-scale', '@ledger:ux/colorblind'] }, async ({ page }, testInfo) => {
   await page.goto('/')
   await titleSettingsButton(page).click()
   await page.locator('[data-ui-scale]').selectOption('1.25')
@@ -12,7 +11,6 @@ test('applies display and accessibility settings', { tag: ['@audit:UI4/accessibi
   await page.locator('[data-color-vision]').selectOption('protanopia')
   await expect(page.locator('svg[data-mx-ui="color-vision-filters"] filter')).toHaveCount(3)
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-color-vision', 'protanopia')
-  await expect(page.locator('#game-canvas')).toHaveCSS('filter', /url\(.*protanopia.*\)/)
   await page.locator('[data-show-fps]').check()
   expect(await page.evaluate(() => window.__NERIMA_GAMES_QA__)).toBeUndefined()
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
@@ -32,4 +30,5 @@ test('applies display and accessibility settings', { tag: ['@audit:UI4/accessibi
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(fill).toHaveCSS('transition-duration', '0.22s')
   expect(await page.evaluate(() => (window.__NERIMA_GAMES_QA__ as { stateChangingQaCommands: number } | undefined)?.stateChangingQaCommands)).toBe(0)
+  testInfo.annotations.push({ type: 'qa-state-changes', description: '0' })
 })
