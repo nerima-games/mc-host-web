@@ -50,12 +50,23 @@ describe('explosion centers', () => {
     const effects = vi.mocked(harness.context.resolveExplosionEffects).mock.calls[0]?.[0]
     expect(effects).toHaveLength(1)
     expect(effects?.[0]?.id).toBe(id)
-    expect(effects?.[0]?.damage).toBeGreaterThan(2)
+    expect(effects?.[0]?.damage).toBe(1)
     const reference = createPlayerUiRuntimeHarness({
       readBlockAt: () => Effect.succeed({ _tag: 'Block', block: AIR }),
       getEntitiesForExplosion: () => [{ id, feetPosition: position(PositionAxis(99.5), PositionAxis(63.6), PositionAxis(100.5)) }],
     })
     expect(Result.isSuccess(reference.runtime.applyWorldExplosion({ x: 100.5, y: 64.5, z: 100.5 }, 1, 1, false))).toBe(true)
     expect(effects).toEqual(vi.mocked(reference.context.resolveExplosionEffects).mock.calls[0]?.[0])
+  })
+
+  it('uses the incoming cell for player damage distance', () => {
+    const harness = createPlayerUiRuntimeHarness({
+      readBlockAt: () => Effect.succeed({ _tag: 'Block', block: AIR }),
+    })
+    const result = harness.runtime.applyWorldExplosion(
+      { x: 0, y: 64.9, z: 0 }, 1, 1, false, { x: 2, y: 64.9, z: 0 },
+    )
+    expect(Result.isSuccess(result)).toBe(true)
+    expect(harness.context.applyVitalsDamage).not.toHaveBeenCalled()
   })
 })
