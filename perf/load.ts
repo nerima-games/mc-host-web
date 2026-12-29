@@ -11,18 +11,26 @@ const ZERO = 0
 const ONE = 1
 const MIN_SAMPLES = 2
 
+const validSample = (sample: LoadSample, previous: number, end: number): boolean =>
+  typeof sample === 'object' && sample !== null && Number.isFinite(sample.at) && Number.isFinite(sample.one) && Number.isFinite(sample.five)
+    && sample.one >= ZERO && sample.one <= MAX_ONE && sample.five >= ZERO && sample.five < MAX_FIVE
+    && sample.at >= previous && sample.at - previous <= MAX_GAP_MS && sample.at <= end
+
+const validSamples = (samples: ReadonlyArray<LoadSample>, start: number, end: number): boolean => {
+  if (samples.length < MIN_SAMPLES) { return false }
+  let previous = start
+  for (const sample of samples) {
+    if (!validSample(sample, previous, end)) { return false }
+    previous = sample.at
+  }
+  return samples[ZERO]!.at === start && previous === end
+}
+
 export const validLoad = (value: unknown): value is LoadEvidence => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) { return false }
   const evidence = value as Partial<LoadEvidence>
-  if (!Number.isFinite(evidence.start) || !Number.isFinite(evidence.end) || evidence.start! > evidence.end! || !Array.isArray(evidence.samples) || evidence.samples.length < MIN_SAMPLES) { return false }
-  let previous = evidence.start!
-  for (const sample of evidence.samples) {
-    if (typeof sample !== 'object' || sample === null || !Number.isFinite(sample.at) || !Number.isFinite(sample.one) || !Number.isFinite(sample.five)
-      || sample.one < ZERO || sample.one > MAX_ONE || sample.five < ZERO || sample.five >= MAX_FIVE
-      || sample.at < previous || sample.at - previous > MAX_GAP_MS || sample.at > evidence.end!) { return false }
-    previous = sample.at
-  }
-  return evidence.samples[ZERO]!.at === evidence.start && previous === evidence.end
+  if (!Number.isFinite(evidence.start) || !Number.isFinite(evidence.end) || evidence.start! > evidence.end! || !Array.isArray(evidence.samples)) { return false }
+  return validSamples(evidence.samples, evidence.start!, evidence.end!)
 }
 
 export const observeLoad = (): { readonly finish: () => LoadEvidence } => {
@@ -30,7 +38,7 @@ export const observeLoad = (): { readonly finish: () => LoadEvidence } => {
   const sample = () => {
     const at = Date.now()
     const [one, five] = loadavg()
-    samples.push({ at, one: one!, five: five! })
+    samples.push({ at, five: five!, one: one! })
   }
   sample()
   const timer = setInterval(sample, INTERVAL_MS)
@@ -38,7 +46,7 @@ export const observeLoad = (): { readonly finish: () => LoadEvidence } => {
     finish: () => {
       clearInterval(timer)
       sample()
-      return { start: samples[ZERO]!.at, end: samples.at(-ONE)!.at, samples }
+      return { end: samples.at(-ONE)!.at, samples, start: samples[ZERO]!.at }
     },
   }
 }
