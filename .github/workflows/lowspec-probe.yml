@@ -16,12 +16,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: c7a2e75046c490dbaf78cabb466ed05afd4a0b06
+          ref: 966c23a03871b96a75dad08881dbf5e3a483dcb2
           path: baseline
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 1911b2499c82d227d91b9b143f225a46a26614ea
+          ref: a86d78c967f3cf810b9a7f6616e1394fbd38914c
           path: candidate
           persist-credentials: false
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
