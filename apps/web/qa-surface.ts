@@ -601,6 +601,20 @@ export const makeQaNamespaces = (namespaces: ReadonlyArray<
   command,
 }))
 
+export const makeQaPersistenceNamespace = (
+  getT1History: () => (() => unknown) | undefined,
+  requestFlush: () => Promise<void>,
+): ModuleQaNamespace => ({
+  name: Schema.decodeUnknownSync(QaNamespaceNameSchema)('persistence'),
+  get observe() {
+    const t1History = getT1History()
+    return t1History === undefined
+      ? {}
+      : { t1History: makeQaOperation('t1History', Schema.Null, () => t1History() ?? null) }
+  },
+  command: { flush: makeQaOperation('flush', Schema.Null, () => requestFlush()) },
+})
+
 export const makeQaRenderCommands = (render: QaSurfaceDeps['render']): {
   readonly snapshotLighting: () => RenderLightingSnapshot & { readonly weatherBrightness: number }
 } => ({
@@ -867,7 +881,8 @@ export const makeQaSurface = (
       lifecycle.atFrameBoundaryEffect(Effect.suspend(() => body(value))).pipe(Effect.map(jsonValue)),
   })
   // Composition validates registrations without invoking handlers; acquire session state only on success.
-  const moduleNamespaces = makeQaNamespaces([
+  const moduleNamespaces = [
+    ...makeQaNamespaces([
     {
       namespace: 'render',
       observe: { snapshotLighting: frameOperation('snapshotLighting', Schema.Null, () => renderCommands.snapshotLighting()) },
@@ -1406,11 +1421,6 @@ export const makeQaSurface = (
       },
     },
     {
-      namespace: 'persistence',
-      observe: { t1History: makeQaOperation('t1History', Schema.Null, () => deps.persistence.t1History?.() ?? null) },
-      command: { flush: makeQaOperation('flush', Schema.Null, () => requestFlush()) },
-    },
-    {
       namespace: 'ui',
       observe: { visibleText: frameOperation('visibleText', Schema.Null, () => deps.ui.visibleText()) },
       command: {},
@@ -1434,7 +1444,9 @@ export const makeQaSurface = (
       observe: {},
       command: { stop: makeQaOperation('stop', Schema.Null, () => getStopBrowserPreview()?.()) },
     },
-  ])
+    ]),
+    makeQaPersistenceNamespace(() => deps.persistence.t1History, () => requestFlush()),
+  ]
   const bridge = composeQaBridge(deps.makeQaBridge, moduleNamespaces)
   if (Result.isFailure(bridge)) return Result.fail(bridge.failure)
 
