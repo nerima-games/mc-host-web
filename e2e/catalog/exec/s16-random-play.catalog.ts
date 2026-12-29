@@ -128,28 +128,36 @@ const resume = async (page: Page): Promise<boolean> => {
  * held for as long as that takes: digging by hand under water is several times
  * slower than on land.
  */
-const gather = async (page: Page, deadline: number): Promise<boolean> => {
-  const holding = async (): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
-  while (Date.now() < deadline) {
-    const hasItem = await holding()
-    if (Date.now() >= deadline) return false
-    if (hasItem) return true
-    await resume(page)
-    if (Date.now() >= deadline) return false
-    // Down by more than a right angle from any pitch: the view ends at the floor.
-    await page.mouse.move(640, 0, { steps: 8 })
-    if (Date.now() >= deadline) return false
-    await page.mouse.move(640, 720, { steps: 8 })
-    if (Date.now() >= deadline) return false
-    await page.mouse.down()
-    for (let held = 0; held < 30 && Date.now() < deadline; held += 1) {
-      const hasItemWhileDigging = await holding()
-      if (Date.now() >= deadline || hasItemWhileDigging) break
-      await page.waitForTimeout(1_000)
+type GatherBudget = { remainingMs: number }
+
+const gather = async (page: Page, budget: GatherBudget): Promise<boolean> => {
+  const startedAt = Date.now()
+  const deadline = startedAt + budget.remainingMs
+  try {
+    const holding = async (): Promise<boolean> => carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size > 0
+    while (Date.now() < deadline) {
+      const hasItem = await holding()
+      if (Date.now() >= deadline) return false
+      if (hasItem) return true
+      await resume(page)
+      if (Date.now() >= deadline) return false
+      // Down by more than a right angle from any pitch: the view ends at the floor.
+      await page.mouse.move(640, 0, { steps: 8 })
+      if (Date.now() >= deadline) return false
+      await page.mouse.move(640, 720, { steps: 8 })
+      if (Date.now() >= deadline) return false
+      await page.mouse.down()
+      for (let held = 0; held < 30 && Date.now() < deadline; held += 1) {
+        const hasItemWhileDigging = await holding()
+        if (Date.now() >= deadline || hasItemWhileDigging) break
+        await page.waitForTimeout(1_000)
+      }
+      await page.mouse.up()
     }
-    await page.mouse.up()
+    return false
+  } finally {
+    budget.remainingMs = Math.max(0, budget.remainingMs - (Date.now() - startedAt))
   }
-  return false
 }
 
 type Operation = { readonly name: string; readonly mines: boolean; readonly consumes: number; readonly run: (page: Page, next: () => number) => Promise<void> }
@@ -250,7 +258,7 @@ const OPERATIONS: ReadonlyArray<Operation> = [
 
 test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalog:t4/R-02' }, async ({ page }, testInfo) => {
   test.setTimeout(DURATION_MS + 5 * 60_000)
-  const gatherDeadline = Date.now() + GATHER_BUDGET_MS
+  const gatherBudget: GatherBudget = { remainingMs: GATHER_BUDGET_MS }
   const violations: string[] = []
   const operationsRun: Record<string, number> = {}
   // Names what was being done, so a failure can be traced to an operation.
@@ -307,7 +315,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     await resume(page)
     // Comparing two empty inventories would show nothing about saving.
     if (canGather && carried(await observe<Snapshot>(page, 'gameplay.snapshot')).size === 0) {
-      canGather = await gather(page, gatherDeadline)
+      canGather = await gather(page, gatherBudget)
     }
     await page.waitForTimeout(2_000)
     // Paused, so nothing moves on between the flush and the reading it is compared with.
@@ -366,7 +374,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   generated = await columnsOf(page)
   // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
   doing = 'gathering'
-  canGather = await gather(page, gatherDeadline)
+  canGather = await gather(page, gatherBudget)
   const endsAt = Date.now() + DURATION_MS
   let reloadAt = Date.now() + RELOAD_EVERY_MS
   let step = 0
