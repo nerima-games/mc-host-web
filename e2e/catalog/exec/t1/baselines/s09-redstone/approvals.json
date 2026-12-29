@@ -1,0 +1,26 @@
+[
+  {
+    "id": "O-04-off",
+    "baselineSha256": "1dd0e445a87de98f879f8faf49450d3d78d593d61ebab071abc8ddee867200f0",
+    "verdict": "approved",
+    "reviewer": "takeokunn",
+    "review": "https://github.com/nerima-games/mc-host-web/pull/418#pullrequestreview-6513876788",
+    "findings": "The foreground lamp is visibly unlit and dark, with lit and unlit reference lamps behind it. The images alone do not establish the causal link to lever operation or internal saved state.",
+    "compared": [
+      { "kind": "spec", "ref": "mc-compose .reinloom/plan/minecraft-longrun/artifacts/cat-t1-design.md, s09-redstone, O-04" },
+      { "kind": "boardPng", "ref": "e2e/catalog/exec/t1/baselines/s09-redstone/O-04-off.png" }
+    ]
+  },
+  {
+    "id": "O-04-on",
+    "baselineSha256": "d1aebc7e7094ef899086b974ae2661bf1a26b72ba232400bd603303c49d2cb3c",
+    "verdict": "approved",
+    "reviewer": "takeokunn",
+    "review": "https://github.com/nerima-games/mc-host-web/pull/418#pullrequestreview-6513876788",
+    "findings": "The same foreground lamp visibly glows orange, and the surrounding floor is brighter. The reference lamps retain their respective appearances. The images alone do not establish the causal link to lever operation or internal saved state.",
+    "compared": [
+      { "kind": "spec", "ref": "mc-compose .reinloom/plan/minecraft-longrun/artifacts/cat-t1-design.md, s09-redstone, O-04" },
+      { "kind": "boardPng", "ref": "e2e/catalog/exec/t1/baselines/s09-redstone/O-04-on.png" }
+    ]
+  }
+]
