@@ -139,6 +139,27 @@ test('O-03 a lever and a button work with an empty hand', { tag: ['@catalog:t1/O
   expect.soft(await within(page, 1, () => signal(page, cell(6, 3)), (level) => level === POWERED), 'button').toBe(POWERED)
 })
 
+for (const delay of [1, 2, 3, 4] as const) {
+  test(`O-05 repeaters delay a signal by ${String(delay)} ticks each`, { tag: ['@catalog:t1/O-05'] }, async ({ page }) => {
+    const input = cell(1, 3)
+    const output = cell(34, 3)
+    await openCircuit(page, {
+      player: { x: 1.5, z: 5.5 },
+      blocks: [lever(input), ...Array.from({ length: 32 }, (_, index) =>
+        put(cell(index + 2, 3), 'repeater', { facing: 'east', delay })), put(output, 'redstone_wire'),
+      ...Array.from({ length: 15 }, (_, index) => put(cell(index + 20, 3, Y - 1), 'glass'))],
+    })
+    await expectSignal(page, output, 0, 'before the lever')
+    await lookAtPoint(page, { x: input.x + 0.5, y: input.y + 0.1, z: input.z + 0.5 })
+    const start = await elapsed(page)
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.up({ button: 'right' })
+    await expectSignal(page, output, POWERED, 'after the repeater chain', 20)
+    const duration = await elapsed(page) - start
+    expect(Math.abs(duration - 32 * delay * 0.1), `signal delay ${duration.toFixed(3)} s`).toBeLessThanOrEqual(2 * FRAME_SECS)
+  })
+}
+
 test('O-04 a lamp lights and goes out', { tag: ['@catalog:t1/O-04'] }, async ({ page }) => {
   const lamp = cell(3, 3)
   await openCircuit(page, { player: { x: 3.5, z: 5.2 }, blocks: [lever(cell(2, 3)), put(lamp, 'redstone_lamp')] })
