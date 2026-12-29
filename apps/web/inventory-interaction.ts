@@ -70,6 +70,7 @@ export type InventoryInteractionController = {
     cellIndex: number,
   ) => Effect.Effect<InventoryInteractionState, InventoryInteractionError>
   readonly preview: () => Effect.Effect<InventoryInteractionState>
+  readonly setCraftingState: (grid: CraftGrid, status?: CraftResult) => InventoryInteractionState
   readonly craftOnce: () => Effect.Effect<InventoryInteractionState, InventoryInteractionError>
   readonly confirmCraftOnce: () => Effect.Effect<InventoryInteractionState, ItemStackFailure>
   readonly reset: () => InventoryInteractionState
@@ -368,6 +369,12 @@ export const createInventoryInteraction = (
     })
   })
 
+  const setCraftingState = (grid: CraftGrid, status?: CraftResult): InventoryInteractionState => {
+    if (crafting) return state()
+    current = { ...current, grid, preview: status === undefined ? undefined : current.preview, status }
+    return state()
+  }
+
   const craftOnce = (): Effect.Effect<InventoryInteractionState, InventoryInteractionError> =>
     Effect.suspend(() => {
       if (crafting) return Effect.succeed(state())
@@ -460,6 +467,7 @@ export const createInventoryInteraction = (
     interactCraftingCell,
     interactCraftingCellFromInventory,
     preview,
+    setCraftingState,
     craftOnce,
     confirmCraftOnce,
     reset,
