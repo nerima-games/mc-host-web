@@ -82,6 +82,16 @@ describe('brewing stands', () => {
     expect(Effect.runSync(service.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, coordinator))).bottles[0]).toEqual(bottle)
   })
 
+  it('refuses to save contents awaiting settlement at a broken stand', () => {
+    const { coordinator, service } = setup()
+    const stands = makeBrewingStands()
+    Effect.runSync(stands.bind('overworld', at, service, coordinator))
+    stands.finishBreak('overworld', at)
+    Effect.runSync(service.setBottle(0, bottle).pipe(Effect.provideService(WorldCommitCoordinator, coordinator)))
+    expect(Exit.isFailure(Effect.runSyncExit(stands.snapshot(service, coordinator)))).toBe(true)
+    expect(Effect.runSync(service.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, coordinator))).bottles[0]).toEqual(bottle)
+  })
+
   it('advances an unbound stand to completion', () => {
     const { coordinator, service } = setup()
     const stands = makeBrewingStands()

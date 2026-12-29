@@ -1356,13 +1356,18 @@ export const runTickPostFrameGameplay = (
 
   // gameplayStages omits brewing-advance; this is its sole local clock owner (I4).
   if (multiplayer === undefined) {
-    if (![...pendingItemUses.values()].some((use) => use.kind === 'brewing' && use.action !== 'drink')) {
-      const drained = yield* Effect.result(brewingStands.drainBroken(targeting.coordinator, yield* Ref.get(gameplayState.tickCount)))
-      if (Result.isFailure(drained)) console.warn('Unable to settle broken brewing stand', drained.failure)
-      if (Result.isSuccess(drained) && drained.success) {
-        setBrewingOpen(false)
-        markSessionDirty()
+    if (brewingStands.isBroken()) {
+      const queued = new Set((yield* Ref.get(gameplayState.pendingItemUses)).map((request) => request.requestId))
+      for (const [requestId, use] of pendingItemUses) {
+        if (use.kind === 'brewing' && use.action !== 'drink' && !queued.has(requestId)) pendingItemUses.delete(requestId)
       }
+    }
+    const pendingBrewing = [...pendingItemUses.values()].some((use) => use.kind === 'brewing' && use.action !== 'drink')
+    const drained = yield* Effect.result(brewingStands.drainBroken(targeting.coordinator, yield* Ref.get(gameplayState.tickCount), pendingBrewing))
+    if (Result.isFailure(drained)) console.warn('Unable to settle broken brewing stand', drained.failure)
+    if (Result.isSuccess(drained) && drained.success) {
+      if (!pendingBrewing) setBrewingOpen(false)
+      markSessionDirty()
     }
     const before = yield* brewingService.snapshot.pipe(
       Effect.provideService(WorldCommitCoordinator, targeting.coordinator),

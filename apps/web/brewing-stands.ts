@@ -21,12 +21,13 @@ const keyOf = (dimension: Dimension, position: SessionPosition): string =>
 
 export type BrewingStands = Readonly<{
   bind: (dimension: Dimension, position: SessionPosition, service: BrewingServiceApi, coordinator: WorldCommitCoordinatorApi) => Effect.Effect<void, BrewingServiceError | Error>
-  snapshot: (service: BrewingServiceApi, coordinator: WorldCommitCoordinatorApi) => Effect.Effect<PersistedBrewingStands, BrewingServiceError>
+  snapshot: (service: BrewingServiceApi, coordinator: WorldCommitCoordinatorApi) => Effect.Effect<PersistedBrewingStands, BrewingServiceError | Error>
   advance: (seconds: number) => 'continuous' | 'discrete' | undefined
   isBound: (dimension: Dimension, position: SessionPosition) => boolean
   stored: (dimension: Dimension, position: SessionPosition) => BrewingState | undefined
   finishBreak: (dimension: Dimension, position: SessionPosition) => void
-  drainBroken: (coordinator: WorldCommitCoordinatorApi, tick: number) => Effect.Effect<boolean, unknown>
+  isBroken: () => boolean
+  drainBroken: (coordinator: WorldCommitCoordinatorApi, tick: number, pending?: boolean) => Effect.Effect<boolean, unknown>
 }>
 
 export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: [] }): BrewingStands => {
@@ -58,6 +59,7 @@ export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: []
     const all = [...stands.values()]
     if (bound !== undefined) {
       const state = yield* service.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, coordinator))
+      if (broken && !brewingStateIsEmpty(state)) return yield* Effect.fail(new Error('The broken brewing stand has unsettled contents'))
       if (!brewingStateIsEmpty(state)) all.push({ ...bound, state })
     }
     return { stands: all, ...(unplaced === undefined ? {} : { unplaced }) } satisfies PersistedBrewingStands
@@ -85,9 +87,10 @@ export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: []
     stands.delete(keyOf(dimension, position))
     if (isBound(dimension, position)) broken = true
   }
-  const drainBroken = (coordinator: WorldCommitCoordinatorApi, tick: number) => Effect.gen(function* () {
+  const drainBroken = (coordinator: WorldCommitCoordinatorApi, tick: number, pending = false) => Effect.gen(function* () {
     if (!broken || bound === undefined) return false
     const brewing = yield* coordinator.snapshot(GAMEPLAY_BREWING_OWNER_ID, BrewingServiceStateSchema)
+    if (pending && brewingStateIsEmpty(brewing.state)) return false
     const drops = yield* coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)
     if (brewing.revision !== drops.revision) return false
     const next = yield* Effect.fromResult(appendDroppedItemSpawns(drops.state, brewingDrops(bound.dimension, bound.position, brewing.state, tick), drops.revision))
@@ -99,12 +102,14 @@ export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: []
         { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: next },
       ],
     })
-    broken = false
-    bound = undefined
+    if (!pending) {
+      broken = false
+      bound = undefined
+    }
     return true
   })
 
-  return { bind, snapshot, advance, isBound, stored, finishBreak, drainBroken }
+  return { bind, snapshot, advance, isBound, stored, finishBreak, isBroken: () => broken, drainBroken }
 }
 
 export const brewingDrops = (dimension: Dimension, at: SessionPosition, state: BrewingState, tick: number): Parameters<typeof appendDroppedItemSpawns>[1] => {

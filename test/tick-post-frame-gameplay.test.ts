@@ -1,6 +1,6 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { makeBrewingStands } from '../apps/web/brewing-stands'
-import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, FixedClockLayer, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, StageId, WorldId, MAX_PORTAL_WIDTH, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
+import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, FixedClockLayer, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, StageId, WorldId, MAX_PORTAL_WIDTH, WorldWriteBatchSchema, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
 import { INITIAL_MOB_DEATH_MEMORY } from '../apps/web/experience-orbs'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import {
@@ -8,7 +8,7 @@ import {
   defaultBindings,
   INITIAL_INPUT_SEQUENCE,
 } from '@nerima-games/mc-render'
-import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, emptyBrewingState, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, BIOMES, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
@@ -31,6 +31,8 @@ import { createHostNetworkVehicles } from '../apps/web/entrypoints/host-network-
 import { EntityId as NetworkEntityId, PlayerId, type AuthoritativeEntityState } from '@nerima-games/mx-multiplayer'
 import { REDSTONE_LAMP_LOG_LIMIT, runFramePresentation, runTickPostFrameGameplay as runTickPostFrameGameplayEffect } from '../apps/web/tick/post-frame-gameplay'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
+import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
+import { createItemMetadataStore } from '../apps/web/item-metadata-store'
 import { suffocationAt } from './helpers/suffocation'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
@@ -1313,6 +1315,65 @@ describe('tick post-frame gameplay processing', () => {
       })
 
       expect(harness.brewingOpenCalls).toEqual([{ open: true, standAt: { x: 4, y: 64, z: -6 } }])
+    })
+  })
+
+  it('settles a broken stand after a fuel insertion fails without a result', async () => {
+    await withHarness({ selectedItem: 'blaze_powder' }, (harness) => {
+      const at = blockPosition(1, 64, 1)
+      const service = harness.context.services.brewingService
+      const stands = harness.context.services.brewingStands
+      Effect.runSync(harness.world.inventory.add('nether_wart', 1))
+      Effect.runSync(harness.coordinator.commit({
+        expectedRevision: Effect.runSync(harness.coordinator.revision), expectedDimensions: [],
+        changes: [{ ownerId: gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, state: Effect.runSync(harness.world.inventory.storageSnapshot) }],
+      }))
+      Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, 0)))
+      Effect.runSync(harness.world.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('brewing_stand'))))
+      Effect.runSync(stands.bind('overworld', at, service, harness.coordinator))
+      Effect.runSync(service.restore({
+        ...Result.getOrThrow(emptyBrewingState()),
+        fuel: Result.getOrThrow(itemStack('blaze_powder', StackCount(64))),
+      }).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      Effect.runSync(gameplay.insertBrewingFuel(harness.context.h5a.gameplayState, 'fuel-stuck'))
+      harness.context.services.pendingItemUses.set('fuel-stuck', { kind: 'brewing', action: 'insert', item: 'blaze_powder' })
+      Effect.runSync(harness.runInteractions())
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))).toEqual([])
+      expect(harness.context.services.pendingItemUses.has('fuel-stuck')).toBe(true)
+
+      const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({
+        world: harness.coordinator.worldId,
+        expectedWorldRevision: Effect.runSync(harness.coordinator.revision),
+        dimension: 'overworld',
+        expectedDimensionRevision: Effect.runSync(harness.coordinator.dimensionRevision('overworld')),
+        edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }],
+      })
+      const wrapped = wrapContainerBreakCommit(harness.coordinator, {
+        inventory: harness.world.inventory, metadata: createItemMetadataStore(), getTick: () => 5,
+        markDirty: () => undefined, brewing: stands,
+      })
+      Effect.runSync(wrapped.commit({
+        expectedRevision: batch.expectedWorldRevision,
+        expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+        changes: [], blockWrite: batch,
+      }))
+      Effect.runSync(gameplay.insertBrewingIngredient(harness.context.h5a.gameplayState, 'ingredient-wait', 'nether_wart'))
+      harness.context.services.pendingItemUses.set('ingredient-wait', { kind: 'brewing', action: 'insert', item: 'nether_wart' })
+      Effect.runSync(service.setBottle(0, Result.getOrThrow(itemStack('water_bottle', StackCount(1)))).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      expect(harness.context.services.pendingItemUses.has('fuel-stuck')).toBe(false)
+      expect(harness.context.services.pendingItemUses.has('ingredient-wait')).toBe(true)
+      expect(stands.isBroken()).toBe(true)
+      expect(Effect.runSync(stands.snapshot(service, harness.coordinator))).toEqual({ stands: [] })
+      Effect.runSync(harness.runInteractions())
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      expect(harness.context.services.pendingItemUses.has('ingredient-wait')).toBe(false)
+      expect(stands.isBroken()).toBe(false)
+      expect(Effect.runSync(stands.snapshot(service, harness.coordinator))).toEqual({ stands: [] })
+      const drops = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state.items
+      expect(drops.map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['blaze_powder', 64], ['water_bottle', 1], ['nether_wart', 1]])
+      const inventory = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots
+      expect(inventory.filter((stack) => stack !== undefined).map((stack) => [stack.item, stack.count])).toEqual([['blaze_powder', 1]])
     })
   })
 
