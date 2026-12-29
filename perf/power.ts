@@ -1,82 +1,36 @@
-import { type PowerEvent, sleepOverlap } from './contract'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import type { LoadEvidence } from './load'
 
 const execute = promisify(execFile)
-const ZERO = 0
-const ONE = 1
-const ISO_SECONDS = 19
-const END_PADDING_MS = 999
-// The powerd daemon can stay quiet for many minutes, so look far enough back to find an entry older than the window.
-const LOOKBACK_MS = 86_400_000
-const TIMEOUT_MS = 20_000
-const LOG_MEBIBYTES = 16
-const BYTES_PER_KIB = 1024
-const MAX_LOG_BYTES = LOG_MEBIBYTES * BYTES_PER_KIB * BYTES_PER_KIB
-const format = (date: Date): string => date.toISOString().slice(ZERO, ISO_SECONDS).replace('T', ' ')
+const TIMEOUT_MS = 60_000
+const MAX_LOG_BYTES = 256 * 1024 * 1024
+const entryPattern = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([+-]\d{4})\s+([^\t]+)\t/
 
-type LogEntry = { timestamp?: unknown; eventMessage?: unknown; finished?: unknown }
-const decode = (line: string): LogEntry | null => {
-  try {
-    const value: unknown = JSON.parse(line)
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) { return null }
-    return value as LogEntry
-  } catch { return null }
-}
-
-const classifyEvent = (at: number, message: string): PowerEvent | null | undefined => {
-  if (message.includes('Entering Sleep state')) { return { at, kind: 'sleep' } }
-  if (/\b(?:DarkWake|Wake) (?:to FullWake )?from\b/.test(message)) { return { at, kind: 'wake' } }
-  if (/\b(?:Sleep|Wake|DarkWake)\b/.test(message)) { return }
-  return null
-}
-const timeOf = (entry: LogEntry | null): number => {
-  if (typeof entry?.timestamp !== 'string' || !/[+-]\d{4}$/.test(entry.timestamp)) { return Number.NaN }
-  return Date.parse(entry.timestamp.replace(' ', 'T'))
-}
-
-const eventFor = (entry: LogEntry): PowerEvent | null | undefined => {
-  const at = timeOf(entry)
-  if (!Number.isFinite(at) || typeof entry.eventMessage !== 'string') { return }
-  return classifyEvent(at, entry.eventMessage)
-}
-
-const eventForLine = (line: string): PowerEvent | null | undefined => {
-  const entry = decode(line)
-  if (entry === null) { return }
-  return eventFor(entry)
-}
-
-const appendEvent = (line: string, start: number, events: Array<PowerEvent>): boolean => {
-  const event = eventForLine(line)
-  if (typeof event === 'undefined') { return false }
-  if (event === null) { return true }
-  if (event.kind === 'wake' && event.at >= start && events.at(-ONE)?.kind !== 'sleep') { return false }
-  events.push(event)
-  return true
-}
-
-// An unreadable time compares false, so such a line is still judged.
-const isBefore = (line: string, start: number): boolean => timeOf(decode(line)) < start
-
-/** The retained log reaches back past the window only if it holds an entry older than its start. */
-export const coversStart = (output: string, start: number): boolean => output.split('\n').some(line => isBefore(line, start))
-
-const decodeEvents = (lines: ReadonlyArray<string>, start: number): Array<PowerEvent> | undefined => {
-  const footer = decode(lines.at(-ONE) ?? '')
-  if (footer?.finished !== ONE) { return }
-  const events: Array<PowerEvent> = [{ at: start - ONE, kind: 'wake' }]
-  for (const line of lines.slice(ZERO, -ONE).filter(candidate => !isBefore(candidate, start))) {
-    if (!appendEvent(line, start, events)) { return }
+const entries = (output: string): Array<{ at: number; kind: string }> | undefined => {
+  const result: Array<{ at: number; kind: string }> = []
+  for (const line of output.split('\n')) {
+    if (!/^\d{4}-/.test(line)) continue
+    const match = entryPattern.exec(line)
+    if (!match) return undefined
+    const at = Date.parse(`${match[1]!.replace(' ', 'T')}${match[2]}`)
+    if (!Number.isFinite(at)) return undefined
+    result.push({ at, kind: match[3]!.trim() })
   }
-  return events
+  return result
 }
+
+export const coversStart = (output: string, start: number): boolean =>
+  entries(output)?.some(entry => entry.at <= start) ?? false
 
 export const parsePowerLog = (output: string, start: number, end: number): boolean | undefined => {
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || !coversStart(output, start)) { return }
-  const events = decodeEvents(output.trim().split('\n'), start)
-  if (!events) { return }
-  return sleepOverlap(events, start, end)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined
+  const records = entries(output)
+  if (!records || !records.some(entry => entry.at <= start)) return undefined
+  const events = records.filter(entry => ['Sleep', 'Wake', 'DarkWake'].includes(entry.kind)).sort((a, b) => a.at - b.at)
+  const firstSecond = Math.floor(start / 1_000) * 1_000
+  if (events.filter(entry => entry.at < firstSecond).at(-1)?.kind === 'Sleep') return true
+  return events.some(entry => entry.at >= firstSecond && entry.at <= end)
 }
 
 export type PowerLog = {
@@ -85,22 +39,26 @@ export type PowerLog = {
   readonly coverage: 'unverified' | 'verified'
   readonly overlap: boolean | null
   readonly valid: boolean
+  readonly source: 'pmset -g log'
+  readonly start: number
+  readonly end: number
 }
 
-const coverageOf = (output: string, start: number): PowerLog['coverage'] => {
-  if (coversStart(output, start)) { return 'verified' }
-  return 'unverified'
+export const validPower = (value: unknown, window: LoadEvidence): boolean => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const power = value as Partial<PowerLog>
+  return power.source === 'pmset -g log' && power.coverage === 'verified' && power.overlap === false
+    && power.start === window.start && power.end === window.end
 }
 
 export const readPowerLog = async (start: Date, end: Date): Promise<PowerLog> => {
+  const window = { source: 'pmset -g log' as const, start: start.getTime(), end: end.getTime() }
   try {
-    const { stdout } = await execute('/usr/bin/log', [
-      'show', '--start', format(new Date(start.getTime() - LOOKBACK_MS)), '--end', format(new Date(end.getTime() + END_PADDING_MS)), '--style', 'ndjson',
-      '--predicate', 'subsystem == "com.apple.powerd" AND category == "sleepWake"',
-    ], { env: { ...process.env, TZ: 'UTC' }, maxBuffer: MAX_LOG_BYTES, timeout: TIMEOUT_MS })
-    const overlap = parsePowerLog(stdout, start.getTime(), end.getTime())
-    return { coverage: coverageOf(stdout, start.getTime()), error: null, output: stdout, overlap: overlap ?? null, valid: overlap === false }
+    const { stdout } = await execute('/usr/bin/pmset', ['-g', 'log'], { maxBuffer: MAX_LOG_BYTES, timeout: TIMEOUT_MS })
+    const overlap = parsePowerLog(stdout, window.start, window.end)
+    const events = entries(stdout)?.filter(entry => entry.at <= window.end && ['Sleep', 'Wake', 'DarkWake'].includes(entry.kind)) ?? []
+    return { ...window, coverage: coversStart(stdout, window.start) ? 'verified' : 'unverified', error: null, output: JSON.stringify(events), overlap: overlap ?? null, valid: overlap === false }
   } catch (error) {
-    return { coverage: 'unverified', error: String(error), output: null, overlap: null, valid: false }
+    return { ...window, coverage: 'unverified', error: String(error), output: null, overlap: null, valid: false }
   }
 }

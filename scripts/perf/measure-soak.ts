@@ -15,6 +15,7 @@ import { drainFrames, startFrameCounter } from './frame-counter'
 import { observeTeleport, readCatalog, readStart, readStateChangingCommands, readWindowRecording, startWindowRecording, stopWindowRecording, readGameLoop } from '../../perf/observe'
 import { writeResults } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
+import { observeLoad, validLoad, type LoadEvidence } from '../../perf/load'
 import { type SavedExpectation, inspectSavedWorld } from '../../apps/web/entrypoints/inspect-saved-session'
 import { pauseAndReadExpectation, readStoredRecords, saveAndQuit } from '../../perf/saved-world'
 import { BINS_PER_MILLISECOND, HISTOGRAM_BINS, STEP_LIMIT_MS, makeFailureLog, runSoak, soakEvidence, soakRuns } from '../../perf/soak'
@@ -64,7 +65,8 @@ export const measureSoak = async ({ baseUrl, commit, directory, chromeArguments 
     const driver = makeDriver(makeDriverIo(page))
     const loads: Array<{ at: number; values: Array<number> }> = []
     const heapSamples: Array<{ at: number; bytes: number }> = []
-    const started = new Date()
+    const observation = observeLoad()
+    let load!: LoadEvidence
     const outcome = await runSoak<SavedExpectation>({
       bounded,
       failures,
@@ -130,16 +132,17 @@ export const measureSoak = async ({ baseUrl, commit, directory, chromeArguments 
         await page.locator('body[data-mc-compose-boot="running"]').waitFor({ state: 'attached', timeout: STEP_LIMIT_MS })
         await page.locator('#game-canvas[data-world-source="persisted"]').waitFor({ timeout: STEP_LIMIT_MS })
       },
-    })
-    const finished = new Date()
-    const power = await readPowerLog(started, finished)
+    }).finally(() => { load = observation.finish() })
+    const finished = new Date(load.end)
+    const { output: _output, ...power } = await readPowerLog(new Date(load.start), finished)
     const evidence = soakEvidence({ catalog, commandsBefore, failures: failures.count(), outcome, start, teleports })
-    const { runs, conditions } = soakRuns(
-      { commit, runId: sessionId, measuredAt: finished.getTime(), gpu: verifyGpu(environment), servedBuildVerified: build.servedBuildVerified, environment, powerValid: power.valid },
+    const { runs: measured, conditions } = soakRuns(
+      { commit, runId: sessionId, measuredAt: finished.getTime(), gpu: verifyGpu(environment), servedBuildVerified: build.servedBuildVerified, environment, powerValid: power.valid && validLoad(load) },
       outcome,
       { evidence, failures: failures.count() },
     )
-    const record = { id: 'soak', verdicts: runs.map((run) => classifyRun(run)), build, conditions, evidence, environment, outcome, failures: failures.entries(), deaths: driver.deaths(), waypoints: driver.waypoints(), heapSamples, loads, power }
+    const runs = measured.map(run => ({ ...run, load, power }))
+    const record = { id: 'soak', verdicts: runs.map((run) => classifyRun(run)), build, conditions, evidence, environment, outcome, failures: failures.entries(), deaths: driver.deaths(), waypoints: driver.waypoints(), heapSamples, loads, load, power }
     const json = `${JSON.stringify(record, null, 2)}\n`
     await writeFile(join(directory, 'soak-1.raw.json'), json, { flag: 'wx' })
     await Promise.all(['raw.json', 'R5.raw.json', 'R6.raw.json'].map((name) => writeFile(join(directory, name), json, { flag: 'wx' })))

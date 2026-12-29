@@ -1,6 +1,8 @@
 import { type Direction, movementVerdict } from './readiness.ts'
 import type { ChunkUploadState } from '@nerima-games/mc-render'
 import type { Environment } from './environment'
+import type { LoadEvidence } from './load'
+import type { PowerLog } from './power'
 
 const ZERO = 0
 const ONE = 1
@@ -47,6 +49,8 @@ export type Run = {
   readonly environment: Environment
   readonly conditions: PerfConditions
   readonly valid: boolean
+  readonly load?: LoadEvidence
+  readonly power?: Omit<PowerLog, 'output'>
 }
 
 export const classifyRun = (run: Run): 'invalid' | 'reference' | 'eligible' => {

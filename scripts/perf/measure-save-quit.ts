@@ -20,6 +20,7 @@ import { readFixture } from '../../e2e/helpers/open-fixture'
 import { readGraphicsEnvironment } from '../../perf/browser'
 import { outputDirectory } from '../../perf/output'
 import { readPowerLog } from '../../perf/power'
+import { observeLoad } from '../../perf/load'
 import { verifyGpu, verifyServedBuild } from '../../perf/verify'
 import * as currentWorld from '../../test/fixtures/save-quit-world'
 import { afterPress, isSample, recordRuns } from './save-quit-run'
@@ -212,7 +213,6 @@ const measureRun = async () => {
     const loads = [loadavg()[0]!]
     const before = loads[0]!
     const timer = setInterval(() => { loads.push(loadavg()[0]!) }, 1_000)
-    const started = new Date()
     let elapsedMs: number | undefined
     let dirtyChunks = 0
     let input: { events: number; untrusted: number } | null = null
@@ -227,7 +227,6 @@ const measureRun = async () => {
     clearInterval(timer)
     const finished = new Date()
     const after = loadavg()[0]!
-    const power = await readPowerLog(started, finished).catch(() => ({ overlap: null }))
 
     const same = JSON.stringify(opened.pose) === JSON.stringify(paused.pose)
     const state = (met: boolean): 'set' | 'unset' => (met ? 'set' : 'unset')
@@ -243,7 +242,6 @@ const measureRun = async () => {
       chromeArguments,
       viewport: page.viewportSize(),
       load1: { before, peak: Math.max(...loads, after), after },
-      power: { overlap: power.overlap },
       conditions: {
         fixedPose: state(opened.seed === SEED && same),
         freezeAdaptive: state(JSON.stringify(opened.canvas) === JSON.stringify(paused.canvas) && paused.canvas[2] === 'high' && paused.canvas[3] === String(DISTANCE) && paused.canvas[4] === 'off'),
@@ -267,13 +265,20 @@ const serialize = (runs: ReadonlyArray<unknown>): string => `${JSON.stringify({ 
 // Claimed first, so that an earlier measurement is never overwritten.
 await writeFile(output, serialize([]), { flag: 'wx' })
 let began = { at: new Date(), load: 0 }
+let observation: ReturnType<typeof observeLoad>
 await recordRuns<object>(RUNS, () => {
   began = { at: new Date(), load: loadavg()[0]! }
-  return measureRun()
+  observation = observeLoad()
+  return measureRun().then(async (run) => {
+    const load = observation.finish()
+    const { output: _output, ...power } = await readPowerLog(new Date(load.start), new Date(load.end))
+    return { ...run, load, power }
+  })
 }, async (failure) => {
+  const load = observation.finish()
   const finished = new Date()
   const after = loadavg()[0]!
-  const power = await readPowerLog(began.at, finished).catch(() => ({ overlap: null }))
+  const { output: _output, ...power } = await readPowerLog(new Date(load.start), new Date(load.end))
   // Load and sleep are kept so that the aggregator can still set aside a run the machine spoiled.
   return {
     scenario,
@@ -282,7 +287,8 @@ await recordRuns<object>(RUNS, () => {
     measuredAt: finished.toISOString(),
     failure,
     load1: { before: began.load, peak: Math.max(began.load, after), after },
-    power: { overlap: power.overlap },
+    power,
+    load,
     metrics: {},
   }
 }, (runs) => {

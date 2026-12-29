@@ -27,6 +27,20 @@ const RunSchema = Schema.Struct({
   }),
   conditions: Schema.Struct({ fixedPose: Flag, freezeAdaptive: Flag, realInput: Flag, teleport: Flag }),
   valid: Schema.Boolean,
+  load: Schema.optionalKey(Schema.Struct({
+    start: Schema.Finite,
+    end: Schema.Finite,
+    samples: Schema.Array(Schema.Struct({ at: Schema.Finite, one: Schema.Finite, five: Schema.Finite })),
+  })),
+  power: Schema.optionalKey(Schema.Struct({
+    source: Schema.Literals(['pmset -g log']),
+    start: Schema.Finite,
+    end: Schema.Finite,
+    coverage: Schema.Literals(['unverified', 'verified']),
+    overlap: Schema.NullOr(Schema.Boolean),
+    valid: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+  })),
 })
 
 export const decodeRuns = (text: string): ReadonlyArray<Run> =>

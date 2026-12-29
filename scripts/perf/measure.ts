@@ -13,6 +13,7 @@ import { observeTeleport, readReadiness, readCatalog, readPlayer, readStart, rea
 import { outputDirectory, writeResults } from '../../perf/output'
 import { measureSoak } from './measure-soak'
 import { readPowerLog } from '../../perf/power'
+import { observeLoad, validLoad, type LoadEvidence } from '../../perf/load'
 import { lookUntilReady, makeViewTurner, measureMovement, offsetOf, prepareRing, type ViewSide } from '../../perf/scenarios'
 import { verifyGpu, verifyRotation, verifyServedBuild } from '../../perf/verify'
 import { titleSettingsButton } from '../../e2e/helpers/title'
@@ -66,6 +67,9 @@ try {
       const unsetConditions = { fixedPose: 'unset' as const, freezeAdaptive: 'unset' as const, teleport: 'unset' as const, realInput: 'unset' as const }
       let record: { readonly id: 'R1' | 'R2'; readonly [key: string]: unknown } | undefined
       const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+      const firstRun = runs.length
+      const observation = observeLoad()
+      let load: LoadEvidence
       try {
         const page = await context.newPage()
         const response = await context.request.get(new URL('version.json', baseUrl).toString())
@@ -165,9 +169,16 @@ try {
         runs.push(run, { ...run, id: 'R3', distance: distance as 5 | 8 }, { ...run, id: 'R4', distance: distance as 5 | 8 })
         record = { id: resultId, verdict: classifyRun(run), smoke, build: { commit, servedBuildVerified: false }, conditions: unsetConditions, environment: unknownEnvironment, error: String(error) }
       } finally {
+        load = observation.finish()
         await context.close()
       }
       if (record === undefined) throw new Error('measurement did not produce a record')
+      const { output: _output, ...power } = await readPowerLog(new Date(load.start), new Date(load.end))
+      for (let index = firstRun; index < runs.length; index += 1) {
+        const run = runs[index]!
+        runs[index] = { ...run, valid: run.valid && validLoad(load) && power.valid, load, power }
+      }
+      record = { ...record, load, windowPower: power, verdict: classifyRun(runs[firstRun]!) }
       raw.push(record)
       await writeFile(join(directory, `${resultId}-${iteration + 1}.raw.json`), `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' })
     }
