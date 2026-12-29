@@ -139,7 +139,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
     {
       name: 'chromium-webgl',
       testIgnore: ['ux/**', 'drivers/**', 'nightly/**', 'release/**', 'catalog/**'],
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], channel: 'chromium' },
     },
     {
       name: 'chromium-real-input',
