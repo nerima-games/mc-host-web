@@ -1882,16 +1882,12 @@ export const createPlayerUiRuntime = (
     // planExplosion's block reader is synchronous and has no failure channel, so the first
     // read failure is kept here and returned instead of applying a plan over unreadable cells.
     const readFailures: Array<WorldExplosionFailure> = []
+    const explosionCenter = blockCenter ?? center
     const planned = Result.gen(function* () {
-      const damageCenter = position(
-        yield* PositionAxis.result(center.x),
-        yield* PositionAxis.result(center.y),
-        yield* PositionAxis.result(center.z),
-      )
-      const destructionCenter = blockCenter === undefined ? damageCenter : position(
-        yield* PositionAxis.result(blockCenter.x),
-        yield* PositionAxis.result(blockCenter.y),
-        yield* PositionAxis.result(blockCenter.z),
+      const planCenter = position(
+        yield* PositionAxis.result(explosionCenter.x),
+        yield* PositionAxis.result(explosionCenter.y),
+        yield* PositionAxis.result(explosionCenter.z),
       )
       const request = {
         radius,
@@ -1904,14 +1900,10 @@ export const createPlayerUiRuntime = (
           return undefined
         },
       }
-      const entities = context.getEntitiesForExplosion()
-      const plan = yield* planExplosion({ ...request, center: destructionCenter, entities: blockCenter === undefined ? entities : [] })
-      const effects = blockCenter === undefined || entities.length === 0
-        ? plan.entityEffects
-        : (yield* planExplosion({ ...request, center: damageCenter, entities })).entityEffects
+      const plan = yield* planExplosion({ ...request, center: planCenter, entities: context.getEntitiesForExplosion() })
       const readFailure = readFailures[0]
       if (readFailure !== undefined) return yield* Result.fail(readFailure)
-      return { effects, destroyed: yield* Result.all(plan.destroyedBlocks.map(blockCellOf)) }
+      return { effects: plan.entityEffects, destroyed: yield* Result.all(plan.destroyedBlocks.map(blockCellOf)) }
     })
     const explosion = Effect.gen(function* () {
       const { effects, destroyed } = yield* Effect.fromResult(planned)
@@ -1923,9 +1915,9 @@ export const createPlayerUiRuntime = (
       context.resolveExplosionEffects(effects)
       const playerPosition = (yield* context.getPlayerPose()).feetPosition
       const playerDistance = Math.hypot(
-        playerPosition.x - center.x,
-        playerPosition.y + 0.9 - center.y,
-        playerPosition.z - center.z,
+        playerPosition.x - explosionCenter.x,
+        playerPosition.y + 0.9 - explosionCenter.y,
+        playerPosition.z - explosionCenter.z,
       )
       if (playerDistance < radius) {
         const exposure = 1 - playerDistance / radius

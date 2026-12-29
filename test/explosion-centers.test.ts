@@ -37,7 +37,7 @@ describe('explosion centers', () => {
     expect(edits).not.toContain('101,64,100')
   })
 
-  it('uses the impact position for entity damage when terrain uses another center', () => {
+  it('uses the incoming cell for entity damage when an impact position is supplied', () => {
     const id = mintEntityId(EntitySerial(1))
     const harness = createPlayerUiRuntimeHarness({
       readBlockAt: () => Effect.succeed({ _tag: 'Block', block: AIR }),
@@ -51,5 +51,11 @@ describe('explosion centers', () => {
     expect(effects).toHaveLength(1)
     expect(effects?.[0]?.id).toBe(id)
     expect(effects?.[0]?.damage).toBeGreaterThan(2)
+    const reference = createPlayerUiRuntimeHarness({
+      readBlockAt: () => Effect.succeed({ _tag: 'Block', block: AIR }),
+      getEntitiesForExplosion: () => [{ id, feetPosition: position(PositionAxis(99.5), PositionAxis(63.6), PositionAxis(100.5)) }],
+    })
+    expect(Result.isSuccess(reference.runtime.applyWorldExplosion({ x: 100.5, y: 64.5, z: 100.5 }, 1, 1, false))).toBe(true)
+    expect(effects).toEqual(vi.mocked(reference.context.resolveExplosionEffects).mock.calls[0]?.[0])
   })
 })
