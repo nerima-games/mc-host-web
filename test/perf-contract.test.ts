@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { frameMetrics, heapRatio, summarize, sleepOverlap, checks, classifyRun, type Run } from '../perf/contract'
 
+const load = { start: 1, end: 2, samples: [{ at: 1, one: 2, five: 2 }, { at: 2, one: 2, five: 2 }] }
+const power = { source: 'pmset -g log', first: 0, start: 1, end: 2, coverage: 'verified', overlap: false, valid: true, error: null }
+const evidence = { load, power }
+
 describe('performance contract', () => {
   it('computes fps and nearest-rank p99 from monotonic frame timestamps', () => {
     expect(frameMetrics([0, 10, 30, 60])).toEqual({ fps: 50, p99: 30 })
@@ -42,6 +46,7 @@ describe('performance contract', () => {
 
 it('classifies every missing condition and backend without counting invalid runs', () => {
   const run: Run = {
+    ...evidence,
     id: 'R1', commit: 'a', runId: 'one', measuredAt: 1, value: 65, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true,
     environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] },
     conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' },
@@ -57,6 +62,9 @@ it('classifies every missing condition and backend without counting invalid runs
   expect(classifyRun({ ...run, scenario: 'unverified' })).toBe('reference')
   expect(classifyRun({ ...run, servedBuildVerified: false })).toBe('reference')
   expect(classifyRun({ ...run, valid: false })).toBe('invalid')
+  expect(classifyRun({ ...run, load: undefined })).toBe('invalid')
+  expect(classifyRun({ ...run, power: undefined })).toBe('invalid')
+  expect(classifyRun({ ...run, power: { ...power, overlap: true } })).toBe('invalid')
   const five = Array.from({ length: 5 }, (_, index) => ({ ...run, runId: String(index) }))
   expect(checks({ commit: 'a', now: 2, runs: five })[0]?.verdict).toBe('pass')
   expect(checks({ commit: 'a', now: 2, runs: five.map(item => ({ ...item, value: 50 })) })[0]?.verdict).toBe('fail')
@@ -65,7 +73,7 @@ it('classifies every missing condition and backend without counting invalid runs
 })
 
 it('applies each distance threshold and excludes ineligible runs', () => {
-  const base: Run = { id: 'R1', commit: 'a', runId: '', measuredAt: 100_000_000, value: 65, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true, environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] }, conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' } }
+  const base: Run = { ...evidence, id: 'R1', commit: 'a', runId: '', measuredAt: 100_000_000, value: 65, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true, environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] }, conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' } }
   const five = (overrides: Partial<Run>) => Array.from({ length: 5 }, (_, index) => ({ ...base, ...overrides, runId: String(index) }))
   const verdict = (runs: ReadonlyArray<Run>, index = 0) => checks({ commit: 'a', now: 100_000_000, runs })[index]?.verdict
   expect(verdict(five({ value: 64.99 }))).toBe('fail')
@@ -89,7 +97,7 @@ it('applies each distance threshold and excludes ineligible runs', () => {
 })
 
 it('decides R4 only from five runs at both distances, each direction within five seconds', () => {
-  const base: Run = { id: 'R4', commit: 'a', runId: '', measuredAt: 1, value: 5, movement: { north: 5, east: 5, south: 5, west: 5 }, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true, environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] }, conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' } }
+  const base: Run = { ...evidence, id: 'R4', commit: 'a', runId: '', measuredAt: 1, value: 5, movement: { north: 5, east: 5, south: 5, west: 5 }, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true, environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] }, conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' } }
   const runs = ([5, 8] as const).flatMap(distance => Array.from({ length: 5 }, (_, index) => ({ ...base, distance, runId: `${distance}-${index}` })))
   const r4 = (input: ReadonlyArray<Run>) => checks({ commit: 'a', now: 2, runs: input })[3]
   expect(r4(runs)).toMatchObject({ verdict: 'pass', value: 5 })
@@ -101,6 +109,7 @@ it('decides R4 only from five runs at both distances, each direction within five
 
 describe('soak metrics', () => {
   const run: Run = {
+    ...evidence,
     id: 'R6', commit: 'a', runId: 'one', measuredAt: 1, value: 0, gpu: 'verified', scenario: 'verified', servedBuildVerified: true, valid: true,
     environment: { backend: 'metal', renderer: 'Metal', vendor: null, userAgent: '', chromeArguments: [] },
     conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' },
@@ -113,6 +122,28 @@ describe('soak metrics', () => {
     expect(resultOf('R6', five('R6', [0, 0, 0, 0]))?.verdict).toBe('unmeasurable')
     expect(resultOf('R6', five('R6', [1]))).toMatchObject({ value: 1, verdict: 'fail' })
     expect(resultOf('R6', five('R6', [1]).map((entry) => ({ ...entry, scenario: 'unverified' as const })))?.verdict).toBe('unmeasurable')
+  })
+
+  it('retains R6 failures and blocks a pass when evidence is missing', () => {
+    const good = five('R6', [0, 0, 0, 0, 0])
+    const extra = { ...run, runId: 'extra', valid: false }
+    expect(resultOf('R6', [...good, { ...extra, power: undefined, value: 1, observedFailures: 1 }])?.verdict).toBe('fail')
+    expect(resultOf('R6', [...good, { ...extra, load: undefined, value: 1, observedFailures: 1 }])?.verdict).toBe('fail')
+    expect(resultOf('R6', [...good, { ...extra, power: undefined }])?.verdict).toBe('unmeasurable')
+    expect(resultOf('R6', [...good, { ...extra, power: { ...power, overlap: true }, value: 1, observedFailures: 1 }])?.verdict).toBe('pass')
+    expect(resultOf('R6', [...good, { ...extra, load: { ...load, samples: [{ at: 1, one: 1, five: 32 }] }, value: 1, observedFailures: 1 }])?.verdict).toBe('pass')
+  })
+
+  it('does not use an evidence-missing failure as an R5 sample', () => {
+    for (const missing of [{ power: undefined }, { load: undefined }]) {
+      const failed = { ...run, ...missing, runId: 'failed', valid: false, observedFailures: 1 }
+      const r5 = [...five('R5', [1.2, 1.2, 1.2, 1.2]), { ...failed, id: 'R5' as const, value: 1.2 }]
+      const r6 = [...five('R6', [0, 0, 0, 0]), { ...failed, id: 'R6' as const, value: 1 }]
+      expect(resultOf('R5', r5)?.verdict).toBe('unmeasurable')
+      expect(resultOf('R6', r6)?.verdict).toBe('fail')
+    }
+    expect(resultOf('R5', five('R5', [1.2, 1.2, 1.2, 1.2, 1.2]))?.verdict).toBe('pass')
+    expect(resultOf('R6', five('R6', [0, 0, 0, 0, 0]))?.verdict).toBe('pass')
   })
 
   it('holds R5 to the median and the worst run', () => {
