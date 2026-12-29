@@ -57,7 +57,8 @@ vi.mock('../apps/web/legacy-enchanted-items', () => ({ withLegacyEnchantedItems:
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }) => makePlatformAdapters({
+const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }, search = '') => makePlatformAdapters({
+  search,
   beginCaptureClick: () => undefined,
   scope: Effect.runSync(Scope.make()),
   storage,
@@ -117,7 +118,7 @@ describe('opening the routed session', () => {
     vi.stubGlobal('indexedDB', {})
     vi.stubGlobal('window', { location: { search }, localStorage: { getItem: () => null } })
 
-    await expect(openWorld()).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
+    await expect(openWorld(undefined, search)).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
 
     expect(mocks.openSession).toHaveBeenLastCalledWith('world', { multiplayer })
   })

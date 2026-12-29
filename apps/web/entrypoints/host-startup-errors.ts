@@ -42,6 +42,7 @@ export type HostStartup = {
   readonly crash: (cause: 'unexpected' | 'context-lost') => void
   readonly crashed: () => boolean
   readonly attachSession: (hooks: HostSessionHooks) => void
+  readonly detachSession: () => void
   /** True when quitting would discard the world; the failed save with its export is then shown. */
   readonly refuseUnsavedQuit: () => boolean
   readonly watchUncaughtErrors: () => void
@@ -378,5 +379,5 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (crashed) hooks.stop()
   }
 
-  return { check, crash, crashed: () => crashed, attachSession, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
+  return { check, crash, crashed: () => crashed, attachSession, detachSession: () => { session = undefined }, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
 }

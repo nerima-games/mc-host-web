@@ -233,6 +233,7 @@ const makeTitleMenuContext = () => {
       drainSettingsWrites: vi.fn(async () => {}),
       multiplayerRegistrationTokenKey: vi.fn(() => 'registration-key'),
       download: vi.fn(),
+      navigate: location.assign,
       hot: { dispose },
       startMusic: () => async () => {},
     },

@@ -17,6 +17,7 @@ export type HostWorldVisit = {
   readonly saved: () => void
   /** Records that everything was saved. The world index never blocks leaving. */
   readonly finish: () => Promise<void>
+  readonly quiesce: () => Promise<void>
   /** True once the page gave the world up: what it holds may be older than the save. */
   readonly superseded: () => boolean
   readonly beforeRelease: (callback: () => void) => void
@@ -48,6 +49,7 @@ export const createHostWorldVisit = (context: {
   let closing: Promise<void> | undefined
   let preservePageShow = false
   let recordPending = 0
+  let indexClosing = false
   let writes = Promise.resolve()
   const protectWrite = (write: () => Effect.Effect<void, StorageError>): Effect.Effect<void, StorageError> =>
     Effect.uninterruptible(Effect.suspend(() => {
@@ -93,7 +95,7 @@ export const createHostWorldVisit = (context: {
   let unrecorded: NewWorld | undefined
   // One index update is a read and a write, so updates of the same row must not overlap.
   const enqueue = (write: () => Promise<void>): Promise<void> => {
-    if (superseded) return writes
+    if (superseded || indexClosing) return writes
     recordPending += 1
     writes = writes.then(write)
       .catch((error: unknown) => console.error('[mc-compose] the world record could not be written', error))
@@ -115,9 +117,9 @@ export const createHostWorldVisit = (context: {
     unrecorded = undefined
   })
   return {
-    create: (world) => { if (!superseded) unrecorded = world },
+    create: (world) => { if (!superseded && !indexClosing) unrecorded = world },
     begin: ({ metadata, savedBefore, storage }) => {
-      if (superseded) return
+      if (superseded || indexClosing) return
       const openedAt = now()
       unrecorded = undefined
       visit = { since: openedAt, storage }
@@ -128,6 +130,7 @@ export const createHostWorldVisit = (context: {
     },
     saved: () => { void (visit === undefined ? recordCreation() : addInterval(extendWorldRecord)) },
     finish: () => addInterval(closeWorldRecord),
+    quiesce: () => { indexClosing = true; return writes },
     superseded: () => superseded,
     beforeRelease: (callback) => { beforeRelease = callback },
     drainWith: (callback) => {

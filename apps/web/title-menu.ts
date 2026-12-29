@@ -145,6 +145,7 @@ export type TitleMenuContext = {
     player: string,
   ) => string
   readonly download: (blob: Blob, filename: string) => void
+  readonly navigate: (href: string) => void
   readonly hot: { readonly dispose: (handler: () => void) => void } | undefined
   readonly startMusic: (
     parent: HTMLElement,
@@ -357,7 +358,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
       await prepare()
       await drainSettingsWrites(settingsWrites)
       await recipePack.settled()
-      window.location.assign(href)
+      context.navigate(href)
     } catch (error: unknown) {
       setTitleNavigationPending(false)
       screens.reopen()

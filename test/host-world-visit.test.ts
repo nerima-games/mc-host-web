@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 import { createHostWorldVisit } from '../apps/web/entrypoints/host-world-visit'
+import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
+import { savedArchive } from './helpers/chunk-archive'
 
 const metadata = { name: 'World', mode: 'survival', difficulty: 'normal' } as const
 
@@ -27,6 +29,78 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
 }
 
 describe('host world visit', () => {
+  it('reloads a persisted page once after pagehide and disposal', async () => {
+    const { visit, emit, reload } = makeVisit([])
+    emit('pagehide', true)
+    await visit.dispose()
+    emit('pageshow', true)
+    emit('pageshow', true)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(true)
+  })
+
+  it('holds the lock on pagehide until an accepted save sweep finishes', async () => {
+    let resume = (): void => {}
+    const blocked = new Promise<void>((resolve) => { resume = resolve })
+    let notify = (): void => {}
+    const entered = new Promise<void>((resolve) => { notify = resolve })
+    const coordinator = createSessionSaveCoordinator({
+      archive: savedArchive(), snapshotResidents: async () => [], currentGeneration: () => 0,
+      snapshotState: async () => 0, publish: async () => {},
+      sweep: () => { notify(); return blocked },
+    })
+    const { visit, emit, releaseWorld } = makeVisit([])
+    visit.drainWith(coordinator.quiesce)
+    await coordinator.requestSave()
+    await coordinator.requestSave()
+    await entered
+    emit('pagehide', false)
+    expect(releaseWorld).not.toHaveBeenCalled()
+    resume()
+    await vi.waitFor(() => expect(releaseWorld).toHaveBeenCalledOnce())
+  })
+
+  it('holds the lock on pagehide until an accepted world record update finishes', async () => {
+    let resume = (): void => {}
+    const blocked = new Promise<void>((resolve) => { resume = resolve })
+    let notify = (): void => {}
+    const entered = new Promise<void>((resolve) => { notify = resolve })
+    const port = Effect.runSync(makeInMemoryStorage)
+    const delayed: StorageService = {
+      ...port,
+      commitBatch: (mutations) => Effect.promise(() => { notify(); return blocked }).pipe(Effect.andThen(port.commitBatch(mutations))),
+    }
+    const { visit, storage, emit, releaseWorld } = makeVisit([1_000], delayed)
+    visit.begin({ metadata, savedBefore: false, storage })
+    await entered
+    emit('pagehide', false)
+    expect(releaseWorld).not.toHaveBeenCalled()
+    resume()
+    await vi.waitFor(() => expect(releaseWorld).toHaveBeenCalledOnce())
+  })
+
+  it('waits for queued world records and prevents new writes after quiescing', async () => {
+    let release = (): void => {}
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const port = Effect.runSync(makeInMemoryStorage)
+    const delayed: StorageService = {
+      ...port,
+      get: (key) => Effect.promise(() => blocked).pipe(Effect.andThen(port.get(key))),
+    }
+    const { visit, storage } = makeVisit([1_000, 2_000], delayed)
+    visit.begin({ metadata, savedBefore: false, storage })
+    let settled = false
+    const quiet = visit.quiesce().then(() => { settled = true })
+    visit.saved()
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    release()
+    await quiet
+    expect(settled).toBe(true)
+    const recorded = await makeVisit([], port).read()
+    expect(Option.getOrThrow(recorded)).toMatchObject({ lastPlayedAt: 1_000, playTimeMs: 0 })
+  })
+
   it.each(['dispose', 'pagehide'] as const)('releases once when %s occurs first', (first) => {
     const { visit, emit, releaseWorld, reload } = makeVisit([])
     if (first === 'pagehide') emit('pagehide', false)
