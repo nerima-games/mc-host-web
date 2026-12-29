@@ -37,6 +37,7 @@ describe('device profiles', () => {
   it('reports tick quantiles and ticks per frame without treating missing samples as zero', () => {
     expect(summarizeTimings([], [])).toEqual({ median: undefined, p95: undefined, ticksPerFrame: undefined })
     expect(summarizeTimings([5, 1, 3, 2, 4], [0, 1, 2])).toEqual({ median: 3, p95: 5, ticksPerFrame: 1 })
+    expect(summarizeTimings([9, 1], [])).toEqual({ median: 5, p95: 9, ticksPerFrame: undefined })
   })
 
   it('requires every expected column to be uploaded or empty', () => {

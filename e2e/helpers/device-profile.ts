@@ -15,7 +15,7 @@ export const summarizeTimings = (ticks: readonly number[], frames: readonly numb
 } => {
   const sorted = ticks.toSorted((a, b) => a - b)
   return {
-    median: sorted.length === 0 ? undefined : sorted[Math.floor(sorted.length / 2)],
+    median: sorted.length === 0 ? undefined : (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2,
     p95: sorted.length === 0 ? undefined : sorted[Math.ceil(sorted.length * 0.95) - 1],
     ticksPerFrame: frames.length === 0 ? undefined : frames.reduce((sum, count) => sum + count, 0) / frames.length,
   }

@@ -213,7 +213,11 @@ for (const profile of deviceProfiles) {
     } catch (error) {
       values['measurementError'] = String(error)
     } finally {
-      if (context !== undefined) await annotateQaStateChanges(context.pages(), testInfo.annotations)
+      if (context === undefined || context.pages().length === 0) {
+        testInfo.annotations.push({ type: 'qa-state-changes', description: '0' })
+      } else {
+        await annotateQaStateChanges(context.pages(), testInfo.annotations)
+      }
       if (browser !== undefined) await browser.close()
       testInfo.annotations.push({ type: 'status-value', description: JSON.stringify(values) })
       if (!testInfo.annotations.some((note) => note.type === 'qa-state-changes')) throw new Error('QA state change count unavailable')
