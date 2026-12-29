@@ -2843,14 +2843,14 @@ export const createPlayerUiRuntime = (
     const historyId = context.saveHistory?.startSave(trigger)
     let success = false
     try {
-    const targetGeneration = context.getDirtyGeneration()
-    do {
-      await context.saveSession()
-    } while (context.getSavedGeneration() < targetGeneration)
-    if (context.getSavedGeneration() >= lastChangeGeneration) {
-      context.documentBody.setAttribute('data-session-persistence', 'saved')
-    }
-    success = true
+      const targetGeneration = context.getDirtyGeneration()
+      do {
+        await context.saveSession()
+      } while (context.getSavedGeneration() < targetGeneration)
+      if (context.getSavedGeneration() >= lastChangeGeneration) {
+        context.documentBody.setAttribute('data-session-persistence', 'saved')
+      }
+      success = true
     } finally {
       if (historyId !== undefined) context.saveHistory?.endSave(historyId, trigger, success)
     }
