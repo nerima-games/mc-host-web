@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context, Effect, Option, Result } from 'effect'
 import { makeInMemoryStorage, SaveFormatVersion, SaveKey, StorageError, StoragePort } from '@nerima-games/mc-save'
-import { itemStack, StackCount } from '@nerima-games/mc-kernel'
+import { EnchantmentLevel, itemStack, StackCount } from '@nerima-games/mc-kernel'
 
 import { createHostSavedWorlds } from '../apps/web/entrypoints/host-saved-worlds'
+import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { loadSessionChunks, openSession, saveSession, sealSessionJournal, sessionHeadKey } from '../apps/web/session-persistence'
 import { adoptUnloadJournal, removeUnloadJournal, unloadJournalSessions, writeUnloadJournal } from '../apps/web/unload-journal'
 import { dimensionChunk, sessionState } from './fixtures/session-state'
@@ -37,7 +38,8 @@ describe('unload journal', () => {
   it('preserves workstation items through journal adoption and reload', async () => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
-    const stack = { ...Result.getOrThrow(itemStack('iron_pickaxe', StackCount(1))), durability: { current: 3, max: 250 } }
+    const tool = withEnchantments(Result.getOrThrow(itemStack('iron_pickaxe', StackCount(1))), [{ id: 'efficiency', level: EnchantmentLevel(1) }])
+    const stack = { ...tool, durability: { current: 3, max: 250 } }
     const state = { ...sessionState(2), workstationItems: [{ stack, name: 'Tool' }] }
     const sealed = Effect.runSync(sealSessionJournal({ ...snapshot('journal-1', 2), state }))
     expect(writeUnloadJournal(() => local, 'world', { version: 1, revision: 'journal-1', follows: [null], ...sealed })).toBe(true)
