@@ -1,7 +1,9 @@
 import { expect } from '@playwright/test'
 
+import { ensurePointerLock, lookAtPoint } from '../../../drivers/navigate'
 import { test } from '../../cases/measured'
 import { openScene } from '../save-fixture'
+import { waitForWorld } from '../sky-scene'
 
 test('G-01 four planks make a crafting table in the inventory grid', { tag: ['@catalog:t1/G-01'] }, async ({ page }) => {
   await openScene(page, 'F01', { slots: [{ item: 'oak_planks', count: 4 }] })
@@ -17,4 +19,33 @@ test('G-01 four planks make a crafting table in the inventory grid', { tag: ['@c
   await expect(output).toHaveAttribute('aria-label', /: 工作台、1 個$/)
   await output.click()
   await expect(inventory.locator('[data-mx-ui="inventory-status"]')).toContainText('Crafted 1 工作台')
+})
+
+test('G-02 a crafting table makes a wooden pickaxe in its 3x3 grid', { tag: ['@catalog:t1/G-02'] }, async ({ page }) => {
+  const floor = Array.from({ length: 15 }, (_, x) => Array.from({ length: 15 }, (_, z) => ({
+    dimension: 'overworld' as const, at: { x: x + 1, y: 199, z: z + 1 }, block: 'stone' as const,
+  }))).flat()
+  await openScene(page, 'F01', {
+    slots: [{ item: 'oak_planks', count: 3 }, { item: 'stick', count: 2 }],
+    blocks: [...floor, { dimension: 'overworld', at: { x: 8, y: 200, z: 6 }, block: 'crafting_table' }],
+    state: { player: { feetPosition: { x: 8.5, y: 200, z: 8.5 }, yawRadians: 0, pitchRadians: 0 } },
+  })
+  await waitForWorld(page)
+  await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true')
+  await ensurePointerLock(page)
+  await lookAtPoint(page, { x: 8.5, y: 200.5, z: 6.5 })
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up({ button: 'right' })
+  const inventory = page.locator('#inventory-root')
+  await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
+  const cells = inventory.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')
+  await expect(cells).toHaveCount(9)
+  await inventory.locator('[data-region="hotbar"] [data-slot-index="0"]').click()
+  for (const index of [0, 1, 2]) await cells.nth(index).click({ button: 'right' })
+  await inventory.locator('[data-region="hotbar"] [data-slot-index="1"]').click()
+  for (const index of [4, 7]) await cells.nth(index).click({ button: 'right' })
+  const output = inventory.locator('[data-mx-ui="crafting-output"]')
+  await expect(output).toHaveAttribute('aria-label', /: 木のつるはし、1 個$/)
+  await output.click()
+  await expect(inventory.locator('[data-mx-ui="inventory-status"]')).toContainText('Crafted 1 木のつるはし')
 })
