@@ -713,6 +713,7 @@ export const runTickPostFrame = (
           explosion.power,
           Math.floor(h5aState.simulationElapsedSecs.get() * 20),
           explosion.destroysResistantBlocks,
+          explosion.blockCenter,
         )
         if (Result.isFailure(result)) console.warn('Unable to apply wither explosion', result.failure)
         yield* Effect.fromResult(result)
