@@ -10,7 +10,7 @@ overrides:
   # Resolve one copy of these packages so their branded types agree across dependencies.
   '@nerima-games/mc-worldgen': 0.17.0
   '@nerima-games/mc-sim': 0.23.0
-  '@nerima-games/mc-kernel': 0.25.0
+  '@nerima-games/mc-kernel': 0.26.0
   '@nerima-games/mc-render': 0.23.1
   '@nerima-games/mc-audio': 0.10.1
   '@nerima-games/mc-meshing': 0.8.0
