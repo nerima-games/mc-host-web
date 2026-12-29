@@ -2,9 +2,10 @@
 
 Run these measurements on the operator's Mac after the coordinator announces the start. Use the same commit and a fresh output directory for every run. Keep the machine on AC power and leave other heavy work stopped. Begin only between 01:00 and 07:00 JST with the one-minute load at most 30 and the five-minute load below 32. The stricter one-minute limit is required by the performance contract.
 
-Use a dedicated jj workspace with the target commit as its parent. Prepare dependencies before the measurement. Build and serve the measured commit:
+Use a dedicated jj workspace with the target commit as its parent. Prepare dependencies before the measurement and run the following commands in the repository's development shell. Set `url` to the preview URL and set `frames`, `save`, `soak1` through `soak5`, and `merged` to distinct, new output directories. Set `soak` to the directory for the current soak. Set `catalog_report` to a catalog report from the matching commit. Build and serve the measured commit:
 
 ```sh
+commit=$(jj --ignore-working-copy --config git.abandon-unreachable-commits=false log -r @- --no-graph -T commit_id)
 PAGES_BASE_PATH=/mc-host-web/ lockf -k /tmp/minecraft-longrun-local.lock cpuslot -- pnpm exec vite build --mode perf-debug
 COMMIT_SHA="$commit" pnpm exec tsx scripts/write-version-json.ts dist/web
 pnpm exec vite preview --host 127.0.0.1 --port 4173 --strictPort
@@ -19,6 +20,8 @@ lockf -k /tmp/minecraft-longrun-local.lock cpuslot -- pnpm exec tsx scripts/perf
 ```
 
 The first command runs five frame and movement samples at each distance. The second runs one shared R5/R6 soak. Run it five times using five different directories. A soak takes at least two hours; spread the five runs over multiple nights and retain each result before starting the next. If sleep, load, or missing evidence invalidates a run, retain the reason and collect a replacement in another window. Do not select the best five from valid runs. The third command records five normal save-and-quit runs in `save-quit.json`.
+
+For a three-night plan, run up to two soaks early on the first night, then the frame and save measurements if time remains. Run up to two soaks on the second night and the remaining soak on the third. This order gives the first night's frames a better chance of remaining within the 48-hour limit when the last soak finishes. Record each run immediately and keep the commit fixed. The plan is conditional on completing each run within the nightly window; if the measured times or invalid runs leave any sample older than 48 hours, collect fresh samples instead of relaxing the limit.
 
 For the first save after an update, run the save command with `--case first-save-after-update --world-from <older-checkout>`. For the full-save case, use `--case full-save`. Give each its own output directory. Record these separately from the normal case and check the unresolved scope decision before applying the three-second criterion.
 

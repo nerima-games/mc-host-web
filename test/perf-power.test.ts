@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { coversStart, parsePowerLog } from '../perf/power'
+import { coversStart, parsePowerLog, validPower } from '../perf/power'
 
 it('checks pmset event types and the measured window', () => {
   const start = Date.parse('2026-12-12T19:35:00Z')
@@ -20,4 +20,17 @@ it('checks pmset event types and the measured window', () => {
   expect(parsePowerLog(`${older}2026-12-13 malformed\n`, start, end)).toBeUndefined()
   expect(parsePowerLog(`${older}2026-12-13 04:35:20 Sleep\tdetail\n`, start, end)).toBeUndefined()
   expect(parsePowerLog('', start, end)).toBeUndefined()
+})
+
+it('requires pmset coverage of the exact measured window', () => {
+  const window = { start: 1_000, end: 2_000, samples: [] }
+  const power = { source: 'pmset -g log', coverage: 'verified', overlap: false, valid: true, error: null, first: 999, start: 1_000, end: 2_000 }
+  expect(validPower(power, window)).toBe(true)
+  expect(validPower({ ...power, source: 'log show' }, window)).toBe(false)
+  expect(validPower({ ...power, overlap: null }, window)).toBe(false)
+  expect(validPower({ ...power, overlap: true }, window)).toBe(false)
+  expect(validPower({ ...power, coverage: 'unverified' }, window)).toBe(false)
+  expect(validPower({ ...power, end: 1_999 }, window)).toBe(false)
+  expect(validPower({ ...power, first: 1_001 }, window)).toBe(false)
+  expect(validPower({ ...power, valid: false }, window)).toBe(false)
 })

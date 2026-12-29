@@ -264,10 +264,10 @@ const output = join(directory, selected === 'normal' ? 'save-quit.json' : `save-
 const serialize = (runs: ReadonlyArray<unknown>): string => `${JSON.stringify({ schema: 't0/v1', runs }, null, 2)}\n`
 // Claimed first, so that an earlier measurement is never overwritten.
 await writeFile(output, serialize([]), { flag: 'wx' })
-let began = { at: new Date(), load: 0 }
+let began = 0
 let observation: ReturnType<typeof observeLoad>
 await recordRuns<object>(RUNS, () => {
-  began = { at: new Date(), load: loadavg()[0]! }
+  began = loadavg()[0]!
   observation = observeLoad()
   return measureRun().then(async (run) => {
     const load = observation.finish()
@@ -286,7 +286,7 @@ await recordRuns<object>(RUNS, () => {
     commit,
     measuredAt: finished.toISOString(),
     failure,
-    load1: { before: began.load, peak: Math.max(began.load, after), after },
+    load1: { before: began, peak: Math.max(began, after), after },
     power,
     load,
     metrics: {},
