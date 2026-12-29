@@ -8,7 +8,7 @@ export type BrowserPreviewSurface = {
   readonly canvas: HTMLCanvasElement
   readonly signal: AbortSignal
   /** Register listener/resource cleanup owned by this preview generation. */
-  readonly onCleanup: (cleanup: () => void) => void
+  readonly onCleanup: (cleanup: () => void | Promise<void>) => void
 }
 
 /**
@@ -110,7 +110,7 @@ export const makeBrowserPreview = (
       if (ownedCanvas) options.container.appendChild(canvas)
 
       const controller = new AbortController()
-      const cleanups: Array<() => void> = []
+      const cleanups: Array<() => void | Promise<void>> = []
       const rollbackFailures: Array<unknown> = []
       let runtime: BrowserPreviewRuntime | undefined
       // The running frame. An animation frame that arrives while it runs is
@@ -124,10 +124,16 @@ export const makeBrowserPreview = (
       let requestId: number | undefined
       let stopped = false
 
-      const registerCleanup = (cleanup: () => void) => cleanups.push(cleanup)
-      const runCleanup = (cleanup: () => void) => {
-        try { cleanup() } catch (cause) { rollbackFailures.push(cause) }
-      }
+      const registerCleanup = (cleanup: () => void | Promise<void>) => cleanups.push(cleanup)
+      const runCleanup = (cleanup: () => void | Promise<void>): Effect.Effect<void> => Effect.suspend(() => {
+        try {
+          const result = cleanup()
+          return result === undefined ? Effect.void : Effect.promise(() => result.catch((cause: unknown) => { rollbackFailures.push(cause) }))
+        } catch (cause) {
+          rollbackFailures.push(cause)
+          return Effect.void
+        }
+      })
       const scheduler = options.scheduler ?? browserScheduler()
 
       const stop = Effect.gen(function* () {
@@ -145,7 +151,7 @@ export const makeBrowserPreview = (
             onSuccess: () => undefined,
           })
         }
-        for (const cleanup of [...cleanups].reverse()) runCleanup(cleanup)
+        for (const cleanup of [...cleanups].reverse()) yield* runCleanup(cleanup)
         if (ownedCanvas && canvas.parentNode === options.container) canvas.remove()
         if (rollbackFailures.length > 0) {
           return yield* Effect.fail({

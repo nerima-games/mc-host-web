@@ -135,7 +135,3 @@ export const updateHostMusic = (
     return result
   })
 
-export const closeHostAudio = (music: MusicRuntime, audio: PlatformAdapters['audio']): void => {
-  Effect.runSync(music.stop)
-  audio.close()
-}

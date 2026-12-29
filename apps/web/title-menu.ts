@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Layer, Option, Result, Scope } from 'effect'
+import { Array as Arr, Effect, Exit, Layer, Option, Result, Scope } from 'effect'
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName } from '@nerima-games/mc-save'
 import {
@@ -149,10 +149,10 @@ export type TitleMenuContext = {
   readonly startMusic: (
     parent: HTMLElement,
     readSettings: () => PlayerSettingsV1,
-  ) => () => void
+  ) => () => Promise<void>
 }
 
-export type TitleMenu = { readonly changeLanguage: (language: UiLanguage) => void }
+export type TitleMenu = { readonly changeLanguage: (language: UiLanguage) => void; readonly dispose: () => Promise<void> }
 
 export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMenu> => {
   const {
@@ -311,10 +311,11 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     getAllControls: () => playerControlHints(playerSettingsWrites.applied.bindings).allControls,
     onFailure: reportOnboardingFailure,
   })
+  let controlsButton: HTMLButtonElement | undefined
   if (Result.isFailure(onboarding)) {
     reportOnboardingFailure(onboarding.failure)
   } else {
-    const controlsButton = document.createElement('button')
+    controlsButton = document.createElement('button')
     controlsButton.setAttribute('type', 'button')
     controlsButton.setAttribute('data-title-action', 'show-controls')
     controlsButton.addEventListener('click', () => onboarding.success.showControls())
@@ -367,7 +368,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
   const openSession = async (sessionId: string): Promise<void> => {
     await navigateAfterSettingsSaved(sessionHref(sessionId))
   }
-  multiplayerJoin.addEventListener('submit', (event) => {
+  const submitJoin = (event: Event): void => {
     event.preventDefault()
     if (titleNavigationPending || !multiplayerJoin.reportValidity()) return
     const player = multiplayerPlayer.value.trim()
@@ -407,7 +408,8 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     }
     remember(() => window.localStorage, MULTIPLAYER_PLAYER_KEY, player)
     void navigateAfterSettingsSaved(`${href.pathname}${href.search}`)
-  })
+  }
+  multiplayerJoin.addEventListener('submit', submitJoin)
   const createWorld = async ({ name, mode, difficulty, seed, bonusChest }: CreateWorldRequest): Promise<void> => {
     titleStatus.textContent = ''
     const sessionId = createUniqueSessionId(name, sessions.map((session) => session.sessionId), () => crypto.randomUUID())
@@ -493,19 +495,26 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
   window.addEventListener('focus', handleWindowFocus)
   applyDisplaySettings(document, playerSettingsWrites.applied)
   const handleTitlePageHide = (event: PageTransitionEvent): void => {
-    if (event.persisted) return
-    screens.dispose()
-    settingsView.dispose()
+    if (!event.persisted) void dispose()
   }
   window.addEventListener('pagehide', handleTitlePageHide)
   const stopMusic = startMusic(titleScreen, () => playerSettingsWrites.applied)
-  hot?.dispose(() => {
-    stopMusic()
+  let closing: Promise<void> | undefined
+  const dispose = (): Promise<void> => {
+    if (closing !== undefined) return closing
     window.removeEventListener('pagehide', handleTitlePageHide)
     window.removeEventListener('focus', handleWindowFocus)
+    multiplayerJoin.removeEventListener('submit', submitJoin)
     screens.dispose()
     settingsView.dispose()
-  })
+    controlsButton?.remove()
+    onboardingParent.remove()
+    titleScreen.hidden = true
+    titleScreen.inert = false
+    closing = Promise.all([stopMusic(), Effect.runPromise(Scope.close(scope, Exit.void))]).then(() => {})
+    return closing
+  }
+  hot?.dispose(() => { void dispose() })
   document.body.setAttribute('data-mc-compose-boot', 'running')
-  return { changeLanguage }
+  return { changeLanguage, dispose }
 }

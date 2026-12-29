@@ -43,8 +43,8 @@ const setup = async (wait: (blocked: Promise<void>) => Effect.Effect<void>) => {
   const handle = Effect.runSync(preview.start)
   const page = new EventTarget()
   const visit = createHostWorldVisit({
-    window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as Location },
-    sessionId: 'world', releaseWorld: () => { held = false },
+    window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+    sessionId: 'world', releaseWorld: async () => { held = false },
   })
   const state = createHostSaveState()
   const save = createHostSessionSave({
@@ -57,6 +57,7 @@ const setup = async (wait: (blocked: Promise<void>) => Effect.Effect<void>) => {
   })
   save.startJournal()
   visit.beforeRelease(save.pagehide)
+  visit.drainWith(save.quiesce)
   const next = async () => {
     await run(adoptUnloadJournal(() => local, 'world', () => true))
     return Option.getOrThrow(await run(openSession('world'))).head.state.seed

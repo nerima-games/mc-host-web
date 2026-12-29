@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Effect, Scope } from 'effect'
 
 import { isSoftwareRenderer, makePlatformAdapters, RequestedSessionUnavailableError } from '../apps/web/platform-adapters'
 import { dimensionChunk, sessionState } from './fixtures/session-state'
@@ -58,6 +59,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }) => makePlatformAdapters({
   beginCaptureClick: () => undefined,
+  scope: Effect.runSync(Scope.make()),
   storage,
   worldLockHeld: () => true,
   adoptionStorage: (storage) => storage,

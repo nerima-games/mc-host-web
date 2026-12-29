@@ -86,6 +86,7 @@ class FakeElement {
   textContent = ''
   readonly attributes = new Map<string, string>()
   readonly children: Array<FakeElement> = []
+  parent: FakeElement | undefined
   readonly listeners = new Map<string, EventListenerOrEventListenerObject>()
 
   setAttribute(name: string, value: string): void {
@@ -104,9 +105,21 @@ class FakeElement {
     this.listeners.set(type, listener)
   }
 
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    if (this.listeners.get(type) === listener) this.listeners.delete(type)
+  }
+
   appendChild(child: DomNode): void {
     if (!(child instanceof FakeElement)) throw new Error('expected fake element')
+    child.parent = this
     this.children.push(child)
+  }
+
+  remove(): void {
+    if (this.parent === undefined) return
+    const index = this.parent.children.indexOf(this)
+    if (index >= 0) this.parent.children.splice(index, 1)
+    this.parent = undefined
   }
 
   focus(): void { this.focusCount += 1 }
@@ -221,7 +234,7 @@ const makeTitleMenuContext = () => {
       multiplayerRegistrationTokenKey: vi.fn(() => 'registration-key'),
       download: vi.fn(),
       hot: { dispose },
-      startMusic: () => () => {},
+      startMusic: () => async () => {},
     },
     body,
     titleScreen,
@@ -249,6 +262,25 @@ describe('title menu boot', () => {
     mocks.storage.layer = undefined
     vi.restoreAllMocks()
     vi.clearAllMocks()
+  })
+
+  it('waits for title music to stop and removes title controls on disposal', async () => {
+    const state = makeTitleMenuContext()
+    let finish = (): void => {}
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    const menu = await bootTitleMenu({ ...state.context, startMusic: () => () => pending })
+    let done = false
+    const closing = menu.dispose()
+    void closing.then(() => { done = true })
+    expect(menu.dispose()).toBe(closing)
+    expect(state.multiplayerJoin.listeners.has('submit')).toBe(false)
+    expect(state.titleScreen.hidden).toBe(true)
+    expect(state.titleScreen.children).toHaveLength(0)
+    await Promise.resolve()
+    expect(done).toBe(false)
+    finish()
+    await closing
+    expect(done).toBe(true)
   })
 
   it('does not enumerate persistent journals when using memory storage', async () => {

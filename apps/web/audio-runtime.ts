@@ -41,7 +41,7 @@ export type AudioRuntime = {
   readonly visible: (nowSecs: MonotonicTimeSecs) => ReadonlyArray<CaptionEvent>
   readonly snapshot: (nowSecs: MonotonicTimeSecs) => AudioRuntimeSnapshot
   readonly configure: (settings: AudioRuntimeSettings) => void
-  readonly close: () => void
+  readonly close: () => Promise<void>
 }
 
 // Browser callers drive audio from synchronous DOM and frame callbacks, so this
@@ -55,23 +55,27 @@ export const makeAudioRuntime = (input: {
   readonly listenerForward?: () => Position
   readonly settings?: AudioRuntimeSettings
 }): Effect.Effect<AudioRuntime> =>
-  Effect.map(makeEffectAudioRuntime(input), (runtime) => ({
-    game: runtime.game,
-    play: (cueId, options) => {
-      Effect.runSyncExit(runtime.play(cueId, options))
-    },
-    unlock: () => {
-      void Effect.runPromise(runtime.unlock()).catch(() => undefined)
-    },
-    visible: (nowSecs) => Effect.runSync(runtime.visible(nowSecs)),
-    snapshot: (nowSecs) => Effect.runSync(runtime.snapshot(nowSecs)),
-    configure: (settings) => {
-      Effect.runSyncExit(runtime.configure(settings))
-    },
-    close: () => {
-      void Effect.runPromise(runtime.close()).catch(() => undefined)
-    },
-  }))
+  Effect.map(makeEffectAudioRuntime(input), (runtime) => {
+    let closing: Promise<void> | undefined
+    return {
+      game: runtime.game,
+      play: (cueId, options) => {
+        Effect.runSyncExit(runtime.play(cueId, options))
+      },
+      unlock: () => {
+        void Effect.runPromise(runtime.unlock()).catch(() => undefined)
+      },
+      visible: (nowSecs) => Effect.runSync(runtime.visible(nowSecs)),
+      snapshot: (nowSecs) => Effect.runSync(runtime.snapshot(nowSecs)),
+      configure: (settings) => {
+        Effect.runSyncExit(runtime.configure(settings))
+      },
+      close: () => {
+        closing ??= Effect.runPromise(runtime.close()).catch(() => undefined)
+        return closing
+      },
+    }
+  })
 
 // Which cue (and therefore which caption) an event plays is owned by mc-audio's
 // mapAudioEvent; the host only forwards. As with play above, the caption is

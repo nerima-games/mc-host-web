@@ -26,7 +26,6 @@ type HostPreviewContext = {
   readonly stopPreview: () => void
   readonly bootOwnsGameplayScope: MutableState<boolean>
   readonly gameplayScope: Effect.Success<ReturnType<typeof Scope.make>>
-  readonly disposeScreenshots: () => void
   readonly disposeDebugOverlay: () => void
   readonly disposeQaSurface: () => void
   readonly tick: Effect.Effect<void, unknown>
@@ -74,15 +73,17 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<{ r
           context.stopPreview()
         }))))
       }, 100)
-      surface.onCleanup(() => {
+      Effect.runSync(Scope.addFinalizer(context.gameplayScope, Effect.sync(context.disposeQaSurface)))
+      Effect.runSync(Scope.addFinalizer(context.gameplayScope, Effect.sync(context.disposeDebugOverlay)))
+      Effect.runSync(Scope.addFinalizer(context.gameplayScope, Effect.sync(() => window.clearInterval(hiddenNetworkPump))))
+      surface.onCleanup(async () => {
         // Preview cleanup runs after the active frame and runtime have stopped.
         context.bootOwnsGameplayScope.set(false)
-        Effect.runSync(Scope.close(context.gameplayScope, Exit.void))
-        window.clearInterval(hiddenNetworkPump)
-        context.disposeScreenshots()
-        context.disposeDebugOverlay()
-        context.disposeQaSurface()
-        document.body.setAttribute('data-mc-compose-boot', 'stopped')
+        try {
+          await Effect.runPromise(Scope.close(context.gameplayScope, Exit.void))
+        } finally {
+          document.body.setAttribute('data-mc-compose-boot', 'stopped')
+        }
       })
       return {
         frame: () => reportFrameFailure(context.tick, context.failBoot),

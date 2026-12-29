@@ -33,9 +33,9 @@ const leave = async (afterAdoption: (storage: Context.Context<StoragePort>) => P
   let released = false
   const page = new EventTarget()
   const visit = createHostWorldVisit({
-    window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as unknown as Location },
+    window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as unknown as Location },
     sessionId: 'world',
-    releaseWorld: () => { held = false; released = true },
+    releaseWorld: async () => { held = false; released = true },
   })
   let resume = () => {}
   const frozen = new Promise<void>((resolve) => { resume = resolve })
@@ -72,19 +72,21 @@ const leave = async (afterAdoption: (storage: Context.Context<StoragePort>) => P
   archive.put('overworld', dimensionChunk('overworld', 0, 0, 2).chunk)
   save.startJournal()
   visit.beforeRelease(save.pagehide)
+  visit.drainWith(save.quiesce)
   let settled = false
   let rejected = false
   void save.requestSave().catch(() => { rejected = true }).finally(() => { settled = true })
   await started
   page.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }))
-  expect(released).toBe(true)
+  expect(released).toBe(false)
+  resume()
+  await vi.waitFor(() => expect(settled).toBe(true))
+  await vi.waitFor(() => expect(released).toBe(true))
+  expect(rejected).toBe(true)
   await run(adoptUnloadJournal(() => local, 'world', () => true))
   const adopted = Option.getOrThrow(await run(openSession('world')))
   expect(adopted.head.state.seed).toBe(2)
   await afterAdoption(direct)
-  resume()
-  await vi.waitFor(() => expect(settled).toBe(true))
-  expect(rejected).toBe(true)
   await expect(save.requestSave()).rejects.toThrow('the page gave the world up')
   const ui = createPlayerUiRuntimeHarness({ saveSession: save.requestSave })
   ui.runtime.markSessionDirty()

@@ -13,9 +13,9 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
   const remaining = [...times]
   const page = new EventTarget()
   const reload = vi.fn()
-  const releaseWorld = vi.fn()
+  const releaseWorld = vi.fn(async () => {})
   const visit = createHostWorldVisit({
-    window: { addEventListener: page.addEventListener.bind(page), location: { reload } as unknown as Location },
+    window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload } as unknown as Location },
     sessionId: 'a',
     releaseWorld,
     now: () => remaining.shift() ?? 0,
@@ -27,6 +27,18 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
 }
 
 describe('host world visit', () => {
+  it.each(['dispose', 'pagehide'] as const)('releases once when %s occurs first', (first) => {
+    const { visit, emit, releaseWorld, reload } = makeVisit([])
+    if (first === 'pagehide') emit('pagehide', false)
+    else visit.dispose()
+    visit.dispose()
+    emit('pagehide', false)
+    emit('pageshow', true)
+    expect(releaseWorld).toHaveBeenCalledOnce()
+    expect(reload).not.toHaveBeenCalled()
+    expect(visit.superseded()).toBe(true)
+  })
+
   it('registers the save coordinator pagehide callback in the host entrypoint', () => {
     const main = readFileSync(new URL('../apps/web/main.ts', import.meta.url), 'utf8')
     expect(main).toContain('worldVisit.beforeRelease(saveCoordinator.pagehide)')
@@ -35,7 +47,7 @@ describe('host world visit', () => {
   it('writes the journal before releasing the world lock', () => {
     const { visit, emit, releaseWorld } = makeVisit([])
     const journal = vi.fn(() => expect(visit.superseded()).toBe(false))
-    releaseWorld.mockImplementation(() => expect(visit.superseded()).toBe(true))
+    releaseWorld.mockImplementation(async () => { expect(visit.superseded()).toBe(true) })
     visit.beforeRelease(journal)
     emit('pagehide', false)
     expect(journal).toHaveBeenCalledOnce()
@@ -45,16 +57,17 @@ describe('host world visit', () => {
 
   it('marks the world given up even when the journal callback throws', () => {
     let pagehide: (() => void) | undefined
-    const releaseWorld = vi.fn()
+    const releaseWorld = vi.fn(async () => {})
     const visit = createHostWorldVisit({
       window: {
-        addEventListener: ((type: string, listener: () => void) => {
-          if (type === 'pagehide') pagehide = listener
+        addEventListener: ((type: string, listener: (event: PageTransitionEvent) => void) => {
+          if (type === 'pagehide') pagehide = () => listener(Object.assign(new Event('pagehide'), { persisted: false }) as PageTransitionEvent)
         }) as Window['addEventListener'],
+        removeEventListener: (() => {}) as Window['removeEventListener'],
         location: { reload: () => {} } as unknown as Location,
       },
       sessionId: 'a',
-      releaseWorld: () => { expect(visit.superseded()).toBe(true); releaseWorld() },
+      releaseWorld: async () => { expect(visit.superseded()).toBe(true); await releaseWorld() },
     })
     visit.beforeRelease(() => { throw new Error('journal failed') })
     expect(() => pagehide?.()).toThrow('journal failed')
