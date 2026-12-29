@@ -1,7 +1,7 @@
 name: Low spec comparison probe
 on:
   push:
-    branches: [takeokunn-lowspec-probe]
+    branches: [takeokunn-ls123-tick-probe]
 permissions:
   contents: read
   packages: read

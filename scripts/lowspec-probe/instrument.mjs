@@ -34,10 +34,28 @@ replaceOnce('apps/web/entrypoints/host-frame.ts',
   "    }).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:frame', { start: probeFrameStarted, end: performance.now() }))))\n  }))\n\nexport const runHostStages")
 replaceOnce('apps/web/entrypoints/host-frame.ts',
   '      tick: ({ input, tick }, nativeInputQueue) => Effect.gen(function* () {',
-  '      tick: ({ input, tick }, nativeInputQueue) => Effect.suspend(() => {\n        const probeTickStarted = performance.now()\n        return Effect.gen(function* () {')
+  `      tick: ({ input, tick }, nativeInputQueue) => Effect.suspend(() => {
+        const probeTickStarted = performance.now()
+        const probeStage = <A, E, R>(name: string, work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+          Effect.suspend(() => {
+            const started = performance.now()
+            return work.pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:tick-stage:' + name, { start: started, end: performance.now() }))))
+          })
+        return Effect.gen(function* () {`)
 replaceOnce('apps/web/entrypoints/host-frame.ts',
   '      }),\n      presents: () => !context.paused(),',
   "        }).pipe(Effect.ensuring(Effect.sync(() => performance.measure('probe:tick', { start: probeTickStarted, end: performance.now() }))))\n      }),\n      presents: () => !context.paused(),")
+for (const [name, expression] of [
+  ['held', 'context.updateHeldToolInput(frame)'],
+  ['weather-input', 'submitWeatherInput(weatherContext, frame.dead)'],
+  ['movement', 'runTickPlayerMovement(context.h5a, frame)'],
+  ['pick-block', 'context.h5c.services.pickBlock.follow'],
+  ['post-frame', 'runTickPostFrame(context.h5b, { frame, movement, ticksTotal })'],
+  ['gameplay', 'runTickPostFrameGameplay(context.h5c, { frame, movement, postFrame, nowSecs })'],
+  ['weather-events', 'applyWeatherEvents(weatherContext, nowSecs, postFrame.dimensionChanged)'],
+]) {
+  replaceOnce('apps/web/entrypoints/host-frame.ts', `yield* ${expression}`, `yield* probeStage('${name}', ${expression})`)
+}
 replaceOnce('apps/web/entrypoints/host-render.ts',
   '  attachChunkStoreRenderer,',
   '  attachChunkStoreRenderer,\n  attachWorldRenderer,\n  blockNameFromKernel,\n  makeChunkStoreMesher,\n  quadTileForLookup,')
