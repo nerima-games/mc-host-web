@@ -360,6 +360,24 @@ describe('multiplayer client server-state rejection', () => {
     expect(sendEnchanting).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 3 }))
   })
 
+  it('does not advance the enchantment revision when the storage update fails', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const failure = Schema.decodeUnknownResult(Schema.String)(42)
+    if (Result.isSuccess(failure)) throw new Error('expected invalid string')
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(harness.context.services, 'updatePlayerStorage').mockReturnValueOnce(Result.fail(failure.failure))
+    const send = (revision: number, seed: number) => {
+      harness.receiveFrames(JSON.stringify({
+        _tag: 'PlayerEnchantmentsDelta', revision, world: OVERWORLD, player: harness.localPlayer, seed, items: [],
+      }))
+      harness.client.drainEnchantingInbound()
+    }
+    send(4, 4)
+    expect(harness.context.state.enchantmentSeed).toBe(0)
+    send(3, 3)
+    expect(harness.context.state.enchantmentSeed).toBe(3)
+  })
+
   it.each([
     ['before', ['enchantments', 'inventory']],
     ['after', ['inventory', 'enchantments']],
