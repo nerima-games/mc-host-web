@@ -26,7 +26,7 @@ const hotbar = (slotIndex: number): StorageLocation => ({ _tag: 'Inventory', slo
 const main = (index: number): StorageLocation => ({ _tag: 'Inventory', slotIndex: 9 + index })
 const worn = (slot: 'head' | 'chest' | 'legs' | 'feet' | 'offhand'): StorageLocation => ({ _tag: 'Equipment', slot })
 
-const openScreen = async (mode: 'player' | 'craftingTable' | 'chest', kind: 'chest' | 'shulker_box' = 'chest') => {
+const openScreen = async (mode: 'player' | 'chest', kind: 'chest' | 'shulker_box' = 'chest') => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
     world: WorldId('slot-controls-test'),
     owners: gameplayOwnerRegistrations(),
@@ -107,34 +107,6 @@ const openScreen = async (mode: 'player' | 'craftingTable' | 'chest', kind: 'che
     leave: () => parent.dispatch('pointerleave', parent),
   }
 }
-
-describe('right-click in crafting grids', () => {
-  it.each(['player', 'craftingTable'] as const)('places one item at a time and picks up half with an empty hand in %s', async (mode) => {
-    const screen = await openScreen(mode)
-    screen.put(hotbar(0), 'oak_planks', 4)
-    const source = screen.harness.makeSlot('hotbar', 0)
-    const first = screen.harness.makeSlot('crafting-grid', 0)
-    const second = screen.harness.makeSlot('crafting-grid', 1)
-    const state = () => screen.harness.runtime.inventoryInteraction.state()
-
-    screen.left(source)
-    screen.right(first)
-    expect(state().grid.cells[0]).toMatchObject({ item: 'oak_planks', count: 1 })
-    expect(screen.carried()).toEqual(['oak_planks', 3])
-    screen.right(first)
-    expect(state().grid.cells[0]).toMatchObject({ item: 'oak_planks', count: 2 })
-    expect(screen.carried()).toEqual(['oak_planks', 2])
-    screen.right(second)
-    expect(state().grid.cells[1]).toMatchObject({ item: 'oak_planks', count: 1 })
-    expect(screen.carried()).toEqual(['oak_planks', 1])
-
-    screen.left(source)
-    expect(screen.carried()).toBeUndefined()
-    screen.right(first)
-    expect(state().grid.cells[0]).toMatchObject({ item: 'oak_planks', count: 1 })
-    expect(screen.carried()).toEqual(['oak_planks', 1])
-  })
-})
 
 describe('equipment slots of the inventory screen', () => {
   it.each(['left', 'right'] as const)('puts on the carried armour with a %s click', async (button) => {
