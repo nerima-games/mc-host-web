@@ -769,15 +769,23 @@ export const createPlayerUiRuntime = (
       const levelCost = plan?.ok ? plan.levelCost : 0
       const spent = plan?.ok ? spendExperienceLevels(context.getTotalExperience(), levelCost) : undefined
       const slot = (item: HeldItem | undefined) => item === undefined ? undefined : { itemId: item.stack.item, count: item.stack.count }
+      const output = left !== undefined && plan?.ok && spent !== undefined && Result.isSuccess(spent) && spent.success !== undefined
+        ? anvilOutput(left, plan.output) : undefined
+      const model = anvilViewModel({
+        primaryInput: slot(left), secondaryInput: slot(right), output: slot(output),
+        name: context.getAnvilName(), levelCost, rejectionReason: plan !== undefined && !plan.ok ? plan.reason : undefined,
+      }, itemNames)
       context.anvilView.render({
         inventory: inventoryModel,
         playerLevel: screenIndex(context.getExperienceLevel()),
         invalidCombination: plan !== undefined && !plan.ok && plan.reason !== 'nothing-to-do',
-        anvil: anvilViewModel({
-          primaryInput: slot(left), secondaryInput: slot(right),
-          output: plan?.ok && spent !== undefined && Result.isSuccess(spent) && spent.success !== undefined ? slot(left) : undefined,
-          name: context.getAnvilName(), levelCost, rejectionReason: plan !== undefined && !plan.ok ? plan.reason : undefined,
-        }, itemNames),
+        anvil: { ...model, slots: model.slots.map((view) => {
+          const item = view.id === 'primary-input' ? left : view.id === 'secondary-input' ? right : output
+          if (item === undefined) return view
+          const withBook = withStoredEnchantments(view, item.stack)
+          const enchantments = enchantmentsOf(item.stack)
+          return enchantments.length === 0 ? withBook : { ...withBook, enchantments }
+        }) },
       }, { focusedTarget: 'primary-input', status: context.getAnvilStatus() }, interaction)
       context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
       return
@@ -2515,7 +2523,8 @@ export const createPlayerUiRuntime = (
       carriedCustomName = output.name
       inventoryInteraction.holdInventoryStack(output.stack)
     }
-    const status = output.name === undefined ? 'Item repaired' : `Renamed to ${output.name}`
+    const status = right?.stack.item === 'enchanted_book' ? 'Item enchanted'
+      : output.name === undefined ? 'Item repaired' : `Renamed to ${output.name}`
     context.setAnvilStatus(status)
     context.documentBody.setAttribute('data-anvil-result', status)
     completeInventoryAction()

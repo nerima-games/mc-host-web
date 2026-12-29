@@ -1,10 +1,31 @@
 import { Result } from 'effect'
-import { RepairCost, storedEnchantmentsComponent } from '@nerima-games/mc-kernel'
-import { AnvilCustomName, AnvilEnchantmentId, planVanillaAnvil, type AnvilItemPayload } from '@nerima-games/mc-sim'
+import { ITEM_TYPES, RepairCost, storedEnchantmentsComponent, type ItemType } from '@nerima-games/mc-kernel'
+import { AnvilCustomName, AnvilEnchantmentId, durabilityForItem, enchantmentAppliesTo, planVanillaAnvil, type AnvilItemPayload } from '@nerima-games/mc-sim'
 import { enchantedItemFromAnvilOutput } from '@nerima-games/mc-server/shared'
+import { miningToolForItem } from '@nerima-games/mx-gameplay'
 import { enchantedItemWithLevels, enchantmentsOf, withEnchantments } from './enchanted-item-state'
 import { storedEnchantmentsOf } from './stored-enchantments'
 import { withCount, type HeldItem } from './slot-moves'
+
+const UNBREAKING_TOOLS: ReadonlySet<ItemType> = new Set([
+  'wooden_pickaxe', 'stone_pickaxe', 'iron_pickaxe', 'diamond_pickaxe',
+  'wooden_sword', 'stone_sword', 'iron_sword', 'diamond_sword', 'bow', 'shield',
+])
+const always = (): boolean => true
+const WORKING_ENCHANTMENTS: ReadonlyMap<string, (item: ItemType) => boolean> = new Map([
+  ['bane_of_arthropods', always], ['blast_protection', always],
+  ['efficiency', (item) => miningToolForItem(item).category !== 'none'],
+  ['feather_falling', always], ['fire_aspect', always], ['fire_protection', always],
+  ['fortune', always], ['knockback', always], ['looting', always],
+  ['mending', (item) => durabilityForItem(item) !== null], ['power', always],
+  ['projectile_protection', always], ['protection', always], ['sharpness', always],
+  ['smite', always], ['thorns', always],
+  ['unbreaking', (item) => UNBREAKING_TOOLS.has(item) || enchantmentAppliesTo('protection', item)],
+])
+const allWorkOn = (enchantments: AnvilItemPayload['enchantments'], item: ItemType): boolean =>
+  enchantments.every(({ id }) => enchantmentAppliesTo(id, item) && WORKING_ENCHANTMENTS.get(id)?.(item) === true)
+const enchantmentsKey = (enchantments: AnvilItemPayload['enchantments']): string =>
+  JSON.stringify(enchantments.map(({ id, level }) => `${id}=${String(level)}`).sort())
 
 const payload = (item: HeldItem): AnvilItemPayload | undefined => {
   const enchantments = item.stack.item === 'enchanted_book' ? storedEnchantmentsOf(item.stack) : enchantmentsOf(item.stack)
@@ -21,7 +42,13 @@ export const planWorkstationAnvil = (left: HeldItem | undefined, right: HeldItem
   const secondary = right === undefined ? undefined : payload(right)
   const rename = name.trim() === '' ? Result.succeed(null) : AnvilCustomName(name.trim())
   if (primary === undefined || (right !== undefined && secondary === undefined) || Result.isFailure(rename)) return undefined
-  return { plan: planVanillaAnvil({ left: primary, right: right === undefined || secondary === undefined ? null : { payload: secondary, count: right.stack.count }, rename: rename.success, experienceLevels: 0 }) }
+  if (secondary !== undefined && primary.item !== 'enchanted_book' && !allWorkOn(secondary.enchantments, primary.item)) return undefined
+  const plan = planVanillaAnvil({ left: primary, right: right === undefined || secondary === undefined ? null : { payload: secondary, count: right.stack.count }, rename: rename.success, experienceLevels: 0 })
+  if (plan.ok && secondary?.item === 'enchanted_book') {
+    if (enchantmentsKey(primary.enchantments) === enchantmentsKey(plan.output.enchantments)) return undefined
+    if (primary.item === 'enchanted_book' && !ITEM_TYPES.some((item) => allWorkOn(plan.output.enchantments, item))) return undefined
+  }
+  return { plan }
 }
 
 export const anvilOutput = (left: HeldItem, output: Extract<ReturnType<typeof planVanillaAnvil>, { ok: true }>['output']): HeldItem | undefined => {

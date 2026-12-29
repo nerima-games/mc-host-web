@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { Result } from 'effect'
-import { itemStack, StackCount } from '@nerima-games/mc-kernel'
+import { EnchantmentLevel, itemStack, StackCount } from '@nerima-games/mc-kernel'
 import { anvilOutput, planWorkstationAnvil } from '../apps/web/workstation-anvil'
+import { withEnchantments } from '../apps/web/enchanted-item-state'
+import { enchantedBook } from './fixtures/enchanted-book'
 import type { HeldItem } from '../apps/web/slot-moves'
 
 const tool: HeldItem = { stack: { ...Result.getOrThrow(itemStack('iron_pickaxe', StackCount(1))), durability: { current: 100, max: 250 } }, name: undefined }
@@ -29,5 +31,29 @@ describe('anvil inputs', () => {
     const diamond: HeldItem = { stack: { ...Result.getOrThrow(itemStack('diamond_pickaxe', StackCount(1))), durability: { current: 1500, max: 1561 } }, name: undefined }
     const plan = planWorkstationAnvil(diamond, iron, '')
     expect(plan?.plan).toMatchObject({ ok: false, reason: 'incompatible-input' })
+  })
+  it('rejects a right tool with an effect that does not work, even with a rename', () => {
+    const right = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'silk_touch', level: EnchantmentLevel(1) }]) }
+    expect(planWorkstationAnvil(tool, right, 'Miner')).toBeUndefined()
+  })
+  it('does not let a book that changes no enchantment pay for a rename', () => {
+    const left = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'efficiency', level: EnchantmentLevel(3) }]) }
+    const book: HeldItem = { stack: enchantedBook({ 'minecraft:efficiency': 2 }), name: undefined }
+    expect(planWorkstationAnvil(left, book, 'Miner')).toBeUndefined()
+  })
+  it('retains an existing unsupported effect through rename and material repair', () => {
+    const left = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'silk_touch', level: EnchantmentLevel(1) }]) }
+    for (const right of [undefined, iron]) {
+      const plan = planWorkstationAnvil(left, right, 'Miner')
+      expect(plan?.plan.ok).toBe(true)
+      if (plan?.plan.ok) expect(anvilOutput(left, plan.plan.output)?.stack.components.enchantments).toEqual(left.stack.components.enchantments)
+    }
+  })
+  it('repairs with a second tool when its enchantment does not change', () => {
+    const enchanted = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'efficiency', level: EnchantmentLevel(3) }]) }
+    const right = { ...tool, stack: withEnchantments(tool.stack, [{ id: 'efficiency', level: EnchantmentLevel(2) }]) }
+    const plan = planWorkstationAnvil(enchanted, right, '')
+    expect(plan?.plan.ok).toBe(true)
+    if (plan?.plan.ok) expect(plan.plan.output.durability?.current).toBeGreaterThan(100)
   })
 })

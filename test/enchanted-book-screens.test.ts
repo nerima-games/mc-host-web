@@ -1,10 +1,11 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import { EnchantmentLevel } from '@nerima-games/mc-kernel'
-import { ExperienceLevel, itemStack, totalExperienceAtLevel, type InventoryServiceApi, type ItemStack, type PlayerStorage } from '@nerima-games/mc-sim'
+import { ExperienceLevel, itemStack, makeInventoryService, storageFromInventory, totalExperienceAtLevel, type ItemStack } from '@nerima-games/mc-sim'
 import type { SlotView } from '@nerima-games/mx-ui'
 
 import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../apps/web/enchanted-item-state'
+import { createPlayerStorageUpdate } from '../apps/web/entrypoints/host-player-storage'
 import { enchantedBook, mendingBook } from './fixtures/enchanted-book'
 import { createPlayerUiRuntimeHarness, FakeElement, type PlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
 
@@ -65,18 +66,22 @@ describe('a book from a structure chest', () => {
 })
 
 describe('a book on the anvil', () => {
-  const openAnvil = ({ stacks, name = '', multiplayer = false, prepare }: {
+  const openAnvil = ({ stacks, name = '', multiplayer = false, prepare, useInputs = false }: {
     readonly stacks: Readonly<Record<number, ItemStack>>
     readonly name?: string
     readonly multiplayer?: boolean
+    readonly useInputs?: boolean
     readonly prepare?: (harness: PlayerUiRuntimeHarness) => void
   }) => {
     const totalExperience = totalExperienceAtLevel(ExperienceLevel(START_LEVEL))
     const restoreVitalsAtExperience = vi.fn(() => Result.succeed(undefined))
+    const inventory = Effect.runSync(makeInventoryService())
     const harness: PlayerUiRuntimeHarness = createPlayerUiRuntimeHarness({
-      worldInventory: {
-        restoreStorage: (storage: PlayerStorage) => Effect.sync(() => { harness.state.storage = storage }),
-      } as unknown as InventoryServiceApi,
+      worldInventory: inventory,
+      inventoryService: inventory,
+      inventoryStorageSnapshot: inventory.storageSnapshot,
+      updatePlayerStorage: createPlayerStorageUpdate(inventory),
+      getInventorySnapshot: () => inventory.snapshot,
       getVitalsSnapshot: () => ({ totalExperience }),
       getTotalExperience: () => totalExperience,
       getAnvilName: () => name,
@@ -85,8 +90,17 @@ describe('a book on the anvil', () => {
     harness.state.multiplayer = multiplayer
     put(harness, stacks)
     prepare?.(harness)
+    const initialized = storageFromInventory(harness.state.storage.inventory)
+    Effect.runSync(inventory.restoreStorage({
+      ...initialized,
+      inventoryDurability: initialized.inventoryDurability.map((durability, index) => harness.state.storage.inventoryDurability[index] ?? durability),
+    }))
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'anvil')
+    if (useInputs) {
+      harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0), { shiftKey: true })
+      harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 5), { shiftKey: true })
+    }
     const output = new FakeElement()
     output.setAttribute('data-operation-target', 'output')
     harness.elements.inventoryParent.append(output)
@@ -94,8 +108,16 @@ describe('a book on the anvil', () => {
       harness,
       restoreVitalsAtExperience,
       shown: slotsIn(vi.mocked(harness.views.anvilView.render).mock.lastCall?.[0].anvil),
-      apply: () => harness.elements.inventoryParent.dispatch('click', output),
-      slots: () => harness.state.storage.inventory.slots,
+      tryApply: () => harness.elements.inventoryParent.dispatch('click', output),
+      apply: () => {
+        harness.elements.inventoryParent.dispatch('click', output)
+        if (useInputs) expect(harness.runtime.inventoryInteraction.state().inventoryCarried).toBeDefined()
+        if (harness.runtime.inventoryInteraction.state().inventoryCarried !== undefined) {
+          harness.elements.inventoryParent.dispatch('click', harness.makeSlot('hotbar', 0))
+        }
+      },
+      slots: () => Effect.runSync(inventory.snapshot).slots,
+      storage: () => Effect.runSync(inventory.storageSnapshot),
     }
   }
   const pickaxe = (): ItemStack => Result.getOrThrow(itemStack('diamond_pickaxe', 1))
@@ -113,9 +135,11 @@ describe('a book on the anvil', () => {
     const anvil = openAnvil({
       stacks: { 0: pickaxe(), 5: efficiencyBook() },
       name: 'Digger',
+      useInputs: true,
       prepare: (harness) => {
         wear(harness)
         harness.context.customNames.set('0', 'Digger')
+        harness.context.customNames.set('5', 'Book')
       },
     })
 
@@ -127,19 +151,20 @@ describe('a book on the anvil', () => {
     expect(anvil.harness.views.anvilView.render).toHaveBeenLastCalledWith(
       expect.objectContaining({ anvil: expect.objectContaining({ levelCost: 2, rejectionReason: undefined }) }),
       expect.anything(),
+      expect.anything(),
     )
 
     anvil.apply()
 
     expect(anvil.slots()[0]?.item).toBe('diamond_pickaxe')
     expect(anvil.slots()[5]).toBeUndefined()
-    expect(enchantedItemOf(anvil.slots()[0], anvil.harness.state.storage.inventoryDurability[0])).toEqual({
+    expect(enchantedItemOf(anvil.slots()[0], anvil.storage().inventoryDurability[0])).toEqual({
       item: 'diamond_pickaxe',
       durability: PICKAXE_WEAR,
       enchantments: EFFICIENCY,
     })
     expect(anvil.harness.context.customNames.get('0')).toBe('Digger')
-    expect(anvil.harness.context.deleteItemMetadata).toHaveBeenCalledWith('5')
+    expect(anvil.harness.context.customNames.has('5')).toBe(false)
     expect(anvil.restoreVitalsAtExperience).toHaveBeenCalledWith(totalExperienceAtLevel(ExperienceLevel(START_LEVEL - 2)))
     expect(anvil.harness.context.setAnvilStatus).toHaveBeenLastCalledWith('Item enchanted')
     expect(anvil.harness.context.markSessionDirty).toHaveBeenCalled()
@@ -148,17 +173,19 @@ describe('a book on the anvil', () => {
   it('does not call a book it can use an invalid combination', () => {
     const anvil = openAnvil({
       stacks: { 0: enchantedPickaxe(), 5: enchantedBook({ 'minecraft:fortune': 2 }) },
+      useInputs: true,
     })
 
     expect(anvil.shown.map(({ itemId }) => itemId)).toContain('enchanted_book')
     expect(anvil.harness.views.anvilView.render).toHaveBeenLastCalledWith(
       expect.objectContaining({ invalidCombination: false }),
       expect.anything(),
+      expect.anything(),
     )
   })
 
   it('adds its effect to another book', () => {
-    const anvil = openAnvil({ stacks: { 0: enchantedBook({ 'minecraft:unbreaking': 2 }), 5: efficiencyBook() } })
+    const anvil = openAnvil({ stacks: { 0: enchantedBook({ 'minecraft:unbreaking': 2 }), 5: efficiencyBook() }, useInputs: true })
 
     anvil.apply()
 
@@ -167,17 +194,38 @@ describe('a book on the anvil', () => {
     expect(enchantmentsOf(anvil.slots()[0])).toEqual([])
   })
 
+  it('keeps incompatible inputs and levels when the output is clicked', () => {
+    const book = efficiencyBook()
+    const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack('torch', 1)), 5: book }, useInputs: true })
+
+    expect(anvil.shown.map(({ itemId }) => itemId)).toEqual(['torch', 'enchanted_book', undefined])
+    anvil.tryApply()
+
+    expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
+    expect(anvil.harness.runtime.inventoryInteraction.state().inventoryCarried).toBeUndefined()
+    anvil.harness.runtime.setInventoryOpen(false)
+    expect(anvil.slots()).toContainEqual(book)
+    expect(anvil.slots()).toContainEqual(Result.getOrThrow(itemStack('torch', 1)))
+  })
+
   it.each([
-    ['the tool already has more of its effect', { stacks: { 0: enchantedPickaxe(), 5: efficiencyBook() } }],
-    ['the item takes no enchantment', { stacks: { 0: Result.getOrThrow(itemStack('torch', 1)), 5: efficiencyBook() } }],
-    ['the player only typed a new name', { stacks: { 0: pickaxe(), 5: efficiencyBook() }, name: 'Digger' }],
-    ['the server owns the anvil', { stacks: { 0: pickaxe(), 5: efficiencyBook() }, multiplayer: true }],
-  ])('keeps the book when %s', (_case, options) => {
-    const anvil = openAnvil(options)
+    ['the tool already has more of its effect', enchantedPickaxe()],
+    ['the item takes no enchantment', Result.getOrThrow(itemStack('torch', 1))],
+  ])('keeps the book when %s', (_case, item) => {
+    const anvil = openAnvil({ stacks: { 0: item, 5: efficiencyBook() }, useInputs: true })
 
-    expect(anvil.shown.map(({ itemId }) => itemId)).not.toContain('enchanted_book')
-    anvil.apply()
+    expect(anvil.shown.map(({ itemId }) => itemId)).toEqual([item.item, 'enchanted_book', undefined])
+    anvil.tryApply()
+    expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
+    anvil.harness.runtime.setInventoryOpen(false)
+    expect(anvil.slots()).toContainEqual(efficiencyBook())
+  })
 
+  it.each(['name', 'multiplayer'] as const)('does not automatically take a book for %s', (mode) => {
+    const anvil = openAnvil({ stacks: { 0: pickaxe(), 5: efficiencyBook() }, name: mode === 'name' ? 'Digger' : '', multiplayer: mode === 'multiplayer' })
+
+    if (mode === 'name') anvil.harness.elements.inventoryParent.dispatch('click', anvil.harness.makeSlot('hotbar', 0), { shiftKey: true })
+    anvil.tryApply()
     expect(anvil.slots()[5]).toEqual(efficiencyBook())
   })
 
@@ -188,27 +236,30 @@ describe('a book on the anvil', () => {
     ['diamond_hoe', { 'minecraft:efficiency': 2 }],
   ] as const)('spends neither the book nor levels when a %s would not get the effect of %o', (item, levels) => {
     const book = enchantedBook(levels)
-    const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack(item, 1)), 5: book } })
+    const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack(item, 1)), 5: book }, useInputs: true })
 
-    expect(anvil.shown.map(({ itemId }) => itemId)).not.toContain('enchanted_book')
-    anvil.apply()
+    expect(anvil.shown.map(({ itemId }) => itemId)).toEqual([item, 'enchanted_book', undefined])
+    anvil.tryApply()
 
-    expect(anvil.slots()[5]).toEqual(book)
-    expect(enchantmentsOf(anvil.slots()[0])).toEqual([])
     expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
+    anvil.harness.runtime.setInventoryOpen(false)
+    expect(anvil.slots()).toContainEqual(book)
+    expect(anvil.slots().filter((slot) => slot?.item === item).flatMap(enchantmentsOf)).toEqual([])
   })
 
   it.each([
     ['an effect that does not work', { 'minecraft:silk_touch': 1 }],
     ['effects no single item takes', { 'minecraft:power': 2 }],
   ] as const)('does not make a book with %s', (_case, levels) => {
-    const anvil = openAnvil({ stacks: { 0: enchantedBook(levels), 5: efficiencyBook() } })
+    const anvil = openAnvil({ stacks: { 0: enchantedBook(levels), 5: efficiencyBook() }, useInputs: true })
 
-    anvil.apply()
+    expect(anvil.shown.map(({ itemId }) => itemId)).toEqual(['enchanted_book', 'enchanted_book', undefined])
+    anvil.tryApply()
 
-    expect(anvil.slots()[0]).toEqual(enchantedBook(levels))
-    expect(anvil.slots()[5]).toEqual(efficiencyBook())
     expect(anvil.restoreVitalsAtExperience).not.toHaveBeenCalled()
+    anvil.harness.runtime.setInventoryOpen(false)
+    expect(anvil.slots()).toContainEqual(enchantedBook(levels))
+    expect(anvil.slots()).toContainEqual(efficiencyBook())
   })
 
   it.each([
@@ -223,7 +274,7 @@ describe('a book on the anvil', () => {
     ['diamond_sword', { 'minecraft:fire_aspect': 1, 'minecraft:looting': 1, 'minecraft:sharpness': 2 }],
     ['diamond_chestplate', { 'minecraft:mending': 1, 'minecraft:protection': 1, 'minecraft:unbreaking': 1 }],
   ] as const)('puts an effect that works on a %s', (item, levels) => {
-    const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack(item, 1)), 5: enchantedBook(levels) } })
+    const anvil = openAnvil({ stacks: { 0: Result.getOrThrow(itemStack(item, 1)), 5: enchantedBook(levels) }, useInputs: true })
 
     anvil.apply()
 
