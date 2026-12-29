@@ -885,6 +885,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   let multiplayerRevision = 0
   let serverVitalsApplied = false
+  let anvilNamesRevision: { world: string; revision: number } | undefined
+  let enchantmentsRevision: { world: string; revision: number } | undefined
   // The server sends inventory stacks without their enchantments, which arrive in a message of their own.
   let serverEnchantments: ReadonlyMap<number, EnchantedItem> = new Map()
   const withServerEnchantments = (storage: PlayerStorage, enchanted = serverEnchantments): PlayerStorage => ({
@@ -1796,12 +1798,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       if (message._tag !== 'PlayerAnvilNamesDelta') continue
       if (
         message.world !== currentWorld
-        || message.revision < multiplayerRevision
+        || (anvilNamesRevision?.world === message.world && message.revision < anvilNamesRevision.revision)
         || message.player !== String(clientContext.multiplayer.query.player)
       ) continue
       multiplayerRevision = Math.max(multiplayerRevision, message.revision)
       for (const key of [...clientContext.state.customNames.keys()]) if (/^\d+$/u.test(key)) clientContext.state.customNames.delete(key)
       for (const { slot, name } of message.names) clientContext.state.customNames.set(String(slot), name)
+      anvilNamesRevision = { world: message.world, revision: message.revision }
       clientContext.callbacks.renderPlayerUi()
     }
   }
@@ -1830,7 +1833,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       if (message._tag !== 'PlayerEnchantmentsDelta') continue
       if (
         message.world !== currentWorld
-        || message.revision < multiplayerRevision
+        || (enchantmentsRevision?.world === message.world && message.revision < enchantmentsRevision.revision)
         || message.player !== String(clientContext.multiplayer.query.player)
       ) continue
       const items = Result.all(message.items.map(({ slot, item }) =>
@@ -1846,6 +1849,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         continue
       }
       serverEnchantments = enchanted
+      enchantmentsRevision = { world: message.world, revision: message.revision }
       multiplayerRevision = Math.max(multiplayerRevision, message.revision)
       clientContext.state.enchantmentSeed = message.seed
       clientContext.callbacks.renderPlayerUi()
