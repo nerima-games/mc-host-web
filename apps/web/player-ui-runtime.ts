@@ -470,6 +470,7 @@ export type PlayerUiRuntimeContext = {
   readonly scheduleDebounce: (callback: () => void, delayMs: number) => number
   readonly clearDebounce: (timer: number) => void
   readonly saveSession: () => Promise<void>
+  readonly saveHistory?: { readonly startSave: (trigger: import('./qa-t1-history').SaveTrigger) => number; readonly endSave: (id: number, trigger: import('./qa-t1-history').SaveTrigger, success: boolean) => void }
   readonly automaticSave: (flush: () => void) => void
   readonly saveDebounceMs: number
   readonly renderCrosshair: () => void
@@ -524,8 +525,8 @@ export type PlayerUiRuntime = {
     seed: number,
     destroysResistantBlocks: boolean,
   ) => Result.Result<void, WorldExplosionFailure>
-  readonly requestFlush: () => Promise<void>
-  readonly requestBackgroundFlush: () => void
+  readonly requestFlush: (trigger?: import('./qa-t1-history').SaveTrigger) => Promise<void>
+  readonly requestBackgroundFlush: (trigger?: import('./qa-t1-history').SaveTrigger) => void
   readonly flushDirty: () => void
   readonly markSessionDirty: (change?: 'continuous') => void
 }
@@ -2838,7 +2839,10 @@ export const createPlayerUiRuntime = (
   }
   // Movement, hunger exhaustion and work in progress change on every frame, so no flush can cover the newest value.
   let lastChangeGeneration = 0
-  const requestFlush = async (): Promise<void> => {
+  const requestFlush = async (trigger: import('./qa-t1-history').SaveTrigger = 'other'): Promise<void> => {
+    const historyId = context.saveHistory?.startSave(trigger)
+    let success = false
+    try {
     const targetGeneration = context.getDirtyGeneration()
     do {
       await context.saveSession()
@@ -2846,14 +2850,18 @@ export const createPlayerUiRuntime = (
     if (context.getSavedGeneration() >= lastChangeGeneration) {
       context.documentBody.setAttribute('data-session-persistence', 'saved')
     }
+    success = true
+    } finally {
+      if (historyId !== undefined) context.saveHistory?.endSave(historyId, trigger, success)
+    }
   }
-  const requestBackgroundFlush = (): void => {
-    void requestFlush().catch(() => {
+  const requestBackgroundFlush = (trigger: import('./qa-t1-history').SaveTrigger = 'other'): void => {
+    void requestFlush(trigger).catch(() => {
       // The coordinator already made the failure visible; background callers consume it.
     })
   }
   const flushDirty = (): void => {
-    if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(requestBackgroundFlush)
+    if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(() => requestBackgroundFlush('debounce'))
   }
   const markSessionDirty = (change?: 'continuous'): void => {
     const generation = context.getDirtyGeneration() + 1

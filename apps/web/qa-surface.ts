@@ -483,6 +483,7 @@ type QaSurfaceDeps = {
   }
   readonly persistence: {
     readonly requestFlush: () => Promise<void>
+    readonly t1History?: () => unknown
   }
   readonly audio: {
     readonly audio: AudioRuntime
@@ -1406,7 +1407,7 @@ export const makeQaSurface = (
     },
     {
       namespace: 'persistence',
-      observe: {},
+      observe: { t1History: makeQaOperation('t1History', Schema.Null, () => deps.persistence.t1History?.() ?? null) },
       command: { flush: makeQaOperation('flush', Schema.Null, () => requestFlush()) },
     },
     {

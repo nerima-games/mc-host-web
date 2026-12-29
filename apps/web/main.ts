@@ -208,6 +208,7 @@ import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { makeRedstoneNamespace } from './qa-redstone'
 import { makeHitFeedbackNamespace } from './qa-hit-feedback'
+import { createT1History } from './qa-t1-history'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createPlayerSlotStack, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
@@ -442,6 +443,7 @@ const bootGame = async (
   try {
   disposeStartupQa?.()
   const { sessionId } = route
+  const t1History = new URLSearchParams(window.location.search).get('qaT1History') === '1' ? createT1History(window.sessionStorage) : undefined
   let discardJournal = (): void => {}
   let finishBrowserFrame: (() => void) | undefined
   const rejoined = takeRejoinMark(() => window.sessionStorage)
@@ -488,7 +490,7 @@ const bootGame = async (
     saveFailure: () => hostSaveIndicator.failure(),
     saveSession: async () => {
       await flushHold?.wait()
-      await requestFlush()
+      await requestFlush('exit')
       await worldVisit.finish()
     },
     saveSettings: (again) => again
@@ -1837,6 +1839,7 @@ const bootGame = async (
       saveHold === undefined ? () => saveCoordinator.requestSave() : async () => { await saveHold.wait(); await saveCoordinator.requestSave() },
       savingSuspended,
     ),
+    ...(t1History === undefined ? {} : { saveHistory: t1History }),
     automaticSave,
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
@@ -2242,6 +2245,7 @@ const bootGame = async (
     },
     persistence: {
       requestFlush,
+      ...(t1History === undefined ? {} : { t1History: t1History.snapshot }),
     },
     audio: {
       audio,
@@ -2264,7 +2268,7 @@ const bootGame = async (
     window,
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
-    requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
+    requestAutomaticFlush: () => automaticSave(() => requestBackgroundFlush('periodic')),
     writeJournal: saveCoordinator.writeJournal,
     hasUnsavedChanges: () => hostSave.dirtyGeneration.get() > hostSave.savedGeneration.get(),
     disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notifications.dispose(); notSavingBadge.dispose() },
@@ -2623,6 +2627,7 @@ const bootGame = async (
         leverStates,
         poweredRails,
         redstoneLampTransitionLog,
+        ...(t1History === undefined ? {} : { recordT1Redstone: t1History.redstoneTransition }),
         pressurePlateObservation,
         worldWrite: hostWorldWrite.port,
         isGameplayUseItemType,
