@@ -1,5 +1,5 @@
 import { emptySessionFields } from './fixtures/u9-session'
-import { Effect, Option, Result, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { CropSnapshotSchema } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'

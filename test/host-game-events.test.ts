@@ -1,7 +1,7 @@
 import { emptySessionFields } from './fixtures/u9-session'
 import { BlockAxis, blockIdOf, blockPosition, chunkCoordOfBlock, PortalHeight, PortalWidth } from '@nerima-games/mc-kernel'
 import { generatePortalLayout } from '@nerima-games/mc-worldgen'
-import { Effect, Option, Ref, Result, Schema } from 'effect'
+import { Effect, Option, Ref, Schema } from 'effect'
 import { CropSnapshotSchema } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'

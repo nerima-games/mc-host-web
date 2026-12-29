@@ -1,7 +1,7 @@
 import { WorldId } from '@nerima-games/mc-kernel'
 import { readFileSync } from 'node:fs'
 import { decodeSave } from '@nerima-games/mc-save'
-import { emptyBrewingState, itemStack, makeBrewingService, makeWorldCommitCoordinator, setBrewingBottle, type BrewingState, WorldCommitCoordinator } from '@nerima-games/mc-sim'
+import { emptyBrewingState, itemStack, makeBrewingService, makeWorldCommitCoordinator, setBrewingBottle, type BrewingState, WorldCommitCoordinator, WorldRevisionConflict } from '@nerima-games/mc-sim'
 import { GAMEPLAY_BREWING_OWNER_ID, gameplayOwnerRegistrations } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -67,8 +67,9 @@ describe('brewing stands', () => {
   it('assigns legacy contents once and preserves them when a switch fails', () => {
     const { coordinator, service } = setup()
     const stands = makeBrewingStands({ stands: [], unplaced: withBottle() })
-    const failed = { ...service, restore: () => Effect.die('failed switch') }
-    expect(Exit.isFailure(Effect.runSyncExit(stands.bind('overworld', at, failed, coordinator)))).toBe(true)
+    const revision = Effect.runSync(coordinator.revision)
+    const failed = { ...coordinator, commit: () => Effect.fail(new WorldRevisionConflict({ expected: revision, actual: revision })) }
+    expect(Exit.isFailure(Effect.runSyncExit(stands.bind('overworld', at, service, failed)))).toBe(true)
     expect(Effect.runSync(stands.snapshot(service, coordinator))).toEqual({ stands: [], unplaced: withBottle() })
     Effect.runSync(stands.bind('overworld', at, service, coordinator))
     Effect.runSync(stands.bind('overworld', other, service, coordinator))

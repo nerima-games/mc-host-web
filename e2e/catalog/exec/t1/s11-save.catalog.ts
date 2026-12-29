@@ -316,9 +316,11 @@ test('R-07 a version 17 save without items opens with its status effects', { tag
 
 const slotOf = (stack: { readonly item: string; readonly count: number } | undefined): string | undefined =>
   stack === undefined ? undefined : `${stack.item} ${String(stack.count)}`
-const standOf = ({ brewing }: SessionState) => ({
-  bottles: brewing.bottles.map(slotOf), ingredient: slotOf(brewing.ingredient), fuel: slotOf(brewing.fuel), charges: Number(brewing.fuelCharges),
-})
+const standOf = ({ brewing }: SessionState) => {
+  if (brewing.unplaced === undefined) throw new Error('migrated brewing state is missing')
+  const stand = brewing.unplaced
+  return { bottles: stand.bottles.map(slotOf), ingredient: slotOf(stand.ingredient), fuel: slotOf(stand.fuel), charges: Number(stand.fuelCharges) }
+}
 
 // Version 17 finished a running brew when it was loaded, and its fuel past 20 charges turns into blaze powder.
 for (const { name, holds, stand } of [

@@ -478,7 +478,7 @@ describe('session persistence', () => {
 
   it.effect('does not create an unplaced state for the real empty v24 save', () => {
     const storage = controlledStorage()
-    const fixture = JSON.parse(readFileSync(new URL('../e2e/fixtures/F01.json', import.meta.url), 'utf8'))
+    const fixture = JSON.parse(readFileSync(new URL('../e2e/fixtures/F01-v24.json', import.meta.url), 'utf8'))
     const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(fixture.records[0].envelope)
     storage.setEnvelope(sessionHeadKey('fixture-f01'), envelope)
     return Effect.gen(function* () {
@@ -492,13 +492,34 @@ describe('session persistence', () => {
     const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(readFileSync(new URL('../e2e/fixtures/brew-v24.json', import.meta.url), 'utf8')))
     if (!isRecord(envelope.payload) || !isRecord(envelope.payload['state']) || !isRecord(envelope.payload['state']['brewing'])) throw new Error('invalid v24 fixture')
     const state = envelope.payload['state']
-    const bad = { ...envelope.payload, state: { ...state, brewing: { ...state['brewing'], fuelCharges: -1 } } }
+    const brewing = state['brewing']
+    if (!isRecord(brewing)) throw new Error('invalid v24 brewing state')
+    const bad = { ...envelope.payload, state: { ...state, brewing: { ...brewing, fuelCharges: -1 } } }
     const key = sessionHeadKey('fixture-f01')
     storage.setEnvelope(key, { format: envelope.format, version: 24, payload: bad })
     const before = storedSnapshot(storage)
     return Effect.gen(function* () {
       const error = yield* loadFailureOf('fixture-f01')
       expect(error).toMatchObject({ _tag: 'SaveDecodeError', version: 24 })
+      expect(storedSnapshot(storage)).toEqual(before)
+      expect(storage.mutationCount).toBe(0)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('does not overwrite the v24 checkpoint if its brewing migration fails', () => {
+    const storage = controlledStorage()
+    const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(readFileSync(new URL('../e2e/fixtures/brew-v24.json', import.meta.url), 'utf8')))
+    if (!isRecord(envelope.payload) || !isRecord(envelope.payload['state']) || !isRecord(envelope.payload['state']['brewing'])) throw new Error('invalid v24 fixture')
+    const state = envelope.payload['state']
+    const brewing = state['brewing']
+    if (!isRecord(brewing)) throw new Error('invalid v24 brewing state')
+    const invalid = { ...envelope.payload, state: { ...state, brewing: { ...brewing, fuelCharges: -1 } } }
+    storage.setEnvelope('mc-compose/session/fixture-f01/checkpoint/head', { format: envelope.format, version: 24, payload: invalid })
+    storage.setEnvelope(sessionHeadKey('fixture-f01'), { ...envelope, payload: { corrupt: true } })
+    const before = storedSnapshot(storage)
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(openSession('fixture-f01'))
+      expect(error._tag).toBe('SessionCorruptError')
       expect(storedSnapshot(storage)).toEqual(before)
       expect(storage.mutationCount).toBe(0)
     }).pipe(Effect.provide(storage.layer))
@@ -759,6 +780,30 @@ describe('session persistence', () => {
         format: SESSION_FORMAT_NAME,
         version: SESSION_FORMAT_VERSION,
       })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('rejects duplicate brewing stand positions within a dimension', () => {
+    const storage = controlledStorage()
+    const sessionId = 'duplicate-brewing-stand'
+    const stand = {
+      dimension: 'overworld',
+      position: { x: 1, y: 64, z: 2 },
+      state: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: 0, brewProgressSecs: 0 },
+    }
+    storage.setEnvelope(sessionHeadKey(sessionId), {
+      format: SESSION_FORMAT_NAME,
+      version: SESSION_FORMAT_VERSION,
+      payload: {
+        sessionId,
+        revision: 'r1',
+        metadata: defaultMetadata,
+        state: storedStateWith(sessionState(42), { brewing: { stands: [stand, stand] } }),
+        chunks: [],
+      },
+    })
+    return Effect.gen(function* () {
+      expect(yield* loadFailureOf(sessionId)).toMatchObject({ _tag: 'SaveDecodeError' })
     }).pipe(Effect.provide(storage.layer))
   })
 
@@ -1093,8 +1138,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 25,
-        currentVersion: 24,
+        storedVersion: 26,
+        currentVersion: 25,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -2556,13 +2601,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 25,
-      currentVersion: 24,
+      storedVersion: 26,
+      currentVersion: 25,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 25))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 26))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2588,7 +2633,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 24,
+      currentVersion: 25,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {

@@ -1,5 +1,5 @@
 import { PositionAxis, position } from '@nerima-games/mc-kernel'
-import { advanceBrewing, BrewingServiceStateSchema, emptyBrewingState, type BrewingServiceApi, type BrewingState, type WorldCommitCoordinatorApi, WorldCommitCoordinator } from '@nerima-games/mc-sim'
+import { advanceBrewing, BrewingServiceStateSchema, emptyBrewingState, type BrewingServiceApi, type BrewingServiceError, type BrewingState, type WorldCommitCoordinatorApi, WorldCommitCoordinator } from '@nerima-games/mc-sim'
 import type { Dimension } from '@nerima-games/mc-worldgen'
 import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID } from '@nerima-games/mx-gameplay'
 import { Effect, Result } from 'effect'
@@ -19,7 +19,17 @@ export const brewingStateIsEmpty = (state: BrewingState): boolean =>
 const keyOf = (dimension: Dimension, position: SessionPosition): string =>
   JSON.stringify([dimension, position.x, position.y, position.z])
 
-export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: [] }) => {
+export type BrewingStands = Readonly<{
+  bind: (dimension: Dimension, position: SessionPosition, service: BrewingServiceApi, coordinator: WorldCommitCoordinatorApi) => Effect.Effect<void, BrewingServiceError | Error>
+  snapshot: (service: BrewingServiceApi, coordinator: WorldCommitCoordinatorApi) => Effect.Effect<PersistedBrewingStands, BrewingServiceError>
+  advance: (seconds: number) => 'continuous' | 'discrete' | undefined
+  isBound: (dimension: Dimension, position: SessionPosition) => boolean
+  stored: (dimension: Dimension, position: SessionPosition) => BrewingState | undefined
+  finishBreak: (dimension: Dimension, position: SessionPosition) => void
+  drainBroken: (coordinator: WorldCommitCoordinatorApi, tick: number) => Effect.Effect<boolean, unknown>
+}>
+
+export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: [] }): BrewingStands => {
   const stands = new Map(initial.stands.map((stand) => [keyOf(stand.dimension, stand.position), stand]))
   let unplaced = initial.unplaced
   let bound: Omit<BrewingStand, 'state'> | undefined
@@ -97,7 +107,7 @@ export const makeBrewingStands = (initial: PersistedBrewingStands = { stands: []
   return { bind, snapshot, advance, isBound, stored, finishBreak, drainBroken }
 }
 
-export const brewingDrops = (dimension: Dimension, at: SessionPosition, state: BrewingState, tick: number) => {
+export const brewingDrops = (dimension: Dimension, at: SessionPosition, state: BrewingState, tick: number): Parameters<typeof appendDroppedItemSpawns>[1] => {
   const positionAt = position(PositionAxis(at.x + 0.5), PositionAxis(at.y + 0.5), PositionAxis(at.z + 0.5))
   return [...state.bottles, state.ingredient, state.fuel]
     .filter((stack) => stack !== undefined)
