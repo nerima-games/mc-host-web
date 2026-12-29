@@ -14,13 +14,13 @@ const UNBREAKING_TOOLS: ReadonlySet<ItemType> = new Set([
 const always = (): boolean => true
 const WORKING_ENCHANTMENTS: ReadonlyMap<string, (item: ItemType) => boolean> = new Map([
   ['bane_of_arthropods', always], ['blast_protection', always],
-  ['efficiency', (item) => miningToolForItem(item).category !== 'none'],
+  ['efficiency', (item: ItemType) => miningToolForItem(item).category !== 'none'],
   ['feather_falling', always], ['fire_aspect', always], ['fire_protection', always],
   ['fortune', always], ['knockback', always], ['looting', always],
-  ['mending', (item) => durabilityForItem(item) !== null], ['power', always],
+  ['mending', (item: ItemType) => durabilityForItem(item) !== null], ['power', always],
   ['projectile_protection', always], ['protection', always], ['sharpness', always],
   ['smite', always], ['thorns', always],
-  ['unbreaking', (item) => UNBREAKING_TOOLS.has(item) || enchantmentAppliesTo('protection', item)],
+  ['unbreaking', (item: ItemType) => UNBREAKING_TOOLS.has(item) || enchantmentAppliesTo('protection', item)],
 ])
 const allWorkOn = (enchantments: AnvilItemPayload['enchantments'], item: ItemType): boolean =>
   enchantments.every(({ id }) => enchantmentAppliesTo(id, item) && WORKING_ENCHANTMENTS.get(id)?.(item) === true)

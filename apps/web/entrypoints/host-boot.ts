@@ -79,7 +79,10 @@ const screenNumber = Schema.decodeUnknownSync(ScreenNumberSchema)
 
 const loadingPhaseOf = (progress: Extract<LoadingStageProgress, { readonly kind: 'preparing' }>): LoadingPhase => {
   if (progress.stage === 'reading') return { phase: 'loading', stage: 0, fraction: 0 }
-  if (progress.stage === 'render-preparation') return { phase: 'loading', stage: 2, fraction: 0 }
+  if (progress.stage === 'render-preparation') {
+    const reported = typeof progress.progress === 'number' ? progress.progress : 0.75
+    return { phase: 'loading', stage: 2, fraction: Math.min(1, Math.max(0, (reported - 0.75) * 4)) }
+  }
   const reported = typeof progress.progress === 'number' ? progress.progress : GENERATION_START
   return { phase: 'loading', stage: 1, fraction: Math.min(1, Math.max(0, (reported - GENERATION_START) * 2)) }
 }

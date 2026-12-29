@@ -923,6 +923,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }) | null = null
   // A stand opened while another command was in flight; its open is sent once that one settles.
   let deferredBrewingOpen: BrewingTarget | null = null
+  let deferredBrewingInsert: (BrewingTarget & { readonly action: Extract<BrewingAction, { readonly _tag: 'insert-bottle' | 'insert-fuel' | 'insert-ingredient' }>; readonly item: string | undefined }) | null = null
   // Set when a stand opened before the server described it; its first delta clears the loading status.
   let awaitingBrewingStand = false
   let reportedVersionMismatches = 0
@@ -1075,6 +1076,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     }
     const multiplayer = clientContext.multiplayer
     return Effect.flatMap(multiplayer.host.drainInbound, (messages) => Effect.forEach(messages, (message) => applyNetworkMessage(multiplayer, message), { discard: true })).pipe(
+      Effect.andThen(Effect.suspend(() => pumpBrewing()).pipe(Effect.catch((failure) => Effect.sync(() => reportServerStateFailure(failure))))),
       Effect.andThen(multiplayer.host.countersSnapshot),
       Effect.map(({ versionMismatched }) => {
         if (versionMismatched > reportedVersionMismatches) {
@@ -1603,16 +1605,52 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       return true
     })
 
+  const pumpBrewing = (): Effect.Effect<void, ServerStateNotApplied> => Effect.gen(function* () {
+    if (clientContext.state.multiplayerClosed) {
+      deferredBrewingOpen = null
+      deferredBrewingInsert = null
+      return
+    }
+    if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null) return
+    if (deferredBrewingOpen === null && deferredBrewingInsert === null) return
+    const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
+    const active = activeBrewingStandKey(world)
+    const open = deferredBrewingOpen
+    deferredBrewingOpen = null
+    if (open !== null && active === brewingStandKey(open.world, open.at)) {
+      yield* sendBrewingCommand({ _tag: 'open' }, open, 0)
+      return
+    }
+    const insert = deferredBrewingInsert
+    deferredBrewingInsert = null
+    if (insert !== null && active === brewingStandKey(insert.world, insert.at)) {
+      if (clientContext.services.playerSlotStack(insert.action.slot)?.item !== insert.item) {
+        showBrewingStatus('Cannot insert item: inventory changed')
+        return
+      }
+      const stand = brewingStands.get(brewingStandKey(insert.world, insert.at))
+      const bottleIndex = insert.action._tag === 'insert-bottle' && stand !== undefined
+        ? stand.bottles.findIndex((bottle) => bottle === undefined)
+        : undefined
+      if (bottleIndex === -1) {
+        showBrewingStatus('Cannot insert item: Occupied')
+        return
+      }
+      const action = insert.action._tag === 'insert-bottle' && bottleIndex !== undefined
+        ? { ...insert.action, bottleIndex }
+        : insert.action
+      yield* sendBrewingCommand(action, insert, 0)
+    }
+  }).pipe(Effect.tapError(() => Effect.sync(() => {
+    deferredBrewingOpen = null
+    deferredBrewingInsert = null
+  })))
+
   const finishDrink = (status: string): Effect.Effect<void, ServerStateNotApplied> =>
     Effect.gen(function* () {
       pendingDrinkCommand = null
       showBrewingStatus(status)
-      const deferred = deferredBrewingOpen
-      deferredBrewingOpen = null
-      const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
-      if (deferred !== null && activeBrewingStandKey(world) === brewingStandKey(deferred.world, deferred.at)) {
-        yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
-      }
+      yield* pumpBrewing()
     })
 
   const retryDrinkAfterSnapshot = (decoded: DecodedAuthoritativeSnapshot): Effect.Effect<void, ServerStateNotApplied> =>
@@ -1665,15 +1703,26 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         return true
       }
       const at = clientContext.state.activeBrewingStandAt
-      if (clientContext.multiplayer === undefined || !clientContext.state.brewingOpen.get() || at === undefined) return false
+      if (clientContext.multiplayer === undefined || clientContext.state.multiplayerClosed || !clientContext.state.brewingOpen.get() || at === undefined) return false
       const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
       if (action._tag === 'open') {
+        deferredBrewingInsert = null
         const known = brewingStands.get(brewingStandKey(world, at))
         // An undescribed stand shows as empty, never as the previously open one.
         yield* applyBrewingStand(known ?? (yield* appliedAs('brewing stand', Effect.fromResult(emptyBrewingState()))))
         awaitingBrewingStand = known === undefined
         if (awaitingBrewingStand) showBrewingStatus(BREWING_LOADING_STATUS)
         else clientContext.callbacks.renderBrewingUi()
+      }
+      if ((action._tag === 'insert-bottle' || action._tag === 'insert-fuel' || action._tag === 'insert-ingredient')
+        && (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null)) {
+        if (deferredBrewingInsert !== null) {
+          showBrewingStatus('Cannot insert item: another insert is waiting')
+          return false
+        }
+        deferredBrewingInsert = { action, world, at: { x: at.x, y: at.y, z: at.z }, item: clientContext.services.playerSlotStack(action.slot)?.item }
+        showBrewingStatus(BREWING_WAITING_STATUS)
+        return true
       }
       return yield* sendBrewingCommand(action, { world, at: { x: at.x, y: at.y, z: at.z } }, 0)
     }).pipe(Effect.catch((failure) => Effect.sync(() => {
@@ -2315,11 +2364,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               ? (awaitingBrewingStand ? BREWING_LOADING_STATUS : '')
               : `Cannot use brewing stand: ${message.reason}`)
           }
-          const deferred = deferredBrewingOpen
-          deferredBrewingOpen = null
-          if (deferred !== null && openKey === brewingStandKey(deferred.world, deferred.at)) {
-            yield* sendBrewingCommand({ _tag: 'open' }, deferred, 0)
+          if (message._tag === 'BrewingCommandRejected' && deferredBrewingInsert !== null
+            && brewingStandKey(pending.world, pending.at) === brewingStandKey(deferredBrewingInsert.world, deferredBrewingInsert.at)) {
+            deferredBrewingInsert = null
           }
+          yield* pumpBrewing()
           return
         }
         case 'DrinkPotionCommandAccepted':

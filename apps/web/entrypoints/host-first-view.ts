@@ -8,6 +8,24 @@ import type { Dimension } from '@nerima-games/mc-kernel'
  */
 const FRAMES_IN_FLIGHT = 2
 
+export const prepareInitialMeshes = async (options: {
+  readonly batches: number
+  readonly update: () => Promise<boolean>
+  readonly complete: () => boolean
+  readonly progress: (completed: number, total: number) => void
+  readonly yieldToBrowser: () => Promise<void>
+}): Promise<'complete' | 'incomplete' | 'failed'> => {
+  if (options.complete()) return 'complete'
+  const limit = Math.max(1, options.batches * 2)
+  for (let batch = 0; batch < limit; batch += 1) {
+    if (!await options.update()) return 'failed'
+    options.progress(Math.min(batch + 1, options.batches), options.batches)
+    await options.yieldToBrowser()
+    if (options.complete()) return 'complete'
+  }
+  return 'incomplete'
+}
+
 /**
  * How much of the first view is on screen, from 0 to 1. It is 1 only when every
  * chunk resident when the view began has been meshed and drawn. A held frame
@@ -25,14 +43,15 @@ export const createFirstView = (options: {
   readonly residentChunks: () => number
   readonly framesDrawn: () => number
   readonly chunksPerFrame: number
+  readonly initiallyMeshed?: boolean
 }): (() => number) => {
   const { dimension, residentChunks, framesDrawn, chunksPerFrame } = options
-  const viewFrom = (firstFrame: number) => ({
+  const viewFrom = (firstFrame: number, meshed = false) => ({
     dimension: dimension(),
     firstFrame,
-    framesNeeded: Math.ceil(residentChunks() / chunksPerFrame) + FRAMES_IN_FLIGHT,
+    framesNeeded: (meshed ? 1 : Math.ceil(residentChunks() / chunksPerFrame)) + FRAMES_IN_FLIGHT,
   })
-  let view = viewFrom(0)
+  let view = viewFrom(0, options.initiallyMeshed)
   return () => {
     if (view.dimension !== dimension()) view = viewFrom(framesDrawn())
     return Math.min(1, (framesDrawn() - view.firstFrame) / view.framesNeeded)
