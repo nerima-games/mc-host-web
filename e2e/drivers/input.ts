@@ -18,10 +18,16 @@ export const moveLook = async (page: Page, x: number, y: number): Promise<void> 
 }
 
 type PoseSnapshot = { pose: { yawRadians: number; pitchRadians: number }; processedFrames: number; appliedMovementX: number; appliedMovementY: number }
+type MouseMovePlan = { x: number; y: number; steps: number; index: number }
 type MouseTracker = {
   count: number
   x: number
   y: number
+  nativeX: number
+  nativeY: number
+  nativeStartX: number
+  nativeStartY: number
+  requestedMovement: MouseMovePlan | null
   baseline: PoseSnapshot | null
   arrivalFrame: number | null
   startX: number
@@ -66,14 +72,46 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
   let x = 640
   let y = 360
   const events = await page.evaluateHandle(() => {
-    const tracker: MouseTracker = { count: 0, x: 0, y: 0, baseline: null, arrivalFrame: null, startX: 0, startY: 0, pose: null, error: null, pending: false, stop: () => document.removeEventListener('mousemove', onMove) }
-    const onMove = (event: MouseEvent): void => { tracker.count += 1; tracker.x += event.movementX; tracker.y += event.movementY }
-    document.addEventListener('mousemove', onMove)
+    const movement = new WeakMap<MouseEvent, { x: number; y: number }>()
+    const nativeX = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'movementX')!
+    const nativeY = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'movementY')!
+    const tracker: MouseTracker = {
+      count: 0, x: 0, y: 0, nativeX: 0, nativeY: 0, nativeStartX: 0, nativeStartY: 0, requestedMovement: null,
+      baseline: null, arrivalFrame: null, startX: 0, startY: 0, pose: null, error: null, pending: false,
+      stop: () => {
+        window.removeEventListener('mousemove', onMove, true)
+        Object.defineProperty(MouseEvent.prototype, 'movementX', nativeX)
+        Object.defineProperty(MouseEvent.prototype, 'movementY', nativeY)
+      },
+    }
+    Object.defineProperty(MouseEvent.prototype, 'movementX', { ...nativeX, get(this: MouseEvent): number { return movement.get(this)?.x ?? nativeX.get!.call(this) } })
+    Object.defineProperty(MouseEvent.prototype, 'movementY', { ...nativeY, get(this: MouseEvent): number { return movement.get(this)?.y ?? nativeY.get!.call(this) } })
+    const onMove = (event: MouseEvent): void => {
+      const reportedX = nativeX.get!.call(event) as number
+      const reportedY = nativeY.get!.call(event) as number
+      const plan = tracker.requestedMovement
+      if (plan !== null) {
+        const index = plan.index
+        const x = Math.round(plan.x * (index + 1) / plan.steps) - Math.round(plan.x * index / plan.steps)
+        const y = Math.round(plan.y * (index + 1) / plan.steps) - Math.round(plan.y * index / plan.steps)
+        if (document.pointerLockElement !== null && (reportedX === 0 || reportedY === 0)) movement.set(event, { x: reportedX === 0 ? x : reportedX, y: reportedY === 0 ? y : reportedY })
+        plan.index += 1
+        if (plan.index >= plan.steps) tracker.requestedMovement = null
+      }
+      tracker.count += 1
+      tracker.nativeX += reportedX
+      tracker.nativeY += reportedY
+      tracker.x += event.movementX
+      tracker.y += event.movementY
+    }
+    // Playwright sends viewport coordinates; some Chromium pointer-lock events report zero movement for those synthetic moves.
+    window.addEventListener('mousemove', onMove, true)
     return tracker
   })
   let expected = 0
   const history: unknown[] = []
   const move = async (nextX: number, nextY: number, steps: number): Promise<void> => {
+    const movement = { x: nextX - x, y: nextY - y, steps, index: 0 }
     await events.evaluate(async (tracker) => {
       const transport = window.__NERIMA_GAMES_QA__
       if (transport === undefined) throw new Error('missing QA transport')
@@ -82,22 +120,30 @@ export const lookAt = async (page: Page, yaw: number, pitch: number): Promise<vo
       tracker.baseline = observed.value as PoseSnapshot
       tracker.startX = tracker.x
       tracker.startY = tracker.y
+      tracker.nativeStartX = tracker.nativeX
+      tracker.nativeStartY = tracker.nativeY
       tracker.pose = null
       tracker.arrivalFrame = null
       tracker.error = null
     })
-    await page.mouse.move(nextX, nextY, { steps })
-    expected += steps
-    // Chromium emits mousemove for zero-distance moves; otherwise this wait fails closed.
-    const arrived = await page.waitForFunction(({ tracker, count }) => {
-      if (tracker.count < count) return false
-      return true
-    }, { tracker: events, count: expected }, { timeout: 5_000 })
-    await arrived.dispose()
+    await events.evaluate((tracker, plan) => { tracker.requestedMovement = plan }, movement)
+    try {
+      await page.mouse.move(nextX, nextY, { steps })
+      expected += steps
+      // Chromium emits mousemove for zero-distance moves; otherwise this wait fails closed.
+      const arrived = await page.waitForFunction(({ tracker, count }) => {
+        if (tracker.count < count) return false
+        return true
+      }, { tracker: events, count: expected }, { timeout: 5_000 })
+      await arrived.dispose()
+    } finally {
+      await events.evaluate((tracker) => { tracker.requestedMovement = null })
+    }
   }
   const recordDiagnostic = async (attempt: number, requested: { x: number; y: number }): Promise<void> => {
     const observed = await events.evaluate(async (tracker) => ({
       dom: { x: tracker.x - tracker.startX, y: tracker.y - tracker.startY },
+      native: { x: tracker.nativeX - tracker.nativeStartX, y: tracker.nativeY - tracker.nativeStartY },
       baseline: tracker.baseline,
       pointerLock: document.pointerLockElement?.id ?? null,
       look: await window.__NERIMA_GAMES_QA__?.dispatch('gameplay', 'snapshot', 'look'),

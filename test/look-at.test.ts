@@ -16,7 +16,7 @@ const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPit
   let staleReads = 0
   let framePolls = 0
   let stopped = false
-  const tracker = { count: 0, x: 0, y: 0, baseline: null as unknown, arrivalFrame: null as number | null, startX: 0, startY: 0, pose: null as { yawRadians: number; pitchRadians: number } | null, error: null as string | null, pending: false, stop: () => { stopped = true } }
+  const tracker = { count: 0, x: 0, y: 0, nativeX: 0, nativeY: 0, nativeStartX: 0, nativeStartY: 0, requestedMovement: null as { x: number; y: number; steps: number; index: number } | null, baseline: null as unknown, arrivalFrame: null as number | null, startX: 0, startY: 0, pose: null as { yawRadians: number; pitchRadians: number } | null, error: null as string | null, pending: false, stop: () => { stopped = true } }
   const snapshot = () => ({ pose: { yawRadians: 0, pitchRadians: actualPitch }, processedFrames: frame, appliedMovementX: 0, appliedMovementY })
   vi.stubGlobal('document', { pointerLockElement: null })
   vi.stubGlobal('window', { __NERIMA_GAMES_QA__: { dispatch: async () => {
@@ -35,12 +35,16 @@ const harness = (failure?: 'arrival' | 'frame' | 'apply' | 'partial', initialPit
     mouse: {
       move: async (_x: number, y: number) => {
         moves += 1
-        pendingMovementY += y - pointerY
-        pendingPitch = Math.max(-1.5, Math.min(1.5, pendingPitch - (y - pointerY) * 0.0022))
+        const nativeMovement = document.pointerLockElement === null ? y - pointerY : 0
+        const movementY = document.pointerLockElement !== null
+          ? tracker.requestedMovement?.y ?? nativeMovement
+          : nativeMovement
+        pendingMovementY += movementY
+        pendingPitch = Math.max(-1.5, Math.min(1.5, pendingPitch - movementY * 0.0022))
         pointerY = y
       },
     },
-    evaluateHandle: async () => ({ evaluate: async (fn: (value: typeof tracker) => void) => fn(tracker), dispose: async () => {} }),
+    evaluateHandle: async () => ({ evaluate: async (fn: (value: typeof tracker, arg?: unknown) => unknown, arg?: unknown) => await fn(tracker, arg), dispose: async () => {} }),
     waitForFunction: async (predicate: (arg: never) => unknown, argument: unknown) => {
       const isFrame = !('count' in (argument as object))
       for (let poll = 0; poll < 10; poll += 1) {
@@ -96,6 +100,14 @@ test('accepts a zero-distance mousemove when the view already matches', async ()
   expect(rig.moves).toBe(1)
   expect(rig.arrivals).toBe(1)
   expect(rig.receivedY).toBe(0)
+})
+
+test('uses the requested delta when pointer lock reports zero native movement', async () => {
+  const rig = harness(undefined, 0)
+  vi.stubGlobal('document', { pointerLockElement: { id: 'game-canvas' } })
+  await lookAt(rig.page, 0, -1.5)
+  expect(rig.actualPitch).toBeCloseTo(-1.5, 2)
+  expect(rig.receivedY).toBeGreaterThan(600)
 })
 
 test('logs requested and observed movement for each correction', async () => {
