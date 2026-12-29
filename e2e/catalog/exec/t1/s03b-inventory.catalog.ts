@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test'
 import { observe } from '../../../drivers/observe'
 import { test } from '../../cases/measured'
 import { openScene } from '../save-fixture'
+import { prepareInventoryInput } from './inventory-input'
 
 type Stack = { readonly item: string; readonly count: number } | null
 type Snapshot = { readonly inventory: { readonly slots: ReadonlyArray<Stack> } }
@@ -10,6 +11,7 @@ const slots = async (page: Page): Promise<ReadonlyArray<Stack>> => (await observ
 
 test('F-02 inventory moves, splits and shift-clicks stacks across 36 slots', { tag: ['@catalog:t1/F-02'] }, async ({ page }) => {
   await openScene(page, 'F01', { slots: [{ item: 'oak_planks', count: 8 }] })
+  await prepareInventoryInput(page)
   await page.keyboard.press('KeyE')
   const inventory = page.locator('#inventory-root')
   await expect(inventory).toBeVisible()
@@ -38,6 +40,7 @@ test('F-02 full stacks keep the 64, 16 and 1 item limits', { tag: ['@catalog:t1/
     { item: 'ender_pearl', count: 16 }, { item: 'ender_pearl' },
     { item: 'iron_sword' }, { item: 'iron_sword' },
   ] })
+  await prepareInventoryInput(page)
   await page.keyboard.press('KeyE')
   const inventory = page.locator('#inventory-root')
   await expect(inventory).toBeVisible()

@@ -6,11 +6,13 @@ import { expect } from '@playwright/test'
 import { approvedBaseline, compareImages, MAX_DIFFERENCE } from '../../../screens/compare'
 import { test } from '../../cases/measured'
 import { openScene } from '../save-fixture'
+import { prepareInventoryInput } from './inventory-input'
 
 test.use({ viewport: { width: 640, height: 360 } })
 
 test('F-08 an item tooltip shows its name, durability and enchantments', { tag: ['@catalog:t1/F-08'] }, async ({ page }) => {
   await openScene(page, 'F01', { slots: [{ item: 'iron_sword', enchantments: { sharpness: 5 } }] })
+  await prepareInventoryInput(page)
   await page.keyboard.press('KeyE')
   const inventory = page.locator('#inventory-root')
   await expect(inventory).toBeVisible()

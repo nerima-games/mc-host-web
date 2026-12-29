@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 import { observe } from '../../../drivers/observe'
 import { test } from '../../cases/measured'
 import { openScene } from '../save-fixture'
+import { prepareInventoryInput } from './inventory-input'
 
 type Snapshot = {
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
@@ -10,6 +11,7 @@ type Snapshot = {
 
 test('F-09 creative inventory lists and searches items', { tag: ['@catalog:t1/F-09'] }, async ({ page }) => {
   await openScene(page, 'F01', { mode: 'creative', slots: [] })
+  await prepareInventoryInput(page)
   await page.keyboard.press('KeyE')
   const screen = page.locator('[data-screen="S27"]')
   await expect(screen).toBeVisible()

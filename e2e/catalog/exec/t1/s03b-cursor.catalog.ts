@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 import { observe } from '../../../drivers/observe'
 import { test } from '../../cases/measured'
 import { openScene } from '../save-fixture'
+import { prepareInventoryInput } from './inventory-input'
 
 type Snapshot = {
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
@@ -11,6 +12,7 @@ type Snapshot = {
 for (const key of ['KeyE', 'Escape'] as const) {
   test(`F-03 ${key} returns a held stack when inventory closes`, { tag: ['@catalog:t1/F-03'] }, async ({ page }) => {
     await openScene(page, 'F01', { slots: [{ item: 'oak_log', count: 3 }] })
+    await prepareInventoryInput(page)
     await page.keyboard.press('KeyE')
     const inventory = page.locator('#inventory-root')
     await expect(inventory).toBeVisible()
