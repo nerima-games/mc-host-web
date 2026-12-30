@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Exit, Schema, Scope } from 'effect'
 import { createLoadingSessionView, ScreenNumberSchema, UiMessageTextSchema, type LoadingSessionView, type LoadingStageProgress } from '@nerima-games/mx-ui'
 import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
@@ -49,11 +49,14 @@ export const bootTitle = async (
   storage: HostStorage,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
   navigate: (href: string) => void,
+  active: () => boolean,
 ): Promise<TitleMenu> => bootTitleMenu({
   document,
   window,
   version: __APP_VERSION__,
   storage,
+  active,
+  closeScope: (scope) => Effect.runPromise(Scope.close(scope, Exit.void)),
   crypto,
   requireElement,
   enqueueSettingsWrite,

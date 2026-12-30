@@ -54,17 +54,33 @@ export const startHost = (
     let active: HostGameSession | undefined
     let booting: Promise<void> | undefined
     let controller: AbortController | undefined
-    let phase: 'title' | 'loading' | 'playing' | 'closing' | 'failed' = 'title'
+    let phase: 'title' | 'title-loading' | 'loading' | 'playing' | 'closing' | 'failed' = 'title'
     let sessionUrl = ''
     let destination: string | undefined
     let watchingVersion = false
     let invalidated = false
+    let reloadTitle = false
+    let visitStarted = false
 
     const showTitle = async (): Promise<void> => {
-      title = await bootTitle(storage, hot, (href) => { void enter(href, true) })
+      phase = 'title-loading'
+      let next: TitleMenu
+      try {
+        next = await bootTitle(storage, hot, (href) => { void enter(href, true) }, () => !invalidated)
+      } catch (error: unknown) {
+        if (invalidated) return
+        throw error
+      }
+      if (invalidated) { await next.dispose(); return }
+      title = next
       onTitle(title)
       phase = 'title'
       if (!watchingVersion) { startup.watchVersion(); watchingVersion = true }
+      const target = destination
+      destination = undefined
+      if (target !== undefined && readSessionRoute(new URL(target, window.location.href).search) !== undefined) {
+        void enter(target, false)
+      }
     }
     const returnToTitle = async (push: boolean): Promise<void> => {
       if (phase === 'closing' || invalidated) return
@@ -113,6 +129,8 @@ export const startHost = (
       const route = readSessionRoute(url.search)
       if (route === undefined) return
       phase = 'loading'
+      visitStarted = false
+      document.body.setAttribute('data-mc-compose-boot', 'loading')
       const current = new AbortController()
       controller = current
       booting = (async () => {
@@ -134,6 +152,7 @@ export const startHost = (
           return release
         }, { held: () => release === undefined && releaseWorld.held() })
         try {
+          visitStarted = true
           active = await bootGame(route, storage, releaseOnce, url.search, current.signal, () => { void returnToTitle(true) }, (href) => {
             if (invalidated || current.signal.aborted) return
             const currentUrl = new URL(href, window.location.href)
@@ -149,7 +168,7 @@ export const startHost = (
           }
         } catch (error: unknown) {
           try {
-            if (release === undefined) throw new Error('the visit did not release the world lock')
+            if (release === undefined) throw new Error('the visit did not release the world lock', { cause: error })
             await release
           } catch (releaseError: unknown) {
             if (current.signal.aborted) throw releaseError
@@ -180,13 +199,20 @@ export const startHost = (
       }
     }
     loading.onCancel(() => { void returnToTitle(true) })
-    window.addEventListener('pagehide', () => {
+    window.addEventListener('pagehide', (event) => {
+      reloadTitle = event.persisted && (phase === 'title' || phase === 'title-loading' || phase === 'failed' || ((phase === 'loading' || phase === 'closing') && !visitStarted))
       invalidated = true
       const interrupted = controller
       queueMicrotask(() => interrupted?.abort())
     })
+    window.addEventListener('pageshow', (event) => {
+      if (!event.persisted || !reloadTitle) return
+      reloadTitle = false
+      window.location.reload()
+    })
     window.addEventListener('popstate', () => {
       if (invalidated) return
+      if (phase === 'title-loading') { destination = window.location.href; return }
       if (phase === 'closing') {
         window.history.pushState(null, '', sessionUrl)
         return

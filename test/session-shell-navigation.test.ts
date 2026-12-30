@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, Effect } from 'effect'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
 import { createHostWorldVisit } from '../apps/web/entrypoints/host-world-visit'
+import { bootTitle } from '../apps/web/entrypoints/host-boot'
 import type { HostStartup } from '../apps/web/entrypoints/host-startup-errors'
 import { sealSessionJournal } from '../apps/web/session-persistence'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
@@ -23,9 +24,10 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-const setup = (boot: Parameters<typeof startHost>[1], locks?: LockManager) => {
+const setup = (boot: Parameters<typeof startHost>[1], locks?: LockManager, startAtTitle = false) => {
   const events = new EventTarget()
-  const location = { href: 'https://example.test/?session=world', pathname: '/', search: '?session=world', assign: vi.fn() }
+  const location = { href: 'https://example.test/?session=world', pathname: '/', search: '?session=world', assign: vi.fn(), reload: vi.fn() }
+  if (startAtTitle) { location.href = 'https://example.test/'; location.search = '' }
   const update = (_state: unknown, _unused: string, href: string): void => {
     const url = new URL(href, location.href)
     location.href = url.href
@@ -33,8 +35,10 @@ const setup = (boot: Parameters<typeof startHost>[1], locks?: LockManager) => {
     location.search = url.search
   }
   const timers: Array<() => void> = []
+  const setAttribute = vi.fn()
   const due: number[] = []
   let now = 0
+  vi.stubGlobal('document', { body: { setAttribute } })
   vi.stubGlobal('window', {
     location,
     navigator: { locks },
@@ -57,11 +61,63 @@ const setup = (boot: Parameters<typeof startHost>[1], locks?: LockManager) => {
       timers[index]?.()
     }
   }
-  return { cancel: () => cancel(), events, location, timers, shown, failed, advance }
+  return { cancel: () => cancel(), events, location, timers, shown, failed, advance, setAttribute }
 }
 
 describe('session shell navigation', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
+
+  it('waits for a pending title before following a history destination', async () => {
+    const finishing = deferred()
+    vi.mocked(bootTitle).mockImplementationOnce(async () => { await finishing.promise; return title })
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async () => ({ quiesce: async () => {}, close: async () => {}, quit: () => {} }))
+    const shell = setup(boot, undefined, true)
+    await vi.waitFor(() => expect(bootTitle).toHaveBeenCalledOnce())
+    shell.location.href = 'https://example.test/?session=other'
+    shell.location.search = '?session=other'
+    shell.events.dispatchEvent(new Event('popstate'))
+    expect(boot).not.toHaveBeenCalled()
+    finishing.resolve()
+    await vi.waitFor(() => expect(boot).toHaveBeenCalledOnce())
+    expect(boot.mock.calls[0]?.[0]).toEqual({ kind: 'load', sessionId: 'other' })
+    expect(shell.setAttribute).toHaveBeenCalledWith('data-mc-compose-boot', 'loading')
+  })
+
+  it('reloads a title restored from the back-forward cache once', async () => {
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async () => undefined)
+    const shell = setup(boot, undefined, true)
+    await vi.waitFor(() => expect(shell.shown).toHaveBeenCalledOnce())
+    const hidden = new Event('pagehide')
+    Object.defineProperty(hidden, 'persisted', { value: true })
+    shell.events.dispatchEvent(hidden)
+    const shown = new Event('pageshow')
+    Object.defineProperty(shown, 'persisted', { value: true })
+    shell.events.dispatchEvent(shown)
+    shell.events.dispatchEvent(shown)
+    expect(shell.location.reload).toHaveBeenCalledOnce()
+    expect(boot).not.toHaveBeenCalled()
+  })
+
+  it('reloads after back-forward cache restoration while the world lock is pending', async () => {
+    const acquired = deferred()
+    const request = vi.fn(async (name: string, _options: LockOptions, callback: (lock: Lock | null) => unknown) => {
+      await acquired.promise
+      return callback({ name, mode: 'exclusive' })
+    }) as unknown as LockManager['request']
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async () => undefined)
+    const shell = setup(boot, { request, query: async () => ({}) } as LockManager)
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+    const hidden = new Event('pagehide')
+    Object.defineProperty(hidden, 'persisted', { value: true })
+    shell.events.dispatchEvent(hidden)
+    const shown = new Event('pageshow')
+    Object.defineProperty(shown, 'persisted', { value: true })
+    shell.events.dispatchEvent(shown)
+    expect(shell.location.reload).toHaveBeenCalledOnce()
+    acquired.resolve()
+    await Promise.resolve()
+    expect(boot).not.toHaveBeenCalled()
+  })
 
   it('waits for an interrupted boot before showing the title', async () => {
     const finishing = deferred()
@@ -73,6 +129,7 @@ describe('session shell navigation', () => {
     })
     const shell = setup(boot)
     await vi.waitFor(() => expect(boot).toHaveBeenCalledOnce())
+    expect(shell.setAttribute).toHaveBeenCalledWith('data-mc-compose-boot', 'loading')
     shell.cancel()
     expect(shell.shown).not.toHaveBeenCalled()
     finishing.resolve()

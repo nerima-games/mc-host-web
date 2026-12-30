@@ -101,6 +101,19 @@ describe('host world visit', () => {
     expect(Option.getOrThrow(recorded)).toMatchObject({ lastPlayedAt: 1_000, playTimeMs: 0 })
   })
 
+  it('reloads a persisted page while disposal awaits lock confirmation', async () => {
+    const { visit, emit, releaseWorld, reload } = makeVisit([])
+    let confirm = (): void => {}
+    releaseWorld.mockImplementation(() => new Promise<void>((resolve) => { confirm = resolve }))
+    const closing = visit.dispose()
+    emit('pagehide', true)
+    emit('pageshow', true)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(releaseWorld).toHaveBeenCalledOnce()
+    confirm()
+    await closing
+  })
+
   it.each(['dispose', 'pagehide'] as const)('releases once when %s occurs first', (first) => {
     const { visit, emit, releaseWorld, reload } = makeVisit([])
     if (first === 'pagehide') emit('pagehide', false)

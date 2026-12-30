@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Exit, Layer, Option, Result, Scope } from 'effect'
+import { Array as Arr, Effect, Layer, Option, Result, Scope } from 'effect'
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName } from '@nerima-games/mc-save'
 import {
@@ -130,6 +130,8 @@ export type TitleMenuContext = {
   readonly window: Window & typeof globalThis
   readonly version: string
   readonly storage: HostStorage
+  readonly active: () => boolean
+  readonly closeScope: (scope: Effect.Success<ReturnType<typeof Scope.make>>) => Promise<void>
   readonly crypto: Pick<Crypto, 'randomUUID'>
   readonly requireElement: (id: string) => HTMLElement
   readonly enqueueSettingsWrite: (
@@ -204,6 +206,12 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
   // DATABASE_NAME is a non-empty literal, the only IndexedDbDatabaseName requirement.
   const databaseName = IndexedDbDatabaseName(DATABASE_NAME)
   const scope = Effect.runSync(Scope.make())
+  let opened = false
+  const failedBootCleanup: Array<() => void | Promise<void>> = []
+  try {
+  const requireActive = (): void => {
+    if (!context.active()) throw new DOMException('The title is no longer active', 'AbortError')
+  }
   const storageContext = await Effect.runPromise(
     Effect.provideService(
       Layer.build(hostStorageLayer(storage, databaseName)),
@@ -211,14 +219,17 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
       scope,
     ),
   )
+  requireActive()
   const locks = worldLocksOf(window.navigator)
   if (storage.kind !== 'memory') await adoptAvailableJournals(() => window.localStorage, storageContext, locks)
+  requireActive()
   // A world that cannot be opened is not listed. One message says why, unless a
   // redirect message is already shown. A failed listing shows no worlds and its
   // own message, and the title screen still boots.
   const listing = await Effect.runPromise(
     Effect.provide(listSessionEntries().pipe(Effect.result), storageContext),
   )
+  requireActive()
   const listed = Result.match(listing, {
     onFailure: (error): ReadonlyArray<SessionHead> => {
       titleStatus.textContent = sessionOpenFailureMessage(error)
@@ -236,6 +247,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
   const playerSettingsLoad = await Effect.runPromise(
     Effect.provide(loadPlayerSettingsForSession(), storageContext),
   )
+  requireActive()
   let playerSettingsWrites = initialPlayerSettingsWrites(playerSettingsLoad.settings)
   if (loadError === WORLD_IN_USE_LOAD_ERROR) {
     titleStatus.textContent = SCREEN_STRINGS['worlds.inUse'][playerSettingsWrites.applied.language]
@@ -286,7 +298,9 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
   let sessions: ReadonlyArray<SessionHead> = openable
   const savedWorlds = createHostSavedWorlds(storageContext, storage.kind === 'memory' ? undefined : () => window.localStorage)
   const records = await savedWorlds.records()
+  requireActive()
   let openElsewhere = await readWorldsOpenElsewhere(locks)
+  requireActive()
   const listJoinableWorlds = (): void => {
     multiplayerWorld.replaceChildren(...sessions.map(({ sessionId, metadata }) => {
       const option = document.createElement('option')
@@ -300,6 +314,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
   multiplayerPlayer.value = multiplayerPlayerId(() => window.localStorage, crypto)
   const onboardingParent = document.createElement('div')
   titleScreen.appendChild(onboardingParent)
+  failedBootCleanup.push(() => onboardingParent.remove())
   const reportOnboardingFailure = (failure: OnboardingPersistenceFailure): void => {
     titleStatus.textContent = onboardingFailureMessage(failure)
     console.error('[mc-compose] controls persistence failed', failure)
@@ -321,6 +336,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     controlsButton.setAttribute('data-title-action', 'show-controls')
     controlsButton.addEventListener('click', () => onboarding.success.showControls())
     titleScreen.appendChild(controlsButton)
+    failedBootCleanup.push(() => controlsButton?.remove())
   }
   const changePlayerSettings = (next: PlayerSettingsV1): void => {
     applyDisplaySettings(document, next)
@@ -336,6 +352,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
       titleScreen.inert = false
     },
   })
+  failedBootCleanup.push(() => settingsView.dispose())
   if (playerSettingsLoad.failure !== undefined) {
     settingsView.reportLoadFailure()
     console.error('[mc-compose] player settings could not be read', playerSettingsLoad.failure)
@@ -411,6 +428,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     void navigateAfterSettingsSaved(`${href.pathname}${href.search}`)
   }
   multiplayerJoin.addEventListener('submit', submitJoin)
+  failedBootCleanup.push(() => multiplayerJoin.removeEventListener('submit', submitJoin))
   const createWorld = async ({ name, mode, difficulty, seed, bonusChest }: CreateWorldRequest): Promise<void> => {
     titleStatus.textContent = ''
     const sessionId = createUniqueSessionId(name, sessions.map((session) => session.sessionId), () => crypto.randomUUID())
@@ -492,14 +510,18 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     checkServer: checkMultiplayerServer,
     navigate: (href) => { void navigateAfterSettingsSaved(href) },
   })
+  failedBootCleanup.push(() => screens.dispose())
   const handleWindowFocus = (): void => { void refreshOpenElsewhere() }
   window.addEventListener('focus', handleWindowFocus)
+  failedBootCleanup.push(() => window.removeEventListener('focus', handleWindowFocus))
   applyDisplaySettings(document, playerSettingsWrites.applied)
   const handleTitlePageHide = (event: PageTransitionEvent): void => {
     if (!event.persisted) void dispose()
   }
   window.addEventListener('pagehide', handleTitlePageHide)
+  failedBootCleanup.push(() => window.removeEventListener('pagehide', handleTitlePageHide))
   const stopMusic = startMusic(titleScreen, () => playerSettingsWrites.applied)
+  failedBootCleanup.push(stopMusic)
   let closing: Promise<void> | undefined
   const dispose = (): Promise<void> => {
     if (closing !== undefined) return closing
@@ -512,10 +534,21 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     onboardingParent.remove()
     titleScreen.hidden = true
     titleScreen.inert = false
-    closing = Promise.all([stopMusic(), Effect.runPromise(Scope.close(scope, Exit.void))]).then(() => {})
+    closing = Promise.all([stopMusic(), context.closeScope(scope)]).then(() => {})
     return closing
   }
   hot?.dispose(() => { void dispose() })
   document.body.setAttribute('data-mc-compose-boot', 'running')
+  opened = true
   return { changeLanguage, dispose }
+  } finally {
+    if (!opened) {
+      for (const cleanup of failedBootCleanup.reverse()) {
+        try { await cleanup() } catch (error: unknown) { console.error('[mc-compose] title cleanup failed', error) }
+      }
+      titleScreen.hidden = true
+      titleScreen.inert = false
+      await context.closeScope(scope)
+    }
+  }
 }

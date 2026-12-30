@@ -19,7 +19,7 @@ const startup = {
 const openTab = (locks: ReturnType<typeof makeWorldLocks>['locks'], search = '?session=a') => {
   const replace = vi.fn()
   vi.stubGlobal('__APP_VERSION__', 'test')
-  vi.stubGlobal('document', {})
+  vi.stubGlobal('document', { body: { setAttribute: () => {} } })
   vi.stubGlobal('window', { location: { search, href: `https://example.test/${search}` }, history: { replaceState: replace }, navigator: { locks }, addEventListener: () => {} })
   const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, release) => ({
     quiesce: async () => {}, close: async () => release(), quit: () => {},

@@ -219,6 +219,8 @@ export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
   readonly search: string
   readonly scope: Effect.Success<ReturnType<typeof Scope.make>>
+  readonly addFinalizer: (finalizer: Effect.Effect<void>) => void
+  readonly addAsyncFinalizer: (finalizer: Effect.Effect<void>) => Promise<void>
   readonly canvas: HTMLCanvasElement
   readonly touchControls: ReadonlyArray<TouchControlTarget>
   readonly allowsPointerLock: () => boolean
@@ -259,7 +261,7 @@ export const makePlatformAdapters = async (deps: {
     listener: () => readAudioListener(),
     listenerForward: () => readAudioListenerForward(),
   })
-  await Effect.runPromise(Scope.addFinalizer(scope, Effect.promise(() => audio.close())))
+  await deps.addAsyncFinalizer(Effect.promise(() => audio.close()))
   canvas.setAttribute('data-audio-samples', String(sampleManifest.size))
   const endAudio = makeEndAudioController({
     createLoop: (_kind, initialGain) => Effect.runSync(audioBackend.playTone({
@@ -276,10 +278,10 @@ export const makePlatformAdapters = async (deps: {
     playFallback: (request) => Effect.runSync(audioBackend.playTone({ ...request, loop: false })),
     release: () => {},
   })
-  Effect.runSync(Scope.addFinalizer(scope, Effect.sync(() => endAudio.dispose())))
+  deps.addFinalizer(Effect.sync(() => endAudio.dispose()))
   const { port: weatherPort, clearPendingThunder } = makeWeatherAudioPort(audioBackend)
   const weatherAudio = makeWeatherAudioController(weatherPort)
-  Effect.runSync(Scope.addFinalizer(scope, Effect.sync(() => { weatherAudio.dispose(); clearPendingThunder() })))
+  deps.addFinalizer(Effect.sync(() => { weatherAudio.dispose(); clearPendingThunder() }))
   let nextEndAudioEventId = 0
   const pendingEndAudioEvents: EndAudioEvent[] = []
   const queueEndAudio = (kind: EndAudioEvent['kind'], position: Vec3): void => {
@@ -360,10 +362,10 @@ export const makePlatformAdapters = async (deps: {
   }
   canvas.addEventListener('click', enterGame)
   canvas.addEventListener('keydown', unlockOnKey)
-  Effect.runSync(Scope.addFinalizer(scope, Effect.sync(() => {
+  deps.addFinalizer(Effect.sync(() => {
     canvas.removeEventListener('click', enterGame)
     canvas.removeEventListener('keydown', unlockOnKey)
-  })))
+  }))
   // F3 uses the canvas keyboard target that F2 uses and leaves pointer lock as it is.
   const bindDebugOverlayToggle = (toggle: () => void): (() => void) => {
     const handleKey = (event: KeyboardEvent): void => {
@@ -425,7 +427,7 @@ export const makePlatformAdapters = async (deps: {
     throw new PlatformAdapterBootFailure(terrainAtlasResult.failure)
   }
   const atlasTexture = terrainAtlasResult.success
-  Effect.runSync(Scope.addFinalizer(scope, Effect.sync(() => atlasTexture.dispose())))
+  deps.addFinalizer(Effect.sync(() => atlasTexture.dispose()))
   canvas.setAttribute(
     'data-atlas-filtering',
     atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.mipmaps.length > 1
@@ -437,7 +439,7 @@ export const makePlatformAdapters = async (deps: {
   const glContextAttributes: WebGLContextAttributes = { antialias: false, powerPreference: 'high-performance' }
   const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
   if (glContext !== null) {
-    Effect.runSync(Scope.addFinalizer(scope, Effect.sync(() => { glContext.getExtension('WEBGL_lose_context')?.loseContext() })))
+    deps.addFinalizer(Effect.sync(() => { glContext.getExtension('WEBGL_lose_context')?.loseContext() }))
   }
   const webGlAvailable = glContext !== null
   // The effects of the higher presets are calibrated for a hardware rasterizer,
@@ -536,7 +538,7 @@ export const makePlatformAdapters = async (deps: {
       { dimension: initialDimension },
     ),
   )
-  await Effect.runPromise(Scope.addFinalizer(scope, worldRenderer.dispose))
+  await deps.addAsyncFinalizer(worldRenderer.dispose)
 
   let previousFrameSecs: number | undefined
   const advanceRenderFrame = ({ nowSecs, camera, timeOfDay, moonPhase, dimension }: RenderFrameInput): Effect.Effect<void> =>
@@ -575,7 +577,7 @@ export const makePlatformAdapters = async (deps: {
     Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight))
   }
   window.addEventListener('resize', resize)
-  Effect.runSync(Scope.addFinalizer(scope, Effect.sync(() => window.removeEventListener('resize', resize))))
+  deps.addFinalizer(Effect.sync(() => window.removeEventListener('resize', resize)))
 
   return {
     enterGame,

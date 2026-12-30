@@ -1,4 +1,4 @@
-import { Brand, Effect, Layer, Option, Result, Schema } from 'effect'
+import { Brand, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
 import { InputAction, KeyCode } from '@nerima-games/mc-kernel'
 import { defineFormat, makeInMemoryStorage, SaveKey, saveTo, StorageError, StoragePort } from '@nerima-games/mc-save'
 import { decodeWorldNameText, parseWorldSeed, type DomNode } from '@nerima-games/mx-ui'
@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   sessions: [{ sessionId: 'saved-world', metadata: { name: 'Saved World', mode: 'survival', difficulty: 'normal' }, state: { time: { ticks: 0, dayLengthTicks: 24_000 } } }],
   unavailable: [] as Array<UnavailableSession>,
   listFailure: { error: undefined as StorageError | undefined },
+  listGate: { promise: undefined as Promise<void> | undefined, started: vi.fn() },
   storage: { layer: undefined as Layer.Layer<StoragePort> | undefined },
   createHostTitleScreens: vi.fn((
     _context: Parameters<typeof import('../apps/web/entrypoints/host-title-screens')['createHostTitleScreens']>[0],
@@ -64,9 +65,12 @@ vi.mock('../apps/web/session-persistence', async (importOriginal) => {
   const { Effect } = await import('effect')
   return {
     ...actual,
-    listSessionEntries: () => mocks.listFailure.error === undefined
-      ? Effect.succeed({ sessions: mocks.sessions, unavailable: mocks.unavailable })
-      : Effect.fail(mocks.listFailure.error),
+    listSessionEntries: () => {
+      const listing = mocks.listFailure.error === undefined
+        ? Effect.succeed({ sessions: mocks.sessions, unavailable: mocks.unavailable })
+        : Effect.fail(mocks.listFailure.error)
+      return mocks.listGate.promise === undefined ? listing : Effect.promise(() => { mocks.listGate.started(); return mocks.listGate.promise! }).pipe(Effect.andThen(listing))
+    },
   }
 })
 
@@ -231,6 +235,8 @@ const makeTitleMenuContext = () => {
       },
       enqueueSettingsWrite: vi.fn<TitleMenuContext['enqueueSettingsWrite']>(),
       drainSettingsWrites: vi.fn(async () => {}),
+      active: () => true,
+      closeScope: (scope: Effect.Success<ReturnType<typeof Scope.make>>) => Effect.runPromise(Scope.close(scope, Exit.void)),
       multiplayerRegistrationTokenKey: vi.fn(() => 'registration-key'),
       download: vi.fn(),
       navigate: location.assign,
@@ -260,9 +266,41 @@ describe('title menu boot', () => {
     mocks.sessions.splice(1)
     mocks.unavailable.splice(0)
     mocks.listFailure.error = undefined
+    mocks.listGate.promise = undefined
     mocks.storage.layer = undefined
     vi.restoreAllMocks()
     vi.clearAllMocks()
+  })
+
+  it('closes its scope without rendering when the title is invalidated during a read', async () => {
+    const state = makeTitleMenuContext()
+    let resume = (): void => {}
+    mocks.listGate.promise = new Promise<void>((resolve) => { resume = resolve })
+    let active = true
+    const closeScope = vi.fn(state.context.closeScope)
+    const boot = bootTitleMenu({ ...state.context, active: () => active, closeScope })
+    await vi.waitFor(() => expect(mocks.listGate.started).toHaveBeenCalledOnce())
+    active = false
+    resume()
+    await expect(boot).rejects.toMatchObject({ name: 'AbortError' })
+    expect(closeScope).toHaveBeenCalledOnce()
+    expect(state.body.attributes.get('data-mc-compose-boot')).not.toBe('running')
+    expect(mocks.createHostTitleScreens).not.toHaveBeenCalled()
+  })
+
+  it('removes title listeners and closes its scope when music startup fails', async () => {
+    const state = makeTitleMenuContext()
+    const closeScope = vi.fn(state.context.closeScope)
+    await expect(bootTitleMenu({
+      ...state.context,
+      closeScope,
+      startMusic: () => { throw new Error('music startup failed') },
+    })).rejects.toThrow('music startup failed')
+    expect(state.multiplayerJoin.listeners.has('submit')).toBe(false)
+    expect(state.window.removeEventListener).toHaveBeenCalledWith('focus', expect.any(Function))
+    expect(state.window.removeEventListener).toHaveBeenCalledWith('pagehide', expect.any(Function))
+    expect(closeScope).toHaveBeenCalledOnce()
+    expect(state.titleScreen.hidden).toBe(true)
   })
 
   it('waits for title music to stop and removes title controls on disposal', async () => {
