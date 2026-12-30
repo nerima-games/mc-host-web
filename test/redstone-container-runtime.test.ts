@@ -1446,7 +1446,26 @@ describe('redstone container runtime', () => {
     }
   })
 
-  it.each(['obsidian', 'nether_portal'] as const)('does not push or pull %s through the host', async (type) => {
+  it.each(['furnace', 'smoker', 'blast_furnace'] as const)('does not push %s with a normal piston', async (type) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const piston = blockPosition(8, 64, 8)
+      const source = blockPosition(8, 64, 7)
+      const destination = blockPosition(8, 64, 6)
+      await Effect.runPromise(harness.world.chunkStore.setBlock(piston, blockIdOf('piston')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(source, blockIdOf(type)))
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'normal', state: 'retracted', powered: true,
+      })
+      expect(await readWorldBlock(harness.world, source)).toEqual({ _tag: 'Block', block: blockIdOf(type) })
+      expect(await readWorldBlock(harness.world, destination)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(harness.batches).toHaveLength(0)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each(['obsidian', 'nether_portal', 'furnace', 'smoker', 'blast_furnace', 'brewing_stand', 'lever', 'powered_rail'] as const)('does not push or pull %s through the host', async (type) => {
     const harness = await makeRuntimeHarness()
     try {
       const piston = blockPosition(8, 64, 8)
