@@ -19,7 +19,7 @@ import {
   type MonotonicTimeSecs,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
-import { IndexedDbDatabaseName, StoragePort } from '@nerima-games/mc-save'
+import { IndexedDbDatabaseName, StoragePort, type StorageService } from '@nerima-games/mc-save'
 import {
   AnimationClockInputSchema,
   browserInputLayer,
@@ -219,6 +219,7 @@ export const makePlatformAdapters = async (deps: {
   readonly beginCaptureClick: () => void
   readonly storage: HostStorage
   readonly worldLockHeld: () => boolean
+  readonly adoptionStorage: (storage: StorageService) => StorageService
 }): Promise<PlatformAdapters> => {
   const { route, canvas, touchControls, allowsPointerLock, uiModalOpen, pointer } = deps
   const { sessionId } = route
@@ -285,7 +286,10 @@ export const makePlatformAdapters = async (deps: {
   // Read from the URL because the session opens before the server is joined.
   const multiplayer = readMultiplayerQuery(window.location.search) !== undefined
   if (deps.storage.kind !== 'memory') {
-    const adoption = await runStorage(Effect.provide(adoptUnloadJournal(() => window.localStorage, sessionId, deps.worldLockHeld).pipe(Effect.result), storageContext))
+    const adoption = await runStorage(Effect.provide(Effect.flatMap(StoragePort, (storage) =>
+      adoptUnloadJournal(() => window.localStorage, sessionId, deps.worldLockHeld).pipe(
+        Effect.provideService(StoragePort, deps.adoptionStorage(storage)),
+      )).pipe(Effect.result), storageContext))
     if (Result.isFailure(adoption)) {
       const error = adoption.failure
       const loadError = error._tag === 'SessionIncompatibleError' ? sessionLoadErrorOf(error) : 'session-storage-failure'

@@ -1,4 +1,4 @@
-import type { StoragePort } from '@nerima-games/mc-save'
+import { StorageError, type StoragePort, type StorageService } from '@nerima-games/mc-save'
 import { Effect, type Context } from 'effect'
 
 import type { SessionMetadata } from '../session-persistence'
@@ -20,6 +20,7 @@ export type HostWorldVisit = {
   /** True once the page gave the world up: what it holds may be older than the save. */
   readonly superseded: () => boolean
   readonly beforeRelease: (callback: () => void) => void
+  readonly adoptionStorage: (storage: StorageService) => StorageService
 }
 
 type NewWorld = {
@@ -38,10 +39,27 @@ export const createHostWorldVisit = (context: {
   // The title loads before a closed page's lock is reclaimed, so the page gives it up itself.
   let beforeRelease: (() => void) | undefined
   let superseded = false
+  let pending = 0
+  let released = false
+  const releaseWhenSettled = (): void => {
+    if (superseded && pending === 0 && !released) {
+      released = true
+      context.releaseWorld()
+    }
+  }
+  const protectWrite = (write: () => Effect.Effect<void, StorageError>): Effect.Effect<void, StorageError> =>
+    Effect.uninterruptible(Effect.suspend(() => {
+      if (superseded) return Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'the page gave the world up to other tabs' }))
+      pending += 1
+      return Effect.suspend(write).pipe(Effect.ensuring(Effect.sync(() => {
+        pending -= 1
+        releaseWhenSettled()
+      })))
+    }))
   context.window.addEventListener('pagehide', () => {
     try { beforeRelease?.() } finally {
       superseded = true
-      context.releaseWorld()
+      releaseWhenSettled()
     }
   })
   context.window.addEventListener('pageshow', (event) => {
@@ -87,5 +105,14 @@ export const createHostWorldVisit = (context: {
     finish: () => addInterval(closeWorldRecord),
     superseded: () => superseded,
     beforeRelease: (callback) => { beforeRelease = callback },
+    adoptionStorage: (storage) => ({
+      ...storage,
+      get: (key) => Effect.suspend(() => superseded
+        ? Effect.fail(new StorageError({ operation: 'get', cause: 'the page gave the world up to other tabs' }))
+        : storage.get(key)),
+      commitBatch: (mutations) => protectWrite(() => storage.commitBatch(mutations)),
+      put: (key, value) => protectWrite(() => storage.put(key, value)),
+      remove: (key) => protectWrite(() => storage.remove(key)),
+    }),
   }
 }
