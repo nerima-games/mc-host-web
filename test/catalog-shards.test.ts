@@ -20,14 +20,14 @@ const planned = [
 
 describe('nightly catalog shards', () => {
   it('requires every ten-seed save and reload report before publishing', () => {
-    const job = /  s07-save-reload:\n([\s\S]*?)(?=\n  [a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1] ?? ''
+    const job = / {2}s07-save-reload:\n([\s\S]*?)(?=\n {2}[a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1] ?? ''
     const starts = /first: \[([^\]]+)\]/.exec(job)?.[1]?.split(',').map(Number)
     expect(starts).toEqual(Array.from({ length: 100 }, (_, index) => 1 + index * 10))
-    expect(job).toContain('S07_FIRST_SEED: ${{ matrix.first }}')
+    expect(job).toContain('S07_FIRST_SEED: $' + '{{ matrix.first }}')
     expect(job).toContain("--grep 'R-01 save and reload, seed'")
     expect(workflow).toMatch(/needs: \[[^\]]*\bs07-save-reload\b[^\]]*\]/)
     expect(workflow).toContain('for first in $(seq 1 10 991); do')
-    expect(workflow).toContain('report="reports/nightly-report-s07-save-${first}/catalog.json"')
+    expect(workflow).toContain('report="reports/nightly-report-s07-save-$' + '{first}/catalog.json"')
     expect(workflow).toContain('range($first; $first + 10)')
   })
 
@@ -50,7 +50,7 @@ describe('nightly catalog shards', () => {
   })
 
   it('requires the two-hour random play report before publishing', () => {
-    const job = /  s16-two-hours:\n([\s\S]*?)(?=\n  [a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1]
+    const job = / {2}s16-two-hours:\n([\s\S]*?)(?=\n {2}[a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1]
     expect(job).toContain('S16_DURATION_MS: "7200000"')
     expect(job).toContain('catalog/exec/s16-random-play.catalog.ts')
     expect(job).toContain('name: nightly-report-s16-two-hours')
