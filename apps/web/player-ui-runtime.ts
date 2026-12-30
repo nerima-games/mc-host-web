@@ -2375,6 +2375,10 @@ export const createPlayerUiRuntime = (
         const targetSlot = inventorySlotOf(action.target)
         if (!context.getMultiplayer() && (action.source.region === 'crafting-grid' || action.target.region === 'crafting-grid')) {
           if (inventoryInteraction.state().inventoryCarried !== undefined || context.hasPendingCrafting()) return
+          const source = action.source.region === 'crafting-grid'
+            ? craftingInputs[action.source.index]
+            : sourceSlot === undefined ? undefined : inventoryContentAt(sourceSlot)
+          if (source === undefined) return
           activateInventoryTarget(action.source)
           activateInventoryTarget(action.target)
           if (inventoryInteraction.state().inventoryCarried !== undefined) activateInventoryTarget(action.source)

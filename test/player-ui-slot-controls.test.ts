@@ -288,6 +288,27 @@ describe('right-click in crafting grids', () => {
     expect(screen.harness.runtime.inventoryInteraction.state().status?._tag).toBe('Crafted')
   })
 
+  it('leaves both slots and inventory unchanged when dragging an empty slot', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 4, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.left(screen.harness.makeSlot('crafting-grid', 0))
+    screen.put(hotbar(1), 'stone', 3, 'Rock')
+    const beforeInventory = Effect.runSync(screen.inventory.storageSnapshot)
+    const beforeGrid = screen.harness.runtime.inventoryInteraction.state().grid
+    const source = { kind: 'slot', region: 'crafting-grid', index: 1 } as const
+    const gridTarget = { kind: 'slot', region: 'crafting-grid', index: 0 } as const
+    const inventoryTarget = { kind: 'slot', region: 'hotbar', index: 1 } as const
+    screen.harness.runtime.dispatchInventoryAction({ kind: 'drag', source, target: gridTarget })
+    screen.harness.runtime.dispatchInventoryAction({ kind: 'drag', source, target: inventoryTarget })
+    screen.harness.runtime.dispatchInventoryAction({ kind: 'drag', source: { kind: 'slot', region: 'hotbar', index: 0 }, target: gridTarget })
+    expect(Effect.runSync(screen.inventory.storageSnapshot)).toEqual(beforeInventory)
+    expect(screen.harness.runtime.inventoryInteraction.state().grid).toEqual(beforeGrid)
+    expect(screen.at(hotbar(0))).toBeUndefined()
+    expect(screen.at(hotbar(1))).toEqual(['stone', 3, 'Rock'])
+    expect(screen.carried()).toBeUndefined()
+  })
+
   it('drags a crafting stack to another cell and returns leftovers to its source', async () => {
     const screen = await openScreen('player')
     screen.put(hotbar(0), 'dirt', 4, 'Soil')
