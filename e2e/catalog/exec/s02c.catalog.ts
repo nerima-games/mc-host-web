@@ -199,9 +199,28 @@ test.describe('t3/X-13 block light', () => {
   })
   test.afterAll(async () => { await server.close() })
 
-  const captureLight = (page: Page, cells: ReadonlyArray<Column>): Promise<void> => page.evaluate(({ boardY, boardCells }) => {
+  const captureLight = (page: Page, cells: ReadonlyArray<Column>): Promise<void> => page.evaluate(async ({ boardY, boardCells }) => {
     const readings: Record<string, { upload: number; blockLight: number }> = {}
     Reflect.set(window, '__LIGHT_READINGS__', readings)
+    const modules = performance.getEntriesByType('resource').map((entry) => entry.name)
+      .filter((name) => new URL(name).pathname.endsWith('/node_modules/.vite/deps/three.js'))
+    if (modules.length !== 1) throw new Error('Expected one Three.js module')
+    const three = await import(modules[0]!) as typeof import('three')
+    const opaquePositions = new WeakSet<Float32Array>()
+    const add = three.Object3D.prototype.add
+    three.Object3D.prototype.add = function (...objects) {
+      for (const object of objects) {
+        if (!(object instanceof three.Mesh) || !(object.material instanceof three.ShaderMaterial)) continue
+        const material = object.material
+        const positions = object.geometry.getAttribute('position')
+        if (!material.transparent && material.uniforms['uAlphaTest']?.value === 0 &&
+          object.geometry.getAttribute('tileIndex') !== undefined && positions?.array instanceof Float32Array) {
+          opaquePositions.add(positions.array)
+        }
+      }
+      add.apply(this, objects)
+      return this
+    }
     let upload = 0
     // A chunk layer uploads its positions first and then its colors.
     let positions: Float32Array | undefined
@@ -209,7 +228,7 @@ test.describe('t3/X-13 block light', () => {
     WebGL2RenderingContext.prototype.bufferData = function (this: WebGL2RenderingContext, ...args: unknown[]): void {
       const data = args[1]
       if (data instanceof Float32Array && data.some((value, index) => index % 3 === 1 && value >= boardY)) {
-        positions = data
+        positions = opaquePositions.has(data) ? data : undefined
       } else if (data instanceof Uint8Array && positions !== undefined && data.length === positions.length) {
         upload += 1
         boardCells.forEach((cell, name) => {
