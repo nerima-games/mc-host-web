@@ -489,12 +489,6 @@
     "count": 1,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(sourceSlot, 'left')))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(target.index, button)))"
   },
   {
@@ -502,18 +496,6 @@
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Effect.result(inventoryInteraction.close()))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(inventoryInteraction.craftOnce()))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(inventoryInteraction.interactCraftingCellFromInventory(action.target.index)))"
   },
   {
     "count": 2,

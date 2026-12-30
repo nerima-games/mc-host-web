@@ -1348,8 +1348,9 @@ export const createPlayerUiRuntime = (
     )
     return intent?._tag === 'SlotClicked' ? intent.target : undefined
   }
+  const playerStorage = (): PlayerStorage => Effect.runSync(context.inventoryStorageSnapshot)
   const storedContentAt = (location: StorageLocation): SlotContent =>
-    contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, location)
+    contentAt(playerStorage(), context.customNames, location)
   const inventoryContentAt = (slotIndex: number): SlotContent => storedContentAt({ _tag: 'Inventory', slotIndex })
   const setCustomName = (key: string, name: string | undefined): void => {
     if (name === undefined) context.customNames.delete(key)
@@ -2341,6 +2342,7 @@ export const createPlayerUiRuntime = (
     overflow = []
     return taken
   }
+  const previewCrafting = (): void => { Effect.runSync(inventoryInteraction.preview()) }
   const clickCraftingInput = (index: number, button: 'left' | 'right'): void => {
     if (index < 0 || index >= craftingInputs.length) return
     const carried = inventoryInteraction.state().inventoryCarried
@@ -2351,7 +2353,7 @@ export const createPlayerUiRuntime = (
     carriedCustomName = next.hand?.name
     inventoryInteraction.holdInventoryStack(next.hand?.stack)
     inventoryInteraction.setCraftingState(craftingGrid(inventoryInteraction.state().grid, craftingInputs))
-    Effect.runSync(inventoryInteraction.preview())
+    previewCrafting()
     context.markSessionDirty()
   }
   const dispatchInventoryAction = (action: InventoryAction): void => {
@@ -2459,7 +2461,7 @@ export const createPlayerUiRuntime = (
       if (!context.getMultiplayer()) {
         const state = inventoryInteraction.state()
         const match = state.preview ?? { _tag: 'NoMatch' as const }
-        const next = craftInputs(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, craftingInputs, match)
+        const next = craftInputs(playerStorage(), context.customNames, craftingInputs, match)
         if ('storage' in next) {
           const storage = next.storage
           if (Result.isFailure(context.updatePlayerStorage(() => storage))) return
@@ -2467,7 +2469,7 @@ export const createPlayerUiRuntime = (
           for (const [key, value] of next.names) context.customNames.set(key, value)
           craftingInputs = next.inputs
           inventoryInteraction.setCraftingState(craftingGrid(state.grid, craftingInputs))
-          Effect.runSync(inventoryInteraction.preview())
+          previewCrafting()
           context.markSessionDirty()
         }
         inventoryInteraction.setCraftingState(inventoryInteraction.state().grid, next.result)
@@ -2481,7 +2483,7 @@ export const createPlayerUiRuntime = (
       }
       const selected = context.getMultiplayerInventorySelection()
       const occupied = inventoryInteraction.state().grid.cells[target.index]
-      const selectedItem = selected === null ? undefined : Effect.runSync(context.getInventorySnapshot()).slots[selected.source]
+      const selectedItem = selected === null ? undefined : inventoryContentAt(selected.source)?.stack
       if (button === 'right' && selected !== null && occupied !== undefined && occupied.item === selectedItem?.item) return
       if (
         context.getMultiplayer()
@@ -2505,7 +2507,7 @@ export const createPlayerUiRuntime = (
           Effect.runSync(Effect.result(inventoryInteraction.interactCraftingCellFromInventory(target.index))),
         )
       }
-      Effect.runSync(inventoryInteraction.preview())
+      previewCrafting()
     } else if (target.region === 'hotbar') {
       settledInventoryInteraction(Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(target.index, button))))
     } else if (target.region === 'main') {
