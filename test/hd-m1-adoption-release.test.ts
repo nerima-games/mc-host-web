@@ -182,15 +182,25 @@ describe('journal adoption interrupted by pagehide', () => {
       sessionId: 'world', releaseWorld: () => { held = false },
     })
     const adoption = Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => held && !visit.superseded())
-      .pipe(Effect.provideService(StoragePort, visit.adoptionStorage(delayed)))).then(() => false, () => true)
+      .pipe(Effect.provideService(StoragePort, visit.adoptionStorage(delayed)), Effect.result))
     await entered
     page.dispatchEvent(new Event('pagehide'))
     expect(held).toBe(true)
     resume()
-    expect(await adoption).toBe(failure)
+    const outcome = await adoption
+    expect(Result.isFailure(outcome)).toBe(failure || target === 'head')
+    if (target === 'head' && !failure && Result.isFailure(outcome)) {
+      expect(outcome.failure).toBeInstanceOf(StorageError)
+      expect(outcome.failure.cause).toBe('the page gave the world up to other tabs')
+      expect(Option.isSome(await Effect.runPromise(Effect.provide(openSession('world'), direct)))).toBe(true)
+      expect(Option.isNone(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
+    }
     expect(held).toBe(false)
     expect(local.length).toBe(1)
     await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => local, 'world', () => true), direct))
+    expect(local.length).toBe(0)
+    expect(Option.isSome(await Effect.runPromise(Effect.provide(openSession('world'), direct)))).toBe(true)
+    expect(Option.isSome(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
     await createHostSavedWorlds(direct, () => local).remove('world')
     expect(Option.isNone(await Effect.runPromise(Effect.provide(openSession('world'), direct)))).toBe(true)
     expect(Option.isNone(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
