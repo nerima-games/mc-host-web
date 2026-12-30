@@ -216,10 +216,11 @@ describe('saving only the changed chunks', () => {
         yield* saveAll(storage.service, 'r1', [1, 2, 3], state)
         const headKey = sessionHeadKey(SESSION)
         const { payload } = Option.getOrThrow(yield* storage.records.get(headKey))
+        assert(typeof payload === 'object' && payload !== null && 'state' in payload && typeof payload.state === 'object' && payload.state !== null)
         yield* storage.records.put(headKey, Result.getOrThrow(sealSaveEnvelope({
           format: SaveFormatName(SESSION_FORMAT.name),
           version: SaveFormatVersion(version),
-          payload,
+          payload: { ...payload, state: { ...payload.state, brewing: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: 0, brewProgressSecs: 0 } } },
         })))
 
         const opened = Option.getOrThrow(
