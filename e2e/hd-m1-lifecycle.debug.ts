@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import { E2E_DEV_BASE_URL } from '../playwright.config'
 
 test.use({
+  channel: 'chromium',
   launchOptions: async ({ launchOptions }, use) => {
     await use({ ...launchOptions, ignoreDefaultArgs: ['--disable-back-forward-cache'] })
   },
@@ -30,6 +31,14 @@ for (const start of ['begin', 'beginTransaction'] as const) test(`a destroyed pa
 test('a bfcache restore reloads before the next page deletes the world', async ({ page, context }) => {
   const sessionId = `hd-m1-${crypto.randomUUID()}`
   const database = `hd-m1-${sessionId}`
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Page.enable')
+  const notRestored = new Promise<void>((resolve) => {
+    cdp.on('Page.backForwardCacheNotUsed', (event) => {
+      console.log('BFCache CDP:', JSON.stringify(event.notRestoredExplanations))
+      resolve()
+    })
+  })
   await page.goto(fixture)
   await page.evaluate(call('begin', sessionId, database))
   await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), `${sessionId}:blocked`)).toBe('true')
@@ -39,6 +48,8 @@ test('a bfcache restore reloads before the next page deletes the world', async (
   const hidden = await next.evaluate((key) => localStorage.getItem(key), `${sessionId}:hide`)
   const available = await next.evaluate(call('isAvailable', sessionId, database))
   await page.goBack()
+  const shown = await next.evaluate((key) => localStorage.getItem(key), `${sessionId}:show`)
+  if (shown !== 'true') await notRestored
   const reasons = await page.evaluate(() => performance.getEntriesByType('navigation')
     .map((entry) => Reflect.get(entry, 'notRestoredReasons')))
   console.log(JSON.stringify({ hidden, available, reasons }))
