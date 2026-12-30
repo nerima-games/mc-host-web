@@ -3117,10 +3117,14 @@ export const createPlayerUiRuntime = (
       }
       if (mode === 'furnace') {
         const furnaceTarget = furnaceTargetOf(event.target)
-        if (furnaceTarget === undefined) return
+        const target = context.getMultiplayer() ? undefined : targetOf(event.target)
+        if (furnaceTarget === undefined && target === undefined) return
         event.preventDefault()
         deferUnlessDead(mode, () => {
-          activateFurnaceSlot(furnaceTarget)
+          if (furnaceTarget !== undefined) {
+            if (!context.getMultiplayer() && inventoryInteraction.state().inventoryCarried !== undefined) clickFurnaceCarried(furnaceTarget, 'left')
+            else activateFurnaceSlot(furnaceTarget)
+          } else if (target !== undefined) activateInventoryTarget(target)
           focusRenderedTarget()
         })
         return

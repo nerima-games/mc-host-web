@@ -216,6 +216,18 @@ describe('furnace screen cursor', () => {
     expect(spawnDroppedItems.mock.calls[0]?.[0]).toMatchObject([{ item: 'dirt', count: 4, customName: 'Soil' }])
     expect(screen.carried()).toBeUndefined()
   })
+
+  it.each(['Enter', ' '] as const)('moves a stack with the %s key', async (key) => {
+    vi.stubGlobal('HTMLElement', FakeElement)
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), 'dirt', 4)
+    const parent = screen.harness.elements.inventoryParent
+    parent.dispatch('keydown', screen.harness.makeSlot('hotbar', 0), { key })
+    expect(screen.carried()).toEqual(['dirt', 4])
+    parent.dispatch('keydown', screen.harness.makeFurnaceSlot('input'), { key })
+    expect(screen.carried()).toBeUndefined()
+    expect(screen.harness.state.furnaceState?.input).toMatchObject({ item: 'dirt', count: 4 })
+  })
 })
 
 describe('workstation input ownership', () => {
