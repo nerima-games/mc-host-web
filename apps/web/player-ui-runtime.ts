@@ -802,8 +802,8 @@ export const createPlayerUiRuntime = (
       const playerLevel = context.getExperienceLevel()
       const screenOffers: EnchantingScreenOffer[] = []
       const offerSnapshot = (offer: TableOffer | undefined, slot: 0 | 1 | 2) => {
-        if (offer === undefined) return undefined
-        const result = applyEnchantmentOffer({ seed: context.getEnchantmentSeed(), bookshelfCount: bookshelfCount!, playerLevel, lapis, item }, offer.rolled)
+        if (offer === undefined || bookshelfCount === undefined) return undefined
+        const result = applyEnchantmentOffer({ seed: context.getEnchantmentSeed(), bookshelfCount, playerLevel, lapis, item }, offer.rolled)
         const rejectionReason = result.ok ? undefined : result.reason
         screenOffers[slot] = enchantingScreenOffer(offer, rejectionReason)
         return { enchantmentId: offer.enchantments[0].id, enchantmentLevel: offer.enchantments[0].level,
@@ -907,10 +907,10 @@ export const createPlayerUiRuntime = (
       const playerLevel = context.getExperienceLevel()
       const screenOffers: EnchantingScreenOffer[] = []
       const offerSnapshot = (offer: TableOffer | undefined, slot: 0 | 1 | 2) => {
-        if (offer === undefined) return undefined
+        if (offer === undefined || bookshelfCount === undefined) return undefined
         const result = applyEnchantmentOffer({
           seed: context.getEnchantmentSeed(),
-          bookshelfCount: bookshelfCount!,
+          bookshelfCount,
           playerLevel,
           lapis,
           item,
