@@ -227,7 +227,7 @@ test('L-05 water turns a lava source into obsidian', { tag: ['@catalog:t1/L-05',
   expect((await readSave(page)).blockAt('overworld', lava), 'before the water').toMatchObject({ block: 'lava' })
   await useOnto(page, cell(8, 7))
   await advance(page, 10)
-  expect((await readSave(page)).blockAt('overworld', lava)).toMatchObject({ block: 'obsidian' })
+  expect((await readSave(page)).blockAt('overworld', lava), 'the lava source becomes obsidian').toMatchObject({ block: 'obsidian' })
 })
 
 test('L-05 water turns flowing lava into cobblestone', { tag: ['@catalog:t1/L-05', '@catalog:t3/X-14'] }, async ({ page }) => {
