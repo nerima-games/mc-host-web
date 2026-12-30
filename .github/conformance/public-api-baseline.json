@@ -510,7 +510,7 @@
     "text": "Effect.runSync(Effect.result(inventoryInteraction.pickupInventoryItem(selection.source)))"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(inventoryInteraction.preview())"
