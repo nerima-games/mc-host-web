@@ -1666,6 +1666,7 @@ export const makeQaSurface = (
       vitals,
       dead: vitals.healthPoints <= 0,
       shieldRaised: Effect.runSync(Ref.get(gameplayState.shieldBlocking)) !== null,
+      shieldUseHeld: Effect.runSync(Ref.get(gameplayState.useRaisedShield)),
       inventory: {
         slots: inventory.slots.map((slot) => slot ?? null),
         durability: storage.inventoryDurability,
