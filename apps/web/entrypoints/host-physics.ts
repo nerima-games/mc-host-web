@@ -1,9 +1,50 @@
-import { BLOCK_PROPERTY_DEFAULTS, blockPosition, isEmpty, resolvedBlockOfId } from '@nerima-games/mc-kernel'
-import { blockEnvironmentFromKernel, BlockLength, BlocksPerSecond, HalfHeight, type BlockIdAt } from '@nerima-games/mc-physics'
+import { BLOCK_PROPERTY_DEFAULTS, BlockAxis, blockPosition, encodeBlockState, isEmpty, resolvedBlockOfId } from '@nerima-games/mc-kernel'
+import { blockEnvironmentFromKernel, blockShapesAt, BlockLength, BlocksPerSecond, HalfHeight, type BlockIdAt, type BlockStateAt } from '@nerima-games/mc-physics'
 import { makeSimFrameState, resetLandingImpact, type SimPhysicsConfig } from '@nerima-games/mc-sim'
 import { PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, solidityFromStore } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Ref, Result } from 'effect'
 import type { DimensionChunkContext } from '../chunk-streaming'
+
+export const hostCollisionOptions = (currentChunkStore: DimensionChunkContext['chunkStore'], openBelowWorld: boolean): {
+  readonly blockPropertiesAt: SimPhysicsConfig['resolve']['blockPropertiesAt']
+  readonly blockIdAt: BlockIdAt
+  readonly blockStateAt: BlockStateAt
+} => {
+  const blockPropertiesAt: SimPhysicsConfig['resolve']['blockPropertiesAt'] = (x, y, z) => {
+    const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(x, y, z)))
+    if (openBelowWorld && reading._tag === 'OutOfWorld' && y < 0) return Result.succeed(null)
+    if (reading._tag !== 'Block') return Result.succeed(BLOCK_PROPERTY_DEFAULTS)
+    if (isEmpty(reading.block)) return Result.succeed(null)
+    return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)
+  }
+  const blockIdAt: BlockIdAt = (x, y, z) => {
+    const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(x, y, z)))
+    return reading._tag === 'Block' ? reading.block : null
+  }
+  const blockStateAt: BlockStateAt = (x, y, z) => {
+    const reading = Effect.runSync(currentChunkStore.getBlockWithState(blockPosition(x, y, z)))
+    if (reading._tag !== 'Block' || isEmpty(reading.block)) return undefined
+    return Result.getOrThrow(encodeBlockState(reading.block, reading.state ?? {}))
+  }
+  return { blockPropertiesAt, blockIdAt, blockStateAt }
+}
+
+export const hostBlockShapesAt = (store: DimensionChunkContext['chunkStore'], x: number, y: number, z: number): ReturnType<typeof blockShapesAt> => {
+  return Result.flatMap(Result.all([BlockAxis.result(x), BlockAxis.result(y), BlockAxis.result(z)]), ([bx, by, bz]) => {
+    const reading = Effect.runSync(store.getBlockWithState(blockPosition(bx, by, bz)))
+    return blockShapesAt({
+      blockPropertiesAt: () => {
+        if (reading._tag !== 'Block') return Result.succeed(BLOCK_PROPERTY_DEFAULTS)
+        if (isEmpty(reading.block)) return Result.succeed(null)
+        return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)
+      },
+      blockIdAt: () => reading._tag === 'Block' ? reading.block : null,
+      blockStateAt: () => reading._tag === 'Block' && !isEmpty(reading.block)
+        ? Result.getOrThrow(encodeBlockState(reading.block, reading.state ?? {}))
+        : undefined,
+    }, bx, by, bz)
+  })
+}
 
 export const createHostPhysics = (
   currentChunkStore: DimensionChunkContext['chunkStore'],
@@ -16,40 +57,16 @@ export const createHostPhysics = (
   },
 ): { readonly isGameplayBlockSolid: ReturnType<typeof solidityFromStore>; readonly simPhysicsConfig: SimPhysicsConfig } => {
   const isGameplayBlockSolid = solidityFromStore(currentChunkStore)
-  // mc-physics 0.2.1 replaced ResolveOptions.isBlockSolid (a boolean predicate)
-  // with blockPropertiesAt (the kernel's BlockProperties or null), and
-  // resolve-shapes.ts reads exactly one field off it for collision,
-  // `properties.collisionShape` — so returning the block's REAL resolved
-  // properties (not a synthetic default) is what turns on per-shape collision
-  // (cactus inset, slabs, the pressure-plate box) without touching mc-physics
-  // itself. An unloaded chunk and the space above the height limit read as
-  // SOLID, as in solidityFromStore (air there lets a player walk off a chunk
-  // edge and fall forever — see mx-gameplay's in-memory-world docstring). Below
-  // the world is open, so that a body reaches the void. The solid readings are
-  // BLOCK_PROPERTY_DEFAULTS, kernel's "ordinary opaque solid cube"
-  // (collisionShape: 'full') — exactly the box the pre-migration code used
-  // for every solid cell. A loaded, non-air block resolves to its own
-  // registry row via resolvedBlockOfId, the same accessor mc-physics's own
-  // kernel-world.ts adapter uses.
-  const blockPropertiesAt: SimPhysicsConfig['resolve']['blockPropertiesAt'] = (blockX, blockY, blockZ) => {
-    const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(blockX, blockY, blockZ)))
-    if (openBelowWorld && reading._tag === 'OutOfWorld' && blockY < 0) return Result.succeed(null)
-    if (reading._tag !== 'Block') return Result.succeed(BLOCK_PROPERTY_DEFAULTS)
-    if (isEmpty(reading.block)) return Result.succeed(null)
-    return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)
-  }
+  const { blockPropertiesAt, blockIdAt, blockStateAt } = hostCollisionOptions(currentChunkStore, openBelowWorld)
   // Surface, hazard and fluid sampling read loaded cells only; an unloaded cell
   // samples as air, while `blockPropertiesAt` above keeps it solid for collision.
-  const blockIdAt: BlockIdAt = (blockX, blockY, blockZ) => {
-    const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(blockX, blockY, blockZ)))
-    return reading._tag === 'Block' ? reading.block : null
-  }
   const simPhysicsConfig: SimPhysicsConfig = {
     resolve: {
       blockPropertiesAt,
       environment: blockEnvironmentFromKernel(blockIdAt),
       // Movement reads cobweb, soul sand, ice and fluids by block id, which the environment omits.
       blockIdAt,
+      blockStateAt,
       halfWidth: BlockLength(PLAYER_HALF_WIDTH),
       halfHeight: HalfHeight(PLAYER_HALF_HEIGHT),
       stepHeight: BlockLength(stepHeight),

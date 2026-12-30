@@ -90,7 +90,7 @@ const makeRespawn = (bedBlock: BlockId) => {
     initialSpawnPose: { feetPosition: WORLD_SPAWN },
     initialSpawnDimension: 'overworld',
     random: () => 0,
-    getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }),
+    getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }),
     playerId: () => 'local',
     isMultiplayer: () => false,
     resetPrimaryAttackGesture: () => {}, resetBowUse: () => {},
@@ -176,14 +176,15 @@ const bedInStone = async (rooms: ReadonlyArray<Room>, harmful: ReadonlyArray<rea
 }
 
 describe('host respawn state', () => {
-  it('chooses a dry surface within the world spawn square for both return paths', () => {
+  it.each(['stone', 'oak_stairs'] as const)('chooses a dry %s surface within the world spawn square for both return paths', (floor) => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
     const getBlock = (cell: Cell) => Effect.succeed({
       _tag: 'Block' as const,
-      block: blockId(cell.y === 63 ? 'stone' : 'air'),
+      block: blockId(cell.y === 63 ? floor : 'air'),
+      state: cell.y === 63 && floor === 'oak_stairs' ? { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: false } : {},
     })
-    const context = { ...host.context, random: () => 0, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, random: () => 0, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -9.5 })
     createHostRespawn(context)()
     expect(host.restore).toHaveBeenCalledExactlyOnceWith({ feetPosition: { x: -9.5, y: 64, z: -9.5 } }, 'overworld')
@@ -198,15 +199,51 @@ describe('host respawn state', () => {
         ? obstacle === 'water' && cell.y === 64 ? 'water' : obstacle === 'slab' && cell.y === 64 ? 'stone_slab' : obstacle === 'slab' && cell.y === 63 ? 'stone' : 'air'
         : cell.y === 63 ? 'stone' : 'air'),
     })
-    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
+  })
+
+  it.each(['cauldron', 'water_cauldron', 'hopper'] as const)('skips an unsupported %s spawn floor', (floor) => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.y === 63 ? (cell.x === -10 && cell.z === -10 ? floor : 'stone') : 'air'),
+    })
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
+  })
+
+  it('skips an unsupported floor in the world spawn fallback search', () => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.y === 100 ? 'water'
+        : cell.y === 64 && cell.x === -1 ? 'stone'
+          : cell.y === 63 ? (cell.x === 0 && cell.z === 0 ? 'cauldron' : 'stone') : 'air'),
+    })
+    const context = { ...host.context, initialSpawnPose: { feetPosition: { x: 0.05, y: 64, z: 0.5 } }, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: 1.5, y: 64, z: 0.5 })
+  })
+
+  it('does not keep an unsupported original world spawn when scattered candidates fail', () => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.y === 100 ? 'water'
+        : cell.y === 63 ? (cell.x === 0 && cell.z === 0 ? 'cauldron' : 'stone') : 'air'),
+    })
+    const context = { ...host.context, initialSpawnPose: { feetPosition: { x: 0.5, y: 64, z: 0.5 } }, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: 1.5, y: 64, z: 0.5 })
   })
 
   it('can select the opposite edge of the spawn square', () => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
     const getBlock = (cell: Cell) => Effect.succeed({ _tag: 'Block' as const, block: blockId(cell.y === 63 ? 'stone' : 'air') })
-    const context = { ...host.context, random: () => 440 / 441, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, random: () => 440 / 441, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: 10.5, y: 64, z: 10.5 })
   })
 
@@ -221,7 +258,7 @@ describe('host respawn state', () => {
       _tag: 'Block' as const,
       block: blockId(cell.x === -10 && cell.z === -10 && cell.y === 64 ? 'water' : cell.y === 63 ? 'stone' : 'air'),
     })
-    const chunkStore = { getBlock, load, unload, isLoaded: (coord: { cx: number; cz: number }) => Effect.succeed(loaded.has(key(coord))) }
+    const chunkStore = { getBlock, getBlockWithState: getBlock, load, unload, isLoaded: (coord: { cx: number; cz: number }) => Effect.succeed(loaded.has(key(coord))) }
     const context = { ...host.context, getDimension: () => ({ chunkStore }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
     expect(load).toHaveBeenCalledOnce()
@@ -233,7 +270,7 @@ describe('host respawn state', () => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
     const getBlock = () => Effect.succeed({ _tag: 'Block' as const, block: blockId('air') })
-    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual(WORLD_SPAWN)
   })
 
@@ -242,6 +279,7 @@ describe('host respawn state', () => {
     { name: 'a floor one block below the bed', rooms: [{ x: [5, 5], y: [63, 64], z: [8, 8] }], stands: { x: 5.5, y: 63, z: 8.5 } },
     { name: 'a floor two blocks below the bed', rooms: [{ x: [5, 5], y: [62, 64], z: [8, 8] }], stands: { x: 5.5, y: 62, z: 8.5 } },
     { name: 'room only at one corner of the bed', rooms: [{ x: [3, 3], y: [64, 65], z: [7, 7] }], stands: { x: 3.5, y: 64, z: 7.5 } },
+    { name: 'an unsupported cauldron beside the bed', rooms: [{ x: [3, 3], y: [64, 65], z: [8, 8] }, { x: [5, 5], y: [64, 65], z: [8, 8] }], harmful: [[5, 63, 8, 'cauldron']], stands: { x: 3.5, y: 64, z: 8.5 } },
     { name: 'a floor three blocks below the bed', rooms: [{ x: [5, 5], y: [61, 65], z: [8, 8] }], stands: null },
     { name: 'a ceiling one block above the floor', rooms: [{ x: [3, 5], y: [64, 64], z: [7, 9] }], stands: null },
     { name: 'stone on every side', rooms: [], stands: null },

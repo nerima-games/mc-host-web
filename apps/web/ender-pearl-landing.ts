@@ -40,7 +40,7 @@ export const enderPearlFlight = (
   feet: Point,
   direction: Point,
 ): Effect.Effect<Readonly<{ direction: Point; distance: number }>> => Effect.gen(function* () {
-  const boxes = collisionBoxesOf(chunkStore)
+  const boxes = collisionBoxesOf(chunkStore, true)
   const fits = (offset: Point, halfWidth?: number, height?: number): Effect.Effect<boolean> =>
     fitsAt(boxes, { x: feet.x + offset.x, y: feet.y + offset.y, z: feet.z + offset.z }, halfWidth, height)
   const flownBy = (step: number): Point => ({
