@@ -63,6 +63,7 @@ type HostFrameContext = {
   /** Drawn while paused too: a lost connection does not wait for resume. */
   readonly renderNetwork: (nowSecs: number) => void
   readonly isFrozen?: (() => boolean) | undefined
+  readonly freezeTravel?: ((destination: 'overworld' | 'nether' | 'end') => boolean) | undefined
   readonly beginStageTimings: () => void
   readonly timings: Pick<StageTimings, 'timed'>
   readonly renderLoading: (now: MonotonicTimeSecs) => void
@@ -91,6 +92,14 @@ type HostFrameContext = {
   readonly caveAmbienceRemainingSecs: MutableState<number>
   readonly music: HostMusicFrameContext
   readonly musicScene: MutableState<MusicFrameResult['scene'] | null>
+}
+
+export const freezePendingTravel = (
+  overlays: HostFrameContext['h5c']['services']['overlays'],
+  freezeTravel: HostFrameContext['freezeTravel'],
+): boolean => {
+  const arrival = overlays.travel.pending()
+  return arrival !== undefined && !overlays.ending.isOpen() && (freezeTravel?.(arrival.destination) ?? false)
 }
 
 export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<void, unknown> =>
@@ -173,6 +182,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       })),
       presents: () => !context.paused(),
       present: ({ partialTick, simulationTick, timing }) => Effect.gen(function* () {
+        if (freezePendingTravel(context.h5c.services.overlays, context.freezeTravel)) return
         const presentationStages = yield* Effect.exit(context.runFrameStages(timing.deltaSecs))
         if (Exit.isFailure(presentationStages)) {
           context.failBoot('a frame stage defected', presentationStages.cause)
@@ -180,15 +190,15 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
         }
         yield* context.drainChunkRenderFaults()
         const { overlays, streamAround } = context.h5c.services
-        const arrival = overlays.travel.pending()
+        const currentArrival = overlays.travel.pending()
         const streamBudget = {
           minimum: TRAVEL_CHUNKS_PER_FRAME,
           budgetMs: Math.max(0, timing.raw * 250),
           now: () => Number(context.readNow()) * 1000,
         } as const
-        if (arrival !== undefined && !overlays.ending.isOpen()) {
-          const load = streamAround(context.h5a.currentChunkContext(), arrival.x, arrival.z, streamBudget)
-          const { departure } = arrival
+        if (currentArrival !== undefined && !overlays.ending.isOpen()) {
+          const load = streamAround(context.h5a.currentChunkContext(), currentArrival.x, currentArrival.z, streamBudget)
+          const { departure } = currentArrival
           const loaded = departure === undefined
             ? Option.some(yield* load)
             : yield* recoverTravel(load, context.h5a.playerApi.restore(departure.pose, departure.dimension), () => {
@@ -199,7 +209,7 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
               context.h5b.notify('travelFailed')
             })
           if (Option.isSome(loaded)) overlays.travel.progress(loaded.value.done, loaded.value.total)
-        } else if (arrival === undefined && !overlays.ending.isOpen()) {
+        } else if (currentArrival === undefined && !overlays.ending.isOpen()) {
           const { feetPosition } = yield* context.h5a.playerApi.pose
           yield* streamAround(context.h5a.currentChunkContext(), feetPosition.x, feetPosition.z, streamBudget)
         }

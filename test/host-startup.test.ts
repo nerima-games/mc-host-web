@@ -223,14 +223,21 @@ describe('host startup', () => {
     expect(failBoot).toHaveBeenCalledExactlyOnceWith('initial chunk streaming failed', failure)
   })
 
-  it('reports and yields after each of the nine initial columns', async () => {
+  it('reports and yields until all initial columns are resident', async () => {
     const progress: number[] = []
     let loaded = 0
     const yields: number[] = []
-    const stream = () => Effect.sync(() => ({ done: ++loaded, total: 9 }))
+    const stream = () => Effect.sync(() => ({ done: loaded = Math.min(loaded + 4, 9), total: 9 }))
     expect(await streamInitialHostChunks(stream, vi.fn(), (done) => progress.push(done), async () => { yields.push(loaded) })).toBe(true)
-    expect(progress).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
-    expect(yields).toEqual(progress)
+    expect(progress).toEqual([4, 8, 9])
+    expect(yields).toEqual([4, 8])
+  })
+
+  it('fails instead of looping if initial streaming stalls', async () => {
+    const failBoot = vi.fn()
+    const stream = () => Effect.succeed({ done: 4, total: 9 })
+    expect(await streamInitialHostChunks(stream, failBoot, () => {}, async () => {})).toBe(false)
+    expect(failBoot).toHaveBeenCalledOnce()
   })
 
   it('decodes each host dimension before world writes', async () => {
