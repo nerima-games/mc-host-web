@@ -88,7 +88,7 @@ LifecycleFinishHead == /\ adoptedFrom = "head-pending"
                              ELSE /\ UNCHANGED live /\ adoptedFrom' = "failed"
                        /\ UNCHANGED <<checkpoint, journal, follows, locked, deleted, newerWritten,
                                        outcome, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
-LifecycleStartIndexRead == /\ adoptedFrom = "index-start" /\ outcome = "active"
+LifecycleStartIndexRead == /\ adoptedFrom = "index-start"
                            /\ adoptedFrom' = "index-read"
                            /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
                                            outcome, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
@@ -112,6 +112,10 @@ LifecycleFinishIndex == /\ adoptedFrom = "index-pending"
 LifecycleWriteFails == /\ LifecyclePending /\ adoptedFrom' = "failed"
                        /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
                                        outcome, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleOldRemove == /\ adoptedFrom = "done" /\ outcome = "active" /\ locked = "old" /\ journal = "valid"
+                      /\ journal' = "absent"
+                      /\ UNCHANGED <<live, checkpoint, follows, locked, deleted, newerWritten, outcome,
+                                      adoptedFrom, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
 LifecycleHide == /\ outcome = "active" /\ outcome' = "releasing"
                  /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
                                  adoptedFrom, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
@@ -123,11 +127,15 @@ LifecycleAcquireAdopt == /\ locked = "free" /\ attemptJournal = "waiting"
                          /\ locked' = "adopt" /\ attemptJournal' = "holding"
                          /\ UNCHANGED <<live, checkpoint, journal, follows, deleted, newerWritten, outcome,
                                          adoptedFrom, adoptedCheckpoint, attemptLive, attemptCheckpoint>>
-LifecycleAdopt == /\ locked = "adopt" /\ attemptJournal = "holding" /\ ~LifecyclePending
+LifecycleAdopt == /\ locked = "adopt" /\ attemptJournal = "holding" /\ journal = "valid" /\ ~LifecyclePending
                   /\ live' = "journal" /\ checkpoint' = TRUE /\ journal' = "absent"
                   /\ newerWritten' = TRUE /\ attemptJournal' = "adopted"
                   /\ UNCHANGED <<follows, locked, deleted, outcome, adoptedFrom,
                                   adoptedCheckpoint, attemptLive, attemptCheckpoint>>
+LifecycleAdoptNoJournal == /\ locked = "adopt" /\ attemptJournal = "holding" /\ journal = "absent"
+                           /\ attemptJournal' = "adopted"
+                           /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten, outcome,
+                                           adoptedFrom, adoptedCheckpoint, attemptLive, attemptCheckpoint>>
 LifecycleReleaseAdopt == /\ locked = "adopt" /\ attemptJournal = "adopted"
                          /\ locked' = "free" /\ attemptJournal' = "done"
                          /\ UNCHANGED <<live, checkpoint, journal, follows, deleted, newerWritten, outcome,
@@ -144,10 +152,14 @@ LifecycleDeleteUnavailable == /\ locked = "other" /\ attemptJournal \in {"done",
                               /\ adoptedCheckpoint' = TRUE
                               /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
                                               outcome, adoptedFrom, attemptJournal, attemptLive, attemptCheckpoint>>
-LifecycleAdoptUnavailable == /\ locked = "other" /\ attemptJournal = "waiting"
+LifecycleAdoptUnavailable == /\ locked \in {"old", "other"} /\ attemptJournal = "waiting" /\ journal = "valid"
                              /\ attemptJournal' = "skipped"
                              /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
                                              outcome, adoptedFrom, adoptedCheckpoint, attemptLive, attemptCheckpoint>>
+LifecycleNoJournal == /\ attemptJournal = "waiting" /\ journal = "absent"
+                      /\ attemptJournal' = "skipped"
+                      /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
+                                      outcome, adoptedFrom, adoptedCheckpoint, attemptLive, attemptCheckpoint>>
 LifecycleAcquireDelete == /\ locked = "free" /\ attemptJournal \in {"done", "skipped"}
                           /\ live = "journal" /\ ~deleted
                           /\ locked' = "delete"
@@ -157,10 +169,11 @@ LifecycleDelete == /\ locked = "delete" /\ ~deleted /\ ~LifecyclePending
                    /\ deleted' = TRUE /\ live' = "absent" /\ checkpoint' = FALSE /\ journal' = "absent"
                    /\ UNCHANGED <<follows, locked, newerWritten, outcome, adoptedFrom,
                                    adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
-LifecycleNext == LifecycleReadHead \/ LifecycleStartHead \/ LifecycleFinishHead \/ LifecycleStartIndexRead \/ LifecycleReadIndex
-  \/ LifecycleReadIndexForWrite \/ LifecycleStartIndex \/ LifecycleFinishIndex \/ LifecycleWriteFails \/ LifecycleHide \/ LifecycleRelease
-  \/ LifecycleAcquireAdopt \/ LifecycleAdopt \/ LifecycleReleaseAdopt \/ LifecycleOtherOpen
-  \/ LifecycleOtherClose \/ LifecycleDeleteUnavailable \/ LifecycleAdoptUnavailable \/ LifecycleAcquireDelete \/ LifecycleDelete
+LifecycleNext == IF outcome = "releasing" /\ ~LifecyclePending THEN LifecycleRelease
+  ELSE LifecycleReadHead \/ LifecycleStartHead \/ LifecycleFinishHead \/ LifecycleStartIndexRead \/ LifecycleReadIndex
+  \/ LifecycleReadIndexForWrite \/ LifecycleStartIndex \/ LifecycleFinishIndex \/ LifecycleWriteFails \/ LifecycleOldRemove \/ LifecycleHide
+  \/ LifecycleAcquireAdopt \/ LifecycleAdopt \/ LifecycleAdoptNoJournal \/ LifecycleReleaseAdopt \/ LifecycleOtherOpen
+  \/ LifecycleOtherClose \/ LifecycleDeleteUnavailable \/ LifecycleAdoptUnavailable \/ LifecycleNoJournal \/ LifecycleAcquireDelete \/ LifecycleDelete
 LifecycleSpec == LifecycleInit /\ [][LifecycleNext]_vars
 LateReadScenario == adoptedFrom # "head-ready" \/ deleted
 =============================================================================

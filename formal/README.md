@@ -61,16 +61,21 @@ consumed journal. Each must violate its configured invariant.
 adoption guards and must each violate `AdoptionMatches`.
 
 The separate `LifecycleSpec` in `formal/JournalAdoption.tla` starts with a
-valid journal for a new world, with `follows = [null]`. It models separate head
-and world-index reads and batches. A pending batch can succeed or fail; after
+valid journal for a new world, with `follows = [null]`, and an old-page head
+read already in progress. It models separate head and world-index reads and
+batches. A pending batch can succeed or fail; after
 pagehide, the old page cannot start a batch and releases its lock only when the
-pending batch settles. The model checks that deletion leaves neither head nor
-index. It serializes an issued batch before a successor's adoption or deletion,
+pending batch settles. After a pending head batch succeeds, its index read can
+start after pagehide because that read uses `readBatch`. The model checks that
+deletion leaves neither head nor index. It serializes an issued batch before a successor's adoption or deletion,
 as required by the shared IndexedDB transaction scope.
 
 The successor's adoption and deletion acquire the world lock separately.
 Between them another page can acquire the lock; a deletion attempt while it
 is held fails without deleting. The successor's adoption is one atomic step.
+The successor can also skip adoption when the old page still holds the lock,
+or when the old page has already removed the journal. It can delete the listed
+world after the old page releases the lock.
 The model does not cover journal replacement or page destruction.
 
 The `JournalAdoptionLateWrite.cfg` counterexample holds the old page's head read
@@ -81,11 +86,11 @@ observed absent value as its expected value. This is the sequence in
 `test/hd-m1-platform-adoption.test.ts`.
 
 The `JournalAdoptionLateIndex.cfg` counterexample saves the old head and reads
-an absent index as `createWorldRecord`'s expected value before pagehide. The
-successor repairs the index and deletes the world. Without the write guard, the
-old page starts its batch after deletion; the index is absent again, so the
-expected value matches and the index alone returns. In both cases the
-expected-value comparison still applies.
+an absent index as `createWorldRecord`'s expected value. The title skips adoption
+because the old page holds the lock. After pagehide and lock release, the title
+deletes the world. Without the write guard, the old page starts its index batch
+after deletion; the index is still absent, so the expected value matches and
+the index alone returns. In both cases the expected-value comparison applies.
 The first fault configuration restricts exploration to the delayed-head-read
 scenario; the normal configuration has no such restriction.
 
