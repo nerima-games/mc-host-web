@@ -37,6 +37,7 @@ const freezeDuringTravel = async (page: Page, destination: 'overworld' | 'nether
   expect(result).toMatchObject({ _tag: 'Success' })
   await start()
   await expect(page.locator(state('S25', destination))).toBeVisible(WAIT)
+  await expect(page.locator(state('S25', destination))).toContainText(/[1-9]\d*\s*\/\s*[1-9]\d*/, WAIT)
   await freezeScreen(page)
 }
 
