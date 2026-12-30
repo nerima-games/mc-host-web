@@ -1275,6 +1275,34 @@ describe('redstone container runtime', () => {
     },
   )
 
+  it.each(['obsidian', 'nether_portal'] as const)('does not push or pull %s through the host', async (type) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const piston = blockPosition(8, 64, 8)
+      const head = blockPosition(8, 64, 7)
+      const target = blockPosition(8, 64, 6)
+      await Effect.runPromise(harness.world.chunkStore.setBlock(piston, blockIdOf('sticky_piston')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(head, blockIdOf(type)))
+
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'sticky', state: 'retracted', powered: true,
+      })
+      expect(await readWorldBlock(harness.world, head)).toEqual({ _tag: 'Block', block: blockIdOf(type) })
+      expect(await readWorldBlock(harness.world, target)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(harness.batches).toHaveLength(0)
+
+      await Effect.runPromise(harness.world.chunkStore.setBlock(head, blockIdOf('piston_head')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(target, blockIdOf(type)))
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'sticky', state: 'extended', powered: false,
+      })
+      expect(await readWorldBlock(harness.world, head)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(await readWorldBlock(harness.world, target)).toEqual({ _tag: 'Block', block: blockIdOf(type) })
+    } finally {
+      await harness.close()
+    }
+  })
+
   it('leaves an immovable block and retracted piston unchanged when extension is blocked', async () => {
     const harness = await makeRuntimeHarness()
     try {
