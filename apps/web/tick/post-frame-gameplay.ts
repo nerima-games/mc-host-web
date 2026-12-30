@@ -1131,6 +1131,8 @@ export const runTickPostFrameGameplay = (
       currentChunkContext(),
       postFramePose.feetPosition.x,
       postFramePose.feetPosition.z,
+      undefined,
+      1,
     )
   }
   const portalDwell = yield* Ref.get(gameplayState.portalDwell)

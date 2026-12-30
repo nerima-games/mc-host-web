@@ -123,6 +123,7 @@ import { makeFireDispenser } from './redstone-dispense'
 import {
   activeDimensionChunkSync,
   drainChunkRenderFaults,
+  enqueueInitialMeshes,
   makeChunkStreaming,
 } from './chunk-streaming'
 import {
@@ -1091,14 +1092,17 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.5')
   if (!await streamInitialHostChunks(
-    streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z), failBoot,
+    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, { minimum: 4, budgetMs: 8, now: () => performance.now() }),
+    failBoot,
+    (done, total) => reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 + done / total * 0.25 }),
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
   )) return
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('render-preparation-0.75')
 
   const initialMeshContext = currentChunkContext
   const initialMeshChunks = Effect.runSync(initialMeshContext.worldgenChunkStore.loadedCoords)
-  initialMeshContext.enqueueRenderUpdate({ changed: initialMeshChunks, removed: [] })
+  enqueueInitialMeshes(initialMeshChunks, initialMeshContext.enqueueRenderUpdate)
   const initialMeshBatches = Math.ceil(initialMeshChunks.length / MAX_CHUNK_UPDATES_PER_FRAME)
   const initialMeshResult = await prepareInitialMeshes({
     batches: initialMeshBatches,
@@ -2104,11 +2108,13 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
+  let travelFreezeDestination: 'overworld' | 'nether' | 'end' | undefined
   // loadingHold, flushHold and saveHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
   const debugDeps = loadingHold === undefined || flushHold === undefined || saveHold === undefined ? undefined : {
     enabled: true, world, time, loadingHold, flushHold, saveHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
+    armTravelFreeze: (destination: 'overworld' | 'nether' | 'end') => { travelFreezeDestination = destination },
     unfreeze: captureFreeze.unfreeze,
     getSwimmingState: hostSwimming.swimmingState.get,
     setSwimmingState: hostSwimming.swimmingState.set,
@@ -2681,7 +2687,14 @@ const bootGame = async (
       frameBoundary,
       readNow,
       isFrozen: captureFreeze.isFrozen,
+      freezeTravel: (destination) => {
+        if (destination !== travelFreezeDestination) return false
+        travelFreezeDestination = undefined
+        captureFreeze.freeze()
+        return true
+      },
       beginStageTimings: stageTimings.beginFrame,
+      timings: stageTimings,
       renderLoading: () => renderLoading(firstView),
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)
