@@ -793,7 +793,7 @@ const enchantedItemsBySlot = (
   return Object.fromEntries(items.flatMap(([key, item]) => item === undefined ? [] : [[key, item]]))
 }
 
-/** `shield` hands one over, `clear` removes the zombies, and the others put a zombie on that side of the player. */
+/** `shield` hands one over, `equip-shield` equips one, `clear` removes zombies, and the others spawn an attacker. */
 const ShieldSceneSchema = Schema.Literals(['shield', 'equip-shield', 'clear', 'front', 'behind', 'axe'])
 type ShieldScene = typeof ShieldSceneSchema.Type
 
