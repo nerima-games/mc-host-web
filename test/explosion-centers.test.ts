@@ -1,6 +1,5 @@
 import { blockIdOf, EntitySerial, mintEntityId, PositionAxis, position } from '@nerima-games/mc-kernel'
-import { emptyPlayerStorage, witherSkullProjectile } from '@nerima-games/mc-sim'
-import type { InventoryServiceApi } from '@nerima-games/mc-sim'
+import { emptyPlayerStorage, witherSkullProjectile, type InventoryServiceApi } from '@nerima-games/mc-sim'
 import { advanceWitherRuntime, initialWitherRuntimeState } from '@nerima-games/mc-server/shared'
 import { Effect, Option, Result } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
