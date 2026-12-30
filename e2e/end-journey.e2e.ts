@@ -252,8 +252,10 @@ test('completes and persists a survival End journey without progression-state se
   }
   await grantPointerLock(page)
 
+  expect(itemCount(await snapshot(page), 'ender_pearl')).toBe(0)
   await collectMobDrop(page, canvas, 'enderman', 'ender_pearl', EYES_REQUIRED)
   const rodsRequired = Math.ceil(EYES_REQUIRED / 2)
+  expect(itemCount(await snapshot(page), 'blaze_rod')).toBe(0)
   await collectMobDrop(page, canvas, 'blaze', 'blaze_rod', rodsRequired)
 
   await callQa(page, 'gameplay.enterCraftingRefuge')
