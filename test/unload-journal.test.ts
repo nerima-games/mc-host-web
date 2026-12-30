@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context, Effect, Option, Result } from 'effect'
-import { makeInMemoryStorage, SaveFormatVersion, SaveKey, StorageError, StoragePort } from '@nerima-games/mc-save'
-import { EnchantmentLevel, itemStack, StackCount } from '@nerima-games/mc-kernel'
+import { loadWorldIndexEntry, makeInMemoryStorage, SaveFormatVersion, SaveKey, StorageError, StoragePort, worldIndexKey } from '@nerima-games/mc-save'
+import { EnchantmentLevel, itemStack, StackCount, WorldId } from '@nerima-games/mc-kernel'
 
 import { createHostSavedWorlds } from '../apps/web/entrypoints/host-saved-worlds'
 import { withEnchantments } from '../apps/web/enchanted-item-state'
@@ -81,7 +81,12 @@ describe('unload journal', () => {
   it('retains the journal when the index write fails and repairs it on the next adoption', async () => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
-    const failed = { ...storage, put: () => Effect.fail(new StorageError({ operation: 'put', cause: 'index failed' })) }
+    const indexKey = Result.getOrThrow(worldIndexKey(WorldId('world')))
+    const failed = { ...storage, commitBatch: (mutations: Parameters<typeof storage.commitBatch>[0]) =>
+      mutations.some(({ key }) => key === indexKey)
+        ? Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'index failed' }))
+        : storage.commitBatch(mutations),
+    }
     writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
     const result = await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true)
       .pipe(Effect.provideService(StoragePort, failed), Effect.result))
@@ -89,6 +94,7 @@ describe('unload journal', () => {
     expect(local.length).toBe(1)
     await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
     expect(local.length).toBe(0)
+    expect(Option.isSome(await Effect.runPromise(loadWorldIndexEntry(WorldId('world')).pipe(Effect.provideService(StoragePort, storage))))).toBe(true)
   })
 
   it('does not apply a retained new-world journal a second time without a lock', async () => {

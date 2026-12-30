@@ -1,5 +1,5 @@
-import { Context, Effect, Fiber, Option } from 'effect'
-import { makeInMemoryStorage, SaveKey, StorageError, StoragePort, loadWorldIndexEntry } from '@nerima-games/mc-save'
+import { Context, Effect, Fiber, Option, Result } from 'effect'
+import { makeInMemoryStorage, SaveKey, StorageError, StoragePort, loadWorldIndexEntry, worldIndexKey } from '@nerima-games/mc-save'
 import { WorldId } from '@nerima-games/mc-kernel'
 import { describe, expect, it } from 'vitest'
 
@@ -65,7 +65,7 @@ describe('journal adoption interrupted by pagehide', () => {
     expect(Option.isNone(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
   })
 
-  it.each(['commitBatch', 'put'] as const)('holds the lock until an in-flight %s settles', async (method) => {
+  it.each(['commitBatch', 'put', 'remove'] as const)('holds the lock until an in-flight %s settles', async (method) => {
     for (const failure of [false, true]) {
       const storage = Effect.runSync(makeInMemoryStorage)
       const sealed = Effect.runSync(sealSessionJournal({
@@ -80,7 +80,7 @@ describe('journal adoption interrupted by pagehide', () => {
       const wait = Effect.promise(() => { notify(); return blocked }).pipe(Effect.andThen(
         failure ? Effect.fail(new StorageError({ operation: method, cause: 'failed' })) : Effect.void,
       ))
-      const delayed = { ...storage, commitBatch: () => wait, put: () => wait }
+      const delayed = { ...storage, commitBatch: () => wait, put: () => wait, remove: () => wait }
       let releases = 0
       const page = new EventTarget()
       const visit = createHostWorldVisit({
@@ -88,7 +88,9 @@ describe('journal adoption interrupted by pagehide', () => {
         sessionId: 'world', releaseWorld: () => { releases += 1 },
       })
       const guarded = visit.adoptionStorage(delayed)
-      const running = Effect.runPromise(method === 'commitBatch' ? guarded.commitBatch([]) : guarded.put(SaveKey('key'), sealed.head))
+      const write = method === 'commitBatch' ? guarded.commitBatch([])
+        : method === 'put' ? guarded.put(SaveKey('key'), sealed.head) : guarded.remove(SaveKey('key'))
+      const running = Effect.runPromise(write)
         .then(() => false, () => true)
       await entered
       page.dispatchEvent(new Event('pagehide'))
@@ -121,5 +123,76 @@ describe('journal adoption interrupted by pagehide', () => {
     resume()
     await interrupted
     expect(releases).toBe(1)
+  })
+
+  it('releases and blocks later writes when the pagehide callback throws', async () => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    let hide = (): void => {}
+    let releases = 0
+    const visit = createHostWorldVisit({
+      window: {
+        addEventListener: ((type: string, listener: EventListener) => {
+          if (type === 'pagehide') hide = () => listener(new Event('pagehide'))
+        }) as Window['addEventListener'],
+        location: { reload: () => {} } as Location,
+      },
+      sessionId: 'world', releaseWorld: () => { releases += 1 },
+    })
+    visit.beforeRelease(() => { throw new Error('callback failed') })
+    expect(hide).toThrow('callback failed')
+    expect(visit.superseded()).toBe(true)
+    expect(releases).toBe(1)
+    expect(Result.isFailure(await Effect.runPromise(visit.adoptionStorage(storage).commitBatch([]).pipe(Effect.result)))).toBe(true)
+  })
+
+  it.each([
+    ['head', false], ['head', true], ['index', false], ['index', true],
+  ] as const)('holds the lock while the %s batch settles (failure: %s)', async (target, failure) => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    const direct = Context.make(StoragePort, storage)
+    const values = new Map<string, string>()
+    const local = {
+      get length() { return values.size }, key: (i: number) => [...values.keys()][i] ?? null,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value) },
+      removeItem: (key: string) => { values.delete(key) }, clear: () => values.clear(),
+    } satisfies Storage
+    const sealed = Effect.runSync(sealSessionJournal({
+      sessionId: 'world', revision: 'journal',
+      metadata: { name: 'World', mode: 'survival', difficulty: 'normal' },
+      state: sessionState(2), chunks: [],
+    }))
+    writeUnloadJournal(() => local, 'world', { version: 1, revision: 'journal', follows: [null], ...sealed })
+    const indexKey = Result.getOrThrow(worldIndexKey(WorldId('world')))
+    let resume = () => {}
+    const blocked = new Promise<void>((resolve) => { resume = resolve })
+    let notify = () => {}
+    const entered = new Promise<void>((resolve) => { notify = resolve })
+    const delayed = { ...storage, commitBatch: (mutations: Parameters<typeof storage.commitBatch>[0]) => {
+      const isIndex = mutations.some(({ key }) => key === indexKey)
+      if (isIndex !== (target === 'index')) return storage.commitBatch(mutations)
+      return Effect.promise(() => { notify(); return blocked }).pipe(Effect.andThen(
+        failure ? Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'write failed' })) : storage.commitBatch(mutations),
+      ))
+    } }
+    let held = true
+    const page = new EventTarget()
+    const visit = createHostWorldVisit({
+      window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as Location },
+      sessionId: 'world', releaseWorld: () => { held = false },
+    })
+    const adoption = Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => held && !visit.superseded())
+      .pipe(Effect.provideService(StoragePort, visit.adoptionStorage(delayed)))).then(() => false, () => true)
+    await entered
+    page.dispatchEvent(new Event('pagehide'))
+    expect(held).toBe(true)
+    resume()
+    expect(await adoption).toBe(failure)
+    expect(held).toBe(false)
+    expect(local.length).toBe(1)
+    await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => local, 'world', () => true), direct))
+    await createHostSavedWorlds(direct, () => local).remove('world')
+    expect(Option.isNone(await Effect.runPromise(Effect.provide(openSession('world'), direct)))).toBe(true)
+    expect(Option.isNone(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
   })
 })
