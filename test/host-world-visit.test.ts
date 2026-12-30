@@ -27,6 +27,62 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
 }
 
 describe('host world visit', () => {
+  it('offers the journal on pagehide while disposal waits for a save', async () => {
+    const { visit, emit, releaseWorld } = makeVisit([])
+    let finish = (): void => {}
+    const saving = new Promise<void>((resolve) => { finish = resolve })
+    const journal = vi.fn()
+    visit.beforeRelease(journal)
+    visit.drainWith(() => saving)
+    const closing = visit.dispose()
+    emit('pagehide', true)
+    emit('pagehide', true)
+    expect(journal).toHaveBeenCalledOnce()
+    expect(visit.superseded()).toBe(true)
+    expect(releaseWorld).not.toHaveBeenCalled()
+    finish()
+    await closing
+    expect(releaseWorld).toHaveBeenCalledOnce()
+  })
+
+  it('rejects new adoption writes during disposal without invalidating the save', async () => {
+    let resume = (): void => {}
+    const saving = new Promise<void>((resolve) => { resume = resolve })
+    const port = Effect.runSync(makeInMemoryStorage)
+    const { visit, releaseWorld } = makeVisit([], port)
+    visit.drainWith(() => saving)
+    const closing = visit.dispose()
+    expect(visit.superseded()).toBe(false)
+    await expect(Effect.runPromise(visit.adoptionStorage(port).commitBatch([]))).rejects.toThrow()
+    expect(releaseWorld).not.toHaveBeenCalled()
+    resume()
+    await closing
+    expect(releaseWorld).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a world record queued by an accepted save during disposal', async () => {
+    let finishSave = (): void => {}
+    let finishRecord = (): void => {}
+    let recordStarted = (): void => {}
+    const saving = new Promise<void>((resolve) => { finishSave = resolve })
+    const record = new Promise<void>((resolve) => { finishRecord = resolve })
+    const started = new Promise<void>((resolve) => { recordStarted = resolve })
+    const port = Effect.runSync(makeInMemoryStorage)
+    const delayed: StorageService = {
+      ...port,
+      commitBatch: (mutations) => Effect.promise(() => { recordStarted(); return record }).pipe(Effect.andThen(port.commitBatch(mutations))),
+    }
+    const { visit, storage, releaseWorld } = makeVisit([1_000], delayed)
+    visit.create({ metadata: () => metadata, storage })
+    visit.drainWith(async () => { await saving; visit.saved() })
+    const closing = visit.dispose()
+    finishSave()
+    await started
+    expect(releaseWorld).not.toHaveBeenCalled()
+    finishRecord()
+    await closing
+    expect(releaseWorld).toHaveBeenCalledOnce()
+  })
   it('reloads a persisted page while disposal awaits lock confirmation', async () => {
     const { visit, emit, releaseWorld, reload } = makeVisit([])
     let confirm = (): void => {}

@@ -46,13 +46,15 @@ export const createHostWorldVisit = (context: {
   let pendingDrained: Promise<void> = Promise.resolve()
   let resolvePending = (): void => {}
   let closing: Promise<void> | undefined
+  let ending = false
   let preservePageShow = false
   let disposing = false
   let recordPending = 0
+  let indexClosing = false
   let writes = Promise.resolve()
   const protectWrite = (write: () => Effect.Effect<void, StorageError>): Effect.Effect<void, StorageError> =>
     Effect.uninterruptible(Effect.suspend(() => {
-      if (superseded) return Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'the page gave the world up to other tabs' }))
+      if (superseded || ending) return Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'the page gave the world up to other tabs' }))
       if (pending === 0) pendingDrained = new Promise((resolve) => { resolvePending = resolve })
       pending += 1
       return Effect.suspend(write).pipe(Effect.ensuring(Effect.sync(() => {
@@ -62,14 +64,20 @@ export const createHostWorldVisit = (context: {
     }))
   const close = (): Promise<void> => {
     if (closing !== undefined) return closing
-    superseded = true
+    ending = true
     try {
       const save = drainSave?.()
-      const waits = [save, recordPending === 0 ? undefined : writes, pending === 0 ? undefined : pendingDrained]
-        .filter((wait): wait is Promise<void> => wait !== undefined)
-      closing = waits.length === 0
-        ? Promise.resolve(context.releaseWorld())
-        : Promise.all(waits).then(() => context.releaseWorld())
+      const release = (): Promise<void> => {
+        superseded = true
+        return context.releaseWorld()
+      }
+      const finish = (): Promise<void> => {
+        indexClosing = true
+        const waits = [recordPending === 0 ? undefined : writes, pending === 0 ? undefined : pendingDrained]
+          .filter((wait): wait is Promise<void> => wait !== undefined)
+        return waits.length === 0 ? release() : Promise.all(waits).then(release)
+      }
+      closing = save === undefined ? finish() : save.then(finish)
     } catch (error: unknown) {
       closing = Promise.reject(error)
     }
@@ -79,6 +87,7 @@ export const createHostWorldVisit = (context: {
     if (superseded) { if (event.persisted) preservePageShow = true; return }
     preservePageShow = event.persisted
     try { beforeRelease?.() } finally {
+      superseded = true
       void close().catch((error: unknown) => console.error('[mc-compose] the world could not be released', error))
     }
   }
@@ -94,7 +103,7 @@ export const createHostWorldVisit = (context: {
   let unrecorded: NewWorld | undefined
   // One index update is a read and a write, so updates of the same row must not overlap.
   const enqueue = (write: () => Promise<void>): Promise<void> => {
-    if (superseded) return writes
+    if (superseded || indexClosing) return writes
     recordPending += 1
     writes = writes.then(write)
       .catch((error: unknown) => console.error('[mc-compose] the world record could not be written', error))
@@ -116,9 +125,9 @@ export const createHostWorldVisit = (context: {
     unrecorded = undefined
   })
   return {
-    create: (world) => { if (!superseded) unrecorded = world },
+    create: (world) => { if (!superseded && !indexClosing) unrecorded = world },
     begin: ({ metadata, savedBefore, storage }) => {
-      if (superseded) return
+      if (superseded || indexClosing) return
       const openedAt = now()
       unrecorded = undefined
       visit = { since: openedAt, storage }
@@ -149,7 +158,7 @@ export const createHostWorldVisit = (context: {
     },
     adoptionStorage: (storage) => ({
       ...storage,
-      get: (key) => Effect.suspend(() => superseded
+      get: (key) => Effect.suspend(() => superseded || ending
         ? Effect.fail(new StorageError({ operation: 'get', cause: 'the page gave the world up to other tabs' }))
         : storage.get(key)),
       commitBatch: (mutations) => protectWrite(() => storage.commitBatch(mutations)),

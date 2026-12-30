@@ -100,6 +100,46 @@ const playOn = (storage: Context.Context<StoragePort>) => Effect.runPromise(Effe
 const remove = (storage: Context.Context<StoragePort>) => Effect.runPromise(Effect.provide(deleteSession('world'), storage))
 
 describe('a save that resumes after the world was given up', () => {
+  it('commits an accepted save while disposal waits without pagehide', async () => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    const direct = Context.make(StoragePort, storage)
+    await Effect.runPromise(Effect.provide(saveSession({ sessionId: 'world', revision: 'base', metadata, state: sessionState(1), chunks: [] }), direct))
+    let resume = (): void => {}
+    const blocked = new Promise<void>((resolve) => { resume = resolve })
+    let notify = (): void => {}
+    const started = new Promise<void>((resolve) => { notify = resolve })
+    const page = new EventTarget()
+    const releaseWorld = vi.fn(async () => {})
+    const visit = createHostWorldVisit({
+      window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as unknown as Location },
+      sessionId: 'world', releaseWorld,
+    })
+    const state = createHostSaveState()
+    const save = createHostSessionSave({
+      archive: createChunkArchive(), onFailure: vi.fn(), dimensionContexts: () => [],
+      currentGeneration: state.dirtyGeneration.get, savedGeneration: state.savedGeneration,
+      frameBoundary: createHostFrameBoundary().frameBoundary, snapshot: () => journalSnapshot(sessionState(2), 2),
+      sessionId: 'world', sessionMetadata: () => metadata,
+      storageContext: Context.make(StoragePort, {
+        ...storage, get: (key) => Effect.promise(() => { notify(); return blocked }).pipe(Effect.andThen(storage.get(key))),
+      }),
+      runStorage: Effect.runPromise, baseRevision: 'base', loadedSession: true,
+      journalStorage: () => ({} as Storage), journalPersistent: false, worldLockHeld: () => true,
+      journalEnabled: () => true, finishFrame: () => {}, quit: { progress: () => {}, saving: () => false },
+      superseded: visit.superseded,
+    })
+    visit.drainWith(save.quiesce)
+    const saving = save.requestSave()
+    await started
+    const closing = visit.dispose()
+    expect(visit.superseded()).toBe(false)
+    expect(releaseWorld).not.toHaveBeenCalled()
+    resume()
+    await saving
+    await closing
+    expect(Option.getOrThrow(await Effect.runPromise(Effect.provide(openSession('world'), direct))).head.state.seed).toBe(2)
+    expect(releaseWorld).toHaveBeenCalledOnce()
+  })
   it('keeps what the next page saved', async () => {
     expect(await leave(playOn)).toEqual(Option.some({ revision: 'newer', seed: 3 }))
   })
