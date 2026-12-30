@@ -176,12 +176,13 @@ const bedInStone = async (rooms: ReadonlyArray<Room>, harmful: ReadonlyArray<rea
 }
 
 describe('host respawn state', () => {
-  it('chooses a dry surface within the world spawn square for both return paths', () => {
+  it.each(['stone', 'oak_stairs'] as const)('chooses a dry %s surface within the world spawn square for both return paths', (floor) => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
     const getBlock = (cell: Cell) => Effect.succeed({
       _tag: 'Block' as const,
-      block: blockId(cell.y === 63 ? 'stone' : 'air'),
+      block: blockId(cell.y === 63 ? floor : 'air'),
+      state: cell.y === 63 && floor === 'oak_stairs' ? { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: false } : {},
     })
     const context = { ...host.context, random: () => 0, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -9.5 })
@@ -221,7 +222,7 @@ describe('host respawn state', () => {
       _tag: 'Block' as const,
       block: blockId(cell.x === -10 && cell.z === -10 && cell.y === 64 ? 'water' : cell.y === 63 ? 'stone' : 'air'),
     })
-    const chunkStore = { getBlock, load, unload, isLoaded: (coord: { cx: number; cz: number }) => Effect.succeed(loaded.has(key(coord))) }
+    const chunkStore = { getBlock, getBlockWithState: getBlock, load, unload, isLoaded: (coord: { cx: number; cz: number }) => Effect.succeed(loaded.has(key(coord))) }
     const context = { ...host.context, getDimension: () => ({ chunkStore }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
     expect(load).toHaveBeenCalledOnce()

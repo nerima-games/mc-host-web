@@ -151,6 +151,7 @@ export type H5bPostFrameContext = {
     | import('@nerima-games/mc-worldgen').ChunkStoreError
     | import('@nerima-games/mc-kernel').WorldWriteInvalidBatch
     | import('../structure-markers').StructureChunkLoadFailure
+    | Result.Result.Failure<ReturnType<typeof import('@nerima-games/mc-physics').blockShapesAt>>
   >
   readonly applyEndPortalTravels: () => Effect.Effect<void, import('../player-ui-runtime').EndArrivalFailure>
   readonly applyPlayerDamage: (

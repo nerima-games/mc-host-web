@@ -106,10 +106,10 @@ const standingPlaceAtBed = (
   if (yield* isSafePlace(chunkStore, boxes, above)) return above
   for (const [dx, dz] of CELLS_AROUND) {
     const [x, z] = [bed.x + dx, bed.z + dz]
-    if ((yield* boxes.read(x, bed.y, z)) !== null) continue
+    if ((yield* boxes.read(x, bed.y, z)).length > 0) continue
     for (let y: number = bed.y; y >= bed.y - DEEPEST_STEP_BESIDE_BED; y -= 1) {
       const beside = centreOfCell({ x, y, z })
-      if ((yield* boxes.read(x, y - 1, z)) !== null && (yield* isSafePlace(chunkStore, boxes, beside))) return beside
+      if ((yield* boxes.read(x, y - 1, z)).length > 0 && (yield* isSafePlace(chunkStore, boxes, beside))) return beside
     }
   }
   return undefined
@@ -149,7 +149,7 @@ const worldSpawnPlace = (context: RespawnPlaceContext): Position => {
     for (const [dx, dz] of [[0, 0], ...CELLS_AROUND] as const) {
       const [x, z] = [Math.floor(spawn.x) + dx, Math.floor(spawn.z) + dz]
       const floorY = yield* nearestFloor((y) => Effect.gen(function* () {
-        return (yield* boxes.read(x, y, z)) !== null
+        return (yield* boxes.read(x, y, z)).length > 0
           && (yield* isSafePlace(chunkStore, boxes, centreOfCell({ x, y: y + 1, z })))
       }), Math.floor(spawn.y), CHUNK_HEIGHT)
       if (floorY !== undefined) return centreOfCell({ x, y: floorY + 1, z })
@@ -193,7 +193,7 @@ const scatteredWorldSpawn = (context: RespawnPlaceContext): Position => {
         if (type === 'water' || type === 'lava') break
         if (type === 'air') continue
         const floor = yield* boxes.read(x, y, z)
-        if (floor === null || floor.maxY < 1) continue
+        if (!floor.some((box) => box.maxY >= y + 1)) continue
         const feet = centreOfCell({ x, y: y + 1, z })
         if (yield* isSafePlace(chunkStore, boxes, feet)) return feet
         break
