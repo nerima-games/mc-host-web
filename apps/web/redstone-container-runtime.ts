@@ -785,6 +785,8 @@ export const makeRedstoneContainerRuntime = (
             || id === blockIdOf('furnace')
             || id === blockIdOf('smoker')
             || id === blockIdOf('blast_furnace')
+            || id === blockIdOf('lever')
+            || id === blockIdOf('powered_rail')
             || containerKindForStorageBlock(Result.getOrThrow(blockTypeOfId(id))) !== undefined)
         },
       },

@@ -45,14 +45,15 @@ describe('explosion centers', () => {
     const id = mintEntityId(EntitySerial(1))
     const harness = createPlayerUiRuntimeHarness({
       readBlockAt: (cell) => Effect.succeed({ _tag: 'Block', block: key(cell) === '101,64,100' ? STONE : AIR }),
-      getEntitiesForExplosion: () => [{ id, feetPosition: position(PositionAxis(99.5), PositionAxis(63.6), PositionAxis(100.5)) }],
+      getEntitiesForExplosion: () => [{ id, feetPosition: position(PositionAxis(100.65), PositionAxis(63.6), PositionAxis(100.5)) }],
     })
     const result = harness.runtime.applyWorldExplosion(
-      { x: 101.1, y: 64.5, z: 100.5 }, 1, 1, blue, { x: 100.5, y: 64.5, z: 100.5 },
+      { x: 100.999999, y: 64.5, z: 100.5 }, 1, 1, blue, { x: 100.5, y: 64.5, z: 100.5 },
     )
     expect(Result.isSuccess(result)).toBe(true)
     const effects = vi.mocked(harness.context.resolveExplosionEffects).mock.calls[0]?.[0]
     expect(effects?.find((effect) => effect.id === id)?.damage ?? 0).toBeGreaterThan(0)
+    expect(effects?.find((effect) => effect.id === id)?.damage).toBeCloseTo(4.75376, 4)
   })
 
   it('uses the incoming cell to destroy dirt while the hit stone remains', () => {
