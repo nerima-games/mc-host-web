@@ -65,4 +65,39 @@ NoUnlockedRemoval == ~locked => journal # "absent"
 AdoptionMatches == adoptedFrom # "none" =>
   /\ adoptedFrom \in follows
   /\ (adoptedFrom = "absent" => ~adoptedCheckpoint)
+
+LifecycleInit == /\ live = "base" /\ checkpoint = FALSE /\ journal = "valid"
+                 /\ follows = {"base"} /\ locked = TRUE /\ deleted = FALSE
+                 /\ newerWritten = FALSE /\ outcome = "active" /\ adoptedFrom = "idle"
+                 /\ adoptedCheckpoint = FALSE /\ attemptJournal = "none"
+                 /\ attemptLive = "none" /\ attemptCheckpoint = FALSE
+LifecycleStart == /\ adoptedFrom = "idle" /\ (outcome = "active" \/ Defect = "late-write")
+                  /\ adoptedFrom' = "issued"
+                  /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
+                                  outcome, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleHide == /\ outcome = "active" /\ outcome' = "releasing"
+                 /\ UNCHANGED <<live, checkpoint, journal, follows, locked, deleted, newerWritten,
+                                 adoptedFrom, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleRelease == /\ outcome = "releasing" /\ (adoptedFrom # "issued" \/ Defect = "early-release")
+                    /\ outcome' = "released" /\ locked' = FALSE
+                    /\ UNCHANGED <<live, checkpoint, journal, follows, deleted, newerWritten,
+                                    adoptedFrom, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleAcquire == /\ outcome = "released" /\ ~locked /\ ~newerWritten
+                    /\ locked' = TRUE /\ newerWritten' = TRUE
+                    /\ UNCHANGED <<live, checkpoint, journal, follows, deleted, outcome, adoptedFrom,
+                                    adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleAdopt == /\ newerWritten /\ locked /\ ~deleted /\ journal = "valid"
+                  /\ live' = "journal" /\ journal' = "absent"
+                  /\ UNCHANGED <<checkpoint, follows, locked, deleted, newerWritten, outcome, adoptedFrom,
+                                  adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleDelete == /\ newerWritten /\ locked /\ ~deleted
+                   /\ deleted' = TRUE /\ live' = "absent" /\ journal' = "absent"
+                   /\ UNCHANGED <<checkpoint, follows, locked, newerWritten, outcome, adoptedFrom,
+                                   adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleFinish == /\ adoptedFrom = "issued" /\ adoptedFrom' = "done"
+                   /\ live' \in {live, "journal"}
+                   /\ UNCHANGED <<checkpoint, journal, follows, locked, deleted, newerWritten,
+                                   outcome, adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
+LifecycleNext == LifecycleStart \/ LifecycleHide \/ LifecycleRelease \/ LifecycleAcquire \/ LifecycleAdopt \/ LifecycleDelete \/ LifecycleFinish
+LifecycleSpec == LifecycleInit /\ [][LifecycleNext]_vars
 =============================================================================
