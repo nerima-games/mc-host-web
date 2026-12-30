@@ -29,7 +29,12 @@ const freezeOn = async (page: Page, selector: string): Promise<void> => {
 }
 
 const freezeDuringTravel = async (page: Page, destination: 'overworld' | 'nether' | 'end', start: () => Promise<unknown>): Promise<void> => {
-  await callQa(page, 'screens.debug.freezeTravel', destination)
+  const result = await page.evaluate(async (to) => {
+    const qa = window.__NERIMA_GAMES_QA__
+    if (qa === undefined) throw new Error('missing QA transport')
+    return qa.dispatch('screens.debug', 'freezeTravel', to)
+  }, destination)
+  expect(result).toMatchObject({ _tag: 'Success' })
   await start()
   await expect(page.locator(state('S25', destination))).toBeVisible(WAIT)
   await freezeScreen(page)
