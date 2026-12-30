@@ -202,6 +202,7 @@ describe('journal adoption interrupted by pagehide', () => {
     expect(Option.isSome(await Effect.runPromise(Effect.provide(openSession('world'), direct)))).toBe(true)
     expect(Option.isSome(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
     await createHostSavedWorlds(direct, () => local).remove('world')
+    await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => local, 'world', () => true), direct))
     expect(Option.isNone(await Effect.runPromise(Effect.provide(openSession('world'), direct)))).toBe(true)
     expect(Option.isNone(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
   })
