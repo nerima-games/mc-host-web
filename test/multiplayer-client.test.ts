@@ -1095,6 +1095,13 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('2')
   })
 
+  it('continues applying local updates after a remote effect with a large revision', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    harness.deliver(poisonDelta(PlayerId.make('remote-player'), Number.MAX_SAFE_INTEGER))
+    harness.deliver(poisonDelta(harness.localPlayer, 2))
+    expect(statusEffects(harness).effects).toMatchObject([{ type: 'poison', amplifier: 0, remainingSecs: 30 }])
+  })
+
   it('restores protection effects and absorption health from the server', async () => {
     const harness = await makeMultiplayerClientHarness()
     const effects = ['absorption', 'resistance', 'fire_resistance'] as const
