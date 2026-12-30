@@ -98,3 +98,11 @@ jobs:
             if [[ "$BROKEN" != 'true' ]]; then exit 1; fi
             if ! grep -F "$EXPECTED" probe.log; then echo 'failed before the expected assertion' >&2; exit 1; fi
           fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: h4x-${{ matrix.case }}-${{ matrix.broken }}
+          path: |
+            probe.log
+            test-results/
+          if-no-files-found: warn
