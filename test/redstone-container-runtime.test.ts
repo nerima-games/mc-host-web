@@ -1446,7 +1446,7 @@ describe('redstone container runtime', () => {
     }
   })
 
-  it.each(['obsidian', 'nether_portal'] as const)('does not push or pull %s through the host', async (type) => {
+  it.each(['obsidian', 'nether_portal', 'furnace', 'smoker', 'blast_furnace', 'brewing_stand'] as const)('does not push or pull %s through the host', async (type) => {
     const harness = await makeRuntimeHarness()
     try {
       const piston = blockPosition(8, 64, 8)
