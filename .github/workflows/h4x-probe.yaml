@@ -19,7 +19,7 @@ jobs:
           - case: pickup
             broken: false
             spec: catalog/exec/s03a.catalog.ts
-            title: 't2/G-02 held and reloaded: cobblestone'
+            title: 't2/G-02 held and reloaded: (cobblestone|diamond_sword|water_bucket)'
             expected: 'cobblestone enters the empty inventory'
           - case: pickup
             broken: true
