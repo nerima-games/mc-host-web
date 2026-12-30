@@ -782,6 +782,9 @@ export const makeRedstoneContainerRuntime = (
           const id = BlockId(Number(block))
           return Result.map(capabilityOfBlockId(id, 'pistonImmovable'), (immovable) => immovable
             || id === blockIdOf('brewing_stand')
+            || id === blockIdOf('furnace')
+            || id === blockIdOf('smoker')
+            || id === blockIdOf('blast_furnace')
             || containerKindForStorageBlock(Result.getOrThrow(blockTypeOfId(id))) !== undefined)
         },
       },
