@@ -148,6 +148,7 @@ import {
 } from './slot-moves'
 import { createSlotCommandSteps, type SlotCommandStep, type SlotCommandSteps } from './slot-command-steps'
 import { returnWorkstationItems } from './workstation-items'
+import { craftInputs, craftingGrid } from './crafting-inputs'
 import { clickWorkstationSlot } from './workstation-clicks'
 import { anvilOutput, planWorkstationAnvil } from './workstation-anvil'
 import { enchantedItemOf, enchantmentsOf, projectEnchantedItem, sameEnchantments, withEnchantments } from './enchanted-item-state'
@@ -561,6 +562,7 @@ export const createPlayerUiRuntime = (
   let carriedCustomName: string | undefined
   let overflow: ReadonlyArray<HeldItem> = []
   let workstationInputs: [HeldItem | undefined, HeldItem | undefined] = [undefined, undefined]
+  let craftingInputs: Array<HeldItem | undefined> = Array.from({ length: 4 }, () => undefined)
   let displayedBookshelves: number | undefined
   const setWorkstationInput = (index: 0 | 1, item: HeldItem | undefined, syncName = true): void => {
     workstationInputs[index] = item
@@ -581,6 +583,7 @@ export const createPlayerUiRuntime = (
     onInventoryChanged: () => context.markSessionDirty(),
     onInventoryReset: () => {
       carriedCustomName = undefined
+      craftingInputs = Array.from({ length: 4 }, () => undefined)
     },
     onInventoryTransition: ({ slotIndex, slotBefore, carriedBefore, result }) => {
       const slotKey = String(slotIndex)
@@ -609,8 +612,7 @@ export const createPlayerUiRuntime = (
 
   const snapshotWorkstationItems = (): SessionState['workstationItems'] => {
     const carried = inventoryInteraction.state().inventoryCarried
-    const stationOpen = context.inventoryOpen.get() && (context.getInventoryMode() === 'anvil' || context.getInventoryMode() === 'enchanting')
-    const items = [...workstationInputs, ...overflow, ...(stationOpen && carried !== undefined ? [{ stack: carried, name: carriedCustomName }] : [])]
+    const items = [...workstationInputs, ...craftingInputs, ...overflow, ...(carried !== undefined ? [{ stack: carried, name: carriedCustomName }] : [])]
       .filter((item): item is HeldItem => item !== undefined)
     return items.length === 0 ? undefined : items.map(({ stack, name }) => ({
       stack: { ...stack, durability: stack.durability ?? null }, name: name ?? null,
@@ -1353,8 +1355,9 @@ export const createPlayerUiRuntime = (
     )
     return intent?._tag === 'SlotClicked' ? intent.target : undefined
   }
+  const playerStorage = (): PlayerStorage => Effect.runSync(context.inventoryStorageSnapshot)
   const storedContentAt = (location: StorageLocation): SlotContent =>
-    contentAt(Effect.runSync(context.inventoryStorageSnapshot), context.customNames, location)
+    contentAt(playerStorage(), context.customNames, location)
   const inventoryContentAt = (slotIndex: number): SlotContent => storedContentAt({ _tag: 'Inventory', slotIndex })
   const setCustomName = (key: string, name: string | undefined): void => {
     if (name === undefined) context.customNames.delete(key)
@@ -2346,6 +2349,20 @@ export const createPlayerUiRuntime = (
     overflow = []
     return taken
   }
+  const previewCrafting = (): void => { Effect.runSync(inventoryInteraction.preview()) }
+  const clickCraftingInput = (index: number, button: 'left' | 'right'): void => {
+    if (index < 0 || index >= craftingInputs.length) return
+    const carried = inventoryInteraction.state().inventoryCarried
+    const hand = carried === undefined ? undefined : { stack: carried, name: carriedCustomName }
+    const next = clickSlot({ _tag: 'Inventory', slotIndex: index }, craftingInputs[index], hand, button)
+    if (next === undefined) return
+    craftingInputs[index] = next.slot
+    carriedCustomName = next.hand?.name
+    inventoryInteraction.holdInventoryStack(next.hand?.stack)
+    inventoryInteraction.setCraftingState(craftingGrid(inventoryInteraction.state().grid, craftingInputs))
+    previewCrafting()
+    context.markSessionDirty()
+  }
   const dispatchInventoryAction = (action: InventoryAction): void => {
     if (action.kind === 'drag') {
       if (action.source.kind === 'slot' && action.target.kind === 'equipment-slot') {
@@ -2363,25 +2380,20 @@ export const createPlayerUiRuntime = (
       if (action.source.kind === 'slot' && action.target.kind === 'slot') {
         const sourceSlot = inventorySlotOf(action.source)
         const targetSlot = inventorySlotOf(action.target)
+        if (!context.getMultiplayer() && (action.source.region === 'crafting-grid' || action.target.region === 'crafting-grid')) {
+          if (inventoryInteraction.state().inventoryCarried !== undefined || context.hasPendingCrafting()) return
+          const source = action.source.region === 'crafting-grid'
+            ? craftingInputs[action.source.index]
+            : sourceSlot === undefined ? undefined : inventoryContentAt(sourceSlot)
+          if (source === undefined) return
+          activateInventoryTarget(action.source)
+          activateInventoryTarget(action.target)
+          if (inventoryInteraction.state().inventoryCarried !== undefined) activateInventoryTarget(action.source)
+          completeInventoryAction()
+          return
+        }
         if (sourceSlot !== undefined && action.target.region === 'crafting-grid') {
-          if (context.getMultiplayer()) {
-            rejectInventoryAction(action, 'Crafting drag is unavailable in multiplayer')
-          } else if (context.hasPendingCrafting()) {
-            rejectInventoryAction(action, 'Crafting update is pending')
-          } else if (inventoryInteraction.state().inventoryCarried !== undefined) {
-            rejectInventoryAction(action, 'Place the carried stack first')
-          } else {
-            const pickedUp = Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(sourceSlot, 'left')))
-            const placed = Result.isFailure(pickedUp)
-              ? pickedUp
-              : Effect.runSync(Effect.result(inventoryInteraction.interactCraftingCellFromInventory(action.target.index)))
-            if (Result.isFailure(placed)) {
-              rejectInventoryAction(action, placed.failure._tag)
-            } else {
-              Effect.runSync(inventoryInteraction.preview())
-              completeInventoryAction()
-            }
-          }
+          rejectInventoryAction(action, 'Crafting drag is unavailable in multiplayer')
           return
         }
         if (sourceSlot === undefined || targetSlot === undefined) {
@@ -2457,10 +2469,33 @@ export const createPlayerUiRuntime = (
       return
     }
     if (target.kind === 'crafting-output') {
-      if (!context.getMultiplayer()) settledInventoryInteraction(Effect.runSync(Effect.result(inventoryInteraction.craftOnce())))
-      else context.requestCrafting()
+      if (!context.getMultiplayer()) {
+        const state = inventoryInteraction.state()
+        const match = state.preview ?? { _tag: 'NoMatch' as const }
+        const next = craftInputs(playerStorage(), context.customNames, craftingInputs, match)
+        if ('storage' in next) {
+          const storage = next.storage
+          if (Result.isFailure(context.updatePlayerStorage(() => storage))) return
+          context.customNames.clear()
+          for (const [key, value] of next.names) context.customNames.set(key, value)
+          craftingInputs = next.inputs
+          inventoryInteraction.setCraftingState(craftingGrid(state.grid, craftingInputs))
+          previewCrafting()
+          context.markSessionDirty()
+        }
+        inventoryInteraction.setCraftingState(inventoryInteraction.state().grid, next.result)
+      } else context.requestCrafting()
     } else if (target.region === 'crafting-grid') {
       if (context.hasPendingCrafting()) return
+      if (!context.getMultiplayer()) {
+        clickCraftingInput(target.index, button)
+        renderPlayerUi()
+        return
+      }
+      const selected = context.getMultiplayerInventorySelection()
+      const occupied = inventoryInteraction.state().grid.cells[target.index]
+      const selectedItem = selected === null ? undefined : inventoryContentAt(selected.source)?.stack
+      if (button === 'right' && selected !== null && occupied !== undefined && occupied.item === selectedItem?.item) return
       if (
         context.getMultiplayer()
         && context.getMultiplayerInventorySelection() !== null
@@ -2483,12 +2518,13 @@ export const createPlayerUiRuntime = (
           Effect.runSync(Effect.result(inventoryInteraction.interactCraftingCellFromInventory(target.index))),
         )
       }
-      Effect.runSync(inventoryInteraction.preview())
+      previewCrafting()
     } else if (target.region === 'hotbar') {
       settledInventoryInteraction(Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(target.index, button))))
     } else if (target.region === 'main') {
       settledInventoryInteraction(Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(9 + target.index, button))))
     }
+    if (inventorySlot !== undefined && !context.getMultiplayer()) previewCrafting()
     renderPlayerUi()
   }
   const activateAnvilOutput = (shift = false): void => {
@@ -2783,7 +2819,7 @@ export const createPlayerUiRuntime = (
       const target = targetOf(event.target)
       if (target === undefined) return
       event.preventDefault()
-      if (target.kind !== 'slot' || target.region === 'crafting-grid') return
+      if (target.kind !== 'slot') return
       deferUnlessDead(mode, () => {
         if (target.region === 'armour' || target.region === 'offhand') {
           const actionTarget = inventoryActionTarget(target)
@@ -2953,6 +2989,15 @@ export const createPlayerUiRuntime = (
       && (context.getInventoryMode() === 'player' || context.getInventoryMode() === 'craftingTable')
       && (!open || switchingMode)
     ) {
+      if (!context.getMultiplayer()) {
+        const carried = inventoryInteraction.state().inventoryCarried
+        const held = [...craftingInputs, ...(carried === undefined ? [] : [{ stack: carried, name: carriedCustomName }])]
+          .filter((item): item is HeldItem => item !== undefined)
+        if (!returnHeld(held)) return
+        craftingInputs = []
+        carriedCustomName = undefined
+        inventoryInteraction.holdInventoryStack(undefined)
+      }
       // A failed close keeps the carried stack in the interaction state, so the screen stays
       // open with the failure shown instead of hiding a stack the player still holds.
       if (!settledInventoryInteraction(Effect.runSync(Effect.result(inventoryInteraction.close())))) {
@@ -2993,6 +3038,7 @@ export const createPlayerUiRuntime = (
           RecipeGridDimension(presentation.width),
           RecipeGridDimension(presentation.height),
         )
+        craftingInputs = Array.from({ length: presentation.width * presentation.height }, () => undefined)
       }
       context.inventoryParent.setAttribute('aria-label', presentation.label)
       if (mode === 'furnace') {

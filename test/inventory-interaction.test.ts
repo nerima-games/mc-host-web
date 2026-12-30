@@ -5,7 +5,6 @@ import {
   itemStack,
   makeInventoryService,
   type CraftGrid,
-  type CraftResult,
   type Inventory,
   type InventoryClick,
   type InventoryClickResult,
@@ -53,26 +52,19 @@ const makeService = (options: {
   readonly inventory?: Inventory
   readonly preview?: RecipeMatch
   readonly previews?: ReadonlyArray<RecipeMatch>
-  readonly craft?: CraftResult
-  readonly crafts?: ReadonlyArray<CraftResult>
   readonly clickResult?: InventoryClickResult
   readonly addLeftover?: number
 } = {}) => {
   const inventory = options.inventory ?? logs
   const addCalls: Array<{ readonly item: ItemType; readonly count: number }> = []
   const previewCalls: Array<CraftGrid> = []
-  const craftCalls: Array<CraftGrid> = []
   const previewContexts: Array<RecipeMatchContext | undefined> = []
-  const craftContexts: Array<RecipeMatchContext | undefined> = []
   let previewIndex = 0
-  let craftIndex = 0
   return {
     inventory,
     addCalls,
     previewCalls,
-    craftCalls,
     previewContexts,
-    craftContexts,
     service: {
       add: (item: ItemType, count: number) => Effect.sync(() => {
         addCalls.push({ item, count })
@@ -88,12 +80,6 @@ const makeService = (options: {
           previewCalls.push(grid)
           previewContexts.push(context)
           return options.previews?.[previewIndex++] ?? options.preview ?? noMatch
-        }),
-      craft: (grid: CraftGrid, context?: RecipeMatchContext) =>
-        Effect.sync((): CraftResult => {
-          craftCalls.push(grid)
-          craftContexts.push(context)
-          return options.crafts?.[craftIndex++] ?? options.craft ?? { _tag: 'NoMatch' }
         }),
     },
   }
@@ -128,35 +114,6 @@ describe('inventory interaction', () => {
     expect(fixture.inventory).toEqual(logs)
   })
 
-  it('retains the draft and marks dirty once after a successful craft', () => {
-    let dirtyCount = 0
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
-    const fixture = makeService({ craft: crafted, preview: noMatch })
-    const interaction = createInventoryInteraction(fixture.service, {
-      onCrafted: () => { dirtyCount += 1 },
-    })
-    placeLog(interaction, 0)
-
-    const result = Effect.runSync(interaction.craftOnce())
-
-    expect(fixture.craftCalls).toHaveLength(1)
-    expect(fixture.previewCalls).toHaveLength(1)
-    expect(result.grid.cells).toEqual([
-      stackOf('oak_log', 1),
-      undefined,
-      undefined,
-      undefined,
-    ])
-    expect(result.carried).toBeUndefined()
-    expect(result.preview).toEqual(noMatch)
-    expect(result.status).toEqual(crafted)
-    expect(dirtyCount).toBe(1)
-  })
-
   it('confirms an authoritative craft without invoking the local inventory service', () => {
     let dirtyCount = 0
     const fixture = makeService({ preview: noMatch })
@@ -168,154 +125,11 @@ describe('inventory interaction', () => {
 
     const result = Effect.runSync(interaction.confirmCraftOnce())
 
-    expect(fixture.craftCalls).toHaveLength(0)
+    expect(fixture.inventory).toEqual(logs)
     expect(fixture.previewCalls).toHaveLength(1)
     expect(result.grid.cells).toEqual([undefined, undefined, undefined, undefined])
     expect(result.preview).toEqual(noMatch)
     expect(dirtyCount).toBe(1)
-  })
-
-  it('crafts the same output twice while ingredients remain', () => {
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
-    const match: RecipeMatch = {
-      _tag: 'Match',
-      recipe: planksRecipe,
-      output: crafted.output,
-    }
-    let dirtyCount = 0
-    const fixture = makeService({ crafts: [crafted, crafted], previews: [match, noMatch] })
-    const interaction = createInventoryInteraction(fixture.service, {
-      onCrafted: () => { dirtyCount += 1 },
-    })
-    placeLog(interaction, 0)
-
-    const first = Effect.runSync(interaction.craftOnce())
-    const second = Effect.runSync(interaction.craftOnce())
-
-    expect(first.preview).toEqual(match)
-    expect(second.preview).toEqual(noMatch)
-    expect(second.status).toEqual(crafted)
-    expect(fixture.craftCalls).toHaveLength(2)
-    expect(fixture.previewCalls).toHaveLength(2)
-    expect(fixture.craftCalls[1]).toEqual(fixture.craftCalls[0])
-    expect(dirtyCount).toBe(2)
-  })
-
-  it('rejects concurrent craft attempts and notifies once', async () => {
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
-    let resolveCraft!: (result: CraftResult) => void
-    const pendingCraft = new Promise<CraftResult>((resolve) => {
-      resolveCraft = resolve
-    })
-    let dirtyCount = 0
-    const fixture = makeService()
-    const interaction = createInventoryInteraction({
-      ...fixture.service,
-      craft: (grid) => {
-        fixture.craftCalls.push(grid)
-        return Effect.promise(() => pendingCraft)
-      },
-    }, {
-      onCrafted: () => { dirtyCount += 1 },
-    })
-
-    const firstCraft = Effect.runPromise(interaction.craftOnce())
-    await Promise.resolve()
-    const rejected = await Effect.runPromise(interaction.craftOnce())
-
-    expect(fixture.craftCalls).toHaveLength(1)
-    expect(rejected.status).toBeUndefined()
-    expect(dirtyCount).toBe(0)
-
-    resolveCraft(crafted)
-    const completed = await firstCraft
-
-    expect(completed.status).toEqual(crafted)
-    expect(fixture.craftCalls).toHaveLength(1)
-    expect(dirtyCount).toBe(1)
-  })
-
-  it('rejects crafting cell changes while a craft is pending', async () => {
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
-    let resolveCraft!: (result: CraftResult) => void
-    const pendingCraft = new Promise<CraftResult>((resolve) => {
-      resolveCraft = resolve
-    })
-    const fixture = makeService()
-    const interaction = createInventoryInteraction({
-      ...fixture.service,
-      craft: (grid) => {
-        fixture.craftCalls.push(grid)
-        return Effect.promise(() => pendingCraft)
-      },
-    })
-    placeLog(interaction, 0)
-    Effect.runSync(interaction.pickupInventoryItem(0))
-    const beforeCraft = interaction.state()
-
-    const crafting = Effect.runPromise(interaction.craftOnce())
-    await Promise.resolve()
-    const rejected = interaction.interactCraftingCell(1)
-
-    expect(rejected).toEqual(beforeCraft)
-    resolveCraft(crafted)
-    const completed = await crafting
-
-    expect(completed.grid).toEqual(beforeCraft.grid)
-    expect(completed.carried).toBeUndefined()
-  })
-
-  it('keeps a successful craft when the follow-up preview defects', () => {
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
-    let dirtyCount = 0
-    const fixture = makeService({ crafts: [crafted] })
-    const interaction = createInventoryInteraction({
-      ...fixture.service,
-      previewCraft: () => Effect.die(new Error('preview defect')),
-    }, {
-      onCrafted: () => { dirtyCount += 1 },
-    })
-    placeLog(interaction, 0)
-
-    const result = Effect.runSync(interaction.craftOnce())
-
-    expect(result.status).toEqual(crafted)
-    expect(result.preview).toBeUndefined()
-    expect(result.grid.cells[0]).toEqual(stackOf('oak_log', 1))
-    expect(dirtyCount).toBe(1)
-  })
-
-  it('clears a stale match preview after an unsuccessful craft', () => {
-    const match: RecipeMatch = {
-      _tag: 'Match',
-      recipe: planksRecipe,
-      output: stackOf('oak_planks', 4),
-    }
-    const fixture = makeService({ previews: [match], crafts: [noMatch] })
-    const interaction = createInventoryInteraction(fixture.service)
-    placeLog(interaction, 0)
-    expect(Effect.runSync(interaction.preview()).preview).toEqual(match)
-
-    const result = Effect.runSync(interaction.craftOnce())
-
-    expect(result.status).toEqual(noMatch)
-    expect(result.preview).toBeUndefined()
   })
 
   it('configures a 3x3 grid without changing canonical carried inventory or dirty state', () => {
@@ -364,110 +178,25 @@ describe('inventory interaction', () => {
     expect(fixture.previewCalls[0]?.cells).toHaveLength(9)
   })
 
-  it('preserves configured grid dimensions after a successful craft', () => {
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
-    const fixture = makeService({ craft: crafted, preview: noMatch })
-    const interaction = createInventoryInteraction(fixture.service)
-    interaction.configureGrid(RecipeGridDimension(3), RecipeGridDimension(3))
-    placeLog(interaction, 8)
-
-    const result = Effect.runSync(interaction.craftOnce())
-
-    expect(result.grid).toEqual({
-      width: 3,
-      height: 3,
-      cells: [...Array.from({ length: 8 }, () => undefined), stackOf('oak_log', 1)],
-    })
-    expect(fixture.craftCalls[0]).toMatchObject({ width: 3, height: 3 })
-    expect(fixture.previewCalls[0]).toMatchObject({ width: 3, height: 3 })
-    expect(fixture.previewCalls[0]?.cells).toHaveLength(9)
-  })
-
   it('sends the crafting table station for a 3x3 grid and no station for the 2x2 grid', () => {
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
     const craftingTable = { station: RecipeStationTag('crafting_table') }
 
-    const tableFixture = makeService({ craft: crafted, preview: noMatch })
+    const tableFixture = makeService({ preview: noMatch })
     const tableInteraction = createInventoryInteraction(tableFixture.service)
     tableInteraction.configureGrid(RecipeGridDimension(3), RecipeGridDimension(3))
     placeLog(tableInteraction, 0)
     Effect.runSync(tableInteraction.preview())
-    Effect.runSync(tableInteraction.craftOnce())
     Effect.runSync(tableInteraction.confirmCraftOnce())
 
-    expect(tableFixture.previewContexts).toEqual([craftingTable, craftingTable, craftingTable])
-    expect(tableFixture.craftContexts).toEqual([craftingTable])
+    expect(tableFixture.previewContexts).toEqual([craftingTable, craftingTable])
 
-    const fixture = makeService({ craft: crafted, preview: noMatch })
+    const fixture = makeService({ preview: noMatch })
     const interaction = createInventoryInteraction(fixture.service)
     placeLog(interaction, 0)
     Effect.runSync(interaction.preview())
-    Effect.runSync(interaction.craftOnce())
     Effect.runSync(interaction.confirmCraftOnce())
 
-    expect(fixture.previewContexts).toEqual([undefined, undefined, undefined])
-    expect(fixture.craftContexts).toEqual([undefined])
-  })
-
-  it('crafts a wooden pickaxe from a 3x3 grid through the station context', () => {
-    const initial: Inventory = {
-      slots: [stackOf('oak_planks', 3), stackOf('stick', 2), ...emptyInventory().slots.slice(2)],
-    }
-    const service = Effect.runSync(makeInventoryService(initial))
-    const interaction = createInventoryInteraction(service, { consumeCraftingGrid: true })
-    interaction.configureGrid(RecipeGridDimension(3), RecipeGridDimension(3))
-    for (const cell of [0, 1, 2]) {
-      Effect.runSync(interaction.pickupInventoryItem(0))
-      interaction.interactCraftingCell(cell)
-    }
-    for (const cell of [4, 7]) {
-      Effect.runSync(interaction.pickupInventoryItem(1))
-      interaction.interactCraftingCell(cell)
-    }
-
-    const previewed = Effect.runSync(interaction.preview())
-    expect(previewed.preview).toMatchObject({
-      _tag: 'Match',
-      recipe: { id: 'minecraft:wooden-pickaxe' },
-      output: { item: 'wooden_pickaxe', count: 1 },
-    })
-
-    const result = Effect.runSync(interaction.craftOnce())
-
-    expect(result.status).toMatchObject({
-      _tag: 'Crafted',
-      output: { item: 'wooden_pickaxe', count: 1 },
-    })
-    const craftedSlot = Effect.runSync(service.snapshot).slots
-      .find((slot) => slot?.item === 'wooden_pickaxe')
-    expect(craftedSlot).toMatchObject({ item: 'wooden_pickaxe', count: 1 })
-  })
-
-  it.each<CraftResult>([
-    { _tag: 'NoMatch' },
-    { _tag: 'MissingIngredients', missing: [{ item: 'oak_log', short: 1 }] },
-    { _tag: 'NoRoom' },
-  ])('retains the draft after $_tag', (failure) => {
-    const fixture = makeService({ craft: failure })
-    const interaction = createInventoryInteraction(fixture.service)
-    placeLog(interaction, 0)
-    Effect.runSync(interaction.pickupInventoryItem(0))
-    const before = interaction.state()
-
-    const result = Effect.runSync(interaction.craftOnce())
-
-    expect(fixture.craftCalls).toHaveLength(1)
-    expect(result.grid).toEqual(before.grid)
-    expect(result.carried).toEqual(before.carried)
-    expect(result.status).toEqual(failure)
+    expect(fixture.previewContexts).toEqual([undefined, undefined])
   })
 
   it('resets all transient state on close', () => {
@@ -809,40 +538,4 @@ describe('inventory interaction', () => {
     expect(Effect.runSync(service.snapshot).slots[1]).toEqual(repairedLogs)
   })
 
-  it('consumes one item from each cell per craft and passes the cell components to craft', () => {
-    const pickaxe = stackOf('wooden_pickaxe', 1)
-    const service = Effect.runSync(makeInventoryService({
-      slots: [pickaxe, repairedLogs, ...emptyInventory().slots.slice(2)],
-    }))
-    const crafted: CraftResult = {
-      _tag: 'Crafted',
-      recipeId: planksRecipe.id,
-      output: stackOf('oak_planks', 4),
-    }
-    const craftCalls: Array<CraftGrid> = []
-    let dirtyCount = 0
-    const interaction = createInventoryInteraction({
-      ...service,
-      craft: (grid) => Effect.sync((): CraftResult => {
-        craftCalls.push(grid)
-        return crafted
-      }),
-    }, {
-      consumeCraftingGrid: true,
-      onCrafted: () => { dirtyCount += 1 },
-    })
-    Effect.runSync(interaction.clickInventoryItem(0, 'left'))
-    Effect.runSync(interaction.interactCraftingCellFromInventory(0))
-    Effect.runSync(interaction.clickInventoryItem(1, 'left'))
-    Effect.runSync(interaction.interactCraftingCellFromInventory(1))
-
-    const result = Effect.runSync(interaction.craftOnce())
-
-    expect(craftCalls).toHaveLength(1)
-    expect(craftCalls[0]?.cells[0]?.components).toEqual(pickaxe.components)
-    expect(craftCalls[0]?.cells[1]?.components).toEqual(repairedLogs.components)
-    expect(result.status).toEqual(crafted)
-    expect(result.grid.cells).toEqual([undefined, undefined, undefined, undefined])
-    expect(dirtyCount).toBe(1)
-  })
 })

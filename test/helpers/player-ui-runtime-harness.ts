@@ -281,7 +281,6 @@ export const createPlayerUiRuntimeHarness = (
       slots: state.storage.inventory.slots.map((stack) => stack ?? undefined),
     })),
     previewCraft: () => Effect.succeed({ _tag: 'NoMatch' }),
-    craft: () => Effect.succeed({ _tag: 'NoMatch' }),
   }
   const context: HarnessContext = {
     deferToFrameBoundary: (work) => work(),
