@@ -67,17 +67,25 @@ export const beginTransaction = (sessionId: string, database: string): Promise<v
 
 export const isAvailable = (sessionId: string): Promise<boolean> => withClosedWorld(navigator.locks, sessionId, async () => {})
 
+export const inspect = async (sessionId: string, database: string): Promise<{ saved: boolean; indexed: boolean }> => {
+  const storage = await storageFor(database)
+  const direct = Context.make(StoragePort, storage)
+  return {
+    saved: Option.isSome(await Effect.runPromise(Effect.provide(openSession(sessionId), direct))),
+    indexed: Option.isSome(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId(sessionId)), direct))),
+  }
+}
+
 export const adoptAndDelete = async (sessionId: string, database: string): Promise<{ saved: boolean; indexed: boolean }> => {
   const storage = await storageFor(database)
   const direct = Context.make(StoragePort, storage)
   const acquired = await withClosedWorld(navigator.locks, sessionId, async (held) => {
     if (!held) throw new StorageError({ operation: 'get', cause: 'lock unavailable' })
     await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => localStorage, sessionId, () => true), direct))
+    if (Option.isNone(await Effect.runPromise(Effect.provide(openSession(sessionId), direct)))) throw new Error('adopted world is missing')
+    if (Option.isNone(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId(sessionId)), direct)))) throw new Error('adopted index is missing')
     await createHostSavedWorlds(direct, () => localStorage).remove(sessionId)
   })
   if (!acquired) throw new Error('world lock unavailable')
-  return {
-    saved: Option.isSome(await Effect.runPromise(Effect.provide(openSession(sessionId), direct))),
-    indexed: Option.isSome(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId(sessionId)), direct))),
-  }
+  return inspect(sessionId, database)
 }
