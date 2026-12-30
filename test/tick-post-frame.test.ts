@@ -1986,23 +1986,28 @@ describe('tick post-frame processing', () => {
     const world = NetworkWorldId.make('overworld')
     client.deliver({ _tag: 'ReplicatedWorldSnapshot', world, revision: revision(1), owners: [],
       blocks: [{ dimension: 'overworld', position: at, reading: { _tag: 'Block', block: stone }, state: stoneState }] })
-    const furnace = Result.getOrThrow(emptyFurnaceState())
+    const furnace = { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('iron_ore', 2)),
+      fuel: Result.getOrThrow(itemStack('coal', 3)), output: Result.getOrThrow(itemStack('iron_ingot', 4)) }
     client.context.state.furnaceStates.set(key, { dimension: 'overworld', position: at, state: furnace })
     client.context.state.furnaceStates.set(other, { dimension: 'overworld', position: { x: 2, y: 64, z: 2 }, state: furnace })
+    const clientCoordinator = client.context.services.gameplayCommit.coordinator
+    const dropsBefore = Effect.runSync(clientCoordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state
+    const vitalsBefore = Effect.runSync(client.world.vitals.snapshot)
     const active = cell<string | undefined>(key)
     const close = vi.fn()
     client.deliver({ _tag: 'ReplicatedWorldDelta', world, revision: revision(2), changes: [],
       blockChanges: [{ dimension: 'overworld', position: at, before: stone, beforeState: stoneState, after: air, afterState: airState }] })
     const context = { ...harness.context, inventoryMode: () => 'furnace',
       state: { ...harness.context.state, activeFurnaceKey: active.state },
-      h5a: { ...harness.context.h5a, furnaceStates: client.context.state.furnaceStates, setInventoryOpen: close,
+      h5a: { ...harness.context.h5a, world: { ...harness.context.h5a.world, vitals: client.world.vitals }, furnaceStates: client.context.state.furnaceStates, setInventoryOpen: close,
         multiplayer: {} as NonNullable<H5bPostFrameContext['h5a']['multiplayer']>,
         state: { ...harness.context.h5a.state, inventoryOpen: cell(true).state } } }
     runTickPostFrame(context, { frame: harness.input, movement: harness.movement, ticksTotal: 1 })
     expect(active.get()).toBeUndefined()
     expect(close).toHaveBeenCalledWith(false)
     expect([...client.context.state.furnaceStates.keys()]).toEqual([other])
-    expect(droppedItems(harness)).toEqual([])
+    expect(Effect.runSync(clientCoordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state).toEqual(dropsBefore)
+    expect(Effect.runSync(client.world.vitals.snapshot)).toEqual(vitalsBefore)
   })
 
   it('settles a furnace removed by a wither explosion and closes it on the next frame', async () => {
@@ -2016,21 +2021,28 @@ describe('tick post-frame processing', () => {
     harness.context.h5a.furnaceStates.set(key, { dimension: 'overworld', position: at,
       state: { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('iron_ore', 2)) } })
     const explosion = { position: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)), power: 5, destroysResistantBlocks: false }
-    let exploded = false
+    const ui = createPlayerUiRuntimeHarness({
+      getMultiplayer: () => false,
+      getPlayerDimension: () => Effect.succeed('overworld'),
+      getPlayerPose: () => Effect.map(harness.context.h5a.playerApi.pose, (pose) => ({ ...pose,
+        feetPosition: position(PositionAxis(100), PositionAxis(64), PositionAxis(100)) })),
+      readBlockAt: (cell) => Effect.succeed({ _tag: 'Block', block: Option.getOrThrow(blockIdOf(
+        cell.x === at.x && cell.y === at.y && cell.z === at.z ? 'furnace' : 'air',
+      )) }),
+      writeBlocks: (dimension, edits) => Effect.gen(function* () {
+        const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({ world: harness.coordinator.worldId,
+          expectedWorldRevision: yield* harness.coordinator.revision, dimension,
+          expectedDimensionRevision: yield* harness.coordinator.dimensionRevision(dimension), edits })
+        yield* makeWorldWritePortFromCoordinator(harness.coordinator).applyBatch(batch)
+      }),
+    })
+    let first = true
     const base = inOverworld(harness.context)
     const context: H5bPostFrameContext = { ...base, inventoryMode: () => 'furnace',
       state: { ...base.state, activeFurnaceKey: active.state },
       h5a: { ...base.h5a, setInventoryOpen: close, state: { ...base.h5a.state, inventoryOpen: cell(true).state } },
-      advanceWitherRuntime: (state) => Result.succeed({ state, meleeDamage: 0, explosions: exploded ? [] : [explosion] }),
-      applyWorldExplosion: () => {
-        exploded = true
-        const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({ world: harness.coordinator.worldId,
-          expectedWorldRevision: Effect.runSync(harness.coordinator.revision), dimension: 'overworld',
-          expectedDimensionRevision: Effect.runSync(harness.coordinator.dimensionRevision('overworld')),
-          edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }] })
-        Effect.runSync(makeWorldWritePortFromCoordinator(harness.coordinator).applyBatch(batch))
-        return Result.succeed(undefined)
-      },
+      advanceWitherRuntime: (state) => { const explosions = first ? [explosion] : []; first = false; return Result.succeed({ state, meleeDamage: 0, explosions }) },
+      applyWorldExplosion: ui.runtime.applyWorldExplosion,
     }
     runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 1 })
     expect(harness.context.h5a.furnaceStates.has(key)).toBe(false)

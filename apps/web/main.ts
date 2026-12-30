@@ -256,6 +256,7 @@ import {
 } from './entrypoints/host-render'
 import {
   createFurnaceStates,
+  finishHostFurnaceBreak,
   createHostVillagerResidents,
   createHostWorkstations,
   createHostDialogState,
@@ -723,12 +724,9 @@ const bootGame = async (
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
     containerBreak: {
       metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty(), furnaceStates,
-      finishFurnaceBreak: (key, furnace) => {
-        furnaceStates.delete(key)
-        deferredFurnaceAdvanceSecs.delete(key)
-        for (const [requestId, pendingKey] of pendingFurnaceAdvances) if (pendingKey === key) pendingFurnaceAdvances.delete(requestId)
-        if (furnace.state.output !== undefined) pendingFurnaceExperience.push(furnace.state.output)
-      },
+      finishFurnaceBreak: (key, furnace) => finishHostFurnaceBreak({
+        furnaceStates, deferredFurnaceAdvanceSecs, pendingFurnaceAdvances, pendingFurnaceExperience,
+      }, key, furnace),
     },
   })
   if (hostOwners === undefined) return
