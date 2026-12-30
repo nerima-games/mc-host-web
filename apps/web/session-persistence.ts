@@ -588,7 +588,7 @@ const DimensionSchema = Schema.Literals(['overworld', 'nether', 'end'])
 
 const PersistedEntitySchema = Schema.Struct({
   id: Schema.String,
-  kind: Schema.String,
+  kind: Schema.String.check(invariant<string>((value) => value.trim().length > 0 ? undefined : 'Entity kind is empty')),
   feetPosition: PositionSchema,
   healthPoints: FiniteNumberSchema,
   behaviour: Schema.Unknown,
@@ -596,7 +596,7 @@ const PersistedEntitySchema = Schema.Struct({
 
 const PersistedEntityRosterSchema = Schema.Struct({
   entities: Schema.Array(PersistedEntitySchema),
-  nextSerial: Schema.Number,
+  nextSerial: Schema.Number.check(invariant<number>((value) => Number.isInteger(value) && value >= 0 ? undefined : 'Entity serial is invalid')),
 })
 
 // Same undefined-vs-null gap as `UndefinedSlotSchema`/`V17BrewingStandStateSchema`
@@ -659,13 +659,17 @@ const encodePersistedEntityRosters = (rosters: unknown): unknown => {
   }
 }
 
+const EntityRostersShape = Schema.Struct({
+  overworld: PersistedEntityRosterSchema,
+  nether: PersistedEntityRosterSchema,
+  end: PersistedEntityRosterSchema,
+})
+
 const PersistedEntityRostersSchema = makeBoundaryCodec(
-  Schema.Struct({
-    overworld: PersistedEntityRosterSchema,
-    nether: PersistedEntityRosterSchema,
-    end: PersistedEntityRosterSchema,
-  }),
-  normalizePersistedEntityRosters,
+  EntityRostersShape,
+  (value) => Result.isSuccess(Schema.decodeUnknownResult(EntityRostersShape)(value))
+    ? normalizePersistedEntityRosters(value)
+    : value,
   encodePersistedEntityRosters,
 )
 

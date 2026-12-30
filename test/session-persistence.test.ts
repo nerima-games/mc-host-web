@@ -1447,6 +1447,27 @@ describe('session persistence', () => {
     })
   })
 
+  it.effect('rejects a malformed persisted entity roster', () => {
+    const storage = controlledStorage()
+    storage.setEnvelope(sessionHeadKey('invalid-entities'), {
+      format: SESSION_FORMAT_NAME,
+      version: SESSION_FORMAT_VERSION,
+      payload: {
+        sessionId: 'invalid-entities',
+        revision: 'r1',
+        metadata: defaultMetadata,
+        state: storedStateWith(sessionState(42), {
+          entities: { overworld: { entities: [{ id: 'broken' }], nextSerial: 1 }, nether: EMPTY_ENTITY_ROSTER, end: EMPTY_ENTITY_ROSTER },
+        }),
+        chunks: [],
+      },
+    })
+    return Effect.gen(function* () {
+      const error = yield* loadFailureOf('invalid-entities')
+      expect(error).toMatchObject({ _tag: 'SaveDecodeError', version: SESSION_FORMAT_VERSION })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('rejects persisted simulation time that violates invariants', () => {
     const storage = controlledStorage()
     const key = sessionHeadKey('invalid-time')
