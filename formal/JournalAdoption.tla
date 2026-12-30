@@ -169,9 +169,8 @@ LifecycleDelete == /\ locked = "delete" /\ ~deleted /\ ~LifecyclePending
                    /\ deleted' = TRUE /\ live' = "absent" /\ checkpoint' = FALSE /\ journal' = "absent"
                    /\ UNCHANGED <<follows, locked, newerWritten, outcome, adoptedFrom,
                                    adoptedCheckpoint, attemptJournal, attemptLive, attemptCheckpoint>>
-LifecycleNext == IF outcome = "releasing" /\ ~LifecyclePending THEN LifecycleRelease
-  ELSE LifecycleReadHead \/ LifecycleStartHead \/ LifecycleFinishHead \/ LifecycleStartIndexRead \/ LifecycleReadIndex
-  \/ LifecycleReadIndexForWrite \/ LifecycleStartIndex \/ LifecycleFinishIndex \/ LifecycleWriteFails \/ LifecycleOldRemove \/ LifecycleHide
+LifecycleNext == LifecycleReadHead \/ LifecycleStartHead \/ LifecycleFinishHead \/ LifecycleStartIndexRead \/ LifecycleReadIndex
+  \/ LifecycleReadIndexForWrite \/ LifecycleStartIndex \/ LifecycleFinishIndex \/ LifecycleWriteFails \/ LifecycleOldRemove \/ LifecycleHide \/ LifecycleRelease
   \/ LifecycleAcquireAdopt \/ LifecycleAdopt \/ LifecycleAdoptNoJournal \/ LifecycleReleaseAdopt \/ LifecycleOtherOpen
   \/ LifecycleOtherClose \/ LifecycleDeleteUnavailable \/ LifecycleAdoptUnavailable \/ LifecycleNoJournal \/ LifecycleAcquireDelete \/ LifecycleDelete
 LifecycleSpec == LifecycleInit /\ [][LifecycleNext]_vars
