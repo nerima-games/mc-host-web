@@ -173,7 +173,7 @@ export type H5cTickContext = {
     readonly poweredRails: Set<string>
     readonly redstoneLampTransitionLog: Map<string, Array<import('../entrypoints/host-redstone').RedstoneTransitionRecord>>
     readonly pressurePlateObservation: PressurePlateObservation
-    readonly setInventoryOpen: (open: boolean, mode?: H5cInventoryMode) => void
+    readonly setInventoryOpen: (open: boolean, mode?: H5cInventoryMode, at?: SessionPosition) => void
     readonly isGameplayUseItemType: (item: ItemStack['item']) => item is GameplayUseItemType
     readonly isGameplayHoeItem: (item: ItemStack['item']) => item is GameplayHoeItemType
     readonly isGameplayIgnitionItem: (item: ItemStack['item']) => item is GameplayIgnitionItemType

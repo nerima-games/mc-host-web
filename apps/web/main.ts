@@ -270,6 +270,7 @@ import {
   updateHostFurnaceState,
 } from './entrypoints/host-workstations'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
+import { countHostBookshelves } from './enchanting-bookshelves'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { observeSignalLevel } from '@nerima-games/mx-redstone'
 import { countFramesInRoom, debugTarget, type DebugTargetObservation } from './entrypoints/host-debug-target'
@@ -910,6 +911,16 @@ const bootGame = async (
   )
 
   const currentChunkStore = createActiveChunkStore(world.chunkStore, () => currentChunkContext)
+  let activeEnchantingTable: { at: ReturnType<typeof blockPosition>; dimension: Dimension } | undefined
+  const getEnchantingTable = () => {
+    if (activeEnchantingTable === undefined || activeEnchantingTable.dimension !== currentChunkContext.dimension) return undefined
+    const { at } = activeEnchantingTable
+    const bookshelfCount = countHostBookshelves(at, (pos) => {
+      const reading = Effect.runSync(currentChunkStore.getBlock(pos))
+      return reading._tag === 'Block' ? reading.block : undefined
+    })
+    return bookshelfCount === undefined ? undefined : { at, bookshelfCount }
+  }
 
   const hostSave = createHostSaveState()
 
@@ -1385,6 +1396,7 @@ const bootGame = async (
       time,
       weather,
       currentChunkContext: () => currentChunkContext,
+      getEnchantingTable,
       getOrCreateDimensionChunkContext,
       rememberServerBlock: serverBlocks.record,
       leverKeyOf,
@@ -1771,6 +1783,7 @@ const bootGame = async (
     requestCrafting,
     requestAnvil,
     requestEnchanting,
+    getEnchantingTable,
     moveItemMetadata,
     equipmentMetadataKey,
     setEnchantmentSeed: (seed) => { enchantmentSeed = seed },
@@ -2567,7 +2580,12 @@ const bootGame = async (
       services: {
         nearestVillagerForTrade,
         setTradeOpen,
-        setInventoryOpen,
+        setInventoryOpen: (open, mode, at) => {
+          if (open && mode === 'enchanting' && at !== undefined) {
+            activeEnchantingTable = { at: blockPosition(BlockAxis(Math.floor(at.x)), BlockAxis(Math.floor(at.y)), BlockAxis(Math.floor(at.z))), dimension: currentChunkContext.dimension }
+          } else activeEnchantingTable = undefined
+          setInventoryOpen(open, mode)
+        },
         pickBlock: hostPickBlock,
         heldItemUse: hostHeldItemUse,
         targetedBlock,

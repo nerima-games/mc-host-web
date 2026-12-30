@@ -328,6 +328,7 @@ export type MultiplayerClientContext = {
     readonly time: TimeService
     readonly weather: WeatherService
     readonly currentChunkContext: () => ClientChunkContext
+    readonly getEnchantingTable: () => { readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly bookshelfCount: number } | undefined
     readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => ClientChunkContext
     /** Keeps a server block for chunks that load later; the chunk store drops writes to them. */
     readonly rememberServerBlock: ServerBlockOverlay['record']
@@ -895,7 +896,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       slots: storage.inventory.slots.map((stack, slot) => {
         if (stack === undefined) return undefined
         const item = enchanted.get(slot)
-        return withEnchantments(stack, item?.item === stack.item ? item.enchantments : [])
+        const updated = withEnchantments(stack, item?.item === stack.item ? item.enchantments : [])
+        return stack.item === 'enchanted_book'
+          ? { ...updated, components: { ...updated.components, storedEnchantments: updated.components.enchantments, enchantments: undefined } }
+          : updated
       }),
     },
   })
@@ -1752,6 +1756,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   const requestEnchanting = (offer: 0 | 1 | 2): boolean => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete || pendingEnchantingCommand !== null) return false
+    const table = clientContext.services.getEnchantingTable()
+    if (table === undefined) return false
     nextEnchantingCommand += 1
     const commandId = requestIdFor('enchanting', nextEnchantingCommand)
     pendingEnchantingCommand = { commandId }
@@ -1763,6 +1769,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       expectedRevision: multiplayerRevision,
       slot: clientContext.state.selectedHotbarIndex,
       offer,
+      at: table.at,
+      bookshelfCount: table.bookshelfCount,
     }
     Effect.runSync(clientContext.multiplayer.transport.sendEnchanting(command))
     return true

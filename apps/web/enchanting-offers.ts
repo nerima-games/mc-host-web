@@ -1,16 +1,11 @@
 import { RandomSeed } from '@nerima-games/mc-kernel'
-import { itemEnchantabilityOf } from '@nerima-games/mc-sim'
 import {
   EnchantmentTableShelfCountSchema,
-  enchantmentOffers,
   generateEnchantmentTableOffersForItem,
   type EnchantedItem,
 } from '@nerima-games/mx-gameplay'
 import { Result, Schema } from 'effect'
 
-/** The host counts no bookshelves yet: every table works as a full one. */
-export const TABLE_BOOKSHELVES = 15
-const SHELF_COUNT = Schema.decodeUnknownSync(EnchantmentTableShelfCountSchema)(TABLE_BOOKSHELVES)
 
 type RolledEnchantment = { readonly id: string; readonly level: number }
 
@@ -25,15 +20,7 @@ export type TableOffer = {
 /** One entry per button of the table; `undefined` where the table offers nothing. */
 export type TableOffers = readonly [TableOffer | undefined, TableOffer | undefined, TableOffer | undefined]
 
-type LegacyOffer = Result.Result.Success<ReturnType<typeof enchantmentOffers>>[number]
 type ItemOffer = Result.Result.Success<ReturnType<typeof generateEnchantmentTableOffersForItem>>[number]
-
-const legacyOffer = (offer: LegacyOffer): TableOffer => ({
-  enchantments: [offer.enchantment],
-  requiredPlayerLevel: offer.requiredPlayerLevel,
-  lapisCost: offer.lapisCost,
-  rolled: offer,
-})
 
 const itemOffer = (offer: ItemOffer): TableOffer | undefined => {
   const [first, ...rest] = offer?.enchantments ?? []
@@ -45,22 +32,15 @@ const itemOffer = (offer: ItemOffer): TableOffer | undefined => {
   }
 }
 
-/**
- * What the table offers for the selected item. The offers follow the item only
- * in single player, because mc-server rolls the item-blind offers again to check
- * a request. mc-sim also has no enchantability for some items, shields and
- * elytra among them, and would never offer those anything.
- */
-export const enchantingTableOffers = ({ seed, item, multiplayer }: {
+export const enchantingTableOffers = ({ seed, item, bookshelfCount }: {
   readonly seed: number
   readonly item: EnchantedItem | null
-  readonly multiplayer: boolean
+  readonly bookshelfCount: number
 }): Result.Result<TableOffers, { readonly _tag: string }> =>
-  multiplayer || item === null || itemEnchantabilityOf(item.item) === 0
-    ? Result.map(enchantmentOffers(seed, TABLE_BOOKSHELVES), ([first, second, third]): TableOffers =>
-      [legacyOffer(first), legacyOffer(second), legacyOffer(third)])
+  item === null ? Result.succeed([undefined, undefined, undefined])
     : RandomSeed.result(seed).pipe(
-      Result.flatMap((valid) => generateEnchantmentTableOffersForItem(item.item, valid, SHELF_COUNT)),
+      Result.flatMap((valid) => Result.flatMap(Schema.decodeUnknownResult(EnchantmentTableShelfCountSchema)(bookshelfCount),
+        (count) => generateEnchantmentTableOffersForItem(item.item, valid, count))),
       Result.map(([first, second, third]): TableOffers => [itemOffer(first), itemOffer(second), itemOffer(third)]),
     )
 

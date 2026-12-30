@@ -224,6 +224,7 @@ describe('player inventory runtime', () => {
       getTotalExperience: () => 0,
       getExperienceLevel: () => 0,
       getEnchantmentSeed: () => 0,
+      getEnchantingTable: () => undefined,
       getAnvilName: () => '',
       getAnvilStatus: () => '',
       getEnchantingStatus: () => '',
