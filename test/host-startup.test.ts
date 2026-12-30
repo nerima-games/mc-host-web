@@ -227,7 +227,10 @@ describe('host startup', () => {
     const progress: number[] = []
     let loaded = 0
     const yields: number[] = []
-    const stream = () => Effect.sync(() => ({ done: loaded = Math.min(loaded + 4, 9), total: 9 }))
+    const stream = () => Effect.sync(() => {
+      loaded = Math.min(loaded + 4, 9)
+      return { done: loaded, total: 9 }
+    })
     expect(await streamInitialHostChunks(stream, vi.fn(), (done) => progress.push(done), async () => { yields.push(loaded) })).toBe(true)
     expect(progress).toEqual([4, 8, 9])
     expect(yields).toEqual([4, 8])
