@@ -29,8 +29,20 @@ export const hostCollisionOptions = (currentChunkStore: DimensionChunkContext['c
   return { blockPropertiesAt, blockIdAt, blockStateAt }
 }
 
-export const hostBlockShapesAt = (store: DimensionChunkContext['chunkStore'], x: number, y: number, z: number): ReturnType<typeof blockShapesAt> =>
-  blockShapesAt(hostCollisionOptions(store, false), x, y, z)
+export const hostBlockShapesAt = (store: DimensionChunkContext['chunkStore'], x: number, y: number, z: number): ReturnType<typeof blockShapesAt> => {
+  const reading = Effect.runSync(store.getBlockWithState(blockPosition(x, y, z)))
+  return blockShapesAt({
+    blockPropertiesAt: () => {
+      if (reading._tag !== 'Block') return Result.succeed(BLOCK_PROPERTY_DEFAULTS)
+      if (isEmpty(reading.block)) return Result.succeed(null)
+      return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)
+    },
+    blockIdAt: () => reading._tag === 'Block' ? reading.block : null,
+    blockStateAt: () => reading._tag === 'Block' && !isEmpty(reading.block)
+      ? Result.getOrThrow(encodeBlockState(reading.block, reading.state ?? {}))
+      : undefined,
+  }, x, y, z)
+}
 
 export const createHostPhysics = (
   currentChunkStore: DimensionChunkContext['chunkStore'],
