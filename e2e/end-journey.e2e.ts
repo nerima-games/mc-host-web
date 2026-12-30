@@ -240,6 +240,15 @@ test('completes and persists a survival End journey without progression-state se
   const inventory = page.locator('#inventory-root')
   const craftingCells = inventory.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')
   const output = inventory.locator('[data-mx-ui="crafting-output"]')
+  const placeIngredient = async (item: string, cell: number): Promise<void> => {
+    const source = inventoryItemSlot(inventory, item)
+    const region = await source.evaluate((element) => element.closest('[data-region]')?.getAttribute('data-region'))
+    const index = await source.getAttribute('data-slot-index')
+    const originalSlot = inventory.locator(`[data-region="${region}"] [data-mx-ui="slot"][data-slot-index="${index}"]`)
+    await source.click()
+    await craftingCells.nth(cell).click({ button: 'right' })
+    await originalSlot.click()
+  }
   await grantPointerLock(page)
 
   await collectMobDrop(page, canvas, 'enderman', 'ender_pearl', EYES_REQUIRED)
@@ -250,17 +259,14 @@ test('completes and persists a survival End journey without progression-state se
   await failOnDeath(page, async () => {
     await page.keyboard.press('KeyE')
     for (let crafted = 0; crafted < rodsRequired; crafted += 1) {
-      await inventoryItemSlot(inventory, 'blaze_rod').click()
-      await craftingCells.nth(0).click()
+      await placeIngredient('blaze_rod', 0)
       await expect(output).toHaveAttribute('aria-label', 'クラフト結果: ブレイズパウダー、2 個')
       await output.click()
     }
     await expect.poll(async () => itemCount(await snapshot(page), 'blaze_powder')).toBeGreaterThanOrEqual(EYES_REQUIRED)
     for (let crafted = 0; crafted < EYES_REQUIRED; crafted += 1) {
-      await inventoryItemSlot(inventory, 'ender_pearl').click()
-      await craftingCells.nth(0).click()
-      await inventoryItemSlot(inventory, 'blaze_powder').click()
-      await craftingCells.nth(1).click()
+      await placeIngredient('ender_pearl', 0)
+      await placeIngredient('blaze_powder', 1)
       await expect(output).toHaveAttribute('aria-label', 'クラフト結果: エンダーの目、1 個')
       await output.click()
     }

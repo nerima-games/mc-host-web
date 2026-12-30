@@ -114,9 +114,12 @@ const layOut = async (page: Page, recipe: Recipe, grid: Grid, side: 2 | 3 = need
       Math.floor(index / grid.width) * side + (index % grid.width),
     )}"]`)
     const empty = await cell.getAttribute('aria-label')
-    await inventory.locator(`[data-region="hotbar"] [data-slot-index="${String(source)}"]`).click()
-    await cell.focus()
-    await page.keyboard.press('Enter')
+    const sourceSlot = source < 9
+      ? inventory.locator(`[data-region="hotbar"] [data-slot-index="${String(source)}"]`)
+      : inventory.locator(`[data-region="main"] [data-slot-index="${String(source - 9)}"]`)
+    await sourceSlot.click()
+    await cell.click({ button: 'right' })
+    await sourceSlot.click()
     await expect(cell).not.toHaveAttribute('aria-label', empty ?? '')
     filled.push({ item: ingredient.item, cell, label: (await cell.getAttribute('aria-label'))! })
   }
@@ -336,7 +339,7 @@ const offerOf = (id: string, items: ReadonlyArray<ItemType>): FoundOffer | undef
   for (let seed = 0; seed < SEEDS_SEARCHED; seed += 1) {
     for (const item of items) {
       const offers = Result.getOrThrow(enchantingTableOffers({
-        seed, item: { item, durability: null, enchantments: [] }, multiplayer: false,
+        seed, item: { item, durability: null, enchantments: [] }, bookshelfCount: 0,
       }))
       for (const [slot, offer] of offers.entries()) {
         if (offer?.enchantments.some((enchantment) => enchantment.id === id) === true) {

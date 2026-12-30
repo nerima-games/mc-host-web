@@ -48,6 +48,13 @@ describe('stage timings', () => {
     expect(Exit.isFailure(exit)).toBe(true)
     expect(entries).toHaveLength(1)
   })
+
+  it.each(['continue', 'halt'] as const)('preserves the tick outcome %s', (outcome) => {
+    const { entries, performance } = timeline()
+    const result = Effect.runSync(makeStageTimings(performance).timed('host:tick', Effect.succeed(outcome)))
+    expect(result).toBe(outcome)
+    expect(entries.map((entry) => entry.name)).toEqual(['host:tick'])
+  })
 })
 
 const EXTENSION = { TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 }

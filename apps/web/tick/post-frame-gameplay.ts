@@ -569,7 +569,7 @@ export const runTickPostFrameGameplay = (
     } else if (route?.kind === 'anvil') {
       setInventoryOpen(true, 'anvil')
     } else if (route?.kind === 'enchantingTable') {
-      setInventoryOpen(true, 'enchanting')
+      setInventoryOpen(true, 'enchanting', route.at)
     } else if (route?.kind === 'bed') {
       const bedPosition = blockPosition(
         Math.floor(route.at.x),
@@ -1049,6 +1049,7 @@ export const runTickPostFrameGameplay = (
         block: transition.lit ? Option.getOrThrow(blockIdOf('redstone_lamp_lit')) : Option.getOrThrow(blockIdOf('redstone_lamp')),
       }])
       const confirmedRead = Effect.runSync(context.chunkStore.getBlock(lampPosition))
+      if (input.simulationTick !== undefined) services.recordT1Redstone?.({ tick: input.simulationTick, dimension: transition.dimension, position: transition.position, lit: transition.lit })
       const transitionKey = leverKeyOf({ dimension: transition.dimension as Dimension, position: transition.position })
       logRedstoneTransition(transitionKey, transition.lit, confirmedRead._tag === 'Block' ? confirmedRead.block : null)
       markSessionDirty()
@@ -1131,6 +1132,8 @@ export const runTickPostFrameGameplay = (
       currentChunkContext(),
       postFramePose.feetPosition.x,
       postFramePose.feetPosition.z,
+      undefined,
+      1,
     )
   }
   const portalDwell = yield* Ref.get(gameplayState.portalDwell)

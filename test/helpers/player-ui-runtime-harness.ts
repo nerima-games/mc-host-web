@@ -411,6 +411,7 @@ export const createPlayerUiRuntimeHarness = (
     getTotalExperience: () => 0,
     getExperienceLevel: () => 0,
     getEnchantmentSeed: () => 0,
+    getEnchantingTable: () => ({ at: { x: 0, y: 64, z: 0 }, bookshelfCount: 15 }),
     getAnvilName: () => '',
     getAnvilStatus: () => '',
     getEnchantingStatus: () => '',

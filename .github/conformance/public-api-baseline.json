@@ -2181,12 +2181,6 @@
     "count": 1,
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(spawnDroppedItems(entityManager, contents))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(survivalHunger.submit({ _tag: 'jump', count: 1, sprinting }))"
   },
   {

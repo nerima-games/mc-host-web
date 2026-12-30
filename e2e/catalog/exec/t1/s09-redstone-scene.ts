@@ -72,6 +72,7 @@ export type Circuit = {
   readonly stored?: ReadonlyArray<Stored>
   /** Levers that are already on when the world opens. */
   readonly on?: ReadonlyArray<BlockAt>
+  readonly t1History?: boolean
 }
 
 export const openCircuit = async (page: Page, circuit: Circuit): Promise<void> => {
@@ -104,7 +105,7 @@ export const openCircuit = async (page: Page, circuit: Circuit): Promise<void> =
         })),
       },
     },
-  })
+  }, circuit.t1History ? { t1History: true } : undefined)
   await waitForWorld(page)
   await expect(page.locator('#game-canvas')).toHaveAttribute('data-player-grounded', 'true')
   await ensurePointerLock(page)

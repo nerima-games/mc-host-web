@@ -12,7 +12,7 @@ export type StageTimings = {
   /** Drops the previous frame's entries, so the timeline holds one frame at most. */
   readonly beginFrame: () => void
   /** Records one User Timing measure, named by the stage id, for each run. */
-  readonly timed: <E, R>(stageId: string, run: Effect.Effect<void, E, R>) => Effect.Effect<void, E, R>
+  readonly timed: <A, E, R>(stageId: string, run: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
 export const makeStageTimings = (performance: UserTiming): StageTimings => {

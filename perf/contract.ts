@@ -1,6 +1,8 @@
 import { type Direction, movementVerdict } from './readiness.ts'
+import { loadExceeded, validLoad } from './load.ts'
 import type { ChunkUploadState } from '@nerima-games/mc-render'
 import type { Environment } from './environment'
+import { validPower } from './power.ts'
 
 const ZERO = 0
 const ONE = 1
@@ -47,10 +49,12 @@ export type Run = {
   readonly environment: Environment
   readonly conditions: PerfConditions
   readonly valid: boolean
+  readonly load?: unknown
+  readonly power?: unknown
 }
 
 export const classifyRun = (run: Run): 'invalid' | 'reference' | 'eligible' => {
-  if (!run.valid) { return 'invalid' }
+  if (!run.valid || !validLoad(run.load) || !validPower(run.power, run.load)) { return 'invalid' }
   if (run.environment.backend !== 'metal' || run.gpu !== 'verified' || run.scenario !== 'verified' || !run.servedBuildVerified
     || (['fixedPose', 'freezeAdaptive', 'teleport', 'realInput'] as const).some(key => run.conditions[key] !== 'set')) { return 'reference' }
   return 'eligible'
@@ -63,9 +67,15 @@ export const classifyRun = (run: Run): 'invalid' | 'reference' | 'eligible' => {
  */
 export const countsTowardsVerdict = (run: Run): boolean => {
   const classification = classifyRun(run)
-  if (classification !== 'reference') { return classification === 'eligible' }
+  if (classification === 'eligible') { return true }
+  if (classification === 'invalid' && run.id !== 'R6') { return false }
+  if (loadExceeded(run.load) || (typeof run.power === 'object' && run.power !== null && 'overlap' in run.power && run.power.overlap === true)) { return false }
   return (run.observedFailures ?? ZERO) > ZERO && run.environment.backend === 'metal' && run.gpu === 'verified' && run.servedBuildVerified
 }
+
+const missingEvidence = (run: Run): boolean => !loadExceeded(run.load)
+  && !(typeof run.power === 'object' && run.power !== null && 'overlap' in run.power && run.power.overlap === true)
+  && (!validLoad(run.load) || !validPower(run.power, run.load))
 
 export const frameMetrics = (timestamps: ReadonlyArray<number>): { fps: number; p99: number } | undefined => {
   if (timestamps.length < TWO || timestamps.some(value => !Number.isFinite(value))) { return }
@@ -182,10 +192,23 @@ const reasonFor = (matches: ReadonlyArray<Run>, { summary, exclusions }: { summa
   return '基準内。'
 }
 
+const r6Summary = (matches: ReadonlyArray<Run>, summary: Summary, { now, commit }: { now: number; commit: string }): Summary => {
+  if (summary.verdict === 'pass' && matches.some(run => run.commit === commit && run.measuredAt <= now && now - run.measuredAt <= MAX_AGE && missingEvidence(run))) {
+    return { verdict: 'unmeasurable' }
+  }
+  return summary
+}
+
+const judge = (id: Run['id'], eligible: ReadonlyArray<Run>, context: { matches: ReadonlyArray<Run>; now: number; commit: string }): Summary => {
+  const summary = JUDGES[id](eligible)
+  if (id === 'R6') { return r6Summary(context.matches, summary, context) }
+  return summary
+}
+
 export const checks = ({ runs, now, commit }: { readonly runs: ReadonlyArray<Run>; readonly now: number; readonly commit: string }): ReadonlyArray<{ readonly id: string; readonly title: string; readonly group: 'perf'; readonly owner: string; readonly verdict: 'missing' | 'unmeasurable' | 'pass' | 'fail'; readonly value?: number; readonly unit: string; readonly threshold: string; readonly reason: string; readonly evidence: ReadonlyArray<{ readonly kind: 'json'; readonly path: string }>; readonly testRef: { readonly file: string }; readonly measuredAt: string }> => definitions.map(definition => {
   const matches = runs.filter(run => run.id === definition.id)
   const eligible = matches.filter(run => countsTowardsVerdict(run) && run.commit === commit && run.measuredAt <= now && now - run.measuredAt <= MAX_AGE)
-  const summary = JUDGES[definition.id](eligible)
+  const summary = judge(definition.id, eligible, { commit, matches, now })
   const evidence: Array<{ kind: 'json'; path: string }> = []
   let verdict: 'missing' | Summary['verdict'] = 'missing'
   if (matches.length) {

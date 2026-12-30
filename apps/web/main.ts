@@ -123,6 +123,7 @@ import { makeFireDispenser } from './redstone-dispense'
 import {
   activeDimensionChunkSync,
   drainChunkRenderFaults,
+  enqueueInitialMeshes,
   makeChunkStreaming,
 } from './chunk-streaming'
 import {
@@ -209,6 +210,7 @@ import { makeDebugNamespaces } from './qa-debug'
 import { automaticSaveOf, makePerfDebugNamespace, makePerfNamespace } from './qa-perf'
 import { makeRedstoneNamespace } from './qa-redstone'
 import { makeHitFeedbackNamespace } from './qa-hit-feedback'
+import { createT1History } from './qa-t1-history'
 import { clearHostPauseInput, setHostPaused } from './entrypoints/host-pause'
 import { createPlayerSlotStack, createPlayerStorageUpdate } from './entrypoints/host-player-storage'
 import { createHostSaveIndicator, reportHostPersistenceFailure } from './entrypoints/host-save-indicator'
@@ -256,6 +258,7 @@ import {
 } from './entrypoints/host-render'
 import {
   createFurnaceStates,
+  finishHostFurnaceBreak,
   createHostVillagerResidents,
   createHostWorkstations,
   createHostDialogState,
@@ -270,6 +273,7 @@ import {
   updateHostFurnaceState,
 } from './entrypoints/host-workstations'
 import { asBlockPosition, createHostRedstoneState, leverKeyOf } from './entrypoints/host-redstone'
+import { countHostBookshelves } from './enchanting-bookshelves'
 import { END_PORTAL_BLOCK } from '@nerima-games/mc-worldgen'
 import { observeSignalLevel } from '@nerima-games/mx-redstone'
 import { countFramesInRoom, debugTarget, type DebugTargetObservation } from './entrypoints/host-debug-target'
@@ -443,6 +447,7 @@ const bootGame = async (
   try {
   disposeStartupQa?.()
   const { sessionId } = route
+  const t1History = new URLSearchParams(window.location.search).get('qaT1History') === '1' ? createT1History(window.sessionStorage) : undefined
   let discardJournal = (): void => {}
   let finishBrowserFrame: (() => void) | undefined
   const rejoined = takeRejoinMark(() => window.sessionStorage)
@@ -489,7 +494,7 @@ const bootGame = async (
     saveFailure: () => hostSaveIndicator.failure(),
     saveSession: async () => {
       await flushHold?.wait()
-      await requestFlush()
+      await requestFlush('exit')
       await worldVisit.finish()
     },
     saveSettings: (again) => again
@@ -712,12 +717,21 @@ const bootGame = async (
   } = sessionWorld
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
+  const furnaceStates = createFurnaceStates(loadedSession)
+  const pendingFurnaceAdvances = new Map<string, string>()
+  const deferredFurnaceAdvanceSecs = new Map<string, number>()
+  const pendingFurnaceExperience: Array<NonNullable<import('@nerima-games/mc-sim').FurnaceState['output']>> = []
   let getContainerDropTick = () => 0
   const hostOwners = await initializeHostOwners({
     generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
     isMultiplayer: multiplayerConnection.multiplayer !== undefined,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
-    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty() },
+    containerBreak: {
+      metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty(), furnaceStates,
+      finishFurnaceBreak: (key, furnace) => finishHostFurnaceBreak({
+        furnaceStates, deferredFurnaceAdvanceSecs, pendingFurnaceAdvances, pendingFurnaceExperience,
+      }, key, furnace),
+    },
   })
   if (hostOwners === undefined) return
   const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
@@ -900,7 +914,6 @@ const bootGame = async (
   let networkFishingState: { readonly phase: 'idle' | 'waiting' | 'bite' | 'escaped'; readonly result: string } = { phase: 'idle', result: 'idle' }
   const hostSwimming = createHostSwimmingState()
   let footstepRuntimeState = initialFootstepRuntimeState()
-  const furnaceStates = createFurnaceStates(loadedSession)
   const portalStates = createPortalStates(loadedSession)
   let activeFurnaceKey: string | undefined
   let activeChestId: string | undefined
@@ -910,6 +923,16 @@ const bootGame = async (
   )
 
   const currentChunkStore = createActiveChunkStore(world.chunkStore, () => currentChunkContext)
+  let activeEnchantingTable: { at: ReturnType<typeof blockPosition>; dimension: Dimension } | undefined
+  const getEnchantingTable = () => {
+    if (activeEnchantingTable === undefined || activeEnchantingTable.dimension !== currentChunkContext.dimension) return undefined
+    const { at } = activeEnchantingTable
+    const bookshelfCount = countHostBookshelves(at, (pos) => {
+      const reading = Effect.runSync(currentChunkStore.getBlock(pos))
+      return reading._tag === 'Block' ? reading.block : undefined
+    })
+    return bookshelfCount === undefined ? undefined : { at, bookshelfCount }
+  }
 
   const hostSave = createHostSaveState()
 
@@ -973,7 +996,7 @@ const bootGame = async (
     journalEnabled: () => storage.kind !== 'memory' && !savingSuspended && !startup.crashed(),
     finishFrame: () => finishBrowserFrame?.(),
     superseded: worldVisit.superseded,
-    onPublished: worldVisit.saved,
+    onPublished: () => { worldVisit.saved(); t1History?.published() },
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
     ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search)) } : {}),
@@ -1071,14 +1094,17 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.5')
   if (!await streamInitialHostChunks(
-    streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z), failBoot,
+    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, { minimum: 4, budgetMs: 8, now: () => performance.now() }),
+    failBoot,
+    (done, total) => reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 + done / total * 0.25 }),
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
   )) return
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('render-preparation-0.75')
 
   const initialMeshContext = currentChunkContext
   const initialMeshChunks = Effect.runSync(initialMeshContext.worldgenChunkStore.loadedCoords)
-  initialMeshContext.enqueueRenderUpdate({ changed: initialMeshChunks, removed: [] })
+  enqueueInitialMeshes(initialMeshChunks, initialMeshContext.enqueueRenderUpdate)
   const initialMeshBatches = Math.ceil(initialMeshChunks.length / MAX_CHUNK_UPDATES_PER_FRAME)
   const initialMeshResult = await prepareInitialMeshes({
     batches: initialMeshBatches,
@@ -1152,8 +1178,6 @@ const bootGame = async (
   let placementsRequested = 0
   window.addEventListener('mousedown', nativeMouse.mouseDown, true)
   let nextItemUseRequestId = 0
-  const pendingFurnaceAdvances = new Map<string, string>()
-  const deferredFurnaceAdvanceSecs = new Map<string, number>()
   let nextBlockUseRequestId = 0
   let nextBlockPlacementRequestId = 0
   let nextMeleeAttackRequestId = 0
@@ -1385,6 +1409,7 @@ const bootGame = async (
       time,
       weather,
       currentChunkContext: () => currentChunkContext,
+      getEnchantingTable,
       getOrCreateDimensionChunkContext,
       rememberServerBlock: serverBlocks.record,
       leverKeyOf,
@@ -1771,6 +1796,7 @@ const bootGame = async (
     requestCrafting,
     requestAnvil,
     requestEnchanting,
+    getEnchantingTable,
     moveItemMetadata,
     equipmentMetadataKey,
     setEnchantmentSeed: (seed) => { enchantmentSeed = seed },
@@ -1840,6 +1866,7 @@ const bootGame = async (
       saveHold === undefined ? () => saveCoordinator.requestSave() : async () => { await saveHold.wait(); await saveCoordinator.requestSave() },
       savingSuspended,
     ),
+    ...(t1History === undefined ? {} : { saveHistory: t1History }),
     automaticSave,
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
@@ -2084,11 +2111,13 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
+  let travelFreezeDestination: 'overworld' | 'nether' | 'end' | undefined
   // loadingHold, flushHold and saveHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
   const debugDeps = loadingHold === undefined || flushHold === undefined || saveHold === undefined ? undefined : {
     enabled: true, world, time, loadingHold, flushHold, saveHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
+    armTravelFreeze: (destination: 'overworld' | 'nether' | 'end') => { travelFreezeDestination = destination },
     unfreeze: captureFreeze.unfreeze,
     getSwimmingState: hostSwimming.swimmingState.get,
     setSwimmingState: hostSwimming.swimmingState.set,
@@ -2252,6 +2281,7 @@ const bootGame = async (
     },
     persistence: {
       requestFlush,
+      ...(t1History === undefined ? {} : { t1History: t1History.snapshot }),
     },
     audio: {
       audio,
@@ -2274,7 +2304,7 @@ const bootGame = async (
     window,
     autosaveIntervalMs: AUTOSAVE_INTERVAL_MS,
     requestBackgroundFlush,
-    requestAutomaticFlush: () => automaticSave(requestBackgroundFlush),
+    requestAutomaticFlush: () => automaticSave(() => requestBackgroundFlush('periodic')),
     writeJournal: saveCoordinator.writeJournal,
     hasUnsavedChanges: () => hostSave.dirtyGeneration.get() > hostSave.savedGeneration.get(),
     disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notifications.dispose(); notSavingBadge.dispose() },
@@ -2435,6 +2465,7 @@ const bootGame = async (
     }
     const h5bTickContext: H5bPostFrameContext = {
       h5a: { ...h5aTickContext, droppedItemMetadata },
+      pendingFurnaceExperience,
       notify: notifications.push,
       state: {
         ...createH5bOwnedState({ input: inputState, wither: hostWither, dragon: hostDragon, projectile: hostProjectile, eye: hostEye }),
@@ -2567,7 +2598,12 @@ const bootGame = async (
       services: {
         nearestVillagerForTrade,
         setTradeOpen,
-        setInventoryOpen,
+        setInventoryOpen: (open, mode, at) => {
+          if (open && mode === 'enchanting' && at !== undefined) {
+            activeEnchantingTable = { at: blockPosition(BlockAxis(Math.floor(at.x)), BlockAxis(Math.floor(at.y)), BlockAxis(Math.floor(at.z))), dimension: currentChunkContext.dimension }
+          } else activeEnchantingTable = undefined
+          setInventoryOpen(open, mode)
+        },
         pickBlock: hostPickBlock,
         heldItemUse: hostHeldItemUse,
         targetedBlock,
@@ -2633,6 +2669,7 @@ const bootGame = async (
         leverStates,
         poweredRails,
         redstoneLampTransitionLog,
+        ...(t1History === undefined ? {} : { recordT1Redstone: t1History.redstoneTransition }),
         pressurePlateObservation,
         worldWrite: hostWorldWrite.port,
         isGameplayUseItemType,
@@ -2655,7 +2692,14 @@ const bootGame = async (
       frameBoundary,
       readNow,
       isFrozen: captureFreeze.isFrozen,
+      freezeTravel: (destination) => {
+        if (destination !== travelFreezeDestination) return false
+        travelFreezeDestination = undefined
+        captureFreeze.freeze()
+        return true
+      },
       beginStageTimings: stageTimings.beginFrame,
+      timings: stageTimings,
       renderLoading: () => renderLoading(firstView),
       renderSaveIndicator: (now) => {
         hostSaveIndicator.render(now)

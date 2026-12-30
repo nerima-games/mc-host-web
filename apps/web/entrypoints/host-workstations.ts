@@ -537,6 +537,18 @@ export const createFurnaceStates = (loadedSession: PlatformAdapters['loadedSessi
       .map((furnace) => [furnaceKeyOf(furnace), furnace]),
   )
 
+export const finishHostFurnaceBreak = (context: {
+  readonly furnaceStates: Map<string, PersistedFurnaceState>
+  readonly pendingFurnaceAdvances: Map<string, string>
+  readonly deferredFurnaceAdvanceSecs: Map<string, number>
+  readonly pendingFurnaceExperience: Array<NonNullable<PersistedFurnaceState['state']['output']>>
+}, key: string, furnace: PersistedFurnaceState): void => {
+  context.furnaceStates.delete(key)
+  context.deferredFurnaceAdvanceSecs.delete(key)
+  for (const [requestId, pendingKey] of context.pendingFurnaceAdvances) if (pendingKey === key) context.pendingFurnaceAdvances.delete(requestId)
+  if (furnace.state.output !== undefined) context.pendingFurnaceExperience.push(furnace.state.output)
+}
+
 export const hostActiveFurnaceState = (
   furnaceStates: ReadonlyMap<string, PersistedFurnaceState>,
   key: string | undefined,

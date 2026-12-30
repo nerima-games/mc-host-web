@@ -14,6 +14,8 @@ const run: Run = {
   id: 'R1', commit: 'a'.repeat(40), runId: 'run', measuredAt: 0, value: 100, valid: true,
   gpu: verifyGpu(environment(reference)), scenario: verifyRotation(fullTurn, window),
   servedBuildVerified: verifyServedBuild({ commit: 'a'.repeat(40) }, 'a'.repeat(40)),
+  load: { start: 1, end: 2, samples: [{ at: 1, one: 2, five: 2 }, { at: 2, one: 2, five: 2 }] },
+  power: { source: 'pmset -g log', first: 0, start: 1, end: 2, coverage: 'verified', overlap: false, valid: true, error: null },
   environment: environment(reference),
   conditions: { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' },
 }

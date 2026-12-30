@@ -6,6 +6,7 @@ import { createHostInputState } from '../apps/web/entrypoints/host-input'
 import { makeInputService } from '@nerima-games/mc-render'
 import { makeFixedStepFrameLoop } from '../apps/web/tick/fixed-step-frame'
 import { consumeTouchLook } from '../apps/web/touch-input'
+import { makeStageTimings } from '../apps/web/entrypoints/host-frame-metrics'
 
 // Only the fields the freeze guard and the first reads touch are real; a frame that
 // gets past the guard runs into the missing ones, which these tests do not look at.
@@ -38,6 +39,8 @@ it('drains incoming multiplayer messages during paused frames', async () => {
   let now = 0
   let incoming = 0
   const received: number[] = []
+  const measurements: string[] = []
+  const timings = makeStageTimings({ now: () => 0, measure: (name) => { measurements.push(name) }, clearMeasures: () => {} })
   const drains = {
     multiplayer: vi.fn(() => Effect.void),
     crafting: vi.fn(),
@@ -48,7 +51,7 @@ it('drains incoming multiplayer messages during paused frames', async () => {
   const frame = () => runHostSessionFrame({
     frameBoundary: { frame: (body: Effect.Effect<unknown>) => body },
     readNow: () => MonotonicTimeSecs(now),
-    beginStageTimings: () => {}, renderLoading: () => {}, renderSaveIndicator: () => {}, renderNetwork: () => {},
+    beginStageTimings: () => {}, timings, renderLoading: () => {}, renderSaveIndicator: () => {}, renderNetwork: () => {},
     pollGamepad: Effect.void, input, fixedStep, previousFrameSecs: state.previousFrameSecs,
     ticksTotal: state.ticksTotal, processedFrames: state.processedFrames, appliedMovement: state.appliedMovement, firstFrameSecs: 0.05, clampDelta: (raw: number) => DeltaTimeSecs(raw),
     markSessionDirty: () => {}, paused: () => true, updateHeldToolInput: () => Effect.void,
@@ -70,5 +73,6 @@ it('drains incoming multiplayer messages during paused frames', async () => {
   await Effect.runPromise(frame())
   expect(received.reduce((sum, count) => sum + count, 0)).toBe(1100)
   expect(incoming).toBe(0)
+  expect(measurements.filter((name) => name === 'host:tick')).toHaveLength(received.length)
   for (const drain of Object.values(drains)) expect(drain).toHaveBeenCalledTimes(received.length)
 })
