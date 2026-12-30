@@ -19,6 +19,45 @@ const planned = [
 ]
 
 describe('nightly catalog shards', () => {
+  it('requires every ten-seed save and reload report before publishing', () => {
+    const job = / {2}s07-save-reload:\n([\s\S]*?)(?=\n {2}[a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1] ?? ''
+    const starts = /first: \[([^\]]+)\]/.exec(job)?.[1]?.split(',').map(Number)
+    expect(starts).toEqual(Array.from({ length: 100 }, (_, index) => 1 + index * 10))
+    expect(job).toContain(`S07_FIRST_SEED: \${{ matrix.first }}`)
+    expect(job).toContain("--grep 'R-01 save and reload, seed'")
+    expect(workflow).toMatch(/needs: \[[^\]]*\bs07-save-reload\b[^\]]*\]/)
+    expect(workflow).toContain('for first in $(seq 1 10 991); do')
+    expect(workflow).toContain(`report="reports/nightly-report-s07-save-\${first}/catalog.json"`)
+    expect(workflow).toContain('range($first; $first + 10)')
+  })
+
+  it('rejects missing or repeated seeds in a save and reload report', () => {
+    const expression = /if ! jq -e --argjson first "\$first" '([\s\S]*?)' "\$report"/.exec(workflow)?.[1]
+    expect(expression).toBeDefined()
+    const accepted = (seeds: readonly number[]): boolean => {
+      const input = JSON.stringify({ suites: seeds.map((seed) => ({ title: `R-01 save and reload, seed ${String(seed)}` })) })
+      try {
+        execFileSync('jq', ['-e', '--argjson', 'first', '11', expression!], { input })
+        return true
+      } catch {
+        return false
+      }
+    }
+    const seeds = Array.from({ length: 10 }, (_, index) => index + 11)
+    expect(accepted(seeds)).toBe(true)
+    expect(accepted(seeds.slice(1))).toBe(false)
+    expect(accepted([...seeds.slice(1), seeds[1]!])).toBe(false)
+  })
+
+  it('requires the two-hour random play report before publishing', () => {
+    const job = / {2}s16-two-hours:\n([\s\S]*?)(?=\n {2}[a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1]
+    expect(job).toContain('S16_DURATION_MS: "7200000"')
+    expect(job).toContain('catalog/exec/s16-random-play.catalog.ts')
+    expect(job).toContain('name: nightly-report-s16-two-hours')
+    expect(workflow).toMatch(/needs: \[[^\]]*\bs16-two-hours\b[^\]]*\]/)
+    expect(workflow).toContain('reports/nightly-report-s16-two-hours/catalog.json')
+  })
+
   it('runs every spec in one group, and a split group in every part of its split', () => {
     for (const file of [...specFiles, ...planned]) {
       const matched = shards.filter((shard) => new RegExp(shard.specs).test(file))
