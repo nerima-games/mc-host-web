@@ -11,7 +11,7 @@ import { autoStartSessions } from '../../helpers/session'
  * Replaces the host's IndexedDB with `base` changed by `scene` and opens it. Like
  * `openFixture`, it writes from outside the game, so no QA command runs.
  */
-export const openScene = async (page: Page, base: FixtureId, scene: Scene): Promise<CatalogSave['refused']> => {
+export const openScene = async (page: Page, base: FixtureId, scene: Scene, options?: { readonly t1History?: boolean }): Promise<CatalogSave['refused']> => {
   const { records, refused } = catalogRecords(readFixture(base), scene)
   await clearDatabase(page)
   await page.evaluate(({ databaseName, entries }) =>
@@ -31,7 +31,7 @@ export const openScene = async (page: Page, base: FixtureId, scene: Scene): Prom
       }, { once: true })
     }), { databaseName: STORAGE_NAMESPACE, entries: records })
   await autoStartSessions(page)
-  await page.goto(`/?${new URLSearchParams({ session: CATALOG_SESSION_ID }).toString()}`)
+  await page.goto(`/?${new URLSearchParams({ session: CATALOG_SESSION_ID, ...(options?.t1History ? { qaT1History: '1' } : {}) }).toString()}`)
   await page.waitForFunction(() =>
     document.body.getAttribute('data-mc-compose-route') === 'session'
     && Number(document.body.getAttribute('data-frames')) > 0)

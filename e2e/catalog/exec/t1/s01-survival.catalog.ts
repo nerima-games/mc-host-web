@@ -39,7 +39,7 @@ type Snapshot = {
   readonly vitals: Vitals
   readonly inventory: { readonly slots: ReadonlyArray<{ readonly item: string; readonly count: number } | null> }
   readonly statusEffects: { readonly effects: ReadonlyArray<{ readonly type: string; readonly remainingSecs: number; readonly amplifier: number }> }
-  readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly feetPosition: Vec; readonly healthPoints: number }>
+  readonly entities: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly feetPosition: Vec; readonly healthPoints: number; readonly item?: string; readonly count?: number }>
 }
 
 test.use({ viewport: { width: 640, height: 360 }, trace: 'retain-on-failure' })
@@ -332,6 +332,38 @@ test('H-07 armour takes damage off the same attack', { tag: ['@catalog:t1/H-07']
   expect(bare, 'a zombie on normal difficulty').toBeCloseTo(3, 1)
   expect.soft(chest, 'with an iron chestplate').toBeCloseTo(3 * (1 - 4.5 * 0.04), 1)
   expect.soft(full, 'with the whole iron set').toBeCloseTo(3 * (1 - 13.5 * 0.04), 1)
+})
+
+test('H-08 death shows its cause, drops items and experience, and allows respawn', { tag: ['@catalog:t1/H-08'] }, async ({ page }) => {
+  const landing = box([15, 30], [GROUND - 61, GROUND - 61], [4, 22], 'stone')
+  const bed: Vec = { x: 5.5, y: GROUND, z: 11.5 }
+  await open(page, {
+    blocks: [...NEAR_FIELD, ...landing, [5, GROUND, 11, 'bed']], from: { x: 5.5, y: GROUND, z: 13.5 }, ticks: MIDNIGHT,
+    slots: [{ item: 'cobblestone', count: 8 }, { item: 'oak_planks', count: 4 }],
+    vitals: { totalExperience: 52 },
+  })
+  await lookAtPoint(page, { ...bed, y: GROUND + 0.3 })
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up({ button: 'right' })
+  await expect(page.locator('body')).toHaveAttribute('data-sleep-result', 'morning-skipped', { timeout: 60_000 })
+  await ensurePointerLock(page)
+  await lookAt(page, -Math.PI / 2, 0)
+  await page.keyboard.down('KeyW')
+  await inTime(page, 10, ({ pose }) => pose.feetPosition.y < GROUND - 1, 'the player falls')
+  await page.keyboard.up('KeyW')
+  const died = await inTime(page, 20, ({ dead, fall }) => dead || fall.grounded, 'the fall ends')
+  expect(died.dead, 'the fall kills').toBe(true)
+  await expect(page.locator('[data-mx-ui="death-cause"]')).toHaveText(/^高いところから落ちました（\d+ブロック）$/)
+  const drops = died.entities.filter(({ kind }) => kind === 'dropped_item')
+  for (const [item, count] of [['cobblestone', 8], ['oak_planks', 4]] as const) {
+    expect(drops.filter((drop) => drop.item === item).reduce((sum, drop) => sum + (drop.count ?? 0), 0), `${item} drops`).toBe(count)
+  }
+  await page.locator('[data-mx-ui="respawn"]').click()
+  const back = await until(page, ({ dead }) => !dead, 'the player comes back')
+  expect(Math.hypot(back.pose.feetPosition.x - bed.x, back.pose.feetPosition.z - bed.z), 'back beside the bed').toBeLessThan(3)
+  expect(Math.abs(back.pose.feetPosition.y - GROUND), 'at the height of the bed').toBeLessThan(2)
+  expect(back.vitals.totalExperience, 'experience is lost').toBeLessThan(52)
+  expect(back.inventory.slots.filter((slot) => slot !== null), 'the carried items stay at the death site').toHaveLength(0)
 })
 
 test('H-09 a player who has used a bed comes back beside it', { tag: ['@catalog:t1/H-09'] }, async ({ page }) => {

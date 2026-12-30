@@ -11,7 +11,7 @@ import { Option, Result } from 'effect'
 import { tsImport } from 'tsx/esm/api'
 import { WebSocket } from 'ws'
 
-import { annotateQaStateChanges, watchQaStateChanges } from './catalog/cases/measured'
+import { annotateQaStateChanges, test as catalogTest, watchQaStateChanges } from './catalog/cases/measured'
 import { claimsFor, startServer as spawnServer, stopServer, type MultiplayerServer } from './helpers/multiplayer-server'
 import { callQa } from './helpers/qa'
 import { autoStartSessions, startGameSession } from './helpers/session'
@@ -364,7 +364,7 @@ const openPlayer = async (
 /** Where the server on E2E_MULTIPLAYER_URL (seed 0) puts a new player; a world made from HOST_WORLD_SEED starts elsewhere. */
 const SHARED_SERVER_SPAWN = { x: 0, y: 80, z: 0 }
 
-test('joins a saved world from the title screen multiplayer form', async ({ page }) => {
+catalogTest('joins a saved world from the title screen multiplayer form', { tag: ['@catalog:t1/S-01'] }, async ({ page }) => {
   await createCreativeWorld(page, 'Title Multiplayer E2E')
   await page.keyboard.press('Escape')
   await Promise.all([
