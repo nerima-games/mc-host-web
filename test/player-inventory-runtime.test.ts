@@ -14,37 +14,7 @@ import {
   type InventoryMode,
   type PlayerUiRuntimeContext,
 } from '../apps/web/player-ui-runtime'
-
-class FakeElement {
-  hidden = false
-  inert = false
-  readonly attributes = new Map<string, string>()
-  private readonly listeners = new Map<string, EventListener[]>()
-
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value)
-  }
-
-  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-    if (typeof listener !== 'function') return
-    const listeners = this.listeners.get(type) ?? []
-    listeners.push(listener)
-    this.listeners.set(type, listeners)
-  }
-
-  closest(selector: string): FakeElement | null {
-    return selector === '[data-interaction-target="chest-storage-close"]'
-      && this.attributes.get('data-interaction-target') === 'chest-storage-close'
-      ? this
-      : null
-  }
-
-  dispatch(type: string, target: FakeElement): void {
-    const event = new Event(type)
-    Object.defineProperty(event, 'target', { value: target })
-    for (const listener of this.listeners.get(type) ?? []) listener(event)
-  }
-}
+import { FakeElement } from './helpers/player-ui-runtime-harness'
 
 afterEach(() => vi.unstubAllGlobals())
 

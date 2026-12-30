@@ -570,6 +570,9 @@ export const createPlayerUiRuntime = (
   }
   let hoveredTarget: InventoryActionTarget | undefined
   let hoveredChestTarget: ChestStorageSlotTarget | undefined
+  let hoveredFurnaceSlot: FurnaceSlotId | undefined
+  let chestDragSource: ChestStorageSlotTarget | undefined
+  let furnaceDragSource: { kind: 'furnace'; slot: FurnaceSlotId } | { kind: 'inventory'; target: InventoryInteractionTarget } | undefined
   let hoveredWorkstationSlot: 0 | 1 | undefined
   let workstationDragSource: { kind: 'input'; index: 0 | 1 } | { kind: 'inventory'; index: number } | undefined
   /** How much of the selected storage stack the next click moves. */
@@ -991,6 +994,7 @@ export const createPlayerUiRuntime = (
           ...machineReadings(containerScreen.kind, activeChestId, context.containerMachineStatus),
         }, itemNames)
         context.machineView.render({ ...machineModel, storage: withBooks(machineModel.storage) }, chestInteraction)
+        context.inventoryParent.querySelectorAll<HTMLElement>('[data-interaction-target="chest-storage-slot"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
         return
       }
       context.chestView.render({
@@ -1000,6 +1004,7 @@ export const createPlayerUiRuntime = (
           chestSlotCount: chestStorageSlotCount(container?.slots.length),
         }, itemNames)),
       }, chestInteraction)
+      context.inventoryParent.querySelectorAll<HTMLElement>('[data-interaction-target="chest-storage-slot"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
       return
     }
     if (context.getInventoryMode() === 'furnace') {
@@ -1030,6 +1035,8 @@ export const createPlayerUiRuntime = (
           ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
           : 0,
       }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
+      context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
+      context.inventoryParent.querySelectorAll<HTMLElement>('[data-interaction-target="furnace-slot"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
       return
     }
     context.inventoryView.render({ inventory: inventoryModel, items: storage.inventory, recipes: context.recipeTable }, interaction)
@@ -1378,6 +1385,9 @@ export const createPlayerUiRuntime = (
   const updateActiveFurnace = (state: FurnaceState): void => {
     if (context.updateActiveFurnaceState(state)) context.markSessionDirty()
   }
+  const awardFurnaceOutput = (item: ItemStack['item'], count: number): void => {
+    Result.getOrThrow(context.restoreVitalsAtExperience(context.getTotalExperience() + furnaceExperience(item, count, Math.random())))
+  }
   const chestMetadataKey = (containerId: string, { region, slot }: ChestStorageSlotTarget): string =>
     region === 'chest' ? context.containerMetadataKey(containerId, slot) : String(slot)
   const chestContentAt = (containerId: string, target: ChestStorageSlotTarget): SlotContent => {
@@ -1682,9 +1692,7 @@ export const createPlayerUiRuntime = (
           context.setFurnaceStatus(remainder.failure._tag)
         } else if (accepted > 0) {
           updateActiveFurnace({ ...furnace, output: remainder.success })
-          Result.getOrThrow(context.restoreVitalsAtExperience(
-            context.getTotalExperience() + furnaceExperience(output.item, accepted, Math.random()),
-          ))
+          awardFurnaceOutput(output.item, accepted)
         } else {
           context.setFurnaceStatus('Inventory is full')
         }
@@ -2237,6 +2245,23 @@ export const createPlayerUiRuntime = (
     || context.getMultiplayerInventorySelection() !== null
   const swapHoveredWithHotbar = (hotbarIndex: number): Effect.Effect<void> => Effect.gen(function* () {
     if (slotKeysBlocked()) return
+    if (!context.getMultiplayer() && hoveredFurnaceSlot !== undefined) {
+      const slot = hoveredFurnaceSlot
+      const furnace = context.getActiveFurnaceState()
+      const hotbar = inventoryContentAt(hotbarIndex)
+      if (furnace === undefined || (slot === 'output' && hotbar !== undefined)
+        || (slot === 'fuel' && hotbar !== undefined && hotbar.stack.item !== 'bucket' && !VANILLA_FUEL_RULES.some((rule) => rule.fuel === hotbar.stack.item))
+        || hotbar?.name !== undefined || hotbar?.stack.durability !== undefined) return
+      const current = furnace[slot]
+      if (!context.updateActiveFurnaceState({ ...furnace, [slot]: hotbar?.stack })) return
+      if (!writeContents([[{ _tag: 'Inventory', slotIndex: hotbarIndex }, current === undefined ? undefined : { stack: current, name: undefined }]])) {
+        context.updateActiveFurnaceState(furnace)
+        return
+      }
+      if (slot === 'output' && current !== undefined) awardFurnaceOutput(current.item, current.count)
+      completeInventoryAction()
+      return
+    }
     const mode = stationMode()
     if (mode !== undefined && hoveredWorkstationSlot !== undefined) {
       const index = hoveredWorkstationSlot
@@ -2298,6 +2323,18 @@ export const createPlayerUiRuntime = (
     request: 'one' | 'stack',
   ): Effect.Effect<HeldItem | undefined> => Effect.gen(function* () {
     if (slotKeysBlocked()) return undefined
+    if (!context.getMultiplayer() && hoveredFurnaceSlot !== undefined) {
+      const furnace = context.getActiveFurnaceState()
+      const slot = hoveredFurnaceSlot
+      const stack = furnace?.[slot]
+      if (furnace === undefined || stack === undefined) return undefined
+      const count = request === 'stack' ? stack.count : 1
+      const item = { stack, name: undefined }
+      if (!context.updateActiveFurnaceState({ ...furnace, [slot]: withCount(item, stack.count - count)?.stack })) return undefined
+      if (slot === 'output') awardFurnaceOutput(stack.item, count)
+      completeInventoryAction()
+      return withCount(item, count)
+    }
     if (context.getMultiplayer()) {
       dropHoveredThroughServer(request)
       return undefined
@@ -2655,6 +2692,42 @@ export const createPlayerUiRuntime = (
     const action = target === undefined ? null : inventoryActionTarget(target)
     return action === null ? undefined : inventorySlotOf(action)
   }
+  const clickFurnaceCarried = (slot: FurnaceSlotId, button: 'left' | 'right'): void => {
+    const furnace = context.getActiveFurnaceState()
+    const carried = inventoryInteraction.state().inventoryCarried
+    if (furnace === undefined || carried === undefined || slot === 'output') return
+    if (slot === 'fuel' && carried.item !== 'bucket' && !VANILLA_FUEL_RULES.some((rule) => rule.fuel === carried.item)) return
+    if (carriedCustomName !== undefined || carried.durability !== undefined) {
+      context.setFurnaceStatus('Named or damaged items cannot be stored in the furnace')
+      renderPlayerUi()
+      return
+    }
+    const current = furnace[slot]
+    if (current !== undefined && current.item !== carried.item) return
+    const hand = { stack: carried, name: carriedCustomName }
+    const next = clickSlot({ _tag: 'Inventory', slotIndex: 0 }, current === undefined ? undefined : { stack: current, name: undefined }, hand, button)
+    if (next === undefined || next.slot === undefined || next.slot.name !== undefined || next.hand?.stack.item !== carried.item && next.hand !== undefined) return
+    if (!context.updateActiveFurnaceState({ ...furnace, [slot]: next.slot.stack })) return
+    carriedCustomName = next.hand?.name
+    inventoryInteraction.holdInventoryStack(next.hand?.stack)
+    completeInventoryAction()
+  }
+  const quickMoveFurnaceSlot = (slot: FurnaceSlotId): void => {
+    const furnace = context.getActiveFurnaceState()
+    const stack = furnace?.[slot]
+    if (furnace === undefined || stack === undefined || inventoryInteraction.state().inventoryCarried !== undefined) return
+    const item = { stack, name: undefined }
+    const targets = [...MAIN_INDICES, ...HOTBAR_INDICES].map((slotIndex) => ({ target: slotIndex, content: inventoryContentAt(slotIndex) }))
+    const steps = quickMoveSteps(item, targets)
+    const count = steps.reduce((sum, step) => sum + step.count, 0)
+    if (count === 0 || !context.updateActiveFurnaceState({ ...furnace, [slot]: withCount(item, stack.count - count)?.stack })) return
+    if (!writeContents(steps.map(({ target, result }) => [{ _tag: 'Inventory', slotIndex: target }, result] as const))) {
+      context.updateActiveFurnaceState(furnace)
+      return
+    }
+    if (slot === 'output') awardFurnaceOutput(stack.item, count)
+    completeInventoryAction()
+  }
   const clickStationSlot = (index: 0 | 1, button: 'left' | 'right' = 'left'): void => {
     const mode = stationMode()
     if (mode === undefined) return
@@ -2718,6 +2791,7 @@ export const createPlayerUiRuntime = (
   const clearHoveredSlot = (): void => {
     hoveredTarget = undefined
     hoveredChestTarget = undefined
+    hoveredFurnaceSlot = undefined
     hoveredWorkstationSlot = undefined
   }
   const installInventoryListeners = (): void => {
@@ -2785,7 +2859,26 @@ export const createPlayerUiRuntime = (
       }
       if (mode === 'furnace') {
         const furnaceTarget = furnaceTargetOf(event.target)
-        if (furnaceTarget !== undefined) deferUnlessDead(mode, () => activateFurnaceSlot(furnaceTarget))
+        const target = targetOf(event.target)
+        const inventorySlot = stationInventorySlotOf(event.target)
+        if (furnaceTarget !== undefined) deferUnlessDead(mode, () => {
+          if (!context.getMultiplayer() && event.shiftKey) quickMoveFurnaceSlot(furnaceTarget)
+          else if (!context.getMultiplayer() && inventoryInteraction.state().inventoryCarried !== undefined) clickFurnaceCarried(furnaceTarget, 'left')
+          else activateFurnaceSlot(furnaceTarget)
+        })
+        else if (!context.getMultiplayer() && target !== undefined) deferUnlessDead(mode, () => {
+          if (event.shiftKey) {
+            const item = inventorySlot === undefined ? undefined : inventoryContentAt(inventorySlot)
+            const furnace = context.getActiveFurnaceState()
+            if (item === undefined || furnace === undefined || inventoryInteraction.state().inventoryCarried !== undefined) return
+            const slot = Result.getOrUndefined(matchSmeltingRecipe(item.stack, furnace.station)) !== undefined ? 'input'
+              : VANILLA_FUEL_RULES.some((rule) => rule.fuel === item.stack.item) ? 'fuel' : undefined
+            if (slot === undefined) return
+            activateInventoryTarget(target)
+            clickFurnaceCarried(slot, 'left')
+            if (inventoryInteraction.state().inventoryCarried !== undefined) activateInventoryTarget(target)
+          } else activateInventoryTarget(target)
+        })
         return
       }
       const target = targetOf(event.target)
@@ -2815,6 +2908,17 @@ export const createPlayerUiRuntime = (
         deferUnlessDead(mode, () => activateChestSlot(chestTarget, 'right'))
         return
       }
+      if (mode === 'furnace' && !context.getMultiplayer()) {
+        const slot = furnaceTargetOf(event.target)
+        const target = targetOf(event.target)
+        if (slot === undefined && target === undefined) return
+        event.preventDefault()
+        deferUnlessDead(mode, () => {
+          if (slot !== undefined) clickFurnaceCarried(slot, 'right')
+          else if (target !== undefined) activateInventoryTarget(target, 'right')
+        })
+        return
+      }
       if (['creative', 'furnace', 'anvil', 'enchanting'].includes(mode)) return
       const target = targetOf(event.target)
       if (target === undefined) return
@@ -2833,11 +2937,25 @@ export const createPlayerUiRuntime = (
       const mode = context.getInventoryMode()
       hoveredWorkstationSlot = stationSlotOf(event.target)
       hoveredChestTarget = mode === 'chest' ? chestTargetOf(event.target) : undefined
-      const target = mode === 'player' || mode === 'craftingTable' || stationMode() !== undefined ? targetOf(event.target) : undefined
+      hoveredFurnaceSlot = mode === 'furnace' && !context.getMultiplayer() ? furnaceTargetOf(event.target) : undefined
+      const target = mode === 'player' || mode === 'craftingTable' || (mode === 'furnace' && !context.getMultiplayer()) || stationMode() !== undefined ? targetOf(event.target) : undefined
       hoveredTarget = target === undefined ? undefined : inventoryActionTarget(target) ?? undefined
     })
     context.inventoryParent.addEventListener('pointerleave', clearHoveredSlot)
     context.inventoryParent.addEventListener('dragstart', (event) => {
+      const screen = context.getInventoryMode()
+      if (screen === 'chest') {
+        chestDragSource = context.getMultiplayer() ? undefined : chestTargetOf(event.target)
+        if (chestDragSource !== undefined) event.dataTransfer?.setData('text/plain', 'chest-item')
+        return
+      }
+      if (screen === 'furnace' && !context.getMultiplayer()) {
+        const slot = furnaceTargetOf(event.target)
+        const target = targetOf(event.target)
+        furnaceDragSource = slot !== undefined ? { kind: 'furnace', slot } : target !== undefined ? { kind: 'inventory', target } : undefined
+        if (furnaceDragSource !== undefined) event.dataTransfer?.setData('text/plain', 'furnace-item')
+        return
+      }
       if (stationMode() !== undefined) {
         const input = stationSlotOf(event.target)
         const inventory = stationInventorySlotOf(event.target)
@@ -2855,6 +2973,8 @@ export const createPlayerUiRuntime = (
       if (event.dataTransfer !== null) event.dataTransfer.effectAllowed = 'move'
     })
     context.inventoryParent.addEventListener('dragover', (event) => {
+      if (chestDragSource !== undefined && chestTargetOf(event.target) !== undefined) { event.preventDefault(); return }
+      if (furnaceDragSource !== undefined && (furnaceTargetOf(event.target) !== undefined || stationInventorySlotOf(event.target) !== undefined)) { event.preventDefault(); return }
       if (stationMode() !== undefined && workstationDragSource !== undefined) {
         if (stationSlotOf(event.target) !== undefined || stationInventorySlotOf(event.target) !== undefined) event.preventDefault()
         return
@@ -2867,6 +2987,62 @@ export const createPlayerUiRuntime = (
       if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move'
     })
     context.inventoryParent.addEventListener('drop', (event) => {
+      if (chestDragSource !== undefined) {
+        const source = chestDragSource
+        chestDragSource = undefined
+        const target = chestTargetOf(event.target)
+        if (target === undefined) return
+        event.preventDefault()
+        deferUnlessDead('chest', () => {
+          if (context.getMultiplayer() || context.getChestSelected() !== undefined || sameChestTarget(source, target)) return
+          activateChestSlot(source)
+          if (context.getChestSelected() !== undefined) activateChestSlot(target)
+          if (context.getChestSelected() !== undefined) activateChestSlot(source)
+        })
+        return
+      }
+      if (furnaceDragSource !== undefined) {
+        const source = furnaceDragSource
+        furnaceDragSource = undefined
+        const slot = furnaceTargetOf(event.target)
+        const target = targetOf(event.target)
+        if (slot === undefined && target === undefined) return
+        event.preventDefault()
+        deferUnlessDead('furnace', () => {
+          if (inventoryInteraction.state().inventoryCarried !== undefined) return
+          let extractedOutput: ItemStack | undefined
+          if (source.kind === 'inventory') activateInventoryTarget(source.target)
+          else {
+            const furnace = context.getActiveFurnaceState()
+            const stack = furnace?.[source.slot]
+            if (furnace === undefined || stack === undefined) return
+            const destinationIndex = target === undefined ? undefined : inventorySlotOf(inventoryActionTarget(target) ?? { kind: 'crafting-output' })
+            const destination = destinationIndex === undefined ? undefined : inventoryContentAt(destinationIndex)
+            if (destination !== undefined && (destination.stack.item !== stack.item || destination.name !== undefined
+              || !sameEnchantments(destination.stack, stack))) return
+            if (!context.updateActiveFurnaceState({ ...furnace, [source.slot]: undefined })) return
+            inventoryInteraction.holdInventoryStack(stack)
+            if (source.slot === 'output') extractedOutput = stack
+          }
+          if (slot !== undefined) clickFurnaceCarried(slot, 'left')
+          else if (target !== undefined) activateInventoryTarget(target)
+          if (inventoryInteraction.state().inventoryCarried !== undefined && source.kind === 'inventory') activateInventoryTarget(source.target)
+          if (source.kind === 'furnace') {
+            const carried = inventoryInteraction.state().inventoryCarried
+            if (extractedOutput !== undefined) {
+              const count = extractedOutput.count - (carried?.count ?? 0)
+              if (count > 0) awardFurnaceOutput(extractedOutput.item, count)
+            }
+            const furnace = context.getActiveFurnaceState()
+            if (carried !== undefined && furnace !== undefined && furnace[source.slot] === undefined
+              && context.updateActiveFurnaceState({ ...furnace, [source.slot]: carried })) {
+              inventoryInteraction.holdInventoryStack(undefined)
+            }
+          }
+          completeInventoryAction()
+        })
+        return
+      }
       if (stationMode() !== undefined && workstationDragSource !== undefined) {
         const source = workstationDragSource
         workstationDragSource = undefined
@@ -2901,6 +3077,8 @@ export const createPlayerUiRuntime = (
         dispatchInventoryAction({ kind: 'drag', source, target: actionTarget }))
     })
     context.inventoryParent.addEventListener('dragend', () => {
+      chestDragSource = undefined
+      furnaceDragSource = undefined
       workstationDragSource = undefined
       context.setInventoryDragSource(undefined)
     })
@@ -2941,10 +3119,14 @@ export const createPlayerUiRuntime = (
       }
       if (mode === 'furnace') {
         const furnaceTarget = furnaceTargetOf(event.target)
-        if (furnaceTarget === undefined) return
+        const target = context.getMultiplayer() ? undefined : targetOf(event.target)
+        if (furnaceTarget === undefined && target === undefined) return
         event.preventDefault()
         deferUnlessDead(mode, () => {
-          activateFurnaceSlot(furnaceTarget)
+          if (furnaceTarget !== undefined) {
+            if (!context.getMultiplayer() && inventoryInteraction.state().inventoryCarried !== undefined) clickFurnaceCarried(furnaceTarget, 'left')
+            else activateFurnaceSlot(furnaceTarget)
+          } else if (target !== undefined) activateInventoryTarget(target)
           focusRenderedTarget()
         })
         return
@@ -3012,10 +3194,10 @@ export const createPlayerUiRuntime = (
       }
     }
     if (previousOpen && !context.getMultiplayer()
-      && (context.getInventoryMode() === 'anvil' || context.getInventoryMode() === 'enchanting')
+      && (context.getInventoryMode() === 'anvil' || context.getInventoryMode() === 'enchanting' || context.getInventoryMode() === 'furnace')
       && (!open || switchingMode)) {
       const carried = inventoryInteraction.state().inventoryCarried
-      const held = [...workstationInputs, ...(carried === undefined ? [] : [{ stack: carried, name: carriedCustomName }])]
+      const held = [...(context.getInventoryMode() === 'furnace' ? [] : workstationInputs), ...(carried === undefined ? [] : [{ stack: carried, name: carriedCustomName }])]
         .filter((item): item is HeldItem => item !== undefined)
       if (!returnHeld(held)) return
       workstationInputs = [undefined, undefined]

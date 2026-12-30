@@ -366,25 +366,46 @@ describe('H4b player UI runtime input paths', () => {
     expect(enchantmentsOf(fuel)).toEqual(enchantments)
   })
 
-  it.each([
-    ['input', 'dirt', 'Item cannot be smelted'],
-    ['fuel', 'beef', 'Item is not a fuel'],
-  ] as const)('rejects an unsupported furnace %s item', (slot, item, status) => {
+  it('rejects an unsupported furnace fuel item', () => {
     const removeInventoryAt = vi.fn(() => Effect.succeed({ _tag: 'Removed', removed: 1 } as const))
     const harness = createPlayerUiRuntimeHarness({ removeInventoryAt })
     harness.state.multiplayer = false
     harness.state.activeFurnaceKey = 'furnace-42'
     const furnace = Result.getOrThrow(emptyFurnaceState())
     harness.state.furnaceState = furnace
-    harness.addPlayerStack(0, item, 1)
+    harness.addPlayerStack(0, 'beef', 1)
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'furnace')
 
-    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot(slot))
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('fuel'))
 
-    expect(harness.state.furnaceStatus).toBe(status)
+    expect(harness.state.furnaceStatus).toBe('Item is not a fuel')
     expect(harness.state.furnaceState).toBe(furnace)
     expect(removeInventoryAt).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['click', false], ['click', true], ['Enter', false], ['Enter', true], [' ', false], [' ', true],
+  ] as const)('rejects non-smeltable %s input with a named stack: %s', (gesture, named) => {
+    vi.stubGlobal('HTMLElement', FakeElement)
+    const removeInventoryAt = vi.fn(() => Effect.succeed({ _tag: 'Removed', removed: 1 } as const))
+    const harness = createPlayerUiRuntimeHarness({ removeInventoryAt })
+    harness.state.multiplayer = false
+    harness.state.activeFurnaceKey = 'furnace-42'
+    const furnace = Result.getOrThrow(emptyFurnaceState())
+    harness.state.furnaceState = furnace
+    harness.addPlayerStack(0, 'dirt', 2)
+    if (named) harness.context.customNames.set('0', 'Soil')
+    harness.runtime.installInventoryListeners()
+    harness.runtime.setInventoryOpen(true, 'furnace')
+    const slot = harness.makeFurnaceSlot('input')
+    if (gesture === 'click') harness.elements.inventoryParent.dispatch('click', slot)
+    else harness.elements.inventoryParent.dispatch('keydown', slot, { key: gesture })
+    expect(harness.state.furnaceStatus).toBe('Item cannot be smelted')
+    expect(harness.state.furnaceState).toBe(furnace)
+    expect(removeInventoryAt).not.toHaveBeenCalled()
+    expect(Effect.runSync(harness.context.inventoryService.snapshot).slots[0]).toMatchObject({ item: 'dirt', count: 2 })
+    expect(harness.context.customNames.get('0')).toBe(named ? 'Soil' : undefined)
   })
 
   it('reports a failed anvil experience spend and leaves the item name unchanged', () => {

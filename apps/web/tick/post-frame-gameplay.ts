@@ -460,7 +460,7 @@ export const runTickPostFrameGameplay = (
             },
           )
           document.body.setAttribute('data-bucket-result', result._tag)
-          usedSpecialItem = true
+          usedSpecialItem = result._tag !== 'WrongTarget'
           if (result._tag === 'Collected' || result._tag === 'Placed') {
             markSessionDirty()
             renderPlayerUi()

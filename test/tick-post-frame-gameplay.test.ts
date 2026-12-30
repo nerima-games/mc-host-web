@@ -1205,6 +1205,35 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('opens a furnace when an empty bucket targets it', async () => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(54), PositionAxis(0)),
+      block: Option.getOrThrow(blockIdOf('furnace')),
+    }
+    await withHarness({ useTriggered: true, selectedItem: 'bucket', bucketTargetedBlock: target }, (harness) => {
+      const feet = Effect.runSync(harness.world.player.pose).feetPosition
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(
+        blockPosition(0, Math.floor(feet.y + 1.62), -1),
+        Option.getOrThrow(blockIdOf('furnace')),
+      ))
+      Effect.runSync(harness.syncPlayerOwner())
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(harness.attributes.get('data-bucket-result')).toBe('WrongTarget')
+      expect(opened).toEqual([[true, 'furnace']])
+      expect(Effect.runSync(harness.world.inventory.snapshot).slots[0]?.item).toBe('bucket')
+    })
+  })
+
   it.each(['oak_boat', 'minecart'] as const)('opens a furnace instead of placing a held %s', async (selectedItem) => {
     await withHarness({ useTriggered: true, selectedItem }, (harness) => {
       const feet = Effect.runSync(harness.world.player.pose).feetPosition
