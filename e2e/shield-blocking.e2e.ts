@@ -7,6 +7,7 @@ import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 type GameplaySnapshot = Readonly<{
   dead: boolean
+  shieldRaised: boolean
   environmentalContact: Readonly<{ simulationElapsedSecs: number }>
   vitals: Readonly<{ healthPoints: number }>
   inventory: Readonly<{
@@ -170,9 +171,11 @@ test('death lowers the shield until the button is pressed again', { tag: '@ledge
   await startHoldingShield(page)
   await page.mouse.down({ button: 'right' })
   expectBlocked(await takeHit(page, 'front', 'a hit on the raised shield'))
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).shieldRaised).toBe(true)
 
   for (let hit = 0; hit < 5; hit += 1) await callQa(page, 'gameplay.damage')
   await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).dead).toBe(true)
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).shieldRaised).toBe(false)
   await callQa(page, 'gameplay.respawn')
   await callQa(page, SCENE, 'equip-shield')
   await expect.poll(async () => shieldDurability(await callQa<GameplaySnapshot>(page, 'gameplay.snapshot'))).toBe(SHIELD_DURABILITY)
