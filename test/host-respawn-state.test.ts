@@ -214,6 +214,19 @@ describe('host respawn state', () => {
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
   })
 
+  it('skips an unsupported floor in the world spawn fallback search', () => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.y === 100 ? 'water'
+        : cell.y === 64 && cell.x === -1 ? 'stone'
+          : cell.y === 63 ? (cell.x === 0 && cell.z === 0 ? 'cauldron' : 'stone') : 'air'),
+    })
+    const context = { ...host.context, initialSpawnPose: { feetPosition: { x: 0.05, y: 64, z: 0.5 } }, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: 1.5, y: 64, z: 0.5 })
+  })
+
   it('can select the opposite edge of the spawn square', () => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
