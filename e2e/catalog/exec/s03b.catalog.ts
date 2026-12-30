@@ -234,6 +234,7 @@ const act = async (page: Page, gesture: Gesture, source: Locator, target: Locato
 
 type Outcome = {
   readonly defect?: string
+  readonly diagnostic?: string
   /** The world no longer is what the next item needs. */
   readonly dirty: boolean
 }
@@ -259,8 +260,17 @@ const tryItem = async (
   const screen = page.locator(screenOf(container))
   const source = screen.locator(sourceSelector(container, slot))
   const target = screen.locator(container.target(item, place))
-  if (await source.count() === 0) return { defect: 'the screen shows no slot to take the item from', dirty: false }
-  if (await target.count() === 0) return { defect: 'the screen shows no slot to put the item into', dirty: false }
+  const diagnose = gesture === 'shift click' && container.name === 'off hand'
+    && (item === 'diamond_leggings' || item === 'leather_boots')
+  const missing = (defect: string): Outcome => ({
+    defect,
+    ...(diagnose ? { diagnostic: JSON.stringify({
+      item, slot, source: sourceSelector(container, slot), before: null, afterClick: null, reason: defect,
+    }) } : {}),
+    dirty: false,
+  })
+  if (await source.count() === 0) return missing('the screen shows no slot to take the item from')
+  if (await target.count() === 0) return missing('the screen shows no slot to put the item into')
 
   const start = await settledSnapshot(page)
   const before = await whereIs(page, container, item, start)
@@ -268,6 +278,7 @@ const tryItem = async (
 
   await act(page, gesture, source, target, { source: slot, target: place })
   let snapshot = await settledSnapshot(page)
+  const clicked = snapshot
   let after = await whereIs(page, container, item, snapshot)
   // Whatever is still on the pointer goes back where it came from.
   if (after.inside + after.outside + after.ground !== total || snapshot.chestUi.selectedSlot !== null) {
@@ -280,7 +291,16 @@ const tryItem = async (
   const worn = JSON.stringify(snapshot.inventory.equipment) !== JSON.stringify(start.inventory.equipment)
   const dirty = moved !== 0 || change !== 0 || after.ground !== before.ground || worn
   const roomLeft = container.roomy === true && change === 0 && !worn
-  const outcome = (defect?: string): Outcome => ({ ...(defect === undefined ? {} : { defect }), dirty: dirty && !roomLeft })
+  const outcome = (defect?: string): Outcome => ({
+    ...(defect === undefined ? {} : { defect }),
+    ...(defect !== undefined && diagnose
+      ? { diagnostic: JSON.stringify({
+          item, slot, source: sourceSelector(container, slot),
+          before: start.inventory, afterClick: clicked.inventory, afterCleanup: snapshot.inventory,
+        }) }
+      : {}),
+    dirty: dirty && !roomLeft,
+  })
   if (change < 0) return outcome('items vanished')
   if (change > 0) return outcome(moved > 0 ? 'the container shows items the player still has' : 'items appeared')
   if (after.ground !== before.ground) return outcome('items fell to the ground')
@@ -306,6 +326,7 @@ for (const container of CONTAINERS) {
         const items = ITEM_TYPES.filter((_, index) => index % PARTS === part)
         const slots = startSlots(container, gesture)
         const defects = new Map<string, ItemType[]>()
+        const diagnostics: string[] = []
         let next = 0
         // Every pass tries at least one item, so the loop ends after at most one world for each item.
         while (next < items.length) {
@@ -325,14 +346,16 @@ for (const container of CONTAINERS) {
           for (const [place, { item, count }] of stacks.entries()) {
             next += 1
             if (container.byHand === true) await openContainer(page, container, first + place)
-            const { defect, dirty } = await tryItem(page, container, gesture, item, first + place, place, count)
+            const { defect, diagnostic, dirty } = await tryItem(page, container, gesture, item, first + place, place, count)
             if (defect !== undefined) defects.set(defect, [...(defects.get(defect) ?? []), item])
+            if (diagnostic !== undefined) diagnostics.push(diagnostic)
             if (dirty) break
             if (container.byHand === true) await closeContainer(page, container)
           }
         }
         const report = [...defects].map(([defect, found]) =>
           `${defect}: ${String(found.length)} of ${String(items.length)} items, such as ${found.slice(0, 5).join(', ')}`)
+        report.push(...diagnostics)
         expect(report).toEqual([])
       })
     }
