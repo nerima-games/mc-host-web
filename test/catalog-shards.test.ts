@@ -23,11 +23,11 @@ describe('nightly catalog shards', () => {
     const job = / {2}s07-save-reload:\n([\s\S]*?)(?=\n {2}[a-z][a-z0-9-]*:\n)/.exec(workflow)?.[1] ?? ''
     const starts = /first: \[([^\]]+)\]/.exec(job)?.[1]?.split(',').map(Number)
     expect(starts).toEqual(Array.from({ length: 100 }, (_, index) => 1 + index * 10))
-    expect(job).toContain('S07_FIRST_SEED: $' + '{{ matrix.first }}')
+    expect(job).toContain('S07_FIRST_SEED: ${{ matrix.first }}')
     expect(job).toContain("--grep 'R-01 save and reload, seed'")
     expect(workflow).toMatch(/needs: \[[^\]]*\bs07-save-reload\b[^\]]*\]/)
     expect(workflow).toContain('for first in $(seq 1 10 991); do')
-    expect(workflow).toContain('report="reports/nightly-report-s07-save-$' + '{first}/catalog.json"')
+    expect(workflow).toContain('report="reports/nightly-report-s07-save-${first}/catalog.json"')
     expect(workflow).toContain('range($first; $first + 10)')
   })
 
