@@ -18,11 +18,26 @@ const HARMFUL_BLOCKS: ReadonlySet<BlockType | undefined> = new Set<BlockType>(['
 const overlaps = (minA: number, maxA: number, minB: number, maxB: number): boolean =>
   Math.min(maxA, maxB) - Math.max(minA, minB) > CONTACT_EPSILON
 
-export const collisionBoxesOf = (chunkStore: DimensionChunkContext['chunkStore']): CollisionBoxes => ({
-  read: (x, y, z) => y >= CHUNK_HEIGHT
-    ? Effect.succeed([])
-    : Effect.sync(() => Result.getOrThrow(hostBlockShapesAt(chunkStore, x, y, z))),
-})
+export const collisionBoxesOf = (chunkStore: DimensionChunkContext['chunkStore'], cache = false): CollisionBoxes => {
+  const cells = new Map<string, ReadonlyArray<Box>>()
+  return {
+    read: (x, y, z) => Effect.sync(() => {
+      if (y >= CHUNK_HEIGHT) return []
+      const key = `${String(x)},${String(y)},${String(z)}`
+      const known = cache ? cells.get(key) : undefined
+      if (known !== undefined) return known
+      const shapes = Result.getOrThrow(hostBlockShapesAt(chunkStore, x, y, z))
+      if (cache) cells.set(key, shapes)
+      return shapes
+    }),
+  }
+}
+
+export const supportsFeet = (shapes: ReadonlyArray<Box>, feet: Point): boolean => shapes.some((shape) =>
+  feet.x - PLAYER_HALF_WIDTH < shape.maxX && feet.x + PLAYER_HALF_WIDTH > shape.minX
+  && feet.z - PLAYER_HALF_WIDTH < shape.maxZ && feet.z + PLAYER_HALF_WIDTH > shape.minZ
+  && Math.abs(feet.y - shape.maxY) <= CONTACT_EPSILON,
+)
 
 /** Every cell that an upright box of this size, standing on `feet`, reaches into. */
 const cellsReached = function* (feet: Point, halfWidth: number, height: number): Generator<readonly [x: number, y: number, z: number]> {

@@ -203,6 +203,17 @@ describe('host respawn state', () => {
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
   })
 
+  it.each(['cauldron', 'water_cauldron', 'hopper'] as const)('skips an unsupported %s spawn floor', (floor) => {
+    const host = makeRespawn(blockId('air'))
+    host.sleep.respawnLocation.set(null)
+    const getBlock = (cell: Cell) => Effect.succeed({
+      _tag: 'Block' as const,
+      block: blockId(cell.y === 63 ? (cell.x === -10 && cell.z === -10 ? floor : 'stone') : 'air'),
+    })
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
+  })
+
   it('can select the opposite edge of the spawn square', () => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
@@ -243,6 +254,7 @@ describe('host respawn state', () => {
     { name: 'a floor one block below the bed', rooms: [{ x: [5, 5], y: [63, 64], z: [8, 8] }], stands: { x: 5.5, y: 63, z: 8.5 } },
     { name: 'a floor two blocks below the bed', rooms: [{ x: [5, 5], y: [62, 64], z: [8, 8] }], stands: { x: 5.5, y: 62, z: 8.5 } },
     { name: 'room only at one corner of the bed', rooms: [{ x: [3, 3], y: [64, 65], z: [7, 7] }], stands: { x: 3.5, y: 64, z: 7.5 } },
+    { name: 'an unsupported cauldron beside the bed', rooms: [{ x: [3, 3], y: [64, 65], z: [8, 8] }, { x: [5, 5], y: [64, 65], z: [8, 8] }], harmful: [[5, 63, 8, 'cauldron']], stands: { x: 3.5, y: 64, z: 8.5 } },
     { name: 'a floor three blocks below the bed', rooms: [{ x: [5, 5], y: [61, 65], z: [8, 8] }], stands: null },
     { name: 'a ceiling one block above the floor', rooms: [{ x: [3, 5], y: [64, 64], z: [7, 9] }], stands: null },
     { name: 'stone on every side', rooms: [], stands: null },

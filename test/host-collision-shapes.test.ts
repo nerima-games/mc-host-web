@@ -1,19 +1,22 @@
 import { describe, expect, it } from '@effect/vitest'
-import { blockIdOf, type BlockStateValues, type BlockType } from '@nerima-games/mc-kernel'
+import { DeltaTimeSecs, PositionAxis, blockIdOf, position, type BlockStateValues, type BlockType } from '@nerima-games/mc-kernel'
 import { blockShapesAt } from '@nerima-games/mc-physics'
-import { Effect, Option, Result } from 'effect'
+import { makeCropService, makeSimFrameState, simStages } from '@nerima-games/mc-sim'
+import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
+import { Effect, Option, Ref, Result } from 'effect'
 
 import { createHostEnvironmentalContacts } from '../apps/web/entrypoints/host-environmental-contacts'
 import { createHostPhysics, hostBlockShapesAt } from '../apps/web/entrypoints/host-physics'
 import { collisionBoxesOf, fitsAt } from '../apps/web/standing-place'
+import { enderPearlFlight } from '../apps/web/ender-pearl-landing'
 
-const makeStore = () => {
+const makeStore = (withFloor = false) => {
   let block: BlockType = 'air'
   let state: BlockStateValues = {}
   const read = ({ x, y, z }: { x: number; y: number; z: number }) => {
     if (y < 0 || y >= 384) return { _tag: 'OutOfWorld' as const }
     if (x >= 16 || x < 0 || z >= 16 || z < 0) return { _tag: 'ChunkNotLoaded' as const }
-    return { _tag: 'Block' as const, block: Option.getOrThrow(blockIdOf(x === 0 && y === 64 && z === 0 ? block : 'air')), state: x === 0 && y === 64 && z === 0 ? state : {} }
+    return { _tag: 'Block' as const, block: Option.getOrThrow(blockIdOf(x === 0 && y === 64 && z === 0 ? block : withFloor && y === 63 ? 'stone' : 'air')), state: x === 0 && y === 64 && z === 0 ? state : {} }
   }
   const store = {
     getBlock: (position: { x: number; y: number; z: number }) => Effect.succeed(read(position)),
@@ -23,6 +26,52 @@ const makeStore = () => {
 }
 
 describe('host stateful collision shapes', () => {
+  it('uses changed door state in the movement stage without changing the ID', async () => {
+    const { store, set } = makeStore(true)
+    const world = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const sim = await Effect.runPromise(makeSimFrameState)
+    const stages = simStages(sim, world.time, world.player, await Effect.runPromise(makeCropService()))
+    const config = createHostPhysics(store, { stepHeight: 0, walkSpeed: 4, jumpSpeed: 1, openBelowWorld: true }).simPhysicsConfig
+    const travel = (open: boolean) => {
+      set('door', { facing: 'north', half: 'lower', hinge: 'left', powered: false, open })
+      Effect.runSync(world.player.moveTo(position(PositionAxis(0.5), PositionAxis(64), PositionAxis(1.4))))
+      Effect.runSync(Ref.set(sim.physicsConfig, Option.some(config)))
+      Effect.runSync(Ref.set(sim.movementIntent, { forward: 1, strafe: 0 }))
+      for (let i = 0; i < 10; i += 1) Effect.runSync(stages[0]!.run(DeltaTimeSecs(0.05)))
+      return Effect.runSync(world.player.pose).feetPosition.z
+    }
+    expect(travel(false)).toBeGreaterThan(1.2)
+    expect(travel(true)).toBeLessThan(0.8)
+  })
+
+  it('lands on the current snow layer height through the movement stage', async () => {
+    const { store, set } = makeStore(true)
+    set('snow', { layers: 4 })
+    const world = await Effect.runPromise(makeGeneratedWorld({ dimension: 'overworld', spawnX: 0.5, spawnZ: 0.5 }))
+    const sim = await Effect.runPromise(makeSimFrameState)
+    const stages = simStages(sim, world.time, world.player, await Effect.runPromise(makeCropService()))
+    Effect.runSync(world.player.moveTo(position(PositionAxis(0.5), PositionAxis(65.2), PositionAxis(0.5))))
+    Effect.runSync(Ref.set(sim.physicsConfig, Option.some(createHostPhysics(store, { stepHeight: 0, walkSpeed: 4, jumpSpeed: 1, openBelowWorld: true }).simPhysicsConfig)))
+    for (let i = 0; i < 20; i += 1) Effect.runSync(stages[0]!.run(DeltaTimeSecs(0.05)))
+    expect(Effect.runSync(world.player.pose).feetPosition.y).toBeCloseTo(64.375, 4)
+  })
+  it.each(['chest', 'hopper'] as const)('does not detect eye contact beside a %s collision box', (block) => {
+    const { store, set } = makeStore()
+    set(block)
+    const blocks = createHostEnvironmentalContacts(store).eyeBlocksForPose({ feetPosition: { x: -0.239, y: 62.4, z: 0.5 } })
+    expect(blocks).not.toContain(Option.getOrThrow(blockIdOf(block)))
+  })
+
+  it('reuses cells within a pearl flight and reads them again on the next flight', () => {
+    let reads = 0
+    const read = () => { reads += 1; return Effect.succeed({ _tag: 'Block' as const, block: Option.getOrThrow(blockIdOf('air')), state: {} }) }
+    const store = { getBlock: read, getBlockWithState: read } as unknown as Parameters<typeof hostBlockShapesAt>[0]
+    Effect.runSync(enderPearlFlight(store, { x: 0.5, y: 64, z: 0.5 }, { x: 1, y: 0, z: 0 }))
+    const first = reads
+    expect(first).toBeLessThan(100)
+    Effect.runSync(enderPearlFlight(store, { x: 0.5, y: 64, z: 0.5 }, { x: 1, y: 0, z: 0 }))
+    expect(reads).toBe(first * 2)
+  })
   it('uses the brewing stand post and the cauldron floor and walls', () => {
     const { store, set } = makeStore()
     const boxes = collisionBoxesOf(store)

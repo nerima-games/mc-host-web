@@ -168,12 +168,19 @@ export const createHostEnvironmentalContacts = (currentChunkStore: DimensionChun
     return [...contactsByBlock.values()]
   }
   const eyeBlocksForPose = ({ feetPosition }: { readonly feetPosition: SessionPosition }): ReadonlyArray<BlockId> => {
-    const y = Math.floor(feetPosition.y + EYE_LEVEL_OFFSET)
+    const eyeY = feetPosition.y + EYE_LEVEL_OFFSET
+    const y = Math.floor(eyeY)
     const blocks: Array<BlockId> = []
     for (let x = Math.floor(feetPosition.x - SUFFOCATION_EYE_HALF_WIDTH); x < Math.ceil(feetPosition.x + SUFFOCATION_EYE_HALF_WIDTH); x += 1) {
       for (let z = Math.floor(feetPosition.z - SUFFOCATION_EYE_HALF_WIDTH); z < Math.ceil(feetPosition.z + SUFFOCATION_EYE_HALF_WIDTH); z += 1) {
         const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))))
-        if (reading._tag === 'Block') blocks.push(reading.block)
+        if (reading._tag !== 'Block') continue
+        const shapes = Result.getOrThrow(hostBlockShapesAt(currentChunkStore, x, y, z))
+        if (shapes.some((shape) =>
+          intervalOverlap(feetPosition.x - SUFFOCATION_EYE_HALF_WIDTH, feetPosition.x + SUFFOCATION_EYE_HALF_WIDTH, shape.minX, shape.maxX) > 0
+          && intervalOverlap(feetPosition.z - SUFFOCATION_EYE_HALF_WIDTH, feetPosition.z + SUFFOCATION_EYE_HALF_WIDTH, shape.minZ, shape.maxZ) > 0
+          && eyeY >= shape.minY && eyeY < shape.maxY
+        )) blocks.push(reading.block)
       }
     }
     return blocks
