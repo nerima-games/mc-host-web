@@ -42,6 +42,7 @@ import {
   makeGameplayFrameStateForOwner,
   type DroppedItemSpawn,
   type GeneratedWorld,
+  type GameplayFrameState,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -59,7 +60,7 @@ import {
 } from '@nerima-games/mx-redstone'
 import { InMemoryStorageLayer } from '@nerima-games/mc-save'
 import { composeGame } from '@nerima-games/mc-compose'
-import { InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET } from '@nerima-games/mc-render'
+import { defaultBindings, INITIAL_INPUT_SEQUENCE, InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET, type InputSnapshot } from '@nerima-games/mc-render'
 import { makeUiFrameState } from '@nerima-games/mx-ui'
 import { describe, expect, it, vi } from 'vitest'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
@@ -86,6 +87,10 @@ import { sessionState } from './fixtures/session-state'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { gameplayStagesWithFluidNotification, makeHostServiceContext, registerHostModules } from '../apps/web/host-modules'
+import { createMutableState } from '../apps/web/mutable-state'
+import { runTickFrameInput } from '../apps/web/tick/frame-input'
+import type { H5aFrameInputContext } from '../apps/web/tick/h5a-context'
+import { EMPTY_NATIVE_INPUT_QUEUE } from '../apps/web/native-input-queue'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
@@ -255,6 +260,34 @@ const tickRedstone = async (harness: Harness, gameTicks = 8) => {
   }
 }
 
+const registeredFluidStage = async (harness: Harness, coordinator: Harness['coordinator'], state: GameplayFrameState, markRedstoneDirty: () => void) => {
+  const scope = Effect.runSync(Scope.make())
+  const services = await Effect.runPromise(Effect.provideService(Effect.gen(function* () {
+    return makeHostServiceContext({
+      time: yield* makeTimeService(), player: harness.world.player, vehicles: yield* makeVehicleService(),
+      entities: harness.world.entities, chunkStore: harness.world.worldgenChunkStore,
+      worldWrite: makeWorldWritePortFromCoordinator(coordinator),
+      inputContext: yield* Layer.build(InputServiceLayer()),
+      redstoneContext: Context.make(RedstoneWorldRuntime, harness.runtimeContext.redstoneRuntime),
+    })
+  }), Scope.Scope, scope))
+  const dimensions = { overworld: harness.dimension, nether: Schema.decodeUnknownSync(DimensionIdSchema)('nether'), end: Schema.decodeUnknownSync(DimensionIdSchema)('end') }
+  const modules = await Effect.runPromise(Effect.gen(function* () {
+    return yield* registerHostModules({
+      services, renderQuality: undefined, draw: NO_DRAW_TARGET, chunkSync: NO_CHUNK_SYNC,
+      uiFrameState: yield* makeUiFrameState, simState: yield* makeSimFrameState, gameplayState: state,
+      gameplayCommit: { coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID },
+      gameplayBlockStateWorld: makeHostGameplayBlockStateWorld({ coordinator, chunkStores: { forDimension: () => harness.world.worldgenChunkStore }, dimensionIds: dimensions }),
+      markRedstoneDirty, isActiveDimension: () => true, poweredRails: new Set(), leverKeyOf: (lever) => JSON.stringify(lever),
+      getMountedVehicleId: () => undefined, setMountedVehicleId: () => {}, getVehicleControls: () => ({ throttle: 0, steering: 0 }),
+      multiplayer: undefined, sendPortalUseCommand: () => false, isCreativeMode: false,
+    })
+  }))
+  const stage = modules.find((module) => module.name === '@nerima-games/mx-gameplay')?.frameStages.find((candidate) => candidate.id === 'gameplay:fluids')
+  if (stage === undefined) throw new Error('fluid stage is missing')
+  return { stage, close: () => Effect.runPromise(Scope.close(scope, Exit.void)) }
+}
+
 it('turns off a lamp after lava washes away its redstone torch', async () => {
   const harness = await makeRuntimeHarness()
   try {
@@ -272,18 +305,29 @@ it('turns off a lamp after lava washes away its redstone torch', async () => {
       chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
     }))
     const state = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
-    let dirty = false
-    const stage = gameplayStagesWithFluidNotification(
-      (commit) => gameplayStages(state, harness.world.worldgenChunkStore, harness.world.entities, undefined, undefined, undefined as never, undefined, {}, commit),
-      { coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID },
-      () => { dirty = true },
-    ).find((candidate) => candidate.id === 'gameplay:fluids')!
+    const dirty = createMutableState(false)
+    const { stage, close } = await registeredFluidStage(harness, coordinator, state, () => dirty.set(true))
     await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
     for (let tick = 0; tick < 30; tick += 1) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
     expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('lava') })
-    expect(dirty).toBe(true)
-    if (dirty) Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
+    const context = {
+      state: {
+        redstoneDirty: dirty, previousSecs: createMutableState(undefined), simulationElapsedSecs: createMutableState(0),
+        inventoryOpen: createMutableState(true), tradeOpen: createMutableState(false), brewingOpen: createMutableState(false),
+        vehicleControls: createMutableState({ throttle: 0, steering: 0 }), nativeInputQueue: createMutableState(EMPTY_NATIVE_INPUT_QUEUE),
+      },
+      firstFrameSecs: 0.05, clampDelta: DeltaTimeSecs,
+      paused: () => false, travelling: () => false, multiplayer: undefined,
+      syncRedstoneSnapshot: () => { Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)); dirty.set(false) },
+      refreshWatchedParts: () => Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext)),
+      playerIsDead: () => false, syncTouchControls: () => {}, overlayOpen: () => false,
+      inputApi: { wasActionJustTriggered: () => Effect.succeed(false), isActionActive: () => Effect.succeed(false) },
+      resetPrimaryAttackGesture: () => {}, bowInteractionLocked: () => false,
+    } as unknown as H5aFrameInputContext
+    const input = { sequence: INITIAL_INPUT_SEQUENCE, bindings: defaultBindings(), pressed: new Set(), justPressed: new Set(), wheelSteps: 0 } as unknown as InputSnapshot
+    runTickFrameInput(context, MonotonicTimeSecs(1), input)
     expect((await tickRedstone(harness)).darkened).toContain('7,200,6')
+    await close()
   } finally {
     await harness.close()
   }
@@ -315,6 +359,7 @@ it('does not notify redstone when a fluid block commit fails', async () => {
     const stage = gameplayStagesWithFluidNotification(
       (commit) => gameplayStages(state, harness.world.worldgenChunkStore, harness.world.entities, undefined, undefined, undefined as never, undefined, {}, commit),
       { coordinator: failingCoordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID },
+      harness.world.worldgenChunkStore,
       notify,
     ).find((candidate) => candidate.id === 'gameplay:fluids')!
     await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
@@ -322,6 +367,31 @@ it('does not notify redstone when a fluid block commit fails', async () => {
     expect(attempts).toBeGreaterThan(0)
     expect(notify).not.toHaveBeenCalled()
     expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('redstone_torch') })
+  } finally {
+    await harness.close()
+  }
+})
+
+it('does not rescan redstone when fluid spreads through air', async () => {
+  const harness = await makeRuntimeHarness()
+  try {
+    await placeBlocks(harness, [
+      [{ x: 6, y: 200, z: 8 }, 'lava'],
+      [{ x: 6, y: 199, z: 8 }, 'stone'],
+    ])
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: Schema.decodeUnknownSync(WorldIdSchema)('fluid-air-test'),
+      owners: gameplayOwnerRegistrations(),
+      chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
+    }))
+    const state = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
+    const notify = vi.fn()
+    const { stage, close } = await registeredFluidStage(harness, coordinator, state, notify)
+    await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
+    for (let tick = 0; tick < 30; tick += 1) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
+    expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('lava') })
+    expect(notify).not.toHaveBeenCalled()
+    await close()
   } finally {
     await harness.close()
   }

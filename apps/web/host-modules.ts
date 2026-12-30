@@ -52,6 +52,7 @@ import {
 } from '@nerima-games/mc-compose'
 import { type PersistedLeverState } from './session-persistence'
 import { askServerForPortalTravel, type SendPortalUse } from './multiplayer-portal-walk'
+import { isRedstoneComponentBlock } from './redstone-container-runtime'
 
 /** mc-sim's EntityManager tag, typed for the host's mob behaviour. */
 export const MobEntityManager: Context.Service<EntityManager, EntityManagerApi<MobBehaviour>> =
@@ -142,6 +143,7 @@ export type GameplayCommitServices = NonNullable<Parameters<typeof gameplayStage
 export const gameplayStagesWithFluidNotification = (
   makeStages: (commit: GameplayCommitServices) => ReadonlyArray<StageRegistration>,
   commit: GameplayCommitServices,
+  store: Pick<ChunkStoreApi, 'getBlock'>,
   markRedstoneDirty: () => void,
 ): ReadonlyArray<StageRegistration> => {
   const coordinator = commit.coordinator
@@ -149,10 +151,17 @@ export const gameplayStagesWithFluidNotification = (
     ...commit,
     coordinator: {
       ...coordinator,
-      commit: (request) => Effect.uninterruptible(Effect.tap(
-        coordinator.commit(request),
-        () => request.blockWrite === undefined ? Effect.void : Effect.sync(markRedstoneDirty),
-      )),
+      commit: (request) => Effect.uninterruptible(Effect.gen(function* () {
+        const edits = request.blockWrite?.edits ?? []
+        const before = yield* Effect.forEach(edits, (edit) => store.getBlock(edit.position))
+        const affectsRedstone = edits.some((edit, index) => {
+          const old = before[index]
+          return isRedstoneComponentBlock(edit.block) || old?._tag !== 'Block' || isRedstoneComponentBlock(old.block)
+        })
+        const result = yield* coordinator.commit(request)
+        if (affectsRedstone) yield* Effect.sync(markRedstoneDirty)
+        return result
+      })),
     },
   })
   const fluidStage = fluidStages.find((stage) => stage.id === GAMEPLAY_STAGE_IDS.fluids)
@@ -290,7 +299,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
         commit,
         gameplayBlockStateWorld,
       )
-      const stages = gameplayStagesWithFluidNotification(makeStages, gameplayCommit, markRedstoneDirty)
+      const stages = gameplayStagesWithFluidNotification(makeStages, gameplayCommit, store, markRedstoneDirty)
       // The survival-hunger stage ticks the vitals owner on every frame and
       // has no option to stop. Hunger is local only in single-player survival:
       // in multiplayer the server's vitals overwrite the owner, and creative has
