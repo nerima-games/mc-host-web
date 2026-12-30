@@ -1,0 +1,100 @@
+name: H4X probe
+
+on:
+  push:
+    branches: [takeokunn-w4-h4-x-probe]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: pickup
+            broken: false
+            spec: catalog/exec/s03a.catalog.ts
+            title: 't2/G-02 held and reloaded: cobblestone'
+            expected: 'cobblestone enters the empty inventory'
+          - case: pickup
+            broken: true
+            spec: catalog/exec/s03a.catalog.ts
+            title: 't2/G-02 held and reloaded: cobblestone'
+            expected: 'cobblestone enters the empty inventory'
+          - case: collision
+            broken: false
+            spec: catalog/exec/t1/s01-move.catalog.ts
+            title: 'D-03 one block is climbed by jumping'
+            expected: 'the block stops a walk'
+          - case: collision
+            broken: true
+            spec: catalog/exec/t1/s01-move.catalog.ts
+            title: 'D-03 one block is climbed by jumping'
+            expected: 'the block stops a walk'
+          - case: fluid
+            broken: false
+            spec: catalog/exec/t1/s08-environment.catalog.ts
+            title: 'L-05 water turns a lava source into obsidian'
+            expected: 'the lava source becomes obsidian'
+          - case: fluid
+            broken: true
+            spec: catalog/exec/t1/s08-environment.catalog.ts
+            title: 'L-05 water turns a lava source into obsidian'
+            expected: 'the lava source becomes obsidian'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Configure packages
+        run: pnpm config set --location=global //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Apply mutation
+        if: matrix.broken
+        env:
+          MUTATION_CASE: ${{ matrix.case }}
+        run: |
+          node --input-type=module -e '
+          import { readFileSync, writeFileSync } from "node:fs";
+          if (process.env.MUTATION_CASE === "fluid") {
+            const file = "node_modules/@nerima-games/mx-gameplay/dist/domain/fluid-frontier.js";
+            const source = readFileSync(file, "utf8");
+            const before = "\x27obsidian\x27";
+            if (source.split(before).length !== 3) throw new Error("fluid mutation targets are not unique");
+            writeFileSync(file, source.replaceAll(before, "\x27cobblestone\x27"));
+            process.exit(0);
+          }
+          const pickup = process.env.MUTATION_CASE === "pickup";
+          const file = pickup ? "apps/web/dropped-item-pickup.ts" : "apps/web/entrypoints/host-physics.ts";
+          const before = pickup ? "eligibleFromFrame === undefined || currentFrame >= eligibleFromFrame" : "return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)";
+          const after = pickup ? "false" : "if (blockY === 200) return Result.succeed(null)\n    return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)";
+          const source = readFileSync(file, "utf8");
+          if (source.split(before).length !== 2) throw new Error("mutation target is not unique");
+          writeFileSync(file, source.replace(before, after));
+          '
+      - name: Run targeted test
+        env:
+          SPEC: ${{ matrix.spec }}
+          TITLE: ${{ matrix.title }}
+          EXPECTED: ${{ matrix.expected }}
+          BROKEN: ${{ matrix.broken }}
+        shell: bash
+        run: |
+          if pnpm exec playwright test --config playwright.catalog.config.ts "$SPEC" --grep "$TITLE" 2>&1 | tee probe.log; then
+            if [[ "$BROKEN" == 'true' ]]; then echo 'mutation survived' >&2; exit 1; fi
+          else
+            if [[ "$BROKEN" != 'true' ]]; then exit 1; fi
+            if ! grep -F "$EXPECTED" probe.log; then echo 'failed before the expected assertion' >&2; exit 1; fi
+          fi
