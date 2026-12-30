@@ -1,9 +1,14 @@
 import { expect, type Page } from '@playwright/test'
-import { ITEM_TYPES, maxStackCountForItem } from '@nerima-games/mc-kernel'
+import { ITEM_TYPES, maxStackCountForItem, type ItemType } from '@nerima-games/mc-kernel'
 
+import type { SessionState } from '../../../apps/web/session-persistence'
 import { STORAGE_NAMESPACE } from '../../../apps/web/storage-namespace'
+import { savedWorld } from '../../../test/fixtures/catalog-save'
 import { callQa } from '../../helpers/qa'
+import { readFixture } from '../../helpers/open-fixture'
+import { waitForSimulationProgress } from '../../helpers/simulation-wait'
 import { test } from '../cases/measured.ts'
+import { openScene } from './save-fixture'
 import { openSave, waitForWorld } from './sky-scene'
 
 type Slot = { readonly item: string; readonly count: number } | null | undefined
@@ -28,6 +33,47 @@ const clearSaves = (page: Page): Promise<void> => page.evaluate((databaseName) =
 
 const tag = '@catalog:t2/G-02'
 
+const pickUp = async (page: Page, item: ItemType): Promise<void> => {
+  const base = readFixture('F01')
+  const { state } = savedWorld(base.records, base.sessionId)
+  await openScene(page, 'F01', {
+    slots: [],
+    blocks: Array.from({ length: 225 }, (_, index) => ({
+      dimension: 'overworld' as const,
+      at: { x: 1 + index % 15, y: 199, z: 1 + Math.floor(index / 15) },
+      block: 'stone' as const,
+    })),
+    state: {
+      player: { feetPosition: { x: 8.5, y: 200, z: 8.5 }, yawRadians: 0, pitchRadians: 0 },
+      time: { ...state.time, ticks: 12_000 },
+      entities: {
+        overworld: { entities: [{
+          id: 'drop-0', kind: 'dropped_item', feetPosition: { x: 8.5, y: 200, z: 7.2 }, healthPoints: 1,
+          behaviour: { _tag: 'DroppedItem', item, count: 1, durability: null, enchantments: [], elapsedSecs: 0 },
+        }], nextSerial: 100 },
+        nether: { entities: [], nextSerial: 0 },
+        end: { entities: [], nextSerial: 0 },
+      } as unknown as SessionState['entities'],
+    },
+  })
+  await waitForWorld(page)
+  type PickupSnapshot = {
+    readonly environmentalContact: { readonly simulationElapsedSecs: number }
+    readonly inventory: { readonly slots: ReadonlyArray<Slot> }
+    readonly entities: ReadonlyArray<{ readonly kind: string }>
+  }
+  const snapshot = () => callQa<PickupSnapshot>(page, 'gameplay.snapshot')
+  const until = (await snapshot()).environmentalContact.simulationElapsedSecs + 4
+  const after = await waitForSimulationProgress(
+    page,
+    async () => ({ frames: Number(await page.locator('body').getAttribute('data-frames')), value: await snapshot() }),
+    (value) => value.environmentalContact.simulationElapsedSecs >= until,
+    { description: 'four simulated seconds after placing the dropped item', frameStallTimeoutMs: 20_000 },
+  )
+  expect(after.inventory.slots.flatMap((slot) => slot == null ? [] : [{ item: slot.item, count: slot.count }]), `${item} enters the empty inventory`).toEqual([{ item, count: 1 }])
+  expect(after.entities.filter(({ kind }) => kind === 'dropped_item'), `${item} leaves the ground`).toEqual([])
+}
+
 for (const item of ITEM_TYPES) {
   test(`t2/G-02 held and reloaded: ${item}`, { tag }, async ({ page }) => {
     const full = { item, count: maxStackCountForItem(item) }
@@ -45,6 +91,7 @@ for (const item of ITEM_TYPES) {
     await page.reload()
     await waitForWorld(page)
     expect(await firstSlot(page), 'keeps the stack across a reload').toMatchObject(full)
+    await pickUp(page, item)
   })
 }
 

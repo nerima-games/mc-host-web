@@ -170,7 +170,7 @@ test('F-04 equal items side by side become one stack, and others do not', { tag:
   expect(dropsIn(after).map(({ item, count }) => `${String(count)} ${String(item)}`).sort(), 'what lies in the world').toEqual(['1 dirt', '2 cobblestone'])
 })
 
-test('F-04 an item is picked up from inside a block and a half and not from outside', { tag: ['@catalog:t1/F-04'] }, async ({ page }) => {
+test('F-04 an item is picked up from inside a block and a half and not from outside', { tag: ['@catalog:t1/F-04', '@catalog:t2/G-02'] }, async ({ page }) => {
   for (const [distance, taken] of [[1.7, false], [1.3, true]] as const) {
     await open(page, { drops: [{ item: 'cobblestone', count: 1, at: { ...CENTRE, z: CENTRE.z - distance } }] })
     const after = await advance(page, 4)
@@ -185,7 +185,7 @@ test('F-04 an item disappears after five minutes', { tag: ['@catalog:t1/F-04'] }
   expect(dropsIn(await advance(page, 25)).length, 'after 310 seconds').toBe(0)
 })
 
-test('F-05 with every slot full an item stays on the ground', { tag: ['@catalog:t1/F-05'] }, async ({ page }) => {
+test('F-05 with every slot full an item stays on the ground', { tag: ['@catalog:t1/F-05', '@catalog:t2/G-02'] }, async ({ page }) => {
   const full = Array.from({ length: INVENTORY_SLOT_COUNT }, (): SlotSpec => ({ item: 'cobblestone', count: 64 }))
   const drops = [{ item: 'dirt', count: 3, at: { ...CENTRE, z: 5.5 } }] as const
   /** Walks over the item and stands on it. */
