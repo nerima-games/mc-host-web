@@ -1,10 +1,10 @@
 import { BlockAxis, blockPosition, blockTypeOfId, propertyOfBlockId, type BlockId } from '@nerima-games/mc-kernel'
-import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
 import { EYE_LEVEL_OFFSET, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, SUFFOCATION_EYE_HALF_WIDTH, type EnvironmentalContact } from '@nerima-games/mx-gameplay'
 import { Effect, Result } from 'effect'
 
 import type { DimensionChunkContext } from '../chunk-streaming'
 import type { SessionPosition } from '../session-persistence'
+import { hostBlockShapesAt } from './host-physics'
 
 type EnvironmentalContactCell = EnvironmentalContact & {
   readonly position: { readonly x: number; readonly y: number; readonly z: number }
@@ -63,24 +63,22 @@ export const createHostEnvironmentalContacts = (currentChunkStore: DimensionChun
     // Callers pass pressure-plate block cells, which are always integers.
     const reading = Effect.runSync(currentChunkStore.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))))
     if (reading._tag !== 'Block') return false
-    // A chunk-store BlockId is already validated and the static registry always builds.
-    const shape = aabbOfCollisionShape(Result.getOrThrow(propertyOfBlockId(reading.block, 'collisionShape')))
-    if (shape === null) return false
-    return (
+    const shapes = Result.getOrThrow(hostBlockShapesAt(currentChunkStore, x, y, z))
+    return shapes.some((shape) => (
       intervalOverlap(
         feetPosition.x - PLAYER_HALF_WIDTH,
         feetPosition.x + PLAYER_HALF_WIDTH,
-        x,
-        x + 1,
+        shape.minX,
+        shape.maxX,
       ) > 0 &&
       intervalOverlap(
         feetPosition.z - PLAYER_HALF_WIDTH,
         feetPosition.z + PLAYER_HALF_WIDTH,
-        z,
-        z + 1,
+        shape.minZ,
+        shape.maxZ,
       ) > 0 &&
-      Math.abs(feetPosition.y - (y + shape.maxY)) < restingContactEpsilon
-    )
+      Math.abs(feetPosition.y - shape.maxY) < restingContactEpsilon
+    ))
   }
   const touchesCactusHorizontalSide = (
     minX: number,

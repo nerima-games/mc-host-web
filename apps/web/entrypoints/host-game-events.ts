@@ -9,21 +9,22 @@ import {
   isEmpty,
   position,
   PositionAxis,
-  propertyOfBlockId,
+  resolvedBlockOfId,
   type BlockId,
   type BlockPosition,
   type BlockPositionKey,
   type ChunkCoord,
 } from '@nerima-games/mc-kernel'
 import { EntityId as SimEntityId } from '@nerima-games/mc-sim'
-import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
+import { blockShapesAt } from '@nerima-games/mc-physics'
 import { chunkKeyOf } from '@nerima-games/mc-render'
 import { BLOCK, resolveNetherTravel } from '@nerima-games/mc-worldgen'
 import { drainPortalTravels, enderDragonPositionAt, resolveBowHits, setPortalCandidates, type GameplayFrameState, type PortalTravelEvent } from '@nerima-games/mx-gameplay'
-import { Effect, Option, Ref } from 'effect'
+import { Effect, Option, Ref, Result } from 'effect'
 
 import type { DimensionChunkContext } from '../chunk-streaming'
 import { nearestFloor } from '../standing-place'
+import { hostBlockShapesAt } from './host-physics'
 import type { OwnerBackedPlayer } from '../owner-backed-services'
 import type { PlatformAdapters } from '../platform-adapters'
 import type { PlayerUiRuntimeContext } from '../player-ui-runtime'
@@ -196,13 +197,6 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
     edits: PlannedBlockEdits,
   ) =>
     Effect.gen(function* () {
-      const plannedOrStoredBlock = (position: BlockPosition) => {
-        const planned = edits.get(blockPositionKeyOf(position))
-        return planned === undefined
-          ? Effect.map(context.chunkStore.getBlock(position), (reading) => reading._tag === 'Block' ? reading.block : undefined)
-          : Effect.succeed(planned.block)
-      }
-
       // The SAME notion of "does this cell obstruct a body" the real
       // resolver uses — collisionShape, via blockPropertiesAt's own
       // accessor above — and deliberately not solidityFromStore's
@@ -214,10 +208,18 @@ export const createHostGameEvents = (deps: HostGameEventsContext): HostGameEvent
       // them out of it and stranding the return trip.
       const isObstructed = (y: number) =>
         Effect.gen(function* () {
-          const block = yield* plannedOrStoredBlock(cellInColumn(destination, y))
-          if (block === undefined) return true
-          if (isEmpty(block)) return false
-          return aabbOfCollisionShape(yield* Effect.fromResult(propertyOfBlockId(block, 'collisionShape'))) !== null
+          const position = cellInColumn(destination, y)
+          const planned = edits.get(blockPositionKeyOf(position))
+          if (planned === undefined) {
+            return (yield* Effect.fromResult(hostBlockShapesAt(context.chunkStore, position.x, position.y, position.z))).length > 0
+          }
+          if (isEmpty(planned.block)) return false
+          const resolved = yield* Effect.fromResult(resolvedBlockOfId(planned.block))
+          return (yield* Effect.fromResult(blockShapesAt({
+            blockPropertiesAt: () => Result.succeed(resolved?.properties ?? null),
+            blockIdAt: () => planned.block,
+            blockStateAt: () => undefined,
+          }, position.x, position.y, position.z))).length > 0
         })
       const clearAt = (y: number) => Effect.map(isObstructed(y), (obstructed) => !obstructed)
 

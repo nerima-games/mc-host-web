@@ -90,7 +90,7 @@ const makeRespawn = (bedBlock: BlockId) => {
     initialSpawnPose: { feetPosition: WORLD_SPAWN },
     initialSpawnDimension: 'overworld',
     random: () => 0,
-    getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }),
+    getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }),
     playerId: () => 'local',
     isMultiplayer: () => false,
     resetPrimaryAttackGesture: () => {}, resetBowUse: () => {},
@@ -183,7 +183,7 @@ describe('host respawn state', () => {
       _tag: 'Block' as const,
       block: blockId(cell.y === 63 ? 'stone' : 'air'),
     })
-    const context = { ...host.context, random: () => 0, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, random: () => 0, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -9.5 })
     createHostRespawn(context)()
     expect(host.restore).toHaveBeenCalledExactlyOnceWith({ feetPosition: { x: -9.5, y: 64, z: -9.5 } }, 'overworld')
@@ -198,7 +198,7 @@ describe('host respawn state', () => {
         ? obstacle === 'water' && cell.y === 64 ? 'water' : obstacle === 'slab' && cell.y === 64 ? 'stone_slab' : obstacle === 'slab' && cell.y === 63 ? 'stone' : 'air'
         : cell.y === 63 ? 'stone' : 'air'),
     })
-    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: -9.5, y: 64, z: -8.5 })
   })
 
@@ -206,7 +206,7 @@ describe('host respawn state', () => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
     const getBlock = (cell: Cell) => Effect.succeed({ _tag: 'Block' as const, block: blockId(cell.y === 63 ? 'stone' : 'air') })
-    const context = { ...host.context, random: () => 440 / 441, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, random: () => 440 / 441, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual({ x: 10.5, y: 64, z: 10.5 })
   })
 
@@ -233,7 +233,7 @@ describe('host respawn state', () => {
     const host = makeRespawn(blockId('air'))
     host.sleep.respawnLocation.set(null)
     const getBlock = () => Effect.succeed({ _tag: 'Block' as const, block: blockId('air') })
-    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
+    const context = { ...host.context, getDimension: () => ({ chunkStore: { getBlock, getBlockWithState: getBlock, isLoaded: () => Effect.succeed(true) } }) } as unknown as typeof host.context
     expect(Result.getOrThrow(respawnFeetPosition(context))).toEqual(WORLD_SPAWN)
   })
 
