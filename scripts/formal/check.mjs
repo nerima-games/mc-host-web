@@ -19,7 +19,7 @@ const broken = {
   'JournalAdoptionBrokenRetain.cfg': 'ConsumedRemoved',
   'JournalAdoptionBrokenMatchFollows.cfg': 'AdoptionMatches',
   'JournalAdoptionBrokenMatchCheckpoint.cfg': 'AdoptionMatches',
-  'JournalAdoptionEarlyRelease.cfg': 'NoResurrection',
+  'JournalAdoptionLateIndex.cfg': 'NoResurrection',
   'JournalAdoptionLateWrite.cfg': 'NoResurrection',
 }
 const configs = [...correct, ...Object.keys(broken)].sort()

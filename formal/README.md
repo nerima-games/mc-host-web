@@ -60,18 +60,41 @@ consumed journal. Each must violate its configured invariant.
 `JournalAdoptionBrokenMatchCheckpoint.cfg` independently remove the two
 adoption guards and must each violate `AdoptionMatches`.
 
-The separate `LifecycleSpec` in `JournalAdoption.tla` models one old-page
-write, pagehide, lock handoff, and a successor's adoption and deletion. A
-pending write can settle successfully or fail; release waits for it, and a
-superseded page cannot start a write. The successor's adoption is one atomic
-step. The model does not
-cover journal replacement, page destruction, or IndexedDB transaction ordering.
+The separate `LifecycleSpec` in `formal/JournalAdoption.tla` starts with a
+valid journal for a new world, with `follows = [null]`. It models separate head
+and world-index reads and batches. A pending batch can succeed or fail; after
+pagehide, the old page cannot start a batch and releases its lock only when the
+pending batch settles. The model checks that deletion leaves neither head nor
+index. It serializes an issued batch before a successor's adoption or deletion,
+as required by the shared IndexedDB transaction scope.
+
+The successor's adoption and deletion acquire the world lock separately.
+Between them another page can acquire the lock; a deletion attempt while it
+is held fails without deleting. The successor's adoption is one atomic step.
+The model does not cover journal replacement or page destruction.
+
+The `JournalAdoptionLateWrite.cfg` counterexample holds the old page's head read
+until after pagehide, successor adoption, and deletion. If the old page's
+superseded storage guards are removed, the read sees no head and
+`adoptSessionChanges` accepts `[null]`; the resulting head batch uses the
+observed absent value as its expected value. This is the sequence in
+`test/hd-m1-platform-adoption.test.ts`.
+
+The `JournalAdoptionLateIndex.cfg` counterexample saves the old head and reads
+an absent index as `createWorldRecord`'s expected value before pagehide. The
+successor repairs the index and deletes the world. Without the write guard, the
+old page starts its batch after deletion; the index is absent again, so the
+expected value matches and the index alone returns. In both cases the
+expected-value comparison still applies.
+The first fault configuration restricts exploration to the delayed-head-read
+scenario; the normal configuration has no such restriction.
+
 Run the lifecycle checks with the same JAR:
 
 ```sh
 java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLifecycle.cfg formal/JournalAdoption.tla
-java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionEarlyRelease.cfg formal/JournalAdoption.tla
 java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLateWrite.cfg formal/JournalAdoption.tla
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLateIndex.cfg formal/JournalAdoption.tla
 ```
 
 The first must pass `NoResurrection`; the other two must violate it.
