@@ -182,7 +182,6 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
       })),
       presents: () => !context.paused(),
       present: ({ partialTick, simulationTick, timing }) => Effect.gen(function* () {
-        if (freezePendingTravel(context.h5c.services.overlays, context.freezeTravel)) return
         const presentationStages = yield* Effect.exit(context.runFrameStages(timing.deltaSecs))
         if (Exit.isFailure(presentationStages)) {
           context.failBoot('a frame stage defected', presentationStages.cause)
@@ -208,7 +207,11 @@ export const runHostSessionFrame = (context: HostFrameContext): Effect.Effect<vo
               overlays.travel.cancel()
               context.h5b.notify('travelFailed')
             })
-          if (Option.isSome(loaded)) overlays.travel.progress(loaded.value.done, loaded.value.total)
+          if (Option.isSome(loaded)) {
+            const frozen = freezePendingTravel(overlays, context.freezeTravel)
+            overlays.travel.progress(loaded.value.done, loaded.value.total, frozen)
+            if (frozen) return
+          }
         } else if (currentArrival === undefined && !overlays.ending.isOpen()) {
           const { feetPosition } = yield* context.h5a.playerApi.pose
           yield* streamAround(context.h5a.currentChunkContext(), feetPosition.x, feetPosition.z, streamBudget)

@@ -124,7 +124,8 @@ for (const profile of deviceProfiles) {
         await page.locator('body[data-player-settings-persistence="saved"]').waitFor()
       }
       const errors: string[] = []
-      page.on('pageerror', (error) => errors.push(error.message))
+      const pageErrors: string[] = []
+      page.on('pageerror', (error) => { pageErrors.push(error.message); errors.push(error.message) })
       page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
       await page.addInitScript(() => {
         const changes: number[] = []
@@ -145,6 +146,7 @@ for (const profile of deviceProfiles) {
       const started = Date.now()
       await startGameSession(page, `lowspec-${profile.name}`, 'peaceful')
       await page.locator('body[data-mc-compose-boot="running"]').waitFor({ timeout: 180_000 })
+      expect(pageErrors).toEqual([])
       values['bootMs'] = Date.now() - started
       const progress = await page.evaluate(() => (window as unknown as { __lowspecProgress: number[] }).__lowspecProgress)
       if (progress.length > 1) values['progressStallMs'] = Math.max(...progress.slice(1).map((time, index) => time - progress[index]!))
@@ -158,6 +160,7 @@ for (const profile of deviceProfiles) {
           values['columnsCompleteMs'] = Date.now() - started
         } catch (error) {
           values['columnsMeasurementError'] = String(error)
+          throw error
         }
       }
       await page.evaluate(() => {
@@ -210,12 +213,13 @@ for (const profile of deviceProfiles) {
       values['rendererRssBytes'] = { start: rssBefore ?? unavailable, end: await rendererRss(browser) ?? unavailable }
       values['frames'] = readFrameCount(sample.count) ?? unavailable
       values['errors'] = errors.length
+      if ('distance' in profile) expect(pageErrors).toEqual([])
+      if (context.pages().length === 0) throw new Error('measurement page unavailable')
     } catch (error) {
       values['measurementError'] = String(error)
+      throw error
     } finally {
-      if (context === undefined || context.pages().length === 0) {
-        testInfo.annotations.push({ type: 'qa-state-changes', description: '0' })
-      } else {
+      if (context !== undefined && context.pages().length > 0) {
         await annotateQaStateChanges(context.pages(), testInfo.annotations)
       }
       if (browser !== undefined) await browser.close()
