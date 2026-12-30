@@ -6,7 +6,11 @@ import { titleSettingsButton } from './helpers/title'
 test('profile distance 8', async ({ page }) => {
   test.setTimeout(900_000)
   await page.addInitScript(() => {
-    const state = { events: [] as Array<{ name: string; start: number; duration: number; frame: string | null }>, milestone: null as null | { millis: number; frames: string | null } }
+    const state = {
+      events: [] as Array<{ name: string; start: number; duration: number; frame: string | null }>,
+      milestone: null as null | { millis: number; frames: string | null },
+      renderedMilestone: null as null | { millis: number; frames: string },
+    }
     Object.assign(window, { __lowspecProbe: state })
     const original = performance.measure.bind(performance)
     performance.measure = ((name: string, options?: PerformanceMeasureOptions | string, end?: string) => {
@@ -17,8 +21,10 @@ test('profile distance 8', async ({ page }) => {
       return entry
     }) as typeof performance.measure
     new MutationObserver(() => {
-      if (state.milestone === null && document.querySelector('#game-canvas')?.getAttribute('data-chunks-meshed') === '289') {
-        state.milestone = { millis: performance.now(), frames: document.body?.getAttribute('data-frames') ?? null }
+      if (document.querySelector('#game-canvas')?.getAttribute('data-chunks-meshed') === '289') {
+        const frames = document.body?.getAttribute('data-frames') ?? null
+        if (state.milestone === null) state.milestone = { millis: performance.now(), frames }
+        if (state.renderedMilestone === null && frames !== null) state.renderedMilestone = { millis: performance.now(), frames }
       }
     }).observe(document, { subtree: true, attributes: true, childList: true })
   })
@@ -28,7 +34,7 @@ test('profile distance 8', async ({ page }) => {
   await expect(page.locator('body')).toHaveAttribute('data-player-settings-persistence', 'saved')
   await startGameSession(page, 'ledger-rd8')
   try {
-    await page.waitForFunction(() => (window as any).__lowspecProbe?.milestone != null, null, { timeout: 600_000 })
+    await page.waitForFunction(() => (window as any).__lowspecProbe?.renderedMilestone != null, null, { timeout: 600_000 })
     await page.waitForFunction(() => {
       const state = (window as any).__lowspecProbe
       const meshes = state.events.filter((event: { name: string }) => event.name.startsWith('probe:mesh:'))
