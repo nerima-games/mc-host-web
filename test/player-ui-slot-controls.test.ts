@@ -272,6 +272,18 @@ describe('right-click in crafting grids', () => {
     expect(screen.harness.runtime.snapshotWorkstationItems()).toBeUndefined()
   })
 
+  it('keeps the crafting output after returning the remaining ingredients to inventory', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'oak_planks', 12)
+    const source = screen.harness.makeSlot('hotbar', 0)
+    screen.left(source)
+    for (const index of [0, 1, 2, 3]) screen.right(screen.harness.makeSlot('crafting-grid', index))
+    screen.left(source)
+    screen.left(screen.harness.makeCraftingOutput())
+    expect(screen.at(hotbar(0))).toEqual(['oak_planks', 8, undefined])
+    expect(screen.at(hotbar(1))).toEqual(['crafting_table', 1, undefined])
+  })
+
   it('uses grid materials and leaves matching inventory materials untouched', async () => {
     const screen = await openScreen('player')
     screen.put(hotbar(0), 'oak_planks', 4)

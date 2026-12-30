@@ -2517,6 +2517,7 @@ export const createPlayerUiRuntime = (
     } else if (target.region === 'main') {
       settledInventoryInteraction(Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(9 + target.index, button))))
     }
+    if (inventorySlot !== undefined && !context.getMultiplayer()) previewCrafting()
     renderPlayerUi()
   }
   const activateAnvilOutput = (shift = false): void => {
