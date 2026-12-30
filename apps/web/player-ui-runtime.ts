@@ -128,7 +128,7 @@ import {
 import type { ContainerMachineStatus } from './container-machine-status'
 import type { CreativeInventoryScreen } from './creative-inventory-screen'
 import { chestStorageSlotCount } from './redstone-container-runtime'
-import { TABLE_BOOKSHELVES, appliedEnchantmentsText, enchantingTableOffers, type TableOffer } from './enchanting-offers'
+import { appliedEnchantmentsText, enchantingTableOffers, type TableOffer } from './enchanting-offers'
 import { containerScreenOf, enchantingScreenOffer, furnaceReadings, machineReadings, screenIndex } from './work-screen-models'
 import type { NetworkMessage } from '@nerima-games/mx-multiplayer'
 import type { MultiplayerInventorySelection, WithoutAuthority } from './multiplayer-client'
@@ -431,6 +431,7 @@ export type PlayerUiRuntimeContext = {
   readonly getTotalExperience: () => number
   readonly getExperienceLevel: () => number
   readonly getEnchantmentSeed: () => number
+  readonly getEnchantingTable: () => { readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly bookshelfCount: number } | undefined
   readonly getAnvilName: () => string
   readonly getAnvilStatus: () => string
   readonly getEnchantingStatus: () => string
@@ -473,6 +474,7 @@ export type PlayerUiRuntimeContext = {
   readonly scheduleDebounce: (callback: () => void, delayMs: number) => number
   readonly clearDebounce: (timer: number) => void
   readonly saveSession: () => Promise<void>
+  readonly saveHistory?: Pick<import('./qa-t1-history').T1History, 'startSave' | 'linkSave' | 'endSave'>
   readonly automaticSave: (flush: () => void) => void
   readonly saveDebounceMs: number
   readonly renderCrosshair: () => void
@@ -530,8 +532,8 @@ export type PlayerUiRuntime = {
     destroysResistantBlocks: boolean,
     blockCenter?: Readonly<{ x: number; y: number; z: number }>,
   ) => Result.Result<void, WorldExplosionFailure>
-  readonly requestFlush: () => Promise<void>
-  readonly requestBackgroundFlush: () => void
+  readonly requestFlush: (trigger?: import('./qa-t1-history').SaveTrigger) => Promise<void>
+  readonly requestBackgroundFlush: (trigger?: import('./qa-t1-history').SaveTrigger) => void
   readonly flushDirty: () => void
   readonly markSessionDirty: (change?: 'continuous') => void
 }
@@ -559,6 +561,7 @@ export const createPlayerUiRuntime = (
   let carriedCustomName: string | undefined
   let overflow: ReadonlyArray<HeldItem> = []
   let workstationInputs: [HeldItem | undefined, HeldItem | undefined] = [undefined, undefined]
+  let displayedBookshelves: number | undefined
   const setWorkstationInput = (index: 0 | 1, item: HeldItem | undefined, syncName = true): void => {
     workstationInputs[index] = item
     if (syncName && index === 0 && context.getInventoryMode() === 'anvil') context.setAnvilName(item?.name ?? '')
@@ -792,20 +795,23 @@ export const createPlayerUiRuntime = (
       return
     }
     if (!context.getMultiplayer() && context.getInventoryMode() === 'enchanting') {
+      const bookshelfCount = context.getEnchantingTable()?.bookshelfCount
+      displayedBookshelves = bookshelfCount
       const [input, material] = workstationInputs
       const lapis = material?.stack.count ?? 0
       const item = projectEnchantedItem(input?.stack, input?.stack.durability)
       const playerLevel = context.getExperienceLevel()
       const screenOffers: EnchantingScreenOffer[] = []
       const offerSnapshot = (offer: TableOffer | undefined, slot: 0 | 1 | 2) => {
-        if (offer === undefined) return undefined
-        const result = applyEnchantmentOffer({ seed: context.getEnchantmentSeed(), bookshelfCount: TABLE_BOOKSHELVES, playerLevel, lapis, item }, offer.rolled)
+        if (offer === undefined || bookshelfCount === undefined) return undefined
+        const result = applyEnchantmentOffer({ seed: context.getEnchantmentSeed(), bookshelfCount, playerLevel, lapis, item }, offer.rolled)
         const rejectionReason = result.ok ? undefined : result.reason
         screenOffers[slot] = enchantingScreenOffer(offer, rejectionReason)
         return { enchantmentId: offer.enchantments[0].id, enchantmentLevel: offer.enchantments[0].level,
           levelCost: offer.requiredPlayerLevel, lapisCost: offer.lapisCost, rejectionReason }
       }
-      const offers = enchantingTableOffers({ seed: context.getEnchantmentSeed(), item, multiplayer: false })
+      const offers = bookshelfCount === undefined ? Result.succeed([undefined, undefined, undefined] as const)
+        : enchantingTableOffers({ seed: context.getEnchantmentSeed(), item, bookshelfCount })
       const offerSnapshots: EnchantingTableSnapshot['offers'] = Result.isSuccess(offers)
         ? [offerSnapshot(offers.success[0], 0), offerSnapshot(offers.success[1], 1), offerSnapshot(offers.success[2], 2)]
         : [undefined, undefined, undefined]
@@ -889,6 +895,8 @@ export const createPlayerUiRuntime = (
       return
     }
     if (context.getInventoryMode() === 'enchanting') {
+      const bookshelfCount = context.getEnchantingTable()?.bookshelfCount
+      displayedBookshelves = bookshelfCount
       const lapis = storage.inventory.slots.reduce(
         (count, slot) => count + (slot?.item === 'lapis_lazuli' ? slot.count : 0),
         0,
@@ -900,10 +908,10 @@ export const createPlayerUiRuntime = (
       const playerLevel = context.getExperienceLevel()
       const screenOffers: EnchantingScreenOffer[] = []
       const offerSnapshot = (offer: TableOffer | undefined, slot: 0 | 1 | 2) => {
-        if (offer === undefined) return undefined
+        if (offer === undefined || bookshelfCount === undefined) return undefined
         const result = applyEnchantmentOffer({
           seed: context.getEnchantmentSeed(),
-          bookshelfCount: TABLE_BOOKSHELVES,
+          bookshelfCount,
           playerLevel,
           lapis,
           item,
@@ -918,9 +926,8 @@ export const createPlayerUiRuntime = (
           rejectionReason,
         }
       }
-      const offers = enchantingTableOffers({
-        seed: context.getEnchantmentSeed(), item, multiplayer: context.getMultiplayer(),
-      })
+      const offers = bookshelfCount === undefined ? Result.succeed([undefined, undefined, undefined] as const)
+        : enchantingTableOffers({ seed: context.getEnchantmentSeed(), item, bookshelfCount })
       const offerSnapshots: EnchantingTableSnapshot['offers'] = Result.isSuccess(offers)
         ? [offerSnapshot(offers.success[0], 0), offerSnapshot(offers.success[1], 1), offerSnapshot(offers.success[2], 2)]
         : [undefined, undefined, undefined]
@@ -2525,6 +2532,12 @@ export const createPlayerUiRuntime = (
     completeInventoryAction()
   }
   const activateEnchantingOffer = (slot: 0 | 1 | 2): void => {
+    const bookshelfCount = context.getEnchantingTable()?.bookshelfCount
+    if (bookshelfCount === undefined || bookshelfCount !== displayedBookshelves) {
+      context.setEnchantingStatus('Enchanting table is unavailable or changed')
+      renderPlayerUi()
+      return
+    }
     if (context.getMultiplayer()) {
       context.setEnchantingStatus(context.requestEnchanting(slot)
         ? 'Applying enchantment...'
@@ -2539,7 +2552,7 @@ export const createPlayerUiRuntime = (
     const playerLevel = context.getExperienceLevel()
     const seed = context.getEnchantmentSeed()
     const item = projectEnchantedItem(selected.stack, selected.stack.durability)
-    const offers = enchantingTableOffers({ seed, item, multiplayer: false })
+    const offers = enchantingTableOffers({ seed, item, bookshelfCount })
     if (Result.isFailure(offers)) {
       context.setEnchantingStatus(offers.failure._tag)
       renderPlayerUi()
@@ -2549,7 +2562,7 @@ export const createPlayerUiRuntime = (
     if (offer === undefined) return
     const result = applyEnchantmentOffer({
       seed,
-      bookshelfCount: TABLE_BOOKSHELVES,
+      bookshelfCount,
       playerLevel,
       lapis,
       item,
@@ -3015,22 +3028,31 @@ export const createPlayerUiRuntime = (
   }
   // Movement, hunger exhaustion and work in progress change on every frame, so no flush can cover the newest value.
   let lastChangeGeneration = 0
-  const requestFlush = async (): Promise<void> => {
-    const targetGeneration = context.getDirtyGeneration()
-    do {
-      await context.saveSession()
-    } while (context.getSavedGeneration() < targetGeneration)
-    if (context.getSavedGeneration() >= lastChangeGeneration) {
-      context.documentBody.setAttribute('data-session-persistence', 'saved')
+  const requestFlush = async (trigger: import('./qa-t1-history').SaveTrigger = 'other'): Promise<void> => {
+    const historyId = context.saveHistory?.startSave(trigger)
+    let success = false
+    try {
+      const targetGeneration = context.getDirtyGeneration()
+      do {
+        const save = context.saveSession()
+        if (historyId !== undefined) context.saveHistory?.linkSave(historyId, trigger, save)
+        await save
+      } while (context.getSavedGeneration() < targetGeneration)
+      if (context.getSavedGeneration() >= lastChangeGeneration) {
+        context.documentBody.setAttribute('data-session-persistence', 'saved')
+      }
+      success = true
+    } finally {
+      if (historyId !== undefined) context.saveHistory?.endSave(historyId, trigger, success)
     }
   }
-  const requestBackgroundFlush = (): void => {
-    void requestFlush().catch(() => {
+  const requestBackgroundFlush = (trigger: import('./qa-t1-history').SaveTrigger = 'other'): void => {
+    void requestFlush(trigger).catch(() => {
       // The coordinator already made the failure visible; background callers consume it.
     })
   }
   const flushDirty = (): void => {
-    if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(requestBackgroundFlush)
+    if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(() => requestBackgroundFlush('debounce'))
   }
   const markSessionDirty = (change?: 'continuous'): void => {
     const generation = context.getDirtyGeneration() + 1

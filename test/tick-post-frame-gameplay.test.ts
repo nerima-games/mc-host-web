@@ -8,7 +8,7 @@ import {
   defaultBindings,
   INITIAL_INPUT_SEQUENCE,
 } from '@nerima-games/mc-render'
-import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, emptyBrewingState, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, emptyBrewingState, emptyFurnaceState, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, BIOMES, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
@@ -33,6 +33,8 @@ import { REDSTONE_LAMP_LOG_LIMIT, runFramePresentation, runTickPostFrameGameplay
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
 import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
 import { createItemMetadataStore } from '../apps/web/item-metadata-store'
+import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
+import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
 import { suffocationAt } from './helpers/suffocation'
 import { initialProjectileRuntimeState, launchRuntimeProjectile } from '../apps/web/projectile-runtime'
 import { BlocksPerSecond } from '@nerima-games/mc-physics'
@@ -1173,7 +1175,7 @@ describe('tick post-frame gameplay processing', () => {
   it.each([
     ['crafting_table', [[true, 'craftingTable']]],
     ['furnace', [[true, 'furnace']]],
-    ['enchanting_table', [[true, 'enchanting']]],
+    ['enchanting_table', [[true, 'enchanting', { x: 0, y: 54, z: -1 }]]],
     // The brewing stand opens through its own callback, not the inventory screen.
     ['brewing_stand', []],
   ] as const)('does not cast a rod aimed at a %s', async (block, screens) => {
@@ -1970,6 +1972,51 @@ describe('tick post-frame gameplay processing', () => {
         expect(bed).toBeDefined()
         expect(reads[0]).toEqual({ x: bed?.x, y: (bed?.y ?? 0) + 1, z: bed?.z })
       }
+    })
+  })
+
+  it('settles a furnace destroyed by an exploding bed', async () => {
+    await withHarness({ useTriggered: true, dimension: 'end' }, (harness) => {
+      Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, -1)))
+      const furnaceStates = new Map<string, import('../apps/web/session-persistence').PersistedFurnaceState>()
+      const metadata = createItemMetadataStore()
+      const coordinator = wrapContainerBreakCommit(harness.coordinator, {
+        inventory: harness.world.inventory, metadata, getTick: () => 0, markDirty: () => undefined, furnaceStates,
+        finishFurnaceBreak: (key) => { furnaceStates.delete(key) },
+      })
+      const port = makeWorldWritePortFromCoordinator(coordinator)
+      const at = blockPosition(13, 65, -9)
+      const furnaceKey = JSON.stringify(['end', at.x, at.y, at.z])
+      furnaceStates.set(furnaceKey, { dimension: 'end', position: at, state: {
+        ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('iron_ore', StackCount(2))),
+      } })
+      Effect.runSync(harness.world.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('furnace'))))
+      const context: H5cTickContext = {
+        ...harness.context,
+        h5a: { ...harness.context.h5a, currentChunkStore: { ...harness.world.chunkStore,
+          getBlock: () => Effect.succeed({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('bed')) }) } },
+        h5b: { ...harness.context.h5b, applyWorldExplosion: (center, radius, seed, destroysResistantBlocks, blockCenter) => {
+          const ui = createPlayerUiRuntimeHarness({
+            getMultiplayer: () => false,
+            getPlayerDimension: () => Effect.succeed('end'),
+            readBlockAt: (cell) => Effect.succeed({ _tag: 'Block', block: Option.getOrThrow(blockIdOf(
+              cell.x === at.x && cell.y === at.y && cell.z === at.z ? 'furnace' : 'air',
+            )) }),
+            writeBlocks: (dimension, edits) => Effect.gen(function* () {
+              const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({ world: coordinator.worldId,
+                expectedWorldRevision: yield* coordinator.revision, dimension,
+                expectedDimensionRevision: yield* coordinator.dimensionRevision(dimension), edits })
+              yield* port.applyBatch(batch)
+            }),
+          })
+          return ui.runtime.applyWorldExplosion(center, radius, seed, destroysResistantBlocks, blockCenter)
+        } },
+      }
+      runTickPostFrameGameplay(context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      expect(harness.attributes.get('data-sleep-result')).toBe('exploded')
+      expect(furnaceStates.has(furnaceKey)).toBe(false)
+      const drops = Effect.runSync(coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state.items
+      expect(drops.filter((drop) => drop.behaviour.item === 'iron_ore').map((drop) => drop.behaviour.count)).toEqual([2])
     })
   })
 

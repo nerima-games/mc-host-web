@@ -56,15 +56,28 @@ export const decodeHostDimensionIds = async (
 }
 
 export const streamInitialHostChunks = async (
-  stream: Effect.Effect<void, unknown>,
+  stream: () => Effect.Effect<{ readonly done: number; readonly total: number }, unknown>,
   failBoot: HostBootFailure,
+  progress: (done: number, total: number) => void,
+  yieldFrame: () => Promise<void>,
 ): Promise<boolean> => {
-  const result = await Effect.runPromiseExit(stream)
-  if (Exit.isFailure(result)) {
-    failBoot('initial chunk streaming failed', Cause.squash(result.cause))
-    return false
+  let previous = -1
+  while (true) {
+    const result = await Effect.runPromiseExit(stream())
+    if (Exit.isFailure(result)) {
+      failBoot('initial chunk streaming failed', Cause.squash(result.cause))
+      return false
+    }
+    const { done, total } = result.value
+    if (done < total && done <= previous) {
+      failBoot('initial chunk streaming failed', new Error('Initial streaming made no progress'))
+      return false
+    }
+    progress(done, total)
+    if (done >= total) return true
+    previous = done
+    await yieldFrame()
   }
-  return true
 }
 
 type Dimension = SessionState['dimension']

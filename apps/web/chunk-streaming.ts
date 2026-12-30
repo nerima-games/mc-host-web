@@ -81,12 +81,19 @@ export type ChunkStreamingProgress = {
   readonly total: number
 }
 
+export type ChunkStreamingBudget = {
+  readonly minimum: 4
+  readonly budgetMs: number
+  readonly now: () => number
+}
+
 export type ChunkStreamingRuntime = {
   readonly streamAround: (
     context: ChunkStreamingContext,
     x: number,
     z: number,
-    loadLimit?: number,
+    loadLimit?: number | ChunkStreamingBudget,
+    loadRadius?: number,
   ) => Effect.Effect<ChunkStreamingProgress, ChunkStreamingFailure>
   readonly retainDimensionResidents: (context: ChunkStreamingContext) => Effect.Effect<void>
 }
@@ -110,7 +117,10 @@ export const desiredChunksAround = (
       wanted.push(chunkCoord(ChunkAxis(cx), ChunkAxis(cz)))
     }
   }
-  return wanted
+  return wanted.sort((a, b) => {
+    const distance = (a.cx - cx0) ** 2 + (a.cz - cz0) ** 2 - (b.cx - cx0) ** 2 - (b.cz - cz0) ** 2
+    return distance || a.cx - b.cx || a.cz - b.cz
+  })
 }
 
 export const makeChunkStreaming = (
@@ -122,16 +132,21 @@ export const makeChunkStreaming = (
     context: ChunkStreamingContext,
     x: number,
     z: number,
-    loadLimit = Number.POSITIVE_INFINITY,
+    loadLimit: number | ChunkStreamingBudget = Number.POSITIVE_INFINITY,
+    loadRadius = Number.POSITIVE_INFINITY,
   ): Effect.Effect<ChunkStreamingProgress, ChunkStreamingFailure> =>
     Effect.suspend(() => {
       let streamed = 0
       let dropped = 0
+      let budgetStarted: number | undefined
       return Effect.gen(function* () {
         const radius = dependencies.streamRadiusChunks()
         const wanted = desiredChunksAround(radius, x, z)
         const wantedKeys = new Set<string>(wanted.map(chunkKeyOf))
         const changed = wanted.filter((chunk) => !context.streamLoaded.has(chunkKeyOf(chunk)))
+        const cx0 = Math.floor(x / 16)
+        const cz0 = Math.floor(z / 16)
+        const loadable = changed.filter((chunk) => Math.abs(chunk.cx - cx0) <= loadRadius && Math.abs(chunk.cz - cz0) <= loadRadius)
         const removed = [...context.streamLoaded]
           .filter((key) => !wantedKeys.has(key))
           .map((key) => {
@@ -139,7 +154,11 @@ export const makeChunkStreaming = (
             return chunkCoord(ChunkAxis(Number(cx)), ChunkAxis(Number(cz)))
           })
 
-        for (const chunk of changed.slice(0, loadLimit)) {
+        const candidates = typeof loadLimit === 'number' ? loadable.slice(0, loadLimit) : loadable
+        for (const chunk of candidates) {
+          if (typeof loadLimit !== 'number' && budgetStarted !== undefined && loadLimit.now() - budgetStarted >= loadLimit.budgetMs) {
+            break
+          }
           yield* dependencies.loadChunk(context, chunkCoord(chunk.cx, chunk.cz))
           let discovered = false
           if (context.dimension === 'overworld') {
@@ -201,6 +220,7 @@ export const makeChunkStreaming = (
           context.streamLoaded.add(chunkKeyOf(chunk))
           streamed += 1
           if (discovered) dependencies.getMarkSessionDirty()()
+          if (typeof loadLimit !== 'number' && streamed === loadLimit.minimum) budgetStarted = loadLimit.now()
         }
         for (const chunk of removed) {
           const snapshot = yield* context.worldgenChunkStore.snapshot(chunkCoord(chunk.cx, chunk.cz))
@@ -269,6 +289,10 @@ export const showDimensionChunks = (
 export type BudgetedRendererStore = {
   readonly store: RendererChunkStore
   readonly enqueue: BudgetedDirtySource['enqueue']
+}
+
+export const enqueueInitialMeshes = (chunks: ReadonlyArray<ChunkRef>, enqueue: BudgetedDirtySource['enqueue']): void => {
+  enqueue({ changed: [...chunks].sort((a, b) => a.cx - b.cx || a.cz - b.cz), removed: [] })
 }
 
 /**

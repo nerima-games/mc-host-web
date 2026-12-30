@@ -272,6 +272,7 @@ export const makeMultiplayerClientHarness = async (): Promise<MultiplayerClientH
       time,
       weather,
       currentChunkContext: () => chunkContext,
+      getEnchantingTable: () => ({ at: { x: 0, y: 64, z: 0 }, bookshelfCount: 15 }),
       getOrCreateDimensionChunkContext: () => chunkContext,
       rememberServerBlock: createServerBlockOverlay().record,
       leverKeyOf: (lever) => JSON.stringify([lever.dimension, lever.position.x, lever.position.y, lever.position.z]),

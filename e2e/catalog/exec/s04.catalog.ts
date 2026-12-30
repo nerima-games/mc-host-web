@@ -336,7 +336,7 @@ const offerOf = (id: string, items: ReadonlyArray<ItemType>): FoundOffer | undef
   for (let seed = 0; seed < SEEDS_SEARCHED; seed += 1) {
     for (const item of items) {
       const offers = Result.getOrThrow(enchantingTableOffers({
-        seed, item: { item, durability: null, enchantments: [] }, multiplayer: false,
+        seed, item: { item, durability: null, enchantments: [] }, bookshelfCount: 0,
       }))
       for (const [slot, offer] of offers.entries()) {
         if (offer?.enchantments.some((enchantment) => enchantment.id === id) === true) {

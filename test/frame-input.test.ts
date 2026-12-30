@@ -674,6 +674,7 @@ describe('tick frame input branches', () => {
       frameBoundary: { frame: (body: Effect.Effect<unknown>) => body },
       readNow: () => MonotonicTimeSecs(10),
       beginStageTimings: () => undefined,
+      timings: { timed: <A, E, R>(_name: string, run: Effect.Effect<A, E, R>) => run },
       renderLoading: () => undefined,
       renderSaveIndicator: () => undefined,
       renderNetwork: () => undefined,

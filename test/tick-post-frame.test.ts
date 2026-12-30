@@ -1,6 +1,7 @@
 import { mutableState } from '../apps/web/mutable-state'
 import { createPlayerUiRuntimeHarness } from './helpers/player-ui-runtime-harness'
-import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, DeltaTimeSecs, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, NonNegativeTickCount, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
+import { makeMultiplayerClientHarness } from './helpers/multiplayer-client-harness'
+import { AngleRadians, AttackRangeDistance, EnchantmentLevel, BlockAxis, blockIdOf, blockPosition, blockPositionKeyOf, blockTypeOfId, ChunkAxis, chunkCoord, defaultBlockState, DeltaTimeSecs, encodeBlockState, EntityHealthPoints, EntityId, EpochMillis, FixedClockLayer, FixedDurationSecs, MonotonicTimeSecs, NonNegativeTickCount, position, PositionAxis, WorldId, WorldRevisionSchema, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
 import {
   EMPTY_SYNC_REPORT,
   makeChunkStoreLightColor,
@@ -153,8 +154,11 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
   const { customNames, droppedItemMetadata } = metadata
   let sessionDirtyCount = 0
   let getTick = () => 0
+  const furnaceStates: H5bPostFrameContext['h5a']['furnaceStates'] = new Map()
+  const pendingFurnaceExperience: H5bPostFrameContext['pendingFurnaceExperience'] = []
   const coordinator = atomicContainers
-    ? wrapContainerBreakCommit(rawCoordinator, { inventory: generated.inventory, metadata, getTick: () => getTick(), markDirty: () => { sessionDirtyCount += 1 } })
+    ? wrapContainerBreakCommit(rawCoordinator, { inventory: generated.inventory, metadata, getTick: () => getTick(), markDirty: () => { sessionDirtyCount += 1 }, furnaceStates,
+      finishFurnaceBreak: (key, furnace) => { furnaceStates.delete(key); if (furnace.state.output !== undefined) pendingFurnaceExperience.push(furnace.state.output) } })
     : rawCoordinator
   let rejectDroppedItemCommit = false
   let rejectedDropCommits = 0
@@ -259,7 +263,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
       miningProgress.state.set(null)
     },
     eyeLevelOffset: 1.62,
-    furnaceStates: new Map(),
+    furnaceStates,
     pendingFurnaceAdvances: new Map(),
     state: {
       simulationElapsedSecs: cell(4).state,
@@ -274,6 +278,7 @@ const makeContext = async (primaryAttackConsumed: ReturnType<typeof cell<boolean
 
   const context: H5bPostFrameContext = {
     h5a,
+    pendingFurnaceExperience,
     state: {
       blockBreakCounters: cell(EMPTY_BLOCK_BREAK_COUNTERS).state,
       environmentalContactDamageState: environmentalContactDamageState.state,
@@ -1953,14 +1958,123 @@ describe('tick post-frame processing', () => {
     ])
   })
 
-  it('drops the enchanted bow in the fuel slot of a broken furnace', async () => {
+  it('closes an open furnace whose state was removed', async () => {
     const harness = await makeContext(cell(false))
+    const active = cell<string | undefined>('furnace')
+    const open = cell(true)
+    const close = vi.fn()
+    runTickPostFrame({ ...harness.context,
+      state: { ...harness.context.state, activeFurnaceKey: active.state },
+      inventoryMode: () => 'furnace',
+      h5a: { ...harness.context.h5a, setInventoryOpen: close, state: { ...harness.context.h5a.state, inventoryOpen: open.state } },
+    }, { frame: harness.input, movement: harness.movement, ticksTotal: 1 })
+    expect(active.get()).toBeUndefined()
+    expect(close).toHaveBeenCalledWith(false)
+  })
+
+  it('closes the open furnace after a multiplayer block delta removes it', async () => {
+    const harness = await makeContext(cell(false))
+    const client = await makeMultiplayerClientHarness()
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(2))
+    const key = JSON.stringify(['overworld', 1, 64, 2])
+    const other = JSON.stringify(['overworld', 2, 64, 2])
+    const stone = Option.getOrThrow(blockIdOf('stone'))
+    const air = Option.getOrThrow(blockIdOf('air'))
+    const stoneState = Result.getOrThrow(encodeBlockState(stone, Result.getOrThrow(defaultBlockState(stone))))
+    const airState = Result.getOrThrow(encodeBlockState(air, Result.getOrThrow(defaultBlockState(air))))
+    const revision = Schema.decodeUnknownSync(WorldRevisionSchema)
+    const world = NetworkWorldId.make('overworld')
+    client.deliver({ _tag: 'ReplicatedWorldSnapshot', world, revision: revision(1), owners: [],
+      blocks: [{ dimension: 'overworld', position: at, reading: { _tag: 'Block', block: stone }, state: stoneState }] })
+    const furnace = { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('iron_ore', 2)),
+      fuel: Result.getOrThrow(itemStack('coal', 3)), output: Result.getOrThrow(itemStack('iron_ingot', 4)) }
+    client.context.state.furnaceStates.set(key, { dimension: 'overworld', position: at, state: furnace })
+    client.context.state.furnaceStates.set(other, { dimension: 'overworld', position: { x: 2, y: 64, z: 2 }, state: furnace })
+    const clientCoordinator = client.context.services.gameplayCommit.coordinator
+    const dropsBefore = Effect.runSync(clientCoordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state
+    const vitalsBefore = Effect.runSync(client.world.vitals.snapshot)
+    const active = cell<string | undefined>(key)
+    const close = vi.fn()
+    client.deliver({ _tag: 'ReplicatedWorldDelta', world, revision: revision(2), changes: [],
+      blockChanges: [{ dimension: 'overworld', position: at, before: stone, beforeState: stoneState, after: air, afterState: airState }] })
+    const context = { ...harness.context, inventoryMode: () => 'furnace',
+      state: { ...harness.context.state, activeFurnaceKey: active.state },
+      h5a: { ...harness.context.h5a, world: { ...harness.context.h5a.world, vitals: client.world.vitals }, furnaceStates: client.context.state.furnaceStates, setInventoryOpen: close,
+        multiplayer: {} as NonNullable<H5bPostFrameContext['h5a']['multiplayer']>,
+        state: { ...harness.context.h5a.state, inventoryOpen: cell(true).state } } }
+    runTickPostFrame(context, { frame: harness.input, movement: harness.movement, ticksTotal: 1 })
+    expect(active.get()).toBeUndefined()
+    expect(close).toHaveBeenCalledWith(false)
+    expect([...client.context.state.furnaceStates.keys()]).toEqual([other])
+    expect(Effect.runSync(clientCoordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state).toEqual(dropsBefore)
+    expect(Effect.runSync(client.world.vitals.snapshot)).toEqual(vitalsBefore)
+  })
+
+  it('settles a furnace removed by a wither explosion and closes it on the next frame', async () => {
+    const harness = await makeContext(cell(false), [], true)
+    const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
+    const key = JSON.stringify(['overworld', 1, 64, 1])
+    const active = cell<string | undefined>(key)
+    const close = vi.fn()
+    Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('furnace'))))
+    harness.context.h5a.furnaceStates.set(key, { dimension: 'overworld', position: at,
+      state: { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('iron_ore', 2)) } })
+    const explosion = { position: position(PositionAxis(1), PositionAxis(64), PositionAxis(1)), power: 5, destroysResistantBlocks: false }
+    const ui = createPlayerUiRuntimeHarness({
+      getMultiplayer: () => false,
+      getPlayerDimension: () => Effect.succeed('overworld'),
+      getPlayerPose: () => Effect.map(harness.context.h5a.playerApi.pose, (pose) => ({ ...pose,
+        feetPosition: position(PositionAxis(100), PositionAxis(64), PositionAxis(100)) })),
+      readBlockAt: (cell) => Effect.succeed({ _tag: 'Block', block: Option.getOrThrow(blockIdOf(
+        cell.x === at.x && cell.y === at.y && cell.z === at.z ? 'furnace' : 'air',
+      )) }),
+      writeBlocks: (dimension, edits) => Effect.gen(function* () {
+        const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({ world: harness.coordinator.worldId,
+          expectedWorldRevision: yield* harness.coordinator.revision, dimension,
+          expectedDimensionRevision: yield* harness.coordinator.dimensionRevision(dimension), edits })
+        yield* makeWorldWritePortFromCoordinator(harness.coordinator).applyBatch(batch)
+      }),
+    })
+    let first = true
+    const base = inOverworld(harness.context)
+    const context: H5bPostFrameContext = { ...base, inventoryMode: () => 'furnace',
+      state: { ...base.state, activeFurnaceKey: active.state },
+      h5a: { ...base.h5a, setInventoryOpen: close, state: { ...base.h5a.state, inventoryOpen: cell(true).state } },
+      advanceWitherRuntime: (state) => { const explosions = first ? [explosion] : []; first = false; return Result.succeed({ state, meleeDamage: 0, explosions }) },
+      applyWorldExplosion: ui.runtime.applyWorldExplosion,
+    }
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 1 })
+    expect(harness.context.h5a.furnaceStates.has(key)).toBe(false)
+    expect(droppedItems(harness).filter((drop) => drop.behaviour.item === 'iron_ore').map((drop) => drop.behaviour.count)).toEqual([2])
+    runTickPostFrame(context, { frame: harness.input, movement: inOverworldMovement(harness.movement), ticksTotal: 2 })
+    expect(active.get()).toBeUndefined()
+    expect(close).toHaveBeenCalledWith(false)
+  })
+
+  it.each([false, true])('settles furnace experience once, discarding it while dead: %s', async (dead) => {
+    const harness = await makeContext(cell(false))
+    const queue = harness.context.pendingFurnaceExperience
+    queue.push(Result.getOrThrow(itemStack('iron_ingot', 10)))
+    const context = { ...harness.context, h5a: { ...harness.context.h5a, playerIsDead: () => dead } }
+    const before = Effect.runSync(context.h5a.world.vitals.snapshot).totalExperience
+    runTickPostFrame(context, { frame: { ...harness.input, dead }, movement: harness.movement, ticksTotal: 1 })
+    runTickPostFrame(context, { frame: { ...harness.input, dead }, movement: harness.movement, ticksTotal: 2 })
+    expect(Effect.runSync(context.h5a.world.vitals.snapshot).totalExperience).toBe(before + (dead ? 0 : 7))
+    expect(queue).toEqual([])
+  })
+
+  it('drops the enchanted bow in the fuel slot of a broken furnace', async () => {
+    const harness = await makeContext(cell(false), [], true)
     const at = blockPosition(BlockAxis(1), BlockAxis(64), BlockAxis(1))
     const enchantments = [{ id: 'power' as const, level: EnchantmentLevel(3) }]
     const fuel = withEnchantments(Result.getOrThrow(itemStack('bow', 1)), enchantments)
     const context = inOverworld(harness.context)
     Effect.runSync(harness.generated.chunkStore.load(chunkCoord(ChunkAxis(0), ChunkAxis(0))))
-    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('air'))))
+    Effect.runSync(harness.generated.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('furnace'))))
+    const key = JSON.stringify(['overworld', at.x, at.y, at.z])
+    context.h5a.furnaceStates.set(key, { dimension: 'overworld', position: at, state: { ...Result.getOrThrow(emptyFurnaceState()), fuel } })
+    await commitContainerBreak(harness, at)
     harness.context.pendingBlockBreakConfirmations.push({
       dimension: 'overworld',
       position: at,
@@ -1969,15 +2083,6 @@ describe('tick post-frame processing', () => {
 
     runTickPostFrame({
       ...context,
-      furnaceKeyOf: () => 'furnace',
-      h5a: {
-        ...context.h5a,
-        furnaceStates: new Map([['furnace', {
-          dimension: 'overworld' as const,
-          position: at,
-          state: { ...Result.getOrThrow(emptyFurnaceState()), fuel },
-        }]]),
-      },
       dimensionContexts: new Map([['overworld' as const, harness.context.h5a.currentChunkContext()]]),
     }, {
       frame: harness.input,

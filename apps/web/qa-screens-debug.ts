@@ -85,6 +85,7 @@ type ScreensDebugDeps = {
   readonly saveHold: ScreensFlushHold
   readonly setPointerState: (state: PointerState) => void
   readonly freeze: () => void
+  readonly armTravelFreeze: (destination: 'overworld' | 'nether' | 'end') => void
   readonly unfreeze: () => void
   readonly world: OwnerBackedWorld
   readonly time: TimeServiceApi
@@ -114,6 +115,7 @@ export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<t
       setPointerState: frameOperation('setPointerState', Schema.Literals(POINTER_STATES), (state) => Effect.sync(() => { deps.setPointerState(state); return state })),
       setLanguage: frameOperation('setLanguage', Schema.Literals(['ja', 'en']), (language) => Effect.sync(() => { deps.setLanguage(language); return null })),
       freeze: frameOperation('freeze', Schema.Null, () => Effect.sync(() => { deps.freeze(); return null })),
+      freezeTravel: frameOperation('freezeTravel', Schema.Literals(['overworld', 'nether', 'end']), (destination) => Effect.sync(() => { deps.armTravelFreeze(destination); return null })),
       unfreeze: frameOperation('unfreeze', Schema.Null, () => Effect.sync(() => { deps.unfreeze(); return null })),
       setTime: frameOperation('setTime', Schema.Number, (ticks) => Effect.gen(function* () {
         if (!Number.isSafeInteger(ticks) || ticks < 0) return yield* Effect.fail(new Error('Invalid tick'))

@@ -309,6 +309,46 @@ describe('multiplayer client server-state rejection', () => {
     expect(harness.context.state.enchantmentSeed).toBe(9)
   })
 
+  it.each(['before', 'after'] as const)('stores book enchantments when metadata arrives %s inventory', async (order) => {
+    const harness = await makeMultiplayerClientHarness()
+    const player = harness.localPlayer
+    harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 1, world: OVERWORLD, player, state: inventoryWith({ item: 'book', count: 1 }) })
+    const inventory = () => harness.deliver({ _tag: 'PlayerInventoryDelta', revision: 2, world: OVERWORLD, player, state: inventoryWith({ item: 'enchanted_book', count: 1 }) })
+    const metadata = () => {
+      harness.receiveFrames(JSON.stringify({
+        _tag: 'PlayerEnchantmentsDelta', revision: 2, world: OVERWORLD, player, seed: 9,
+        items: [{ slot: 0, item: { item: 'enchanted_book', durability: null, enchantments: [{ id: 'sharpness', level: 3 }] } }],
+      }))
+      harness.client.drainEnchantingInbound()
+    }
+    if (order === 'before') { metadata(); inventory() } else { inventory(); metadata() }
+    const book = Effect.runSync(harness.world.inventory.storageSnapshot).inventory.slots[0]
+    expect(book).toMatchObject({ item: 'enchanted_book', count: 1, components: { storedEnchantments: { 'minecraft:sharpness': 3 } } })
+    expect(book?.components.enchantments).toBeUndefined()
+  })
+
+  it('displays the inventory-full enchanting rejection', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    harness.context.state.multiplayerHandshakeComplete = true
+    expect(harness.client.requestEnchanting(0)).toBe(true)
+    harness.receiveFrames(JSON.stringify({
+      _tag: 'EnchantingCommandResult', commandId: CommandId.make(harness.client.requestIdFor('enchanting', 1)),
+      revision: 1, accepted: false, reason: 'inventory-full',
+    }))
+    harness.client.drainEnchantingInbound()
+    expect(harness.context.state.enchantingStatus).toBe('Cannot enchant: inventory-full')
+    expect(harness.calls.playedCues).toEqual([])
+  })
+
+  it('does not send an enchanting command when the table cannot be read', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    harness.context.state.multiplayerHandshakeComplete = true
+    vi.spyOn(harness.context.services, 'getEnchantingTable').mockReturnValue(undefined)
+    const send = vi.spyOn(runtimeOf(harness).transport, 'sendEnchanting')
+    expect(harness.client.requestEnchanting(0)).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('applies queued names after an unrelated newer delta', async () => {
     const harness = await makeMultiplayerClientHarness()
     const player = harness.localPlayer
@@ -357,7 +397,7 @@ describe('multiplayer client server-state rejection', () => {
     expect(harness.client.requestAnvil()).toBe(true)
     expect(harness.client.requestEnchanting(0)).toBe(true)
     expect(sendAnvil).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 3 }))
-    expect(sendEnchanting).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 3 }))
+    expect(sendEnchanting).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 3, at: { x: 0, y: 64, z: 0 }, bookshelfCount: 15 }))
   })
 
   it('does not advance the enchantment revision when the storage update fails', async () => {
@@ -1612,6 +1652,21 @@ describe('multiplayer block replication', () => {
     expect(harness.context.state.leverStates.size).toBe(0)
     expect(harness.calls.playedCues).toHaveLength(1)
     expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('0')
+  })
+
+  it('removes only the furnace at a replicated block removal', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const furnace = Result.getOrThrow(emptyFurnace())
+    const key = JSON.stringify(['overworld', 1, 64, 2])
+    const otherKey = JSON.stringify(['overworld', 2, 64, 2])
+    harness.deliver(snapshot)
+    harness.context.state.furnaceStates.set(key, { dimension: 'overworld', position: cell, state: furnace })
+    harness.context.state.furnaceStates.set(otherKey, { dimension: 'overworld', position: { x: 2, y: 64, z: 2 }, state: furnace })
+    harness.deliver({
+      _tag: 'ReplicatedWorldDelta', world: OVERWORLD, revision: worldRevision(2), changes: [],
+      blockChanges: [{ dimension: 'overworld', position: cell, before: stone, beforeState: state, after: air, afterState: airState }],
+    })
+    expect([...harness.context.state.furnaceStates.keys()]).toEqual([otherKey])
   })
 })
 
