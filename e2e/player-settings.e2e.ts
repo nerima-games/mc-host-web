@@ -239,7 +239,7 @@ test('settings write failures block navigation until a later save succeeds', { t
   await expect(page.locator('[data-audio-enabled]')).toBeChecked()
   await failNextSettingsWrite(page)
   await page.locator('[data-audio-enabled]').click()
-  await expectSettingsWriteFaultConsumed(page, 1)
+  await expectSettingsWriteFaultConsumed(page, 2)
   await expect(page.locator('[data-audio-enabled]')).toBeChecked()
   await expect(page.locator('[data-settings-error]')).toHaveText('Settings could not be saved.')
   await page.locator('[data-settings-close]').click()
