@@ -1,4 +1,4 @@
-import { Context, Effect, Option, Result } from 'effect'
+import { Context, Effect, Layer, Option, Result, Scope } from 'effect'
 import { indexedDbStorageLayer, makeIdbDatabaseName, StorageError, StoragePort, loadWorldIndexEntry, worldIndexKey } from '@nerima-games/mc-save'
 import { WorldId } from '@nerima-games/mc-kernel'
 
@@ -9,10 +9,15 @@ import { adoptUnloadJournal, writeUnloadJournal } from '../../apps/web/unload-jo
 import { holdWorldLock, withClosedWorld } from '../../apps/web/world-lock'
 import { sessionState } from './session-state'
 
-const storageFor = (database: string) => Effect.runPromise(Effect.provide(StoragePort,
-  indexedDbStorageLayer({ factory: indexedDB, databaseName: makeIdbDatabaseName(database) })))
+const storageFor = async (database: string) => {
+  const scope = Effect.runSync(Scope.make())
+  const context = await Effect.runPromise(Effect.provideService(
+    Layer.build(indexedDbStorageLayer({ factory: indexedDB, databaseName: makeIdbDatabaseName(database) })), Scope.Scope, scope,
+  ))
+  return Context.get(context, StoragePort)
+}
 
-export const begin = async (sessionId: string, database: string): Promise<void> => {
+const start = async (sessionId: string, database: string, target: 'index' | 'transaction'): Promise<void> => {
   const storage = await storageFor(database)
   const release = await holdWorldLock(navigator.locks, sessionId)
   if (release === undefined || !release.held()) throw new Error('world lock unavailable')
@@ -25,8 +30,28 @@ export const begin = async (sessionId: string, database: string): Promise<void> 
     throw new Error('journal could not be written')
   }
   const indexKey = Result.getOrThrow(worldIndexKey(WorldId(sessionId)))
+  if (target === 'transaction') {
+    const original = IDBDatabase.prototype.transaction
+    IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>): IDBTransaction {
+      const transaction = original.apply(this, args)
+      if (args[1] === 'readwrite') {
+        IDBDatabase.prototype.transaction = original
+        transaction.addEventListener('complete', () => localStorage.setItem(`${sessionId}:transaction`, 'complete'))
+        transaction.addEventListener('abort', () => localStorage.setItem(`${sessionId}:transaction`, 'abort'))
+        const keepOpen = (): void => {
+          const request = transaction.objectStore('saves').get('__hd_m1_probe__')
+          request.onsuccess = () => {
+            if (localStorage.getItem(`${sessionId}:stop`) !== 'true') keepOpen()
+          }
+        }
+        keepOpen()
+        localStorage.setItem(`${sessionId}:blocked`, 'true')
+      }
+      return transaction
+    }
+  }
   const delayed = { ...storage, commitBatch: (mutations: Parameters<typeof storage.commitBatch>[0]) => {
-    if (!mutations.some(({ key }) => key === indexKey)) return storage.commitBatch(mutations)
+    if (target !== 'index' || !mutations.some(({ key }) => key === indexKey)) return storage.commitBatch(mutations)
     return Effect.promise(() => {
       localStorage.setItem(`${sessionId}:blocked`, 'true')
       return new Promise<void>(() => {})
@@ -36,6 +61,9 @@ export const begin = async (sessionId: string, database: string): Promise<void> 
     .pipe(Effect.provideService(StoragePort, visit.adoptionStorage(delayed))))
     .catch((error: unknown) => localStorage.setItem(`${sessionId}:failure`, String(error)))
 }
+
+export const begin = (sessionId: string, database: string): Promise<void> => start(sessionId, database, 'index')
+export const beginTransaction = (sessionId: string, database: string): Promise<void> => start(sessionId, database, 'transaction')
 
 export const isAvailable = (sessionId: string): Promise<boolean> => withClosedWorld(navigator.locks, sessionId, async () => {})
 
