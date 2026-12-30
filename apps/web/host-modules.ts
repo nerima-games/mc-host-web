@@ -118,6 +118,7 @@ export type HostModulesDeps = {
   readonly simState: SimFrameState
   readonly gameplayState: GameplayFrameState
   readonly gameplayCommit: GameplayCommitServices
+  readonly markRedstoneDirty: () => void
   // Required: without it mx-gameplay refuses door and stair placement, records
   // crop-age projection as PortUnavailable, and never grows saplings.
   readonly gameplayBlockStateWorld: GameplayBlockStateWorldApi
@@ -137,6 +138,29 @@ export type HostModulesDeps = {
  * type, so it is read from the public function's ninth parameter.
  */
 export type GameplayCommitServices = NonNullable<Parameters<typeof gameplayStages>[8]>
+
+export const gameplayStagesWithFluidNotification = (
+  makeStages: (commit: GameplayCommitServices) => ReadonlyArray<StageRegistration>,
+  commit: GameplayCommitServices,
+  markRedstoneDirty: () => void,
+): ReadonlyArray<StageRegistration> => {
+  const coordinator = commit.coordinator
+  const fluidStages = makeStages({
+    ...commit,
+    coordinator: {
+      ...coordinator,
+      commit: (request) => Effect.uninterruptible(Effect.tap(
+        coordinator.commit(request),
+        () => request.blockWrite === undefined ? Effect.void : Effect.sync(markRedstoneDirty),
+      )),
+    },
+  })
+  const fluidStage = fluidStages.find((stage) => stage.id === GAMEPLAY_STAGE_IDS.fluids)
+  if (fluidStage === undefined) throw new Error('gameplay fluid stage is missing')
+  return makeStages(commit).map((stage) => stage.id === GAMEPLAY_STAGE_IDS.fluids
+    ? fluidStage
+    : stage)
+}
 
 /** A registered module whose stages were built from `HostServices`. */
 export type HostGameModule = GameModule<
@@ -158,6 +182,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
     simState,
     gameplayState,
     gameplayCommit,
+    markRedstoneDirty,
     gameplayBlockStateWorld,
     isActiveDimension,
     poweredRails,
@@ -235,7 +260,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
       const player = yield* PlayerService
       // mx-gameplay 0.11.0 drops `_inventory` and `_player` without reading
       // them, so no inventory or player service needs to reach the stages here.
-      const stages = gameplayStages(
+      const makeStages = (commit: GameplayCommitServices) => gameplayStages(
         gameplayState,
         store,
         roster,
@@ -262,9 +287,10 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
           mobSimulation: multiplayer === undefined,
           playerInvulnerable: isCreativeMode,
         },
-        gameplayCommit,
+        commit,
         gameplayBlockStateWorld,
       )
+      const stages = gameplayStagesWithFluidNotification(makeStages, gameplayCommit, markRedstoneDirty)
       // The survival-hunger stage ticks the vitals owner on every frame and
       // has no option to stop. Hunger is local only in single-player survival:
       // in multiplayer the server's vitals overwrite the owner, and creative has

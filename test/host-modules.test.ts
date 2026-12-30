@@ -206,6 +206,7 @@ const makeDeps = (
       }),
       gameplayCommit,
       gameplayBlockStateWorld,
+      markRedstoneDirty: () => {},
       isActiveDimension: () => true,
       poweredRails: new Set<string>(),
       leverKeyOf: (lever) =>

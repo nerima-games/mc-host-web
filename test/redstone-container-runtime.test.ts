@@ -1,5 +1,5 @@
-import { BlockAxis, BlockId, PositionAxis, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, DimensionIdSchema, EpochMillis, FixedClockLayer, MonotonicTimeSecs, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, EnchantmentLevel, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
-import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
+import { BlockAxis, BlockId, PositionAxis, blockPositionKeyOf, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, DimensionIdSchema, EpochMillis, FixedClockLayer, MonotonicTimeSecs, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, EnchantmentLevel, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
+import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import {
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
   containerIdAt,
@@ -10,6 +10,7 @@ import {
   makeTimeService,
   makeVehicleService,
   makeWorldCommitCoordinator,
+  WorldRevisionConflict,
   itemStack as makeItemStack,
   type ItemStack,
 } from '@nerima-games/mc-sim'
@@ -37,6 +38,7 @@ import {
   GAMEPLAY_VITALS_OWNER_ID,
   GameplayEntityRosterSchema,
   gameplayOwnerRegistrations,
+  gameplayStages,
   makeGameplayFrameStateForOwner,
   type DroppedItemSpawn,
   type GeneratedWorld,
@@ -83,7 +85,7 @@ import { loadSession, loadSessionChunks, saveSession, snapshotResidentChunks } f
 import { sessionState } from './fixtures/session-state'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
-import { makeHostServiceContext, registerHostModules } from '../apps/web/host-modules'
+import { gameplayStagesWithFluidNotification, makeHostServiceContext, registerHostModules } from '../apps/web/host-modules'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
@@ -252,6 +254,78 @@ const tickRedstone = async (harness: Harness, gameTicks = 8) => {
     opened: settledOn(poweredChanges.map(({ position, powered }) => ({ position, on: powered }))),
   }
 }
+
+it('turns off a lamp after lava washes away its redstone torch', async () => {
+  const harness = await makeRuntimeHarness()
+  try {
+    await placeBlocks(harness, [
+      [{ x: 6, y: 200, z: 7 }, 'redstone_torch'],
+      [{ x: 6, y: 200, z: 6 }, 'stone'],
+      [{ x: 7, y: 200, z: 6 }, 'redstone_lamp'],
+      [{ x: 6, y: 200, z: 8 }, 'lava'],
+      [{ x: 6, y: 199, z: 8 }, 'stone'],
+    ])
+    expect((await settleRedstone(harness)).lit).toContain('7,200,6')
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: Schema.decodeUnknownSync(WorldIdSchema)('fluid-test'),
+      owners: gameplayOwnerRegistrations(),
+      chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
+    }))
+    const state = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
+    let dirty = false
+    const stage = gameplayStagesWithFluidNotification(
+      (commit) => gameplayStages(state, harness.world.worldgenChunkStore, harness.world.entities, undefined, undefined, undefined as never, undefined, {}, commit),
+      { coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID },
+      () => { dirty = true },
+    ).find((candidate) => candidate.id === 'gameplay:fluids')!
+    await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
+    for (let tick = 0; tick < 30; tick += 1) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
+    expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('lava') })
+    expect(dirty).toBe(true)
+    if (dirty) Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
+    expect((await tickRedstone(harness)).darkened).toContain('7,200,6')
+  } finally {
+    await harness.close()
+  }
+})
+
+it('does not notify redstone when a fluid block commit fails', async () => {
+  const harness = await makeRuntimeHarness()
+  try {
+    await placeBlocks(harness, [
+      [{ x: 6, y: 200, z: 7 }, 'redstone_torch'],
+      [{ x: 6, y: 200, z: 8 }, 'lava'],
+      [{ x: 6, y: 199, z: 8 }, 'stone'],
+    ])
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: Schema.decodeUnknownSync(WorldIdSchema)('fluid-failure-test'),
+      owners: gameplayOwnerRegistrations(),
+      chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
+    }))
+    let attempts = 0
+    const failingCoordinator = {
+      ...coordinator,
+      commit: (request: Parameters<typeof coordinator.commit>[0]) => {
+        attempts += 1
+        return Effect.fail(new WorldRevisionConflict({ expected: request.expectedRevision, actual: request.expectedRevision }))
+      },
+    }
+    const state = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
+    const notify = vi.fn()
+    const stage = gameplayStagesWithFluidNotification(
+      (commit) => gameplayStages(state, harness.world.worldgenChunkStore, harness.world.entities, undefined, undefined, undefined as never, undefined, {}, commit),
+      { coordinator: failingCoordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID },
+      notify,
+    ).find((candidate) => candidate.id === 'gameplay:fluids')!
+    await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
+    for (let tick = 0; tick < 30; tick += 1) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
+    expect(attempts).toBeGreaterThan(0)
+    expect(notify).not.toHaveBeenCalled()
+    expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('redstone_torch') })
+  } finally {
+    await harness.close()
+  }
+})
 
 const placeWallTorch = async (harness: Harness, { x, y, z }: RedstoneBlockPosition, facing: 'north' | 'south' | 'west' | 'east', lit = true) => {
   for (const store of [harness.world.worldgenChunkStore, harness.world.chunkStore]) {
@@ -2311,6 +2385,7 @@ describe('redstone parts read their block state', () => {
           uiFrameState: yield* makeUiFrameState, simState: yield* makeSimFrameState,
           gameplayState: yield* makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }),
           gameplayCommit,
+          markRedstoneDirty: () => {},
           gameplayBlockStateWorld: makeHostGameplayBlockStateWorld({ coordinator, chunkStores, dimensionIds: {
             overworld: Schema.decodeUnknownSync(DimensionIdSchema)('overworld'), nether: Schema.decodeUnknownSync(DimensionIdSchema)('nether'), end: Schema.decodeUnknownSync(DimensionIdSchema)('end'),
           } }),
