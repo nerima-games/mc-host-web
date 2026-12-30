@@ -366,25 +366,34 @@ describe('H4b player UI runtime input paths', () => {
     expect(enchantmentsOf(fuel)).toEqual(enchantments)
   })
 
-  it.each([
-    ['input', 'dirt', 'Item cannot be smelted'],
-    ['fuel', 'beef', 'Item is not a fuel'],
-  ] as const)('rejects an unsupported furnace %s item', (slot, item, status) => {
+  it('rejects an unsupported furnace fuel item', () => {
     const removeInventoryAt = vi.fn(() => Effect.succeed({ _tag: 'Removed', removed: 1 } as const))
     const harness = createPlayerUiRuntimeHarness({ removeInventoryAt })
     harness.state.multiplayer = false
     harness.state.activeFurnaceKey = 'furnace-42'
     const furnace = Result.getOrThrow(emptyFurnaceState())
     harness.state.furnaceState = furnace
-    harness.addPlayerStack(0, item, 1)
+    harness.addPlayerStack(0, 'beef', 1)
     harness.runtime.installInventoryListeners()
     harness.runtime.setInventoryOpen(true, 'furnace')
 
-    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot(slot))
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('fuel'))
 
-    expect(harness.state.furnaceStatus).toBe(status)
+    expect(harness.state.furnaceStatus).toBe('Item is not a fuel')
     expect(harness.state.furnaceState).toBe(furnace)
     expect(removeInventoryAt).not.toHaveBeenCalled()
+  })
+
+  it('accepts a non-smeltable item into the input with an empty cursor', () => {
+    const harness = createPlayerUiRuntimeHarness({ removeInventoryAt: () => Effect.succeed({ _tag: 'Removed', removed: 1 }) })
+    harness.state.multiplayer = false
+    harness.state.activeFurnaceKey = 'furnace-42'
+    harness.state.furnaceState = Result.getOrThrow(emptyFurnaceState())
+    harness.addPlayerStack(0, 'dirt', 2)
+    harness.runtime.installInventoryListeners()
+    harness.runtime.setInventoryOpen(true, 'furnace')
+    harness.elements.inventoryParent.dispatch('click', harness.makeFurnaceSlot('input'))
+    expect(harness.state.furnaceState?.input).toMatchObject({ item: 'dirt', count: 1 })
   })
 
   it('reports a failed anvil experience spend and leaves the item name unchanged', () => {

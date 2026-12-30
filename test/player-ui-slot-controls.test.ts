@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Result } from 'effect'
 import { EnchantmentLevel, itemStack, position, PositionAxis, StackCount, WorldId } from '@nerima-games/mc-kernel'
-import { durabilityForItem, makeWorldCommitCoordinator, SPAWN_VITALS, type ItemStack, type StorageLocation } from '@nerima-games/mc-sim'
+import { durabilityForItem, emptyFurnaceState, makeWorldCommitCoordinator, SPAWN_VITALS, type ItemStack, type StorageLocation } from '@nerima-games/mc-sim'
 import {
   GAMEPLAY_ENTITIES_OWNER_ID,
   GAMEPLAY_PLAYER_OWNER_ID,
@@ -27,7 +27,7 @@ const hotbar = (slotIndex: number): StorageLocation => ({ _tag: 'Inventory', slo
 const main = (index: number): StorageLocation => ({ _tag: 'Inventory', slotIndex: 9 + index })
 const worn = (slot: 'head' | 'chest' | 'legs' | 'feet' | 'offhand'): StorageLocation => ({ _tag: 'Equipment', slot })
 
-const openScreen = async (mode: 'player' | 'craftingTable' | 'chest' | 'anvil' | 'enchanting', kind: 'chest' | 'shulker_box' = 'chest') => {
+const openScreen = async (mode: 'player' | 'craftingTable' | 'chest' | 'furnace' | 'anvil' | 'enchanting', kind: 'chest' | 'shulker_box' = 'chest') => {
   const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
     world: WorldId('slot-controls-test'),
     owners: gameplayOwnerRegistrations(),
@@ -56,6 +56,8 @@ const openScreen = async (mode: 'player' | 'craftingTable' | 'chest' | 'anvil' |
     ...metadata,
   })
   harness.state.multiplayer = false
+  harness.state.activeFurnaceKey = 'furnace-42'
+  harness.state.furnaceState = Result.getOrThrow(emptyFurnaceState())
   harness.runtime.installInventoryListeners()
   harness.runtime.setInventoryOpen(true, mode)
   const parent = harness.elements.inventoryParent
@@ -106,8 +108,115 @@ const openScreen = async (mode: 'player' | 'craftingTable' | 'chest' | 'anvil' |
     right: (slot: FakeElement) => parent.dispatch('contextmenu', slot),
     hover: (slot: FakeElement) => parent.dispatch('pointerover', slot),
     leave: () => parent.dispatch('pointerleave', parent),
+    drag: (source: FakeElement, target: FakeElement) => {
+      const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' }
+      parent.dispatch('dragstart', source, { dataTransfer })
+      parent.dispatch('dragover', target, { dataTransfer })
+      parent.dispatch('drop', target, { dataTransfer })
+      parent.dispatch('dragend', source, { dataTransfer })
+    },
   }
 }
+
+describe('furnace screen cursor', () => {
+  it.each(['left', 'right'] as const)('places a carried stack with a %s click', async (button) => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), 'dirt', 4)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen[button](screen.harness.makeFurnaceSlot('input'))
+    expect(screen.harness.state.furnaceState?.input).toMatchObject({ item: 'dirt', count: button === 'left' ? 4 : 1 })
+    expect(screen.carried()).toEqual(button === 'left' ? undefined : ['dirt', 3])
+  })
+
+  it.each(['close', 'switch'] as const)('returns a carried stack on %s', async (action) => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), 'dirt', 4, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    expect(screen.carried()).toEqual(['dirt', 4])
+    if (action === 'close') screen.harness.runtime.setInventoryOpen(false)
+    else screen.harness.runtime.setInventoryOpen(true, 'player')
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 4, 'Soil'])
+    expect(screen.carried()).toBeUndefined()
+  })
+
+  it('keeps incompatible fuel and different stacks on the cursor', async () => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), 'dirt', 4)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.right(screen.harness.makeFurnaceSlot('fuel'))
+    expect(screen.carried()).toEqual(['dirt', 4])
+    screen.harness.state.furnaceState = { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('stone', StackCount(2))) }
+    screen.left(screen.harness.makeFurnaceSlot('input'))
+    expect(screen.carried()).toEqual(['dirt', 4])
+    expect(screen.harness.state.furnaceState.input).toMatchObject({ item: 'stone', count: 2 })
+  })
+
+  it('shift-clicks a smeltable stack into the input', async () => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), 'raw_iron', 4)
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    expect(screen.at(hotbar(0))).toBeUndefined()
+    expect(screen.harness.state.furnaceState?.input).toMatchObject({ item: 'raw_iron', count: 4 })
+  })
+
+  it('shift-clicks an input stack back into the inventory', async () => {
+    const screen = await openScreen('furnace')
+    screen.harness.state.furnaceState = { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('dirt', StackCount(4))) }
+    screen.left(screen.harness.makeFurnaceSlot('input'), true)
+    expect(screen.harness.state.furnaceState?.input).toBeUndefined()
+    expect(screen.at(main(0))).toEqual(['dirt', 4, undefined])
+  })
+
+  it('drags an inventory stack into the input', async () => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), 'dirt', 4)
+    screen.drag(screen.harness.makeSlot('hotbar', 0), screen.harness.makeFurnaceSlot('input'))
+    expect(screen.at(hotbar(0))).toBeUndefined()
+    expect(screen.harness.state.furnaceState?.input).toMatchObject({ item: 'dirt', count: 4 })
+  })
+
+  it('swaps and drops the hovered furnace input', async () => {
+    const screen = await openScreen('furnace')
+    screen.harness.state.furnaceState = { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('dirt', StackCount(4))) }
+    screen.put(hotbar(1), 'stone', 2)
+    screen.hover(screen.harness.makeFurnaceSlot('input'))
+    Effect.runSync(screen.harness.runtime.swapHoveredWithHotbar(1))
+    expect(screen.at(hotbar(1))).toEqual(['dirt', 4, undefined])
+    expect(screen.harness.state.furnaceState?.input).toMatchObject({ item: 'stone', count: 2 })
+    expect(Effect.runSync(screen.harness.runtime.takeHoveredItem('one'))?.stack).toMatchObject({ item: 'stone', count: 1 })
+    expect(screen.harness.state.furnaceState?.input).toMatchObject({ item: 'stone', count: 1 })
+  })
+
+  it('returns the furnace cursor before collecting death drops', async () => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), 'dirt', 4, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    expect(screen.carried()).toEqual(['dirt', 4])
+    const spawnDroppedItems = vi.fn((_drops: Parameters<H4aDeathContext['spawnDroppedItems']>[0]) => [{ id: 'drop' }])
+    handleLocalPlayerDeath({
+      closeInventory: () => screen.harness.runtime.setInventoryOpen(false),
+      getPlayerPosition: () => position(PositionAxis(0), PositionAxis(64), PositionAxis(0)),
+      getStorageSnapshot: () => Effect.runSync(screen.inventory.storageSnapshot),
+      customNames: screen.names,
+      getGameplayTick: () => 0,
+      spawnDroppedItems,
+      getPlayerDimension: () => 'overworld',
+      droppedItemMetadataKey: (dimension, id) => `${dimension}:${id}`,
+      droppedItemMetadata: new Map(),
+      equipmentMetadataKey: (slot) => `equipment:${slot}`,
+      restoreEmptyStorage: vi.fn(),
+      getVitalsSnapshot: () => SPAWN_VITALS,
+      restoreVitals: vi.fn(),
+      setDeathDropDimension: vi.fn(),
+      markSessionDirty: vi.fn(),
+      recordDeathSite: vi.fn(),
+      getExperienceLevel: () => 0,
+      recordDeathSummary: vi.fn(),
+    })
+    expect(spawnDroppedItems.mock.calls[0]?.[0]).toMatchObject([{ item: 'dirt', count: 4, customName: 'Soil' }])
+    expect(screen.carried()).toBeUndefined()
+  })
+})
 
 describe('workstation input ownership', () => {
   const input = (screen: Awaited<ReturnType<typeof openScreen>>, id: string): FakeElement => {
@@ -880,6 +989,13 @@ describe('the drop key over a slot', () => {
 })
 
 describe('chest screen', () => {
+  it('drags a stack from the player to the chest', async () => {
+    const screen = await openScreen('chest')
+    screen.put(hotbar(0), 'dirt', 5)
+    screen.drag(screen.harness.makeChestSlot('player', 0), screen.harness.makeChestSlot('chest', 2))
+    expect(screen.at(hotbar(0))).toBeUndefined()
+    expect(screen.inChest(2)).toEqual(['dirt', 5, undefined])
+  })
   it('places one item for each right click and keeps the rest selected', async () => {
     const screen = await openScreen('chest')
     screen.put(hotbar(0), 'dirt', 5)
