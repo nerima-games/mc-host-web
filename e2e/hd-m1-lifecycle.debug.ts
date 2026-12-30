@@ -55,7 +55,7 @@ test('a bfcache restore reloads before any competing lock request', async ({ pag
   console.log(JSON.stringify({ hidden, shown, reasons }))
   expect(hidden).toBe('true')
   await expect.poll(() => next.evaluate((key) => localStorage.getItem(key), `${sessionId}:show`)).toBe('true')
-  await expect.poll(() => page.evaluate(() => Reflect.has(window, '__hdM1Original'))).toBe(false)
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, '__hdM1Original')).catch(() => true)).toBe(false)
   await expect.poll(() => next.evaluate(call('isAvailable', sessionId, database))).toBe(true)
   expect(await next.evaluate(call('adoptAndDelete', sessionId, database))).toEqual({ saved: false, indexed: false })
 })
