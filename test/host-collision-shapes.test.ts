@@ -123,6 +123,7 @@ describe('host stateful collision shapes', () => {
     expect(Result.getOrThrow(blockShapesAt(config(true), 0, -1, 0))).toHaveLength(0)
     expect(Result.getOrThrow(blockShapesAt(config(false), 0, -1, 0))).toHaveLength(1)
     expect(Effect.runSync(fitsAt(collisionBoxesOf(store), { x: 0.5, y: 384, z: 0.5 }))).toBe(true)
+    expect(Effect.runSync(collisionBoxesOf(store).read(0, -1, 0))).toEqual([])
   })
 
   it('keeps cactus, slab and non-colliding blocks distinct', () => {

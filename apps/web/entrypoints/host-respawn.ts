@@ -11,7 +11,7 @@ import { respawnPlayer as respawnPlayerUi } from '../player-ui-h4a'
 import { initialPlayerSwimmingRuntimeState } from '../player-swimming-runtime'
 import { initialProjectileRuntimeState } from '../projectile-runtime'
 import type { SessionPosition, SessionState } from '../session-persistence'
-import { collisionBoxesOf, fitsAt, isSafePlace, nearestFloor, supportsFeet, type Point } from '../standing-place'
+import { collisionBoxesOf, fitsAt, hasSupportAt, isSafePlace, nearestFloor, supportsFeet, type Point } from '../standing-place'
 import { leaveSleep, validRespawnLocation, type BedRespawnLocation, type SleepRuntimeState } from '../sleep-runtime'
 import type { MutableState } from '../mutable-state'
 
@@ -145,7 +145,7 @@ const worldSpawnPlace = (context: RespawnPlaceContext): Position => {
   const { chunkStore } = context.getDimension(context.initialSpawnDimension)
   return Option.getOrElse(readAround(chunkStore, spawn, Effect.gen(function* () {
     const boxes = collisionBoxesOf(chunkStore)
-    if (yield* isSafePlace(chunkStore, boxes, spawn)) return spawn
+    if ((yield* hasSupportAt(boxes, spawn)) && (yield* isSafePlace(chunkStore, boxes, spawn))) return spawn
     for (const [dx, dz] of [[0, 0], ...CELLS_AROUND] as const) {
       const [x, z] = [Math.floor(spawn.x) + dx, Math.floor(spawn.z) + dz]
       const floorY = yield* nearestFloor((y) => Effect.gen(function* () {

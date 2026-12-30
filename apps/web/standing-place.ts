@@ -22,7 +22,7 @@ export const collisionBoxesOf = (chunkStore: DimensionChunkContext['chunkStore']
   const cells = new Map<string, ReadonlyArray<Box>>()
   return {
     read: (x, y, z) => Effect.sync(() => {
-      if (y >= CHUNK_HEIGHT) return []
+      if (y < 0 || y >= CHUNK_HEIGHT) return []
       const key = `${String(x)},${String(y)},${String(z)}`
       const known = cache ? cells.get(key) : undefined
       if (known !== undefined) return known
@@ -38,6 +38,17 @@ export const supportsFeet = (shapes: ReadonlyArray<Box>, feet: Point): boolean =
   && feet.z - PLAYER_HALF_WIDTH < shape.maxZ && feet.z + PLAYER_HALF_WIDTH > shape.minZ
   && Math.abs(feet.y - shape.maxY) <= CONTACT_EPSILON,
 )
+
+export const hasSupportAt = (boxes: CollisionBoxes, feet: Point): Effect.Effect<boolean> => Effect.gen(function* () {
+  for (let x = Math.floor(feet.x - PLAYER_HALF_WIDTH); x < feet.x + PLAYER_HALF_WIDTH; x += 1) {
+    for (let z = Math.floor(feet.z - PLAYER_HALF_WIDTH); z < feet.z + PLAYER_HALF_WIDTH; z += 1) {
+      for (let y = Math.floor(feet.y) - 1; y <= Math.floor(feet.y); y += 1) {
+        if (supportsFeet(yield* boxes.read(x, y, z), feet)) return true
+      }
+    }
+  }
+  return false
+})
 
 /** Every cell that an upright box of this size, standing on `feet`, reaches into. */
 const cellsReached = function* (feet: Point, halfWidth: number, height: number): Generator<readonly [x: number, y: number, z: number]> {
