@@ -1613,6 +1613,21 @@ describe('multiplayer block replication', () => {
     expect(harness.calls.playedCues).toHaveLength(1)
     expect(harness.canvasAttributes.get('data-multiplayer-revision')).toBe('0')
   })
+
+  it('removes only the furnace at a replicated block removal', async () => {
+    const harness = await makeMultiplayerClientHarness()
+    const furnace = Result.getOrThrow(emptyFurnace())
+    const key = JSON.stringify(['overworld', 1, 64, 2])
+    const otherKey = JSON.stringify(['overworld', 2, 64, 2])
+    harness.deliver(snapshot)
+    harness.context.state.furnaceStates.set(key, { dimension: 'overworld', position: cell, state: furnace })
+    harness.context.state.furnaceStates.set(otherKey, { dimension: 'overworld', position: { x: 2, y: 64, z: 2 }, state: furnace })
+    harness.deliver({
+      _tag: 'ReplicatedWorldDelta', world: OVERWORLD, revision: worldRevision(2), changes: [],
+      blockChanges: [{ dimension: 'overworld', position: cell, before: stone, beforeState: state, after: air, afterState: airState }],
+    })
+    expect([...harness.context.state.furnaceStates.keys()]).toEqual([otherKey])
+  })
 })
 
 describe('multiplayer item throws and vehicle commands', () => {

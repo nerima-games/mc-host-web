@@ -256,6 +256,7 @@ import {
 } from './entrypoints/host-render'
 import {
   createFurnaceStates,
+  finishHostFurnaceBreak,
   createHostVillagerResidents,
   createHostWorkstations,
   createHostDialogState,
@@ -712,12 +713,21 @@ const bootGame = async (
   } = sessionWorld
   enchantmentSeed = workstations.enchantmentSeed(activeSeed)
   const { mark: markSessionDirty, install: installMarkSessionDirty } = createHostDirtyMarker()
+  const furnaceStates = createFurnaceStates(loadedSession)
+  const pendingFurnaceAdvances = new Map<string, string>()
+  const deferredFurnaceAdvanceSecs = new Map<string, number>()
+  const pendingFurnaceExperience: Array<NonNullable<import('@nerima-games/mc-sim').FurnaceState['output']>> = []
   let getContainerDropTick = () => 0
   const hostOwners = await initializeHostOwners({
     generatedWorld, loadedSessionState, initialEntities, sessionId, failBoot, perfDebug: __PERF_DEBUG__, serverSeed: worldHandshake.seed,
     isMultiplayer: multiplayerConnection.multiplayer !== undefined,
     getChunkStore: (dimension) => getOrCreateDimensionChunkContext(dimension).chunkStore,
-    containerBreak: { metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty() },
+    containerBreak: {
+      metadata: itemMetadata, getTick: () => getContainerDropTick(), markDirty: () => markSessionDirty(), furnaceStates,
+      finishFurnaceBreak: (key, furnace) => finishHostFurnaceBreak({
+        furnaceStates, deferredFurnaceAdvanceSecs, pendingFurnaceAdvances, pendingFurnaceExperience,
+      }, key, furnace),
+    },
   })
   if (hostOwners === undefined) return
   const { initialSpawnPose, initialSpawnDimension, time, worldSpawn, getCompassSpawn, weather, hostChunkStores, hostWorldWrite, ownerIds, ownerBacked, world } = hostOwners
@@ -900,7 +910,6 @@ const bootGame = async (
   let networkFishingState: { readonly phase: 'idle' | 'waiting' | 'bite' | 'escaped'; readonly result: string } = { phase: 'idle', result: 'idle' }
   const hostSwimming = createHostSwimmingState()
   let footstepRuntimeState = initialFootstepRuntimeState()
-  const furnaceStates = createFurnaceStates(loadedSession)
   const portalStates = createPortalStates(loadedSession)
   let activeFurnaceKey: string | undefined
   let activeChestId: string | undefined
@@ -1152,8 +1161,6 @@ const bootGame = async (
   let placementsRequested = 0
   window.addEventListener('mousedown', nativeMouse.mouseDown, true)
   let nextItemUseRequestId = 0
-  const pendingFurnaceAdvances = new Map<string, string>()
-  const deferredFurnaceAdvanceSecs = new Map<string, number>()
   let nextBlockUseRequestId = 0
   let nextBlockPlacementRequestId = 0
   let nextMeleeAttackRequestId = 0
@@ -2435,6 +2442,7 @@ const bootGame = async (
     }
     const h5bTickContext: H5bPostFrameContext = {
       h5a: { ...h5aTickContext, droppedItemMetadata },
+      pendingFurnaceExperience,
       notify: notifications.push,
       state: {
         ...createH5bOwnedState({ input: inputState, wither: hostWither, dragon: hostDragon, projectile: hostProjectile, eye: hostEye }),

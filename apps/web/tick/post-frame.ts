@@ -2,7 +2,7 @@ import { WorldId } from '@nerima-games/mx-multiplayer'
 import { Effect, Option, Ref, Result, Schema } from 'effect'
 import { AngleRadians, BlockId, blockIdOf, blockPositionKeyOf, EnchantmentLevel, EntityHealthPoints, EntityId, isEntityKind, position, PositionAxis, StackCount } from '@nerima-games/mc-kernel'
 import { BlockLength, BlocksPerSecond, DeltaTimeSecs, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
-import { addExperience as addVitalsExperience, CropSnapshotSchema, durabilityForItem, ExperienceDelta, PlayerStorageSnapshotSchema, targetBlockFromPlayerPose, type ItemStack } from '@nerima-games/mc-sim'
+import { addExperience as addVitalsExperience, CropSnapshotSchema, ExperienceDelta, PlayerStorageSnapshotSchema, targetBlockFromPlayerPose } from '@nerima-games/mc-sim'
 import { DEFAULT_MELEE_REACH, DroppedItemOwnerSnapshotSchema, GAMEPLAY_CROPS_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, INITIAL_ENVIRONMENTAL_CONTACT_DAMAGE_STATE, INITIAL_SUFFOCATION_DAMAGE_STATE, INITIAL_VOID_DAMAGE_STATE, drainMeleeAttackResults, enchantmentLevel, entityHitboxDimensionsOf, MeleeFallDistanceSchema, requestMobKnockback, resolveEnvironmentalContactDamage, resolveSuffocationDamage, resolveVoidDamage, shotTarget, SuffocationDamageElapsedSecs, VoidDamageElapsedSecs } from '@nerima-games/mx-gameplay'
 import { blockReachFor, ENDER_DRAGON_MELEE_REACH, WITHER_MELEE_REACH } from '../block-reach'
 import { targetsInteractiveBlock } from '../block-screen-target'
@@ -10,8 +10,7 @@ import { advanceBowFeedback } from '../bow-use'
 
 import { playAudioEvent } from '../audio-runtime'
 import { distanceToBounds, endCrystalBounds, endCrystalOnRay, standingEndCrystals } from '../end-crystals'
-import { withDroppedItemComponents } from '../dropped-item-metadata'
-import { enchantedItemOf, enchantmentsOf, withEnchantments } from '../enchanted-item-state'
+import { enchantmentsOf, withEnchantments } from '../enchanted-item-state'
 import { recoverTravel } from '../entrypoints/host-travel-recovery'
 import { initialFootstepRuntimeState } from '../footstep-runtime'
 import { furnaceExperience } from '../furnace-runtime'
@@ -48,7 +47,6 @@ export const runTickPostFrame = (
     pendingBlockBreakConfirmations,
     pendingMiningToolDamage,
     customNames,
-    furnaceKeyOf,
     isDroppedItemPickupEligible,
     droppedItemMetadataFromBehaviour,
     maxStackCountForItem,
@@ -365,6 +363,12 @@ export const runTickPostFrame = (
       state.activeChestId.set(activeChestId)
       setInventoryOpen(false)
     }
+    if (activeFurnaceKey !== undefined && h5aState.inventoryOpen.get()
+      && readInventoryMode() === 'furnace' && !furnaceStates.has(activeFurnaceKey)) {
+      activeFurnaceKey = undefined
+      state.activeFurnaceKey.set(activeFurnaceKey)
+      setInventoryOpen(false)
+    }
 
     const retryingHarvestPositions = new Set(
       (yield* Ref.get(gameplayState.pendingItemUses))
@@ -401,49 +405,6 @@ export const runTickPostFrame = (
           ),
         },
       )
-      if (pending.blockId !== 104) continue
-      const key = furnaceKeyOf(pending)
-      const furnace = furnaceStates.get(key)
-      if (furnace !== undefined) {
-        const at = position(
-          PositionAxis(pending.position.x + 0.5),
-          PositionAxis(pending.position.y + 0.5),
-          PositionAxis(pending.position.z + 0.5),
-        )
-        const contents = [furnace.state.input, furnace.state.fuel, furnace.state.output]
-          .filter((stack): stack is ItemStack => stack !== undefined)
-          .map((stack) => ({
-            ...withDroppedItemComponents(stack),
-            at,
-            ...(enchantmentsOf(stack).length === 0 ? {} : { eligibleFromFrame: gameplayTick + 1 }),
-          }))
-        if (contents.length > 0) {
-          const dropped = Effect.runSync(spawnDroppedItems(entityManager, contents))
-          dropped.forEach((entity, index) => {
-            const stack = contents[index]
-            if (stack === undefined) return
-            const enchantedItem = enchantedItemOf(stack, durabilityForItem(stack.item))
-            if (enchantedItem === undefined) return
-            droppedItemMetadata.set(droppedItemMetadataKey(pending.dimension, String(entity.id)), { enchantedItem })
-          })
-        }
-        // The server owns experience in multiplayer.
-        const { output } = furnace.state
-        if (multiplayer === undefined && output !== undefined) {
-          const vitals = yield* world.vitals.snapshot
-          yield* world.vitals.restore(addVitalsExperience(
-            vitals,
-            ExperienceDelta(furnaceExperience(output.item, output.count, Math.random())),
-          ))
-        }
-        furnaceStates.delete(key)
-        markSessionDirty()
-      }
-      if (activeFurnaceKey === key && h5aState.inventoryOpen.get() && readInventoryMode() === 'furnace') {
-        activeFurnaceKey = undefined
-        state.activeFurnaceKey.set(activeFurnaceKey)
-        setInventoryOpen(false)
-      }
     }
 
     for (const pending of pendingMiningToolDamage.splice(0)) {
@@ -1447,6 +1408,14 @@ export const runTickPostFrame = (
       }
     } else if (deadAfterFrame || dimensionChanged) {
       resetPrimaryAttackGesture()
+    }
+
+    const furnaceOutputs = context.pendingFurnaceExperience.splice(0)
+    if (!deadAfterFrame && !playerIsDead()) {
+      for (const output of furnaceOutputs) {
+        const vitals = yield* world.vitals.snapshot
+        yield* world.vitals.restore(addVitalsExperience(vitals, ExperienceDelta(furnaceExperience(output.item, output.count, Math.random()))))
+      }
     }
 
     return {
