@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const formal = fileURLToPath(new URL('../../formal/', import.meta.url))
 const expected = JSON.parse(readFileSync(new URL('../../formal/expected.json', import.meta.url), 'utf8'))
-const correct = ['StaleSave.cfg', 'JournalAdoption.cfg', 'StaleSaveBrokenOldLoss.cfg']
+const correct = ['StaleSave.cfg', 'JournalAdoption.cfg', 'StaleSaveBrokenOldLoss.cfg', 'JournalAdoptionLifecycle.cfg']
 const broken = {
   'StaleSaveBroken.cfg': 'NoRollback',
   'StaleSaveBrokenAdoption.cfg': 'NoLoss',
@@ -19,6 +19,8 @@ const broken = {
   'JournalAdoptionBrokenRetain.cfg': 'ConsumedRemoved',
   'JournalAdoptionBrokenMatchFollows.cfg': 'AdoptionMatches',
   'JournalAdoptionBrokenMatchCheckpoint.cfg': 'AdoptionMatches',
+  'JournalAdoptionEarlyRelease.cfg': 'NoResurrection',
+  'JournalAdoptionLateWrite.cfg': 'NoResurrection',
 }
 const configs = [...correct, ...Object.keys(broken)].sort()
 const actualConfigs = readdirSync(formal).filter((name) => name.endsWith('.cfg')).sort()

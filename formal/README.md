@@ -61,20 +61,20 @@ consumed journal. Each must violate its configured invariant.
 adoption guards and must each violate `AdoptionMatches`.
 
 The separate `LifecycleSpec` in `JournalAdoption.tla` models one old-page
-write, pagehide, lock handoff, and a successor's adoption and deletion. A pending write can
-settle successfully or fail; release waits for it, and a superseded page cannot
-start a write. The successor's adoption is one atomic step. The model does not
+write, pagehide, lock handoff, and a successor's adoption and deletion. A
+pending write can settle successfully or fail; release waits for it, and a
+superseded page cannot start a write. The successor's adoption is one atomic
+step. The model does not
 cover journal replacement, page destruction, or IndexedDB transaction ordering.
 Run the lifecycle checks with the same JAR:
 
 ```sh
-java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/lifecycle/JournalAdoptionLifecycle.cfg formal/JournalAdoption.tla
-java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/lifecycle/JournalAdoptionEarlyRelease.cfg formal/JournalAdoption.tla
-java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/lifecycle/JournalAdoptionLateWrite.cfg formal/JournalAdoption.tla
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLifecycle.cfg formal/JournalAdoption.tla
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionEarlyRelease.cfg formal/JournalAdoption.tla
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLateWrite.cfg formal/JournalAdoption.tla
 ```
 
-The first must pass `NoResurrection`; the other two must violate it. These
-configurations are run separately from the existing formal check script.
+The first must pass `NoResurrection`; the other two must violate it.
 
 Run `nix develop .#formal --command node scripts/formal/check.mjs` to check all
 configurations and the expected state counts of the passing configurations.
