@@ -347,6 +347,7 @@ test('completes and persists a survival End journey without progression-state se
     entity.kind === 'dropped_item' && entity.item === 'eye_of_ender'
   ))).toBe(false)
 
+  expect((await snapshot(page)).end.portalComplete).toBe(false)
   for (let frame = 0; frame < 12; frame += 1) {
     if ((await snapshot(page)).end.portalComplete) break
     const eyesBeforeInsert = itemCount(await snapshot(page), 'eye_of_ender')
