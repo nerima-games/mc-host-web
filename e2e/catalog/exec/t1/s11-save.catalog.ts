@@ -12,6 +12,7 @@ import { SESSION_FORMAT_VERSION, sessionHeadKey, type SessionState } from '../..
 import type { BlockAt } from '../../../../test/fixtures/catalog-save'
 import { ensurePointerLock, walkTo } from '../../../drivers/navigate'
 import { clearDatabase } from '../../../helpers/database'
+import { callQa } from '../../../helpers/qa'
 import { autoStartSessions } from '../../../helpers/session'
 import { test } from '../../cases/measured'
 import { readSave } from '../read-save'
@@ -316,9 +317,11 @@ test('R-07 a version 17 save without items opens with its status effects', { tag
 
 const slotOf = (stack: { readonly item: string; readonly count: number } | undefined): string | undefined =>
   stack === undefined ? undefined : `${stack.item} ${String(stack.count)}`
-const standOf = ({ brewing }: SessionState) => ({
-  bottles: brewing.bottles.map(slotOf), ingredient: slotOf(brewing.ingredient), fuel: slotOf(brewing.fuel), charges: Number(brewing.fuelCharges),
-})
+const standOf = ({ brewing }: SessionState) => {
+  const stand = brewing.unplaced ?? brewing.stands[0]?.state
+  if (stand === undefined) throw new Error('migrated brewing state is missing')
+  return { bottles: stand.bottles.map(slotOf), ingredient: slotOf(stand.ingredient), fuel: slotOf(stand.fuel), charges: Number(stand.fuelCharges) }
+}
 
 // Version 17 finished a running brew when it was loaded, and its fuel past 20 charges turns into blaze powder.
 for (const { name, holds, stand } of [
@@ -332,16 +335,23 @@ for (const { name, holds, stand } of [
 }
 
 test('R-07 a version 17 brewing stand (fuel-5) keeps its bottle, ingredient and fuel', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {
-  const { state } = await openV17(page, 'v17-brewing-fuel-5', 'session-v17-brewing-fuel-5-envelope.json')
-  const stand = standOf(state)
-  // The stand starts to brew as soon as the world opens and takes 20 s; only a finished brew spends anything.
-  if (stand.ingredient === undefined) {
-    expect(stand, 'after the brew').toMatchObject({ charges: 4, fuel: undefined })
-    expect(stand.bottles[0], 'the brewed bottle').toMatch(/potion.* 1$/u)
-    expect(stand.bottles[0], 'the brewed bottle').not.toBe('awkward_potion 1')
-  } else {
-    expect(stand, 'during the brew').toEqual({ bottles: ['awkward_potion 1', undefined, undefined], ingredient: 'sugar 1', fuel: undefined, charges: 5 })
-  }
+  const session = 'v17-brewing-fuel-5'
+  const { state } = await openV17(page, session, 'session-v17-brewing-fuel-5-envelope.json')
+  expect(standOf(state), 'before the brew').toEqual({ bottles: ['awkward_potion 1', undefined, undefined], ingredient: 'sugar 1', fuel: undefined, charges: 5 })
+  // The migrated contents begin brewing after the first stand is opened.
+  await callQa(page, 'gameplay.seedBrewingEncounter')
+  expect(standOf((await readSave(page, session)).state), 'contents before opening the stand').toEqual(standOf(state))
+  await ensurePointerLock(page)
+  await page.locator('#game-canvas').click({ button: 'right' })
+  await expect(page.locator('#brewing-root')).toBeVisible()
+  await advance(page, 21)
+  const saved = (await readSave(page, session)).state
+  expect(saved.brewing.stands).toHaveLength(1)
+  const stand = standOf(saved)
+  expect(stand.ingredient, 'the consumed ingredient').toBeUndefined()
+  expect(stand, 'after the brew').toMatchObject({ charges: 4, fuel: undefined })
+  expect(stand.bottles[0], 'the brewed bottle').toMatch(/potion.* 1$/u)
+  expect(stand.bottles[0], 'the brewed bottle').not.toBe('awkward_potion 1')
 })
 
 test('R-07 a version 20 world opens with its contents', { tag: ['@catalog:t1/R-07'] }, async ({ page }) => {

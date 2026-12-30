@@ -42,7 +42,7 @@ const state: SessionState = {
   crops: { crops: [] },
   entities: EMPTY_ENTITY_ROSTERS,
   villagers: EMPTY_VILLAGER_STATE,
-  brewing: Result.getOrThrow(emptyBrewingState()),
+  brewing: { stands: [] },
   statusEffects: emptyStatusEffectState(),
   end: EMPTY_END_STATE,
 }
@@ -76,6 +76,7 @@ describe('chunks the terrain migration keeps', () => {
     ['an experience orb', { entities: { ...EMPTY_ENTITY_ROSTERS, nether: { entities: [entity('experience_orb')], nextSerial: 1 } } }, 'nether:0,0'],
     ['a container', { containerStorage: { version: 3, containers: [{ id: 'nether:-1,64,-17', kind: 'chest', slots: [] }] } }, 'nether:-1,-2'],
     ['a furnace', { furnaces: [{ dimension: 'nether', position: at, state: undefined as never }] }, 'nether:-1,-2'],
+    ['a brewing stand', { brewing: { stands: [{ dimension: 'nether', position: at, state: Result.getOrThrow(emptyBrewingState()) }] } }, 'nether:-1,-2'],
     ['a lever', { redstone: { levers: [{ dimension: 'nether', position: at, active: true }], outputs: [] } }, 'nether:-1,-2'],
     ['a portal', { portals: [{ dimension: 'nether', position: at }] }, 'nether:-1,-2'],
     ['a crop', { crops: { crops: [{ dimension: 'nether', position: at, crop: 'nether_wart_crop', growthSecs: 1 }] } as unknown as SessionState['crops'] }, 'nether:-1,-2'],
@@ -95,8 +96,8 @@ describe('chunks the terrain migration keeps', () => {
     const template = yield* savedTerrain(81, 'overworld')
     const unlocated: ReadonlyArray<Partial<SessionState>> = [
       { containerStorage: { version: 3, containers: [{ id: 'legacy-chest', kind: 'chest', slots: [] }] } },
-      { brewing: { ...state.brewing, fuelCharges: BrewingFuelCharges(1) } },
-      { brewing: { ...state.brewing, fuel: Result.getOrThrow(itemStack('blaze_powder', 1)) } },
+      { brewing: { stands: [], unplaced: { ...Result.getOrThrow(emptyBrewingState()), fuelCharges: BrewingFuelCharges(1) } } },
+      { brewing: { stands: [], unplaced: { ...Result.getOrThrow(emptyBrewingState()), fuel: Result.getOrThrow(itemStack('blaze_powder', 1)) } } },
     ]
     for (const overrides of unlocated) {
       expect(protectedTerrainChunks({ ...state, ...overrides }, saved(template)).has('nether:7,7')).toBe(true)

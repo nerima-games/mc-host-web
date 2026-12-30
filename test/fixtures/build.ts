@@ -13,7 +13,6 @@ import {
 } from '@nerima-games/mc-save'
 import {
   INVENTORY_SLOT_COUNT,
-  emptyBrewingState,
   emptyFurnaceState,
   itemStack,
   storageFromInventory,
@@ -315,7 +314,7 @@ const stateOf = (scene: Scene, floorY: number): SessionState => {
         }],
       }
       : EMPTY_VILLAGER_STATE,
-    brewing: Result.getOrThrow(emptyBrewingState()),
+    brewing: { stands: [] },
     statusEffects: emptyStatusEffectState(),
     end: scene.end ?? EMPTY_END_STATE,
     ...(scene.bed === undefined ? {} : {

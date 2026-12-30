@@ -30,7 +30,6 @@ import {
   MapLedgerSchema,
   MapSnapshotSchema,
   itemStack,
-  emptyBrewingState,
   EntitySerial,
   makeWorldCommitCoordinator,
   NETHER_WART_MATURITY_SECS,
@@ -574,7 +573,7 @@ describe('owner-backed save state', () => {
       })),
       entities: EMPTY_ENTITY_ROSTERS,
       villagers: EMPTY_VILLAGER_STATE,
-      brewing: Result.getOrThrow(emptyBrewingState()),
+      brewing: { stands: [] },
       statusEffects: emptyStatusEffectState(),
       end: EMPTY_END_STATE,
     }
@@ -622,7 +621,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(24)
+    expect(SESSION_FORMAT_VERSION).toBe(25)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -754,7 +753,7 @@ const generatedSessionState = async (): Promise<SessionState> => {
     crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
     entities: EMPTY_ENTITY_ROSTERS,
     villagers: EMPTY_VILLAGER_STATE,
-    brewing: Result.getOrThrow(emptyBrewingState()),
+    brewing: { stands: [] },
     statusEffects: emptyStatusEffectState(),
     end: EMPTY_END_STATE,
   }
@@ -878,7 +877,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(25),
+      version: SaveFormatVersion(26),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
@@ -892,7 +891,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 25, currentVersion: 24 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 26, currentVersion: 25 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )

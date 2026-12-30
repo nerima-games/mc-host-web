@@ -5,6 +5,8 @@ import {
   containerIdAt,
   containerCapacity,
   EntitySerial,
+  emptyBrewingState,
+  setBrewingBottle,
   makeBrewingService,
   makeSimFrameState,
   makeTimeService,
@@ -61,6 +63,7 @@ import { InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET } from '@nerima-games/
 import { makeUiFrameState } from '@nerima-games/mx-ui'
 import { describe, expect, it, vi } from 'vitest'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
+import { makeBrewingStands } from '../apps/web/brewing-stands'
 import {
   chestStorageSlotCount,
   containerKindForStorageBlock,
@@ -1274,6 +1277,30 @@ describe('redstone container runtime', () => {
       }
     },
   )
+
+  it('leaves a brewing stand in place when a piston would move it', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const piston = blockPosition(8, 64, 8)
+      const source = blockPosition(8, 64, 7)
+      const destination = blockPosition(8, 64, 6)
+      const bottle = Result.getOrThrow(makeItemStack('water_bottle', 1))
+      const state = Result.getOrThrow(setBrewingBottle(Result.getOrThrow(emptyBrewingState()), 0, bottle))
+      const stands = makeBrewingStands({ stands: [{ dimension: 'overworld', position: source, state }] })
+      const brewingService = Effect.runSync(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(piston, blockIdOf('piston')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(source, blockIdOf('brewing_stand')))
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'normal', state: 'retracted', powered: true,
+      })
+      expect(await readWorldBlock(harness.world, source)).toEqual({ _tag: 'Block', block: blockIdOf('brewing_stand') })
+      expect(await readWorldBlock(harness.world, destination)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(harness.batches).toHaveLength(0)
+      expect(Effect.runSync(stands.snapshot(brewingService, harness.coordinator)).stands).toEqual([{ dimension: 'overworld', position: source, state }])
+    } finally {
+      await harness.close()
+    }
+  })
 
   it.each(['obsidian', 'nether_portal'] as const)('does not push or pull %s through the host', async (type) => {
     const harness = await makeRuntimeHarness()

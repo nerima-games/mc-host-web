@@ -22,7 +22,6 @@ import {
   INVENTORY_SLOT_COUNT,
   EntityHealthPoints,
   advanceFurnace,
-  emptyBrewingState,
   equipFromInventory,
   itemStack,
   MapPixels,
@@ -287,6 +286,11 @@ const storedRecord = (state: SessionState): Readonly<Record<string, unknown>> =>
   return stored
 }
 
+const legacyStoredRecord = (state: SessionState): Readonly<Record<string, unknown>> => ({
+  ...storedRecord(state),
+  brewing: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: 0, brewProgressSecs: 0 },
+})
+
 const storedField = (state: SessionState, key: keyof SessionState): Readonly<Record<string, unknown>> => {
   const field = storedRecord(state)[key]
   if (!isRecord(field)) throw new Error(`stored ${key} must be a record`)
@@ -451,6 +455,76 @@ const storedSnapshot = (storage: ControlledStorage): ReadonlyArray<readonly [str
   storage.keys.map((key): readonly [string, string] => [key, JSON.stringify(storage.envelope(key))])
 
 describe('session persistence', () => {
+  it.effect.each(['live', 'checkpoint'] as const)('opens a populated v24 %s without losing its contents', (revision) => {
+    const storage = controlledStorage()
+    const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(readFileSync(new URL('../e2e/fixtures/brew-v24.json', import.meta.url), 'utf8')))
+    const headKey = sessionHeadKey('fixture-f01')
+    if (revision === 'checkpoint') {
+      storage.setEnvelope('mc-compose/session/fixture-f01/checkpoint/head', envelope)
+      storage.setEnvelope(headKey, { ...envelope, payload: { corrupt: true } })
+    } else storage.setEnvelope(headKey, envelope)
+    const before = storedSnapshot(storage)
+    return Effect.gen(function* () {
+      const opened = Option.getOrThrow(yield* openSession('fixture-f01'))
+      expect(opened._tag).toBe(revision === 'live' ? 'Live' : 'Checkpoint')
+      const brewing = opened.head.state.brewing
+      expect(brewing.stands).toEqual([])
+      expect(brewing.unplaced?.bottles[0]?.item).toBe('water_bottle')
+      expect(brewing.unplaced?.ingredient?.count).toBe(2)
+      expect(brewing.unplaced?.fuel?.count).toBe(3)
+      expect(storedSnapshot(storage)).toEqual(before)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('does not create an unplaced state for the real empty v24 save', () => {
+    const storage = controlledStorage()
+    const fixture = JSON.parse(readFileSync(new URL('../e2e/fixtures/F01-v24.json', import.meta.url), 'utf8'))
+    const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(fixture.records[0].envelope)
+    storage.setEnvelope(sessionHeadKey('fixture-f01'), envelope)
+    return Effect.gen(function* () {
+      expect(envelope.version).toBe(24)
+      expect(Option.getOrThrow(yield* loadSession('fixture-f01')).state.brewing).toEqual({ stands: [] })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('does not overwrite a v24 save if brewing migration fails', () => {
+    const storage = controlledStorage()
+    const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(readFileSync(new URL('../e2e/fixtures/brew-v24.json', import.meta.url), 'utf8')))
+    if (!isRecord(envelope.payload) || !isRecord(envelope.payload['state']) || !isRecord(envelope.payload['state']['brewing'])) throw new Error('invalid v24 fixture')
+    const state = envelope.payload['state']
+    const brewing = state['brewing']
+    if (!isRecord(brewing)) throw new Error('invalid v24 brewing state')
+    const bad = { ...envelope.payload, state: { ...state, brewing: { ...brewing, fuelCharges: -1 } } }
+    const key = sessionHeadKey('fixture-f01')
+    storage.setEnvelope(key, { format: envelope.format, version: 24, payload: bad })
+    const before = storedSnapshot(storage)
+    return Effect.gen(function* () {
+      const error = yield* loadFailureOf('fixture-f01')
+      expect(error).toMatchObject({ _tag: 'SaveDecodeError', version: 24 })
+      expect(storedSnapshot(storage)).toEqual(before)
+      expect(storage.mutationCount).toBe(0)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
+  it.effect('does not overwrite the v24 checkpoint if its brewing migration fails', () => {
+    const storage = controlledStorage()
+    const envelope = Schema.decodeUnknownSync(SaveEnvelopeSchema)(parseJson(readFileSync(new URL('../e2e/fixtures/brew-v24.json', import.meta.url), 'utf8')))
+    if (!isRecord(envelope.payload) || !isRecord(envelope.payload['state']) || !isRecord(envelope.payload['state']['brewing'])) throw new Error('invalid v24 fixture')
+    const state = envelope.payload['state']
+    const brewing = state['brewing']
+    if (!isRecord(brewing)) throw new Error('invalid v24 brewing state')
+    const invalid = { ...envelope.payload, state: { ...state, brewing: { ...brewing, fuelCharges: -1 } } }
+    storage.setEnvelope('mc-compose/session/fixture-f01/checkpoint/head', { format: envelope.format, version: 24, payload: invalid })
+    storage.setEnvelope(sessionHeadKey('fixture-f01'), { ...envelope, payload: { corrupt: true } })
+    const before = storedSnapshot(storage)
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(openSession('fixture-f01'))
+      expect(error._tag).toBe('SessionCorruptError')
+      expect(storedSnapshot(storage)).toEqual(before)
+      expect(storage.mutationCount).toBe(0)
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('preserves a map in host slot 3 with its ledger identity', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
@@ -471,7 +545,7 @@ describe('session persistence', () => {
 
   it.effect('migrates a v18 save to empty maps and unknown world spawn', () => {
     const storage = controlledStorage()
-    const { maps: _maps, worldSpawn: _worldSpawn, ...oldState } = storedRecord(sessionState(42))
+    const { maps: _maps, worldSpawn: _worldSpawn, ...oldState } = legacyStoredRecord(sessionState(42))
     storage.setEnvelope(sessionHeadKey('v18-map'), {
       format: SESSION_FORMAT_NAME, version: 18,
       payload: { sessionId: 'v18-map', revision: 'r1', metadata: defaultMetadata, state: oldState, chunks: [] },
@@ -488,7 +562,7 @@ describe('session persistence', () => {
     const storage = controlledStorage()
     storage.setEnvelope(sessionHeadKey('v19-world'), {
       format: SESSION_FORMAT_NAME, version,
-      payload: { sessionId: 'v19-world', revision: 'r1', metadata: { name: 'Old', mode: 'creative' }, state: storedRecord(sessionState(42)), chunks: [] },
+      payload: { sessionId: 'v19-world', revision: 'r1', metadata: { name: 'Old', mode: 'creative' }, state: legacyStoredRecord(sessionState(42)), chunks: [] },
     })
     return Effect.gen(function* () {
       const loaded = Option.getOrThrow(yield* openSession('v19-world'))
@@ -709,6 +783,30 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
+  it.effect('rejects duplicate brewing stand positions within a dimension', () => {
+    const storage = controlledStorage()
+    const sessionId = 'duplicate-brewing-stand'
+    const stand = {
+      dimension: 'overworld',
+      position: { x: 1, y: 64, z: 2 },
+      state: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: 0, brewProgressSecs: 0 },
+    }
+    storage.setEnvelope(sessionHeadKey(sessionId), {
+      format: SESSION_FORMAT_NAME,
+      version: SESSION_FORMAT_VERSION,
+      payload: {
+        sessionId,
+        revision: 'r1',
+        metadata: defaultMetadata,
+        state: storedStateWith(sessionState(42), { brewing: { stands: [stand, stand] } }),
+        chunks: [],
+      },
+    })
+    return Effect.gen(function* () {
+      expect(yield* loadFailureOf(sessionId)).toMatchObject({ _tag: 'SaveDecodeError' })
+    }).pipe(Effect.provide(storage.layer))
+  })
+
   it.effect('rejects malformed direct gameplay snapshots', () => {
     const storage = controlledStorage()
     const state = sessionState(42)
@@ -716,7 +814,7 @@ describe('session persistence', () => {
       storedStateWith(state, { maps: { version: 1, nextId: 0, maps: [] } }),
       storedStateWith(state, { worldSpawn: { version: 1, kind: 'known', dimension: 'overworld', position: { x: 'bad', y: 0, z: 0 } } }),
       storedStateWith(state, {
-        brewing: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: -1, brewProgressSecs: 0 },
+        brewing: { stands: [], unplaced: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: -1, brewProgressSecs: 0 } },
       }),
       storedStateWith(state, {
         statusEffects: {
@@ -789,7 +887,7 @@ describe('session persistence', () => {
           _tag: 'SessionIncompatibleError',
           reason: 'unsupported-version',
           storedVersion: version,
-          currentVersion: 24,
+          currentVersion: 25,
         })
       }
     }).pipe(Effect.provide(storage.layer))
@@ -1012,8 +1110,8 @@ describe('session persistence', () => {
         _tag: 'SessionIncompatibleError',
         reason: 'future-version',
         key: 'mc-compose/session/future-version/head',
-        storedVersion: 25,
-        currentVersion: 24,
+        storedVersion: 26,
+        currentVersion: 25,
       })
     }).pipe(Effect.provide(storage.layer))
   })
@@ -1946,7 +2044,7 @@ describe('session persistence', () => {
       expect(head.state).toEqual({ ...sessionState(22), redstone: { ...sessionState(22).redstone, outputs: [] } })
 
       yield* persistSession({ sessionId: head.sessionId, revision: 'r2', metadata: head.metadata, state: head.state, chunks: [] })
-      expect(storage.envelope(sessionHeadKey('v22-fixture'))?.version).toBe(24)
+      expect(storage.envelope(sessionHeadKey('v22-fixture'))?.version).toBe(25)
       expect(Option.getOrThrow(yield* loadSession('v22-fixture')).state).toEqual(head.state)
     }).pipe(Effect.provide(storage.layer))
   })
@@ -1998,7 +2096,7 @@ describe('session persistence', () => {
         expect(yield* listSessionEntries()).toEqual({ sessions: [head], unavailable: [] })
 
         yield* persistSession({ sessionId, revision: 'r2', metadata: head.metadata, state: head.state, chunks: [] })
-        expect(storage.envelope(headKey)?.version).toBe(24)
+        expect(storage.envelope(headKey)?.version).toBe(25)
         expect(Option.getOrThrow(yield* loadSession(sessionId)).state).toEqual(head.state)
       }).pipe(Effect.provide(storage.layer))
     })
@@ -2056,6 +2154,7 @@ describe('session persistence', () => {
   it.effect('leaves a v23 save untouched when its shields cannot be migrated', () => {
     const storage = controlledStorage()
     const headKey = sessionHeadKey('broken-v23')
+    const { player: _player, ...oldState } = legacyStoredRecord(sessionState(23))
     storage.setEnvelope(headKey, {
       format: SESSION_FORMAT_NAME,
       version: 23,
@@ -2063,7 +2162,7 @@ describe('session persistence', () => {
         sessionId: 'broken-v23',
         revision: 'r1',
         metadata: defaultMetadata,
-        state: storedStateWithout(sessionState(23), 'player'),
+        state: oldState,
         chunks: [],
       },
     })
@@ -2152,7 +2251,7 @@ describe('session persistence', () => {
             { type: 'hunger', remainingSecs: 15, pulseClockSecs: 0, amplifier: 2 },
           ],
         })
-        expect(loaded.state.brewing).toEqual(Result.getOrThrow(emptyBrewingState()))
+        expect(loaded.state.brewing).toEqual({ stands: [] })
         expect(loaded.state.storage.inventory.slots.every((slot) => slot === undefined)).toBe(true)
         expect(loaded.state.vitals).toMatchObject({ healthPoints: 13, hungerPoints: 17, lastDamageCause: 'fall' })
         expect(loaded.state.mountedVehicleId).toBe('v:7')
@@ -2261,7 +2360,7 @@ describe('session persistence', () => {
         })
         const loaded = Option.getOrThrow(yield* loadSession('v17-brewing-in-progress'))
 
-        expect(loaded.state.brewing).toEqual({
+        expect(loaded.state.brewing.unplaced).toEqual({
           bottles: [brewingStack('awkward_potion', 1), undefined, undefined],
           ingredient: undefined,
           fuel: undefined,
@@ -2277,7 +2376,7 @@ describe('session persistence', () => {
       return Effect.gen(function* () {
         const loaded = Option.getOrThrow(yield* loadSession('v17-brewing-fuel-5'))
 
-        expect(loaded.state.brewing).toEqual({
+        expect(loaded.state.brewing.unplaced).toEqual({
           bottles: [brewingStack('awkward_potion', 1), undefined, undefined],
           ingredient: brewingStack('sugar', 1),
           fuel: undefined,
@@ -2293,7 +2392,7 @@ describe('session persistence', () => {
       return Effect.gen(function* () {
         const loaded = Option.getOrThrow(yield* loadSession('v17-brewing-fuel-45'))
 
-        expect(loaded.state.brewing).toEqual({
+        expect(loaded.state.brewing.unplaced).toEqual({
           bottles: [undefined, undefined, undefined],
           ingredient: undefined,
           fuel: brewingStack('blaze_powder', 2),
@@ -2495,13 +2594,13 @@ describe('session checkpoint and compatibility', () => {
       _tag: 'SessionIncompatibleError',
       reason: 'future-version',
       key: 'mc-compose/session/future/head',
-      storedVersion: 25,
-      currentVersion: 24,
+      storedVersion: 26,
+      currentVersion: 25,
     }
     return Effect.gen(function* () {
       yield* saveRevision('future', 'r1', 1, [3])
       yield* saveRevision('future', 'r2', 2, [5])
-      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 25))
+      storage.setEnvelope('mc-compose/session/future/head', sealedHeadDraft('future', 26))
 
       // The checkpoint is readable, but an older copy must not hide the newer save.
       const openError = yield* Effect.flip(openSession('future'))
@@ -2527,7 +2626,7 @@ describe('session checkpoint and compatibility', () => {
       reason: 'unsupported-version',
       key: 'mc-compose/session/legacy/head',
       storedVersion: 16,
-      currentVersion: 24,
+      currentVersion: 25,
     }
     storage.setEnvelope('mc-compose/session/legacy/head', sealedHeadDraft('legacy', 16))
     return Effect.gen(function* () {
@@ -3041,7 +3140,11 @@ describe('dimension terrain migration', () => {
       yield* saveSession({ sessionId: SESSION, revision: 'r1', metadata: defaultMetadata, state, chunks })
       const current = storage.envelope(headKey)
       if (current === undefined) return assert.fail('the seeded head must exist')
-      storage.setEnvelope(headKey, { format: current.format, version: 19, payload: current.payload })
+      if (!isRecord(current.payload) || !isRecord(current.payload['state'])) return assert.fail('the seeded state must be a record')
+      storage.setEnvelope(headKey, { format: current.format, version: 19, payload: {
+        ...current.payload,
+        state: { ...current.payload['state'], brewing: { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: 0, brewProgressSecs: 0 } },
+      } })
     }).pipe(Effect.orDie)
 
   const savedBlocks = (head: SessionHead) =>
@@ -3052,7 +3155,7 @@ describe('dimension terrain migration', () => {
   const snapshotOf = (storage: ControlledStorage) =>
     storage.keys.map((key) => [key, JSON.stringify(storage.envelope(key))])
 
-  it.effect('rebuilds an unedited Nether chunk once, as format 24, keeping the old revision as checkpoint', () => {
+  it.effect('rebuilds an unedited Nether chunk once, as format 25, keeping the old revision as checkpoint', () => {
     const storage = controlledStorage()
     return Effect.gen(function* () {
       const legacy = yield* savedTerrain(SEED, 'overworld')
@@ -3062,7 +3165,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([legacy.blocks, (yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(24)
+      expect(storage.envelope(headKey)?.version).toBe(25)
       expect(storage.envelope(checkpointHeadKey)).toEqual(previous)
       expect(storage.keys.filter((key) => key.includes('/revision/r1/') && !key.includes('/checkpoint/'))).toEqual([])
 
@@ -3086,7 +3189,7 @@ describe('dimension terrain migration', () => {
       const migrated = Option.getOrThrow(yield* loadSession(SESSION))
 
       expect(yield* savedBlocks(migrated)).toEqual([(yield* savedTerrain(SEED, 'nether')).blocks])
-      expect(storage.envelope(headKey)?.version).toBe(24)
+      expect(storage.envelope(headKey)?.version).toBe(25)
     }).pipe(Effect.provide(storage.layer))
   })
 
