@@ -1,10 +1,13 @@
 # Stale save model
 
 `StaleSave.tla` models one old page, its unload journal, and a new page.
-`Close` writes the journal before releasing the lock. A save transaction issued
+`Close` attempts to write the journal before releasing the lock, including the
+case where that write fails. A save transaction issued
 before release finishes before adoption or deletion; a failed comparison may
 retry. The model abstracts a whole atomic storage transaction into one step.
-It assumes the journal was written successfully and does not model its format.
+It does not model the journal format. `FailedReleaseNoIssue` checks that a failed
+journal write does not let the old page issue a new save after release. It does
+not guarantee that unsaved changes survive a failed journal write.
 The model does not cover the order within `pagehide`: the journal, the released
 marker, and the lock release. Unit tests check that order.
 
@@ -14,9 +17,10 @@ with the TLA+ tools JAR to check the fenced model. `StaleSaveBroken.cfg` and
 `StaleSaveBrokenResurrection.cfg` set `Fence` to false and check rollback and
 resurrection separately.
 `StaleSaveBrokenAdoption.cfg` leaves the live head unchanged on adoption and
-must violate `NoLoss`. `StaleSaveBrokenOldLoss.cfg` uses the same broken action
-but checks only `JournalOnRelease`, the former `NoLoss`; it still passes.
-`JournalOnRelease` separately checks the journal write.
+must violate `NoLoss`. `StaleSaveBrokenOldLoss.cfg` is a passing control: it
+assumes a successful journal write and checks only `JournalOnRelease`, the former
+`NoLoss`, even though adoption is broken. `StaleSaveBrokenRelease.cfg` disables
+the fence and must violate `FailedReleaseNoIssue` after a failed write.
 
 ## Journal adoption model
 
@@ -52,3 +56,9 @@ Each must produce the named invariant violation.
 discard journals that should be applied. `JournalAdoptionBrokenFuture.cfg`
 removes a future journal, and `JournalAdoptionBrokenRetain.cfg` keeps a
 consumed journal. Each must violate its configured invariant.
+`JournalAdoptionBrokenMatchFollows.cfg` and
+`JournalAdoptionBrokenMatchCheckpoint.cfg` independently remove the two
+adoption guards and must each violate `AdoptionMatches`.
+
+Run `nix develop .#formal --command node scripts/formal/check.mjs` to check all
+configurations and the expected state counts of the passing configurations.

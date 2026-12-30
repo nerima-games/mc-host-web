@@ -48,6 +48,9 @@
           # no-restricted-globals, so the org-wide ban on reading a
           # process-global clock had no mechanical gate before this.
           # `.ast-grep/rules/` holds that gate.
+          formal = pkgs.mkShell {
+            packages = [ pkgs.tlaplus pkgs.nodejs_26 pkgs.coreutils ];
+          };
           default = pkgs.mkShell {
             packages = [
               pkgs.nodejs_26
