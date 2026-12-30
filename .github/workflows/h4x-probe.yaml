@@ -90,13 +90,14 @@ jobs:
           TITLE: ${{ matrix.title }}
           EXPECTED: ${{ matrix.expected }}
           BROKEN: ${{ matrix.broken }}
+          FORCE_COLOR: '0'
         shell: bash
         run: |
           if pnpm exec playwright test --config playwright.catalog.config.ts "$SPEC" --grep "$TITLE" 2>&1 | tee probe.log; then
             if [[ "$BROKEN" == 'true' ]]; then echo 'mutation survived' >&2; exit 1; fi
           else
             if [[ "$BROKEN" != 'true' ]]; then exit 1; fi
-            if ! grep -F "$EXPECTED" probe.log; then echo 'failed before the expected assertion' >&2; exit 1; fi
+            if ! grep -F "Error: $EXPECTED" probe.log; then echo 'failed before the expected assertion' >&2; exit 1; fi
           fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
