@@ -28,24 +28,10 @@ const freezeOn = async (page: Page, selector: string): Promise<void> => {
   await freezeScreen(page)
 }
 
-/**
- * Loading lasts only a few frames. The watcher is armed before `start` and freezes from the same
- * callback that sees the screen, so no frame runs in between.
- */
-const freezeDuringTravel = async (page: Page, destination: string, start: () => Promise<unknown>): Promise<void> => {
-  const frozen = page.waitForFunction(
-    (selector) => {
-      const visible = (query: string): boolean => document.querySelector(query)?.checkVisibility() === true
-      // The ending covers a travel screen that is already drawn underneath it.
-      if (!visible(selector) || visible('[data-screen="S26"]')) return false
-      void window.__NERIMA_GAMES_QA__?.dispatch('screens.debug', 'freeze', null)
-      return true
-    },
-    state('S25', destination),
-    { ...WAIT, polling: 'raf' },
-  )
+const freezeDuringTravel = async (page: Page, destination: 'overworld' | 'nether' | 'end', start: () => Promise<unknown>): Promise<void> => {
+  await callQa(page, 'screens.debug.freezeTravel', destination)
   await start()
-  await frozen
+  await expect(page.locator(state('S25', destination))).toBeVisible(WAIT)
   await freezeScreen(page)
 }
 

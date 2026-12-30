@@ -1071,9 +1071,9 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.5')
   if (!await streamInitialHostChunks(
-    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, 1, 1),
+    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, 4),
     failBoot,
-    (done) => reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 + done / 9 * 0.25 }),
+    (done, total) => reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 + done / total * 0.25 }),
     () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
   )) return
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
@@ -2087,11 +2087,13 @@ const bootGame = async (
   let stopBrowserPreview: (() => Promise<void>) | undefined
   const qaTeardown = createHostQaTeardown(earlyQa)
   const qaBoundary = createHostQaFrameBoundary(frameBoundary, failBoot, () => { void stopBrowserPreview?.() })
+  let travelFreezeDestination: 'overworld' | 'nether' | 'end' | undefined
   // loadingHold, flushHold and saveHold exist exactly when __SCREENS_DEBUG__ is set, so the debug namespaces need no separate flag check.
   const debugDeps = loadingHold === undefined || flushHold === undefined || saveHold === undefined ? undefined : {
     enabled: true, world, time, loadingHold, flushHold, saveHold,
     setPointerState: pointer.force,
     freeze: captureFreeze.freeze,
+    armTravelFreeze: (destination: 'overworld' | 'nether' | 'end') => { travelFreezeDestination = destination },
     unfreeze: captureFreeze.unfreeze,
     getSwimmingState: hostSwimming.swimmingState.get,
     setSwimmingState: hostSwimming.swimmingState.set,
@@ -2658,6 +2660,12 @@ const bootGame = async (
       frameBoundary,
       readNow,
       isFrozen: captureFreeze.isFrozen,
+      freezeTravel: (destination) => {
+        if (destination !== travelFreezeDestination) return false
+        travelFreezeDestination = undefined
+        captureFreeze.freeze()
+        return true
+      },
       beginStageTimings: stageTimings.beginFrame,
       timings: stageTimings,
       renderLoading: () => renderLoading(firstView),
