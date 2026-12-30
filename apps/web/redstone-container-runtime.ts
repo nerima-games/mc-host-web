@@ -84,6 +84,7 @@ const REDSTONE_BLOCK_KINDS = [
 const REDSTONE_KIND_BY_BLOCK = new Map<number, (typeof REDSTONE_BLOCK_KINDS)[number][1]>(
   REDSTONE_BLOCK_KINDS.map(([block, kind]) => [blockIdOf(block), kind] as const),
 )
+export const isRedstoneComponentBlock = (block: BlockId): boolean => REDSTONE_KIND_BY_BLOCK.has(block)
 const pistonHeadOffset = Schema.decodeUnknownSync(PistonBlockOffsetSchema)(1)
 const WallTorchFacingSchema = Schema.Literals(['north', 'south', 'west', 'east'])
 const OPPOSITE_FACING = { north: 'south', south: 'north', west: 'east', east: 'west', up: 'down', down: 'up' } as const

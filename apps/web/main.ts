@@ -1530,6 +1530,7 @@ const bootGame = async (
         gameplayState,
         gameplayCommit,
         gameplayBlockStateWorld,
+        markRedstoneDirty: () => { hostRedstone.redstoneDirty.set(true) },
         isActiveDimension: (dimension) => dimension === currentChunkContext.dimension,
         poweredRails,
         leverKeyOf,
