@@ -1171,7 +1171,7 @@ describe('tick post-frame gameplay processing', () => {
   it.each([
     ['crafting_table', [[true, 'craftingTable']]],
     ['furnace', [[true, 'furnace']]],
-    ['enchanting_table', [[true, 'enchanting']]],
+    ['enchanting_table', [[true, 'enchanting', { x: 0, y: 54, z: -1 }]]],
     // The brewing stand opens through its own callback, not the inventory screen.
     ['brewing_stand', []],
   ] as const)('does not cast a rod aimed at a %s', async (block, screens) => {

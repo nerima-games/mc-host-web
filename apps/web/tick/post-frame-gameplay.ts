@@ -569,7 +569,7 @@ export const runTickPostFrameGameplay = (
     } else if (route?.kind === 'anvil') {
       setInventoryOpen(true, 'anvil')
     } else if (route?.kind === 'enchantingTable') {
-      setInventoryOpen(true, 'enchanting')
+      setInventoryOpen(true, 'enchanting', route.at)
     } else if (route?.kind === 'bed') {
       const bedPosition = blockPosition(
         Math.floor(route.at.x),
