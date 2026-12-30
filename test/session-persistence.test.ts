@@ -795,58 +795,30 @@ describe('session persistence', () => {
     }).pipe(Effect.provide(storage.layer))
   })
 
-  it.effect('normalizes malformed entity rosters during current session decode', () => {
+  it.effect('rejects malformed entity rosters during current session decode', () => {
     const storage = controlledStorage()
-    const key = sessionHeadKey('current-entity-roster')
-    storage.setEnvelope(key, {
-      format: SESSION_FORMAT_NAME,
-      version: SESSION_FORMAT_VERSION,
-      payload: {
-        sessionId: 'current-entity-roster',
-        revision: 'r1',
-        metadata: defaultMetadata,
-        // `entities` is deliberately malformed (a missing-field roster entry,
-        // a null dimension roster) to exercise `normalizePersistedEntityRosters`.
-        state: storedStateWith(sessionState(42), {
-          entities: {
-            overworld: {
-              entities: [
-                {
-                  id: 'zombie-1',
-                  kind: 'zombie',
-                  feetPosition: { x: 1, y: 65, z: -2 },
-                  healthPoints: 20,
-                  behaviour: { target: 'local-player' },
-                },
-                { id: 'broken', kind: 'zombie' },
-              ],
-              nextSerial: 3.7,
-            },
-            nether: null,
-            end: { entities: [], nextSerial: -4 },
-          },
-        }),
-        chunks: [],
-      },
-    })
+    const valid = { id: 'zombie-1', kind: 'zombie', feetPosition: { x: 1, y: 65, z: -2 }, healthPoints: 20, behaviour: null }
+    const invalidRosters = [
+      { overworld: { entities: [valid, { id: 'broken', kind: 'zombie' }], nextSerial: 3 }, nether: EMPTY_ENTITY_ROSTER, end: EMPTY_ENTITY_ROSTER },
+      { overworld: EMPTY_ENTITY_ROSTER, nether: null, end: EMPTY_ENTITY_ROSTER },
+      { overworld: { entities: [{ ...valid, kind: ' ' }], nextSerial: 1 }, nether: EMPTY_ENTITY_ROSTER, end: EMPTY_ENTITY_ROSTER },
+      { overworld: EMPTY_ENTITY_ROSTER, nether: EMPTY_ENTITY_ROSTER, end: { entities: [], nextSerial: -4 } },
+      { overworld: { entities: [], nextSerial: 3.7 }, nether: EMPTY_ENTITY_ROSTER, end: EMPTY_ENTITY_ROSTER },
+    ]
+    for (const [index, entities] of invalidRosters.entries()) {
+      const sessionId = `invalid-entity-roster-${String(index)}`
+      storage.setEnvelope(sessionHeadKey(sessionId), {
+        format: SESSION_FORMAT_NAME,
+        version: SESSION_FORMAT_VERSION,
+        payload: { sessionId, revision: 'r1', metadata: defaultMetadata, state: storedStateWith(sessionState(42), { entities }), chunks: [] },
+      })
+    }
 
     return Effect.gen(function* () {
-      const loaded = Option.getOrThrow(yield* loadSession('current-entity-roster'))
-
-      expect(loaded.state.entities).toEqual({
-        overworld: {
-          entities: [{
-            id: 'zombie-1',
-            kind: 'zombie',
-            feetPosition: { x: 1, y: 65, z: -2 },
-            healthPoints: 20,
-            behaviour: { target: 'local-player' },
-          }],
-          nextSerial: 3,
-        },
-        nether: EMPTY_ENTITY_ROSTER,
-        end: { entities: [], nextSerial: 0 },
-      })
+      for (const [index] of invalidRosters.entries()) {
+        const error = yield* loadFailureOf(`invalid-entity-roster-${String(index)}`)
+        expect(error).toMatchObject({ _tag: 'SaveDecodeError', version: SESSION_FORMAT_VERSION })
+      }
     }).pipe(Effect.provide(storage.layer))
   })
 
