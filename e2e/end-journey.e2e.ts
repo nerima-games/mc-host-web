@@ -226,6 +226,7 @@ const collectMobDrop = async (
   }
 
   const collected = itemCount(await snapshot(page), item)
+  if (collected >= required) return
   throw new Error(
     `failed to collect ${String(required)} ${item} from ${String(required * 8)} full-health ${mob} encounters; collected ${String(collected)}`,
   )
