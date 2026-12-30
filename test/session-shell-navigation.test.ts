@@ -178,6 +178,23 @@ describe('session shell navigation', () => {
     expect(released).toHaveBeenCalledOnce()
   })
 
+  it('uses document navigation when a cancelled late lock release fails', async () => {
+    const acquired = deferred()
+    const request = vi.fn(async (name: string, _options: LockOptions, callback: (lock: Lock | null) => unknown) => {
+      await acquired.promise
+      await callback({ name, mode: 'exclusive' })
+      throw new Error('release confirmation failed')
+    }) as unknown as LockManager['request']
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async () => undefined)
+    const shell = setup(boot, { request, query: async () => ({}) } as LockManager)
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+    shell.cancel()
+    acquired.resolve()
+    await vi.waitFor(() => expect(shell.location.assign).toHaveBeenCalledWith('./'))
+    expect(shell.failed).not.toHaveBeenCalled()
+    expect(shell.shown).not.toHaveBeenCalled()
+  })
+
   it('does not let a boot completed after pagehide return to the title', async () => {
     const finishing = deferred()
     let leave = (): void => {}

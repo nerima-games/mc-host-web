@@ -172,7 +172,9 @@ export const startHost = (
         }
       })()
       const thisBoot = booting
-      try { await thisBoot } finally {
+      try { await thisBoot } catch (error: unknown) {
+        if (!current.signal.aborted && !invalidated) throw error
+      } finally {
         if (booting === thisBoot) booting = undefined
         if (controller === current) controller = undefined
       }
