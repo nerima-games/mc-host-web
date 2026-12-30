@@ -39,6 +39,7 @@ import {
   ChunkRenderFailure,
   desiredChunksAround,
   drainChunkRenderFaults,
+  enqueueInitialMeshes,
   makeChunkStreaming,
   showDimensionChunks,
   type ChunkRenderFault,
@@ -646,6 +647,20 @@ describe('chunk render attachment wiring', () => {
   const emptyChunkSource: ChunkSource = (coord) => Effect.succeed(chunk(coord.cx, coord.cz))
   const coords = (chunks: ReadonlyArray<{ readonly cx: number; readonly cz: number }>) =>
     chunks.map(({ cx, cz }) => `${String(cx)},${String(cz)}`)
+
+  it.effect('drains initial meshes in coordinate order despite the store dirty order', () =>
+    Effect.gen(function* () {
+      const store = yield* makeChunkStore(emptyChunkSource, ChunkCapacity(16))
+      const rendererStore = yield* budgetedRendererStore(store, 2)
+      const subscription = yield* rendererStore.store.subscribeDirty
+      const wanted = desiredChunksAround(1, 0, 0)
+      for (const coord of wanted) yield* store.load(coord)
+      enqueueInitialMeshes(yield* store.loadedCoords, rendererStore.enqueue)
+      const actual: Array<string> = []
+      for (let batch = 0; batch < 5; batch += 1) actual.push(...coords((yield* subscription.drain).changed))
+      expect(actual).toEqual(['-1,-1', '-1,0', '-1,1', '0,-1', '0,0', '0,1', '1,-1', '1,0', '1,1'])
+      expect(yield* subscription.drain).toEqual({ changed: [], removed: [] })
+    }))
 
   it.effect('throttles the ChunkStore dirty channel and reports loads, block writes and unloads', () =>
     Effect.gen(function* () {

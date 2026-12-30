@@ -291,6 +291,10 @@ export type BudgetedRendererStore = {
   readonly enqueue: BudgetedDirtySource['enqueue']
 }
 
+export const enqueueInitialMeshes = (chunks: ReadonlyArray<ChunkRef>, enqueue: BudgetedDirtySource['enqueue']): void => {
+  enqueue({ changed: [...chunks].sort((a, b) => a.cx - b.cx || a.cz - b.cz), removed: [] })
+}
+
 /**
  * The store `attachChunkStoreRenderer` reads, with the dirty channel throttled
  * by mc-render's `makeBudgetedDirtySource` so one storm of edits does not

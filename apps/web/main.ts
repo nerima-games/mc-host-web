@@ -123,6 +123,7 @@ import { makeFireDispenser } from './redstone-dispense'
 import {
   activeDimensionChunkSync,
   drainChunkRenderFaults,
+  enqueueInitialMeshes,
   makeChunkStreaming,
 } from './chunk-streaming'
 import {
@@ -1071,7 +1072,7 @@ const bootGame = async (
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.5')
   if (!await streamInitialHostChunks(
-    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, 4),
+    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, { minimum: 4, budgetMs: 8, now: () => performance.now() }),
     failBoot,
     (done, total) => reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 + done / total * 0.25 }),
     () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
@@ -1081,7 +1082,7 @@ const bootGame = async (
 
   const initialMeshContext = currentChunkContext
   const initialMeshChunks = Effect.runSync(initialMeshContext.worldgenChunkStore.loadedCoords)
-  initialMeshContext.enqueueRenderUpdate({ changed: initialMeshChunks, removed: [] })
+  enqueueInitialMeshes(initialMeshChunks, initialMeshContext.enqueueRenderUpdate)
   const initialMeshBatches = Math.ceil(initialMeshChunks.length / MAX_CHUNK_UPDATES_PER_FRAME)
   const initialMeshResult = await prepareInitialMeshes({
     batches: initialMeshBatches,

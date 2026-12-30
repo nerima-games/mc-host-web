@@ -54,7 +54,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check changed units
         working-directory: candidate
-        run: pnpm exec vitest run test/host-startup.test.ts test/qa-screens-debug.test.ts test/host-travel-capture.test.ts
+        run: pnpm exec vitest run test/host-startup.test.ts test/qa-screens-debug.test.ts test/host-travel-capture.test.ts test/chunk-streaming.test.ts
       - name: Prepare instruments
         run: |
           node probe/scripts/lowspec-probe-instrument.mjs main
