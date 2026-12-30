@@ -1,4 +1,4 @@
-import { BLOCK_PROPERTY_DEFAULTS, blockPosition, encodeBlockState, isEmpty, resolvedBlockOfId } from '@nerima-games/mc-kernel'
+import { BLOCK_PROPERTY_DEFAULTS, BlockAxis, blockPosition, encodeBlockState, isEmpty, resolvedBlockOfId } from '@nerima-games/mc-kernel'
 import { blockEnvironmentFromKernel, blockShapesAt, BlockLength, BlocksPerSecond, HalfHeight, type BlockIdAt, type BlockStateAt } from '@nerima-games/mc-physics'
 import { makeSimFrameState, resetLandingImpact, type SimPhysicsConfig } from '@nerima-games/mc-sim'
 import { PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, solidityFromStore } from '@nerima-games/mx-gameplay'
@@ -30,18 +30,20 @@ export const hostCollisionOptions = (currentChunkStore: DimensionChunkContext['c
 }
 
 export const hostBlockShapesAt = (store: DimensionChunkContext['chunkStore'], x: number, y: number, z: number): ReturnType<typeof blockShapesAt> => {
-  const reading = Effect.runSync(store.getBlockWithState(blockPosition(x, y, z)))
-  return blockShapesAt({
-    blockPropertiesAt: () => {
-      if (reading._tag !== 'Block') return Result.succeed(BLOCK_PROPERTY_DEFAULTS)
-      if (isEmpty(reading.block)) return Result.succeed(null)
-      return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)
-    },
-    blockIdAt: () => reading._tag === 'Block' ? reading.block : null,
-    blockStateAt: () => reading._tag === 'Block' && !isEmpty(reading.block)
-      ? Result.getOrThrow(encodeBlockState(reading.block, reading.state ?? {}))
-      : undefined,
-  }, x, y, z)
+  return Result.flatMap(Result.all([BlockAxis.result(x), BlockAxis.result(y), BlockAxis.result(z)]), ([bx, by, bz]) => {
+    const reading = Effect.runSync(store.getBlockWithState(blockPosition(bx, by, bz)))
+    return blockShapesAt({
+      blockPropertiesAt: () => {
+        if (reading._tag !== 'Block') return Result.succeed(BLOCK_PROPERTY_DEFAULTS)
+        if (isEmpty(reading.block)) return Result.succeed(null)
+        return Result.map(resolvedBlockOfId(reading.block), (resolved) => resolved?.properties ?? null)
+      },
+      blockIdAt: () => reading._tag === 'Block' ? reading.block : null,
+      blockStateAt: () => reading._tag === 'Block' && !isEmpty(reading.block)
+        ? Result.getOrThrow(encodeBlockState(reading.block, reading.state ?? {}))
+        : undefined,
+    }, bx, by, bz)
+  })
 }
 
 export const createHostPhysics = (

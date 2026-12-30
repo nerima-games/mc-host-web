@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { DeltaTimeSecs, PositionAxis, blockIdOf, position, type BlockStateValues, type BlockType } from '@nerima-games/mc-kernel'
+import { DeltaTimeSecs, EpochMillis, FixedClockLayer, MonotonicTimeSecs, PositionAxis, blockIdOf, position, type BlockStateValues, type BlockType } from '@nerima-games/mc-kernel'
 import { blockShapesAt } from '@nerima-games/mc-physics'
 import { makeCropService, makeSimFrameState, simStages } from '@nerima-games/mc-sim'
 import { makeGeneratedWorld } from '@nerima-games/mx-gameplay'
@@ -37,7 +37,7 @@ describe('host stateful collision shapes', () => {
       Effect.runSync(world.player.moveTo(position(PositionAxis(0.5), PositionAxis(64), PositionAxis(1.4))))
       Effect.runSync(Ref.set(sim.physicsConfig, Option.some(config)))
       Effect.runSync(Ref.set(sim.movementIntent, { forward: 1, strafe: 0 }))
-      for (let i = 0; i < 10; i += 1) Effect.runSync(stages[0]!.run(DeltaTimeSecs(0.05)))
+      for (let i = 0; i < 10; i += 1) Effect.runSync(stages[0]!.run(DeltaTimeSecs(0.05)).pipe(Effect.provide(FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(12), wallClockEpochMillis: EpochMillis(0) }))))
       return Effect.runSync(world.player.pose).feetPosition.z
     }
     expect(travel(false)).toBeGreaterThan(1.2)
@@ -52,7 +52,7 @@ describe('host stateful collision shapes', () => {
     const stages = simStages(sim, world.time, world.player, await Effect.runPromise(makeCropService()))
     Effect.runSync(world.player.moveTo(position(PositionAxis(0.5), PositionAxis(65.2), PositionAxis(0.5))))
     Effect.runSync(Ref.set(sim.physicsConfig, Option.some(createHostPhysics(store, { stepHeight: 0, walkSpeed: 4, jumpSpeed: 1, openBelowWorld: true }).simPhysicsConfig)))
-    for (let i = 0; i < 20; i += 1) Effect.runSync(stages[0]!.run(DeltaTimeSecs(0.05)))
+    for (let i = 0; i < 20; i += 1) Effect.runSync(stages[0]!.run(DeltaTimeSecs(0.05)).pipe(Effect.provide(FixedClockLayer({ monotonicSecs: MonotonicTimeSecs(12), wallClockEpochMillis: EpochMillis(0) }))))
     expect(Effect.runSync(world.player.pose).feetPosition.y).toBeCloseTo(64.375, 4)
   })
   it.each(['chest', 'hopper'] as const)('does not detect eye contact beside a %s collision box', (block) => {
