@@ -616,7 +616,8 @@ const bootGame = async (
   const adapters = await makePlatformAdapters({
     beginCaptureClick: nativeMouse.beginCaptureClick,
     storage,
-    worldLockHeld: releaseWorld.held,
+    worldLockHeld: () => releaseWorld.held() && !worldVisit.superseded(),
+    adoptionStorage: worldVisit.adoptionStorage,
     route,
     canvas,
     touchControls,
