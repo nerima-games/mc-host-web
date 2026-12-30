@@ -794,7 +794,7 @@ const enchantedItemsBySlot = (
 }
 
 /** `shield` hands one over, `clear` removes the zombies, and the others put a zombie on that side of the player. */
-const ShieldSceneSchema = Schema.Literals(['shield', 'clear', 'front', 'behind', 'axe'])
+const ShieldSceneSchema = Schema.Literals(['shield', 'equip-shield', 'clear', 'front', 'behind', 'axe'])
 type ShieldScene = typeof ShieldSceneSchema.Type
 
 export const makeQaSurface = (
@@ -852,6 +852,17 @@ export const makeQaSurface = (
   })
   const seedShieldScene = (scene: ShieldScene): Effect.Effect<unknown, unknown> => {
     switch (scene) {
+      case 'equip-shield':
+        return Effect.gen(function* () {
+          yield* world.inventory.reset
+          yield* world.inventory.add('shield', 1)
+          const result = yield* world.inventory.equipFromInventory(0, 'offhand')
+          if (result._tag !== 'Equipped') throw new Error(`failed to equip shield: ${result._tag}`)
+          inventoryInteraction.reset()
+          markSessionDirty()
+          renderPlayerUi()
+          return gameplaySnapshot()
+        })
       case 'shield':
         return Effect.gen(function* () {
           yield* world.inventory.reset
