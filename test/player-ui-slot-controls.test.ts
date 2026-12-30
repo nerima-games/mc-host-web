@@ -1001,6 +1001,27 @@ describe('the drop key over a slot', () => {
 })
 
 describe('chest screen', () => {
+  it('does not send a chest command for a drag in multiplayer', async () => {
+    const screen = await openScreen('chest')
+    screen.put(hotbar(0), 'dirt', 5)
+    screen.harness.state.multiplayer = true
+    screen.drag(screen.harness.makeChestSlot('player', 0), screen.harness.makeChestSlot('chest', 2))
+    expect(screen.harness.calls.sendFacilityCommand).not.toHaveBeenCalled()
+    expect(screen.harness.state.selectedChest).toBeUndefined()
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 5, undefined])
+  })
+
+  it('still sends a chest command for two clicks in multiplayer', async () => {
+    const screen = await openScreen('chest')
+    screen.put(hotbar(0), 'dirt', 5)
+    screen.harness.state.multiplayer = true
+    screen.left(screen.harness.makeChestSlot('player', 0))
+    screen.left(screen.harness.makeChestSlot('chest', 2))
+    expect(screen.harness.calls.sendFacilityCommand).toHaveBeenCalledExactlyOnceWith({
+      _tag: 'ContainerCommand', containerId: 'chest-42',
+      action: { _tag: 'move-item', source: { _tag: 'player-slot', slot: 0 }, destination: { _tag: 'container-slot', slot: 2 }, count: 5 },
+    })
+  })
   it('drags a stack from the player to the chest', async () => {
     const screen = await openScreen('chest')
     screen.put(hotbar(0), 'dirt', 5)

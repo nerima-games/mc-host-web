@@ -1703,7 +1703,9 @@ export const createPlayerUiRuntime = (
 
     const selected = Effect.runSync(context.inventoryService.snapshot).slots[context.getSelectedHotbarIndex()]
     const current = furnace[slot]
-    const accepted = slot === 'input' || selected?.item === 'bucket' || VANILLA_FUEL_RULES.some((rule) => rule.fuel === selected?.item)
+    const accepted = slot === 'input'
+      ? Result.getOrUndefined(matchSmeltingRecipe(selected, furnace.station)) !== undefined
+      : VANILLA_FUEL_RULES.some((rule) => rule.fuel === selected?.item)
     if (selected === undefined || !accepted) {
       context.setFurnaceStatus(slot === 'input' ? 'Item cannot be smelted' : 'Item is not a fuel')
       renderPlayerUi()
@@ -2943,7 +2945,7 @@ export const createPlayerUiRuntime = (
     context.inventoryParent.addEventListener('dragstart', (event) => {
       const screen = context.getInventoryMode()
       if (screen === 'chest') {
-        chestDragSource = chestTargetOf(event.target)
+        chestDragSource = context.getMultiplayer() ? undefined : chestTargetOf(event.target)
         if (chestDragSource !== undefined) event.dataTransfer?.setData('text/plain', 'chest-item')
         return
       }
@@ -2992,7 +2994,7 @@ export const createPlayerUiRuntime = (
         if (target === undefined) return
         event.preventDefault()
         deferUnlessDead('chest', () => {
-          if (context.getChestSelected() !== undefined || sameChestTarget(source, target)) return
+          if (context.getMultiplayer() || context.getChestSelected() !== undefined || sameChestTarget(source, target)) return
           activateChestSlot(source)
           if (context.getChestSelected() !== undefined) activateChestSlot(target)
           if (context.getChestSelected() !== undefined) activateChestSlot(source)
