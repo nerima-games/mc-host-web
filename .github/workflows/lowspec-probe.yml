@@ -66,7 +66,7 @@ jobs:
       - name: Trace original travel capture
         if: always()
         working-directory: baseline
-        run: pnpm exec playwright test --config playwright.screens.config.ts --project chromium-screens e2e/screens/capture.screens.ts -g 'capture S25/travelEnd'
+        run: pnpm exec playwright test --config playwright.screens.config.ts e2e/screens/capture.screens.ts -g 'capture S25/travelEnd'
       - name: Profile fixed head
         if: always()
         run: |
@@ -88,7 +88,7 @@ jobs:
       - name: Trace fixed travel capture
         if: always()
         working-directory: candidate
-        run: pnpm exec playwright test --config playwright.screens.config.ts --project chromium-screens e2e/screens/capture.screens.ts -g 'capture S25/travelEnd'
+        run: pnpm exec playwright test --config playwright.screens.config.ts e2e/screens/capture.screens.ts -g 'capture S25/travelEnd'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
