@@ -63,7 +63,8 @@ it('does not restore a deleted world when platform adoption resumes after pagehi
   const oldPage = makePlatformAdapters({
     beginCaptureClick: () => undefined,
     scope,
-    search: '?session=world',
+    addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(scope, finalizer)),
+    addAsyncFinalizer: (finalizer) => Effect.runPromise(Scope.addFinalizer(scope, finalizer)),
     storage: { kind: 'indexeddb', factory: {} as IDBFactory },
     worldLockHeld: () => held && !visit.superseded(), adoptionStorage: visit.adoptionStorage,
     route: { kind: 'load', sessionId: 'world' },

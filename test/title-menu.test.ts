@@ -1,4 +1,4 @@
-import { Brand, Effect, Layer, Option, Result, Schema } from 'effect'
+import { Brand, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
 import { InputAction, KeyCode } from '@nerima-games/mc-kernel'
 import { defineFormat, makeInMemoryStorage, SaveKey, saveTo, StorageError, StoragePort } from '@nerima-games/mc-save'
 import { decodeWorldNameText, parseWorldSeed, type DomNode } from '@nerima-games/mx-ui'
@@ -231,6 +231,7 @@ const makeTitleMenuContext = () => {
       },
       enqueueSettingsWrite: vi.fn<TitleMenuContext['enqueueSettingsWrite']>(),
       drainSettingsWrites: vi.fn(async () => {}),
+      closeScope: (scope: Effect.Success<ReturnType<typeof Scope.make>>) => Effect.runPromise(Scope.close(scope, Exit.void)),
       multiplayerRegistrationTokenKey: vi.fn(() => 'registration-key'),
       download: vi.fn(),
       hot: { dispose },

@@ -47,6 +47,7 @@ export const createHostWorldVisit = (context: {
   let resolvePending = (): void => {}
   let closing: Promise<void> | undefined
   let preservePageShow = false
+  let disposing = false
   let recordPending = 0
   let writes = Promise.resolve()
   const protectWrite = (write: () => Effect.Effect<void, StorageError>): Effect.Effect<void, StorageError> =>
@@ -75,14 +76,14 @@ export const createHostWorldVisit = (context: {
     return closing
   }
   const pageHidden = (event: PageTransitionEvent): void => {
-    if (superseded) return
+    if (superseded) { if (event.persisted) preservePageShow = true; return }
     preservePageShow = event.persisted
     try { beforeRelease?.() } finally {
       void close().catch((error: unknown) => console.error('[mc-compose] the world could not be released', error))
     }
   }
   const pageShown = (event: PageTransitionEvent): void => {
-    if (!event.persisted) return
+    if (!event.persisted || !preservePageShow) return
     superseded = true
     context.window.removeEventListener('pageshow', pageShown)
     context.window.location.reload()
@@ -135,9 +136,16 @@ export const createHostWorldVisit = (context: {
       if (superseded) void callback().catch((error: unknown) => console.error('[mc-compose] the save could not be stopped', error))
     },
     dispose: () => {
-      context.window.removeEventListener('pagehide', pageHidden)
-      if (!preservePageShow) context.window.removeEventListener('pageshow', pageShown)
-      return close()
+      const completion = close()
+      if (!disposing) {
+        disposing = true
+        const removeListeners = (): void => {
+          context.window.removeEventListener('pagehide', pageHidden)
+          if (!preservePageShow) context.window.removeEventListener('pageshow', pageShown)
+        }
+        void completion.then(removeListeners, () => {})
+      }
+      return completion
     },
     adoptionStorage: (storage) => ({
       ...storage,

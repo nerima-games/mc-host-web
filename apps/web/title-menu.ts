@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Exit, Layer, Option, Result, Scope } from 'effect'
+import { Array as Arr, Effect, Layer, Option, Result, Scope } from 'effect'
 import { InputAction, KeyCode, WorldId } from '@nerima-games/mc-kernel'
 import { IndexedDbDatabaseName } from '@nerima-games/mc-save'
 import {
@@ -130,6 +130,7 @@ export type TitleMenuContext = {
   readonly window: Window & typeof globalThis
   readonly version: string
   readonly storage: HostStorage
+  readonly closeScope: (scope: Effect.Success<ReturnType<typeof Scope.make>>) => Promise<void>
   readonly crypto: Pick<Crypto, 'randomUUID'>
   readonly requireElement: (id: string) => HTMLElement
   readonly enqueueSettingsWrite: (
@@ -511,7 +512,7 @@ export const bootTitleMenu = async (context: TitleMenuContext): Promise<TitleMen
     onboardingParent.remove()
     titleScreen.hidden = true
     titleScreen.inert = false
-    closing = Promise.all([stopMusic(), Effect.runPromise(Scope.close(scope, Exit.void))]).then(() => {})
+    closing = Promise.all([stopMusic(), context.closeScope(scope)]).then(() => {})
     return closing
   }
   hot?.dispose(() => { void dispose() })

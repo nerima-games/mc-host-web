@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Exit, Schema, Scope } from 'effect'
 import { createLoadingSessionView, ScreenNumberSchema, UiMessageTextSchema, type LoadingSessionView, type LoadingStageProgress } from '@nerima-games/mx-ui'
 import { browserClock } from '../clock'
 import { drainSettingsWrites, enqueueSettingsWrite } from './host-settings'
@@ -50,6 +50,7 @@ export const bootTitle = async (
   window,
   version: __APP_VERSION__,
   storage,
+  closeScope: (scope) => Effect.runPromise(Scope.close(scope, Exit.void)),
   crypto,
   requireElement,
   enqueueSettingsWrite,

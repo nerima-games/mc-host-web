@@ -633,6 +633,8 @@ const bootGame = async (
   Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeContextLoss)))
   const adapters = await makePlatformAdapters({
     scope: gameplayScope,
+    addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(gameplayScope, finalizer)),
+    addAsyncFinalizer: (finalizer) => Effect.runPromise(Scope.addFinalizer(gameplayScope, finalizer)),
     beginCaptureClick: nativeMouse.beginCaptureClick,
     storage,
     worldLockHeld: () => releaseWorld.held() && !worldVisit.superseded(),
