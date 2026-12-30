@@ -1,4 +1,5 @@
 import { mutableState } from '../apps/web/mutable-state'
+import { makeBrewingStands } from '../apps/web/brewing-stands'
 import { AngleRadians, AttackRangeDistance, BlockAddressSchema, InterpolationFraction, SimulationTick, BlockAxis, BlockId, ClockPort, EntityHealthPoints, EntityId, EntityIdSchema, EpochMillis, fixedClock, FixedClockLayer, type BlockType, DimensionIdSchema, blockIdOf, blockTypeOfId, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, itemStack, MonotonicTimeSecs, position, PositionAxis, SimulationTickSchema, StackCount, StageId, WorldId, MAX_PORTAL_WIDTH, WorldWriteBatchSchema, WorldWriteChunkUnavailableSchema, WorldWriteConflict, WorldWriteInvalidBatch, type WorldWriteBatch, type WorldWritePort } from '@nerima-games/mc-kernel'
 import { INITIAL_MOB_DEATH_MEMORY } from '../apps/web/experience-orbs'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
@@ -7,7 +8,7 @@ import {
   defaultBindings,
   INITIAL_INPUT_SEQUENCE,
 } from '@nerima-games/mc-render'
-import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, emptyFurnaceState, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
+import { CropSnapshotSchema, DomainEventBus, EntityKind, DomainEventBusLayer, EventSubscriberCapacitySchema, PlayerServiceSnapshotSchema, PlayerStorageSnapshotSchema, WorldCommitCoordinator, emptyBrewingState, emptyFurnaceState, makeBrewingService, makeTimeService, makeVehicleService, makeWeatherService, makeWorldCommitCoordinator, HungerPoints, POTATO_MATURITY_SECS, type CropSnapshot } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, BIOMES, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { type ItemUseResult, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
@@ -450,6 +451,7 @@ const makeHarness = async (options: HarnessOptions = {}) => {
     },
     renderBrewingUi: () => undefined,
     brewingService,
+    brewingStands: makeBrewingStands(),
     time,
     weather,
     redstoneContainerRuntime: {
@@ -829,6 +831,7 @@ describe('tick post-frame gameplay processing', () => {
     await withHarness({}, (harness) => {
       harness.context.services.pendingItemUses.set('brewing-1', pending)
       harness.context.services.pendingItemUses.set('brewing-2', { kind: 'brewing', action: 'insert', item: 'sugar' })
+      Effect.runSync(gameplay.insertBrewingIngredient(harness.context.h5a.gameplayState, 'brewing-2', 'sugar'))
       Effect.runSync(Ref.set(harness.context.h5a.gameplayState.itemUseResults, [result]))
 
       runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
@@ -843,6 +846,7 @@ describe('tick post-frame gameplay processing', () => {
   it('ignores brewing results without a matching pending request', async () => {
     await withHarness({}, (harness) => {
       harness.context.services.pendingItemUses.set('brewing-1', { kind: 'brewing', action: 'insert', item: 'blaze_powder' })
+      Effect.runSync(gameplay.insertBrewingFuel(harness.context.h5a.gameplayState, 'brewing-1'))
       Effect.runSync(Ref.set(harness.context.h5a.gameplayState.itemUseResults, [
         { action: 'InsertBrewingFuel', requestId: 'unrelated', success: true, outcome: undefined },
       ]))
@@ -1278,6 +1282,28 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it('keeps bottles in the stand where they were placed', async () => {
+    const target = (x: number) => ({
+      position: position(PositionAxis(x), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(x), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    })
+    await withHarness({ useTriggered: true }, (harness) => {
+      const open = (x: number) => {
+        const context = { ...harness.context, services: { ...harness.context.services, targetedBlock: () => Effect.succeed(target(x)) } }
+        runTickPostFrameGameplay(context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      }
+      const snapshot = () => Effect.runSync(harness.context.services.brewingService.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      open(4)
+      Effect.runSync(harness.context.services.brewingService.setBottle(0, Result.getOrThrow(itemStack('water_bottle', StackCount(1)))).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      open(5)
+      expect(harness.brewingOpenCalls.at(-1)?.standAt?.x).toBe(5)
+      expect(snapshot().bottles[0]).toBeUndefined()
+      open(4)
+      expect(snapshot().bottles[0]?.item).toBe('water_bottle')
+    })
+  })
+
   it('records the targeted brewing stand before opening it', async () => {
     const target = {
       position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),
@@ -1293,6 +1319,137 @@ describe('tick post-frame gameplay processing', () => {
       })
 
       expect(harness.brewingOpenCalls).toEqual([{ open: true, standAt: { x: 4, y: 64, z: -6 } }])
+    })
+  })
+
+  it('opens another stand after a fuel insertion fails without a result', async () => {
+    const target = (x: number) => ({
+      position: position(PositionAxis(x), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(x), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    })
+    await withHarness({ useTriggered: true, selectedItem: 'blaze_powder' }, (harness) => {
+      const open = (x: number) => runTickPostFrameGameplay(
+        { ...harness.context, services: { ...harness.context.services, targetedBlock: () => Effect.succeed(target(x)) } },
+        { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) },
+      )
+      open(4)
+      const service = harness.context.services.brewingService
+      Effect.runSync(service.restore({
+        ...Result.getOrThrow(emptyBrewingState()),
+        fuel: Result.getOrThrow(itemStack('blaze_powder', StackCount(64))),
+      }).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      Effect.runSync(gameplay.insertBrewingFuel(harness.context.h5a.gameplayState, 'fuel-stuck'))
+      harness.context.services.pendingItemUses.set('fuel-stuck', { kind: 'brewing', action: 'insert', item: 'blaze_powder' })
+      Effect.runSync(harness.runInteractions())
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))).toEqual([])
+      runTickPostFrameGameplay(harness.context, { frame: { ...harness.frame, useTriggered: false }, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      open(5)
+      expect(harness.brewingOpenCalls.map((call) => call.standAt?.x)).toEqual([4, 5])
+      expect(harness.context.services.pendingItemUses.has('fuel-stuck')).toBe(false)
+    })
+  })
+
+  it('reports a failed brewing stand binding without opening it', async () => {
+    const target = {
+      position: position(PositionAxis(4), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(4), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    }
+    await withHarness({ useTriggered: true, targetedBlock: target }, (harness) => {
+      const failure = new Error('binding failed')
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      try {
+        const brewingStands = { ...harness.context.services.brewingStands, bind: () => Effect.fail(failure) }
+        const context = { ...harness.context, services: { ...harness.context.services, brewingStands } }
+        runTickPostFrameGameplay(context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+        expect(harness.brewingOpenCalls).toEqual([])
+        expect(warning).toHaveBeenCalledWith('Unable to open brewing stand', failure)
+      } finally {
+        warning.mockRestore()
+      }
+    })
+  })
+
+  it('settles a broken stand after a fuel insertion fails without a result', async () => {
+    await withHarness({ selectedItem: 'blaze_powder' }, (harness) => {
+      const at = blockPosition(1, 64, 1)
+      const service = harness.context.services.brewingService
+      const stands = harness.context.services.brewingStands
+      Effect.runSync(harness.world.inventory.add('nether_wart', 1))
+      Effect.runSync(harness.coordinator.commit({
+        expectedRevision: Effect.runSync(harness.coordinator.revision), expectedDimensions: [],
+        changes: [{ ownerId: gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, state: Effect.runSync(harness.world.inventory.storageSnapshot) }],
+      }))
+      Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, 0)))
+      Effect.runSync(harness.world.chunkStore.setBlock(at, Option.getOrThrow(blockIdOf('brewing_stand'))))
+      Effect.runSync(stands.bind('overworld', at, service, harness.coordinator))
+      Effect.runSync(service.restore({
+        ...Result.getOrThrow(emptyBrewingState()),
+        fuel: Result.getOrThrow(itemStack('blaze_powder', StackCount(64))),
+      }).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      Effect.runSync(gameplay.insertBrewingFuel(harness.context.h5a.gameplayState, 'fuel-stuck'))
+      harness.context.services.pendingItemUses.set('fuel-stuck', { kind: 'brewing', action: 'insert', item: 'blaze_powder' })
+      Effect.runSync(harness.runInteractions())
+      expect(Effect.runSync(Ref.get(harness.context.h5a.gameplayState.pendingItemUses))).toEqual([])
+      expect(harness.context.services.pendingItemUses.has('fuel-stuck')).toBe(true)
+
+      const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({
+        world: harness.coordinator.worldId,
+        expectedWorldRevision: Effect.runSync(harness.coordinator.revision),
+        dimension: 'overworld',
+        expectedDimensionRevision: Effect.runSync(harness.coordinator.dimensionRevision('overworld')),
+        edits: [{ position: at, block: Option.getOrThrow(blockIdOf('air')) }],
+      })
+      const wrapped = wrapContainerBreakCommit(harness.coordinator, {
+        inventory: harness.world.inventory, metadata: createItemMetadataStore(), getTick: () => 5,
+        markDirty: () => undefined, brewing: stands,
+      })
+      Effect.runSync(wrapped.commit({
+        expectedRevision: batch.expectedWorldRevision,
+        expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }],
+        changes: [], blockWrite: batch,
+      }))
+      Effect.runSync(gameplay.insertBrewingIngredient(harness.context.h5a.gameplayState, 'ingredient-wait', 'nether_wart'))
+      harness.context.services.pendingItemUses.set('ingredient-wait', { kind: 'brewing', action: 'insert', item: 'nether_wart' })
+      Effect.runSync(service.setBottle(0, Result.getOrThrow(itemStack('water_bottle', StackCount(1)))).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      expect(harness.context.services.pendingItemUses.has('fuel-stuck')).toBe(false)
+      expect(harness.context.services.pendingItemUses.has('ingredient-wait')).toBe(true)
+      expect(stands.isBroken()).toBe(true)
+      expect(Effect.runSync(stands.snapshot(service, harness.coordinator))).toEqual({ stands: [] })
+      Effect.runSync(harness.runInteractions())
+      runTickPostFrameGameplay(harness.context, { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) })
+      expect(harness.context.services.pendingItemUses.has('ingredient-wait')).toBe(false)
+      expect(stands.isBroken()).toBe(false)
+      expect(Effect.runSync(stands.snapshot(service, harness.coordinator))).toEqual({ stands: [] })
+      const drops = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_DROPPED_ITEMS_OWNER_ID, gameplay.DroppedItemOwnerSnapshotSchema)).state.items
+      expect(drops.map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['blaze_powder', 64], ['water_bottle', 1], ['nether_wart', 1]])
+      const inventory = Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots
+      expect(inventory.filter((stack) => stack !== undefined).map((stack) => [stack.item, stack.count])).toEqual([['blaze_powder', 1]])
+    })
+  })
+
+  it('does not switch stands while a brewing insertion is pending', async () => {
+    const target = (x: number) => ({
+      position: position(PositionAxis(x), PositionAxis(64), PositionAxis(-6)),
+      adjacentPosition: position(PositionAxis(x), PositionAxis(65), PositionAxis(-6)),
+      block: Option.getOrThrow(blockIdOf('brewing_stand')),
+    })
+    await withHarness({ useTriggered: true }, (harness) => {
+      const open = (x: number) => runTickPostFrameGameplay(
+        { ...harness.context, services: { ...harness.context.services, targetedBlock: () => Effect.succeed(target(x)) } },
+        { frame: harness.frame, movement: harness.movement, postFrame: harness.postFrame, nowSecs: MonotonicTimeSecs(2) },
+      )
+      open(4)
+      harness.context.services.pendingItemUses.set('pending-bottle', { kind: 'brewing', action: 'insert', item: 'water_bottle' })
+      open(5)
+      expect(harness.brewingOpenCalls).toHaveLength(1)
+      Effect.runSync(harness.context.services.brewingService.setBottle(0, Result.getOrThrow(itemStack('water_bottle', StackCount(1)))).pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator)))
+      harness.context.services.pendingItemUses.delete('pending-bottle')
+      open(5)
+      open(4)
+      expect(Effect.runSync(harness.context.services.brewingService.snapshot.pipe(Effect.provideService(WorldCommitCoordinator, harness.coordinator))).bottles[0]?.item).toBe('water_bottle')
     })
   })
 

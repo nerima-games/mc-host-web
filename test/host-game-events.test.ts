@@ -1,8 +1,8 @@
 import { emptySessionFields } from './fixtures/u9-session'
 import { BlockAxis, blockIdOf, blockPosition, chunkCoordOfBlock, PortalHeight, PortalWidth } from '@nerima-games/mc-kernel'
 import { generatePortalLayout } from '@nerima-games/mc-worldgen'
-import { Effect, Option, Ref, Result, Schema } from 'effect'
-import { CropSnapshotSchema, emptyBrewingState } from '@nerima-games/mc-sim'
+import { Effect, Option, Ref, Schema } from 'effect'
+import { CropSnapshotSchema } from '@nerima-games/mc-sim'
 import { emptyStatusEffectState, makeGeneratedWorld } from '@nerima-games/mx-gameplay'
 import { describe, expect, it } from 'vitest'
 import { createHostGameEvents, createPortalStates, portalKeyOf } from '../apps/web/entrypoints/host-game-events'
@@ -36,7 +36,7 @@ describe('portal ledger', () => {
         redstone: { levers: [], outputs: [] }, furnaces: [], portals,
         crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
         entities: EMPTY_ENTITY_ROSTERS, villagers: EMPTY_VILLAGER_STATE,
-        brewing: Result.getOrThrow(emptyBrewingState()), statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
+        brewing: { stands: [] }, statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
       },
     }
 

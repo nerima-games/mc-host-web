@@ -60,6 +60,7 @@ const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'
   beginCaptureClick: () => undefined,
   storage,
   worldLockHeld: () => true,
+  adoptionStorage: (storage) => storage,
   route: { kind: 'load', sessionId: 'world' },
   canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
   touchControls: [],

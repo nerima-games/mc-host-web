@@ -108,7 +108,8 @@ const loadedChunkValues = (chunk: LoadedChunk) => ({
 
 const SESSION_ID = 'save-v20'
 const storedHead = records.get(`mc-compose/session/${SESSION_ID}/head`)!
-const storedState = (storedHead.payload as { readonly state: object }).state
+const storedState = (storedHead.payload as { readonly state: { readonly brewing: unknown } }).state
+const emptyLegacyBrewing = { bottles: [null, null, null], ingredient: null, fuel: null, fuelCharges: 0, brewProgressSecs: 0 }
 
 const refuseWrite = (): Effect.Effect<never> => Effect.die(new Error('reading a v20 save must not write'))
 const storage: StorageService = {
@@ -137,7 +138,9 @@ describe('a world saved at session format v20', () => {
   it.effect('keeps every stored state value', () => Effect.gen(function* () {
     const { head } = yield* openFixture
     expect(head.metadata).toMatchObject({ name: 'Save v20', mode: 'survival' })
-    expect(Result.getOrThrow(toStoredSessionState(head.state))).toMatchObject(storedState)
+    expect(storedState.brewing).toEqual(emptyLegacyBrewing)
+    expect(head.state.brewing).toEqual({ stands: [] })
+    expect(Result.getOrThrow(toStoredSessionState(head.state))).toMatchObject({ ...storedState, brewing: { stands: [] } })
 
     expect(head.state.storage.inventory.slots[0]).toMatchObject({ item: 'diamond_pickaxe', count: 1 })
     expect(head.state.storage.inventoryDurability[0]).not.toBeNull()
@@ -207,7 +210,9 @@ describe('a world saved at session format v21', () => {
     const opened = yield* openFixture
     expect(opened._tag).toBe('Live')
     expect(opened.head.metadata).toEqual({ ...v21Payload.metadata, difficulty: 'hard' })
-    expect(Result.getOrThrow(toStoredSessionState(opened.head.state))).toMatchObject(storedState)
+    expect(storedState.brewing).toEqual(emptyLegacyBrewing)
+    expect(opened.head.state.brewing).toEqual({ stands: [] })
+    expect(Result.getOrThrow(toStoredSessionState(opened.head.state))).toMatchObject({ ...storedState, brewing: { stands: [] } })
     expect(opened.head.chunks).toMatchObject(v21Payload.chunks)
     const { chunks } = yield* makeSessionChunkSource(opened.head, 'overworld', noGeneration)
     expect(chunks).toHaveLength(opened.head.chunks.length)

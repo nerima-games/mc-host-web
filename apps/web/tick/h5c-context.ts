@@ -126,6 +126,7 @@ export type H5cTickContext = {
     readonly useEndFeature: () => Effect.Effect<boolean, EndFeatureFailure>
     readonly renderBrewingUi: () => void
     readonly brewingService: import('@nerima-games/mc-sim').BrewingServiceApi
+    readonly brewingStands: ReturnType<typeof import('../brewing-stands').makeBrewingStands>
     readonly time: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeTimeService>>
     readonly weather: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeWeatherService>>
     readonly redstoneContainerRuntime: Omit<RedstoneContainerRuntime, 'savedRedstoneOutputs'>
