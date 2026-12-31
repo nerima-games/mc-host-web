@@ -29,6 +29,7 @@ type EntitySnapshot = {
   readonly kind: string
   readonly healthPoints: number
   readonly item?: string
+  readonly count?: number
 }
 
 type RenderedEntitySnapshot = {
@@ -218,11 +219,20 @@ const collectMobDrop = async (
       (await snapshot(page)).vitals.totalExperience
     )).toBeGreaterThan(experienceBeforeKill)
 
-    const beforePickup = itemCount(await snapshot(page), item)
-    if ((await snapshot(page)).entities.some((entity) => entity.kind === 'dropped_item' && entity.item === item)) {
-      await callQa(page, 'gameplay.targetNearestDroppedItem')
-      await expect.poll(async () => itemCount(await snapshot(page), item)).toBeGreaterThan(beforePickup)
+    const beforePickup = await snapshot(page)
+    const drops = beforePickup.entities.filter((entity) => entity.kind === 'dropped_item' && entity.item === item)
+    const expectedCount = drops.reduce((total, drop) => {
+      if (drop.count === undefined) throw new Error(`missing count for dropped ${item}`)
+      return total + drop.count
+    }, itemCount(beforePickup, item))
+    if (drops.length > 0) {
+      try {
+        await callQa(page, 'gameplay.targetNearestDroppedItem')
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes('no dropped item found'))) throw error
+      }
     }
+    await expect.poll(async () => itemCount(await snapshot(page), item)).toBe(expectedCount)
   }
 
   const collected = itemCount(await snapshot(page), item)
