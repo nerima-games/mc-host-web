@@ -41,6 +41,60 @@ describe('recipe placement planning', () => {
     expect(old[0]?.stack.item).toBe('iron_pickaxe')
   })
 
+  it('returns the old grid into the slot freed by its last ingredient', () => {
+    const initial = emptyPlayerStorage()
+    const storage = { ...initial, inventory: { slots: initial.inventory.slots.map((_, index) => stack(index === 0 ? 'oak_log' : 'dirt', index === 0 ? 1 : 64).stack) } }
+    const old = [stack('iron_pickaxe', 1), undefined, undefined, undefined]
+    const before = structuredClone(storage)
+    const result = planRecipePlacement(recipe, 2, storage, new Map(), old)
+    expect(result?.inputs[0]?.stack.item).toBe('oak_log')
+    expect(result?.inputs[0]?.stack.count).toBe(1)
+    expect(result?.storage.inventory.slots[0]?.item).toBe('iron_pickaxe')
+    expect(storage).toEqual(before)
+    expect(old[0]?.stack.item).toBe('iron_pickaxe')
+  })
+
+  it('uses the smaller matching stack to make room for the old grid', () => {
+    const initial = emptyPlayerStorage()
+    const storage = { ...initial, inventory: { slots: initial.inventory.slots.map((_, index) => stack(index < 2 ? 'oak_log' : 'dirt', index === 1 ? 1 : 64).stack) } }
+    const result = planRecipePlacement(recipe, 2, storage, new Map(), [stack('iron_pickaxe', 1)])
+    expect(result?.storage.inventory.slots[0]?.count).toBe(64)
+    expect(result?.storage.inventory.slots[1]?.item).toBe('iron_pickaxe')
+    expect(result?.inputs[0]?.stack.item).toBe('oak_log')
+  })
+
+  it('uses ingredients from the old grid and inventory before returning the remainder', () => {
+    const torch = VANILLA_CRAFTING_RECIPES.find((entry) => entry.output.item === 'torch')!
+    const initial = emptyPlayerStorage()
+    const storage = { ...initial, inventory: { slots: initial.inventory.slots.map((_, index) => stack(index === 0 ? 'stick' : 'dirt', index === 0 ? 1 : 64).stack) } }
+    const result = planRecipePlacement(torch, 2, storage, new Map(), [stack('coal', 1), stack('iron_pickaxe', 1)])
+    expect(result?.storage.inventory.slots[0]?.item).toBe('iron_pickaxe')
+    expect(result?.inputs[0]?.stack.item).toBe('coal')
+    expect(result?.inputs[2]?.stack.item).toBe('stick')
+  })
+
+  it('keeps a matching stack for the old grid when another ingredient can free a slot', () => {
+    const torch = VANILLA_CRAFTING_RECIPES.find((entry) => entry.output.item === 'torch')!
+    const initial = emptyPlayerStorage()
+    const storage = { ...initial, inventory: { slots: initial.inventory.slots.map((_, index) => stack(index === 0 ? 'coal' : index === 1 ? 'charcoal' : index === 2 ? 'stick' : 'dirt', index < 2 ? 1 : 64).stack) } }
+    const result = planRecipePlacement(torch, 2, storage, new Map(), [stack('coal', 1), stack('iron_pickaxe', 1)])
+    expect(result?.storage.inventory.slots[0]?.count).toBe(2)
+    expect(result?.storage.inventory.slots[1]?.item).toBe('iron_pickaxe')
+    expect(result?.inputs[0]?.stack.item).toBe('charcoal')
+  })
+
+  it('merges compatible partial stacks when that makes room for the old grid', () => {
+    const initial = emptyPlayerStorage()
+    const storage = { ...initial, inventory: { slots: initial.inventory.slots.map((_, index) => stack(index === 0 ? 'oak_log' : index < 3 ? 'dirt' : 'cobblestone', index === 1 || index === 2 ? 32 : 64).stack) } }
+    const before = structuredClone(storage)
+    const result = planRecipePlacement(recipe, 2, storage, new Map([['equipment:head', 'Named helmet']]), [stack('iron_pickaxe', 1)])
+    expect(result?.storage.inventory.slots.some((item) => item?.item === 'iron_pickaxe')).toBe(true)
+    expect(result?.storage.inventory.slots.filter((item) => item?.item === 'dirt').reduce((sum, item) => sum + (item?.count ?? 0), 0)).toBe(64)
+    expect(result?.names.get('equipment:head')).toBe('Named helmet')
+    expect(result?.inputs[0]?.stack.item).toBe('oak_log')
+    expect(storage).toEqual(before)
+  })
+
   it('leaves everything unchanged when the recipe materials are missing', () => {
     const storage = storageWith(stack('dirt', 1))
     const old = [stack('iron_pickaxe', 1), undefined, undefined, undefined]
