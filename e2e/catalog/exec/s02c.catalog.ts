@@ -3,11 +3,14 @@ import { BLOCK_TYPES, BlockId, blockIdOf, blockTypeOfId, lightEmissionOfBlockId,
 import { Option, Result } from 'effect'
 import { createServer, type ViteDevServer } from 'vite'
 
+import type { ChunkObservation } from '../../../apps/web/qa-world-observation'
 import { E2E_DEBUG_BASE_URL, E2E_DEBUG_PORT } from '../../../playwright.config'
 import { autopilotObservation } from '../../drivers/exec/observation.ts'
+import { observe } from '../../drivers/observe'
 import { lockPointer, lookAt } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
 import { autoStartSessions } from '../../helpers/session'
+import { cellsOf } from '../../helpers/world-columns'
 import { test } from '../cases/measured.ts'
 import { openSave, type CatalogScene } from './sky-scene'
 import { X12_EXPECTED } from './x12-expected'
@@ -102,6 +105,13 @@ const expectPlaced = async (page: Page, block: BlockType, [x, y, z]: Cell): Prom
   expect(found?.block, `${block} is in the world`).toBe(idOf(block))
 }
 
+const expectCell = async (page: Page, block: BlockType, [x, y, z]: Cell): Promise<void> => {
+  const { columns } = await observe<ChunkObservation>(page, 'world.chunks')
+  const column = columns.find((candidate) => candidate.x === x && candidate.z === z)
+  expect(column, 'the target column is loaded').toBeDefined()
+  expect(cellsOf(column!)[y] ?? 'air', `${block} is in the world`).toBe(block)
+}
+
 for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'> => name !== 'air')) {
   const tag = '@catalog:t3/X-12'
 
@@ -177,7 +187,10 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     test.skip(block === 'cobweb', 'not checked: how high a slowed jump into a web should reach')
     const target: Cell = [8, FLOOR_Y + 3, 8]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
-    await expectPlaced(page, block, target)
+    if (block === 'lily_pad') {
+      await expectCell(page, block, target)
+      await expectCell(page, 'water', [target[0], target[1] - 1, target[2]])
+    } else await expectPlaced(page, block, target)
     const samples = await hold(page, ['Space'], 40)
     const highest = Math.max(...samples.map((sample) => sample.pose.feetPosition.y))
     const jump = X12_EXPECTED[block][5]
